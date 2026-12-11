@@ -58,6 +58,53 @@ export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6
   return list.slice(0, max);
 }
 
+// Trees scattered inside mapped woods and parks (OpenMapTiles landcover/landuse/park layers), deterministic.
+const GREEN = (layer, p) => {
+  if (layer === 'landcover') return p.class === 'wood' ? 1 / 180 : p.class === 'grass' && /park|garden|recreation|village_green/.test(p.subclass || '') ? 1 / 700 : 0;
+  if (layer === 'landuse') return /park|cemetery/.test(p.class || '') ? 1 / 700 : 0;
+  if (layer === 'park') return 1 / 900;
+  return 0;
+};
+function inside(x, z, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c;
+  }
+  return c;
+}
+export function treesFromTiles(tiles, frame, { R, skip = () => false, max = 3000 }) {
+  const out = [];
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const t of tiles) for (const [name, L] of Object.entries(t.layers || {})) {
+    if (!['landcover', 'landuse', 'park'].includes(name)) continue;
+    const E = L.extent;
+    for (const f of L.features) {
+      const dens = f.type === 3 ? GREEN(name, f.props) : 0;
+      if (!dens) continue;
+      const r0 = f.rings[0]; if (!r0 || r0.length < 4) continue;
+      const poly = r0.map(([x, y]) => {
+        const cx = Math.min(E, Math.max(0, x)), cy = Math.min(E, Math.max(0, y));
+        return frame.toLocal(pxToLat((t.y + cy / E) * 256, t.z), pxToLon((t.x + cx / E) * 256, t.z));
+      });
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of poly) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+      x0 = Math.max(x0, -R); x1 = Math.min(x1, R); z0 = Math.max(z0, -R); z1 = Math.min(z1, R);
+      if (x0 >= x1 || z0 >= z1) continue;
+      const area = (x1 - x0) * (z1 - z0), n = Math.min(4000, Math.round(area * dens));
+      seed = (Math.abs(Math.round(x0 * 13 + z0 * 7)) % 2147483646) + 1;
+      for (let i = 0; i < n; i++) {
+        const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0);
+        if (Math.hypot(x, z) > R || skip(x, z) || !inside(x, z, poly)) continue;
+        out.push({ x, z, k: 0.7 + rnd() * 0.8 });
+      }
+    }
+  }
+  out.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  return out.slice(0, max);
+}
+
 let tpl = null;
 async function tileTemplate(signal) {
   if (tpl) return tpl;
@@ -72,14 +119,15 @@ async function fetchT(url, signal, ms) {
   finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', stop); }
 }
 
-export async function loadSurround(frame, { R = 1200, skip, max, signal } = {}) {
+export async function loadSurround(frame, { R = 1200, skip, treeSkip, max, signal } = {}) {
   const t = await tileTemplate(signal);
   const tiles = await Promise.all(tilesFor(frame, R).map(async (k) => {
     try {
       const buf = await (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
-      return { ...k, layers: decode(buf, ['building']) };
+      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park']) };
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));
   const buildings = surroundFromTiles(tiles, frame, { R, skip, max });
-  return buildings.length ? { buildings, R } : null;
+  const trees = treesFromTiles(tiles, frame, { R, skip: treeSkip || (() => false), max: Math.round((max || 6000) / 2) });
+  return buildings.length || trees.length ? { buildings, trees, R } : null;
 }
