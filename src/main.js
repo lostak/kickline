@@ -1,4 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
+import { ResScaler } from './perf.js';
 import { createWorld } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle } from './physics.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT } from './tricks.js';
@@ -21,6 +22,7 @@ const store = {
 
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
+const res = new ResScaler();   // dynamic resolution while playing
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
@@ -550,7 +552,9 @@ resize();
 const DT = 1 / 120;
 let acc = 0, last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const raw = now - last;
+  const dt = Math.min(0.05, raw / 1000); last = now;
+  if (g.view === 'play' && settings.autoRes !== false && !document.hidden) { const k = res.sample(raw); if (k != null) scene.setResScale(k); }
   g.time += dt;
   if (g.view === 'play' && s && level) {
     if (!anyModal()) {
