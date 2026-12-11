@@ -119,8 +119,11 @@ function groundStep(world, s, inp, dt, ev) {
   // pushing comes in strokes: the foot is on the ground for the first 45% of each 0.62 s cycle
   const canPush = !s.manual && Math.abs(sp) < PUSH_MAX && n.y > 0.9;
   if ((inp.push && canPush) || (s.pushPhase > 0 && s.pushPhase < 1)) {
-    s.pushPhase = (s.pushPhase || 0) + dt / 0.62;
+    const was = s.pushPhase || 0;
+    s.pushPhase = was + dt / 0.62;
     if (s.pushPhase >= 1) s.pushPhase = inp.push && canPush ? s.pushPhase - 1 : 0;
+    // the foot hits the ground at the start of each stroke: a scuff for the sound
+    if (canPush && s.pushPhase > 0 && (was === 0 || s.pushPhase < was)) ev.push({ type: 'push' });
     if (s.pushPhase > 0 && s.pushPhase < 0.45 && canPush) {
       const dir = Math.abs(sp) > 0.3 ? Math.sign(sp) : 1;
       sp += dir * PUSH_ACCEL * 2.2 * dt;

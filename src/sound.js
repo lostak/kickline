@@ -53,6 +53,7 @@ export class Sound {
   wind(v) { if (this.windG) this.windG.gain.setTargetAtTime(this.on ? Math.min(0.12, Math.max(0, v - 6) / 80) : 0, this.ctx.currentTime, 0.1); }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
+  push() { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }   // shoe scuffing the ground
   pump() { this.burst(250, 'lowpass', 0.3, 0.18); }
   stall() { this.burst(1400, 'bandpass', 0.12, 0.35); this.tone(180, 0.08, 0.15, 'square'); }
   edge() { this.tone(520, 0.2, 0.08, 'sine'); setTimeout(() => this.tone(390, 0.25, 0.07, 'sine'), 120); }

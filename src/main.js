@@ -254,6 +254,7 @@ function handle(evs) {
       case 'slideStart': g.live = ev.name; sound.scrape(true); break;
       case 'slideEnd': g.live = null; sound.scrape(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'pump': sound.pump(); break;
+      case 'push': sound.push(); break;
       case 'edge': sound.edge(); toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
         sound.bail(); g.live = null; combo.hold = false; sound.grind(false);

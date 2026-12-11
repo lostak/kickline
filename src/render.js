@@ -671,7 +671,7 @@ function nameTag(text, color) {
   return sp;
 }
 
-function buildSkater(look = {}) {
+export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
@@ -695,12 +695,18 @@ function buildSkater(look = {}) {
   const skin = new THREE.MeshStandardMaterial({ color: COLORS.skin, roughness: 0.7 });
   const beanie = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.8 });
   const shoe = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
+  // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
+  // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
+  const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
   const legs = [];
-  for (const z of [-0.2, 0.2]) {
-    const leg = new THREE.Group(); leg.position.set(0, 0.86, z * 0.55); leg.rotation.x = z * 0.55;
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.6, 4, 8), pants); m.position.y = -0.37; m.castShadow = true; leg.add(m);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.26), shoe); sh.position.set(0, -0.74, 0); sh.rotation.y = Math.PI / 2; leg.add(sh);
-    body.add(leg); legs.push(leg);
+  for (const z of [-0.1, 0.1]) {
+    const hip = new THREE.Group(); hip.position.set(0, 0.86, z);
+    const th = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, THIGH - 0.08, 4, 8), pants); th.position.y = -THIGH / 2; th.castShadow = true; hip.add(th);
+    const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
+    const sn = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, SHIN - 0.06, 4, 8), pants); sn.position.y = -SHIN / 2; sn.castShadow = true; knee.add(sn);
+    const foot = new THREE.Group(); tilt.add(foot);
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), shoe); sh.position.set(0, 0.035, 0.03); sh.castShadow = true; foot.add(sh);
+    body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
   const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 4, 10), hoodie); chest.position.y = 0.3; chest.scale.z = 1.25; chest.castShadow = true; torso.add(chest);
@@ -728,6 +734,24 @@ function buildSkater(look = {}) {
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
   let bailT = 0, pushW = 0, slideA = 0, tuckW = 0;
+  const NEG_Y = new THREE.Vector3(0, -1, 0), bodyInv = new THREE.Matrix4(), qa = new THREE.Quaternion();
+  const vT = new THREE.Vector3(), vD = new THREE.Vector3(), vP = new THREE.Vector3(), vK = new THREE.Vector3(), vS = new THREE.Vector3();
+  // aim one leg so its ankle reaches `target` (tilt space), knee bending toward `pole` (tilt space)
+  function solveLeg(L, target, pole) {
+    vT.copy(target).applyMatrix4(bodyInv).sub(L.hip.position);
+    vP.copy(pole).transformDirection(bodyInv);
+    const D = Math.min(THIGH + SHIN - 1e-3, Math.max(Math.abs(THIGH - SHIN) + 0.05, vT.length()));
+    vD.copy(vT).normalize();
+    const a = Math.acos(Math.min(1, Math.max(-1, (THIGH * THIGH + D * D - SHIN * SHIN) / (2 * THIGH * D))));
+    vP.addScaledVector(vD, -vP.dot(vD)); if (vP.lengthSq() < 1e-6) vP.set(1, 0, 0); vP.normalize();
+    vK.copy(vD).multiplyScalar(THIGH * Math.cos(a)).addScaledVector(vP, THIGH * Math.sin(a));       // knee, hip-relative
+    vS.copy(vD).multiplyScalar(D).sub(vK).normalize();                                                // shin direction
+    L.hip.quaternion.setFromUnitVectors(NEG_Y, vK.normalize());
+    qa.copy(L.hip.quaternion).invert(); vS.applyQuaternion(qa);
+    L.knee.quaternion.setFromUnitVectors(NEG_Y, vS);
+  }
+  const DECK = 0.115, footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1);
   function update(s, dt, world) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
@@ -766,23 +790,28 @@ function buildSkater(look = {}) {
     const c = Math.max(s.crouch || 0, tuckW);
     body.position.y = (s.grind ? gp.dy : board.position.y * 0.3) - c * 0.28;
     body.position.z = s.grind ? gp.dz * 0.85 : 0;
-    torso.rotation.z = -0.15 - c * 0.35;
-    legs.forEach((l, i) => { l.scale.y = 1 - c * 0.3; l.rotation.x = (i ? 1 : -1) * (0.11 + c * 0.12); l.position.x = 0; });
-    // push stroke: back foot steps off beside the board, sweeps back along the ground, then returns
-    const pp = s.grounded && !s.manual && s.bail <= 0 ? s.pushPhase || 0 : 0;
-    pushW += ((pp > 0 ? 1 : 0) - pushW) * Math.min(1, dt * 10);
-    if (pushW > 0.01) {
-      const contact = pp < 0.45;
-      const swing = contact ? -0.45 + (pp / 0.45) * 1.15 : 0.7 - ((pp - 0.45) / 0.55) * 1.15;
-      const leg = legs[0];
-      leg.position.x = 0.2 * pushW;
-      leg.rotation.x = leg.rotation.x * (1 - pushW) + swing * pushW;
-      leg.scale.y = (1 - c * 0.3) * (1 - pushW) + (contact ? 1.14 : 1.02) * pushW;
-      torso.rotation.z += -0.25 * pushW;
-      legs[1].scale.y *= 1 - 0.12 * pushW;
-    }
+    torso.rotation.set(0, 0, -0.15 - c * 0.35);
+    // push stroke (pushPhase 0..1 per 0.62 s): the body turns to face down the board, weight goes onto
+    // the bent front leg, the back foot steps off beside the board, plants ahead, drives back along the
+    // ground for the first 45% of the stroke, then lifts and swings forward for the next one
+    const pp = s.grounded && !s.manual && !s.grind && !s.powerslide && s.bail <= 0 ? s.pushPhase || 0 : 0;
+    pushW += ((pp > 0 ? 1 : 0) - pushW) * Math.min(1, dt * 9);
+    const pw = pushW * (1 - bailT);
+    const contact = pp < 0.45, u = contact ? pp / 0.45 : (pp - 0.45) / 0.55;
+    const drive = contact ? Math.sin(u * Math.PI) : 0;                    // how hard the foot is driving
+    body.rotation.y = -0.55 * pw;
+    body.position.z += 0.07 * pw;
+    body.position.y -= (0.13 + 0.04 * drive) * pw;
+    torso.rotation.x = 0.18 * pw;
+    torso.rotation.y = -0.45 * pw;
+    torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
     arms[0].rotation.set(-0.5, 0, s.grind ? 0.9 * (s.grind.bal || 0) : 0);
     arms[1].rotation.set(0.5, 0, s.grind ? -0.9 * (s.grind.bal || 0) : 0);
+    if (pw > 0.001) {
+      const sw = Math.sin(pp * Math.PI * 2) * 0.45 * pw;
+      arms[0].rotation.z += sw; arms[1].rotation.z += sw;
+      arms[0].rotation.x += 0.2 * pw; arms[1].rotation.x -= 0.2 * pw;
+    }
     if (s.lip) arms[0].rotation.set(0, 0, -1.6);
     if (s.grab) {
       // which hand grabs where, and how the board is tweaked
@@ -800,6 +829,36 @@ function buildSkater(look = {}) {
     body.rotation.z = -1.35 * bailT;
     body.position.x = 0.4 * bailT;
     board.position.x = -0.5 * bailT;
+    // feet last, once the board and body are posed: on the deck over the bolts, following the board
+    // (but not into a flip: they kick off and tuck), and the push foot on its stroke beside the board
+    board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
+    const pushing = pw > 0.001;
+    for (let i = 0; i < 2; i++) {
+      const L = legs[i], f = footT[i];
+      if (s.flip) f.set(0, DECK + 0.1 + board.position.y, L.z * 2.1 + board.position.z);
+      else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
+      if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
+      f.y += ANKLE;
+    }
+    if (pushing) {
+      const fz = contact ? 0.12 - 0.52 * u : -0.4 + 0.52 * (u * u * (3 - 2 * u));   // plant ahead, drive back, swing forward
+      const fy = contact ? 0.005 : Math.sin(u * Math.PI) * 0.16;
+      footT[0].lerp(tmp.set(0.22, fy + ANKLE, fz), pw);
+    }
+    const onBoard = !s.flip && bailT < 0.01;
+    for (let i = 0; i < 2; i++) {
+      const L = legs[i], back = i === 0;
+      pole.copy(POLE_SIDE).lerp(POLE_FWD, pw * (back ? 1 : 0.6));
+      solveLeg(L, footT[i], pole);
+      L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
+      // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings
+      const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
+      L.foot.rotation.set(0, Math.PI / 2 * (1 - pw * (back ? 0.9 : 0.7)), 0, 'YXZ');
+      qa.setFromEuler(L.foot.rotation);
+      if (onBoard && !(back && pushing)) qa.premultiply(board.quaternion);
+      L.foot.quaternion.copy(qa);
+      if (toe) L.foot.rotateX(toe);
+    }
     void forward;
   }
   return { root, update, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
