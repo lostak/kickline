@@ -42,6 +42,13 @@ const crew = new Crew({
     f.insertAdjacentHTML('afterbegin', `<div class="them"><b>${esc(it.name)}</b> ${esc(it.text)}${it.pts ? ` +${fmt(it.pts)}` : ''}</div>`);
     while (f.children.length > 4) f.lastChild.remove();
   },
+  // skate over to a friend: drop in a couple of metres behind them, facing the same way
+  onGoto: (g2) => {
+    if (!s || !level) return;
+    const yaw = g2.yaw || 0;
+    placeSkater(level.world, s, { x: g2.pos.x - Math.sin(yaw) * 2.5, z: g2.pos.z - Math.cos(yaw) * 2.5, yaw, speed: 0 });
+    g.camPos = null; combo.bail();
+  },
 });
 crew.ready.then((b) => { scene.setBoardColor(b.me().board_color); });
 const sound = new Sound();

@@ -1,16 +1,17 @@
 // The crew layer: your skater profile, joining public or private sessions, the live feed and
 // ghost riders. Works today between tabs of one browser; goes online when net/config.js is set.
 import { backend, COLORS, NAME_RE } from './net/online.js';
-import { Session, MAX_PLAYERS } from './net/session.js';
+import { Session, MAX_PLAYERS, REACTIONS, JAM_MS } from './net/session.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
+const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 
 export class Crew {
-  constructor({ getPlace, onFeed, toast, scene }) {
+  constructor({ getPlace, onFeed, toast, scene, onGoto }) {
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
-    this.onFeed = onFeed; this.toast = toast; this.scene = scene;
+    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {});
     this.session = null; this.info = null;
     this.ready = backend().then((b) => { this.b = b; b.onAuth = () => this.renderCard(); this.renderCard(); return b; });
   }
@@ -104,6 +105,17 @@ export class Crew {
       const it = this.session.feed[0];
       if (it && !it.self) this.onFeed(it);
     }
+    if (what === 'jam') {
+      const j = this.session.jamState();
+      if (j && j.phase === 'countdown') this.toast(`${j.by === this.me().name ? 'You' : j.by} called a 2-minute jam. Most points wins.`, 'good');
+    }
+    if (what === 'jamEnd') {
+      const r = this.session.jamResults();
+      const win = r[0];
+      const mine = r.findIndex((x) => x.you) + 1;
+      this.toast(win && win.pts ? (win.you ? `You won the jam · ${win.pts.toLocaleString()}` : `${win.name} won the jam · ${win.pts.toLocaleString()}. You were #${mine}.`) : 'Jam over. Nobody landed anything.', win && win.you ? 'good' : '');
+      if (win && win.pts) this.session.addFeed({ name: 'Jam', text: `won by ${win.name} with ${win.pts.toLocaleString()}` });
+    }
     if (what === 'peers') {
       const n = this.session.peers.size;
       if (n > this.lastN) this.toast('A skater joined', 'good');
@@ -114,7 +126,7 @@ export class Crew {
 
   render() {
     const tag = $('crewTag');
-    if (tag) { tag.classList.toggle('hide', !this.session); if (this.session) tag.textContent = `${this.info.invite ? 'Private' : 'Open'} session · ${this.session.count} skating`; }
+    if (tag) { tag.classList.toggle('hide', !this.session); if (this.session) tag.textContent = this.tagText(); }
     const body = $('crewBody'); if (!body || $('crew').classList.contains('hide')) return;
     if (!this.session) {
       const place = this.getPlace();
@@ -128,25 +140,61 @@ export class Crew {
     }
     const me = this.me();
     const people = [{ ...me, you: true }, ...[...this.session.peers.values()]];
+    const board = new Map(this.session.standings().map((r) => [r.id, r]));
     body.innerHTML = `
       <div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
-      <div class="crew-list">${people.map((p) => `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}</div>`).join('')}</div>
+      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
+      <div id="jamBox"></div>
+      <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
       ${this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
       <div class="sec">Feed</div>
       <div class="crew-list" style="max-height:180px;overflow:auto">${this.session.feed.slice(0, 12).map((f) => `<div><b>${esc(f.name)}</b> ${esc(f.text)}${f.pts ? ` <span style="margin-left:auto;color:var(--lime)">+${f.pts.toLocaleString()}</span>` : ''}</div>`).join('') || '<p style="font-size:13px;color:var(--dim)">Land something.</p>'}</div>
       <div class="invite"><input id="chatIn" maxlength="140" placeholder="Say something"><button class="btn" id="chatGo">Send</button></div>
       <div class="row"><button class="btn" id="leaveS">Leave session</button></div>`;
     $('leaveS').onclick = () => this.leave();
+    this.renderJam();
+    body.querySelectorAll('[data-react]').forEach((bt) => { bt.onclick = () => { this.session.react(bt.dataset.react); this.render(); }; });
+    body.querySelectorAll('[data-goto]').forEach((bt) => { bt.onclick = () => {
+      const gh = this.session.ghosts().find((x) => x.id === bt.dataset.goto);
+      if (!gh) return this.toast('They haven\'t moved yet', 'bad');
+      this.onGoto(gh.s); $('crew').classList.add('hide');
+    }; });
     $('chatGo').onclick = () => { const v = $('chatIn').value.trim(); if (v) { this.session.chat(v); $('chatIn').value = ''; } };
     if (this.info.invite) $('invCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.inviteLink()); e.target.textContent = 'Copied'; } catch { $('invIn').select(); } };
   }
 
   open() { $('crew').classList.remove('hide'); this.render(); }
 
+  // just the jam box, so a live clock doesn't wipe what you're typing in chat
+  renderJam() {
+    const box = $('jamBox'); if (!box || !this.session) return;
+    const jam = this.session.jamState();
+    box.innerHTML = jam && jam.phase !== 'over'
+      ? `<div class="jam"><b>${jam.phase === 'countdown' ? `Jam starts in ${Math.ceil(jam.left / 1000)}` : jam.phase === 'live' ? `Jam · ${fmtClock(jam.left)} left` : 'Jam · adding up scores'}</b>${jam.results.slice(0, 5).map((r, i) => `<div>${i + 1}. ${esc(r.name)}${r.you ? ' (you)' : ''}<span>${r.pts.toLocaleString()}</span></div>`).join('')}</div>`
+      : `<div class="row"><button class="btn go" id="jamGo">Start a 2-minute jam</button></div>${jam ? `<p style="font-size:12px;color:var(--dim);margin:4px 0 0">Last jam: ${esc(jam.results[0] && jam.results[0].pts ? `${jam.results[0].name} won with ${jam.results[0].pts.toLocaleString()}` : 'no scores')}</p>` : ''}`;
+    if ($('jamGo')) $('jamGo').onclick = () => { this.session.startJam(JAM_MS); this.renderJam(); };
+  }
+
+  tagText() {
+    const base = `${this.info.invite ? 'Private' : 'Open'} session · ${this.session.count} skating`;
+    const j = this.session.jamState();
+    if (!j || j.phase === 'over') return base;
+    if (j.phase === 'countdown') return `Jam starts in ${Math.ceil(j.left / 1000)}`;
+    const i = j.results.findIndex((r) => r.you);
+    return j.phase === 'live' ? `Jam ${fmtClock(j.left)} · you #${i + 1} · ${j.results[i].pts.toLocaleString()}` : 'Jam over · scoring';
+  }
+
   // per frame while playing
   tick(s, dt, world) {
     if (!this.session) return;
     this.session.tick(s);
+    this.tagT = (this.tagT || 0) + dt;
+    if (this.tagT > 0.25) {        // the jam clock on the HUD tag, and the open crew panel
+      this.tagT = 0;
+      const tag = $('crewTag'); if (tag) tag.textContent = this.tagText();
+      const j = this.session.jam;
+      if (j && !$('crew').classList.contains('hide')) this.renderJam();
+    }
     if (this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.session.ghosts(), dt, world);
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
