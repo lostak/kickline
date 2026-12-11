@@ -40,7 +40,7 @@ test('bowl bottoms out at -D and meets the ground at the rim', () => {
   assert.equal(featureHeight(b, 0, 0), -3);
   assert.ok(Math.abs(featureHeight(b, 5 + b.w - 1e-6, 0)) < 1e-3);
   assert.equal(featureHeight(b, 10, 0), null);
-  assert.ok(w.height(-112, 30) === -3);
+  assert.ok(w.height(-112 - 2.9, 30) < -2.4, 'kidney deep end');
 });
 
 test('normals point up on flat ground and sideways on vert', () => {
@@ -57,12 +57,50 @@ test('rails exist for ledges, coping and handrails', () => {
   for (const k of ['ledge', 'coping', 'rail']) assert.ok(kinds.has(k));
   for (const r of w.rails) assert.ok(r.pts.length >= 2);
   // bowl coping sits at ground level on the rim
-  const cop = w.rails.filter((r) => r.kind === 'coping' && Math.abs(r.pts[0][2] - 30) < 12 && r.pts[0][0] < -90);
-  assert.ok(cop.length >= 2);
+  const cop = w.rails.filter((r) => r.kind === 'coping' && r.pts[0][0] < -90 && r.pts[0][0] > -135);
+  assert.ok(cop.length >= 3);
 });
 
 test('spotAt finds the right spot', () => {
   assert.equal(w.spotAt(0, 0).id, 'harbor-plaza');
   assert.equal(w.spotAt(-60, -150).id, 'skyway-bomb');
   assert.equal(w.spotAt(0, 200), null);
+});
+
+test('pools: every shape bottoms out, meets the deck at the coping, and has no steps in its walls', async () => {
+  const { poolShape, poolCoping, POOL_SHAPES, poolSdf } = await import('../src/world.js');
+  for (const kind of POOL_SHAPES) {
+    const p = poolShape(kind, 0, 0, 6);
+    const cop = poolCoping(p);
+    assert.ok(cop.loop && cop.pts.length > 60, kind);
+    for (const [x, , z] of cop.pts) {
+      assert.ok(Math.abs(poolSdf(p, x, z)) < 0.05, `${kind} coping off the rim`);
+      const h = featureHeight(p, x - Math.sign(x - p.cx) * 0.02, z - Math.sign(z - p.cz) * 0.02);
+      assert.ok(h === null || h > -0.6, `${kind} rim height ${h}`);
+    }
+    let min = 0;
+    for (let x = p.bx0; x <= p.bx1; x += 0.25) for (let z = p.bz0; z <= p.bz1; z += 0.25) { const h = featureHeight(p, x, z); if (h !== null) min = Math.min(min, h); }
+    assert.ok(min <= -1.4 && min >= -3.05, `${kind} depth ${min}`);
+    // walk from the centre out: height never jumps more than the vert sliver allows
+    for (let a = 0; a < 6.28; a += 0.4) {
+      let prev = featureHeight(p, p.cx, p.cz) ?? 0;
+      for (let r = 0.1; r < 12; r += 0.05) {
+        const h = featureHeight(p, p.cx + Math.cos(a) * r, p.cz + Math.sin(a) * r) ?? 0;
+        assert.ok(Math.abs(h - prev) < 0.55, `${kind} step ${h - prev} at a=${a} r=${r}`);
+        prev = h;
+      }
+    }
+  }
+});
+
+test('pumping down a transition gains speed', async () => {
+  const { createSkater, step, emptyInput } = await import('../src/physics.js');
+  const run = (push) => {
+    const s = createSkater(w, { x: -112 + 4.5, z: 30, yaw: -Math.PI / 2, speed: 2 });
+    s.pos.y = w.height(s.pos.x, s.pos.z);
+    let top = 0;
+    for (let t = 0; t < 1.2; t += 1 / 120) { step(w, s, { ...emptyInput(), push }, 1 / 120); top = Math.max(top, Math.hypot(s.vel.x, s.vel.y, s.vel.z)); }
+    return top;
+  };
+  assert.ok(run(true) > run(false) + 0.3);
 });

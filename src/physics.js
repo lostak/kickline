@@ -10,7 +10,8 @@ const GRIND_FRICTION = 0.5;
 const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
 const SAVE_TOLERANCE = 1.3;       // up to here a crooked landing turns into a slide save instead of a bail
 const HARD_IMPACT = 24;           // m/s into the surface = bail
-const SLIDE_DECEL = 7.5;          // powerslide braking (m/s²)
+const SLIDE_DECEL = 7.5;
+const PUMP = 3.4;                 // m/s² gained pumping down a transition          // powerslide braking (m/s²)
 
 const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -100,7 +101,7 @@ function softEdge(world, s, dt, ev) {
 
 function groundStep(world, s, inp, dt, ev) {
   const n = world.normal(s.pos.x, s.pos.z);
-  const steerScale = Math.max(0.25, n.y);
+  const steerScale = Math.max(0.65, n.y);         // carve: you can still turn up on the wall
   s.yaw = wrapAngle(s.yaw - inp.steer * TURN_RATE * steerScale * dt);
   let f = norm(tangent(forward(s.yaw), n));
   const side = norm(cross(n, f));
@@ -125,6 +126,11 @@ function groundStep(world, s, inp, dt, ev) {
       sp += dir * PUSH_ACCEL * 2.2 * dt;
     }
   } else s.pushPhase = 0;
+  // pumping: push (W) while dropping down a transition to gain speed, like unweighting in a pool
+  if (inp.push && !s.manual && n.y < 0.985 && n.y > 0.3 && s.vel.y < -0.4 && Math.abs(sp) < 14) {
+    sp += Math.sign(sp || 1) * PUMP * dt;
+    if (!s.pumping) { s.pumping = true; ev.push({ type: 'pump' }); }
+  } else if (n.y >= 0.985) s.pumping = false;
   if (inp.brake && !s.manual) sp *= Math.exp(-2.4 * dt);
   // powerslide: board kicked sideways, wheels scrubbing. Brakes hard; also how slide saves play out.
   const ps = s.powerslide;
@@ -223,7 +229,9 @@ function airMove(world, s, dt, ev, bailing) {
   s.vel.y -= G * dt;
   s.pos = add(s.pos, scale(s.vel, dt));
   if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
-  if (!bailing && s.railCooldown <= 0 && s.vel.y < 2.5 && tryGrind(world, s, prev, ev)) return;
+  // rolling off a lip (no ollie) drops in; it doesn't lock onto the coping you just rolled over
+  const meant = s.air && (s.air.popped || s.air.vert || s.air.t > 0.25);
+  if (!bailing && meant && s.railCooldown <= 0 && s.vel.y < 2.5 && tryGrind(world, s, prev, ev)) return;
   const h = world.height(s.pos.x, s.pos.z);
   if (s.pos.y > h) return;
   if (h - prev.y > 0.45) {                         // flew into the side of something
