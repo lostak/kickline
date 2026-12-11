@@ -84,7 +84,7 @@ function renderPanel() {
       const q = v && v.quality ? `<span class="q q-${v.quality}">${QUALITY[v.quality].label}</span>` : '';
       return `<button class="spot" data-id="${f.id}"><h3>${esc(f.name)}</h3>${q}<p>${esc(f.city)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
     }).join('')}</div></details>`;
-  }).join('') + `<button class="spot" data-id="city"><h3>Kickline City</h3><span class="q q-generated">Fictional</span><p>Six hand-built spots. Works offline.</p></button>`;
+  }).join('') + `<button class="spot" data-id="city"><h3>Kickline City</h3><span class="q q-generated">Fictional</span><p>Seven hand-built spots. Works offline.</p></button>`;
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot').forEach((b) => {
     b.onclick = () => (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free'));

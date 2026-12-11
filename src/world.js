@@ -438,5 +438,18 @@ function spillway() {
   };
 }
 
-export function buildSpots() { return [plaza(), moonBowl(), megaRamp(), miniRamp(), hillBomb(), spillway()]; }
+function vertYard() {
+  // a 3.4 m vert ramp (true vertical at the lip) and two pools behind it: round and keyhole
+  const z0 = 138, z1 = 152, R = 3.4, H = 3.4;
+  const qa = quarter(-8, '-x', z0, z1, R, H, 3), qb = quarter(-2, '+x', z0, z1, R, H, 3);
+  const p1 = poolShape('round', -16, 178, 6), p2 = poolShape('keyhole', 10, 178, 6.5, 1);
+  return {
+    id: 'vert-yard', name: 'Vert Yard', kind: 'Vert', blurb: 'A 3.4 m vert ramp with real vertical, plus a round pool and a keyhole. Pump to the lip, then go up and over.',
+    center: [-3, 162], bounds: [-28, 22, 132, 192], start: { x: -5, z: 145, yaw: Math.PI / 2, speed: 4 },
+    gates: [], par: 0, target: 9000,
+    features: [...qa.features, ...qb.features, p1, p2], rails: [...qa.rails, ...qb.rails, poolCoping(p1), poolCoping(p2)],
+  };
+}
+
+export function buildSpots() { return [plaza(), moonBowl(), megaRamp(), miniRamp(), hillBomb(), spillway(), vertYard()]; }
 export function createWorld() { return new World(buildSpots()); }

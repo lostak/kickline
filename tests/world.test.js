@@ -14,7 +14,7 @@ test('every spot has a start on usable ground and unique ids', () => {
     const b = s.bounds;
     assert.ok(s.start.x >= b[0] && s.start.x <= b[1] && s.start.z >= b[2] && s.start.z <= b[3], `${s.id} start in bounds`);
   }
-  assert.equal(w.spots.length, 6);
+  assert.equal(w.spots.length, 7);
 });
 
 test('spot bounds do not overlap', () => {
@@ -103,4 +103,18 @@ test('pumping down a transition gains speed', async () => {
     return top;
   };
   assert.ok(run(true) > run(false) + 0.3);
+});
+
+test('Vert Yard: the vert ramp reaches true vertical and both pools have coping', () => {
+  const w = createWorld();
+  const sp = w.spot('vert-yard');
+  assert.ok(sp, 'spot exists');
+  // the lip of the -x quarter is at x = -8 - 3.4; just inside it the wall is near vertical
+  const h1 = w.height(-8 - 3.3, 145), h2 = w.height(-8 - 3.39, 145);
+  assert.ok(h2 > 2.6 && h2 - h1 > 0.3, `steep near the lip (${h1.toFixed(2)} -> ${h2.toFixed(2)})`);
+  assert.ok(w.height(-5, 145) < 0.05, 'flat bottom');
+  const pools = sp.features.filter((f) => f.type === 'pool');
+  assert.equal(pools.length, 2);
+  assert.ok(w.height(-16, 178) < -1.5, 'round pool is deep');
+  assert.ok(sp.rails.filter((r) => r.kind === 'coping').length >= 4);
 });
