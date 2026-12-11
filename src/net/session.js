@@ -42,7 +42,7 @@ export class Session {
     for (const p of list) {
       const cur = this.peers.get(p.id);
       if (!cur) { this.peers.set(p.id, { ...p, interp: new Interp() }); changed = true; }
-      else if (cur.name !== p.name || cur.color !== p.color) { Object.assign(cur, { name: p.name, color: p.color }); changed = true; }
+      else if (cur.name !== p.name || cur.color !== p.color || cur.look !== p.look) { Object.assign(cur, { name: p.name, color: p.color, look: p.look }); changed = true; }
     }
     // transports repeat the peer list as a heartbeat: only tell the UI when it actually changed
     if (changed) this.onChange('peers');
@@ -132,7 +132,7 @@ export class Session {
       if (!b.length) continue;
       if (p.offset === undefined || Math.abs(b[b.length - 1].t + p.offset - now) > 500) p.offset = now - b[b.length - 1].t;
       const st = p.interp.sample(now - p.offset);
-      if (st) out.push({ id: p.id, name: p.name, color: p.color, s: st });
+      if (st) out.push({ id: p.id, name: p.name, color: p.color, look: typeof p.look === 'string' ? p.look : '', s: st });
     }
     return out;
   }

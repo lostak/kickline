@@ -18,7 +18,7 @@ export class Crew {
   }
 
   // one connection per tab (the same account in two tabs is two riders)
-  me() { const p = this.b.me(); this.tab = this.tab || Math.random().toString(36).slice(2, 8); return { id: `${p.id}:${this.tab}`, user: p.id, name: p.skater_name, color: p.board_color }; }
+  me() { const p = this.b.me(); this.tab = this.tab || Math.random().toString(36).slice(2, 8); return { id: `${p.id}:${this.tab}`, user: p.id, name: p.skater_name, color: p.board_color, look: this.lookIds ? this.lookIds() : '' }; }
 
   // ---- the skater card on the globe panel ----
   renderCard() {

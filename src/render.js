@@ -1,4 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
+import { gearById } from './progress.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { forward } from './physics.js';
@@ -639,6 +640,7 @@ export class Scene3D {
         this.ghosts.set(g.id, gh);
       }
       if (g.name && g.name !== gh.name) { gh.sk.root.remove(gh.tag); gh.tag = nameTag(g.name, g.color || '#58c4ff'); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0); gh.name = g.name; }
+      if (g.look !== gh.look) { gh.look = g.look; gh.sk.setGear(lookFromIds(g.look)); }
       gh.sk.update({ ...g.s, time: performance.now() / 1000 }, dt, world || this.world);
     }
     for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); this.ghosts.delete(id); }
@@ -910,6 +912,13 @@ export function buildSkater(look = {}) {
     }
   }
   return { root, update, setGear, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+}
+
+// a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)
+function lookFromIds(str) {
+  const out = {};
+  for (const id of String(str || '').split(',').slice(0, 8)) { const g = gearById(id.trim()); if (g && !out[g.slot]) out[g.slot] = g; }
+  return out;
 }
 
 // a little canvas texture for the underside of special decks

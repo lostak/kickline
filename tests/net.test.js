@@ -116,4 +116,7 @@ test('a repeated peer list (heartbeat) does not re-render the crew panel', async
   assert.equal(peerChanges, n);
   a.syncPeers([{ id: 'b', name: 'Bo2' }]);
   assert.equal(peerChanges, n + 1);
+  a.syncPeers([{ id: 'b', name: 'Bo2', look: 'deck-sky,hat-crown' }]);
+  assert.equal(peerChanges, n + 2);
+  assert.equal(a.peers.get('b').look, 'deck-sky,hat-crown');
 });
