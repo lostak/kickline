@@ -106,6 +106,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const c = centroid(pts);
       if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD) continue;
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
+      if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
       const h = buildingHeight(t);
       const f = polyFeature(pts, h);
       extra.push(f); buildings.push({ pts, h, id: el.id });

@@ -50,6 +50,8 @@ test('mapped OSM features take priority and set the quality badge', () => {
     { type: 'way', id: 2, tags: { barrier: 'wall', height: '0.5' }, geometry: [geo(-15, -6), geo(-5, -6)] },
     { type: 'way', id: 3, tags: { building: 'yes', 'building:levels': '3' }, geometry: [geo(60, 60), geo(80, 60), geo(80, 75), geo(60, 75), geo(60, 60)] },
     { type: 'node', id: 4, lat: geo(70, -60).lat, lon: geo(70, -60).lon, tags: { natural: 'tree' } },
+    // a building the park sits under (like an undercroft): must not become a solid block over the park
+    { type: 'way', id: 5, tags: { building: 'yes', 'building:levels': '4' }, geometry: [geo(-50, -40), geo(50, -40), geo(50, 40), geo(-50, 40), geo(-50, -40)] },
   ];
   const lv = assembleLevel({ id: 'way/77', name: 'Test Park', lat: LAT, lon: LON, ring, parkTags: { 'skatepark:bowl': 'yes' }, around, terrain: null, lidar: null });
   assert.equal(lv.quality, 'mapped');
