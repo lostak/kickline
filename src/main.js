@@ -5,7 +5,7 @@ import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progre
 import { createWorld } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle } from './physics.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT } from './tricks.js';
-import { dailyChallenge, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
+import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
@@ -190,12 +190,19 @@ function startSpot(sp, mode) {
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
   g.sessionT = 0; g.check = null; g.live = null;
   g.daily = mode === 'daily' ? { done: {}, t: SESSION_SECONDS, over: false } : null;
+  g.park = null;
+  if (mode === 'free') {
+    const pk = level.key === 'city' ? 'city:' + sp.id : level.key;
+    const ch = parkGoals(pk, sp.target || 6000, level.key === 'city' ? sp.id : pk);
+    const done = {}; for (const id of prog.starsAt(pk)) done[id] = true;
+    g.park = { key: pk, ch, done };
+  }
   scene.setGates(sp.id, mode === 'free' ? 0 : 999);
   const q = level.quality;
   $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = level.key === 'city' ? sp.name : level.spot.name;
   $('hNotes').textContent = level.key === 'city' ? sp.blurb : (level.notes || []).join(' · ');
-  $('dgoals').classList.toggle('hide', mode !== 'daily');
+  $('dgoals').classList.toggle('hide', !g.daily && !g.park);
   renderGoals();
   $('feed').innerHTML = '';
   g.view = 'play';
@@ -217,8 +224,20 @@ function saveBest() {
 }
 
 function renderGoals() {
-  if (!g.daily) return;
-  $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join('');
+  if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join(''); return; }
+  if (!g.park) return;
+  const n = Object.keys(g.park.done).length;
+  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join('');
+}
+// park goals (free skate): each goal is a star, kept forever
+function parkGoal(ev) {
+  const P = g.park; if (!P) return;
+  for (const id of checkGoals(P.ch, P.done, ev, combo.score)) {
+    if (!prog.star(P.key, id)) continue;
+    const n = prog.starsAt(P.key).length;
+    toast(n === 3 ? 'All three park stars ★★★' : `Park star ${'★'.repeat(n)}`, 'good'); sound.goal();
+    renderGoals(); saveProgress(); syncProgress();
+  }
 }
 
 function endDaily() {
@@ -286,6 +305,7 @@ function addTrick(t) {
   const added = combo.add(t);
   if (t.landing) landTag(t.landing);
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
+  parkGoal({ kind: 'trick', name: t.name });
   return added;
 }
 
@@ -298,6 +318,7 @@ function banked(res) {
   f.insertAdjacentHTML('afterbegin', `<div><b>+${fmt(res.value)}</b> ${esc(res.label)}${res.mult > 1 ? ` ×${res.mult}` : ''}</div>`);
   while (f.children.length > 4) f.lastChild.remove();
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
+  parkGoal({ kind: 'bank', count: res.count });
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
 }
 
@@ -520,7 +541,7 @@ let progT = 0, saveT = 0, syncT = 0;
 const unlockQ = [];
 function progTick(dt) {
   progT += dt; saveT += dt; syncT += dt;
-  if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); }
+  if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); parkGoal(null); }
   if (saveT > 5 && prog.dirty) { saveT = 0; saveProgress(); }
   if (syncT > 45) { syncT = 0; syncProgress(); }
 }
@@ -562,6 +583,7 @@ function openLocker() {
   const lockText = (gr) => (gr.unlock.level ? `Level ${gr.unlock.level}` : (ACHIEVEMENTS.find((a) => a.id === gr.unlock.ach) || {}).name);
   $('lockerBody').innerHTML = `
     <div class="lv"><b>Level ${L.level}</b><span>${L.need ? `${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP to level ${L.level + 1}` : 'Max level'}</span><i><u style="width:${L.need ? Math.round(100 * L.into / L.need) : 100}%"></u></i></div>
+    <div class="lv"><b>★ ${prog.stat('stars')}</b><span>park stars · ${prog.stat('fullParks')} parks with all three · ${prog.stat('parks')} parks skated</span></div>
     <div class="sec">Gear</div>
     ${SLOTS.map((slot) => `<div class="slot"><span>${slotName[slot]}</span><div class="gear">${prog.gear(slot).map((gr) => {
       const ok = prog.unlocked(gr), on = look[slot].id === gr.id;

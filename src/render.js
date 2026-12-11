@@ -899,6 +899,7 @@ function deckPattern(kind, color) {
   if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
   if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
   if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }
+  if (kind === 'stars') { x.fillStyle = '#fff4b0'; for (let i = 0; i < 22; i++) { const px = (i * 37) % 30 + 1, py = (i * 53) % 124 + 2, r = i % 5 === 0 ? 2 : 1; x.fillRect(px - r / 2, py - r / 2, r, r); } x.fillStyle = '#ffd84d'; x.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 3.5 : 8; x.lineTo(16 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } x.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   patterns.set(key, t); return t;
 }

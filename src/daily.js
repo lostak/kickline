@@ -54,6 +54,24 @@ export function dailyChallenge(key, spots) {
   };
 }
 
+// Park goals: three permanent goals for any park, the same for everyone, earned once each (a star).
+export function hashKey(k) { let h = 2166136261; for (const c of String(k)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+export function parkGoals(key, target = 6000, poolKey = key) {
+  const r = rng(hashKey(key));
+  const pool = TRICK_GOALS[poolKey] || GENERIC_GOALS;
+  const trick = pool[Math.floor(r() * pool.length)];
+  const score = Math.max(2000, Math.round((target * (1.2 + r() * 0.6)) / 500) * 500);
+  const n = 4 + Math.floor(r() * 4);
+  return {
+    key,
+    goals: [
+      { id: 'score', type: 'score', n: score, label: `Score ${score.toLocaleString('en-US')} in one session` },
+      { id: 'trick', type: 'trick', name: trick, label: trick === 'Grind' ? 'Land any grind' : trick === 'Slide' ? 'Land any slide' : `Land a ${trick}` },
+      { id: 'combo', type: 'combo', n, label: `Land a ${n}-trick combo` },
+    ],
+  };
+}
+
 // Update goal completion from a game event. Returns ids newly completed.
 export function checkGoals(ch, done, ev, totalScore) {
   const fresh = [];

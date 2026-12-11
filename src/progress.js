@@ -47,6 +47,10 @@ export const ACHIEVEMENTS = [
   A('crew-1', 'Crew', 'Skate in a session with someone else.', 'sessions', 1, 200),
   A('jam-1', 'Jam Winner', 'Win a jam.', 'jamsWon', 1, 600, 'hat-crown'),
   A('bail-50', 'Slam Club', 'Bail 50 times. It happens.', 'bails', 50, 150, 'shoes-taped'),
+  A('stars-1', 'Gold Star', 'Earn a park star (each park has three goals).', 'stars', 1, 100),
+  A('stars-15', 'Star Chart', 'Earn 15 park stars.', 'stars', 15, 600, 'deck-stars'),
+  A('stars-60', 'All-Star', 'Earn 60 park stars.', 'stars', 60, 1800, 'hoodie-star'),
+  A('clean-5', 'Full Set', 'Earn all three stars at 5 parks.', 'fullParks', 5, 900, 'wheels-star'),
   A('tutorial', 'Schooled', 'Finish the tutorial.', 'tutorial', 1, 150),
 ];
 
@@ -92,6 +96,9 @@ export const GEAR = [
   G('hat-none', 'hat', 'No hat', '', { level: 10 }),
   G('shoes-white', 'shoes', 'White', '#f2f2f2', { level: 1 }),
   G('shoes-black', 'shoes', 'Black', '#202024', { level: 6 }),
+  G('deck-stars', 'deck', 'Constellation', '#1b2a6b', { ach: 'stars-15' }, { pattern: 'stars' }),
+  G('hoodie-star', 'hoodie', 'All-Star', '#ffd84d', { ach: 'stars-60' }, { glow: 0.15 }),
+  G('wheels-star', 'wheels', 'Starlight', '#fff4b0', { ach: 'clean-5' }, { glow: 0.6 }),
   G('shoes-taped', 'shoes', 'Taped Up', '#9aa0a8', { ach: 'bail-50' }),
   G('shoes-gold', 'shoes', 'Gold', '#ffcc33', { ach: 'perfect-250' }, { glow: 0.3 }),
 ];
@@ -104,7 +111,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], look: { ...DEFAULT_LOOK }, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -116,6 +123,7 @@ export function mergeProgress(a, b) {
   for (const k of [...COUNTERS, ...BESTS]) out.stats[k] = Math.max(a.stats?.[k] || 0, b.stats?.[k] || 0);
   out.parks = [...new Set([...(a.parks || []), ...(b.parks || [])])];
   out.done = [...new Set([...(a.done || []), ...(b.done || [])])];
+  for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
   out.look = { ...DEFAULT_LOOK, ...(newer.look || {}) };
   out.updated = Math.max(a.updated || 0, b.updated || 0);
@@ -131,7 +139,21 @@ export class Progress {
   }
   get xp() { return this.d.xp; }
   get level() { return levelFor(this.d.xp); }
-  stat(k) { return k === 'parks' ? this.d.parks.length : this.d.stats[k] || 0; }
+  stat(k) {
+    if (k === 'parks') return this.d.parks.length;
+    if (k === 'stars') return Object.values(this.d.stars).reduce((n, ids) => n + ids.length, 0);
+    if (k === 'fullParks') return Object.values(this.d.stars).filter((ids) => ids.length >= 3).length;
+    return this.d.stats[k] || 0;
+  }
+  starsAt(key) { return this.d.stars[key] || []; }
+  // a park goal met: returns true the first time (40 XP, +150 for the third)
+  star(key, goalId) {
+    if (!key) return false;
+    const have = this.d.stars[key] || (this.d.stars[key] = []);
+    if (have.includes(goalId)) return false;
+    have.push(goalId); this.addXp(have.length === 3 ? 190 : 40);
+    return true;
+  }
   has(achId) { return this.d.done.includes(achId); }
   unlocked(g) {
     if (!g) return false;

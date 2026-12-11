@@ -75,6 +75,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #hud .tc{position:absolute;left:50%;top:calc(14px + var(--sat));transform:translateX(-50%);padding:8px 14px;min-width:220px;text-align:center}
 #timer{font-size:22px}.prog{height:5px;border-radius:5px;background:rgba(255,255,255,.15);margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--lime)}
 #dgoals{font-size:12px;margin-top:6px;gap:3px;text-align:left}
+#dgoals .stars-h{color:var(--lime);font-weight:700;letter-spacing:.04em}#dgoals .stars-h::before{display:none}
+#dgoals li.star::before{content:"☆";border:0;width:auto;height:auto;color:var(--dim);line-height:1}#dgoals li.star.ok::before{content:"★";background:none;color:#ffd84d}
 #combo{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;width:min(92vw,720px);text-shadow:0 2px 12px rgba(0,0,0,.6)}
 #combo .lbl{font-weight:700;font-size:clamp(15px,2.4vw,20px)}#combo .val{font-size:clamp(26px,5vw,40px);color:var(--lime)}
 #toast{position:absolute;left:50%;top:40%;transform:translateX(-50%);font:700 clamp(22px,4vw,34px) "Chakra Petch",sans-serif;text-align:center;text-shadow:0 2px 14px rgba(0,0,0,.7);transition:opacity .3s;opacity:0;width:90vw}
