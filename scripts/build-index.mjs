@@ -111,6 +111,7 @@ function write(list) {
   if (list.length < 5000) { console.error(`Only ${list.length} parks; refusing to overwrite the index.`); process.exit(1); }
   const parksOut = { v: 1, generated: new Date().toISOString(), source: '© OpenStreetMap contributors, ODbL', n: list.length,
     parks: list.map((p) => [Math.round(p.lon * 1e5), Math.round(p.lat * 1e5), p.id, p.name]) };
+  mkdirSync('data', { recursive: true });
   writeFileSync('data/parks.json', JSON.stringify(parksOut));
   const c = cities(list);
   writeFileSync('data/cities.json', JSON.stringify({ v: 1, generated: parksOut.generated, source: 'GeoNames, CC BY 4.0', fields: ['lonE4', 'latE4', 'name', 'cc', 'pop', 'hasPark'], cities: c }));
