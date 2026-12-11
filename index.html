@@ -160,6 +160,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 .fpin.small span{font-size:0;padding:5px}
 #search{display:flex;gap:6px}#search input{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:16px Manrope;padding:0 12px}
 #gStatus{font-size:13px;color:var(--dim);min-height:1.3em}
+#recapCard{font-size:13px;padding:8px 10px;border-radius:10px;background:rgba(200,255,46,.08);border:1px solid rgba(200,255,46,.35)}#recapCard b{color:var(--lime)}
 #attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:60vw}
 .q{font:700 11px Manrope;padding:2px 8px;border-radius:999px;align-self:center;white-space:nowrap}
 .q-lidar{background:#c8ff2e;color:#14160a}.q-mapped{background:#58c4ff;color:#06202e}.q-generated{background:rgba(255,255,255,.16);color:var(--ink)}
@@ -195,6 +196,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div id="panel" class="glass">
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
+    <div id="recapCard" class="hide"></div>
     <div id="skaterCard"></div>
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>

@@ -108,7 +108,7 @@ function renderPanel() {
 }
 
 function showGlobe() {
-  if (g.view === 'play') saveBest();
+  if (g.view === 'play') { recap(); saveBest(); }
   crew.leave(true);
   if (tut) { tut = null; renderTut(); }
   g.view = 'globe'; g.mode = 'free';
@@ -120,6 +120,16 @@ function showGlobe() {
   globe.resize();
   passport();
   if (level && level.lat !== undefined) globe.fly(level.lat, level.lon, 16.5);
+}
+// a one-line summary when you leave a park after a real session
+function recap() {
+  const R = g.recap; if (!R || g.mode !== 'free') return;
+  const secs = (performance.now() - R.t0) / 1000; if (secs < 30) return;
+  const parts = [`${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')} at ${R.name}`];
+  if (combo.bestCombo) parts.push(`best line ${fmt(combo.bestCombo.value)}`);
+  const xp = prog.xp - R.xp; if (xp > 0) parts.push(`+${fmt(xp)} XP`);
+  const st = prog.stat('stars') - R.stars; if (st > 0) parts.push(`+${st} ★`);
+  const el = $('recapCard'); el.innerHTML = `<b>Last session</b> ${esc(parts.join(' · '))}`; el.classList.remove('hide');
 }
 // parks you've skated: gold on the globe, stars on the featured pins and in the park popup
 function passport() { globe.setVisited(prog.d.parks, (k) => prog.starsAt(k).length); }
@@ -201,6 +211,7 @@ function startSpot(sp, mode) {
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
   g.sessionT = 0; g.check = null; g.live = null;
   g.daily = mode === 'daily' ? { done: {}, t: SESSION_SECONDS, over: false } : null;
+  g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
   g.park = null;
   if (mode === 'free') {
     const pk = level.key === 'city' ? 'city:' + sp.id : level.key;
@@ -647,9 +658,9 @@ renderLevelChip();
 
 // ---------------- HUD ----------------
 let toastTimer = 0;
-function toast(msg, cls = '') {
+function toast(msg, cls = '', ms = 1500) {
   const t = $('toast'); t.textContent = msg; t.className = cls; t.style.opacity = 1;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.opacity = 0; }, 1500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.opacity = 0; }, ms);
 }
 function clock(t) { const m = Math.floor(t / 60), sec = t - m * 60; return `${m}:${sec.toFixed(2).padStart(5, '0')}`; }
 
