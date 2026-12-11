@@ -14,17 +14,50 @@ export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map
 
 const cache = new Map();
 
-export async function overpass(query, signal) {
+// A signal that aborts when the caller's does, or after ms. Every network call gets one,
+// so a slow server can never hang the loading screen.
+export function timeoutSignal(signal, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(new Error('timeout')), ms);
+  if (signal) {
+    if (signal.aborted) ctrl.abort(signal.reason);
+    else signal.addEventListener('abort', () => ctrl.abort(signal.reason), { once: true });
+  }
+  ctrl.signal.addEventListener('abort', () => clearTimeout(t), { once: true });
+  return { signal: ctrl.signal, done: () => clearTimeout(t) };
+}
+
+// Persistent cache (Cache Storage) so a park you've skated loads instantly next time.
+const CACHE_NAME = 'kickline-data-v1';
+const cacheKey = (q) => `https://cache.kickline.local/overpass/${encodeURIComponent(q).slice(0, 1800)}/${q.length}`;
+async function cacheGet(q) {
+  try { if (!self.caches) return null; const c = await caches.open(CACHE_NAME); const r = await c.match(cacheKey(q)); return r ? await r.json() : null; } catch { return null; }
+}
+async function cachePut(q, json) {
+  try { if (!self.caches) return; const c = await caches.open(CACHE_NAME); await c.put(cacheKey(q), new Response(JSON.stringify(json), { headers: { 'Content-Type': 'application/json' } })); } catch { /* storage full or blocked */ }
+}
+
+let bestMirror = 0;
+export async function overpass(query, signal, ms = 15000) {
   if (cache.has(query)) return cache.get(query);
+  const stored = await cacheGet(query);
+  if (stored) { cache.set(query, stored); return stored; }
   let lastErr;
-  for (const url of OVERPASS) {
+  const start = Date.now();
+  for (let k = 0; k < OVERPASS.length; k++) {
+    if (k && Date.now() - start > ms * 1.6) break;      // overall budget, not per mirror
+    const i = (bestMirror + k) % OVERPASS.length;
+    const t = timeoutSignal(signal, ms);
     try {
-      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal });
+      const res = await fetch(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: t.signal });
       if (!res.ok) throw new Error('Overpass ' + res.status);
       const json = await res.json();
+      t.done();
+      bestMirror = i;
       cache.set(query, json);
+      cachePut(query, json);
       return json;
-    } catch (e) { if (signal && signal.aborted) throw e; lastErr = e; }
+    } catch (e) { t.done(); if (signal && signal.aborted) throw e; lastErr = e; }
   }
   throw lastErr || new Error('Overpass unavailable');
 }
@@ -59,7 +92,7 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
   const q1 = `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)});out geom tags;`;
   let park = null;
   try {
-    const j = await overpass(q1, signal);
+    const j = await overpass(q1, signal, 12000);
     const cands = j.elements.filter((el) => el.type !== 'node' || !j.elements.some((o) => o.type !== 'node'));
     if (wantId) park = j.elements.find((el) => `${el.type}/${el.id}` === wantId) || null;
     if (!park && cands.length) {
@@ -73,26 +106,40 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
   const q2 = `[out:json][timeout:30];(
     way["building"](around:${radius},${c.lat},${c.lon});
     relation["building"](around:${radius},${c.lat},${c.lon});
-    way["highway"="steps"](around:90,${c.lat},${c.lon});
-    way["barrier"~"^(wall|retaining_wall|handrail|guard_rail)$"](around:90,${c.lat},${c.lon});
+    way["highway"~"^(steps|primary|secondary|tertiary|residential|unclassified|living_street|trunk)$"](around:${radius},${c.lat},${c.lon});
+    way["barrier"~"^(wall|retaining_wall|handrail|guard_rail)$"](around:${radius},${c.lat},${c.lon});
+    node["amenity"="bench"](around:${radius},${c.lat},${c.lon});
     nwr["skatepark"](around:150,${c.lat},${c.lon});
     nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
     nwr["playground"~"skate|ramp|halfpipe|bowl"](around:150,${c.lat},${c.lon});
     node["natural"="tree"](around:${radius},${c.lat},${c.lon});
-  );out geom tags 3000;`;
+  );out geom tags 9000;`;
   let around = [];
-  try { around = (await overpass(q2, signal)).elements; } catch (e) { if (signal && signal.aborted) throw e; }
+  try { around = (await overpass(q2, signal, 25000)).elements; } catch (e) {
+    if (signal && signal.aborted) throw e;
+    // big city, slow server: settle for the blocks right around the park
+    progress('Busy map server, loading a smaller area');
+    const r2 = Math.min(radius, 220);
+    const q3 = `[out:json][timeout:15];(
+      way["building"](around:${r2},${c.lat},${c.lon});
+      way["highway"~"^(steps|primary|secondary|tertiary|residential|unclassified|living_street)$"](around:${r2},${c.lat},${c.lon});
+      nwr["skatepark"](around:150,${c.lat},${c.lon});
+      nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
+    );out geom tags 3000;`;
+    try { around = (await overpass(q3, signal, 12000)).elements; } catch (e2) { if (signal && signal.aborted) throw e2; }
+  }
   return { park, ring, center: c, around };
 }
 
 // ---------- images ----------
-function loadImage(url, signal) {
+function loadImage(url, signal, ms = 12000) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('image ' + url));
-    if (signal) signal.addEventListener('abort', () => { img.src = ''; reject(new Error('aborted')); });
+    const t = setTimeout(() => { img.src = ''; reject(new Error('image timeout')); }, ms);
+    img.onload = () => { clearTimeout(t); resolve(img); };
+    img.onerror = () => { clearTimeout(t); reject(new Error('image ' + url)); };
+    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); img.src = ''; reject(new Error('aborted')); });
     img.src = url;
   });
 }
@@ -110,7 +157,7 @@ export async function loadTerrain(frame, R, signal) {
   const g = cv.getContext('2d', { willReadFrequently: true });
   const jobs = [];
   for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
-    jobs.push(loadImage(tileUrl(TERRAIN_URL, z, tx, ty), signal).then((img) => g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256)));
+    jobs.push(loadImage(tileUrl(TERRAIN_URL, z, tx, ty), signal, 10000).then((img) => g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256)));
   }
   await Promise.all(jobs);
   const data = g.getImageData(0, 0, W, H).data;
@@ -145,10 +192,12 @@ export async function loadLidar(frame, box, signal) {
   let vals = null;
   for (const fmt of ['bsq', 'tiff']) {
     try {
-      const res = await fetch(`${base}&format=${fmt}`, { signal });
-      if (!res.ok) continue;
+      const t = timeoutSignal(signal, 12000);
+      const res = await fetch(`${base}&format=${fmt}`, { signal: t.signal });
+      if (!res.ok) { t.done(); continue; }
       const buf = await res.arrayBuffer();
-      if (fmt === 'bsq' && buf.byteLength === W * H * 4) vals = new Float32Array(buf.slice(0));
+      t.done();
+      if (fmt === 'bsq' && buf.byteLength >= W * H * 4) vals = new Float32Array(buf.slice(0, W * H * 4));   // the server pads the end
       else if (fmt === 'tiff') vals = await readTiffFloat32(buf, W, H);
       if (vals) break;
     } catch (e) { if (signal && signal.aborted) throw e; }
@@ -182,11 +231,11 @@ export async function loadLidar(frame, box, signal) {
 }
 
 // Satellite imagery stitched into one canvas, with a function mapping local (x,z) to texture uv.
-export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}) {
+export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}, maxPx = 4096) {
   const pts = [frame.toGeo(-R, -R), frame.toGeo(R, -R), frame.toGeo(-R, R), frame.toGeo(R, R)];
   let z = maxZoom;
-  const span = (zz) => { const px = pts.map((p) => lonToPx(p.lon, zz)); return Math.max(...px) - Math.min(...px); };
-  while (z > 15 && span(z) > 3400) z--;
+  const span = (zz) => { const px = pts.map((p) => lonToPx(p.lon, zz)), py = pts.map((p) => latToPx(p.lat, zz)); return Math.max(Math.max(...px) - Math.min(...px), Math.max(...py) - Math.min(...py)) + 512; };
+  while (z > 14 && span(z) > maxPx) z--;
   const px = pts.map((p) => lonToPx(p.lon, z)), py = pts.map((p) => latToPx(p.lat, z));
   const tx0 = Math.floor(Math.min(...px) / 256), tx1 = Math.floor(Math.max(...px) / 256);
   const ty0 = Math.floor(Math.min(...py) / 256), ty1 = Math.floor(Math.max(...py) / 256);

@@ -60,6 +60,8 @@ export const LIPS = {
   l: { name: 'Disaster', pts: 500 }, r: { name: 'Blunt to Fakie', pts: 600 },
 };
 export const REVERT = { name: 'Revert', pts: 150 };
+export const POWERSLIDE = { name: 'Powerslide', pts: 150 };
+export const SLIDE_SAVE = { name: 'Slide Save', pts: 100 };
 
 export const COMBO_WINDOW = 1.6;     // seconds on the ground before a combo banks
 const MULTS = ['', '', 'Double ', 'Triple ', 'Quad '];
@@ -139,6 +141,8 @@ export function moveBook() {
   add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
   for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
   add('Reverts', 'L right after a vert landing', REVERT);
+  add('Powerslides', 'hold Shift while rolling', POWERSLIDE);
+  add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });
   rows.push({ group: 'Doubles', input: 'same flip input twice in one air', name: 'Double / Triple …', pts: 0 });
   return rows;

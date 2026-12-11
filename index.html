@@ -49,6 +49,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .spot:hover,.spot:focus-visible{background:rgba(200,255,46,.1);border-color:rgba(200,255,46,.5)}
 .spot h3{font-size:18px}.spot .k{color:var(--lime);font-size:12px;font-weight:700;align-self:center}
 .spot p{grid-column:1/-1;margin:0;color:var(--dim);font-size:13px;line-height:1.4}
+.reg{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.reg summary{cursor:pointer;padding:10px 14px;font:700 15px "Chakra Petch",sans-serif;list-style:none;display:flex;justify-content:space-between}.reg summary::-webkit-details-marker{display:none}.reg summary span{color:var(--dim);font-weight:400}.reg[open] summary{color:var(--lime)}.regl{display:grid;gap:6px;padding:0 8px 8px}.regl .spot{padding:9px 12px}.regl .spot h3{font-size:16px}
 .spot .best{grid-column:1/-1;font-size:12px;color:var(--ink);opacity:.8}
 .sec{font-size:13px;color:var(--dim);font-weight:700;margin:4px 2px -4px}
 #hint{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);white-space:nowrap;pointer-events:none}
@@ -86,7 +87,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #knob{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px;border-radius:50%;background:rgba(200,255,46,.85)}
 #tbtns{position:absolute;right:calc(18px + var(--sar));bottom:calc(26px + var(--sab));display:grid;grid-template-columns:repeat(3,64px);gap:10px;pointer-events:auto;touch-action:none}
 #tbtns button{height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(16,18,40,.5);font:700 12px "Chakra Petch";user-select:none;-webkit-user-select:none}
-#tbtns .ol{grid-column:2/4;grid-row:2;border-radius:32px;background:rgba(200,255,46,.85);color:#14160a;font-size:16px}
+#tbtns .ol{grid-column:1/4;grid-row:3;border-radius:32px;background:rgba(200,255,46,.85);color:#14160a;font-size:16px}
 #tbtns button.on{background:var(--lime);color:#14160a}
 body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:6px}
 body.touch #tools button{min-height:40px;min-width:58px;padding:0 6px;font-size:11px}
@@ -113,6 +114,7 @@ body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:12px;font:600 15px Manrope}
 .big{font-size:52px;color:var(--lime)}
 
+#space{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}#space.hide{display:none}
 #globe{position:fixed;inset:0}
 #globe.hide{display:none}
 .maplibregl-ctrl-top-left{top:calc(110px + var(--sat))}
@@ -120,7 +122,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 .maplibregl-popup-content b{font:700 18px "Chakra Petch",sans-serif}.maplibregl-popup-content p{margin:4px 0 10px;color:var(--dim);font-size:13px}
 .maplibregl-popup-tip{border-top-color:#141833!important;border-bottom-color:#141833!important}
 .maplibregl-popup-close-button{color:var(--ink);font-size:20px;width:32px;height:32px}
-.fpin{border:0;background:none;padding:0 0 9px;cursor:pointer;position:relative}
+.fpin{border:0;background:none;padding:0 0 9px;cursor:pointer}
 .fpin span{display:block;background:var(--hot);color:#fff;font:700 12px "Chakra Petch",sans-serif;padding:5px 9px;border-radius:999px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 .fpin::after{content:"";position:absolute;left:50%;bottom:0;width:2px;height:9px;background:var(--hot)}
 .fpin.small span{font-size:0;padding:5px}
@@ -153,6 +155,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 
 <div id="load"><div><h1>Kick<span style="color:var(--lime)">line</span></h1><p>Loading the globe…</p><div class="bar"><i id="loadbar"></i></div></div></div>
 
+<canvas id="space" aria-hidden="true"></canvas>
 <div id="globe"></div>
 <div id="attrib"></div>
 <div id="map" class="hide">
@@ -198,14 +201,14 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div id="stick"><div id="knob"></div></div>
   <div id="tbtns">
     <button data-k="flip">FLIP</button><button data-k="shove">SHOVE</button><button data-k="special">SPECIAL</button>
-    <button data-k="grab">GRAB</button><button data-k="ollie" class="ol">OLLIE</button>
+    <button data-k="grab">GRAB</button><button data-k="slide">SLIDE</button><button data-k="ollie" class="ol">OLLIE</button>
   </div>
 </div>
 
 <div class="modal hide" id="help"><div class="glass">
   <h2>Controls</h2>
   <div class="keys" id="keyList"></div>
-  <p style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Tricks only count if you land lined up with your roll, forwards or fakie. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
+  <p style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
   <p style="color:var(--dim);font-size:14px">Touch: the left pad steers, pushes and picks the direction; hold OLLIE and release to pop; FLIP, SHOVE and SPECIAL in the air; hold GRAB. Gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
   <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
 </div></div>

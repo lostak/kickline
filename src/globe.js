@@ -1,6 +1,9 @@
 // The world picker: a 3D satellite globe (MapLibre) with skatepark pins, search and "skate here".
 import { IMAGERY_URL, TERRAIN_URL, parksInBBox, searchPlace } from './geodata.js';
-import { FEATURED } from './featured.js';
+import { FEATURED, snapFeatured } from './featured.js';
+
+const INDEX_URL = 'data/parks.json', CITIES_URL = 'data/cities.json';
+const EMPTY = { type: 'FeatureCollection', features: [] };
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -21,17 +24,24 @@ export class Globe {
           sources: {
             sat: { type: 'raster', tiles: [IMAGERY_URL], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
             dem: { type: 'raster-dem', tiles: [TERRAIN_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen, AWS Open Data' },
-            parks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: '© OpenStreetMap contributors' },
+            parks: { type: 'geojson', data: EMPTY, attribution: '© OpenStreetMap contributors' },
+            world: { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 38, clusterMaxZoom: 10, attribution: '© OpenStreetMap contributors' },
+            cities: { type: 'geojson', data: EMPTY, attribution: 'Cities: GeoNames' },
           },
           sky: { 'sky-color': '#5d8fd6', 'horizon-color': '#cfe0f2', 'fog-color': '#cfe0f2', 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.6, 12, 0] },
-          terrain: { source: 'dem', exaggeration: 1.1 },
           layers: [
             { id: 'sat', type: 'raster', source: 'sat' },
+            // cities with no mapped park: skate an improvised one
+            { id: 'cities', type: 'circle', source: 'cities', minzoom: 3.5, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.5, 10, 6], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ffb36b', 'circle-stroke-width': 1.5, 'circle-opacity': 0.9 } },
+            // the worldwide park index, clustered
+            { id: 'world-clusters', type: 'circle', source: 'world', filter: ['has', 'point_count'], paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 5, 50, 10, 500, 17, 5000, 26], 'circle-color': '#c8ff2e', 'circle-opacity': 0.55, 'circle-stroke-color': '#c8ff2e', 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.9, 'circle-blur': 0.15 } },
+            { id: 'world', type: 'circle', source: 'world', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3, 16, 7], 'circle-color': '#c8ff2e', 'circle-stroke-color': '#14160a', 'circle-stroke-width': 1.5 } },
             { id: 'parks-halo', type: 'circle', source: 'parks', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 12], 'circle-color': '#c8ff2e', 'circle-opacity': 0.25, 'circle-blur': 0.6 } },
             { id: 'parks', type: 'circle', source: 'parks', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 7], 'circle-color': '#c8ff2e', 'circle-stroke-color': '#14160a', 'circle-stroke-width': 1.5 } },
           ],
         },
         center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: { compact: true },
+        pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-left');
       this.pad();
@@ -46,6 +56,38 @@ export class Globe {
     });
     for (const m of this.markers) m.getElement().classList.add('small');
     this.map.on('moveend', () => this.refresh());
+    // 3D terrain only when close enough to see it: cheaper on phones, and pins sit true on the globe
+    this.map.on('zoomend', () => this.terrain());
+    this.onView = null;
+    this.map.on('move', () => { if (this.onView) { const c = this.map.getCenter(); this.onView({ lng: c.lng, lat: c.lat, zoom: this.map.getZoom(), bearing: this.map.getBearing(), pitch: this.map.getPitch() }); } });
+    this.loadIndex();
+    for (const layer of ['world', 'cities']) {
+      this.map.on('mouseenter', layer, () => { this.map.getCanvas().style.cursor = 'pointer'; });
+      this.map.on('mouseleave', layer, () => { this.map.getCanvas().style.cursor = ''; });
+    }
+    this.map.on('mouseenter', 'world-clusters', () => { this.map.getCanvas().style.cursor = 'zoom-in'; });
+    this.map.on('mouseleave', 'world-clusters', () => { this.map.getCanvas().style.cursor = ''; });
+    this.map.on('click', 'world-clusters', async (e) => {
+      const f = e.features[0];
+      try {
+        const z = await this.map.getSource('world').getClusterExpansionZoom(f.properties.cluster_id);
+        this.map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z + 0.3, 16), duration: 900 });
+      } catch { this.map.easeTo({ center: f.geometry.coordinates, zoom: this.map.getZoom() + 2 }); }
+    });
+    this.map.on('click', 'world', (e) => {
+      const f = e.features[0];
+      const [lon, lat] = f.geometry.coordinates;
+      this.showPark({ id: f.properties.id, name: f.properties.name || 'Skatepark', lat, lon, osm: true });
+    });
+    this.map.on('click', 'cities', (e) => {
+      if (this.map.queryRenderedFeatures(e.point, { layers: ['world', 'world-clusters', 'parks'] }).length) return;
+      const f = e.features[0];
+      const [lon, lat] = f.geometry.coordinates;
+      const name = f.properties.name;
+      this.fly(lat, lon, 15.5);
+      this.popup.setLngLat([lon, lat]).setHTML(`<b>${esc(name)}</b><p>No skatepark mapped here yet, so the game builds an improvised one in the middle of town, with the real streets around it.</p><button class="btn go" id="skateCity">Skate it</button>`).addTo(this.map);
+      document.getElementById('skateCity').onclick = () => { this.popup.remove(); this.onSkate({ id: null, name: `${name} Street Park`, city: name, lat, lon, improvised: true }); };
+    });
     this.map.on('zoom', () => { const z = this.map.getZoom(); for (const m of this.markers) m.getElement().classList.toggle('small', z < 4); });
     this.map.on('click', 'parks', (e) => {
       const f = e.features[0];
@@ -54,7 +96,7 @@ export class Globe {
     this.map.on('mouseenter', 'parks', () => { this.map.getCanvas().style.cursor = 'pointer'; });
     this.map.on('mouseleave', 'parks', () => { this.map.getCanvas().style.cursor = ''; });
     this.map.on('click', (e) => {
-      if (this.map.queryRenderedFeatures(e.point, { layers: ['parks'] }).length) return;
+      if (this.map.queryRenderedFeatures(e.point, { layers: ['parks', 'world', 'world-clusters', 'cities'] }).length) return;
       if (this.map.getZoom() < 15) { this.onStatus('Zoom in close to a street to start a spot anywhere, or pick a park pin.'); return; }
       const { lat, lng } = e.lngLat;
       this.popup.setLngLat(e.lngLat).setHTML(`<b>Street spot</b><p>No park here, so the game improvises ledges and rails on this spot.</p><button class="btn go" id="skateHere">Skate here</button>`).addTo(this.map);
@@ -65,7 +107,7 @@ export class Globe {
   showPark(p) {
     this.fly(p.lat, p.lon, 17.2);
     this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b>${p.city ? `<p>${esc(p.city)}</p>` : '<p>Skatepark from OpenStreetMap</p>'}<button class="btn go" id="skateIt">Skate it</button>`).addTo(this.map);
-    document.getElementById('skateIt').onclick = () => { this.popup.remove(); this.onSkate(p); };
+    document.getElementById('skateIt').onclick = () => { this.popup.remove(); this.onSkate(p.featured && p.osmId ? { ...p, id: p.osmId, osm: true, featuredId: p.id } : p); };
   }
 
   fly(lat, lon, zoom = 16, opts = {}) {
@@ -73,10 +115,39 @@ export class Globe {
     this.map.flyTo({ center: [lon, lat], zoom, pitch: zoom > 14 ? 55 : 0, bearing: opts.bearing || 0, speed: 1.4, curve: 1.6, essential: true });
   }
 
+  terrain() {
+    if (!this.ok) return;
+    const want = this.map.getZoom() >= 10;
+    if (want !== !!this.map.getTerrain()) this.map.setTerrain(want ? { source: 'dem', exaggeration: 1.1 } : null);
+  }
+
+  // Worldwide index (built monthly from OpenStreetMap by a GitHub Action). If it's missing,
+  // the globe falls back to asking Overpass for whatever is in view.
+  async loadIndex() {
+    try {
+      const res = await fetch(INDEX_URL);
+      if (!res.ok) throw new Error('no index');
+      const j = await res.json();
+      this.index = j.parks.map(([lon, lat, id, name]) => ({ lon: lon / 1e5, lat: lat / 1e5, id, name }));
+      const fc = { type: 'FeatureCollection', features: this.index.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id, name: p.name } })) };
+      this.map.getSource('world').setData(fc);
+      snapFeatured(FEATURED, this.index);
+      this.markers.forEach((m, i) => m.setLngLat([FEATURED[i].lon, FEATURED[i].lat]));
+      this.onStatus(`${this.index.length.toLocaleString()} skateparks on the globe. Zoom in, or pick a city ring to skate an improvised park.`);
+    } catch { this.index = null; }
+    try {
+      const res = await fetch(CITIES_URL);
+      if (!res.ok) return;
+      const j = await res.json();
+      const fc = { type: 'FeatureCollection', features: j.cities.filter((c) => !c[5]).map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c[0] / 1e4, c[1] / 1e4] }, properties: { name: c[2], cc: c[3] } })) };
+      this.map.getSource('cities').setData(fc);
+    } catch { /* optional layer */ }
+  }
+
   async refresh() {
     if (!this.ok) return;
     const z = this.map.getZoom();
-    if (z < 9) return;
+    if (z < 9 || this.index) return;
     const b = this.map.getBounds();
     const key = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map((v) => v.toFixed(2)).join(',');
     if (this.lastKey === key) return;

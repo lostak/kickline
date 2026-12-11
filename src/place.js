@@ -1,10 +1,12 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
-import { World, polyFeature, surfaceFeature } from './world.js';
+import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { ringOf, loadPlaceData, loadTerrain, loadLidar, loadImagery } from './geodata.js';
+import { buildStreets } from './streets.js';
 
-export const RADIUS = 190;          // metres of the real world around the park that you can skate
+export const RADIUS = 400;          // metres of the real world around the park that you can roam
+export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
 
 const QUALITY = {
   lidar: { label: 'LiDAR scan', blurb: 'Ground shape measured by airborne LiDAR' },
@@ -21,7 +23,8 @@ function buildingHeight(t) {
 }
 
 // Pure assembly step (no network), so it can be tested with fixture data.
-export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar }) {
+export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS }) {
+  const RAD = radius;
   // frame aligned to the park's long axis
   const f0 = makeFrame(lat, lon, 0);
   let poly0 = ring.length > 2 ? ring.map((p) => f0.toLocal(p.lat, p.lon)) : null;
@@ -100,40 +103,45 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const pts = ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
       if (pts.length < 3) continue;
       const c = centroid(pts);
-      if (Math.abs(c.x) > RADIUS || Math.abs(c.z) > RADIUS) continue;
+      if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD) continue;
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       const h = buildingHeight(t);
       const f = polyFeature(pts, h);
       extra.push(f); buildings.push({ pts, h, id: el.id });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
-      if (!inPark(p.x, p.z) && Math.abs(p.x) < RADIUS && Math.abs(p.z) < RADIUS) trees.push(p);
+      if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push(p);
     }
   }
+
+  // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
+  const indoors = (x, z) => extra.some((f) => f.type === 'poly' && x >= f.bx0 && x <= f.bx1 && z >= f.bz0 && z <= f.bz1 && featureHeight(f, x, z) !== null);
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors });
+  extra.push(...streets.features);
 
   const quality = park.quality;
   const spot = {
     id: id || 'spot', name, kind: QUALITY[quality].label, blurb: park.notes.join('. ') || 'Real footprint, improvised layout.',
     center: park.center, bounds: park.bounds, start: park.start, gates: park.gates, par: 0, target: 8000,
-    features: park.features, rails: park.rails, quality, footprintReal,
+    features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal,
   };
-  const world = new World([spot], { base, size: RADIUS, extra });
-  return { world, spot, frame, poly, buildings, trees, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  const world = new World([spot], { base, size: RAD, extra, round: true });
+  return { world, spot, frame, poly, buildings, trees, streets: streets.solids, streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19 } = opts;
-  const data = await loadPlaceData(lat, lon, id, RADIUS * 1.15, signal, progress);
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096 } = opts;
+  const data = await loadPlaceData(lat, lon, id, radius * 1.15, signal, progress);
   const parkId = data.park ? `${data.park.type}/${data.park.id}` : id || null;
   const parkName = (data.park && data.park.tags && data.park.tags.name) || name || 'Street spot';
   const c = data.center;
   const frameGuess = makeFrame(c.lat, c.lon, 0);
   progress('Fetching terrain');
   let terrain = null;
-  try { terrain = await loadTerrain(frameGuess, RADIUS + 20, signal); } catch (e) { if (signal && signal.aborted) throw e; }
+  try { terrain = await loadTerrain(frameGuess, radius + 20, signal); } catch (e) { if (signal && signal.aborted) throw e; }
   // first assembly to learn the frame and footprint, then LiDAR over the footprint
-  let lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess), lidar: null });
+  let lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess), lidar: null, radius });
   progress('Checking for LiDAR scans');
   let lidar = null;
   try {
@@ -141,11 +149,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     lidar = await loadLidar(lvl.frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal);
   } catch (e) { if (signal && signal.aborted) throw e; }
   if (lidar || terrain) {
-    lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar });
+    lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar, radius });
   }
   progress('Satellite imagery');
   let imagery = null;
-  try { imagery = await loadImagery(lvl.frame, RADIUS + 10, imageryZoom, signal, progress); } catch (e) { if (signal && signal.aborted) throw e; }
+  try { imagery = await loadImagery(lvl.frame, radius + 10, imageryZoom, signal, progress, maxTexture); } catch (e) { if (signal && signal.aborted) throw e; }
   return { ...lvl, imagery, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
 }
 

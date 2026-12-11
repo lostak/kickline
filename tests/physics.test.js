@@ -157,3 +157,21 @@ test('lip trick at the mini ramp coping: stall then drop back in', () => {
   const end = evs.find((e) => e.type === 'lipEnd');
   assert.ok(end && end.time >= 0.5);
 });
+
+test('a slightly crooked landing becomes a slide save, not a bail', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 6 });
+  let evs = run(s, 0.25, () => ({ ...emptyInput(), ollie: true }));
+  evs = run(s, 0.05);                         // pop
+  s.yaw += 0.8;                               // about 46° off the travel line
+  evs = run(s, 1.5);
+  assert.ok(!evs.some((e) => e.type === 'bail'), evs.map((e) => e.type).join(','));
+  assert.ok(evs.some((e) => e.type === 'slideStart' && e.name === 'Slide Save'));
+  assert.ok(evs.some((e) => e.type === 'slideEnd' && e.clean));
+});
+
+test('holding slide powerslides and brakes hard', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 7 });
+  const evs = run(s, 0.6, () => ({ ...emptyInput(), slide: true }));
+  assert.ok(evs.some((e) => e.type === 'slideStart' && e.name === 'Powerslide'));
+  assert.ok(Math.hypot(s.vel.x, s.vel.z) < 4);
+});
