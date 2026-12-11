@@ -220,7 +220,12 @@ export function buildPark(opt) {
   if (!lidar || known === 0) {
     const plan = [];
     const long = rect.w / Math.max(1, rect.d) > 1.8;
-    if (area > 260 && !lidar) plan.push(long ? 'halfpipe' : r() < 0.55 ? 'bowl' : 'halfpipe');
+    if (area > 260 && !lidar) {
+      const first = long ? 'halfpipe' : r() < 0.55 ? 'bowl' : 'halfpipe';
+      plan.push(first);
+      // big parks almost always have both transition and a pool: add the other one
+      if (area > 1400) plan.push(first === 'bowl' ? 'halfpipe' : 'bowl');
+    }
     if (!lidar) plan.push('quarter', 'quarter');
     plan.push('ledge', 'rail', 'funbox', 'steps', 'ledge', 'ramp', 'rail', 'ledge', 'funbox', 'ramp');
     const budget = known > 3 ? 3 : 14;
