@@ -287,7 +287,7 @@ function land(world, s, h, ev, bailing) {
   // soak up the landing: deeper crouch for bigger drops, a little speed scrubbed off hard ones
   s.crouch = Math.min(1, 0.45 + impact / 14);
   if (impact > 9) s.vel = scale(s.vel, 1 - Math.min(0.25, (impact - 9) * 0.02));
-  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: save || off > LAND_TOLERANCE * 0.6, impact });
+  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: save || off > LAND_TOLERANCE * 0.6, perfect: !save && off < LAND_TOLERANCE * 0.2 && impact < HARD_IMPACT * 0.6, impact });
   if (save) {
     // crooked landing: skid it straight instead of slamming
     s.vel = scale(s.vel, 0.82);

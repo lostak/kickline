@@ -234,7 +234,7 @@ function handle(evs) {
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); addTrick(scoreAir(ev.air, ev.height)); break;
+      case 'land': sound.land(ev.impact, ev.sloppy); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
       case 'grindStart':
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
         g.live = ev.name; sound.grind(true); sound.clack(); break;
@@ -259,9 +259,17 @@ function handle(evs) {
   }
 }
 
+let landT = 0;
+function landTag(kind) {
+  const el = $('landTag');
+  el.textContent = kind === 'perfect' ? 'Perfect landing +15%' : 'Sloppy landing −15%';
+  el.className = `show ${kind}`;
+  clearTimeout(landT); landT = setTimeout(() => { el.className = kind; }, 900);
+}
 function addTrick(t) {
   if (!t) return;
   const added = combo.add(t);
+  if (t.landing) landTag(t.landing);
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   return added;
 }
