@@ -28,6 +28,16 @@ export class LocalBackend {
   }
   get signedIn() { return false; }
   me() { return this.profile; }
+  async ensureProfile() {
+    if (await this.loadProfile()) return this.cloudProfile;
+    const guest = this.profile;
+    const base = (guest.skater_name || 'Skater').slice(0, 12);
+    for (let i = 0; i < 5; i++) {
+      const name = i ? `${base}${Math.floor(Math.random() * 9000 + 1000)}`.slice(0, 16) : guest.skater_name;
+      try { return await this.saveProfile({ skater_name: name, board_color: guest.board_color }); } catch (e) { if (!/taken/.test(e.message)) throw e; }
+    }
+    return null;
+  }
   async saveProfile(p) {
     if (p.skater_name && !NAME_RE.test(p.skater_name)) throw new Error('Names are 3 to 16 letters, numbers, - or _');
     this.profile = { ...this.profile, ...p }; ls.set('kl-profile', this.profile); return this.profile;
@@ -68,8 +78,15 @@ export class CloudBackend extends LocalBackend {
     this.client = sb.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
     const { data } = await this.client.auth.getSession();
     this.user = data.session ? data.session.user : null;
-    this.client.auth.onAuthStateChange((_e, sess) => { this.user = sess ? sess.user : null; this.cloudProfile = null; if (this.onAuth) this.onAuth(); });
-    if (this.user) await this.loadProfile();
+    this.client.auth.onAuthStateChange((_e, sess) => {
+      const was = this.user && this.user.id;
+      this.user = sess ? sess.user : null;
+      if ((this.user && this.user.id) === was) return;
+      this.cloudProfile = null;
+      // a brand-new account takes the name and colour you already picked as a guest
+      (this.user ? this.ensureProfile() : Promise.resolve()).catch(() => {}).finally(() => { if (this.onAuth) this.onAuth(); });
+    });
+    if (this.user) await this.ensureProfile().catch(() => {});
     return this;
   }
   get signedIn() { return !!this.user; }
