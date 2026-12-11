@@ -1,6 +1,11 @@
 name: Build skatepark index
 on:
   workflow_dispatch:
+    inputs:
+      bands_run:
+        description: 'Reuse the band files of this earlier run id (skips fetching; artifacts last 3 days)'
+        required: false
+        default: ''
   schedule:
     - cron: '17 4 1 * *'   # monthly refresh
   push:
@@ -9,19 +14,50 @@ on:
       - .github/workflows/index.yml
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: index-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
+  band:
+    # one job per 30° longitude band, a few at a time to be polite to the public Overpass servers
+    if: ${{ !inputs.bands_run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        west: [-180, -150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/build-index.mjs
+      - run: node scripts/build-index.mjs band ${{ matrix.west }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: band-${{ matrix.west }}
+          path: out/band-${{ matrix.west }}.json
+          retention-days: 3
+  merge:
+    needs: band
+    if: ${{ !cancelled() }}   # merge whatever bands finished (or an earlier run's); the script refuses a tiny index
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: band-*
+          path: out
+          merge-multiple: true
+          run-id: ${{ inputs.bands_run || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: node scripts/build-index.mjs merge out
       - name: Commit the index
         run: |
           git config user.name "kickline-index"
