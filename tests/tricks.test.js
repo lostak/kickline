@@ -68,3 +68,15 @@ test('repeats in a combo are worth less', () => {
 test('grind points grow with time', () => {
   assert.ok(scoreGrind('5-0 Grind', 2).points > scoreGrind('5-0 Grind', 0.5).points);
 });
+
+test('landing quality: perfect adds 15%, sloppy takes 15%, plain ollies unaffected', async () => {
+  const { scoreAir } = await import('../src/tricks.js');
+  const air = { spin: 0, flips: ['Kickflip'], grabs: [], t: 0.5, popped: true };
+  const base = scoreAir(air, 0.5).points;
+  assert.equal(scoreAir(air, 0.5, 'perfect').points, Math.round(base * 1.15));
+  assert.equal(scoreAir(air, 0.5, 'sloppy').points, Math.round(base * 0.85));
+  assert.equal(scoreAir(air, 0.5, 'perfect').landing, 'perfect');
+  const ollie = { spin: 0, flips: [], grabs: [], t: 0.5, popped: true };
+  assert.equal(scoreAir(ollie, 0.5, 'perfect').points, scoreAir(ollie, 0.5).points);
+  assert.equal(scoreAir(ollie, 0.5, 'perfect').landing, '');
+});

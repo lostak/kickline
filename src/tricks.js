@@ -99,7 +99,10 @@ export function spinDegrees(rad) {
 export function spinPoints(deg) { return deg <= 0 ? 0 : Math.round(300 * Math.pow(deg / 180, 1.6)); }
 
 // Score one air from its landing data. air: {t, spin, flips:[names], grabs:[{name,pts,t}], popped, vert}
-export function scoreAir(air, height) {
+// landing: 'perfect' (bolts, lined up) adds 15%, 'sloppy' (crooked or a slide save) takes 15% off.
+// Only for real tricks: a plain ollie or drop scores the same however it lands.
+export const LANDING = { perfect: 1.15, sloppy: 0.85 };
+export function scoreAir(air, height, landing = '') {
   const deg = spinDegrees(air.spin);
   const flips = flipName(air.flips || []);
   const grabs = (air.grabs || []).filter((g) => g.t > 0.12);
@@ -114,7 +117,10 @@ export function scoreAir(air, height) {
   if (!pts && air.popped) pts = 100;
   if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
   if (!pts) pts = 60;
-  return { name, points: Math.round(pts), spin: deg, flips: (air.flips || []).slice(), height };
+  const trick = !!(deg || flips || grabName);
+  const land = trick && LANDING[landing] ? landing : '';
+  if (land) pts *= LANDING[land];
+  return { name, points: Math.round(pts), spin: deg, flips: (air.flips || []).slice(), height, landing: land };
 }
 
 export function scoreGrind(name, time, basePts = 250) {

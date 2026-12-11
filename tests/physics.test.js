@@ -175,3 +175,14 @@ test('holding slide powerslides and brakes hard', () => {
   assert.ok(evs.some((e) => e.type === 'slideStart' && e.name === 'Powerslide'));
   assert.ok(Math.hypot(s.vel.x, s.vel.z) < 4);
 });
+
+test('landing quality: a straight landing is perfect, a crooked one is sloppy', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
+  const land = run(s, 2, (t) => ({ ...emptyInput(), ollie: t < 0.4 })).find((e) => e.type === 'land');
+  assert.ok(land && land.perfect && !land.sloppy);
+  const s2 = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 6 });
+  run(s2, 0.25, () => ({ ...emptyInput(), ollie: true })); run(s2, 0.05);
+  s2.yaw += 0.8;
+  const land2 = run(s2, 1.5).find((e) => e.type === 'land');
+  assert.ok(land2 && land2.sloppy && !land2.perfect);
+});
