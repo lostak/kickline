@@ -278,26 +278,35 @@ export class Scene3D {
       m.position.y = y0 - 0.05; m.receiveShadow = true; this.L.add(m);
     }
     if (!S.buildings.length) return;
-    const walls = { house: newWalls(), mid: newWalls(), tower: newWalls() }, roofs = { pos: [], col: [], uv: [] };
+    // eight pie slices, so the camera only draws the part of the city it is looking at
+    const SECT = 8, slice = (x, z) => Math.min(SECT - 1, Math.floor(((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * SECT));
+    const parts = [...Array(SECT)].map(() => ({ walls: { house: newWalls(), mid: newWalls(), tower: newWalls() }, roofs: { pos: [], col: [], uv: [] } }));
     const uvOf = S.imagery ? S.imagery.uv : null;
     for (const b of S.buildings) {
       let pts = b.pts.slice();
       if (THREE.ShapeUtils.isClockWise(pts.map((q) => new THREE.Vector2(q.x, q.z)))) pts.reverse();
       const top = y0 + b.h, bot = b.h0 > 0 ? y0 + b.h0 : y0 - 1;
-      const st = styleOf(b.h), c = tintFor(st, b.colour);
-      pushWalls(walls[st], pts, bot, top, y0, c);
-      try { pushRoof(roofs, pts, top, st === 'house', uvOf, c.clone().multiplyScalar(0.8)); } catch (e) { /* bad footprint */ }
+      const st = styleOf(b.h), c = tintFor(st, b.colour), P = parts[slice(pts[0].x, pts[0].z)];
+      pushWalls(P.walls[st], pts, bot, top, y0, c);
+      try { pushRoof(P.roofs, pts, top, st === 'house', uvOf, c.clone().multiplyScalar(0.8)); } catch (e) { /* bad footprint */ }
     }
-    for (const st of STYLES) { const m = wallMesh(walls[st], st, false); if (m) this.L.add(m); }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(roofs.pos, 3));
-    rg.setAttribute('color', new THREE.Float32BufferAttribute(roofs.col, 3));
-    rg.setAttribute('uv', new THREE.Float32BufferAttribute(roofs.uv, 2));
-    rg.computeVertexNormals();
     let rt = null;
     if (S.imagery) { rt = new THREE.CanvasTexture(S.imagery.canvas); rt.colorSpace = THREE.SRGBColorSpace; }
-    const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial(rt ? { map: rt, roughness: 0.9, side: THREE.DoubleSide } : { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
-    this.L.add(rm);
+    const roofMat = new THREE.MeshStandardMaterial(rt ? { map: rt, roughness: 0.9, side: THREE.DoubleSide } : { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+    const wallMats = {};
+    for (const P of parts) {
+      for (const st of STYLES) {
+        const m = wallMesh(P.walls[st], st, false, wallMats);
+        if (m) this.L.add(m);
+      }
+      if (!P.roofs.pos.length) continue;
+      const rg = new THREE.BufferGeometry();
+      rg.setAttribute('position', new THREE.Float32BufferAttribute(P.roofs.pos, 3));
+      rg.setAttribute('color', new THREE.Float32BufferAttribute(P.roofs.col, 3));
+      rg.setAttribute('uv', new THREE.Float32BufferAttribute(P.roofs.uv, 2));
+      rg.computeVertexNormals();
+      this.L.add(new THREE.Mesh(rg, roofMat));
+    }
     // see the whole neighbourhood: push the haze back to the edge of the data
     this.scene.fog.near = 260; this.scene.fog.far = Math.min(1950, S.R * 1.45);
   }
@@ -974,7 +983,7 @@ function facadeTexture(style = 'mid') {
   facadeTex[style] = t;
   return t;
 }
-function wallMesh(walls, style, doubleSide) {
+function wallMesh(walls, style, doubleSide, shared = null) {
   if (!walls.pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(walls.pos, 3));
@@ -982,7 +991,9 @@ function wallMesh(walls, style, doubleSide) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(walls.col, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
   const tower = style === 'tower';
-  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(style), roughness: tower ? 0.35 : 0.85, metalness: tower ? 0.25 : 0, side: doubleSide ? THREE.DoubleSide : THREE.FrontSide }));
+  const mat = (shared && shared[style]) || new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(style), roughness: tower ? 0.35 : 0.85, metalness: tower ? 0.25 : 0, side: doubleSide ? THREE.DoubleSide : THREE.FrontSide });
+  if (shared) shared[style] = mat;
+  return new THREE.Mesh(g, mat);
 }
 // roof: flat, or a gabled roof for small four-cornered houses (ridge along the long side)
 function pushRoof(roofs, pts, top, pitched, uvOf, col) {

@@ -99,6 +99,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #lockerBody .gear button i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}#lockerBody .gear button.on{border-color:var(--lime);background:rgba(200,255,46,.12)}#lockerBody .gear button.locked{opacity:.45;cursor:default}#lockerBody .gear small{color:var(--dim);font-size:10px}
 #lockerBody .achs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;max-height:260px;overflow:auto}#lockerBody .ach{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:3px}#lockerBody .ach b{font-size:13px}#lockerBody .ach span,#lockerBody .ach small{font-size:11px;color:var(--dim)}#lockerBody .ach.done{border-color:rgba(200,255,46,.5)}#lockerBody .ach.done b::after{content:" ✓";color:var(--lime)}
 @media(prefers-reduced-motion:reduce){#unlock{transition:none}}
+@media(max-width:700px){#dgoals{font-size:11px;gap:1px}#unlock{right:auto;left:calc(8px + var(--sal,0px));top:auto;bottom:calc(210px + var(--sab,0px));width:min(260px,62vw);padding:9px 12px;transform:translateX(-120%)}#unlock b{font-size:16px}#unlock span{font-size:12px}}
 #toast.bad{color:var(--hot)}#toast.good{color:var(--lime)}
 #meters{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);width:260px}
 .meter{height:10px;border-radius:6px;background:rgba(255,255,255,.15);position:relative;margin-top:6px}
