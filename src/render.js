@@ -133,7 +133,7 @@ export class Scene3D {
       this.buildBuildings(level.geo);
       this.buildTrees(level.geo);
       this.buildStreetBits(level.geo);
-      this.buildSkyline(level.geo);
+      if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
       this.buildEdge();
     } else {
@@ -231,14 +231,15 @@ export class Scene3D {
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = true;
     this.L.add(m);
     // a big skirt so the world doesn't end in a cliff
-    const far = new THREE.Mesh(new THREE.RingGeometry(w.size * 0.98, 2500, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 }));
+    const S = geo.surround, inner = S && S.imagery ? S.R * 0.995 : w.size * 0.98;
+    const far = new THREE.Mesh(new THREE.RingGeometry(inner, 2500, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 }));
     far.position.y = (w.base ? w.base(w.size, 0) : 0) - 0.3; this.L.add(far);
   }
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
     const w = this.world;
-    const walls = { pos: [], nor: [], col: [] }, roofs = { pos: [], uv: [] };
+    const walls = { pos: [], nor: [], col: [], uv: [] }, roofs = { pos: [], uv: [] };
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 20, z / 20];
     for (const b of geo.buildings) {
       let pts = b.pts.slice();
@@ -248,13 +249,8 @@ export class Scene3D {
       let y0 = Infinity;
       for (const p of pts) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const y1 = y0 + b.h + (w.base ? 0 : 0);
-      const tint = 0.78 + ((b.id * 2654435761) % 1000) / 1000 * 0.16;
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i], c = pts[(i + 1) % pts.length];
-        const nx = c.z - a.z, nz = -(c.x - a.x), l = Math.hypot(nx, nz) || 1;
-        const quad = [[a.x, y0 - 1, a.z], [c.x, y0 - 1, c.z], [c.x, y1, c.z], [a.x, y0 - 1, a.z], [c.x, y1, c.z], [a.x, y1, a.z]];
-        for (const q of quad) { walls.pos.push(...q); walls.nor.push(-nx / l, 0, -nz / l); walls.col.push(tint, tint * 0.98, tint * 0.95); }
-      }
+      const col = new THREE.Color(FACADE_PALETTE[(b.id * 2654435761 >>> 0) % FACADE_PALETTE.length]);
+      pushWalls(walls, pts, y0 - 1, y1, y0, col);
       const tris = THREE.ShapeUtils.triangulateShape(pts.map((p) => new THREE.Vector2(p.x, p.z)), []);
       for (const t of tris) for (const k of [t[0], t[2], t[1]]) { const p = pts[k]; roofs.pos.push(p.x, y1, p.z); const u = uvOf(p.x, p.z); roofs.uv.push(u[0], u[1]); }
     }
@@ -262,7 +258,8 @@ export class Scene3D {
     wg.setAttribute('position', new THREE.Float32BufferAttribute(walls.pos, 3));
     wg.setAttribute('normal', new THREE.Float32BufferAttribute(walls.nor, 3));
     wg.setAttribute('color', new THREE.Float32BufferAttribute(walls.col, 3));
-    const wm = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+    wg.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
+    const wm = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(), roughness: 0.85, side: THREE.DoubleSide }));
     wm.castShadow = wm.receiveShadow = true;
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(roofs.pos, 3));
@@ -273,6 +270,55 @@ export class Scene3D {
     const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: rtex, color: rtex ? 0xffffff : 0x8a8580, roughness: 0.9, side: THREE.DoubleSide }));
     rm.castShadow = rm.receiveShadow = true;
     this.L.add(wm, rm);
+  }
+
+  // Real buildings out to ~1 km (OpenFreeMap footprints + heights) on low-res aerial ground. Scenery only.
+  buildSurround(S) {
+    const w = this.world, y0 = (w.base ? w.base(w.size, 0) : 0) - 0.3;
+    if (S.imagery) {
+      const g = new THREE.RingGeometry(w.size * 0.98, S.R, 128, 6).rotateX(-Math.PI / 2);
+      const p = g.attributes.position, uv = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) { const u = S.imagery.uv(p.getX(i), p.getZ(i)); uv.setXY(i, u[0], u[1]); }
+      const t = new THREE.CanvasTexture(S.imagery.canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
+      m.position.y = y0 - 0.05; m.receiveShadow = true; this.L.add(m);
+    }
+    if (!S.buildings.length) return;
+    const walls = { pos: [], nor: [], col: [], uv: [] }, roofs = { pos: [], col: [], uv: [] };
+    const uvOf = S.imagery ? S.imagery.uv : null;
+    const c = new THREE.Color();
+    for (const b of S.buildings) {
+      let pts = b.pts.slice();
+      if (THREE.ShapeUtils.isClockWise(pts.map((q) => new THREE.Vector2(q.x, q.z)))) pts.reverse();
+      const top = y0 + b.h, bot = b.h0 > 0 ? y0 + b.h0 : y0 - 1;
+      c.set(b.colour);
+      pushWalls(walls, pts, bot, top, y0, c);
+      let tris;
+      try { tris = THREE.ShapeUtils.triangulateShape(pts.map((q) => new THREE.Vector2(q.x, q.z)), []); } catch (e) { continue; }
+      const rc = c.clone().multiplyScalar(0.8);
+      for (const t of tris) for (const k of [t[0], t[2], t[1]]) {
+        const q = pts[k]; roofs.pos.push(q.x, top, q.z); roofs.col.push(rc.r, rc.g, rc.b);
+        const u = uvOf ? uvOf(q.x, q.z) : [0, 0]; roofs.uv.push(u[0], u[1]);
+      }
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(walls.pos, 3));
+    wg.setAttribute('normal', new THREE.Float32BufferAttribute(walls.nor, 3));
+    wg.setAttribute('color', new THREE.Float32BufferAttribute(walls.col, 3));
+    wg.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
+    const wm = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(), roughness: 0.85 }));
+    wm.castShadow = false; wm.receiveShadow = false;
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(roofs.pos, 3));
+    rg.setAttribute('color', new THREE.Float32BufferAttribute(roofs.col, 3));
+    rg.setAttribute('uv', new THREE.Float32BufferAttribute(roofs.uv, 2));
+    rg.computeVertexNormals();
+    let rt = null;
+    if (S.imagery) { rt = new THREE.CanvasTexture(S.imagery.canvas); rt.colorSpace = THREE.SRGBColorSpace; }
+    const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial(rt ? { map: rt, roughness: 0.9 } : { vertexColors: true, roughness: 0.9 }));
+    this.L.add(wm, rm);
+    // see the whole neighbourhood: push the haze back to the edge of the data
+    this.scene.fog.near = 260; this.scene.fog.far = Math.min(1950, S.R * 1.45);
   }
 
   buildTrees(geo) {
@@ -887,6 +933,46 @@ export function buildSkater(look = {}) {
 }
 
 // a little canvas texture for the underside of special decks
+// ---- facades: one tileable texture (2 bays x 2 floors, 3.2 m each), tinted per building ----
+const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
+const BAY = 3.2;
+let facadeTex = null;
+function facadeTexture() {
+  if (facadeTex) return facadeTex;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const ox = i * 64, oy = j * 64;
+    x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(ox, oy + 60, 64, 4);                       // floor band
+    const gr = x.createLinearGradient(0, oy + 14, 0, oy + 50);
+    gr.addColorStop(0, '#5c6f86'); gr.addColorStop(1, '#2c3644');
+    x.fillStyle = '#e9e6df'; x.fillRect(ox + 13, oy + 11, 38, 42);                           // frame
+    x.fillStyle = gr; x.fillRect(ox + 16, oy + 14, 32, 36);                                  // glass
+    x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(ox + 16, oy + 14, 32, 6);              // sky reflection
+    x.fillStyle = '#e9e6df'; x.fillRect(ox + 31, oy + 14, 2, 36);                            // mullion
+    x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(ox + 11, oy + 53, 42, 3);                    // sill shadow
+  }
+  facadeTex = new THREE.CanvasTexture(c);
+  facadeTex.colorSpace = THREE.SRGBColorSpace;
+  facadeTex.wrapS = facadeTex.wrapT = THREE.RepeatWrapping;
+  facadeTex.anisotropy = 4;
+  facadeTex.generateMipmaps = true;
+  return facadeTex;
+}
+// extrude a footprint's walls into the arrays; v is metres above `ground` so windows line up with floors
+function pushWalls(walls, pts, y0, y1, ground, col) {
+  let run = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], c = pts[(i + 1) % pts.length];
+    const nx = c.z - a.z, nz = -(c.x - a.x), l = Math.hypot(nx, nz) || 1;
+    const u0 = run / (BAY * 2), u1 = (run + l) / (BAY * 2); run += l;
+    const v0 = (y0 - ground) / (BAY * 2), v1 = (y1 - ground) / (BAY * 2);
+    const quad = [[a.x, y0, a.z, u0, v0], [c.x, y0, c.z, u1, v0], [c.x, y1, c.z, u1, v1], [a.x, y0, a.z, u0, v0], [c.x, y1, c.z, u1, v1], [a.x, y1, a.z, u0, v1]];
+    for (const q of quad) { walls.pos.push(q[0], q[1], q[2]); walls.uv.push(q[3], q[4]); walls.nor.push(-nx / l, 0, -nz / l); walls.col.push(col.r, col.g, col.b); }
+  }
+}
+
 const patterns = new Map();
 function deckPattern(kind, color) {
   const key = kind + color;
