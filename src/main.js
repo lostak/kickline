@@ -226,19 +226,21 @@ function handle(evs) {
   for (const ev of evs) {
     switch (ev.type) {
       case 'pop': sound.pop(); break;
-      case 'land': sound.land(ev.impact); addTrick(scoreAir(ev.air, ev.height)); break;
+      case 'flip': sound.flick(); break;
+      case 'land': sound.land(ev.impact, ev.sloppy); addTrick(scoreAir(ev.air, ev.height)); break;
       case 'grindStart':
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
-        g.live = ev.name; sound.grind(true); break;
+        g.live = ev.name; sound.grind(true); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(ev.name, ev.time, ev.pts)); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
       case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
-      case 'lipStart': g.live = ev.name; combo.hold = true; sound.land(3); break;
+      case 'lipStart': g.live = ev.name; combo.hold = true; sound.stall(); break;
       case 'lipEnd': g.live = null; combo.hold = false; addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'revert': addTrick({ name: REVERT.name, points: REVERT.pts }); sound.pop(); break;
-      case 'slideStart': g.live = ev.name; sound.grind(true); break;
-      case 'slideEnd': g.live = null; sound.grind(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
-      case 'edge': toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
+      case 'slideStart': g.live = ev.name; sound.scrape(true); break;
+      case 'slideEnd': g.live = null; sound.scrape(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
+      case 'pump': sound.pump(); break;
+      case 'edge': sound.edge(); toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
         sound.bail(); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
@@ -568,6 +570,7 @@ function frame(now) {
         if (g.daily.t <= 0) endDaily();
       }
       sound.roll(s.grounded && !s.grind && s.bail <= 0 ? Math.hypot(s.vel.x, s.vel.z) : 0);
+      sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       updatePlayCamera(dt);
       updateHUD();
     } else acc = 0;

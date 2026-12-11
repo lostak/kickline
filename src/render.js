@@ -720,7 +720,7 @@ function buildSkater(look = {}) {
   const gp = { pitch: 0, yaw: 0, roll: 0, dz: 0, dy: 0 };
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
-  let bailT = 0, pushW = 0, slideA = 0;
+  let bailT = 0, pushW = 0, slideA = 0, tuckW = 0;
   function update(s, dt, world) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
@@ -754,8 +754,9 @@ function buildSkater(look = {}) {
       board.rotation.set(gp.pitch + slope, gp.yaw, gp.roll, 'YXZ');
       board.position.set(0, gp.dy, gp.dz);
     } else if (!s.flip) board.position.set(0, 0, 0);
-    // body
-    const c = s.crouch || 0;
+    // body: knees tuck for grabs and flips, eased so airs look caught rather than snapped
+    tuckW += (((s.grab ? 0.85 : s.flip ? 0.5 : 0)) - tuckW) * Math.min(1, dt * 12);
+    const c = Math.max(s.crouch || 0, tuckW);
     body.position.y = (s.grind ? gp.dy : board.position.y * 0.3) - c * 0.28;
     body.position.z = s.grind ? gp.dz * 0.85 : 0;
     torso.rotation.z = -0.15 - c * 0.35;
@@ -773,8 +774,18 @@ function buildSkater(look = {}) {
       torso.rotation.z += -0.25 * pushW;
       legs[1].scale.y *= 1 - 0.12 * pushW;
     }
-    if (s.grab || s.lip) { arms[0].rotation.set(0, 0, -1.6); } else arms[0].rotation.set(-0.5, 0, s.grind ? 0.9 * (s.grind.bal || 0) : 0);
+    arms[0].rotation.set(-0.5, 0, s.grind ? 0.9 * (s.grind.bal || 0) : 0);
     arms[1].rotation.set(0.5, 0, s.grind ? -0.9 * (s.grind.bal || 0) : 0);
+    if (s.lip) arms[0].rotation.set(0, 0, -1.6);
+    if (s.grab) {
+      // which hand grabs where, and how the board is tweaked
+      const nm = s.grab.name || '';
+      if (/Christ/.test(nm)) { arms[0].rotation.set(0, 0, -2.4); arms[1].rotation.set(0, 0, 2.4); }
+      else if (/Indy|Stalefish/.test(nm)) { arms[1].rotation.set(/Stale/.test(nm) ? -0.6 : 0.3, 0, 1.7); arms[0].rotation.set(0, 0, -0.9); }
+      else if (/Method/.test(nm)) { arms[0].rotation.set(0.4, 0, -1.5); arms[1].rotation.set(0, 0, 1.2); board.rotation.z += 0.45; board.rotation.x += -0.2; }
+      else if (/Japan/.test(nm)) { arms[0].rotation.set(-0.5, 0, -1.7); arms[1].rotation.set(0, 0, 1.0); board.rotation.x += 0.35; }
+      else { arms[0].rotation.set(0, 0, -1.65); arms[1].rotation.set(0, 0, 1.0); }            // Melon and friends
+    }
     body.rotation.x = s.grind ? (s.grind.bal || 0) * 0.35 : 0;
     if (s.manual) { board.rotation.z = 0; board.rotation.x = (s.manual.name === 'Nose Manual' ? 0.25 : -0.25) + s.manual.bal * 0.1; board.position.y = 0.05; }
     // bails: tumble
