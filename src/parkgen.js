@@ -1,6 +1,6 @@
 // Builds a skate spot on a real footprint: measured/mapped features first, improvised ones only to fill the gaps.
 // Pure and deterministic: the same inputs and seed always give the same park.
-import { box, wedge, bowl, quarter } from './world.js';
+import { box, wedge, bowl, quarter, poolShape, poolCoping, POOL_SHAPES } from './world.js';
 import { rng } from './daily.js';
 
 // Words in OSM tags that tell us what an element is.
@@ -138,15 +138,12 @@ export function buildPark(opt) {
       void L;
     },
     bowl(x, z, rTotal = 5.5, src = 'gen') {
-      const R = 3, D = Math.min(2.4, Math.max(1.4, rTotal * 0.4));
-      const w = Math.sqrt(R * R - (R - D) ** 2);
-      const r0 = Math.max(1.2, rTotal - w);
-      const b = bowl(x, z, r0, R, D);
-      features.push(b);
-      const rim = r0 + b.w, pts = [];
-      for (let i = 0; i < 40; i++) { const a = (i / 40) * Math.PI * 2; pts.push([x + Math.cos(a) * rim, 0, z + Math.sin(a) * rim]); }
-      rails.push({ kind: 'coping', pts, loop: true });
-      claim(x - rim, x + rim, z - rim, z + rim, 'bowl', src);
+      // a real pool shape: round, kidney, clover, keyhole or deathbox, picked per park
+      const kind = POOL_SHAPES[Math.floor(r() * POOL_SHAPES.length)];
+      const p = poolShape(kind, x, z, Math.max(4.5, rTotal), Math.floor(r() * 4));
+      features.push(p);
+      rails.push(poolCoping(p));
+      claim(p.bx0, p.bx1, p.bz0, p.bz1, 'bowl', src);
     },
   };
   const sizes = { ledge: [9, 1], rail: [10, 0.8], funbox: [9, 5], ramp: [3.2, 3.2], steps: [7.2, 5.2], quarter: [6, 9], halfpipe: [16, 9], bowl: [12, 12] };

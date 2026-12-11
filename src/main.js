@@ -401,7 +401,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or 360 flip family'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground'],
-    ['Shift', 'Powerslide (brake, or save a crooked landing)'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
+    ['Shift', 'Powerslide (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
@@ -483,13 +483,18 @@ function updatePlayCamera(dt) {
   const hc = world.height(want.x, want.z);
   if (mode !== 3) want.y = Math.max(want.y, hc + (hc > s.pos.y + 0.5 ? 2.2 : 0.4));
   if (!g.camPos) g.camPos = { ...want };
+  // pool cam: on a vert air or lip trick the camera holds its spot down in the bowl and looks
+  // up at you, instead of chasing you up the wall and ending up overhead
+  const vertCam = mode !== 3 && ((s.air && s.air.vert) || s.lip);
+  if (vertCam) { want.x = g.camPos.x; want.z = g.camPos.z; want.y = Math.min(g.camPos.y, s.pos.y + 0.6); }
   const c = Math.min(1, dt * (mode === 3 ? 30 : 8));
-  g.camPos.x += (want.x - g.camPos.x) * c; g.camPos.y += (want.y - g.camPos.y) * Math.min(1, dt * 5); g.camPos.z += (want.z - g.camPos.z) * c;
+  g.camPos.x += (want.x - g.camPos.x) * c; g.camPos.y += (want.y - g.camPos.y) * Math.min(1, dt * (vertCam ? 2 : 5)); g.camPos.z += (want.z - g.camPos.z) * c;
   cam.position.set(g.camPos.x, g.camPos.y, g.camPos.z);
   // a little speed kick in the field of view
   const fov = settings.fov + Math.min(12, hv * 0.45);
   if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
   if (mode === 3) cam.lookAt(s.pos.x + g.camDir.x * 6, s.pos.y + 1.1, s.pos.z + g.camDir.z * 6);
+  else if (vertCam) cam.lookAt(s.pos.x, s.pos.y + 0.8, s.pos.z);
   else cam.lookAt(s.pos.x + g.camDir.x * 1.5, s.pos.y + 0.9, s.pos.z + g.camDir.z * 1.5);
   scene.skater.root.visible = mode !== 3;
   scene.followShadow(s.pos);

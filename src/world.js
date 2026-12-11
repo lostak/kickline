@@ -27,6 +27,108 @@ export function quarter(start, dir, a0, a1, R, H, deck = 2) {
   return { features: [q, deckBox], rails: [rail] };
 }
 
+// ---------- pools ----------
+// A pool is a shape (circles and rounded boxes blended together) with a transition all the way
+// round. Depth can change from a shallow end to a deep end, and the deep end can go past
+// vertical by a little (real "vert" under the coping). Shapes: round, kidney, clover, keyhole, square with a deathbox.
+const smin = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (b - a)) / k)); return b + (a - b) * h - k * h * (1 - h); };
+function partSdf(p, x, z) {
+  if (p.t === 'c') return Math.hypot(x - p.x, z - p.z) - p.r;
+  const qx = Math.abs(x - p.x) - (p.hx - p.rad), qz = Math.abs(z - p.z) - (p.hz - p.rad);
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - p.rad;
+}
+export function poolSdf(f, x, z) {
+  let d = Infinity;
+  for (const p of f.parts) d = d === Infinity ? partSdf(p, x, z) : smin(d, partSdf(p, x, z), f.k);
+  return d;
+}
+// depth and transition radius at a point: shallow → deep along the pool's axis
+function poolDepth(f, x, z) {
+  const t = Math.max(0, Math.min(1, ((x - f.ax0) * f.adx + (z - f.az0) * f.adz) / f.alen2));
+  return { D: f.D0 + (f.D1 - f.D0) * t, R: f.R0 + (f.R1 - f.R0) * t };
+}
+export function poolHeight(f, x, z) {
+  if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
+  const e = -poolSdf(f, x, z);             // distance in from the coping
+  if (e < 0) return null;
+  const { D, R } = poolDepth(f, x, z);
+  if (D <= R) {
+    const w = Math.sqrt(R * R - (R - D) ** 2);
+    if (e >= w) return -D;
+    return -D + R - Math.sqrt(Math.max(0, R * R - (w - e) ** 2));
+  }
+  const vert = D - R, ve = 0.12;          // a sliver of over-vertical wall under the coping
+  if (e < ve) return -vert * (e / ve);
+  const u = e - ve;
+  if (u >= R) return -D;
+  return -D + (R - Math.sqrt(Math.max(0, R * R - (R - u) ** 2)));
+}
+/**
+ * pool(parts, opts): parts are {t:'c',x,z,r} or {t:'b',x,z,hx,hz,rad}.
+ * opts: { k: blend, shallow: [x,z], deep: [x,z], D0, D1, R0, R1, name }
+ */
+export function pool(parts, o = {}) {
+  const f = { type: 'pool', parts, k: o.k ?? 1.6, D0: o.D0 ?? 1.6, D1: o.D1 ?? 2.6, R0: o.R0 ?? 2.2, R1: o.R1 ?? 2.4, shape: o.shape || 'pool' };
+  const [sx, sz] = o.shallow || [parts[0].x, parts[0].z], [dx, dz] = o.deep || [parts[parts.length - 1].x, parts[parts.length - 1].z];
+  f.ax0 = sx; f.az0 = sz; f.adx = dx - sx; f.adz = dz - sz; f.alen2 = f.adx ** 2 + f.adz ** 2 || 1;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of parts) {
+    const rx = p.t === 'c' ? p.r : p.hx, rz = p.t === 'c' ? p.r : p.hz;
+    x0 = Math.min(x0, p.x - rx); x1 = Math.max(x1, p.x + rx); z0 = Math.min(z0, p.z - rz); z1 = Math.max(z1, p.z + rz);
+  }
+  const pad = f.k + 0.2;
+  Object.assign(f, { bx0: x0 - pad, bx1: x1 + pad, bz0: z0 - pad, bz1: z1 + pad });
+  // centre for tracing the coping: the area-weighted middle of the parts
+  let cx = 0, cz = 0, wsum = 0;
+  for (const p of parts) { const a = p.t === 'c' ? p.r * p.r * Math.PI : p.hx * p.hz * 4; cx += p.x * a; cz += p.z * a; wsum += a; }
+  f.cx = cx / wsum; f.cz = cz / wsum;
+  return f;
+}
+// Named pool shapes around (x, z) roughly `size` metres in radius. rot: 0..3 quarter turns.
+export const POOL_SHAPES = ['round', 'kidney', 'clover', 'keyhole', 'deathbox'];
+export function poolShape(kind, x, z, size = 6, rot = 0) {
+  const R = (dx, dz) => { let a = dx, b = dz; for (let i = 0; i < rot; i++) [a, b] = [-b, a]; return [x + a, z + b]; };
+  const C = (dx, dz, r) => { const [px, pz] = R(dx, dz); return { t: 'c', x: px, z: pz, r }; };
+  const B = (dx, dz, hx, hz, rad) => { const [px, pz] = R(dx, dz); const sw = rot % 2 === 1; return { t: 'b', x: px, z: pz, hx: sw ? hz : hx, hz: sw ? hx : hz, rad }; };
+  const s = size;
+  switch (kind) {
+    case 'kidney': {
+      const parts = [C(-s * 0.42, 0, s * 0.62), C(s * 0.56, -s * 0.18, s * 0.46)];
+      return pool(parts, { k: s * 0.38, shallow: R(s * 0.6, -s * 0.2), deep: R(-s * 0.5, 0), D0: 1.5, D1: 2.7, R0: 2.1, R1: 2.4, shape: 'kidney' });
+    }
+    case 'clover': {
+      const parts = [0, 1, 2].map((i) => { const a = (i / 3) * Math.PI * 2 + 0.5; return C(Math.cos(a) * s * 0.48, Math.sin(a) * s * 0.48, s * 0.5); });
+      return pool(parts, { k: s * 0.2, shallow: R(s * 0.4, 0), deep: R(-s * 0.4, 0), D0: 1.7, D1: 2.5, R0: 2.2, R1: 2.4, shape: 'clover' });
+    }
+    case 'keyhole': {
+      const parts = [C(-s * 0.3, 0, s * 0.6), B(s * 0.55, 0, s * 0.55, s * 0.32, s * 0.25)];
+      return pool(parts, { k: s * 0.25, shallow: R(s * 0.9, 0), deep: R(-s * 0.4, 0), D0: 1.3, D1: 2.8, R0: 2.0, R1: 2.4, shape: 'keyhole' });
+    }
+    case 'deathbox': {
+      // a square pool whose deep end drops into a square pocket: the deathbox
+      const parts = [B(0, 0, s * 0.9, s * 0.62, 1.4), B(-s * 0.72, 0, s * 0.34, s * 0.34, 0.5)];
+      return pool(parts, { k: 0.9, shallow: R(s * 0.8, 0), deep: R(-s * 0.85, 0), D0: 1.5, D1: 3.0, R0: 2.0, R1: 2.5, shape: 'deathbox' });
+    }
+    default:
+      return pool([C(0, 0, s)], { k: 1, shallow: [x + s * 0.5, z], deep: [x - s * 0.5, z], D0: 1.8, D1: 2.4, R0: 2.4, R1: 2.4, shape: 'round' });
+  }
+}
+
+// Coping: walk round the rim (ray march from the centre, outermost crossing) into one loop rail.
+export function poolCoping(f, n = 128) {
+  const pts = [];
+  const maxR = Math.hypot(f.bx1 - f.bx0, f.bz1 - f.bz0);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, ux = Math.cos(a), uz = Math.sin(a);
+    // outermost point still inside, then refine
+    let lo = 0, hi = maxR;
+    for (let r = maxR; r > 0; r -= 0.25) if (poolSdf(f, f.cx + ux * r, f.cz + uz * r) < 0) { lo = r; hi = r + 0.25; break; }
+    for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2; if (poolSdf(f, f.cx + ux * m, f.cz + uz * m) < 0) lo = m; else hi = m; }
+    pts.push([f.cx + ux * lo, 0, f.cz + uz * lo]);
+  }
+  return { kind: 'coping', pts, loop: true };
+}
+
 // ---------- height evaluation ----------
 const CELL = 8;
 
@@ -64,6 +166,7 @@ export function featureHeight(f, x, z) {
       const r = Math.hypot(x - f.cx, z - f.cz);
       return profile(r, f.r0, f.R, f.D, f.w);
     }
+    case 'pool': return poolHeight(f, x, z);
     case 'poly': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
       return pointInPolyXZ(x, z, f.pts) ? f.h : null;
@@ -128,8 +231,8 @@ export class World {
     for (const f of this.features) if (f.type === 'box' && f.grind) this.rails.push(...ledgeRails(f));
     this.rails.forEach((r, i) => { r.id = i; });
     this.surf = this.features.filter((f) => f.type === 'surface');
-    this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch');
-    this.pos = this.features.filter((f) => f.type !== 'surface' && f.type !== 'bowl' && f.type !== 'ditch');
+    this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch' || f.type === 'pool');
+    this.pos = this.features.filter((f) => f.type !== 'surface' && f.type !== 'bowl' && f.type !== 'ditch' && f.type !== 'pool');
     // Spatial grid so a height lookup only tests features near the point (cities have thousands).
     this.cell = CELL;
     this.grid = new Map();
@@ -272,12 +375,13 @@ function plaza() {
 }
 
 function moonBowl() {
-  const a = bowl(-112, 30, 5, 4, 3), b = bowl(-101, 30, 2.5, 3.5, 2.2);
+  // the backyard: a kidney, a clover and a deathbox pool side by side
+  const k = poolShape('kidney', -112, 30, 7), c = poolShape('clover', -112, 6, 6, 1), d = poolShape('deathbox', -112, 54, 7);
   return {
-    id: 'moon-bowl', name: 'Moon Bowl', kind: 'Kidney bowl', blurb: 'Two pools fused into one. Carve the walls, pop out over the coping.',
-    center: [-108, 30], bounds: [-126, -90, 14, 46], start: { x: -112, z: 41, yaw: Math.PI, speed: 3 },
+    id: 'moon-bowl', name: 'Moon Pools', kind: 'Pools', blurb: 'A kidney, a clover and a deathbox. Pump the walls (hold W on the way down), carve, air over the coping.',
+    center: [-112, 30], bounds: [-128, -94, -6, 66], start: { x: -101, z: 30, yaw: -Math.PI / 2, speed: 3 },
     gates: [], par: 0, target: 7000,
-    features: [a, b], rails: [...copingRing(a, [b]), ...copingRing(b, [a])],
+    features: [k, c, d], rails: [poolCoping(k), poolCoping(c), poolCoping(d)],
   };
 }
 
