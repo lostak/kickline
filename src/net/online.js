@@ -49,6 +49,17 @@ export class LocalBackend {
     if (this.bc && visibility === 'public') { this.bc.postMessage({ type: 'session', s }); this.ann = setInterval(() => this.bc.postMessage({ type: 'session', s }), 3000); }
     return s;
   }
+  async loadProgress() {
+    if (!this.user) return null;
+    const { data, error } = await this.client.from('progress').select('data').eq('user_id', this.user.id).maybeSingle();
+    if (error) throw error;
+    return data ? data.data : null;
+  }
+  async saveProgress(d) {
+    if (!this.user) return;
+    const { error } = await this.client.from('progress').upsert({ user_id: this.user.id, data: d, updated_at: new Date().toISOString() });
+    if (error) throw error;
+  }
   async endSession() { if (this.mine && this.bc) this.bc.postMessage({ type: 'end', id: this.mine.id }); clearInterval(this.ann); this.mine = null; }
   async publicSessions(parkKey) {
     const now = Date.now();

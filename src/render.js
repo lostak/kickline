@@ -595,6 +595,7 @@ export class Scene3D {
 
   setHeading(v) { this.headingA = v; }
   setBoardColor(c) { this.skater.setColor(c); }
+  setGear(look) { this.skater.setGear(look); }
 
   // Other skaters in a session: a rider each (in their board colour) with a floating name tag.
   updateGhosts(list, dt, world) {
@@ -861,5 +862,43 @@ export function buildSkater(look = {}) {
     }
     void forward;
   }
-  return { root, update, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  const bottomMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5 });
+  deck.material = [deckMat, deckMat, grip, bottomMat, deckMat, deckMat];
+  // gear from progress.js: { deck, wheels, hoodie, pants, hat, shoes } each { color, glow?, pattern? }
+  const paint = (m, g, glow = true) => { m.color.set(g.color); if (m.emissive) { m.emissive.set(g.color); m.emissiveIntensity = glow ? (g.glow || 0) + (m === deckMat ? 0.15 : 0) : 0; } };
+  function setGear(look) {
+    if (look.deck) {
+      paint(deckMat, look.deck);
+      bottomMat.color.set(look.deck.pattern ? 0xffffff : look.deck.color);
+      bottomMat.map = look.deck.pattern ? deckPattern(look.deck.pattern, look.deck.color) : null;
+      bottomMat.emissive.set(look.deck.color); bottomMat.emissiveIntensity = look.deck.glow || 0;
+      bottomMat.needsUpdate = true;
+    }
+    if (look.wheels) paint(wheelMat, look.wheels);
+    for (const [m, k] of [[hoodie, 'hoodie'], [pants, 'pants'], [shoe, 'shoes']]) if (look[k]) paint(m, look[k]);
+    if (look.hat) {
+      cap.visible = !!look.hat.color;
+      const c = look.hat.color === 'deck' ? (look.deck ? look.deck.color : deckCol) : look.hat.color;
+      if (c) { beanie.color.set(c); beanie.emissive.set(c); beanie.emissiveIntensity = look.hat.glow || 0; }
+      cap.scale.set(1, look.hat.id === 'hat-helmet' ? 1.15 : 1, 1);
+    }
+  }
+  return { root, update, setGear, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+}
+
+// a little canvas texture for the underside of special decks
+const patterns = new Map();
+function deckPattern(kind, color) {
+  const key = kind + color;
+  if (patterns.has(key)) return patterns.get(key);
+  const c = document.createElement('canvas'); c.width = 32; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = color; x.fillRect(0, 0, 32, 128);
+  x.fillStyle = 'rgba(0,0,0,.75)';
+  if (kind === 'checker') for (let i = 0; i < 4; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) x.fillRect(i * 8, j * 8, 8, 8);
+  if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
+  if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
+  if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  patterns.set(key, t); return t;
 }

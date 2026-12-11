@@ -1,6 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler } from './perf.js';
 import { Tutorial } from './tutorial.js';
+import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progress.js';
 import { createWorld } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle } from './physics.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT } from './tricks.js';
@@ -26,6 +27,7 @@ const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium
 if (settings.autoRes === undefined) settings.autoRes = true;
 const res = new ResScaler();   // dynamic resolution while playing
 let tut = null;               // first-time tutorial (tutorial.js) while it runs
+const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
@@ -50,7 +52,8 @@ const crew = new Crew({
     g.camPos = null; combo.bail();
   },
 });
-crew.ready.then((b) => { scene.setBoardColor(b.me().board_color); });
+crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
+crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
 const sound = new Sound();
 const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
@@ -150,6 +153,7 @@ async function skatePlace(p, mode) {
     if (ctrl.signal.aborted) return;
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+    prog.visit(key);
     level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
@@ -169,6 +173,7 @@ $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
   if (!city) city = { world: createWorld(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
   level = city;
+  prog.visit('city:' + spotId);
   scene.setLevel(level);
   startSpot(city.world.spot(spotId) || city.world.spots[0], mode);
 }
@@ -222,6 +227,7 @@ function endDaily() {
   combo.bank();
   checkGoals(daily, d.done, null, combo.score);
   const prev = stats.daily[today];
+  if (!prev && Object.keys(d.done).length) prog.add('dailies');
   stats.daily[today] = { score: Math.max(combo.score, prev ? prev.score : 0), done: { ...(prev ? prev.done : {}), ...d.done } };
   store.set('stats', stats);
   const st = streak(stats.daily, today);
@@ -238,6 +244,7 @@ function endDaily() {
 function handle(evs) {
   for (const ev of evs) {
     if (tut && tut.event(ev)) tutDone();
+    prog.event(ev);
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
@@ -286,6 +293,7 @@ function banked(res) {
   if (!res) return;
   sound.bank();
   crew.combo(res.label, res.value);
+  prog.combo(res.value);
   const f = $('feed');
   f.insertAdjacentHTML('afterbegin', `<div><b>+${fmt(res.value)}</b> ${esc(res.label)}${res.mult > 1 ? ` ×${res.mult}` : ''}</div>`);
   while (f.children.length > 4) f.lastChild.remove();
@@ -332,6 +340,7 @@ addEventListener('keydown', (e) => {
     if (DIR_OF[k]) { const i = dirOrder.indexOf(k); if (i >= 0) dirOrder.splice(i, 1); dirOrder.push(k); }
     if (k === 'KeyH') toggle('help');
     if (k === 'KeyT') toggle('moves');
+    if (k === 'KeyG') { if ($('locker').classList.contains('hide')) openLocker(); else closeAll(); }
     if (k === 'KeyN' && g.view === 'play') { if ($('crew').classList.contains('hide')) { closeAll(); crew.open(); } else $('crew').classList.add('hide'); }
     if (g.view === 'play' && !anyModal()) {
       if (k === 'KeyM' || k === 'Escape') showGlobe();
@@ -494,6 +503,7 @@ function tutDone() {
   if (tut.done) {
     tut = null; renderTut();
     store.set('tutorial', { v: true });
+    prog.best('tutorial', 1);
     toast('Tutorial done. Press M for the globe and skate any park on Earth.', 'good');
     return;
   }
@@ -503,6 +513,70 @@ function tutDone() {
 $('tutSkip').onclick = () => { tut = null; renderTut(); store.set('tutorial', { v: true }); };
 $('wTut').onclick = startTutorial;
 $('hTut').onclick = startTutorial;
+
+
+// ---------------- progress: achievements, levels, gear ----------------
+let progT = 0, saveT = 0, syncT = 0;
+const unlockQ = [];
+function progTick(dt) {
+  progT += dt; saveT += dt; syncT += dt;
+  if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); }
+  if (saveT > 5 && prog.dirty) { saveT = 0; saveProgress(); }
+  if (syncT > 45) { syncT = 0; syncProgress(); }
+}
+function saveProgress() { store.set('progress', prog.toJSON()); prog.dirty = false; }
+// signed in: merge with the account's copy (nothing is ever lost), then save both
+async function syncProgress(first) {
+  const b = crew.b; if (!b || !b.signedIn || !b.loadProgress) return;
+  try {
+    if (first || !g.synced) { const cloud = await b.loadProgress(); if (cloud) { prog.d = mergeProgress(prog.d, cloud); scene.setGear(prog.look()); } g.synced = true; }
+    await b.saveProgress(prog.toJSON());
+    saveProgress();
+  } catch (e) { console.warn('progress sync', e); }
+}
+let unlockBusy = false;
+function showUnlock() {
+  if (unlockBusy || !unlockQ.length) return;
+  const n = unlockQ.shift();
+  const el = $('unlock');
+  const [tag, title, sub] = n.kind === 'level' ? ['Level up', `Level ${n.level}`, 'New gear may be waiting in your Locker']
+    : n.kind === 'ach' ? ['Achievement', n.ach.name, `${n.ach.desc} · +${n.ach.xp} XP`]
+    : ['Gear unlocked', n.gear.name, `New ${n.gear.slot} · equip it in your Locker (G)`];
+  el.innerHTML = `<small>${esc(tag)}</small><b>${esc(title)}</b><span>${esc(sub)}</span>`;
+  el.className = 'show ' + n.kind;
+  if (n.kind !== 'gear') sound.goal();
+  unlockBusy = true;
+  setTimeout(() => { el.className = n.kind; setTimeout(() => { unlockBusy = false; showUnlock(); }, 350); }, 2600);
+  renderLevelChip();
+}
+function renderLevelChip() {
+  const L = levelFor(prog.xp);
+  const el = $('lvlChip'); if (!el) return;
+  el.innerHTML = `<b>Lv ${L.level}</b><i><u style="width:${L.need ? Math.round(100 * L.into / L.need) : 100}%"></u></i>`;
+}
+function openLocker() {
+  closeAll();
+  const L = levelFor(prog.xp), look = prog.look();
+  const fmtN = (v) => (v >= 1000 ? Math.round(v).toLocaleString() : Math.round(v * 10) / 10);
+  const slotName = { deck: 'Deck', wheels: 'Wheels', hoodie: 'Hoodie', pants: 'Pants', hat: 'Hat', shoes: 'Shoes' };
+  const lockText = (gr) => (gr.unlock.level ? `Level ${gr.unlock.level}` : (ACHIEVEMENTS.find((a) => a.id === gr.unlock.ach) || {}).name);
+  $('lockerBody').innerHTML = `
+    <div class="lv"><b>Level ${L.level}</b><span>${L.need ? `${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP to level ${L.level + 1}` : 'Max level'}</span><i><u style="width:${L.need ? Math.round(100 * L.into / L.need) : 100}%"></u></i></div>
+    <div class="sec">Gear</div>
+    ${SLOTS.map((slot) => `<div class="slot"><span>${slotName[slot]}</span><div class="gear">${prog.gear(slot).map((gr) => {
+      const ok = prog.unlocked(gr), on = look[slot].id === gr.id;
+      const col = gr.color === 'deck' ? look.deck.color : gr.color || 'transparent';
+      return `<button data-gear="${gr.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}" ${ok ? '' : 'disabled'} title="${esc(gr.name)}${ok ? '' : ' · unlocks at ' + esc(lockText(gr))}"><i style="background:${esc(col)}${gr.glow ? `;box-shadow:0 0 ${6 + gr.glow * 10}px ${esc(col)}` : ''}"></i>${esc(gr.name)}${ok ? '' : `<small>${esc(lockText(gr))}</small>`}</button>`;
+    }).join('')}</div></div>`).join('')}
+    <div class="sec">Achievements · ${prog.d.done.length} of ${ACHIEVEMENTS.length}</div>
+    <div class="achs">${ACHIEVEMENTS.map((a) => { const v = Math.min(a.goal, prog.stat(a.stat)), done = prog.has(a.id);
+      return `<div class="ach${done ? ' done' : ''}"><b>${esc(a.name)}</b><span>${esc(a.desc)}</span><i><u style="width:${Math.round(100 * v / a.goal)}%"></u></i><small>${done ? 'Done' : `${fmtN(v)} / ${fmtN(a.goal)}`} · ${a.xp} XP${a.gear ? ' + gear' : ''}</small></div>`; }).join('')}</div>
+    <p style="font-size:12px;color:var(--dim)">${crew.b && crew.b.signedIn ? 'Saved to your account.' : crew.b && crew.b.kind === 'online' ? 'Saved on this device. Sign in (your skater card on the globe) to keep it on every device.' : 'Saved on this device.'}</p>`;
+  $('lockerBody').querySelectorAll('[data-gear]').forEach((bt) => { bt.onclick = () => { if (prog.equip(bt.dataset.gear)) { scene.setGear(prog.look()); saveProgress(); syncProgress(); openLocker(); } }; });
+  open('locker');
+}
+$('tLocker').onclick = openLocker;
+renderLevelChip();
 
 // ---------------- HUD ----------------
 let toastTimer = 0;
@@ -637,6 +711,8 @@ function frame(now) {
       updatePlayCamera(dt);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
+      if (s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
+      progTick(dt);
     } else acc = 0;
     scene.updateSkater(s, dt);
     crew.tick(s, dt, level.world);

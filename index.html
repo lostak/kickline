@@ -87,6 +87,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(prefers-reduced-motion:reduce){#tut.flash{animation:none}}
 @media(max-width:700px){#tut{left:calc(8px + var(--sal));transform:none;width:calc(100% - 96px - var(--sal) - var(--sar,0px));top:calc(78px + var(--sat));padding:10px 12px}#tut p{font-size:14px}#tut .tut-h{font-size:10px}}
 #landTag{font:800 13px Manrope;letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .4s;margin-top:2px}#landTag.show{opacity:1;transition:none}#landTag.perfect{color:var(--lime)}#landTag.sloppy{color:#ffb15a}
+#unlock{position:absolute;right:calc(14px + var(--sar,0px));top:calc(120px + var(--sat));width:min(300px,70vw);padding:12px 14px;border-radius:14px;background:rgba(16,18,40,.88);border:1px solid rgba(200,255,46,.45);transform:translateX(120%);opacity:0;transition:transform .35s,opacity .35s;pointer-events:none}
+#unlock.show{transform:none;opacity:1}#unlock small{display:block;font:800 11px Manrope;letter-spacing:.12em;text-transform:uppercase;color:var(--lime)}#unlock b{display:block;font:700 18px "Chakra Petch",sans-serif;margin:2px 0}#unlock span{font-size:13px;color:var(--dim)}
+#unlock.level{border-color:#ffcc33}#unlock.level small{color:#ffcc33}#unlock.gear{border-color:#58c4ff}#unlock.gear small{color:#58c4ff}
+.lvl-chip{display:flex;align-items:center;gap:8px;margin-top:8px;width:100%;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:6px 10px;color:var(--ink);cursor:pointer;font:600 13px Manrope}.lvl-chip i,#lockerBody .lv i,#lockerBody .ach i{flex:1;height:5px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden;display:block}.lvl-chip u,#lockerBody u{display:block;height:100%;background:var(--lime)}
+#lockerBody .lv{display:grid;gap:4px;margin-bottom:6px}#lockerBody .lv b{font:700 20px "Chakra Petch",sans-serif}#lockerBody .lv span{font-size:13px;color:var(--dim)}
+#lockerBody .slot{display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:start;margin:6px 0}#lockerBody .slot>span{font-size:13px;color:var(--dim);padding-top:8px}
+#lockerBody .gear{display:flex;flex-wrap:wrap;gap:6px}#lockerBody .gear button{display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 12px Manrope;cursor:pointer}
+#lockerBody .gear button i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}#lockerBody .gear button.on{border-color:var(--lime);background:rgba(200,255,46,.12)}#lockerBody .gear button.locked{opacity:.45;cursor:default}#lockerBody .gear small{color:var(--dim);font-size:10px}
+#lockerBody .achs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;max-height:260px;overflow:auto}#lockerBody .ach{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:3px}#lockerBody .ach b{font-size:13px}#lockerBody .ach span,#lockerBody .ach small{font-size:11px;color:var(--dim)}#lockerBody .ach.done{border-color:rgba(200,255,46,.5)}#lockerBody .ach.done b::after{content:" ✓";color:var(--lime)}
+@media(prefers-reduced-motion:reduce){#unlock{transition:none}}
 #toast.bad{color:var(--hot)}#toast.good{color:var(--lime)}
 #meters{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);width:260px}
 .meter{height:10px;border-radius:6px;background:rgba(255,255,255,.15);position:relative;margin-top:6px}
@@ -181,6 +191,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
     <div id="skaterCard"></div>
+    <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
     <div class="sec">Featured parks</div>
     <div id="spotList" style="display:grid;gap:8px"></div>
@@ -200,6 +211,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
   <div id="combo"><div class="lbl" id="cLbl"></div><div class="val num" id="cVal"></div><div id="landTag" aria-hidden="true"></div></div>
   <div id="toast"></div>
+  <div id="unlock" aria-live="polite"></div>
   <div id="tut" class="glass hide" role="status" aria-live="polite"><div class="tut-h"><span id="tutStep"></span><button id="tutSkip" class="btn" type="button">Skip</button></div><p id="tutText"></p><div class="tut-dots" id="tutDots"></div></div>
   <div id="meters"><div class="meter hide" id="bal"><i></i></div><div class="meter hide" id="charge"><i></i></div></div>
   <div id="feed"></div>
@@ -214,6 +226,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <button id="tPhoto" title="Take a photo">Photo<kbd>P</kbd></button>
     <button id="tCrew" title="Skate with others here">Crew<kbd>N</kbd></button>
     <button id="tLink" title="Copy a link to this spot">Link</button>
+    <button id="tLocker" title="Gear and achievements">Locker<kbd>G</kbd></button>
     <button id="tHelp" title="All controls">Help<kbd>H</kbd></button>
   </div>
 </div>
@@ -245,6 +258,12 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <p style="color:var(--dim);font-size:14px;margin:0">Hold the direction, then press the key. Points are the base value before spins, height, hold time and the combo multiplier.</p>
   <div id="moveList"></div>
   <div class="row"><button class="btn go" data-close>Close</button></div>
+</div></div>
+
+<div class="modal hide" id="locker"><div class="glass">
+  <h2>Locker</h2>
+  <div id="lockerBody"></div>
+  <div class="row"><button class="btn go" data-close>Done</button></div>
 </div></div>
 
 <div class="modal hide" id="crew"><div class="glass">
