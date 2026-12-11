@@ -1,0 +1,240 @@
+// Kickline world: spots built from analytic terrain features.
+// Pure module (no three.js) so physics and tests can share it.
+
+const SQ = (x) => x * x;
+
+// ---------- feature builders ----------
+export const box = (x0, x1, z0, z1, h, opts = {}) => ({ type: 'box', x0, x1, z0, z1, h, grind: opts.grind || '', mat: opts.mat || 'concrete' });
+// Linear slope; axis 'x' or 'z'; h0 at the low-coordinate edge, h1 at the high edge.
+export const wedge = (x0, x1, z0, z1, axis, h0, h1) => ({ type: 'wedge', x0, x1, z0, z1, axis, h0, h1 });
+export const bowl = (cx, cz, r0, R, D) => ({ type: 'bowl', cx, cz, r0, R, D, w: Math.sqrt(SQ(R) - SQ(R - D)) });
+// U-channel running along z, centred on cx; depth eases to 0 over `ease` metres at both ends.
+export const ditch = (cx, z0, z1, r0, R, D, ease = 10) => ({ type: 'ditch', cx, z0, z1, r0, R, D, ease, w: Math.sqrt(SQ(R) - SQ(R - D)) });
+
+// Quarter pipe whose curve starts at `start` and rises in direction dir ('+x','-x','+z','-z').
+// Spans [a0,a1] across. Adds a deck box behind the lip and a coping rail.
+export function quarter(start, dir, a0, a1, R, H, deck = 2) {
+  const L = Math.sqrt(SQ(R) - SQ(R - H));
+  const s = dir[0] === '+' ? 1 : -1;
+  const ax = dir[1];
+  const lip = start + s * L;
+  const q = { type: 'quarter', start, dir, ax, s, a0, a1, R, H, L };
+  const d0 = Math.min(lip, lip + s * deck), d1 = Math.max(lip, lip + s * deck);
+  const deckBox = ax === 'x' ? box(d0, d1, a0, a1, H) : box(a0, a1, d0, d1, H);
+  const rail = ax === 'x'
+    ? { kind: 'coping', pts: [[lip, H, a0 + 0.3], [lip, H, a1 - 0.3]] }
+    : { kind: 'coping', pts: [[a0 + 0.3, H, lip], [a1 - 0.3, H, lip]] };
+  return { features: [q, deckBox], rails: [rail] };
+}
+
+// ---------- height evaluation ----------
+function inRect(f, x, z) { return x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1; }
+
+export function featureHeight(f, x, z) {
+  switch (f.type) {
+    case 'box': return inRect(f, x, z) ? f.h : null;
+    case 'wedge': {
+      if (!inRect(f, x, z)) return null;
+      const t = f.axis === 'x' ? (x - f.x0) / (f.x1 - f.x0) : (z - f.z0) / (f.z1 - f.z0);
+      return f.h0 + (f.h1 - f.h0) * t;
+    }
+    case 'quarter': {
+      const along = f.ax === 'x' ? x : z, across = f.ax === 'x' ? z : x;
+      if (across < f.a0 || across > f.a1) return null;
+      const d = (along - f.start) * f.s;
+      if (d < 0 || d > f.L) return null;
+      return f.R - Math.sqrt(Math.max(0, SQ(f.R) - SQ(d)));
+    }
+    case 'bowl': {
+      const r = Math.hypot(x - f.cx, z - f.cz);
+      return profile(r, f.r0, f.R, f.D, f.w);
+    }
+    case 'ditch': {
+      if (z < f.z0 || z > f.z1) return null;
+      const k = Math.min(1, (z - f.z0) / f.ease, (f.z1 - z) / f.ease);
+      const v = profile(Math.abs(x - f.cx), f.r0, f.R, f.D, f.w);
+      return v === null ? null : v * k;
+    }
+  }
+  return null;
+}
+
+// Concave transition profile: flat bottom at -D, curving up to 0 at r0 + w.
+function profile(r, r0, R, D, w) {
+  if (r >= r0 + w) return null;
+  if (r <= r0) return -D;
+  const d = r - r0;
+  return -D + R - Math.sqrt(Math.max(0, SQ(R) - SQ(d)));
+}
+
+export class World {
+  constructor(spots) {
+    this.spots = spots;
+    this.features = [];
+    this.rails = [];
+    for (const s of spots) {
+      for (const f of s.features) this.features.push(f);
+      for (const r of s.rails) this.rails.push(r);
+    }
+    for (const f of this.features) if (f.type === 'box' && f.grind) this.rails.push(...ledgeRails(f));
+    this.rails.forEach((r, i) => { r.id = i; });
+    this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch');
+    this.pos = this.features.filter((f) => !this.neg.includes(f));
+    this.size = 250;
+  }
+
+  // Terrain height at (x,z). skipBoxes: height ignoring boxes (used to mesh the ground).
+  height(x, z, skipBoxes = false) {
+    let h = 0;
+    for (const f of this.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
+    for (const f of this.pos) {
+      if (skipBoxes && f.type === 'box') continue;
+      const v = featureHeight(f, x, z); if (v !== null && v > h) h = v;
+    }
+    return h;
+  }
+
+  normal(x, z) {
+    const e = 0.03;
+    const hx = this.height(x + e, z) - this.height(x - e, z);
+    const hz = this.height(x, z + e) - this.height(x, z - e);
+    const nx = -hx, ny = 2 * e, nz = -hz;
+    const l = Math.hypot(nx, ny, nz);
+    return { x: nx / l, y: ny / l, z: nz / l };
+  }
+
+  spot(id) { return this.spots.find((s) => s.id === id); }
+
+  // Which spot a point belongs to (or null when out in the streets).
+  spotAt(x, z) {
+    for (const s of this.spots) { const b = s.bounds; if (x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3]) return s; }
+    return null;
+  }
+}
+
+// Long top edges of a grindable box become ledge rails.
+function ledgeRails(f) {
+  const out = [], i = 0.08;
+  const alongX = f.x1 - f.x0 >= f.z1 - f.z0;
+  if (f.grind === 'all' || alongX) {
+    out.push({ kind: 'ledge', pts: [[f.x0 + i, f.h, f.z0], [f.x1 - i, f.h, f.z0]] });
+    out.push({ kind: 'ledge', pts: [[f.x0 + i, f.h, f.z1], [f.x1 - i, f.h, f.z1]] });
+  }
+  if (f.grind === 'all' || !alongX) {
+    out.push({ kind: 'ledge', pts: [[f.x0, f.h, f.z0 + i], [f.x0, f.h, f.z1 - i]] });
+    out.push({ kind: 'ledge', pts: [[f.x1, f.h, f.z0 + i], [f.x1, f.h, f.z1 - i]] });
+  }
+  return out;
+}
+
+// Circular coping for a bowl, split wherever another bowl cuts into it.
+function copingRing(b, others, n = 48) {
+  const rim = b.r0 + b.w, runs = [];
+  let cur = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const x = b.cx + Math.cos(a) * rim, z = b.cz + Math.sin(a) * rim;
+    const cut = others.some((o) => { const v = featureHeight(o, x, z); return v !== null && v < -0.05; });
+    if (cut) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push([x, 0, z]);
+  }
+  if (cur.length > 1) runs.push(cur);
+  // join the wrap-around run with the first one
+  if (runs.length > 1 && !others.length) return [{ kind: 'coping', pts: runs.flat(), loop: true }];
+  if (runs.length > 1) {
+    const first = runs[0], last = runs[runs.length - 1];
+    if (first[0][0] === b.cx + rim && last[last.length - 1][0] === b.cx + rim) { runs.shift(); runs[runs.length - 1] = last.concat(first.slice(1)); }
+  }
+  return runs.map((pts) => ({ kind: 'coping', pts, loop: !others.length }));
+}
+
+// ---------- the spots ----------
+function plaza() {
+  const f = [], r = [];
+  f.push(box(-18, 2, 6, 7, 0.45, { grind: 'long' }));            // long ledge
+  f.push(box(-12, -4, -9, -6, 0.25, { grind: 'long' }));         // manual pad
+  f.push(wedge(2, 8, -16, -8, 'x', 0, 1.5));                     // kicker up to the platform
+  f.push(box(8, 20, -16, -8, 1.5, { grind: 'long' }));            // platform
+  [[20, 20.6, 1.2], [20.6, 21.2, 0.9], [21.2, 21.8, 0.6], [21.8, 22.4, 0.3]]
+    .forEach(([a, b, h]) => f.push(box(a, b, -14, -10, h, { mat: 'step' })));
+  r.push({ kind: 'rail', pts: [[16, 2.35, -14.5], [20, 2.35, -14.5], [22.6, 0.75, -14.5]] }); // handrail
+  r.push({ kind: 'rail', pts: [[6, 0.6, 9.5], [18, 0.6, 9.5]] });                            // flat bar
+  f.push(wedge(-5, -1, 14, 20, 'x', 0, 0.7));                    // funbox
+  f.push(box(-1, 3, 14, 20, 0.7, { grind: 'long' }));
+  f.push(wedge(3, 7, 14, 20, 'x', 0.7, 0));
+  f.push(box(-30, -26, 14, 18, 0.5, { grind: 'all' }));           // planter
+  f.push(box(-30, -26, -18, -14, 0.5, { grind: 'all' }));
+  const q = quarter(28, '+x', -12, 12, 3.2, 2.4);
+  f.push(...q.features); r.push(...q.rails);
+  return {
+    id: 'harbor-plaza', name: 'Harbor Plaza', kind: 'Street plaza', blurb: 'Ledges, a flat bar, a 4-stair with a handrail and a quarter pipe to finish.',
+    center: [0, 0], bounds: [-36, 36, -24, 24], start: { x: -30, z: 0, yaw: Math.PI / 2, speed: 2 },
+    gates: [[-20, 3], [-6, -2], [5, -12], [24, -12], [29.5, 2, 3.6]], par: 22, target: 9000,
+    features: f, rails: r,
+  };
+}
+
+function moonBowl() {
+  const a = bowl(-112, 30, 5, 4, 3), b = bowl(-101, 30, 2.5, 3.5, 2.2);
+  return {
+    id: 'moon-bowl', name: 'Moon Bowl', kind: 'Kidney bowl', blurb: 'Two pools fused into one. Carve the walls, pop out over the coping.',
+    center: [-108, 30], bounds: [-126, -90, 14, 46], start: { x: -112, z: 41, yaw: Math.PI, speed: 3 },
+    gates: [], par: 0, target: 7000,
+    features: [a, b], rails: [...copingRing(a, [b]), ...copingRing(b, [a])],
+  };
+}
+
+function megaRamp() {
+  const z0 = -46, z1 = -34, f = [], r = [];
+  f.push(box(60, 66, z0, z1, 16, { mat: 'deck' }));
+  f.push(wedge(66, 96, z0, z1, 'x', 16, 0));        // roll-in
+  f.push(wedge(106, 112, z0, z1, 'x', 0, 3.5));     // kicker
+  f.push(wedge(126, 146, z0, z1, 'x', 5, 0));       // landing
+  const q = quarter(156, '+x', z0, z1, 7, 6.5, 3);
+  f.push(...q.features); r.push(...q.rails);
+  return {
+    id: 'mega-ramp', name: 'Skyline Mega', kind: 'Mega ramp', blurb: 'A 16 m roll-in, a 14 m gap and a 6.5 m quarter. Commit.',
+    center: [113, -40], bounds: [56, 170, -54, -26], start: { x: 63, z: -40, yaw: Math.PI / 2, speed: 2 },
+    gates: [[80, -40], [101, -40], [119, -40, 8], [138, -40], [159, -40, 4]], par: 9, target: 12000,
+    features: f, rails: r,
+  };
+}
+
+function miniRamp() {
+  const z0 = 82, z1 = 98;
+  const qa = quarter(56, '-x', z0, z1, 3, 2.2, 3), qb = quarter(64, '+x', z0, z1, 3, 2.2, 3);
+  return {
+    id: 'mini-ramp', name: 'Backyard Mini', kind: 'Mini ramp', blurb: 'A 2.2 m halfpipe. Pump, stall and grind the coping back and forth.',
+    center: [60, 90], bounds: [48, 72, 78, 102], start: { x: 51.8, z: 90, yaw: Math.PI / 2, speed: 2 },
+    gates: [], par: 0, target: 6000,
+    features: [...qa.features, ...qb.features], rails: [...qa.rails, ...qb.rails],
+  };
+}
+
+function hillBomb() {
+  const f = [], r = [];
+  f.push(box(-68, -52, -208, -200, 14, { mat: 'deck' }));
+  f.push(wedge(-68, -52, -200, -80, 'z', 14, 0));
+  const hAt = (z) => (14 * (-80 - z)) / 120;
+  r.push({ kind: 'rail', pts: [[-60, hAt(-172) + 0.55, -172], [-60, hAt(-142) + 0.55, -142]] });
+  r.push({ kind: 'rail', pts: [[-55, hAt(-128) + 0.5, -128], [-55, hAt(-104) + 0.5, -104]] });
+  f.push(wedge(-63, -57, -72, -66, 'z', 0, 1.8));
+  f.push(box(-63, -57, -66, -65, 1.8));
+  return {
+    id: 'skyway-bomb', name: 'Skyway Bomb', kind: 'Hill bomb', blurb: 'An unfinished overpass: 120 m of downhill, two rails and a launch at the bottom.',
+    center: [-60, -135], bounds: [-72, -48, -212, -56], start: { x: -60, z: -204, yaw: 0, speed: 1 },
+    gates: [[-60, -185], [-60, -157, 12], [-56, -118], [-60, -95], [-60, -68, 3.5]], par: 11, target: 8000,
+    features: f, rails: r,
+  };
+}
+
+function spillway() {
+  return {
+    id: 'spillway', name: 'Spillway', kind: 'Drainage ditch', blurb: 'An 80 m concrete channel. Pump wall to wall and keep the speed.',
+    center: [150, 70], bounds: [140, 160, 28, 112], start: { x: 150, z: 31, yaw: 0, speed: 6 },
+    gates: [[146, 50], [154, 65], [146, 80], [150, 98]], par: 14, target: 7000,
+    features: [ditch(150, 30, 110, 3, 4, 3)], rails: [],
+  };
+}
+
+export function buildSpots() { return [plaza(), moonBowl(), megaRamp(), miniRamp(), hillBomb(), spillway()]; }
+export function createWorld() { return new World(buildSpots()); }

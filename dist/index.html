@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kickline</title>
+<meta name="claude:search" content="Kickline is a 3D browser skateboarding game set in a dusk-lit city. Pick a spot on the map, such as a street plaza, a bowl, a mega ramp or a hill bomb, then skate it: ollie, kickflip, spin, grab and grind rails for combo points, run beacon lines against the clock, and play a daily 90-second session with goals and a shareable score.">
+<meta name="theme-color" content="#0f1433">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a skate video at golden hour, a little sci-fi: confident, playful, terse.
+   IDEA: the city as a spot map, like a filmer's notebook of spots turned into a HUD.
+   PICTURE: the live 3D city is the whole screen; UI floats as dark glass.
+   COLOUR and TYPE: dusk indigo ground, warm sunset horizon, one lime accent (grip tape and rails); Chakra Petch for display, Manrope for text.
+   LAYOUT: map = full-bleed scene + spot rail on the right (bottom sheet on phones); game = HUD in corners, controls at the thumbs. */
+:root{color-scheme:dark;--ink:#f3f1ec;--dim:#b7b3c9;--glass:rgba(16,18,40,.72);--line:rgba(255,255,255,.12);--lime:#c8ff2e;--hot:#ff5a36;--bg:#0f1433;
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1,h2,h3,.num{font-family:"Chakra Petch",Manrope,sans-serif;margin:0;line-height:1.05}
+button{font:inherit;color:inherit;cursor:pointer}
+.glass{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:16px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-weight:700}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn.go{background:var(--lime);color:#14160a;border-color:transparent}
+.btn.go:hover{filter:brightness(1.08)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.hide{display:none!important}
+/* loading */
+#load{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(120% 80% at 50% 100%,#f08a5d 0,#4a3a7a 35%,#0f1433 70%);z-index:50;text-align:center}
+#load h1{font-size:clamp(44px,9vw,84px);letter-spacing:.02em}
+#load p{color:var(--dim);margin:8px 0 0}
+.bar{height:4px;width:220px;margin:18px auto 0;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--lime);transition:width .2s}
+/* map */
+#map{position:fixed;inset:0;pointer-events:none}
+#brand{position:absolute;left:calc(18px + var(--sal));top:calc(16px + var(--sat));pointer-events:auto;padding:14px 18px}
+#brand h1{font-size:34px;letter-spacing:.02em}#brand h1 b{color:var(--lime)}
+#brand p{margin:4px 0 0;color:var(--dim);font-size:14px;max-width:34ch}
+#panel{position:absolute;right:calc(16px + var(--sar));top:calc(16px + var(--sat));bottom:calc(16px + var(--sab));width:340px;pointer-events:auto;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:14px;scrollbar-width:thin}
+.daily{padding:16px;border-radius:14px;background:linear-gradient(135deg,rgba(200,255,46,.16),rgba(255,90,54,.12));border:1px solid rgba(200,255,46,.35)}
+.daily h2{font-size:22px}.daily .meta{color:var(--dim);font-size:13px;margin:2px 0 10px}
+.goals{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px;font-size:14px}
+.goals li{display:flex;gap:8px;align-items:center}.goals li::before{content:"";width:14px;height:14px;border-radius:4px;border:2px solid var(--dim);flex:none}
+.goals li.ok::before{background:var(--lime);border-color:var(--lime)}
+.spot{display:grid;grid-template-columns:1fr auto;gap:2px 10px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);width:100%}
+.spot:hover,.spot:focus-visible{background:rgba(200,255,46,.1);border-color:rgba(200,255,46,.5)}
+.spot h3{font-size:18px}.spot .k{color:var(--lime);font-size:12px;font-weight:700;align-self:center}
+.spot p{grid-column:1/-1;margin:0;color:var(--dim);font-size:13px;line-height:1.4}
+.spot .best{grid-column:1/-1;font-size:12px;color:var(--ink);opacity:.8}
+.sec{font-size:13px;color:var(--dim);font-weight:700;margin:4px 2px -4px}
+#hint{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);white-space:nowrap;pointer-events:none}
+#hint b{color:var(--ink)}
+.pin{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;border:0;background:none;padding:0 0 10px;display:flex;flex-direction:column;align-items:center}
+.pin span{background:var(--lime);color:#14160a;font:700 13px "Chakra Petch",sans-serif;padding:6px 10px;border-radius:999px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.pin::after{content:"";width:2px;height:10px;background:var(--lime);position:absolute;bottom:0}
+.pin.today span{background:var(--hot);color:#fff}
+/* hud */
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud .tl{position:absolute;left:calc(14px + var(--sal));top:calc(14px + var(--sat));padding:10px 14px}
+#hud .tl h2{font-size:20px}#hud .tl .mode{font-size:12px;color:var(--lime);font-weight:700}
+#hud .tr{position:absolute;right:calc(14px + var(--sar));top:calc(14px + var(--sat));padding:10px 14px;text-align:right}
+#score{font-size:30px}#speed{font-size:13px;color:var(--dim)}
+#hud .tc{position:absolute;left:50%;top:calc(14px + var(--sat));transform:translateX(-50%);padding:8px 14px;min-width:220px;text-align:center}
+#timer{font-size:22px}.prog{height:5px;border-radius:5px;background:rgba(255,255,255,.15);margin-top:6px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--lime)}
+#dgoals{font-size:12px;margin-top:6px;gap:3px;text-align:left}
+#combo{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;width:min(92vw,720px);text-shadow:0 2px 12px rgba(0,0,0,.6)}
+#combo .lbl{font-weight:700;font-size:clamp(15px,2.4vw,20px)}#combo .val{font-size:clamp(26px,5vw,40px);color:var(--lime)}
+#toast{position:absolute;left:50%;top:40%;transform:translateX(-50%);font:700 clamp(22px,4vw,34px) "Chakra Petch",sans-serif;text-align:center;text-shadow:0 2px 14px rgba(0,0,0,.7);transition:opacity .3s;opacity:0;width:90vw}
+#toast.bad{color:var(--hot)}#toast.good{color:var(--lime)}
+#meters{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);width:260px}
+.meter{height:10px;border-radius:6px;background:rgba(255,255,255,.15);position:relative;margin-top:6px}
+#bal i{position:absolute;top:-4px;width:6px;height:18px;border-radius:3px;background:var(--lime);left:50%;transform:translateX(-50%)}
+#bal::before{content:"";position:absolute;left:35%;right:35%;top:0;bottom:0;background:rgba(200,255,46,.18);border-radius:6px}
+#charge i{display:block;height:100%;width:0;background:var(--lime);border-radius:6px}
+#feed{position:absolute;left:calc(14px + var(--sal));bottom:calc(16px + var(--sab));font-size:13px;display:grid;gap:4px;max-width:46vw}
+#feed div{background:var(--glass);padding:4px 10px;border-radius:8px;border:1px solid var(--line)}#feed b{color:var(--lime)}
+#tools{position:absolute;right:calc(14px + var(--sar));bottom:calc(16px + var(--sab));display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
+#tools button{min-width:44px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(10px);font-size:12px;font-weight:700;padding:0 10px}
+#tools button kbd{display:block;font:600 10px Manrope;color:var(--dim)}
+/* touch */
+#touch{position:fixed;inset:0;pointer-events:none}
+#stick{position:absolute;left:calc(22px + var(--sal));bottom:calc(30px + var(--sab));width:150px;height:150px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(16,18,40,.35);pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px;border-radius:50%;background:rgba(200,255,46,.85)}
+#tbtns{position:absolute;right:calc(18px + var(--sar));bottom:calc(26px + var(--sab));display:grid;grid-template-columns:repeat(3,64px);gap:10px;pointer-events:auto;touch-action:none}
+#tbtns button{height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(16,18,40,.5);font:700 12px "Chakra Petch";user-select:none;-webkit-user-select:none}
+#tbtns .ol{grid-column:2/4;grid-row:2;border-radius:32px;background:rgba(200,255,46,.85);color:#14160a;font-size:16px}
+#tbtns button.on{background:var(--lime);color:#14160a}
+body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:6px}
+body.touch #tools button{min-height:40px;min-width:58px;padding:0 6px;font-size:11px}
+body.touch #tools kbd,body.touch #tMark,body.touch #tLink{display:none}
+body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
+body.touch #stick{width:128px;height:128px;left:calc(16px + var(--sal))}
+body.touch #knob{width:52px;height:52px;margin:-26px}
+body.touch #tbtns{grid-template-columns:repeat(3,56px);gap:8px;right:calc(14px + var(--sar))}
+body.touch #tbtns button{height:56px}
+body.touch #feed{display:none}
+body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
+/* modals */
+.modal{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.55);z-index:20;padding:16px}
+.modal .glass{width:min(560px,100%);max-height:90vh;overflow:auto;padding:22px}
+.modal h2{font-size:28px;margin-bottom:10px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
+.keys kbd{font:700 13px "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.set{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:center}
+.set label{font-weight:600}.set small{display:block;color:var(--dim);font-weight:400;font-size:13px}
+.set select,.set input[type=range]{font-size:16px;min-height:40px;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 8px}
+.set input[type=checkbox]{width:24px;height:24px;accent-color:#c8ff2e}
+#photoImg{width:100%;border-radius:10px;display:block}
+pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:12px;font:600 15px Manrope}
+.big{font-size:52px;color:var(--lime)}
+@media(max-width:760px){
+  #panel{top:auto;left:calc(10px + var(--sal));right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:auto;max-height:46vh}
+  #brand{padding:10px 14px}#brand h1{font-size:26px}#brand p{display:none}
+  #hint{display:none}
+  #hud .tc{top:calc(70px + var(--sat));min-width:180px}
+  #score{font-size:24px}
+}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="load"><div><h1>Kick<span style="color:var(--lime)">line</span></h1><p>Pouring the concrete…</p><div class="bar"><i id="loadbar"></i></div></div></div>
+
+<div id="map" class="hide">
+  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p>A city of spots. Pick one on the map, skate it, stack tricks into combos and run the lines.</p></div>
+  <div id="pins"></div>
+  <div id="panel" class="glass">
+    <div class="daily" id="dailyCard"></div>
+    <div class="sec">Spots</div>
+    <div id="spotList" style="display:grid;gap:8px"></div>
+    <div class="row" style="margin-top:4px"><button class="btn" id="mHelp">Controls</button><button class="btn" id="mSet">Settings</button></div>
+  </div>
+  <div id="hint" class="glass"><b>Click a spot</b> to skate it · <b>click the street</b> to start there · <b>drag</b> to pan · <b>wheel</b> to zoom</div>
+</div>
+
+<div id="hud" class="hide">
+  <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2></div>
+  <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul></div>
+  <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
+  <div id="combo"><div class="lbl" id="cLbl"></div><div class="val num" id="cVal"></div></div>
+  <div id="toast"></div>
+  <div id="meters"><div class="meter hide" id="bal"><i></i></div><div class="meter hide" id="charge"><i></i></div></div>
+  <div id="feed"></div>
+  <div id="tools">
+    <button id="tMap" title="Back to the map">Map<kbd>M</kbd></button>
+    <button id="tRestart" title="Restart the run">Restart<kbd>R</kbd></button>
+    <button id="tMark" title="Mark a checkpoint here">Mark<kbd>K</kbd></button>
+    <button id="tBack" title="Return to the checkpoint">Return<kbd>L</kbd></button>
+    <button id="tCam" title="Change camera">Cam<kbd>C</kbd></button>
+    <button id="tPhoto" title="Take a photo">Photo<kbd>P</kbd></button>
+    <button id="tLink" title="Copy a link to this spot">Link</button>
+    <button id="tHelp" title="All controls">Help<kbd>H</kbd></button>
+  </div>
+</div>
+
+<div id="touch" class="hide">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="tbtns">
+    <button data-k="kick">KICK</button><button data-k="heel">HEEL</button><button data-k="shove">SHOVE</button>
+    <button data-k="grab">GRAB</button><button data-k="ollie" class="ol">OLLIE</button>
+  </div>
+</div>
+
+<div class="modal hide" id="help"><div class="glass">
+  <h2>Controls</h2>
+  <div class="keys" id="keyList"></div>
+  <p style="color:var(--dim);font-size:14px">Tricks only count when you land with the board lined up with your roll, forwards or fakie. Keep popping, grinding or flipping within 1.6 s of landing to keep the combo alive; every trick adds to the multiplier. Repeating the same trick in a combo is worth half each time.</p>
+  <p style="color:var(--dim);font-size:14px">Touch: drag the left pad to steer and push (up) or brake (down); hold OLLIE and release to pop; tap KICK, HEEL or SHOVE in the air; hold GRAB. Gamepad: left stick steers, A ollie, X kickflip, B heelflip, Y shove-it, RT grab, RB push.</p>
+  <div class="row"><button class="btn go" data-close>Got it</button></div>
+</div></div>
+
+<div class="modal hide" id="settings"><div class="glass">
+  <h2>Settings</h2>
+  <div class="set">
+    <label for="sUnits">Speed units</label><select id="sUnits"><option value="kmh">km/h</option><option value="mph">mph</option></select>
+    <label for="sQuality">Graphics<small>Lower it if the game stutters.</small></label><select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+    <label for="sSteer">Steering response<small>Higher turns and spins faster.</small></label><input type="range" id="sSteer" min="0.6" max="1.6" step="0.1">
+    <label for="sFov">Field of view</label><input type="range" id="sFov" min="55" max="100" step="5">
+    <label for="sLeft">Left-handed<small>WASD to ride and spin, arrow keys for tricks.</small></label><input type="checkbox" id="sLeft">
+    <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">
+    <label for="sSound">Sound</label><input type="checkbox" id="sSound">
+  </div>
+  <div class="row"><button class="btn go" data-close>Done</button></div>
+</div></div>
+
+<div class="modal hide" id="photo"><div class="glass">
+  <h2>Photo</h2><img id="photoImg" alt="Snapshot of the skater in the city">
+  <p style="color:var(--dim);font-size:14px">Right-click or long-press the picture to save it.</p>
+  <div class="row"><button class="btn go" data-close>Close</button></div>
+</div></div>
+
+<div class="modal hide" id="result"><div class="glass">
+  <h2 id="rTitle">Session over</h2>
+  <div class="num big" id="rScore">0</div>
+  <div id="rBody"></div>
+  <pre class="share" id="rShare"></pre>
+  <div class="row"><button class="btn go" id="rCopy">Copy result</button><button class="btn" id="rAgain">Skate again</button><button class="btn" id="rMap">Map</button></div>
+</div></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

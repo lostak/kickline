@@ -1,0 +1,369 @@
+// Skater simulation: rolling on the terrain, airs, grinds and bails.
+// Pure module: step() mutates the skater state and returns gameplay events.
+
+export const G = 12.5;            // arcade gravity (m/s²)
+const PUSH_ACCEL = 7, PUSH_MAX = 8.5;
+const TURN_RATE = 2.4, SPIN_RATE = 6.6;
+const STEP_UP = 0.27;
+const GRIND_FRICTION = 0.5;
+const LAND_TOLERANCE = 0.62;      // radians off the travel line that still lands
+const HARD_IMPACT = 17;           // m/s into the surface = bail
+
+const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const len = (a) => Math.hypot(a.x, a.y, a.z);
+const scale = (a, k) => v3(a.x * k, a.y * k, a.z * k);
+const add = (a, b) => v3(a.x + b.x, a.y + b.y, a.z + b.z);
+const sub = (a, b) => v3(a.x - b.x, a.y - b.y, a.z - b.z);
+const norm = (a) => { const l = len(a) || 1; return scale(a, 1 / l); };
+const cross = (a, b) => v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+const tangent = (v, n) => sub(v, scale(n, dot(v, n)));
+export const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+export { v3, dot, len, norm };
+
+export function createSkater(world, at) {
+  const s = {
+    pos: v3(at.x, 0, at.z), vel: v3(), yaw: at.yaw || 0,
+    grounded: true, air: null, grind: null, bail: 0, charge: 0, lastRail: -1, railCooldown: 0,
+    flip: null, grab: false, switchStance: false, time: 0, crouch: 0,
+  };
+  s.pos.y = world.height(at.x, at.z);
+  const f = forward(s.yaw);
+  s.vel = scale(f, at.speed || 0);
+  return s;
+}
+
+export const forward = (yaw) => v3(Math.sin(yaw), 0, Math.cos(yaw));
+
+export function emptyInput() {
+  return { steer: 0, push: false, brake: false, ollie: false, flip: null, grab: false };
+}
+
+// Advance by dt seconds. inp.ollie is "held"; release pops. inp.flip is an edge ('kick'|'heel'|'shove').
+export function step(world, s, inp, dt) {
+  const ev = [];
+  s.time += dt;
+  if (s.railCooldown > 0) s.railCooldown -= dt;
+
+  if (s.bail > 0) {
+    s.bail -= dt;
+    s.vel = scale(s.vel, Math.exp(-3 * dt));
+    if (!s.grounded) airMove(world, s, dt, ev, true);
+    else { s.pos.x += s.vel.x * dt; s.pos.z += s.vel.z * dt; s.pos.y = world.height(s.pos.x, s.pos.z); }
+    if (s.bail <= 0) recover(world, s, ev);
+    return ev;
+  }
+
+  if (s.grind) grindStep(world, s, inp, dt, ev);
+  else if (s.grounded) groundStep(world, s, inp, dt, ev);
+  else airStep(world, s, inp, dt, ev);
+  s.prevOllie = inp.ollie;
+  return ev;
+}
+
+function groundStep(world, s, inp, dt, ev) {
+  const n = world.normal(s.pos.x, s.pos.z);
+  const steerScale = Math.max(0.25, n.y);
+  s.yaw = wrapAngle(s.yaw - inp.steer * TURN_RATE * steerScale * dt);
+  let f = norm(tangent(forward(s.yaw), n));
+  const side = norm(cross(n, f));
+  let sp = dot(s.vel, f), sd = dot(s.vel, side);
+  const g = v3(0, -G, 0);
+  sp += dot(g, f) * dt;
+  sd += dot(g, side) * dt;
+  sd *= Math.exp(-14 * dt);                       // wheels grip sideways
+  if (inp.push && Math.abs(sp) < PUSH_MAX && n.y > 0.9) {
+    const dir = Math.abs(sp) > 0.3 ? Math.sign(sp) : 1;
+    sp += dir * PUSH_ACCEL * dt;
+  }
+  if (inp.brake) sp *= Math.exp(-2.4 * dt);
+  sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + 0.004 * sp * sp) * dt);
+  s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : s.switchStance;
+  s.vel = add(scale(f, sp), scale(side, sd));
+
+  // ollie: hold to crouch/charge, release to pop
+  if (inp.ollie) { s.charge = Math.min(1, s.charge + dt / 0.45); s.crouch = s.charge; }
+  else if (s.prevOllie && s.charge > 0) {
+    const pop = 4.4 + 1.9 * s.charge;
+    const up = norm(add(n, v3(0, 1, 0)));
+    s.vel = add(s.vel, scale(up, pop));
+    s.charge = 0; s.crouch = 0;
+    takeoff(world, s, ev, true);
+    s.pos.y += 0.02;
+    return;
+  } else { s.charge = 0; s.crouch *= Math.exp(-8 * dt); }
+
+  moveGrounded(world, s, n, dt, ev);
+}
+
+function moveGrounded(world, s, n, dt, ev) {
+  const nx = s.pos.x + s.vel.x * dt, nz = s.pos.z + s.vel.z * dt;
+  const predY = s.pos.y + s.vel.y * dt;
+  const h = world.height(nx, nz);
+  if (h - s.pos.y > STEP_UP) { wallHit(world, s, nx, nz, ev); return; }
+  if (predY > h + 0.04) {
+    // surface fell away: airborne. On near-vertical walls go straight up and come back.
+    s.pos = v3(nx, predY, nz);
+    const nh = Math.hypot(n.x, n.z);
+    if (nh > 0.82 && s.vel.y > 0) {
+      const d = v3(n.x / nh, 0, n.z / nh);
+      const out = dot(s.vel, d);
+      s.vel = add(s.vel, scale(d, -out + 0.45));
+      s.vertAir = true;
+    }
+    takeoff(world, s, ev, false);
+    return;
+  }
+  const bump = h - s.pos.y > 0.08 && h - predY > 0.1;
+  s.pos = v3(nx, h, nz);
+  const n2 = world.normal(nx, nz);
+  const speed = len(s.vel) * (bump ? 0.88 : 1);
+  s.vel = scale(norm(tangent(s.vel, n2)), speed);
+  if (s.pos.x < -world.size || s.pos.x > world.size || s.pos.z < -world.size || s.pos.z > world.size) {
+    s.pos.x = Math.max(-world.size, Math.min(world.size, s.pos.x));
+    s.pos.z = Math.max(-world.size, Math.min(world.size, s.pos.z));
+    s.vel = scale(s.vel, -0.3);
+  }
+}
+
+function wallHit(world, s, nx, nz, ev) {
+  const e = 0.2;
+  const gx = world.height(nx + e, nz) - world.height(nx - e, nz);
+  const gz = world.height(nx, nz + e) - world.height(nx, nz - e);
+  const gl = Math.hypot(gx, gz) || 1;
+  const w = v3(-gx / gl, 0, -gz / gl);            // points away from the wall
+  const into = dot(s.vel, w);
+  if (into < 0) {
+    if (-into > 7) { startBail(s, ev, 'Slammed into a wall'); s.vel = scale(w, 1.5); return; }
+    s.vel = scale(add(s.vel, scale(w, -1.3 * into)), 0.7);
+  }
+  ev.push({ type: 'bump' });
+}
+
+function takeoff(world, s, ev, popped) {
+  s.grounded = false;
+  s.air = { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabT: 0, vert: !!s.vertAir };
+  s.vertAir = false;
+  s.flip = null;
+  ev.push({ type: popped ? 'pop' : 'launch' });
+}
+
+function airStep(world, s, inp, dt, ev) {
+  const a = s.air;
+  a.t += dt;
+  const dy = inp.steer * SPIN_RATE * dt;
+  s.yaw = wrapAngle(s.yaw - dy);
+  a.spin += dy;
+  if (inp.flip && !s.flip) s.flip = { kind: inp.flip, t: 0, dur: inp.flip === 'shove' ? 0.34 : 0.42 };
+  if (s.flip) {
+    s.flip.t += dt;
+    if (s.flip.t >= s.flip.dur) { a.flips.push(s.flip.kind); ev.push({ type: 'flip', kind: s.flip.kind }); s.flip = null; }
+  }
+  s.grab = inp.grab && !s.flip;
+  if (s.grab) a.grabT += dt;
+  s.crouch += ((s.grab ? 1 : 0.35) - s.crouch) * Math.min(1, dt * 10);
+  airMove(world, s, dt, ev, false);
+  if (!s.grounded || s.grind) return;
+}
+
+function airMove(world, s, dt, ev, bailing) {
+  const prev = { ...s.pos };
+  s.vel.y -= G * dt;
+  s.pos = add(s.pos, scale(s.vel, dt));
+  if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
+  if (!bailing && s.railCooldown <= 0 && s.vel.y < 2.5 && tryGrind(world, s, prev, ev)) return;
+  const h = world.height(s.pos.x, s.pos.z);
+  if (s.pos.y > h) return;
+  if (h - prev.y > 0.45) {                         // flew into the side of something
+    s.pos.x = prev.x; s.pos.z = prev.z;
+    const e = 0.2, x = s.pos.x + s.vel.x * dt * 2, z = s.pos.z + s.vel.z * dt * 2;
+    const gx = world.height(x + e, z) - world.height(x - e, z);
+    const gz = world.height(x, z + e) - world.height(x, z - e);
+    const gl = Math.hypot(gx, gz) || 1, w = v3(-gx / gl, 0, -gz / gl);
+    const into = dot(s.vel, w);
+    if (into < 0) s.vel = add(s.vel, scale(w, -1.2 * into));
+    s.pos.y = Math.max(s.pos.y, world.height(s.pos.x, s.pos.z));
+    return;
+  }
+  land(world, s, h, ev, bailing);
+}
+
+function land(world, s, h, ev, bailing) {
+  const n = world.normal(s.pos.x, s.pos.z);
+  s.pos.y = h;
+  const impact = -dot(s.vel, n);
+  s.vel = tangent(s.vel, n);
+  s.grounded = true;
+  const a = s.air; s.air = null;
+  if (bailing) return;
+  const f = norm(tangent(forward(s.yaw), n));
+  let travel = v3(s.vel.x, 0, s.vel.z);
+  if (len(travel) < 1) {
+    // slow or vertical landing: judge against the fall line instead
+    travel = v3(-n.x, 0, -n.z);
+  }
+  let reason = null;
+  if (s.flip) reason = s.flip.t / s.flip.dur < 0.8 ? 'Landed mid-flip' : null;
+  if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
+  let off = 0;
+  if (!reason && len(travel) > 0.2) {
+    const fh = norm(v3(f.x, 0, f.z)), th = norm(travel);
+    off = Math.acos(Math.min(1, Math.abs(dot(fh, th))));
+    if (off > LAND_TOLERANCE) reason = 'Landed sideways';
+  }
+  if (s.flip && !reason) { a.flips.push(s.flip.kind); s.flip = null; }
+  if (reason) { startBail(s, ev, reason); s.flip = null; return; }
+  // clean: snap the board to the travel line (forward or fakie)
+  if (len(travel) > 0.2) {
+    const th = norm(travel);
+    const fwd = Math.atan2(th.x, th.z);
+    const back = wrapAngle(fwd + Math.PI);
+    s.yaw = Math.abs(wrapAngle(s.yaw - fwd)) < Math.abs(wrapAngle(s.yaw - back)) ? fwd : back;
+  }
+  s.grab = false;
+  s.crouch = 0.6;
+  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: off > LAND_TOLERANCE * 0.6, impact });
+}
+
+function startBail(s, ev, reason) {
+  s.bail = 1.5; s.grind = null; s.flip = null; s.grab = false;
+  if (s.air) s.air = null;
+  s.grounded = s.grounded && true;
+  ev.push({ type: 'bail', reason });
+}
+
+function recover(world, s, ev) {
+  s.bail = 0;
+  s.vel = v3();
+  s.pos.y = world.height(s.pos.x, s.pos.z);
+  s.grounded = true;
+  s.air = null;
+  const n = world.normal(s.pos.x, s.pos.z);
+  if (n.y < 0.7) { // don't respawn on a wall: slide to the fall line's bottom direction
+    s.yaw = Math.atan2(-n.x, -n.z);
+  }
+  ev.push({ type: 'recover' });
+}
+
+// ---------- grinding ----------
+function closestOnSeg(p, a, b) {
+  const ab = sub(b, a);
+  const t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1)));
+  return { t, q: add(a, scale(ab, t)) };
+}
+
+function segOf(rail, i) {
+  const pts = rail.pts;
+  const a = pts[i], b = pts[(i + 1) % pts.length];
+  return { a: v3(a[0], a[1], a[2]), b: v3(b[0], b[1], b[2]) };
+}
+const segCount = (rail) => (rail.loop ? rail.pts.length : rail.pts.length - 1);
+
+function tryGrind(world, s, prev, ev) {
+  for (const rail of world.rails) {
+    if (rail.id === s.lastRail && s.railCooldown > -0.2) continue;
+    for (let i = 0; i < segCount(rail); i++) {
+      const { a, b } = segOf(rail, i);
+      const { t, q } = closestOnSeg(s.pos, a, b);
+      const dh = Math.hypot(s.pos.x - q.x, s.pos.z - q.z);
+      const dyNow = s.pos.y - q.y, dyPrev = prev.y - q.y;
+      if (dh < 0.5 && dyNow < 0.25 && dyPrev > -0.15 && Math.hypot(s.vel.x, s.vel.z) > 1.5) {
+        const dir = norm(sub(b, a));
+        const along = dot(s.vel, dir);
+        const dirH = norm(v3(dir.x, 0, dir.z));
+        const fh = forward(s.yaw);
+        const align = Math.abs(dot(fh, dirH));
+        const kind = align > 0.6 ? 'straight' : 'slide';
+        s.grind = { rail, seg: i, t, sgn: along >= 0 ? 1 : -1, speed: Math.max(2.5, Math.abs(along) + 0.3), bal: (Math.random() - 0.5) * 0.3, time: 0, kind };
+        // snap yaw to the rail (straight) or across it (slide)
+        const ry = Math.atan2(dirH.x * s.grind.sgn, dirH.z * s.grind.sgn);
+        if (kind === 'straight') s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
+        else { const p = wrapAngle(ry + Math.PI / 2); s.yaw = Math.abs(wrapAngle(s.yaw - p)) < Math.PI / 2 ? p : wrapAngle(p + Math.PI); }
+        if (s.flip) { if (s.flip.t / s.flip.dur > 0.7) s.air.flips.push(s.flip.kind); s.flip = null; }
+        s.pos = v3(q.x, q.y, q.z);
+        const name = grindName(rail.kind, kind);
+        ev.push({ type: 'grindStart', name, air: s.air, height: s.air ? s.air.maxY - s.air.startY : 0 });
+        s.air = null;
+        s.grab = false;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function grindName(railKind, kind) {
+  if (railKind === 'coping') return kind === 'straight' ? 'Coping 50-50' : 'Coping Slide';
+  if (railKind === 'ledge') return kind === 'straight' ? '5-0 Grind' : 'Noseslide';
+  return kind === 'straight' ? '50-50 Grind' : 'Boardslide';
+}
+
+function grindStep(world, s, inp, dt, ev) {
+  const g = s.grind;
+  g.time += dt;
+  let { a, b } = segOf(g.rail, g.seg);
+  let dir = scale(norm(sub(b, a)), g.sgn);
+  g.speed += -G * dir.y * dt - GRIND_FRICTION * dt;
+  // balance drifts away from centre; steer to correct
+  const diff = 1 + g.time * 0.25;
+  g.bal += (g.bal * 1.8 * diff + Math.sin(s.time * 3.1 + g.seg) * 0.35) * dt - inp.steer * 2.6 * dt;
+  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = add(scale(dir, g.speed * 0.5), v3(0, -1, 0)); s.pos.y += 0.05; s.grounded = false; s.air = { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, flips: [], grabT: 0 }; startBail(s, ev, 'Lost balance'); return; }
+  const segLen = len(sub(b, a));
+  g.t += (g.speed * dt / segLen) * g.sgn;
+  while (g.t > 1 || g.t < 0) {
+    const over = g.t > 1 ? (g.t - 1) * segLen : -g.t * segLen;
+    const next = g.seg + g.sgn;
+    if (g.rail.loop || (next >= 0 && next < segCount(g.rail))) {
+      g.seg = (next + segCount(g.rail)) % segCount(g.rail);
+      ({ a, b } = segOf(g.rail, g.seg));
+      const sl = len(sub(b, a));
+      g.t = g.sgn > 0 ? over / sl : 1 - over / sl;
+      dir = scale(norm(sub(b, a)), g.sgn);
+    } else {
+      g.t = Math.max(0, Math.min(1, g.t));
+      s.pos = add(a, scale(sub(b, a), g.t));
+      s.vel = scale(dir, g.speed);
+      s.vel.y = Math.max(s.vel.y, 0.8);
+      leaveGrind(world, s, ev);
+      return;
+    }
+  }
+  s.pos = add(a, scale(sub(b, a), g.t));
+  s.vel = scale(dir, g.speed);
+  const dirH = norm(v3(dir.x, 0, dir.z));
+  if (g.kind === 'straight') {
+    const ry = Math.atan2(dirH.x, dirH.z);
+    s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
+  }
+  if (!inp.ollie && s.prevOllie) {          // pop off the rail
+    s.vel = add(scale(dir, g.speed), v3(0, 4.8, 0));
+    leaveGrind(world, s, ev, true);
+    return;
+  }
+  if (g.speed < 0.8) { s.vel = add(scale(dir, 0.8), v3(-dirH.z, 0, dirH.x)); s.vel.y = 1; leaveGrind(world, s, ev); }
+}
+
+function endGrind(s, ev, clean) {
+  const g = s.grind;
+  if (!g) return;
+  ev.push({ type: 'grindEnd', name: grindName(g.rail.kind, g.kind), time: g.time, clean });
+  s.lastRail = g.rail.id; s.railCooldown = 0.25;
+  s.grind = null;
+}
+
+function leaveGrind(world, s, ev, popped = false) {
+  endGrind(s, ev, true);
+  s.grounded = false;
+  s.pos.y += 0.06;
+  s.air = { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabT: 0 };
+  if (popped) ev.push({ type: 'pop' });
+}
+
+// Put the skater somewhere fresh (spot start, checkpoint or clicked point).
+export function placeSkater(world, s, at) {
+  s.pos = v3(at.x, world.height(at.x, at.z), at.z);
+  s.yaw = at.yaw || 0;
+  s.vel = scale(forward(s.yaw), at.speed || 0);
+  s.grounded = true; s.air = null; s.grind = null; s.bail = 0; s.flip = null; s.charge = 0; s.grab = false;
+  s.lastRail = -1; s.railCooldown = 0;
+}

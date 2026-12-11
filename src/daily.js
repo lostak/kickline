@@ -1,0 +1,99 @@
+// Daily session: one spot, three goals, same for everyone on a given date. Pure module.
+
+export const EPOCH = Date.UTC(2026, 11, 1);   // Daily #1 = 1 Dec 2026
+export const SESSION_SECONDS = 90;
+
+export function dayKey(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function dayNumber(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - EPOCH) / 86400000) + 1;
+}
+
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const TRICK_GOALS = {
+  'harbor-plaza': ['Kickflip', 'Heelflip', 'Boardslide', '5-0 Grind', '180 Kickflip', '50-50 Grind'],
+  'moon-bowl': ['Coping 50-50', 'Air 180', 'Indy Air', 'Coping Slide'],
+  'mega-ramp': ['360 Kickflip', '540', 'Varial Kickflip', 'Double Kickflip', 'Indy Air'],
+  'mini-ramp': ['Coping 50-50', 'Coping Slide', 'Air 180', 'Indy Air'],
+  'skyway-bomb': ['50-50 Grind', 'Boardslide', '360', 'Kickflip Indy'],
+  'spillway': ['180 Heelflip', 'Kickflip', 'Indy Grab', '360 Shove-it'],
+};
+
+export function dailyChallenge(key, spots) {
+  const n = dayNumber(key);
+  const r = rng(n * 2654435761);
+  const spot = spots[Math.floor(r() * spots.length)];
+  const pool = TRICK_GOALS[spot.id] || ['Kickflip'];
+  const trick = pool[Math.floor(r() * pool.length)];
+  const target = Math.round((spot.target * (0.8 + r() * 0.5)) / 500) * 500;
+  const combo = 3 + Math.floor(r() * 3);
+  return {
+    key, number: n, spotId: spot.id, spotName: spot.name,
+    goals: [
+      { id: 'score', type: 'score', n: target, label: `Score ${target.toLocaleString('en-US')}` },
+      { id: 'trick', type: 'trick', name: trick, label: `Land a ${trick}` },
+      { id: 'combo', type: 'combo', n: combo, label: `Land a ${combo}-trick combo` },
+    ],
+  };
+}
+
+// Update goal completion from a game event. Returns ids newly completed.
+export function checkGoals(ch, done, ev, totalScore) {
+  const fresh = [];
+  for (const g of ch.goals) {
+    if (done[g.id]) continue;
+    let ok = false;
+    if (g.type === 'score') ok = totalScore >= g.n;
+    if (g.type === 'trick' && ev && ev.kind === 'trick') ok = trickMatches(ev.name, g.name);
+    if (g.type === 'combo' && ev && ev.kind === 'bank') ok = ev.count >= g.n;
+    if (ok) { done[g.id] = true; fresh.push(g.id); }
+  }
+  return fresh;
+}
+
+// "360 Kickflip Indy" satisfies "360 Kickflip"; "Kickflip" is satisfied by any trick containing a kickflip.
+export function trickMatches(landed, goal) {
+  const a = ' ' + landed.toLowerCase() + ' ', g = goal.toLowerCase();
+  if (/^\d/.test(g)) return a.includes(' ' + g + ' ') || a.startsWith(' ' + g + ' ');
+  return a.includes(' ' + g + ' ') || a.includes(' ' + g);
+}
+
+export function shareText(ch, result) {
+  const marks = ch.goals.map((g) => (result.done[g.id] ? '■' : '□')).join('');
+  const lines = [
+    `Kickline Daily #${ch.number} · ${ch.spotName}`,
+    `${result.score.toLocaleString('en-US')} pts ${marks}`,
+  ];
+  if (result.bestCombo) lines.push(`Best combo: ${result.bestCombo.label} (${result.bestCombo.value.toLocaleString('en-US')})`);
+  if (result.streak > 1) lines.push(`${result.streak}-day streak`);
+  return lines.join('\n');
+}
+
+// Streak = consecutive days with a finished daily, ending today or yesterday.
+export function streak(history, todayKey) {
+  let n = 0;
+  let k = todayKey;
+  if (!history[k]) k = shiftKey(k, -1);
+  while (history[k]) { n++; k = shiftKey(k, -1); }
+  return n;
+}
+
+export function shiftKey(key, days) {
+  const [y, m, d] = key.split('-').map(Number);
+  const t = new Date(y, m - 1, d + days);
+  return dayKey(t);
+}
