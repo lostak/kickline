@@ -593,6 +593,29 @@ export class Scene3D {
   }
 
   setHeading(v) { this.headingA = v; }
+  setBoardColor(c) { this.skater.setColor(c); }
+
+  // Other skaters in a session: a rider each (in their board colour) with a floating name tag.
+  updateGhosts(list, dt, world) {
+    if (!this.ghosts) this.ghosts = new Map();
+    const seen = new Set();
+    for (const g of list) {
+      seen.add(g.id);
+      let gh = this.ghosts.get(g.id);
+      if (!gh) {
+        const sk = buildSkater({ deck: g.color || 0x58c4ff, hoodie: 0x3a4a8a });
+        const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
+        sk.root.add(tag); tag.position.set(0, 2.3, 0);
+        this.scene.add(sk.root);
+        gh = { sk, tag, name: g.name };
+        this.ghosts.set(g.id, gh);
+      }
+      if (g.name && g.name !== gh.name) { gh.sk.root.remove(gh.tag); gh.tag = nameTag(g.name, g.color || '#58c4ff'); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0); gh.name = g.name; }
+      gh.sk.update({ ...g.s, time: performance.now() / 1000 }, dt, world || this.world);
+    }
+    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); this.ghosts.delete(id); }
+  }
+  clearGhosts() { if (this.ghosts) { for (const gh of this.ghosts.values()) this.scene.remove(gh.sk.root); this.ghosts.clear(); } }
 
   pulse(t) {
     for (const list of Object.values(this.gates)) for (const m of list) {
@@ -629,12 +652,25 @@ export class Scene3D {
 }
 
 // ---------- skater model ----------
-function buildSkater() {
+function nameTag(text, color) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(10,12,30,.7)'; g.beginPath(); g.roundRect ? g.roundRect(4, 8, 248, 48, 24) : g.rect(4, 8, 248, 48); g.fill();
+  g.fillStyle = color; g.beginPath(); g.arc(30, 32, 9, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff'; g.font = '700 26px "Chakra Petch", sans-serif'; g.textBaseline = 'middle'; g.fillText(text.slice(0, 16), 48, 33);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.scale.set(1.6, 0.4, 1); sp.renderOrder = 5;
+  return sp;
+}
+
+function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
   const grip = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.95 });
-  const deckMat = new THREE.MeshStandardMaterial({ color: COLORS.lime, roughness: 0.5, emissive: COLORS.lime, emissiveIntensity: 0.15 });
+  const deckCol = look.deck || COLORS.lime;
+  const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
   const deck = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.8), [deckMat, deckMat, grip, deckMat, deckMat, deckMat]);
   deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
@@ -647,10 +683,10 @@ function buildSkater() {
     }
   }
   const body = new THREE.Group(); tilt.add(body);
-  const hoodie = new THREE.MeshStandardMaterial({ color: COLORS.hoodie, roughness: 0.8 });
+  const hoodie = new THREE.MeshStandardMaterial({ color: look.hoodie || COLORS.hoodie, roughness: 0.8 });
   const pants = new THREE.MeshStandardMaterial({ color: COLORS.pants, roughness: 0.9 });
   const skin = new THREE.MeshStandardMaterial({ color: COLORS.skin, roughness: 0.7 });
-  const beanie = new THREE.MeshStandardMaterial({ color: COLORS.lime, roughness: 0.8 });
+  const beanie = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.8 });
   const shoe = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
   const legs = [];
   for (const z of [-0.2, 0.2]) {
@@ -748,5 +784,5 @@ function buildSkater() {
     board.position.x = -0.5 * bailT;
     void forward;
   }
-  return { root, update };
+  return { root, update, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }

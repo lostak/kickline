@@ -49,6 +49,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .spot:hover,.spot:focus-visible{background:rgba(200,255,46,.1);border-color:rgba(200,255,46,.5)}
 .spot h3{font-size:18px}.spot .k{color:var(--lime);font-size:12px;font-weight:700;align-self:center}
 .spot p{grid-column:1/-1;margin:0;color:var(--dim);font-size:13px;line-height:1.4}
+.sk{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.04);width:100%;text-align:left}.sk i{width:22px;height:22px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(0,0,0,.35) inset}.sk b{font:700 16px "Chakra Petch",sans-serif}.sk span{color:var(--dim);font-size:12px;margin-left:auto}
+.swatches{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}.swatches button{width:34px;height:34px;border-radius:50%;border:2px solid transparent}.swatches button.on{border-color:#fff}
+.crew-list{display:grid;gap:6px;margin:8px 0}.crew-list div{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.05)}.crew-list i{width:12px;height:12px;border-radius:50%}
+.invite{display:flex;gap:6px}.invite input{flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);padding:0 10px;font:14px Manrope}
+#feed .them b{color:var(--sky,#58c4ff)}#crewTag{position:absolute;left:calc(12px + var(--sal));top:calc(118px + var(--sat));font:700 12px Manrope;background:rgba(88,196,255,.85);color:#06202e;padding:3px 10px;border-radius:999px;pointer-events:none}
 .reg{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.reg summary{cursor:pointer;padding:10px 14px;font:700 15px "Chakra Petch",sans-serif;list-style:none;display:flex;justify-content:space-between}.reg summary::-webkit-details-marker{display:none}.reg summary span{color:var(--dim);font-weight:400}.reg[open] summary{color:var(--lime)}.regl{display:grid;gap:6px;padding:0 8px 8px}.regl .spot{padding:9px 12px}.regl .spot h3{font-size:16px}
 .spot .best{grid-column:1/-1;font-size:12px;color:var(--ink);opacity:.8}
 .sec{font-size:13px;color:var(--dim);font-weight:700;margin:4px 2px -4px}
@@ -163,6 +168,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div id="panel" class="glass">
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
+    <div id="skaterCard"></div>
     <div class="daily" id="dailyCard"></div>
     <div class="sec">Featured parks</div>
     <div id="spotList" style="display:grid;gap:8px"></div>
@@ -184,6 +190,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div id="toast"></div>
   <div id="meters"><div class="meter hide" id="bal"><i></i></div><div class="meter hide" id="charge"><i></i></div></div>
   <div id="feed"></div>
+  <div id="crewTag" class="hide"></div>
   <div id="tools">
     <button id="tMap" title="Back to the globe">Globe<kbd>M</kbd></button>
     <button id="tRestart" title="Restart the run">Restart<kbd>R</kbd></button>
@@ -192,6 +199,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <button id="tMoves" title="Every trick and its input">Tricks<kbd>T</kbd></button>
     <button id="tCam" title="Change camera">Cam<kbd>C</kbd></button>
     <button id="tPhoto" title="Take a photo">Photo<kbd>P</kbd></button>
+    <button id="tCrew" title="Skate with others here">Crew<kbd>N</kbd></button>
     <button id="tLink" title="Copy a link to this spot">Link</button>
     <button id="tHelp" title="All controls">Help<kbd>H</kbd></button>
   </div>
@@ -218,6 +226,18 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <p style="color:var(--dim);font-size:14px;margin:0">Hold the direction, then press the key. Points are the base value before spins, height, hold time and the combo multiplier.</p>
   <div id="moveList"></div>
   <div class="row"><button class="btn go" data-close>Close</button></div>
+</div></div>
+
+<div class="modal hide" id="crew"><div class="glass">
+  <h2>Crew</h2>
+  <div id="crewBody"></div>
+  <div class="row"><button class="btn go" data-close>Close</button></div>
+</div></div>
+
+<div class="modal hide" id="skater"><div class="glass">
+  <h2>Your skater</h2>
+  <div id="skaterBody"></div>
+  <div class="row"><button class="btn go" data-close>Done</button></div>
 </div></div>
 
 <div class="modal hide" id="settings"><div class="glass">
