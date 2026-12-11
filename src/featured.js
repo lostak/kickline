@@ -23,8 +23,15 @@ export const FEATURED = [
   P('jamail', 'Lee & Joe Jamail Skatepark', 'Houston, USA', 29.7639, -95.3772, 'na'),
   P('lincoln', 'Lincoln City Skatepark', 'Lincoln City, USA', 44.9785, -124.0090, 'na'),
   P('hastings', 'Hastings Skatepark', 'Vancouver, Canada', 49.2810, -123.0420, 'na'),
+  P('seylynn', 'Seylynn Bowl', 'North Vancouver, Canada', 49.31133, -123.03425, 'na'),
+  P('ballard', 'Ballard Bowl', 'Seattle, USA', 47.67046, -122.38565, 'na'),
+  P('marginal', 'Marginal Way Skatepark', 'Seattle, USA', 47.57584, -122.33941, 'na'),
+  P('lauridsen', 'Lauridsen Skatepark', 'Des Moines, USA', 41.59363, -93.61916, 'na'),
+  P('vanshb', 'Vans Off the Wall Skatepark', 'Huntington Beach, USA', 33.73579, -117.99841, 'na'),
   P('taz', 'TAZ Skatepark', 'Montreal, Canada', 45.5605, -73.6190, 'na'),
 
+  P('livi', 'Livi Skate Park', 'Livingston, Scotland', 55.88726, -3.51134, 'eu'),
+  P('suvilahti', 'Suvilahti DIY', 'Helsinki, Finland', 60.18576, 24.97389, 'eu'),
   P('southbank', 'Southbank Undercroft', 'London, UK', 51.5066, -0.1166, 'eu'),
   P('deanlane', 'Dean Lane Skatepark', 'Bristol, UK', 51.4445, -2.5990, 'eu'),
   P('macba', 'MACBA', 'Barcelona, Spain', 41.3831, 2.1667, 'eu'),
@@ -49,10 +56,12 @@ export const FEATURED = [
   P('komazawa', 'Komazawa Park', 'Tokyo, Japan', 35.6250, 139.6620, 'ap'),
   P('canggu', 'Canggu Bowls', 'Bali, Indonesia', -8.6500, 115.1340, 'ap'),
 
+  P('blackpearl', 'Black Pearl Skate Park', 'Grand Cayman, Cayman Islands', 19.28289, -81.34552, 'la'),
   P('roosevelt', 'Praça Roosevelt', 'São Paulo, Brazil', -23.5480, -46.6450, 'la'),
   P('madureira', 'Madureira Skatepark', 'Rio de Janeiro, Brazil', -22.8700, -43.3390, 'la'),
 
   P('xdubai', 'XDubai Skatepark', 'Dubai, UAE', 25.1590, 55.1950, 'af'),
+  P('7hills', '7Hills Skatepark', 'Amman, Jordan', 31.95463, 35.92271, 'af'),
   P('millstreet', 'Mill Street Bridge Skatepark', 'Cape Town, South Africa', -33.9330, 18.4230, 'af'),
   P('taghazout', 'Taghazout Skatepark', 'Taghazout, Morocco', 30.5440, -9.7090, 'af'),
   P('addis', 'Addis Skatepark', 'Addis Ababa, Ethiopia', 9.0100, 38.7470, 'af'),
