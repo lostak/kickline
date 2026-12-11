@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spinDegrees, flipName, scoreAir, ComboTracker, COMBO_WINDOW, scoreGrind } from '../src/tricks.js';
+import { spinDegrees, flipName, scoreAir, ComboTracker, COMBO_WINDOW, scoreGrind, moveBook, flipPoints } from '../src/tricks.js';
 
-const air = (o) => ({ t: 0.7, spin: 0, flips: [], grabT: 0, popped: true, vert: false, ...o });
+const air = (o) => ({ t: 0.7, spin: 0, flips: [], grabs: [], popped: true, vert: false, ...o });
+const indy = (t) => [{ name: 'Indy', pts: 250, t }];
 
 test('spin rounding', () => {
   assert.equal(spinDegrees(0.2), 0);
@@ -11,21 +12,35 @@ test('spin rounding', () => {
   assert.equal(spinDegrees(Math.PI * 3), 540);
 });
 
-test('flip names', () => {
-  assert.equal(flipName(['kick']), 'Kickflip');
-  assert.equal(flipName(['kick', 'kick']), 'Double Kickflip');
-  assert.equal(flipName(['kick', 'shove']), 'Varial Kickflip');
-  assert.equal(flipName(['heel', 'shove']), 'Varial Heelflip');
+test('flip names collapse repeats', () => {
+  assert.equal(flipName(['Kickflip']), 'Kickflip');
+  assert.equal(flipName(['Kickflip', 'Kickflip']), 'Double Kickflip');
+  assert.equal(flipName(['Kickflip', 'Kickflip', 'Kickflip']), 'Triple Kickflip');
+  assert.equal(flipName(['Kickflip', 'Heelflip']), 'Kickflip + Heelflip');
+});
+
+test('move book has a big unique trick list with points', () => {
+  const book = moveBook();
+  const names = book.filter((r) => r.pts > 0).map((r) => r.name);
+  assert.ok(names.length >= 45, `only ${names.length}`);
+  assert.equal(new Set(names).size, names.length, 'no duplicate trick names');
+  for (const n of ['Hardflip', '360 Flip', 'Laser Flip', 'Impossible', 'Crooked Grind', 'Smith Grind', 'Feeble Grind', 'Lipslide', 'Tailslide', 'Nose Manual', 'Rock to Fakie', 'Revert', 'Stalefish', 'Christ Air']) assert.ok(names.includes(n), n);
+});
+
+test('harder flips score more', () => {
+  assert.ok(flipPoints(['Laser Flip']) > flipPoints(['Kickflip']));
+  assert.ok(flipPoints(['Kickflip', 'Kickflip']) > 2 * flipPoints(['Kickflip']));
 });
 
 test('air naming and points', () => {
   assert.equal(scoreAir(air({}), 0.6).name, 'Ollie');
-  assert.equal(scoreAir(air({ spin: Math.PI * 2, flips: ['kick'] }), 1).name, '360 Kickflip');
+  assert.equal(scoreAir(air({ spin: Math.PI * 2, flips: ['Kickflip'] }), 1).name, '360 Kickflip');
   assert.equal(scoreAir(air({ vert: true, popped: false, spin: Math.PI }), 2).name, 'Air 180');
-  assert.equal(scoreAir(air({ grabT: 0.5 }), 1).name, 'Indy Grab');
-  assert.equal(scoreAir(air({ flips: ['kick'], grabT: 0.4 }), 1).name, 'Kickflip Indy');
+  assert.equal(scoreAir(air({ grabs: indy(0.5) }), 1).name, 'Indy Grab');
+  assert.equal(scoreAir(air({ flips: ['Kickflip'], grabs: indy(0.4) }), 1).name, 'Kickflip Indy');
+  assert.equal(scoreAir(air({ vert: true, popped: false, grabs: [{ name: 'Method', pts: 350, t: 0.5 }] }), 2).name, 'Method Air');
   assert.equal(scoreAir(air({ popped: false, t: 0.2 }), 0.1), null);
-  const a = scoreAir(air({ flips: ['kick'] }), 1).points, b = scoreAir(air({ flips: ['kick'], spin: Math.PI * 2 }), 1).points;
+  const a = scoreAir(air({ flips: ['Kickflip'] }), 1).points, b = scoreAir(air({ flips: ['Kickflip'], spin: Math.PI * 2 }), 1).points;
   assert.ok(b > a);
 });
 

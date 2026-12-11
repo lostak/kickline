@@ -1,43 +1,51 @@
 # Kickline
 
-A 3D browser skateboarding game. Pick a spot on the city map (or click any street to start there),
-skate it, stack tricks into combos, run beacon lines against the clock, and play a daily 90-second
-session with three goals and a shareable result.
+Skate any skatepark on Earth, in your browser.
 
-Inspired by the "pick a place on the map and ride it" loop of GeoPeaks (skiing), rebuilt from scratch
-for skateboarding: original code, spots, art and name.
+Spin a satellite globe, pick one of the featured parks or any skatepark mapped in OpenStreetMap
+(or zoom right in and click any street), and drop in. The ground is real satellite imagery draped on real
+terrain, with the buildings and trees around the park in 3D. **Play:** https://lostak.github.io/kickline/
 
-## Play
+## How a park is built (real data first)
 
-- Keyboard: arrows ride (up push, down brake, left/right steer or spin), Space ollie (hold to charge),
-  W kickflip, D heelflip, A shove-it, S grab. R restart, K/L checkpoint, C camera, P photo, M map, H help.
-  Left-handed mode in Settings swaps the two hands.
-- Touch: left pad steers and pushes, buttons on the right for ollie, flips and grab.
-- Gamepad: left stick, A ollie, X/B/Y flips, RT grab, RB push.
+Each park shows a badge for how much of it comes from real data:
 
-## Spots
+1. **LiDAR scan** (US): the USGS 3DEP bare-earth elevation model (1 m where flown) is read for the park's
+   footprint. If it shows real shape (bowls, banks, transitions), that measured surface *is* the park you skate.
+2. **Mapped**: OpenStreetMap features inside the footprint are placed where they are mapped
+   (steps, walls/ledges, handrails, bowls, half-pipes, ramps), plus any `skatepark:*=yes` equipment listed on the park.
+3. **Improvised**: only the space nothing tells us about gets invented ledges, rails, quarters, funboxes and bowls.
+   Layouts are seeded from the OSM id, so a park is the same every time.
 
-Harbor Plaza (street), Moon Bowl (kidney bowl), Skyline Mega (mega ramp), Backyard Mini (mini ramp),
-Skyway Bomb (hill bomb with rails), Spillway (drainage ditch). Link straight to one with `#spot-id`,
-e.g. `#mega-ramp`, or `#daily`.
+The footprint is always the real OSM polygon when one exists, aligned to the park's long axis.
+Google Maps / Google 3D tiles are not used (their terms forbid extracting geometry).
+
+## Tricks
+
+A trick key plus the direction you hold: **J** flip, **L** shove/360-flip family, **I** specials and lip tricks,
+**K** grabs (air) and manuals (ground). Hold a direction as you lock onto a rail to pick the grind or slide; press
+K/I with a direction mid-grind to switch. Same input twice in one air = double. 50+ named tricks; press **T** in game
+for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie.
+
+## Data sources and terms
+
+- Imagery: Esri World Imagery (attribution shown; free for non-commercial use, swap `IMAGERY_URL` in `src/geodata.js` for a keyed provider if this ever goes commercial)
+- Map data: © OpenStreetMap contributors (ODbL), via the Overpass API and Nominatim (search runs only on submit)
+- Terrain: Terrarium tiles from the AWS Open Data terrain set (Mapzen)
+- LiDAR: USGS 3DEP (public domain)
+- three.js and MapLibre GL JS are vendored in `vendor/` (MIT / BSD-3)
 
 ## Code
 
-- `src/world.js` spots built from analytic terrain features (boxes, wedges, quarter pipes, bowls, ditches) and rails
-- `src/physics.js` rolling, airs, vert, grinds, landing judgement and bails (pure, tested)
-- `src/tricks.js` trick names, points, combo multiplier (pure, tested)
-- `src/daily.js` seeded daily challenge, goals, share text, streaks (pure, tested)
-- `src/render.js` three.js scene; `src/main.js` map, HUD, input, camera; `src/sound.js` synthesized audio
-- `vendor/three.module.min.js` three.js r187 (MIT), bundled so the site has no CDN dependency
+- `src/geo.js` mercator math, local frame, polygon tools · `src/geodata.js` network loaders · `src/tiff.js` float GeoTIFF reader
+- `src/place.js` assembles a level from real data · `src/parkgen.js` mapped-first park builder · `src/featured.js` featured parks
+- `src/physics.js` skating, airs, vert, grinds, manuals, lip tricks · `src/tricks.js` move book, names, scoring, combos
+- `src/world.js` height-field world (+ the offline fictional "Kickline City") · `src/render.js` three.js scene · `src/globe.js` MapLibre globe
+- `src/daily.js` daily park and goals · `src/main.js` UI, input, camera, loop
 
 ```
-npm test          # 27 node:test tests, no browser needed
-npm run build     # optional: one minified bundle in dist/ (npm i first for esbuild)
+npm test          # node:test, no browser or network needed
 npm run serve     # http://localhost:8080
 ```
 
-## Hosting
-
-Any static host works, no server code: GitHub Pages, Netlify, Cloudflare Pages, or the folder on any web server.
-Serve either the repo root (unbundled ES modules) or `dist/` (bundled). Saves (settings, bests, daily streak)
-live in the browser's localStorage.
+Static site, no server: GitHub Pages serves the repo root.

@@ -39,9 +39,9 @@ test('ollie leaves the ground and lands cleanly', () => {
 
 test('kickflip that finishes before landing is clean; a 90 bails', () => {
   const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
-  const evs = run(s, 2, (t) => ({ ...emptyInput(), ollie: t < 0.4, flip: t > 0.45 && t < 0.47 ? 'kick' : null }));
+  const evs = run(s, 2, (t) => ({ ...emptyInput(), ollie: t < 0.4, press: t > 0.45 && t < 0.47 ? 'flip' : null }));
   const land = evs.find((e) => e.type === 'land');
-  assert.ok(land && land.air.flips.includes('kick'));
+  assert.ok(land && land.air.flips.includes('Kickflip'));
   const s2 = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
   const evs2 = run(s2, 2, (t) => ({ ...emptyInput(), ollie: t < 0.4, steer: t > 0.42 && t < 0.42 + 0.24 ? 1 : 0 }));
   assert.ok(evs2.some((e) => e.type === 'bail'), 'quarter turn should bail');
@@ -98,4 +98,62 @@ test('ollie onto the flat bar starts a grind', () => {
   assert.ok(g, 'grind started');
   assert.equal(g.name, '50-50 Grind');
   assert.ok(evs.some((e) => e.type === 'grindEnd'));
+});
+
+test('direction picks the flip: S + J is a hardflip, A + L a 360 flip', () => {
+  for (const [dir, press, name] of [['d', 'flip', 'Hardflip'], ['l', 'shove', '360 Flip'], ['n', 'special', 'Impossible']]) {
+    const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
+    const evs = run(s, 2, (t) => ({ ...emptyInput(), ollie: t < 0.45, dir: t > 0.46 && t < 0.5 ? dir : 'n', press: t > 0.46 && t < 0.468 ? press : null }));
+    const land = evs.find((e) => e.type === 'land');
+    assert.ok(land, name + ' landed');
+    assert.deepEqual(land.air.flips, [name]);
+  }
+});
+
+test('the same flip twice in one air is recorded twice (double)', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
+  s.grounded = false; s.pos.y = 4; s.vel.y = 4;
+  s.air = { t: 0, spin: 0, startY: 0, maxY: 4, popped: true, flips: [], grabs: [], vert: false };
+  const evs = run(s, 2.5, (t) => ({ ...emptyInput(), press: (t < 0.008) || (t > 0.095 && t < 0.104) ? 'flip' : null }));
+  const land = evs.find((e) => e.type === 'land');
+  assert.ok(land);
+  assert.deepEqual(land.air.flips, ['Kickflip', 'Kickflip']);
+});
+
+test('holding K in the air records the grab picked by direction', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
+  const evs = run(s, 2, (t) => ({ ...emptyInput(), ollie: t < 0.45, dir: t > 0.46 ? 'l' : 'n', grab: t > 0.47 && t < 0.8 }));
+  const land = evs.find((e) => e.type === 'land');
+  assert.equal(land.air.grabs[0].name, 'Method');
+  assert.ok(land.air.grabs[0].t > 0.2);
+});
+
+test('manual: hold K while rolling, release to finish cleanly', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 6 });
+  const evs = run(s, 1.2, (t) => ({ ...emptyInput(), grab: t < 0.8, press: t < 0.005 ? 'grab' : null }));
+  assert.ok(evs.some((e) => e.type === 'manualStart'));
+  const end = evs.find((e) => e.type === 'manualEnd');
+  assert.ok(end && end.clean && end.time > 0.5);
+});
+
+test('grind name comes from the direction held when locking on', () => {
+  const s = createSkater(w, { x: 4, z: 9.5, yaw: Math.PI / 2, speed: 6 });
+  const evs = run(s, 2.5, (t) => ({ ...emptyInput(), ollie: t < 0.25, dir: 'r' }));
+  const g = evs.find((e) => e.type === 'grindStart');
+  assert.equal(g.name, 'Smith Grind');
+});
+
+test('lip trick at the mini ramp coping: stall then drop back in', () => {
+  const s = createSkater(w, { x: 60, z: 90, yaw: Math.PI / 2, speed: 9 });
+  let started = false;
+  const evs = run(s, 4, () => {
+    const inp = { ...emptyInput() };
+    if (s.air && s.air.vert && !started) { inp.press = 'special'; inp.special = true; started = true; }
+    else if (s.lip) inp.special = s.lip.t < 0.6;
+    return inp;
+  });
+  const st = evs.find((e) => e.type === 'lipStart');
+  assert.ok(st, 'stalled on the coping');
+  const end = evs.find((e) => e.type === 'lipEnd');
+  assert.ok(end && end.time >= 0.5);
 });

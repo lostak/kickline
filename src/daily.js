@@ -24,28 +24,31 @@ export function rng(seed) {
   };
 }
 
+// Goals any park can give you (every generated park has a ledge or rail and room to flip).
+const GENERIC_GOALS = ['Kickflip', 'Heelflip', 'Hardflip', '360 Flip', 'Varial Kickflip', 'Pop Shove-it', 'Manual', 'Grind', 'Slide', '180 Kickflip', 'Impossible', 'Melon Grab'];
+
 const TRICK_GOALS = {
-  'harbor-plaza': ['Kickflip', 'Heelflip', 'Boardslide', '5-0 Grind', '180 Kickflip', '50-50 Grind'],
+  'harbor-plaza': ['Kickflip', 'Heelflip', 'Boardslide', '5-0 Grind', '180 Kickflip', '50-50 Grind', 'Smith Grind'],
   'moon-bowl': ['Coping 50-50', 'Air 180', 'Indy Air', 'Coping Slide'],
   'mega-ramp': ['360 Kickflip', '540', 'Varial Kickflip', 'Double Kickflip', 'Indy Air'],
   'mini-ramp': ['Coping 50-50', 'Coping Slide', 'Air 180', 'Indy Air'],
   'skyway-bomb': ['50-50 Grind', 'Boardslide', '360', 'Kickflip Indy'],
-  'spillway': ['180 Heelflip', 'Kickflip', 'Indy Grab', '360 Shove-it'],
+  'spillway': ['180 Heelflip', 'Kickflip', 'Indy Grab', '360 Shove-it', 'Hardflip'],
 };
 
 export function dailyChallenge(key, spots) {
   const n = dayNumber(key);
   const r = rng(n * 2654435761);
   const spot = spots[Math.floor(r() * spots.length)];
-  const pool = TRICK_GOALS[spot.id] || ['Kickflip'];
+  const pool = TRICK_GOALS[spot.id] || GENERIC_GOALS;
   const trick = pool[Math.floor(r() * pool.length)];
-  const target = Math.round((spot.target * (0.8 + r() * 0.5)) / 500) * 500;
+  const target = Math.round(((spot.target || 8000) * (0.8 + r() * 0.5)) / 500) * 500;
   const combo = 3 + Math.floor(r() * 3);
   return {
     key, number: n, spotId: spot.id, spotName: spot.name,
     goals: [
       { id: 'score', type: 'score', n: target, label: `Score ${target.toLocaleString('en-US')}` },
-      { id: 'trick', type: 'trick', name: trick, label: `Land a ${trick}` },
+      { id: 'trick', type: 'trick', name: trick, label: trick === 'Grind' ? 'Land any grind' : trick === 'Slide' ? 'Land any slide' : `Land a ${trick}` },
       { id: 'combo', type: 'combo', n: combo, label: `Land a ${combo}-trick combo` },
     ],
   };
@@ -69,6 +72,8 @@ export function checkGoals(ch, done, ev, totalScore) {
 export function trickMatches(landed, goal) {
   const a = ' ' + landed.toLowerCase() + ' ', g = goal.toLowerCase();
   if (/^\d/.test(g)) return a.includes(' ' + g + ' ') || a.startsWith(' ' + g + ' ');
+  if (g === 'grind') return /grind|50-50|5-0/.test(a);
+  if (g === 'slide') return /slide/.test(a);
   return a.includes(' ' + g + ' ') || a.includes(' ' + g);
 }
 

@@ -1,0 +1,158 @@
+// Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
+import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
+import { World, polyFeature, surfaceFeature } from './world.js';
+import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
+import { ringOf, loadPlaceData, loadTerrain, loadLidar, loadImagery } from './geodata.js';
+
+export const RADIUS = 190;          // metres of the real world around the park that you can skate
+
+const QUALITY = {
+  lidar: { label: 'LiDAR scan', blurb: 'Ground shape measured by airborne LiDAR' },
+  mapped: { label: 'Mapped', blurb: 'Features placed from OpenStreetMap data' },
+  generated: { label: 'Improvised', blurb: 'Real footprint, layout invented for fun' },
+};
+export { QUALITY };
+
+function buildingHeight(t) {
+  if (t.height && parseFloat(t.height)) return Math.min(200, parseFloat(t.height));
+  if (t['building:levels']) return Math.min(200, parseFloat(t['building:levels']) * 3.2 + 1);
+  if (/house|detached|garage|shed|hut|kiosk|roof|carport/.test(t.building)) return 5;
+  return 10;
+}
+
+// Pure assembly step (no network), so it can be tested with fixture data.
+export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar }) {
+  // frame aligned to the park's long axis
+  const f0 = makeFrame(lat, lon, 0);
+  let poly0 = ring.length > 2 ? ring.map((p) => f0.toLocal(p.lat, p.lon)) : null;
+  const rect0 = poly0 ? minAreaRect(poly0) : { ang: 0 };
+  const c0 = poly0 ? centroid(poly0) : { x: 0, z: 0 };
+  const g = f0.toGeo(c0.x, c0.z);
+  const frame = makeFrame(g.lat, g.lon, rect0.ang || 0);
+  let poly = ring.length > 2 ? ring.map((p) => frame.toLocal(p.lat, p.lon)) : null;
+  // tiny or missing footprint: improvise a 40 × 28 m plaza at the point
+  if (!poly || polyArea(poly) < 120) poly = [{ x: -20, z: -14 }, { x: 20, z: -14 }, { x: 20, z: 14 }, { x: -20, z: 14 }];
+  const footprintReal = ring.length > 2 && polyArea(ring.map((p) => frame.toLocal(p.lat, p.lon))) >= 120;
+  const rect = inscribedRect(poly);
+  const seed = hashStr(id || `${lat.toFixed(5)},${lon.toFixed(5)}`);
+
+  // terrain: flatten under the park, blend back to real ground outside
+  let level = 0;
+  if (terrain) level = terrain.sample(0, 0);
+  const inPark = (x, z) => pointInPoly(x, z, poly);
+  const edgeDist = (x, z) => {
+    let d = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j], b = poly[i], abx = b.x - a.x, abz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
+      d = Math.min(d, Math.hypot(x - a.x - abx * t, z - a.z - abz * t));
+    }
+    return d;
+  };
+  const base = terrain ? (x, z) => {
+    if (inPark(x, z)) return 0;
+    const t = Math.min(1, edgeDist(x, z) / 12);
+    const k = t * t * (3 - 2 * t);
+    return (terrain.sample(x, z) - level) * k;
+  } : null;
+
+  // LiDAR: does it show real shapes (bowls, banks, quarters) inside the footprint?
+  let lidarRelief = false, blocked = null, surf = null;
+  if (lidar) {
+    const hs = [];
+    for (let i = 0; i < 400; i++) {
+      const x = rect.cx + ((i % 20) / 19 - 0.5) * rect.w, z = rect.cz + (Math.floor(i / 20) / 19 - 0.5) * rect.d;
+      if (inPark(x, z)) hs.push(lidar.sample(x, z));
+    }
+    hs.sort((a, b) => a - b);
+    const med = hs[Math.floor(hs.length / 2)] || 0;
+    const lo = hs[Math.floor(hs.length * 0.03)] ?? med, hi = hs[Math.floor(hs.length * 0.97)] ?? med;
+    const rel = hs.filter((h) => Math.abs(h - med) > 0.35).length / Math.max(1, hs.length);
+    if (hi - lo > 0.7 && rel > 0.04 && hi - lo < 12) {
+      lidarRelief = true;
+      surf = surfaceFeature(lidar, med, poly);
+      blocked = (x, z) => Math.abs(lidar.sample(x, z) - med) > 0.25;
+    }
+  }
+
+  // mapped features inside (or touching) the footprint
+  const mapped = [];
+  const parkKey = id;
+  for (const el of around) {
+    if (`${el.type}/${el.id}` === parkKey || (el.tags && el.tags.building)) continue;
+    const kind = classifyTags(el.tags);
+    if (!kind) continue;
+    const pts = ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
+    if (!pts.length) continue;
+    const c = centroid(pts);
+    if (!inPark(c.x, c.z) && !pts.some((p) => inPark(p.x, p.z))) continue;
+    mapped.push({ kind, pts, tags: el.tags, area: pts.length > 2 ? polyArea(pts) : 0, incline: el.tags.incline, height: parseFloat(el.tags.height) || undefined });
+  }
+  const equipment = equipmentFromTags(parkTags);
+  const park = buildPark({ seed, rect, mapped, equipment, blocked, lidarRelief });
+
+  // buildings become solid walls, trees are scenery
+  const buildings = [], trees = [], extra = [];
+  if (surf) extra.push(surf);
+  for (const el of around) {
+    const t = el.tags || {};
+    if (t.building) {
+      const pts = ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
+      if (pts.length < 3) continue;
+      const c = centroid(pts);
+      if (Math.abs(c.x) > RADIUS || Math.abs(c.z) > RADIUS) continue;
+      if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
+      const h = buildingHeight(t);
+      const f = polyFeature(pts, h);
+      extra.push(f); buildings.push({ pts, h, id: el.id });
+    } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
+      const p = frame.toLocal(el.lat, el.lon);
+      if (!inPark(p.x, p.z) && Math.abs(p.x) < RADIUS && Math.abs(p.z) < RADIUS) trees.push(p);
+    }
+  }
+
+  const quality = park.quality;
+  const spot = {
+    id: id || 'spot', name, kind: QUALITY[quality].label, blurb: park.notes.join('. ') || 'Real footprint, improvised layout.',
+    center: park.center, bounds: park.bounds, start: park.start, gates: park.gates, par: 0, target: 8000,
+    features: park.features, rails: park.rails, quality, footprintReal,
+  };
+  const world = new World([spot], { base, size: RADIUS, extra });
+  return { world, spot, frame, poly, buildings, trees, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+}
+
+// Fetch everything for a place and assemble it. Steps report progress text.
+export async function loadPlace({ id, name, lat, lon }, opts = {}) {
+  const { signal, progress = () => {}, imageryZoom = 19 } = opts;
+  const data = await loadPlaceData(lat, lon, id, RADIUS * 1.15, signal, progress);
+  const parkId = data.park ? `${data.park.type}/${data.park.id}` : id || null;
+  const parkName = (data.park && data.park.tags && data.park.tags.name) || name || 'Street spot';
+  const c = data.center;
+  const frameGuess = makeFrame(c.lat, c.lon, 0);
+  progress('Fetching terrain');
+  let terrain = null;
+  try { terrain = await loadTerrain(frameGuess, RADIUS + 20, signal); } catch (e) { if (signal && signal.aborted) throw e; }
+  // first assembly to learn the frame and footprint, then LiDAR over the footprint
+  let lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess), lidar: null });
+  progress('Checking for LiDAR scans');
+  let lidar = null;
+  try {
+    const xs = lvl.poly.map((p) => p.x), zs = lvl.poly.map((p) => p.z);
+    lidar = await loadLidar(lvl.frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal);
+  } catch (e) { if (signal && signal.aborted) throw e; }
+  if (lidar || terrain) {
+    lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar });
+  }
+  progress('Satellite imagery');
+  let imagery = null;
+  try { imagery = await loadImagery(lvl.frame, RADIUS + 10, imageryZoom, signal, progress); } catch (e) { if (signal && signal.aborted) throw e; }
+  return { ...lvl, imagery, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
+}
+
+// The terrain grid was sampled in an unrotated frame; wrap it to answer in another frame.
+function reframe(grid, from, to) {
+  if (!to) return { sample: (x, z) => grid.sample(x, z) };
+  return {
+    sample(x, z) { const g = to.toGeo(x, z); const p = from.toLocal(g.lat, g.lon); return grid.sample(p.x, p.z); },
+  };
+}

@@ -1,5 +1,6 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
+import { FLIPS, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
 
 export const G = 12.5;            // arcade gravity (m/s²)
 const PUSH_ACCEL = 7, PUSH_MAX = 8.5;
@@ -25,7 +26,7 @@ export function createSkater(world, at) {
   const s = {
     pos: v3(at.x, 0, at.z), vel: v3(), yaw: at.yaw || 0,
     grounded: true, air: null, grind: null, bail: 0, charge: 0, lastRail: -1, railCooldown: 0,
-    flip: null, grab: false, switchStance: false, time: 0, crouch: 0,
+    flip: null, flipQueue: null, grab: null, lastGrabEnd: -9, manual: null, lip: null, lastVertLand: -9, switchStance: false, time: 0, crouch: 0,
   };
   s.pos.y = world.height(at.x, at.z);
   const f = forward(s.yaw);
@@ -36,13 +37,16 @@ export function createSkater(world, at) {
 export const forward = (yaw) => v3(Math.sin(yaw), 0, Math.cos(yaw));
 
 export function emptyInput() {
-  return { steer: 0, push: false, brake: false, ollie: false, flip: null, grab: false };
+  // dir: direction held ('n','u','d','l','r'); press: trick key pressed this step ('flip'|'shove'|'special'|'grab');
+  // grab / special: K / I held.
+  return { steer: 0, push: false, brake: false, ollie: false, dir: 'n', press: null, grab: false, special: false };
 }
 
-// Advance by dt seconds. inp.ollie is "held"; release pops. inp.flip is an edge ('kick'|'heel'|'shove').
+// Advance by dt seconds. inp.ollie is "held"; release pops.
 export function step(world, s, inp, dt) {
   const ev = [];
   s.time += dt;
+  s.dir = inp.dir || 'n';
   if (s.railCooldown > 0) s.railCooldown -= dt;
 
   if (s.bail > 0) {
@@ -54,7 +58,8 @@ export function step(world, s, inp, dt) {
     return ev;
   }
 
-  if (s.grind) grindStep(world, s, inp, dt, ev);
+  if (s.lip) lipStep(world, s, inp, dt, ev);
+  else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
   s.prevOllie = inp.ollie;
@@ -72,11 +77,23 @@ function groundStep(world, s, inp, dt, ev) {
   sp += dot(g, f) * dt;
   sd += dot(g, side) * dt;
   sd *= Math.exp(-14 * dt);                       // wheels grip sideways
-  if (inp.push && Math.abs(sp) < PUSH_MAX && n.y > 0.9) {
-    const dir = Math.abs(sp) > 0.3 ? Math.sign(sp) : 1;
-    sp += dir * PUSH_ACCEL * dt;
+  manualStep(s, inp, dt, ev, sp, n);
+  if (s.bail > 0) return;
+  if (inp.press === 'shove' && s.time - s.lastVertLand < 0.4) {
+    s.yaw = wrapAngle(s.yaw + Math.PI); s.lastVertLand = -9;
+    ev.push({ type: 'revert' });
   }
-  if (inp.brake) sp *= Math.exp(-2.4 * dt);
+  // pushing comes in strokes: the foot is on the ground for the first 45% of each 0.62 s cycle
+  const canPush = !s.manual && Math.abs(sp) < PUSH_MAX && n.y > 0.9;
+  if ((inp.push && canPush) || (s.pushPhase > 0 && s.pushPhase < 1)) {
+    s.pushPhase = (s.pushPhase || 0) + dt / 0.62;
+    if (s.pushPhase >= 1) s.pushPhase = inp.push && canPush ? s.pushPhase - 1 : 0;
+    if (s.pushPhase > 0 && s.pushPhase < 0.45 && canPush) {
+      const dir = Math.abs(sp) > 0.3 ? Math.sign(sp) : 1;
+      sp += dir * PUSH_ACCEL * 2.2 * dt;
+    }
+  } else s.pushPhase = 0;
+  if (inp.brake && !s.manual) sp *= Math.exp(-2.4 * dt);
   sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + 0.004 * sp * sp) * dt);
   s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : s.switchStance;
   s.vel = add(scale(f, sp), scale(side, sd));
@@ -88,6 +105,7 @@ function groundStep(world, s, inp, dt, ev) {
     const up = norm(add(n, v3(0, 1, 0)));
     s.vel = add(s.vel, scale(up, pop));
     s.charge = 0; s.crouch = 0;
+    endManual(s, ev, true);
     takeoff(world, s, ev, true);
     s.pos.y += 0.02;
     return;
@@ -101,7 +119,7 @@ function moveGrounded(world, s, n, dt, ev) {
   const predY = s.pos.y + s.vel.y * dt;
   const h = world.height(nx, nz);
   if (h - s.pos.y > STEP_UP) { wallHit(world, s, nx, nz, ev); return; }
-  if (predY > h + 0.04) {
+  if (predY > h + 0.008) {
     // surface fell away: airborne. On near-vertical walls go straight up and come back.
     s.pos = v3(nx, predY, nz);
     const nh = Math.hypot(n.x, n.z);
@@ -142,9 +160,11 @@ function wallHit(world, s, nx, nz, ev) {
 
 function takeoff(world, s, ev, popped) {
   s.grounded = false;
-  s.air = { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabT: 0, vert: !!s.vertAir };
+  s.pushPhase = 0;
+  endManual(s, ev, true);
+  s.air = newAir(s, popped, !!s.vertAir);
   s.vertAir = false;
-  s.flip = null;
+  s.flip = null; s.flipQueue = null;
   ev.push({ type: popped ? 'pop' : 'launch' });
 }
 
@@ -154,14 +174,8 @@ function airStep(world, s, inp, dt, ev) {
   const dy = inp.steer * SPIN_RATE * dt;
   s.yaw = wrapAngle(s.yaw - dy);
   a.spin += dy;
-  if (inp.flip && !s.flip) s.flip = { kind: inp.flip, t: 0, dur: inp.flip === 'shove' ? 0.34 : 0.42 };
-  if (s.flip) {
-    s.flip.t += dt;
-    if (s.flip.t >= s.flip.dur) { a.flips.push(s.flip.kind); ev.push({ type: 'flip', kind: s.flip.kind }); s.flip = null; }
-  }
-  s.grab = inp.grab && !s.flip;
-  if (s.grab) a.grabT += dt;
-  s.crouch += ((s.grab ? 1 : 0.35) - s.crouch) * Math.min(1, dt * 10);
+  airTricks(world, s, inp, dt, ev);
+  if (s.lip) return;
   airMove(world, s, dt, ev, false);
   if (!s.grounded || s.grind) return;
 }
@@ -203,6 +217,7 @@ function land(world, s, h, ev, bailing) {
     travel = v3(-n.x, 0, -n.z);
   }
   let reason = null;
+  endGrab(s);
   if (s.flip) reason = s.flip.t / s.flip.dur < 0.8 ? 'Landed mid-flip' : null;
   if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
   let off = 0;
@@ -211,7 +226,8 @@ function land(world, s, h, ev, bailing) {
     off = Math.acos(Math.min(1, Math.abs(dot(fh, th))));
     if (off > LAND_TOLERANCE) reason = 'Landed sideways';
   }
-  if (s.flip && !reason) { a.flips.push(s.flip.kind); s.flip = null; }
+  if (s.flip && !reason) { a.flips.push(s.flip.spec.name); s.flip = null; }
+  s.flipQueue = null;
   if (reason) { startBail(s, ev, reason); s.flip = null; return; }
   // clean: snap the board to the travel line (forward or fakie)
   if (len(travel) > 0.2) {
@@ -220,13 +236,13 @@ function land(world, s, h, ev, bailing) {
     const back = wrapAngle(fwd + Math.PI);
     s.yaw = Math.abs(wrapAngle(s.yaw - fwd)) < Math.abs(wrapAngle(s.yaw - back)) ? fwd : back;
   }
-  s.grab = false;
+  if (a.vert) s.lastVertLand = s.time;
   s.crouch = 0.6;
   ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: off > LAND_TOLERANCE * 0.6, impact });
 }
 
 function startBail(s, ev, reason) {
-  s.bail = 1.5; s.grind = null; s.flip = null; s.grab = false;
+  s.bail = 1.5; s.grind = null; s.flip = null; s.flipQueue = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   ev.push({ type: 'bail', reason });
@@ -274,23 +290,27 @@ function tryGrind(world, s, prev, ev) {
         const fh = forward(s.yaw);
         const align = Math.abs(dot(fh, dirH));
         const kind = align > 0.6 ? 'straight' : 'slide';
-        s.grind = { rail, seg: i, t, sgn: along >= 0 ? 1 : -1, speed: Math.max(2.5, Math.abs(along) + 0.3), bal: (Math.random() - 0.5) * 0.3, time: 0, kind };
+        const gt = (kind === 'straight' ? GRINDS : SLIDES)[s.dir || 'n'];
+        s.grind = { rail, seg: i, t, sgn: along >= 0 ? 1 : -1, speed: Math.max(2.5, Math.abs(along) + 0.3), bal: (Math.random() - 0.5) * 0.3, time: 0, kind, name: prefixName(rail.kind, gt.name), pts: gt.pts };
         // snap yaw to the rail (straight) or across it (slide)
         const ry = Math.atan2(dirH.x * s.grind.sgn, dirH.z * s.grind.sgn);
         if (kind === 'straight') s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
         else { const p = wrapAngle(ry + Math.PI / 2); s.yaw = Math.abs(wrapAngle(s.yaw - p)) < Math.PI / 2 ? p : wrapAngle(p + Math.PI); }
-        if (s.flip) { if (s.flip.t / s.flip.dur > 0.7) s.air.flips.push(s.flip.kind); s.flip = null; }
+        endGrab(s);
+        if (s.flip) { if (s.flip.t / s.flip.dur > 0.7) s.air.flips.push(s.flip.spec.name); s.flip = null; }
+        s.flipQueue = null;
         s.pos = v3(q.x, q.y, q.z);
-        const name = grindName(rail.kind, kind);
+        const name = s.grind.name;
         ev.push({ type: 'grindStart', name, air: s.air, height: s.air ? s.air.maxY - s.air.startY : 0 });
         s.air = null;
-        s.grab = false;
         return true;
       }
     }
   }
   return false;
 }
+
+function prefixName(railKind, name) { return railKind === 'coping' ? 'Coping ' + name : name; }
 
 export function grindName(railKind, kind) {
   if (railKind === 'coping') return kind === 'straight' ? 'Coping 50-50' : 'Coping Slide';
@@ -307,7 +327,16 @@ function grindStep(world, s, inp, dt, ev) {
   // balance drifts away from centre; steer to correct
   const diff = 1 + g.time * 0.25;
   g.bal += (g.bal * 1.8 * diff + Math.sin(s.time * 3.1 + g.seg) * 0.35) * dt - inp.steer * 2.6 * dt;
-  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = add(scale(dir, g.speed * 0.5), v3(0, -1, 0)); s.pos.y += 0.05; s.grounded = false; s.air = { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, flips: [], grabT: 0 }; startBail(s, ev, 'Lost balance'); return; }
+  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = add(scale(dir, g.speed * 0.5), v3(0, -1, 0)); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance'); return; }
+  if (inp.press === 'grab' || inp.press === 'special') {   // switch grinds mid-rail
+    const nt = inp.press === 'special' ? GRIND_SPECIALS[inp.dir] : g.kind === 'straight' ? (inp.dir === 'u' ? FEEBLE : inp.dir === 'd' ? OVERCROOK : GRINDS[inp.dir]) : SLIDES[inp.dir];
+    const name = prefixName(g.rail.kind, nt.name);
+    if (name !== g.name) {
+      ev.push({ type: 'grindEnd', name: g.name, time: g.time, clean: true, pts: g.pts });
+      g.name = name; g.pts = nt.pts; g.time = 0;
+      ev.push({ type: 'grindStart', name, air: null, height: 0 });
+    }
+  }
   const segLen = len(sub(b, a));
   g.t += (g.speed * dt / segLen) * g.sgn;
   while (g.t > 1 || g.t < 0) {
@@ -346,7 +375,7 @@ function grindStep(world, s, inp, dt, ev) {
 function endGrind(s, ev, clean) {
   const g = s.grind;
   if (!g) return;
-  ev.push({ type: 'grindEnd', name: grindName(g.rail.kind, g.kind), time: g.time, clean });
+  ev.push({ type: 'grindEnd', name: g.name, time: g.time, clean, pts: g.pts });
   s.lastRail = g.rail.id; s.railCooldown = 0.25;
   s.grind = null;
 }
@@ -355,7 +384,7 @@ function leaveGrind(world, s, ev, popped = false) {
   endGrind(s, ev, true);
   s.grounded = false;
   s.pos.y += 0.06;
-  s.air = { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabT: 0 };
+  s.air = newAir(s, popped, false);
   if (popped) ev.push({ type: 'pop' });
 }
 
@@ -364,6 +393,123 @@ export function placeSkater(world, s, at) {
   s.pos = v3(at.x, world.height(at.x, at.z), at.z);
   s.yaw = at.yaw || 0;
   s.vel = scale(forward(s.yaw), at.speed || 0);
-  s.grounded = true; s.air = null; s.grind = null; s.bail = 0; s.flip = null; s.charge = 0; s.grab = false;
+  s.grounded = true; s.air = null; s.grind = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
   s.lastRail = -1; s.railCooldown = 0;
+}
+
+// ---------- tricks ----------
+function newAir(s, popped, vert) {
+  return { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert };
+}
+
+function startFlip(s, key, dir) {
+  const spec = FLIPS[key][dir] || FLIPS[key].n;
+  s.flip = { spec, kind: key, t: 0, dur: spec.dur };
+}
+
+function airTricks(world, s, inp, dt, ev) {
+  const a = s.air;
+  // lip tricks: I near the coping on the way up or at the peak of a vert air
+  if (inp.press === 'special' && a.vert && !s.flip) {
+    const lip = nearestCoping(world, s);
+    if (lip) {
+      const L = LIPS[inp.dir] || LIPS.n;
+      endGrab(s);
+      s.lip = { name: L.name, pts: L.pts, t: 0, at: lip, yaw: s.yaw };
+      s.pos = v3(lip.x, lip.y, lip.z); s.vel = v3();
+      ev.push({ type: 'lipStart', name: L.name });
+      return;
+    }
+  }
+  if (inp.press && inp.press !== 'grab') {
+    if (!s.flip) startFlip(s, inp.press, inp.dir);
+    else s.flipQueue = { key: inp.press, dir: inp.dir };
+  }
+  if (s.flip) {
+    s.flip.t += dt;
+    if (s.flip.t >= s.flip.dur) {
+      a.flips.push(s.flip.spec.name);
+      ev.push({ type: 'flip', name: s.flip.spec.name });
+      s.flip = null;
+      if (s.flipQueue) { startFlip(s, s.flipQueue.key, s.flipQueue.dir); s.flipQueue = null; }
+    }
+  }
+  // grabs: hold K; the direction when you start picks the grab; tap twice for the special one
+  if (inp.grab && !s.flip) {
+    if (!s.grab) {
+      const special = s.time - s.lastGrabEnd < 0.3;
+      const g = special ? GRAB_SPECIAL : GRABS[inp.dir] || GRABS.n;
+      s.grab = { name: g.name, pts: g.pts, t: 0 };
+    }
+    s.grab.t += dt;
+  } else endGrab(s);
+  s.crouch += ((s.grab ? 1 : 0.35) - s.crouch) * Math.min(1, dt * 10);
+}
+
+function endGrab(s) {
+  if (!s.grab) return;
+  if (s.air) {
+    const last = s.air.grabs[s.air.grabs.length - 1];
+    if (last && last.name === s.grab.name) last.t += s.grab.t; else s.air.grabs.push({ ...s.grab });
+  }
+  s.lastGrabEnd = s.time;
+  s.grab = null;
+}
+
+function nearestCoping(world, s) {
+  let best = null, bd = 1.3;
+  for (const rail of world.rails) {
+    if (rail.kind !== 'coping') continue;
+    for (let i = 0; i < segCount(rail); i++) {
+      const { a, b } = segOf(rail, i);
+      const { q } = closestOnSeg(s.pos, a, b);
+      const dh = Math.hypot(s.pos.x - q.x, s.pos.z - q.z), dy = s.pos.y - q.y;
+      if (dh < bd && dy > -0.6 && dy < 2) { bd = dh; best = q; }
+    }
+  }
+  return best;
+}
+
+function lipStep(world, s, inp, dt, ev) {
+  const L = s.lip;
+  L.t += dt;
+  s.pos = v3(L.at.x, L.at.y, L.at.z); s.vel = v3();
+  s.crouch = 0.5;
+  if (!inp.special || L.t > 2.5) {
+    // drop back in fakie
+    const n = world.normal(L.at.x - 0.6 * Math.sin(L.yaw), L.at.z - 0.6 * Math.cos(L.yaw));
+    const nh = Math.hypot(n.x, n.z) || 1;
+    s.lip = null;
+    s.yaw = wrapAngle(L.yaw + Math.PI);
+    s.pos = v3(L.at.x + (n.x / nh) * 0.35, L.at.y + 0.05, L.at.z + (n.z / nh) * 0.35);
+    s.vel = v3((n.x / nh) * 0.8, -0.5, (n.z / nh) * 0.8);
+    s.grounded = false;
+    s.air = newAir(s, false, true);
+    s.railCooldown = 0.6;
+    ev.push({ type: 'lipEnd', name: L.name, time: L.t, pts: L.pts });
+  }
+}
+
+// Manuals: hold K while rolling; W/S balance. The combo clock pauses while you hold one.
+function manualStep(s, inp, dt, ev, sp, n) {
+  if (!s.manual) {
+    if (inp.grab && inp.press === 'grab' && Math.abs(sp) > 1.5 && n.y > 0.9) {
+      const m = MANUALS[inp.dir === 'u' ? 'u' : 'n'];
+      s.manual = { name: m.name, pts: m.pts, t: 0, bal: (Math.random() - 0.5) * 0.2 };
+      ev.push({ type: 'manualStart', name: m.name });
+    }
+    return;
+  }
+  const m = s.manual;
+  m.t += dt;
+  const lean = (inp.push ? 1 : 0) - (inp.brake ? 1 : 0);
+  m.bal += (m.bal * 1.6 * (1 + m.t * 0.2) + Math.sin(s.time * 2.7) * 0.4) * dt - lean * 2.4 * dt;
+  if (Math.abs(m.bal) > 1) { s.manual = null; startBail(s, ev, 'Lost the manual'); return; }
+  if (!inp.grab) endManual(s, ev, true);
+}
+
+function endManual(s, ev, clean) {
+  if (!s.manual) return;
+  ev.push({ type: 'manualEnd', name: s.manual.name, time: s.manual.t, pts: s.manual.pts, clean });
+  s.manual = null;
 }
