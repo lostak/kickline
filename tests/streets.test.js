@@ -73,3 +73,20 @@ test('featured parks: many, every region used, snapped to the nearest indexed pa
   snapFeatured(list, [{ id: 'way/1', lat: 10.005, lon: 10.004 }, { id: 'way/2', lat: 10.05, lon: 10 }]);
   assert.equal(list[0].osmId, 'way/1');
 });
+
+test('featured parks sit on a park in the real worldwide index', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  if (!existsSync('data/parks.json')) return;
+  const idx = JSON.parse(readFileSync('data/parks.json', 'utf8')).parks;
+  // the parks added from the index must match an indexed park within 300 m
+  for (const id of ['seylynn', 'ballard', 'marginal', 'lauridsen', 'vanshb', 'livi', 'suvilahti', '7hills', 'blackpearl']) {
+    const f = FEATURED.find((x) => x.id === id);
+    assert.ok(f, id);
+    let best = Infinity;
+    for (const [lo, la] of idx) {
+      const d = Math.hypot(la / 1e5 - f.lat, (lo / 1e5 - f.lon) * Math.cos(f.lat * Math.PI / 180)) * 111000;
+      if (d < best) best = d;
+    }
+    assert.ok(best < 300, `${id} is ${Math.round(best)} m from the nearest indexed park`);
+  }
+});
