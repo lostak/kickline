@@ -137,7 +137,7 @@ async function skatePlace(p, mode) {
   $('lStep').textContent = 'Starting';
   $('lBar').style.width = '5%';
   let k = 0;
-  const steps = ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Fetching terrain', 'Checking for LiDAR scans', 'Satellite imagery'];
+  const steps = ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Fetching terrain', 'Checking for LiDAR scans', 'Satellite imagery', 'Building the neighbourhood'];
   const progress = (t) => {
     $('lStep').textContent = t + '…';
     const i = steps.findIndex((x) => t.startsWith(x)); if (i >= 0) k = Math.max(k, i);
@@ -148,13 +148,13 @@ async function skatePlace(p, mode) {
     const lite = coarse || settings.quality === 'low';
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
       signal: ctrl.signal, progress, imageryZoom: settings.quality === 'low' ? 18 : 19,
-      radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096,
+      radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096, surroundR: lite ? 800 : 1300,
     });
     if (ctrl.signal.aborted) return;
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';

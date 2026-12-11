@@ -1,4 +1,5 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
+import { loadSurround } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
@@ -131,7 +132,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 
 // Fetch everything for a place and assemble it. Steps report progress text.
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096 } = opts;
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0 } = opts;
   const data = await loadPlaceData(lat, lon, id, radius * 1.15, signal, progress);
   const parkId = data.park ? `${data.park.type}/${data.park.id}` : id || null;
   const parkName = (data.park && data.park.tags && data.park.tags.name) || name || 'Street spot';
@@ -154,7 +155,19 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   progress('Satellite imagery');
   let imagery = null;
   try { imagery = await loadImagery(lvl.frame, radius + 10, imageryZoom, signal, progress, maxTexture); } catch (e) { if (signal && signal.aborted) throw e; }
-  return { ...lvl, imagery, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
+  // the neighbourhood past the roamable area: real buildings + low-res aerial ground (scenery only)
+  let surround = null;
+  if (surroundR > radius) {
+    progress('Building the neighbourhood');
+    const near = lvl.buildings.length > 0;
+    const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
+    const [b, far] = await Promise.all([
+      loadSurround(lvl.frame, { R: surroundR, skip, max: surroundR > 1000 ? 7000 : 3000, signal }).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
+      loadImagery(lvl.frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
+    ]);
+    if (b || far) surround = { R: surroundR, buildings: b ? b.buildings : [], imagery: far };
+  }
+  return { ...lvl, imagery, surround, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
 }
 
 // The terrain grid was sampled in an unrotated frame; wrap it to answer in another frame.
