@@ -4,5 +4,5 @@
 export const SUPABASE_URL = 'https://whgqvirfdxwnpljnfqnk.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndoZ3F2aXJmZHh3bnBsam5mcW5rIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTA2MTMsImV4cCI6MjExMjU2NjYxM30.5aGGmHV4B7Rf48n2eXBR26jPmK-NVl40SsehaXU1_qc';
 // Sign-in providers switched on in the Supabase project (Authentication → Providers).
-export const GOOGLE_AUTH = false;
+export const GOOGLE_AUTH = true;
 export const online = () => !!(SUPABASE_URL && SUPABASE_ANON_KEY);
