@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kickline</title>
-<meta name="claude:search" content="Kickline is a 3D browser skateboarding game set in a dusk-lit city. Pick a spot on the map, such as a street plaza, a bowl, a mega ramp or a hill bomb, then skate it: ollie, kickflip, spin, grab and grind rails for combo points, run beacon lines against the clock, and play a daily 90-second session with goals and a shareable score.">
+<meta name="claude:search" content="Kickline is a 3D browser skateboarding game on a satellite globe. Spin the Earth, pick any real skatepark from OpenStreetMap or a featured one, and skate it on real satellite imagery, terrain and LiDAR ground with 3D buildings around you. Dozens of flips, grabs, grinds, slides, manuals and lip tricks chain into combos; there is a daily park with goals and a shareable score.">
 <meta name="theme-color" content="#0f1433">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a skate video at golden hour, a little sci-fi: confident, playful, terse.
@@ -111,7 +112,33 @@ body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 #photoImg{width:100%;border-radius:10px;display:block}
 pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:12px;font:600 15px Manrope}
 .big{font-size:52px;color:var(--lime)}
+
+#globe{position:fixed;inset:0}
+#globe.hide{display:none}
+.maplibregl-ctrl-top-left{top:calc(110px + var(--sat))}
+.maplibregl-popup-content{background:#141833;color:var(--ink);border-radius:14px;padding:14px 16px;font:15px Manrope,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.maplibregl-popup-content b{font:700 18px "Chakra Petch",sans-serif}.maplibregl-popup-content p{margin:4px 0 10px;color:var(--dim);font-size:13px}
+.maplibregl-popup-tip{border-top-color:#141833!important;border-bottom-color:#141833!important}
+.maplibregl-popup-close-button{color:var(--ink);font-size:20px;width:32px;height:32px}
+.fpin{border:0;background:none;padding:0 0 9px;cursor:pointer;position:relative}
+.fpin span{display:block;background:var(--hot);color:#fff;font:700 12px "Chakra Petch",sans-serif;padding:5px 9px;border-radius:999px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.fpin::after{content:"";position:absolute;left:50%;bottom:0;width:2px;height:9px;background:var(--hot)}
+.fpin.small span{font-size:0;padding:5px}
+#search{display:flex;gap:6px}#search input{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:16px Manrope;padding:0 12px}
+#gStatus{font-size:13px;color:var(--dim);min-height:1.3em}
+#attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:60vw}
+.q{font:700 11px Manrope;padding:2px 8px;border-radius:999px;align-self:center;white-space:nowrap}
+.q-lidar{background:#c8ff2e;color:#14160a}.q-mapped{background:#58c4ff;color:#06202e}.q-generated{background:rgba(255,255,255,.16);color:var(--ink)}
+#hNotes{font-size:12px;color:var(--dim);max-width:34ch;margin-top:2px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.6);z-index:15}
+#loading .glass{padding:24px;width:min(420px,92vw)}#loading h2{font-size:26px}#lStep{color:var(--dim);margin:8px 0 0;min-height:3em}
+#loading .bar{width:100%}
+#moveList h3{font-size:16px;margin:16px 0 6px;color:var(--lime)}#moveList table{width:100%;border-collapse:collapse;font-size:14px}
+#moveList td{padding:5px 4px;border-bottom:1px solid var(--line)}#moveList td.pts{text-align:right;color:var(--dim);white-space:nowrap}
+#moveList kbd{font:700 12px "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
 @media(max-width:760px){
+  #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:96vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #hNotes{display:none}
   #panel{top:auto;left:calc(10px + var(--sal));right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:auto;max-height:46vh}
   #brand{padding:10px 14px}#brand h1{font-size:26px}#brand p{display:none}
   #hint{display:none}
@@ -124,22 +151,30 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 <body>
 <canvas id="c"></canvas>
 
-<div id="load"><div><h1>Kick<span style="color:var(--lime)">line</span></h1><p>Pouring the concrete…</p><div class="bar"><i id="loadbar"></i></div></div></div>
+<div id="load"><div><h1>Kick<span style="color:var(--lime)">line</span></h1><p>Loading the globe…</p><div class="bar"><i id="loadbar"></i></div></div></div>
 
+<div id="globe"></div>
+<div id="attrib"></div>
 <div id="map" class="hide">
-  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p>A city of spots. Pick one on the map, skate it, stack tricks into combos and run the lines.</p></div>
-  <div id="pins"></div>
+  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p>Skate any skatepark on Earth. Spin the globe, pick a park, drop in.</p></div>
   <div id="panel" class="glass">
+    <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
+    <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
     <div class="daily" id="dailyCard"></div>
-    <div class="sec">Spots</div>
+    <div class="sec">Featured parks</div>
     <div id="spotList" style="display:grid;gap:8px"></div>
-    <div class="row" style="margin-top:4px"><button class="btn" id="mHelp">Controls</button><button class="btn" id="mSet">Settings</button></div>
+    <div class="row" style="margin-top:4px"><button class="btn" id="mHelp">Controls</button><button class="btn" id="mMoves">Trick list</button><button class="btn" id="mSet">Settings</button></div>
   </div>
-  <div id="hint" class="glass"><b>Click a spot</b> to skate it · <b>click the street</b> to start there · <b>drag</b> to pan · <b>wheel</b> to zoom</div>
+  <div id="hint" class="glass"><b>Click a pin</b> to skate a park · zoom right in and <b>click a street</b> to skate anywhere · <b>drag</b> to spin · <b>right-drag</b> to tilt</div>
 </div>
 
+<div id="loading" class="hide"><div class="glass">
+  <h2 id="lTitle">Loading</h2><p id="lStep"></p><div class="bar"><i id="lBar"></i></div>
+  <div class="row"><button class="btn" id="lCancel">Cancel</button></div>
+</div></div>
+
 <div id="hud" class="hide">
-  <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2></div>
+  <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div></div>
   <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul></div>
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
   <div id="combo"><div class="lbl" id="cLbl"></div><div class="val num" id="cVal"></div></div>
@@ -147,10 +182,11 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div id="meters"><div class="meter hide" id="bal"><i></i></div><div class="meter hide" id="charge"><i></i></div></div>
   <div id="feed"></div>
   <div id="tools">
-    <button id="tMap" title="Back to the map">Map<kbd>M</kbd></button>
+    <button id="tMap" title="Back to the globe">Globe<kbd>M</kbd></button>
     <button id="tRestart" title="Restart the run">Restart<kbd>R</kbd></button>
-    <button id="tMark" title="Mark a checkpoint here">Mark<kbd>K</kbd></button>
-    <button id="tBack" title="Return to the checkpoint">Return<kbd>L</kbd></button>
+    <button id="tMark" title="Mark a checkpoint here">Mark<kbd>B</kbd></button>
+    <button id="tBack" title="Return to the checkpoint">Return<kbd>V</kbd></button>
+    <button id="tMoves" title="Every trick and its input">Tricks<kbd>T</kbd></button>
     <button id="tCam" title="Change camera">Cam<kbd>C</kbd></button>
     <button id="tPhoto" title="Take a photo">Photo<kbd>P</kbd></button>
     <button id="tLink" title="Copy a link to this spot">Link</button>
@@ -161,7 +197,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 <div id="touch" class="hide">
   <div id="stick"><div id="knob"></div></div>
   <div id="tbtns">
-    <button data-k="kick">KICK</button><button data-k="heel">HEEL</button><button data-k="shove">SHOVE</button>
+    <button data-k="flip">FLIP</button><button data-k="shove">SHOVE</button><button data-k="special">SPECIAL</button>
     <button data-k="grab">GRAB</button><button data-k="ollie" class="ol">OLLIE</button>
   </div>
 </div>
@@ -169,19 +205,25 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 <div class="modal hide" id="help"><div class="glass">
   <h2>Controls</h2>
   <div class="keys" id="keyList"></div>
-  <p style="color:var(--dim);font-size:14px">Tricks only count when you land with the board lined up with your roll, forwards or fakie. Keep popping, grinding or flipping within 1.6 s of landing to keep the combo alive; every trick adds to the multiplier. Repeating the same trick in a combo is worth half each time.</p>
-  <p style="color:var(--dim);font-size:14px">Touch: drag the left pad to steer and push (up) or brake (down); hold OLLIE and release to pop; tap KICK, HEEL or SHOVE in the air; hold GRAB. Gamepad: left stick steers, A ollie, X kickflip, B heelflip, Y shove-it, RT grab, RB push.</p>
-  <div class="row"><button class="btn go" data-close>Got it</button></div>
+  <p style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Tricks only count if you land lined up with your roll, forwards or fakie. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
+  <p style="color:var(--dim);font-size:14px">Touch: the left pad steers, pushes and picks the direction; hold OLLIE and release to pop; FLIP, SHOVE and SPECIAL in the air; hold GRAB. Gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
+  <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
+</div></div>
+
+<div class="modal hide" id="moves"><div class="glass">
+  <h2>Trick list</h2>
+  <p style="color:var(--dim);font-size:14px;margin:0">Hold the direction, then press the key. Points are the base value before spins, height, hold time and the combo multiplier.</p>
+  <div id="moveList"></div>
+  <div class="row"><button class="btn go" data-close>Close</button></div>
 </div></div>
 
 <div class="modal hide" id="settings"><div class="glass">
   <h2>Settings</h2>
   <div class="set">
     <label for="sUnits">Speed units</label><select id="sUnits"><option value="kmh">km/h</option><option value="mph">mph</option></select>
-    <label for="sQuality">Graphics<small>Lower it if the game stutters.</small></label><select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+    <label for="sQuality">Graphics<small>Lower it if the game stutters. Applies to the next park you load.</small></label><select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
     <label for="sSteer">Steering response<small>Higher turns and spins faster.</small></label><input type="range" id="sSteer" min="0.6" max="1.6" step="0.1">
     <label for="sFov">Field of view</label><input type="range" id="sFov" min="55" max="100" step="5">
-    <label for="sLeft">Left-handed<small>WASD to ride and spin, arrow keys for tricks.</small></label><input type="checkbox" id="sLeft">
     <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">
     <label for="sSound">Sound</label><input type="checkbox" id="sSound">
   </div>
@@ -202,6 +244,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div class="row"><button class="btn go" id="rCopy">Copy result</button><button class="btn" id="rAgain">Skate again</button><button class="btn" id="rMap">Map</button></div>
 </div></div>
 
+<script src="vendor/maplibre-gl.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

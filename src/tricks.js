@@ -1,58 +1,153 @@
-// Trick naming, scoring and combos. Pure module.
+// Trick book, naming, scoring and combos. Pure module.
+//
+// Input model (original to Kickline): a trick key plus the direction held when you press it.
+//   J flip · K grab (air) / manual (ground) · L shove family · I special (air) / lip trick (at the coping)
+//   Direction: none, W (up), S (down), A (left), D (right). Tap the same input again mid-air to double it.
+// On rails the direction held as you lock on picks the grind or slide; press K + a direction to switch mid-grind.
 
-export const FLIP_NAMES = { kick: 'Kickflip', heel: 'Heelflip', shove: 'Shove-it' };
-export const FLIP_POINTS = { kick: 500, heel: 500, shove: 300 };
+export const DIRS = ['n', 'u', 'd', 'l', 'r'];
+export const DIR_KEYS = { n: '', u: 'W', d: 'S', l: 'A', r: 'D' };
+
+// roll = flips around the board's long axis, yaw = board spins (half turns), pitch = end-over-end wraps
+const T = (name, pts, dur, anim) => ({ name, pts, dur, anim });
+export const FLIPS = {
+  flip: {
+    n: T('Kickflip', 500, 0.42, { roll: 1 }),
+    u: T('Heelflip', 500, 0.42, { roll: -1 }),
+    d: T('Hardflip', 900, 0.48, { roll: 1, pitch: 0.5 }),
+    l: T('Varial Kickflip', 750, 0.46, { roll: 1, yaw: 0.5 }),
+    r: T('Varial Heelflip', 750, 0.46, { roll: -1, yaw: -0.5 }),
+  },
+  shove: {
+    n: T('Pop Shove-it', 300, 0.34, { yaw: 0.5 }),
+    u: T('360 Shove-it', 650, 0.42, { yaw: 1 }),
+    d: T('Frontside Shove-it', 350, 0.34, { yaw: -0.5 }),
+    l: T('360 Flip', 1100, 0.5, { roll: 1, yaw: 1 }),
+    r: T('Laser Flip', 1250, 0.52, { roll: -1, yaw: -1 }),
+  },
+  special: {
+    n: T('Impossible', 1000, 0.5, { pitch: 1 }),
+    u: T('Inward Heelflip', 1050, 0.5, { roll: -1, yaw: 0.5 }),
+    d: T('Nightmare Flip', 1400, 0.56, { roll: 2, yaw: 0.5 }),
+    l: T('Ghetto Bird', 1350, 0.56, { roll: -1, pitch: 0.5, yaw: 0.5 }),
+    r: T('Hospital Flip', 1200, 0.54, { roll: 0.5, yaw: 1 }),
+  },
+};
+
+export const GRABS = {
+  n: { name: 'Indy', pts: 250 }, u: { name: 'Melon', pts: 250 }, d: { name: 'Stalefish', pts: 300 },
+  l: { name: 'Method', pts: 350 }, r: { name: 'Japan', pts: 350 },
+};
+export const GRAB_SPECIAL = { name: 'Christ Air', pts: 900 };          // grab tapped twice
+
+export const GRINDS = {
+  n: { name: '50-50 Grind', pts: 250 }, u: { name: 'Nosegrind', pts: 350 }, d: { name: '5-0 Grind', pts: 300 },
+  l: { name: 'Crooked Grind', pts: 450 }, r: { name: 'Smith Grind', pts: 450 },
+};
+export const SLIDES = {
+  n: { name: 'Boardslide', pts: 300 }, u: { name: 'Noseslide', pts: 350 }, d: { name: 'Tailslide', pts: 350 },
+  l: { name: 'Lipslide', pts: 450 }, r: { name: 'Bluntslide', pts: 500 },
+};
+export const FEEBLE = { name: 'Feeble Grind', pts: 500 };              // K+W while grinding straight
+export const OVERCROOK = { name: 'Overcrook', pts: 550 };               // K+S while grinding straight
+export const GRIND_SPECIALS = {
+  n: { name: 'Darkslide', pts: 900 }, u: { name: 'Primo Slide', pts: 800 }, d: { name: 'Hurricane', pts: 850 },
+  l: { name: 'Salad Grind', pts: 700 }, r: { name: 'Willy Grind', pts: 700 },
+};
+export const MANUALS = { n: { name: 'Manual', pts: 200 }, u: { name: 'Nose Manual', pts: 250 } };
+export const LIPS = {
+  n: { name: 'Rock to Fakie', pts: 400 }, u: { name: 'Nose Stall', pts: 350 }, d: { name: 'Tail Stall', pts: 300 },
+  l: { name: 'Disaster', pts: 500 }, r: { name: 'Blunt to Fakie', pts: 600 },
+};
+export const REVERT = { name: 'Revert', pts: 150 };
+
 export const COMBO_WINDOW = 1.6;     // seconds on the ground before a combo banks
+const MULTS = ['', '', 'Double ', 'Triple ', 'Quad '];
+
+export function flipSpec(key, dir) { return (FLIPS[key] || {})[dir] || null; }
+
+// Name a sequence of flip names: consecutive repeats collapse into Double/Triple.
+export function flipName(flips) {
+  const out = [];
+  for (const f of flips) {
+    const last = out[out.length - 1];
+    if (last && last.name === f) last.n++; else out.push({ name: f, n: 1 });
+  }
+  return out.map((o) => (o.n > 1 ? MULTS[o.n] || o.n + 'x ' : '') + o.name).join(' + ');
+}
+
+export function flipPoints(flips) {
+  let pts = 0, prev = null, streak = 0;
+  for (const f of flips) {
+    const spec = lookupFlip(f);
+    streak = f === prev ? streak + 1 : 0;
+    pts += (spec ? spec.pts : 400) * (1 + streak * 0.6);
+    prev = f;
+  }
+  return Math.round(pts);
+}
+const ALL_FLIPS = Object.values(FLIPS).flatMap((t) => Object.values(t));
+const lookupFlip = (name) => ALL_FLIPS.find((t) => t.name === name);
 
 // Round a spin (radians) to the nearest landed 180.
 export function spinDegrees(rad) {
   const d = Math.abs(rad) * 180 / Math.PI;
   return Math.floor((d + 40) / 180) * 180;
 }
-
 export function spinPoints(deg) { return deg <= 0 ? 0 : Math.round(300 * Math.pow(deg / 180, 1.6)); }
 
-// Collapse repeated flips: ['kick','kick'] -> 'Double Kickflip'; kick+shove -> 'Varial Kickflip'
-export function flipName(flips) {
-  if (!flips.length) return '';
-  const counts = {};
-  for (const f of flips) counts[f] = (counts[f] || 0) + 1;
-  const parts = [];
-  if (counts.shove && (counts.kick || counts.heel) && flips.length === 2) return counts.kick ? 'Varial Kickflip' : 'Varial Heelflip';
-  const mult = ['', '', 'Double ', 'Triple ', 'Quad '];
-  for (const k of ['kick', 'heel', 'shove']) if (counts[k]) parts.push((counts[k] > 1 ? mult[counts[k]] || counts[k] + 'x ' : '') + FLIP_NAMES[k]);
-  return parts.join(' + ');
-}
-
-// Score one air from its landing event data.
+// Score one air from its landing data. air: {t, spin, flips:[names], grabs:[{name,pts,t}], popped, vert}
 export function scoreAir(air, height) {
   const deg = spinDegrees(air.spin);
-  const flips = flipName(air.flips);
-  let pts = 0;
-  const fp = air.flips.reduce((n, f) => n + FLIP_POINTS[f], 0) * (air.flips.length > 1 ? 1.25 : 1);
-  pts += fp;
-  pts += spinPoints(deg);
-  if (air.grabT > 0.12) { pts += 250 + Math.round(air.grabT * 500); }
+  const flips = flipName(air.flips || []);
+  const grabs = (air.grabs || []).filter((g) => g.t > 0.12);
+  let pts = flipPoints(air.flips || []) + spinPoints(deg);
+  for (const g of grabs) pts += g.pts + Math.round(g.t * 500);
   if (air.t > 0.6) pts += Math.round((air.t - 0.6) * 200);
   if (height > 2) pts += Math.round((height - 2) * 120);
-  const grab = air.grabT > 0.12;
+  const grabName = grabs.map((g) => g.name).join(' + ');
   let name = [deg ? (air.vert && !flips ? 'Air ' : '') + deg : '', flips].filter(Boolean).join(' ');
-  if (grab) name = name ? name + ' Indy' : (air.vert ? 'Indy Air' : 'Indy Grab');
+  if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : `${grabName} Grab`;
   if (!name) name = air.vert ? 'Air' : air.popped ? 'Ollie' : 'Drop';
   if (!pts && air.popped) pts = 100;
   if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
   if (!pts) pts = 60;
-  return { name, points: Math.round(pts), spin: deg, flips: air.flips.slice(), height, grab: air.grabT };
+  return { name, points: Math.round(pts), spin: deg, flips: (air.flips || []).slice(), height };
 }
 
-export function scoreGrind(name, time) {
-  return { name, points: Math.round(200 + time * 650), time };
+export function scoreGrind(name, time, basePts = 250) {
+  return { name, points: Math.round(basePts * 0.8 + time * 650), time };
+}
+export function scoreHold(name, time, basePts) { return { name, points: Math.round(basePts + time * 400), time }; }
+
+// Every trick in the game, for the move book and tests.
+export function moveBook() {
+  const d = (k) => (DIR_KEYS[k] ? DIR_KEYS[k] + ' + ' : '');
+  const rows = [];
+  const add = (group, input, t) => rows.push({ group, input, name: t.name, pts: t.pts });
+  for (const k of DIRS) add('Flips (in the air)', d(k) + 'J', FLIPS.flip[k]);
+  for (const k of DIRS) add('Shove-its and 360 flips (in the air)', d(k) + 'L', FLIPS.shove[k]);
+  for (const k of DIRS) add('Specials (in the air)', d(k) + 'I', FLIPS.special[k]);
+  for (const k of DIRS) add('Grabs (hold in the air)', d(k) + 'K', GRABS[k]);
+  add('Grabs (hold in the air)', 'K, K', GRAB_SPECIAL);
+  for (const k of DIRS) add('Grinds (land on a rail lined up)', d(k) + 'land', GRINDS[k]);
+  add('Grinds (land on a rail lined up)', 'W + K while grinding', FEEBLE);
+  add('Grinds (land on a rail lined up)', 'S + K while grinding', OVERCROOK);
+  for (const k of DIRS) add('Rail specials (press I while grinding)', d(k) + 'I', GRIND_SPECIALS[k]);
+  for (const k of DIRS) add('Slides (land across a rail)', d(k) + 'land', SLIDES[k]);
+  add('Manuals (on the ground)', 'hold K', MANUALS.n);
+  add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
+  for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
+  add('Reverts', 'L right after a vert landing', REVERT);
+  rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });
+  rows.push({ group: 'Doubles', input: 'same flip input twice in one air', name: 'Double / Triple …', pts: 0 });
+  return rows;
 }
 
 // Tracks the live combo and banks it into the run score.
 export class ComboTracker {
   constructor() { this.reset(); }
-  reset() { this.score = 0; this.best = 0; this.tricks = []; this.ground = 0; this.feed = []; this.landed = []; this.bestCombo = null; }
+  reset() { this.score = 0; this.tricks = []; this.ground = 0; this.feed = []; this.landed = []; this.bestCombo = null; this.hold = false; }
   get base() { return this.tricks.reduce((n, t) => n + t.points, 0); }
   get mult() { return this.tricks.length; }
   get value() { return this.base * this.mult; }
@@ -69,10 +164,10 @@ export class ComboTracker {
     return t;
   }
 
-  // Call every frame with whether the skater is rolling on the ground.
+  // Call every frame with whether the skater is rolling on the ground (manuals pause the clock).
   tick(dt, onGround) {
     if (!this.tricks.length) return null;
-    if (onGround) this.ground += dt; else this.ground = 0;
+    if (onGround && !this.hold) this.ground += dt; else this.ground = 0;
     if (this.ground >= COMBO_WINDOW) return this.bank();
     return null;
   }

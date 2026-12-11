@@ -49,6 +49,15 @@ export function featureHeight(f, x, z) {
       const r = Math.hypot(x - f.cx, z - f.cz);
       return profile(r, f.r0, f.R, f.D, f.w);
     }
+    case 'poly': {
+      if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
+      return pointInPolyXZ(x, z, f.pts) ? f.h : null;
+    }
+    case 'surface': {
+      if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
+      if (f.pts && !pointInPolyXZ(x, z, f.pts)) return null;
+      return f.grid.sample(x, z) - f.level;
+    }
     case 'ditch': {
       if (z < f.z0 || z > f.z1) return null;
       const k = Math.min(1, (z - f.z0) / f.ease, (f.z1 - z) / f.ease);
@@ -57,6 +66,26 @@ export function featureHeight(f, x, z) {
     }
   }
   return null;
+}
+
+function pointInPolyXZ(x, z, p) {
+  let ins = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const a = p[i], b = p[j];
+    if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) ins = !ins;
+  }
+  return ins;
+}
+
+// A polygon prism (buildings) and a measured surface (LiDAR) inside an optional polygon.
+export function polyFeature(pts, h, kind = 'building') {
+  const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
+  return { type: 'poly', pts, h, kind, bx0: Math.min(...xs), bx1: Math.max(...xs), bz0: Math.min(...zs), bz1: Math.max(...zs) };
+}
+export function surfaceFeature(grid, level, pts) {
+  const b = pts ? { bx0: Math.min(...pts.map((p) => p.x)), bx1: Math.max(...pts.map((p) => p.x)), bz0: Math.min(...pts.map((p) => p.z)), bz1: Math.max(...pts.map((p) => p.z)) }
+    : { bx0: grid.x0, bx1: grid.x0 + grid.w, bz0: grid.z0, bz1: grid.z0 + grid.d };
+  return { type: 'surface', grid, level, pts, ...b };
 }
 
 // Concave transition profile: flat bottom at -D, curving up to 0 at r0 + w.
@@ -68,30 +97,43 @@ function profile(r, r0, R, D, w) {
 }
 
 export class World {
-  constructor(spots) {
+  // opts.base(x,z): ground height outside features (terrain); opts.size: half-extent of the playable square.
+  constructor(spots, opts = {}) {
     this.spots = spots;
+    this.base = opts.base || null;
+    this.size = opts.size || 250;
     this.features = [];
     this.rails = [];
     for (const s of spots) {
       for (const f of s.features) this.features.push(f);
       for (const r of s.rails) this.rails.push(r);
     }
+    for (const f of opts.extra || []) this.features.push(f);
     for (const f of this.features) if (f.type === 'box' && f.grind) this.rails.push(...ledgeRails(f));
     this.rails.forEach((r, i) => { r.id = i; });
+    this.surf = this.features.filter((f) => f.type === 'surface');
     this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch');
-    this.pos = this.features.filter((f) => !this.neg.includes(f));
-    this.size = 250;
+    this.pos = this.features.filter((f) => !this.neg.includes(f) && !this.surf.includes(f));
   }
 
-  // Terrain height at (x,z). skipBoxes: height ignoring boxes (used to mesh the ground).
+  // Terrain height at (x,z). skipBoxes: ignore boxes and buildings (used to mesh the ground).
   height(x, z, skipBoxes = false) {
+    const b = this.base ? this.base(x, z) : 0;
     let h = 0;
+    for (const f of this.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
     for (const f of this.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
     for (const f of this.pos) {
-      if (skipBoxes && f.type === 'box') continue;
+      if (skipBoxes && (f.type === 'box' || f.type === 'poly')) continue;
       const v = featureHeight(f, x, z); if (v !== null && v > h) h = v;
     }
-    return h;
+    return b + h;
+  }
+
+  // Ground as measured (terrain + LiDAR), without anything we built on it.
+  natural(x, z) {
+    const b = this.base ? this.base(x, z) : 0;
+    for (const f of this.surf) { const v = featureHeight(f, x, z); if (v !== null) return b + v; }
+    return b;
   }
 
   normal(x, z) {

@@ -1,0 +1,224 @@
+// Network data for real places: OpenStreetMap (Overpass), terrain (AWS Terrarium), US LiDAR (USGS 3DEP), satellite imagery (Esri).
+import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid } from './geo.js';
+import { readTiffFloat32 } from './tiff.js';
+
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+export const IMAGERY_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+export const LIDAR_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
+export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors · Terrain: Mapzen/AWS, USGS 3DEP';
+
+const cache = new Map();
+
+export async function overpass(query, signal) {
+  if (cache.has(query)) return cache.get(query);
+  let lastErr;
+  for (const url of OVERPASS) {
+    try {
+      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal });
+      if (!res.ok) throw new Error('Overpass ' + res.status);
+      const json = await res.json();
+      cache.set(query, json);
+      return json;
+    } catch (e) { if (signal && signal.aborted) throw e; lastErr = e; }
+  }
+  throw lastErr || new Error('Overpass unavailable');
+}
+
+const SKATE_FILTER = (area) => `nwr["leisure"="skatepark"]${area};nwr["sport"~"skateboard"]["leisure"]${area};`;
+
+// Skateparks inside a bounding box, as points for the globe.
+export async function parksInBBox(s, w, n, e, signal) {
+  const bb = `(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})`;
+  const q = `[out:json][timeout:20];(${SKATE_FILTER(bb)});out center tags 400;`;
+  const j = await overpass(q, signal);
+  return j.elements.map((el) => ({
+    id: `${el.type}/${el.id}`, name: (el.tags && (el.tags.name || el.tags['name:en'])) || 'Skatepark',
+    lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon, tags: el.tags || {},
+  })).filter((p) => Number.isFinite(p.lat));
+}
+
+// Outer ring of a way or multipolygon relation from Overpass "out geom".
+export function ringOf(el) {
+  if (el.geometry) return el.geometry.map((g) => ({ lat: g.lat, lon: g.lon }));
+  if (el.members) {
+    const outer = el.members.filter((m) => m.role === 'outer' && m.geometry);
+    return outer.flatMap((m) => m.geometry.map((g) => ({ lat: g.lat, lon: g.lon })));
+  }
+  if (Number.isFinite(el.lat)) return [{ lat: el.lat, lon: el.lon }];
+  return [];
+}
+
+// Find the skatepark at/near a point (or by id) and everything around it.
+export async function loadPlaceData(lat, lon, wantId, radius, signal, progress = () => {}) {
+  progress('Finding the park in OpenStreetMap');
+  const q1 = `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)});out geom tags;`;
+  let park = null;
+  try {
+    const j = await overpass(q1, signal);
+    const cands = j.elements.filter((el) => el.type !== 'node' || !j.elements.some((o) => o.type !== 'node'));
+    if (wantId) park = j.elements.find((el) => `${el.type}/${el.id}` === wantId) || null;
+    if (!park && cands.length) {
+      const d = (el) => { const r = ringOf(el); const c = r.reduce((a, p) => ({ lat: a.lat + p.lat / r.length, lon: a.lon + p.lon / r.length }), { lat: 0, lon: 0 }); return (c.lat - lat) ** 2 + ((c.lon - lon) * Math.cos(lat * Math.PI / 180)) ** 2; };
+      park = cands.filter((el) => ringOf(el).length > 2).sort((a, b) => d(a) - d(b))[0] || cands.sort((a, b) => d(a) - d(b))[0];
+    }
+  } catch (e) { if (signal && signal.aborted) throw e; }
+  const ring = park ? ringOf(park) : [];
+  const c = ring.length > 2 ? ring.reduce((a, p) => ({ lat: a.lat + p.lat / ring.length, lon: a.lon + p.lon / ring.length }), { lat: 0, lon: 0 }) : ring[0] || { lat, lon };
+  progress('Loading buildings and mapped features');
+  const q2 = `[out:json][timeout:30];(
+    way["building"](around:${radius},${c.lat},${c.lon});
+    relation["building"](around:${radius},${c.lat},${c.lon});
+    way["highway"="steps"](around:90,${c.lat},${c.lon});
+    way["barrier"~"^(wall|retaining_wall|handrail|guard_rail)$"](around:90,${c.lat},${c.lon});
+    nwr["skatepark"](around:150,${c.lat},${c.lon});
+    nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
+    nwr["playground"~"skate|ramp|halfpipe|bowl"](around:150,${c.lat},${c.lon});
+    node["natural"="tree"](around:${radius},${c.lat},${c.lon});
+  );out geom tags 3000;`;
+  let around = [];
+  try { around = (await overpass(q2, signal)).elements; } catch (e) { if (signal && signal.aborted) throw e; }
+  return { park, ring, center: c, around };
+}
+
+// ---------- images ----------
+function loadImage(url, signal) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image ' + url));
+    if (signal) signal.addEventListener('abort', () => { img.src = ''; reject(new Error('aborted')); });
+    img.src = url;
+  });
+}
+const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
+// Terrain heights (metres above sea level) on a grid around the frame origin.
+export async function loadTerrain(frame, R, signal) {
+  const z = 15;
+  const pts = [frame.toGeo(-R, -R), frame.toGeo(R, -R), frame.toGeo(-R, R), frame.toGeo(R, R)];
+  const px = pts.map((p) => lonToPx(p.lon, z)), py = pts.map((p) => latToPx(p.lat, z));
+  const tx0 = Math.floor(Math.min(...px) / 256), tx1 = Math.floor(Math.max(...px) / 256);
+  const ty0 = Math.floor(Math.min(...py) / 256), ty1 = Math.floor(Math.max(...py) / 256);
+  const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  const jobs = [];
+  for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
+    jobs.push(loadImage(tileUrl(TERRAIN_URL, z, tx, ty), signal).then((img) => g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256)));
+  }
+  await Promise.all(jobs);
+  const data = g.getImageData(0, 0, W, H).data;
+  const elev = (gx, gy) => {
+    const x = Math.max(0, Math.min(W - 1, Math.round(gx - tx0 * 256))), y = Math.max(0, Math.min(H - 1, Math.round(gy - ty0 * 256)));
+    const k = (y * W + x) * 4;
+    return terrarium(data[k], data[k + 1], data[k + 2]);
+  };
+  // resample onto a local 4 m grid
+  const step = 4, n = Math.round((2 * R) / step) + 1;
+  const vals = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const p = frame.toGeo(-R + i * step, -R + j * step);
+    vals[j * n + i] = elev(lonToPx(p.lon, z), latToPx(p.lat, z));
+  }
+  blurGrid(vals, n, n, 2);
+  return makeGrid(vals, n, n, -R, -R, 2 * R, 2 * R);
+}
+
+// USGS 3DEP bare-earth DEM (best available resolution, 1 m where flown) for a local box. US only; null elsewhere.
+export async function loadLidar(frame, box, signal) {
+  const corners = [frame.toGeo(box.x0, box.z0), frame.toGeo(box.x1, box.z0), frame.toGeo(box.x0, box.z1), frame.toGeo(box.x1, box.z1)];
+  const lats = corners.map((c) => c.lat), lons = corners.map((c) => c.lon);
+  const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const inUS = lat0 > 17 && lat0 < 72 && Math.min(...lons) > -180 && Math.max(...lons) < -64;
+  if (!inUS) return null;
+  const xmin = mercX(Math.min(...lons)), xmax = mercX(Math.max(...lons)), ymin = mercY(Math.min(...lats)), ymax = mercY(Math.max(...lats));
+  const groundW = (xmax - xmin) * Math.cos(lat0 * Math.PI / 180), groundH = (ymax - ymin) * Math.cos(lat0 * Math.PI / 180);
+  const cell = 0.5;
+  const W = Math.min(600, Math.max(16, Math.round(groundW / cell))), H = Math.min(600, Math.max(16, Math.round(groundH / cell)));
+  const base = `${LIDAR_URL}?bbox=${xmin},${ymin},${xmax},${ymax}&bboxSR=3857&imageSR=3857&size=${W},${H}&pixelType=F32&noDataInterpretation=esriNoDataMatchAny&interpolation=RSP_BilinearInterpolation&f=image`;
+  let vals = null;
+  for (const fmt of ['bsq', 'tiff']) {
+    try {
+      const res = await fetch(`${base}&format=${fmt}`, { signal });
+      if (!res.ok) continue;
+      const buf = await res.arrayBuffer();
+      if (fmt === 'bsq' && buf.byteLength === W * H * 4) vals = new Float32Array(buf.slice(0));
+      else if (fmt === 'tiff') vals = await readTiffFloat32(buf, W, H);
+      if (vals) break;
+    } catch (e) { if (signal && signal.aborted) throw e; }
+  }
+  if (!vals) return null;
+  let good = 0;
+  for (let i = 0; i < vals.length; i++) { if (!Number.isFinite(vals[i]) || vals[i] < -500 || vals[i] > 9000) vals[i] = NaN; else good++; }
+  if (good < vals.length * 0.6) return null;
+  // the image is north-up in mercator; resample onto the local (rotated) frame at 0.5 m
+  const src = vals;
+  const sample = (lat, lon) => {
+    const u = ((mercX(lon) - xmin) / (xmax - xmin)) * (W - 1), v = ((ymax - mercY(lat)) / (ymax - ymin)) * (H - 1);
+    const i = Math.max(0, Math.min(W - 2, Math.floor(u))), j = Math.max(0, Math.min(H - 2, Math.floor(v)));
+    const fu = Math.min(1, Math.max(0, u - i)), fv = Math.min(1, Math.max(0, v - j)), k = j * W + i;
+    const a = src[k], b = src[k + 1], c = src[k + W], d = src[k + W + 1];
+    const vv = (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
+    return Number.isFinite(vv) ? vv : [a, b, c, d].find(Number.isFinite) ?? NaN;
+  };
+  const step = 0.5;
+  const cols = Math.round((box.x1 - box.x0) / step) + 1, rows = Math.round((box.z1 - box.z0) / step) + 1;
+  const out = new Float32Array(cols * rows);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const p = frame.toGeo(box.x0 + i * step, box.z0 + j * step);
+    out[j * cols + i] = sample(p.lat, p.lon);
+  }
+  const fin = [...out].filter(Number.isFinite).sort((a, b) => a - b);
+  const med = fin[Math.floor(fin.length / 2)];
+  for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i])) out[i] = med;
+  blurGrid(out, cols, rows, 1);
+  return makeGrid(out, cols, rows, box.x0, box.z0, box.x1 - box.x0, box.z1 - box.z0);
+}
+
+// Satellite imagery stitched into one canvas, with a function mapping local (x,z) to texture uv.
+export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}) {
+  const pts = [frame.toGeo(-R, -R), frame.toGeo(R, -R), frame.toGeo(-R, R), frame.toGeo(R, R)];
+  let z = maxZoom;
+  const span = (zz) => { const px = pts.map((p) => lonToPx(p.lon, zz)); return Math.max(...px) - Math.min(...px); };
+  while (z > 15 && span(z) > 3400) z--;
+  const px = pts.map((p) => lonToPx(p.lon, z)), py = pts.map((p) => latToPx(p.lat, z));
+  const tx0 = Math.floor(Math.min(...px) / 256), tx1 = Math.floor(Math.max(...px) / 256);
+  const ty0 = Math.floor(Math.min(...py) / 256), ty1 = Math.floor(Math.max(...py) / 256);
+  const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#6d6a63'; g.fillRect(0, 0, W, H);
+  const total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1);
+  let done = 0, ok = 0;
+  const jobs = [];
+  for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
+    jobs.push(loadImage(tileUrl(IMAGERY_URL, z, tx, ty), signal)
+      .then((img) => { g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256); ok++; })
+      .catch(() => {})
+      .finally(() => { done++; progress(`Satellite imagery ${Math.round((done / total) * 100)}%`); }));
+  }
+  await Promise.all(jobs);
+  if (!ok) return null;
+  const uv = (x, zz) => {
+    const p = frame.toGeo(x, zz);
+    return [(lonToPx(p.lon, z) - tx0 * 256) / W, 1 - (latToPx(p.lat, z) - ty0 * 256) / H];
+  };
+  return { canvas: cv, uv, zoom: z, mpp: metersPerPx(frame.lat0, z) };
+}
+
+// Place search (OpenStreetMap Nominatim). Called only on submit, at most once a second.
+let lastSearch = 0;
+export async function searchPlace(q, signal) {
+  const wait = 1100 - (Date.now() - lastSearch);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastSearch = Date.now();
+  const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`, { signal, headers: { 'Accept-Language': 'en' } });
+  if (!res.ok) throw new Error('Search failed');
+  return (await res.json()).map((r) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon), bbox: r.boundingbox && r.boundingbox.map(Number) }));
+}
