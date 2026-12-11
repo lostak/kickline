@@ -97,7 +97,8 @@ export class Scene3D {
   applySettings(st) {
     const q = st.quality;
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1);
-    this.renderer.setPixelRatio(pr);
+    this.prCap = pr;
+    this.renderer.setPixelRatio(pr * (this.resScale || 1));
     this.renderer.shadowMap.enabled = q !== 'low';
     this.sun.castShadow = q !== 'low';
     const ms = q === 'high' ? 2048 : 1024;
@@ -632,6 +633,12 @@ export class Scene3D {
   }
 
   render() { this.renderer.render(this.scene, this.camera); }
+  // dynamic resolution (see perf.js): scale is a multiplier on the quality's pixel ratio cap
+  setResScale(k) {
+    this.resScale = k;
+    const pr = Math.max(0.5, (this.prCap || 1) * k);
+    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
+  }
 
   // ground point under a screen position (for the map)
   pick(ndcX, ndcY) {
