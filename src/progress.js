@@ -1,0 +1,211 @@
+// Progress: lifetime stats, XP and levels, achievements, and gear you unlock over time.
+// Pure (no DOM, no storage) so it can be tested; main.js feeds it game events and saves it.
+import { spinDegrees } from './tricks.js';
+
+// ---------- levels ----------
+export const MAX_LEVEL = 40;
+// XP needed to go from level n to n+1: grows gently so early levels come quickly
+export const xpToNext = (n) => 150 + 90 * (n - 1);
+export function levelFor(xp) {
+  let n = 1, left = xp;
+  while (n < MAX_LEVEL && left >= xpToNext(n)) { left -= xpToNext(n); n++; }
+  return { level: n, into: left, need: n < MAX_LEVEL ? xpToNext(n) : 0 };
+}
+
+// ---------- achievements ----------
+// each: id, name, desc, stat it tracks, goal, xp reward, optional gear reward
+const A = (id, name, desc, stat, goal, xp, gear) => ({ id, name, desc, stat, goal, xp, gear });
+export const ACHIEVEMENTS = [
+  A('first-push', 'First Push', 'Roll 100 m.', 'distance', 100, 50),
+  A('ollie-10', 'Pop', 'Ollie 10 times.', 'ollies', 10, 60),
+  A('flip-1', 'Flip In', 'Land your first flip trick.', 'flips', 1, 60),
+  A('flip-100', 'Flip Machine', 'Land 100 flip tricks.', 'flips', 100, 300, 'deck-checker'),
+  A('flip-1000', 'Thousand Flips', 'Land 1,000 flip tricks.', 'flips', 1000, 1200, 'deck-holo'),
+  A('grind-1', 'Metal', 'Lock into your first grind.', 'grinds', 1, 60),
+  A('grind-60', 'Minute on Metal', 'Grind for 60 seconds in total.', 'grindTime', 60, 300, 'wheels-gold'),
+  A('grind-500', 'Rail Rat', 'Land 500 grinds.', 'grinds', 500, 900, 'hoodie-rust'),
+  A('manual-30', 'Balance', 'Manual for 30 seconds in total.', 'manualTime', 30, 250),
+  A('grab-50', 'Grabby', 'Land 50 grabs.', 'grabs', 50, 300, 'hat-cap'),
+  A('spin-540', 'Five-Forty', 'Land a 540 or bigger.', 'bestSpin', 540, 400),
+  A('spin-900', 'The Nine', 'Land a 900.', 'bestSpin', 900, 1500, 'deck-nine'),
+  A('perfect-25', 'Bolts', 'Land 25 perfect landings.', 'perfect', 25, 250),
+  A('perfect-250', 'Surgeon', 'Land 250 perfect landings.', 'perfect', 250, 900, 'shoes-gold'),
+  A('combo-10k', 'Line', 'Bank a 10,000 point combo.', 'bestCombo', 10000, 300),
+  A('combo-50k', 'Big Line', 'Bank a 50,000 point combo.', 'bestCombo', 50000, 800, 'deck-flame'),
+  A('combo-250k', 'Endless', 'Bank a 250,000 point combo.', 'bestCombo', 250000, 2000, 'wheels-glow'),
+  A('air-3', 'Big Air', 'Get 3 m above where you took off.', 'bestHeight', 3, 300),
+  A('air-8', 'Sky High', 'Get 8 m above where you took off.', 'bestHeight', 8, 1000, 'hoodie-sky'),
+  A('vert-25', 'Vert Head', 'Air out of a transition 25 times.', 'vertAirs', 25, 400, 'hat-helmet'),
+  A('pump-50', 'Pumper', 'Pump 50 walls.', 'pumps', 50, 250),
+  A('slide-25', 'Powerslide', 'Powerslide 25 times.', 'slides', 25, 200),
+  A('distance-10k', 'Road Trip', 'Roll 10 km.', 'distance', 10000, 800, 'pants-camo'),
+  A('parks-5', 'Tourist', 'Skate 5 different parks.', 'parks', 5, 300),
+  A('parks-25', 'Globetrotter', 'Skate 25 different parks.', 'parks', 25, 1000, 'deck-globe'),
+  A('parks-100', 'Every City', 'Skate 100 different parks.', 'parks', 100, 2500, 'hoodie-world'),
+  A('daily-1', 'Daily Grind', 'Finish a daily challenge.', 'dailies', 1, 300),
+  A('daily-7', 'Regular', 'Finish 7 daily challenges.', 'dailies', 7, 1000, 'deck-calendar'),
+  A('crew-1', 'Crew', 'Skate in a session with someone else.', 'sessions', 1, 200),
+  A('jam-1', 'Jam Winner', 'Win a jam.', 'jamsWon', 1, 600, 'hat-crown'),
+  A('bail-50', 'Slam Club', 'Bail 50 times. It happens.', 'bails', 50, 150, 'shoes-taped'),
+  A('tutorial', 'Schooled', 'Finish the tutorial.', 'tutorial', 1, 150),
+];
+
+// ---------- gear ----------
+// slot: deck, wheels, hoodie, pants, hat, shoes. color hex; glow makes it emissive.
+// unlock: { level } or { ach } (from an achievement). Level 1 items are the starter set.
+const G = (id, slot, name, color, unlock, extra = {}) => ({ id, slot, name, color, unlock, ...extra });
+export const GEAR = [
+  G('deck-lime', 'deck', 'Lime', '#c8ff2e', { level: 1 }),
+  G('deck-sky', 'deck', 'Sky', '#58c4ff', { level: 1 }),
+  G('deck-hot', 'deck', 'Hot', '#ff5a36', { level: 1 }),
+  G('deck-violet', 'deck', 'Violet', '#a98bff', { level: 3 }),
+  G('deck-mint', 'deck', 'Mint', '#4dffc3', { level: 6 }),
+  G('deck-gold', 'deck', 'Gold Leaf', '#ffcc33', { level: 12 }, { glow: 0.35 }),
+  G('deck-void', 'deck', 'Void', '#121218', { level: 20 }),
+  G('deck-checker', 'deck', 'Checker', '#e8e8e8', { ach: 'flip-100' }, { pattern: 'checker' }),
+  G('deck-flame', 'deck', 'Flame', '#ff7a1a', { ach: 'combo-50k' }, { pattern: 'flame', glow: 0.3 }),
+  G('deck-nine', 'deck', 'Nine', '#ff2e88', { ach: 'spin-900' }, { glow: 0.5 }),
+  G('deck-globe', 'deck', 'Globe', '#2e7dff', { ach: 'parks-25' }, { pattern: 'globe' }),
+  G('deck-calendar', 'deck', 'Daily', '#ffd84d', { ach: 'daily-7' }, { pattern: 'stripes' }),
+  G('deck-holo', 'deck', 'Holo', '#b8f0ff', { ach: 'flip-1000' }, { glow: 0.8, holo: true }),
+  G('wheels-white', 'wheels', 'White', '#f4f1e8', { level: 1 }),
+  G('wheels-black', 'wheels', 'Black', '#24242a', { level: 2 }),
+  G('wheels-red', 'wheels', 'Red', '#e23b3b', { level: 5 }),
+  G('wheels-gold', 'wheels', 'Gold', '#ffcc33', { ach: 'grind-60' }, { glow: 0.3 }),
+  G('wheels-glow', 'wheels', 'Glow', '#c8ff2e', { ach: 'combo-250k' }, { glow: 1 }),
+  G('hoodie-red', 'hoodie', 'Red', '#ff5a36', { level: 1 }),
+  G('hoodie-navy', 'hoodie', 'Navy', '#2b3a78', { level: 1 }),
+  G('hoodie-grey', 'hoodie', 'Heather', '#8c8f99', { level: 4 }),
+  G('hoodie-green', 'hoodie', 'Forest', '#2f7a4a', { level: 8 }),
+  G('hoodie-white', 'hoodie', 'White', '#f0efe9', { level: 15 }),
+  G('hoodie-rust', 'hoodie', 'Rust', '#b5532a', { ach: 'grind-500' }),
+  G('hoodie-sky', 'hoodie', 'Stratosphere', '#7fd3ff', { ach: 'air-8' }, { glow: 0.25 }),
+  G('hoodie-world', 'hoodie', 'World Tour', '#ffe14d', { ach: 'parks-100' }, { glow: 0.3 }),
+  G('pants-dark', 'pants', 'Dark', '#23263a', { level: 1 }),
+  G('pants-khaki', 'pants', 'Khaki', '#b59b6b', { level: 3 }),
+  G('pants-denim', 'pants', 'Denim', '#3f5f9a', { level: 7 }),
+  G('pants-camo', 'pants', 'Camo', '#5d6b3a', { ach: 'distance-10k' }),
+  G('hat-beanie', 'hat', 'Beanie', 'deck', { level: 1 }),
+  G('hat-cap', 'hat', 'Cap', '#1f1f24', { ach: 'grab-50' }),
+  G('hat-helmet', 'hat', 'Helmet', '#f2f2f2', { ach: 'vert-25' }),
+  G('hat-crown', 'hat', 'Crown', '#ffcc33', { ach: 'jam-1' }, { glow: 0.5 }),
+  G('hat-none', 'hat', 'No hat', '', { level: 10 }),
+  G('shoes-white', 'shoes', 'White', '#f2f2f2', { level: 1 }),
+  G('shoes-black', 'shoes', 'Black', '#202024', { level: 6 }),
+  G('shoes-taped', 'shoes', 'Taped Up', '#9aa0a8', { ach: 'bail-50' }),
+  G('shoes-gold', 'shoes', 'Gold', '#ffcc33', { ach: 'perfect-250' }, { glow: 0.3 }),
+];
+export const SLOTS = ['deck', 'wheels', 'hoodie', 'pants', 'hat', 'shoes'];
+export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white' };
+export const gearById = (id) => GEAR.find((g) => g.id === id);
+
+const COUNTERS = ['distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'combos', 'points'];
+const BESTS = ['bestSpin', 'bestCombo', 'bestHeight'];
+
+export function freshProgress() {
+  const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], look: { ...DEFAULT_LOOK }, updated: 0 };
+}
+
+// Two copies of progress (this device and the account) merge without losing anything:
+// counters and bests take the larger, sets take the union, the newer look wins.
+export function mergeProgress(a, b) {
+  if (!a) return b; if (!b) return a;
+  const out = freshProgress();
+  out.xp = Math.max(a.xp || 0, b.xp || 0);
+  for (const k of [...COUNTERS, ...BESTS]) out.stats[k] = Math.max(a.stats?.[k] || 0, b.stats?.[k] || 0);
+  out.parks = [...new Set([...(a.parks || []), ...(b.parks || [])])];
+  out.done = [...new Set([...(a.done || []), ...(b.done || [])])];
+  const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
+  out.look = { ...DEFAULT_LOOK, ...(newer.look || {}) };
+  out.updated = Math.max(a.updated || 0, b.updated || 0);
+  return out;
+}
+
+export class Progress {
+  constructor(data, now = () => Date.now()) {
+    this.d = mergeProgress(freshProgress(), data || null);
+    this.now = now;
+    this.pending = [];     // unlock notices for the UI: { kind: 'ach'|'level'|'gear', ... }
+    this.dirty = false;
+  }
+  get xp() { return this.d.xp; }
+  get level() { return levelFor(this.d.xp); }
+  stat(k) { return k === 'parks' ? this.d.parks.length : this.d.stats[k] || 0; }
+  has(achId) { return this.d.done.includes(achId); }
+  unlocked(g) {
+    if (!g) return false;
+    return g.unlock.level ? this.level.level >= g.unlock.level : this.has(g.unlock.ach);
+  }
+  gear(slot) { return GEAR.filter((g) => g.slot === slot); }
+  look() {
+    const out = {};
+    for (const slot of SLOTS) { const g = gearById(this.d.look[slot]); out[slot] = this.unlocked(g) ? g : gearById(DEFAULT_LOOK[slot]); }
+    return out;
+  }
+  equip(id) {
+    const g = gearById(id);
+    if (!g || !this.unlocked(g)) return false;
+    this.d.look[g.slot] = id; this.touch(); return true;
+  }
+
+  touch() { this.d.updated = this.now(); this.dirty = true; }
+  addXp(n) {
+    const before = this.level.level;
+    this.d.xp += Math.max(0, Math.round(n));
+    const after = this.level.level;
+    for (let l = before + 1; l <= after; l++) {
+      this.pending.push({ kind: 'level', level: l });
+      for (const g of GEAR) if (g.unlock.level === l) this.pending.push({ kind: 'gear', gear: g });
+    }
+    this.touch();
+  }
+  add(k, n = 1) { this.d.stats[k] = (this.d.stats[k] || 0) + n; this.touch(); }
+  best(k, v) { if (v > (this.d.stats[k] || 0)) { this.d.stats[k] = v; this.touch(); } }
+  visit(parkId) { if (parkId && !this.d.parks.includes(parkId)) { this.d.parks.push(parkId); this.touch(); } }
+
+  // check every achievement; returns the ones just earned (also queued in pending)
+  check() {
+    const got = [];
+    for (const a of ACHIEVEMENTS) {
+      if (this.has(a.id) || this.stat(a.stat) < a.goal) continue;
+      this.d.done.push(a.id); got.push(a);
+      this.pending.push({ kind: 'ach', ach: a });
+      if (a.gear) this.pending.push({ kind: 'gear', gear: gearById(a.gear) });
+      this.addXp(a.xp);
+    }
+    return got;
+  }
+
+  // ---- feed from the game ----
+  event(ev) {
+    switch (ev.type) {
+      case 'pop': this.add('ollies'); break;
+      case 'land': {
+        const a = ev.air || {};
+        if ((a.flips || []).length) this.add('flips', a.flips.length);
+        if ((a.grabs || []).some((g) => g.t > 0.12)) this.add('grabs');
+        if (a.vert) this.add('vertAirs');
+        if (ev.perfect && ((a.flips || []).length || (a.grabs || []).length || spinDegrees(a.spin || 0) >= 180)) this.add('perfect');
+        this.best('bestSpin', spinDegrees(a.spin || 0));
+        this.best('bestHeight', Math.round((ev.height || 0) * 10) / 10);
+        break;
+      }
+      case 'grindStart': this.add('grinds'); break;
+      case 'grindEnd': if (ev.time) this.add('grindTime', ev.time); break;
+      case 'manualEnd': if (ev.time) this.add('manualTime', ev.time); break;
+      case 'slideStart': this.add('slides'); break;
+      case 'pump': this.add('pumps'); break;
+      case 'bail': this.add('bails'); break;
+    }
+  }
+  // a banked combo: XP is a slice of the points, so bigger lines level you faster
+  combo(value) {
+    this.add('combos'); this.add('points', value);
+    this.best('bestCombo', value);
+    this.addXp(Math.min(2000, 5 + value / 60));
+  }
+  roll(metres) { if (metres > 0 && metres < 50) { this.d.stats.distance += metres; this.dirty = true; } }
+  take() { const p = this.pending; this.pending = []; return p; }
+  toJSON() { return this.d; }
+}

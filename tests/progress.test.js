@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Progress, levelFor, xpToNext, ACHIEVEMENTS, GEAR, SLOTS, DEFAULT_LOOK, mergeProgress, freshProgress, gearById } from '../src/progress.js';
+
+test('levels: thresholds grow, level 1 at 0 xp', () => {
+  assert.equal(levelFor(0).level, 1);
+  assert.equal(levelFor(xpToNext(1) - 1).level, 1);
+  assert.equal(levelFor(xpToNext(1)).level, 2);
+  assert.ok(xpToNext(10) > xpToNext(2));
+});
+
+test('catalogue is consistent: unique ids, every reward and slot exists, starter set unlocked', () => {
+  assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
+  assert.equal(new Set(GEAR.map((g) => g.id)).size, GEAR.length);
+  for (const a of ACHIEVEMENTS) if (a.gear) assert.ok(gearById(a.gear), a.gear);
+  for (const g of GEAR) { assert.ok(SLOTS.includes(g.slot)); if (g.unlock.ach) assert.ok(ACHIEVEMENTS.some((a) => a.id === g.unlock.ach), g.id); }
+  const p = new Progress();
+  for (const slot of SLOTS) assert.ok(p.unlocked(gearById(DEFAULT_LOOK[slot])), slot);
+});
+
+test('game events count up, earn achievements once, give XP and gear', () => {
+  const p = new Progress();
+  p.event({ type: 'pop' });
+  p.event({ type: 'land', air: { flips: ['Kickflip'], grabs: [], spin: Math.PI * 3, vert: false }, height: 0.5, perfect: true });
+  const got = p.check().map((a) => a.id);
+  assert.ok(got.includes('flip-1'));
+  assert.ok(got.includes('spin-540'));
+  assert.equal(p.stat('perfect'), 1);
+  assert.equal(p.check().length, 0, 'not twice');
+  const notes = p.take();
+  assert.ok(notes.some((n) => n.kind === 'ach' && n.ach.id === 'flip-1'));
+  assert.ok(p.xp > 0);
+  for (let i = 0; i < 99; i++) p.event({ type: 'land', air: { flips: ['Kickflip'], grabs: [] }, height: 0.4 });
+  p.check();
+  assert.ok(p.has('flip-100'));
+  assert.ok(p.unlocked(gearById('deck-checker')));
+  assert.ok(p.take().some((n) => n.kind === 'gear' && n.gear.id === 'deck-checker'));
+});
+
+test('equipping: only unlocked gear, and the look falls back to defaults', () => {
+  const p = new Progress();
+  assert.equal(p.equip('deck-holo'), false);
+  assert.equal(p.equip('deck-sky'), true);
+  assert.equal(p.look().deck.id, 'deck-sky');
+  p.d.look.wheels = 'wheels-glow';     // e.g. a tampered save
+  assert.equal(p.look().wheels.id, 'wheels-white');
+});
+
+test('levelling up unlocks level gear and announces it', () => {
+  const p = new Progress();
+  p.addXp(xpToNext(1) + xpToNext(2));
+  assert.equal(p.level.level, 3);
+  const n = p.take();
+  assert.ok(n.some((x) => x.kind === 'level' && x.level === 3));
+  assert.ok(n.some((x) => x.kind === 'gear' && x.gear.id === 'deck-violet'));
+  assert.ok(p.unlocked(gearById('deck-violet')));
+});
+
+test('merging device and account progress never loses anything', () => {
+  const a = freshProgress(), b = freshProgress();
+  a.xp = 500; a.stats.flips = 10; a.parks = ['x']; a.done = ['flip-1']; a.look.deck = 'deck-sky'; a.updated = 5;
+  b.xp = 300; b.stats.flips = 40; b.stats.bestCombo = 9000; b.parks = ['y']; b.done = ['grind-1']; b.look.deck = 'deck-hot'; b.updated = 9;
+  const m = mergeProgress(a, b);
+  assert.equal(m.xp, 500); assert.equal(m.stats.flips, 40); assert.equal(m.stats.bestCombo, 9000);
+  assert.deepEqual(m.parks.sort(), ['x', 'y']); assert.deepEqual(m.done.sort(), ['flip-1', 'grind-1']);
+  assert.equal(m.look.deck, 'deck-hot', 'newer look wins');
+});
+
+test('parks and combos feed achievements', () => {
+  const p = new Progress();
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'e']) p.visit(id);
+  p.combo(12000);
+  p.check();
+  assert.ok(p.has('parks-5')); assert.ok(p.has('combo-10k'));
+  assert.equal(p.stat('parks'), 5);
+});

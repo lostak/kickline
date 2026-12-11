@@ -2,6 +2,7 @@
 // ghost riders. Works today between tabs of one browser; goes online when net/config.js is set.
 import { backend, COLORS, NAME_RE } from './net/online.js';
 import { Session, MAX_PLAYERS, REACTIONS, JAM_MS } from './net/session.js';
+import { GOOGLE_AUTH } from './net/config.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -11,7 +12,7 @@ const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(
 export class Crew {
   constructor({ getPlace, onFeed, toast, scene, onGoto }) {
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
-    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {});
+    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onEvent = () => {};
     this.session = null; this.info = null;
     this.ready = backend().then((b) => { this.b = b; b.onAuth = () => this.renderCard(); this.renderCard(); return b; });
   }
@@ -34,11 +35,11 @@ export class Crew {
       <label for="nameIn" style="font-size:14px;color:var(--dim)">Skater name</label>
       <div class="invite"><input id="nameIn" maxlength="16" value="${esc(p.skater_name)}" autocomplete="off"><button class="btn" id="nameSave">Save</button></div>
       <p id="nameMsg" style="font-size:13px;color:var(--dim);min-height:1.2em;margin:4px 0"></p>
-      <div style="font-size:14px;color:var(--dim)">Board colour</div>
+      <div style="font-size:14px;color:var(--dim)">Crew colour <span style="font-size:12px">(your name tag for friends; board and outfit are in the Locker)</span></div>
       <div class="swatches">${COLORS.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === p.board_color ? 'on' : ''}" aria-label="Colour ${c}"></button>`).join('')}</div>
       ${online ? (this.b.signedIn
         ? `<div class="row"><button class="btn" id="signOut">Sign out</button></div><div class="sec">Friends</div><div id="friendList" class="crew-list"></div><div class="invite"><input id="friendIn" placeholder="Add a friend by skater name"><button class="btn" id="friendAdd">Add</button></div>`
-        : `<div class="sec">Sign in to add friends and keep your scores</div><div class="invite"><input id="emailIn" type="email" placeholder="you@example.com"><button class="btn" id="emailGo">Email me a link</button></div><div class="row"><button class="btn" id="googleGo">Google</button><button class="btn" id="githubGo">GitHub</button></div>`)
+        : `<div class="sec">Create an account to add friends and keep your name, gear and achievements on every device</div>${GOOGLE_AUTH ? `<div class="row"><button class="btn go gbtn" id="googleGo"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button></div><div class="sec" style="margin-top:10px">Or use email</div>` : ''}<div class="invite"><input id="emailIn" type="email" placeholder="you@example.com"><button class="btn" id="emailGo">Email me a link</button></div>`)
         : `<p style="font-size:13px;color:var(--dim)">Accounts and friends switch on when online play launches. Your name and colour are saved on this device until then.</p>`}`;
     const msg = (t) => { $('nameMsg').textContent = t; };
     $('nameSave').onclick = async () => {
@@ -48,12 +49,10 @@ export class Crew {
     };
     document.querySelectorAll('#skaterBody .swatches button').forEach((bt) => { bt.onclick = async () => {
       await this.b.saveProfile({ board_color: bt.dataset.c }); document.querySelectorAll('#skaterBody .swatches button').forEach((x) => x.classList.toggle('on', x === bt)); this.renderCard();
-      if (this.scene && this.scene.setBoardColor) this.scene.setBoardColor(bt.dataset.c);
     }; });
     if (online && !this.b.signedIn) {
       $('emailGo').onclick = async () => { try { await this.b.signInEmail($('emailIn').value.trim()); msg('Check your email for the sign-in link'); } catch (e) { msg(e.message); } };
-      $('googleGo').onclick = () => this.b.signInWith('google').catch((e) => msg(e.message));
-      $('githubGo').onclick = () => this.b.signInWith('github').catch((e) => msg(e.message));
+      if ($('googleGo')) $('googleGo').onclick = () => this.b.signInWith('google').catch((e) => msg(e.message));
     }
     if (online && this.b.signedIn) {
       $('signOut').onclick = () => this.b.signOut();
@@ -78,6 +77,7 @@ export class Crew {
     this.leave(true);
     let code = invite;
     if (!code && visibility === 'private') { const s = await this.b.createSession({ parkKey: place.key, parkName: place.name, lat: place.lat, lon: place.lon, visibility: 'private' }); code = s.invite_code; }
+    this.counted = false;
     this.session = new Session(this.transport(), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what) });
     this.info = { invite: code, place };
     try { await this.session.join(); } catch (e) { this.session = null; this.toast('Could not join: ' + e.message, 'bad'); return; }
@@ -114,11 +114,12 @@ export class Crew {
       const win = r[0];
       const mine = r.findIndex((x) => x.you) + 1;
       this.toast(win && win.pts ? (win.you ? `You won the jam · ${win.pts.toLocaleString()}` : `${win.name} won the jam · ${win.pts.toLocaleString()}. You were #${mine}.`) : 'Jam over. Nobody landed anything.', win && win.you ? 'good' : '');
+      if (win && win.pts && win.you) this.onEvent('jamWon');
       if (win && win.pts) this.session.addFeed({ name: 'Jam', text: `won by ${win.name} with ${win.pts.toLocaleString()}` });
     }
     if (what === 'peers') {
       const n = this.session.peers.size;
-      if (n > this.lastN) this.toast('A skater joined', 'good');
+      if (n > this.lastN) { this.toast('A skater joined', 'good'); if (!this.counted) { this.counted = true; this.onEvent('session'); } }
       this.lastN = n;
     }
     this.render();

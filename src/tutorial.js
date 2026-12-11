@@ -5,7 +5,7 @@ const STEPS = [
   { id: 'turn', pads: ['stick'], key: 'Carve with <kbd>A</kbd> and <kbd>D</kbd>. Make a big turn.', touch: 'Steer with the left pad, <b>left and right</b>. Make a big turn.', goal: 'Turn around' },
   { id: 'ollie', pads: ['ollie'], key: 'Hold <kbd>Space</kbd> to crouch, let go to ollie. Longer hold, higher pop.', touch: 'Hold <b>OLLIE</b> to crouch, let go to pop.', goal: 'Ollie' },
   { id: 'flip', pads: ['ollie', 'flip'], key: 'Ollie, then press <kbd>J</kbd> in the air for a kickflip. Land it.', touch: 'Ollie, then tap <b>FLIP</b> in the air. Land it.', goal: 'Land a kickflip' },
-  { id: 'grab', pads: ['ollie', 'grab'], key: 'Ollie, then hold <kbd>L</kbd> in the air to grab. Let go before you land.', touch: 'Ollie, then hold <b>GRAB</b> in the air. Let go before you land.', goal: 'Land a grab' },
+  { id: 'grab', pads: ['ollie', 'grab'], key: 'Ollie, then hold <kbd>K</kbd> in the air to grab. Let go before you land.', touch: 'Ollie, then hold <b>GRAB</b> in the air. Let go before you land.', goal: 'Land a grab' },
   { id: 'grind', pads: ['ollie'], key: 'Roll alongside a ledge or rail and ollie onto it to grind. The gold beacons mark the ledges.', touch: 'Roll alongside a ledge or rail and ollie onto it to grind.', goal: 'Grind something' },
   { id: 'slide', pads: ['slide'], key: 'Hold <kbd>Shift</kbd> while rolling to powerslide. It also saves crooked landings.', touch: 'Hold <b>SLIDE</b> while rolling to powerslide.', goal: 'Powerslide' },
 ];
