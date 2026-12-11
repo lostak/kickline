@@ -73,3 +73,47 @@ test('rooms, invites and invite links', () => {
   assert.ok(NAME_RE.test(guestName()));
   assert.ok(!NAME_RE.test('no spaces allowed'));
 });
+
+test('session scoreboard, reactions and a two-minute jam stay in sync between riders', async () => {
+  const h = hub();
+  let clock = 1_000_000;
+  const now = () => clock;
+  const a = new Session(h.make(), { id: 'a', name: 'Ana' }, { parkKey: 'p', now });
+  const b = new Session(h.make(), { id: 'b', name: 'Bo' }, { parkKey: 'p', now });
+  await a.join(); await b.join();
+  a.combo('Kickflip', 500); b.combo('Tre Flip', 900); a.combo('Smith', 700);
+  assert.deepEqual(b.standings().map((r) => [r.name, r.total]), [['Ana', 1200], ['Bo', 900]]);
+  assert.equal(a.standings().find((r) => r.you).best, 700);
+
+  a.react('🔥'); a.react('<script>');
+  assert.equal(b.feed.filter((f) => f.react).length, 1, 'only known reactions go through');
+
+  a.startJam(120000);
+  assert.equal(b.jamState().phase, 'countdown');
+  assert.equal(b.jamState().by, 'Ana');
+  b.combo('before the start', 5000);           // doesn't count
+  clock += 6000;
+  assert.equal(a.jamState().phase, 'live');
+  a.combo('Kickflip', 400); b.combo('Hardflip', 300); b.combo('Grind', 300);
+  b.startJam(30000);                            // a second jam can't start mid-jam
+  assert.equal(a.jam.end - a.jam.start, 120000);
+  clock += 120000 + 2000;
+  let ended = 0; a.onChange = (w) => { if (w === 'jamEnd') ended++; };
+  const st = a.jamState(); a.jamState();
+  assert.equal(st.phase, 'over'); assert.equal(ended, 1);
+  assert.deepEqual(st.results.map((r) => [r.name, r.pts]), [['Bo', 600], ['Ana', 400]]);
+  assert.deepEqual(b.jamResults().map((r) => [r.name, r.pts]), [['Bo', 600], ['Ana', 400]]);
+});
+
+test('a repeated peer list (heartbeat) does not re-render the crew panel', async () => {
+  const h = hub();
+  let peerChanges = 0;
+  const a = new Session(h.make(), { id: 'a', name: 'Ana' }, { parkKey: 'p', onChange: (w) => { if (w === 'peers') peerChanges++; } });
+  const b = new Session(h.make(), { id: 'b', name: 'Bo' }, { parkKey: 'p' });
+  await a.join(); await b.join();
+  const n = peerChanges;
+  a.syncPeers([{ id: 'b', name: 'Bo' }]); a.syncPeers([{ id: 'b', name: 'Bo' }]);
+  assert.equal(peerChanges, n);
+  a.syncPeers([{ id: 'b', name: 'Bo2' }]);
+  assert.equal(peerChanges, n + 1);
+});
