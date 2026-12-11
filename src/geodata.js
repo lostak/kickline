@@ -1,4 +1,5 @@
 // Network data for real places: OpenStreetMap (Overpass), terrain (AWS Terrarium), US LiDAR (USGS 3DEP), satellite imagery (Esri).
+import { decodePNG, despike } from './png.js';
 import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid } from './geo.js';
 import { readTiffFloat32 } from './tiff.js';
 
@@ -153,18 +154,42 @@ export async function loadTerrain(frame, R, signal) {
   const tx0 = Math.floor(Math.min(...px) / 256), tx1 = Math.floor(Math.max(...px) / 256);
   const ty0 = Math.floor(Math.min(...py) / 256), ty1 = Math.floor(Math.max(...py) / 256);
   const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d', { willReadFrequently: true });
+  // decode the PNG bytes ourselves: canvas reads can be noised by privacy browsers (Brave), and one
+  // flipped bit is a 256 m spike. Canvas is only the fallback for browsers without DecompressionStream.
+  const hts = new Float32Array(W * H);
+  const put = (tx, ty, rgba) => {
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const k = (y * 256 + x) * 4;
+      hts[(((ty - ty0) * 256) + y) * W + (tx - tx0) * 256 + x] = terrarium(rgba[k], rgba[k + 1], rgba[k + 2]);
+    }
+  };
+  const viaCanvas = async (url, tx, ty) => {
+    const img = await loadImage(url, signal, 10000);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    put(tx, ty, g.getImageData(0, 0, 256, 256).data);
+  };
   const jobs = [];
   for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
-    jobs.push(loadImage(tileUrl(TERRAIN_URL, z, tx, ty), signal, 10000).then((img) => g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256)));
+    const url = tileUrl(TERRAIN_URL, z, tx, ty);
+    jobs.push((async () => {
+      if (typeof DecompressionStream === 'function') {
+        try {
+          const t = timeoutSignal(signal, 10000);
+          const res = await fetch(url, { signal: t.signal }); t.done();
+          if (!res.ok) throw new Error('terrain ' + res.status);
+          const png = await decodePNG(await res.arrayBuffer());
+          if (png.width === 256 && png.height === 256) { put(tx, ty, png.rgba); return; }
+        } catch (e) { if (signal && signal.aborted) throw e; }
+      }
+      await viaCanvas(url, tx, ty);
+    })());
   }
   await Promise.all(jobs);
-  const data = g.getImageData(0, 0, W, H).data;
+  despike(hts, W, H);
   const elev = (gx, gy) => {
     const x = Math.max(0, Math.min(W - 1, Math.round(gx - tx0 * 256))), y = Math.max(0, Math.min(H - 1, Math.round(gy - ty0 * 256)));
-    const k = (y * W + x) * 4;
-    return terrarium(data[k], data[k + 1], data[k + 2]);
+    return hts[y * W + x];
   };
   // resample onto a local 4 m grid
   const step = 4, n = Math.round((2 * R) / step) + 1;
