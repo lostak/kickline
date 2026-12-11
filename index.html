@@ -75,6 +75,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #combo{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;width:min(92vw,720px);text-shadow:0 2px 12px rgba(0,0,0,.6)}
 #combo .lbl{font-weight:700;font-size:clamp(15px,2.4vw,20px)}#combo .val{font-size:clamp(26px,5vw,40px);color:var(--lime)}
 #toast{position:absolute;left:50%;top:40%;transform:translateX(-50%);font:700 clamp(22px,4vw,34px) "Chakra Petch",sans-serif;text-align:center;text-shadow:0 2px 14px rgba(0,0,0,.7);transition:opacity .3s;opacity:0;width:90vw}
+#tut{position:absolute;left:50%;transform:translateX(-50%);top:calc(96px + var(--sat));width:min(520px,92vw);padding:12px 16px;border-radius:16px;pointer-events:auto}
+#tut .tut-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font:700 12px Manrope;letter-spacing:.08em;text-transform:uppercase;color:var(--lime)}
+#tut .tut-h .btn{padding:4px 10px;font-size:12px}
+#tut p{margin:6px 0 8px;font-size:16px;line-height:1.4}#tut kbd{background:rgba(255,255,255,.14);border-radius:5px;padding:1px 6px;font:700 13px Manrope}
+.tut-dots{display:flex;gap:6px}.tut-dots i{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.15)}.tut-dots i.on{background:var(--lime)}.tut-dots i.now{background:rgba(200,255,46,.45)}
+#tut.flash{animation:tutf .5s}#touch .tut-hi{box-shadow:0 0 0 3px var(--lime),0 0 22px rgba(200,255,46,.6)}@keyframes tutf{0%{box-shadow:0 0 0 0 rgba(200,255,46,.8)}100%{box-shadow:0 0 0 14px rgba(200,255,46,0)}}
+@media(prefers-reduced-motion:reduce){#tut.flash{animation:none}}
+@media(max-width:700px){#tut{left:calc(8px + var(--sal));transform:none;width:calc(100% - 96px - var(--sal) - var(--sar,0px));top:calc(78px + var(--sat));padding:10px 12px}#tut p{font-size:14px}#tut .tut-h{font-size:10px}}
 #toast.bad{color:var(--hot)}#toast.good{color:var(--lime)}
 #meters{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);width:260px}
 .meter{height:10px;border-radius:6px;background:rgba(255,255,255,.15);position:relative;margin-top:6px}
@@ -188,6 +196,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
   <div id="combo"><div class="lbl" id="cLbl"></div><div class="val num" id="cVal"></div></div>
   <div id="toast"></div>
+  <div id="tut" class="glass hide" role="status" aria-live="polite"><div class="tut-h"><span id="tutStep"></span><button id="tutSkip" class="btn" type="button">Skip</button></div><p id="tutText"></p><div class="tut-dots" id="tutDots"></div></div>
   <div id="meters"><div class="meter hide" id="bal"><i></i></div><div class="meter hide" id="charge"><i></i></div></div>
   <div id="feed"></div>
   <div id="crewTag" class="hide"></div>
@@ -213,12 +222,18 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   </div>
 </div>
 
+<div class="modal hide" id="welcome"><div class="glass">
+  <h2>Welcome to Kickline</h2>
+  <p style="color:var(--dim)">Skate any skatepark on Earth, built from real maps and terrain. New here? A two-minute tutorial teaches pushing, ollies, flips, grabs and grinds.</p>
+  <div class="row"><button class="btn go" id="wTut" type="button">Start the tutorial</button><button class="btn" data-close type="button">Skip, show me the globe</button></div>
+</div></div>
+
 <div class="modal hide" id="help"><div class="glass">
   <h2>Controls</h2>
   <div class="keys" id="keyList"></div>
   <p style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
   <p style="color:var(--dim);font-size:14px">Touch: the left pad steers, pushes and picks the direction; hold OLLIE and release to pop; FLIP, SHOVE and SPECIAL in the air; hold GRAB. Gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
-  <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
+  <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" id="hTut" type="button">Tutorial</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
 </div></div>
 
 <div class="modal hide" id="moves"><div class="glass">

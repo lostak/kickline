@@ -1,5 +1,6 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler } from './perf.js';
+import { Tutorial } from './tutorial.js';
 import { createWorld } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle } from './physics.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT } from './tricks.js';
@@ -24,6 +25,7 @@ const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
 if (settings.autoRes === undefined) settings.autoRes = true;
 const res = new ResScaler();   // dynamic resolution while playing
+let tut = null;               // first-time tutorial (tutorial.js) while it runs
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
@@ -97,6 +99,7 @@ function renderPanel() {
 function showGlobe() {
   if (g.view === 'play') saveBest();
   crew.leave(true);
+  if (tut) { tut = null; renderTut(); }
   g.view = 'globe'; g.mode = 'free';
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
   $('globe').classList.remove('hide'); $('space').classList.remove('hide');
@@ -227,6 +230,7 @@ function endDaily() {
 // ---------------- events → score ----------------
 function handle(evs) {
   for (const ev of evs) {
+    if (tut && tut.event(ev)) tutDone();
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
@@ -447,6 +451,43 @@ function bindSettings() {
   }
 }
 
+
+// ---------------- tutorial ----------------
+function startTutorial() {
+  closeAll();
+  tut = new Tutorial(coarse);
+  openCity('harbor-plaza', 'free');
+  renderTut();
+}
+function renderTut(flash) {
+  const el = $('tut');
+  // light up the touch controls this step uses
+  document.querySelectorAll('#touch .tut-hi').forEach((b) => b.classList.remove('tut-hi'));
+  $('hCenter').style.visibility = tut && !tut.done ? 'hidden' : '';
+  if (!tut || tut.done) { el.classList.add('hide'); return; }
+  for (const k of tut.step.pads) (k === 'stick' ? $('stick') : document.querySelector(`#touch [data-k="${k}"]`))?.classList.add('tut-hi');
+  const { at, of } = tut.progress;
+  $('tutStep').textContent = `Tutorial · ${at + 1} of ${of} · ${tut.step.goal}`;
+  $('tutText').innerHTML = tut.text;   // fixed strings from tutorial.js
+  $('tutDots').innerHTML = Array.from({ length: of }, (_, i) => `<i class="${i < at ? 'on' : i === at ? 'now' : ''}"></i>`).join('');
+  el.classList.remove('hide');
+  if (flash) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+}
+function tutDone() {
+  sound.edge();
+  if (tut.done) {
+    tut = null; renderTut();
+    store.set('tutorial', { v: true });
+    toast('Tutorial done. Press M for the globe and skate any park on Earth.', 'good');
+    return;
+  }
+  toast('Nice', 'good');
+  renderTut(true);
+}
+$('tutSkip').onclick = () => { tut = null; renderTut(); store.set('tutorial', { v: true }); };
+$('wTut').onclick = startTutorial;
+$('hTut').onclick = startTutorial;
+
 // ---------------- HUD ----------------
 let toastTimer = 0;
 function toast(msg, cls = '') {
@@ -579,6 +620,7 @@ function frame(now) {
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       updatePlayCamera(dt);
       updateHUD();
+      if (tut && tut.tick(s)) tutDone();
     } else acc = 0;
     scene.updateSkater(s, dt);
     crew.tick(s, dt, level.world);
@@ -596,5 +638,5 @@ $('map').classList.remove('hide');
 if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.';
 fromHash();
 requestAnimationFrame(frame);
-if (!store.get('seen2', { v: false }).v) { open('help'); store.set('seen2', { v: true }); }
+if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
 window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; } };
