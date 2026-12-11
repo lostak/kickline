@@ -118,8 +118,18 @@ function showGlobe() {
   setHash('');
   sound.idle();
   globe.resize();
+  passport();
   if (level && level.lat !== undefined) globe.fly(level.lat, level.lon, 16.5);
 }
+// parks you've skated: gold on the globe, stars on the featured pins and in the park popup
+function passport() { globe.setVisited(prog.d.parks, (k) => prog.starsAt(k).length); }
+globe.parkInfo = (p) => {
+  const k = p.id;
+  if (!k || !prog.d.parks.includes(k)) return '';
+  const n = prog.starsAt(k).length, best = (crew.b && crew.b.localLines ? crew.b.localLines()[k] : 0) || 0;
+  return `<p class="pp">You've skated here · <b>${'★'.repeat(n)}${'☆'.repeat(3 - n)}</b>${best ? ` · best line ${fmt(best)}` : ''}</p>`;
+};
+setTimeout(passport, 4000);
 
 $('search').addEventListener('submit', (e) => {
   e.preventDefault();

@@ -56,6 +56,7 @@ export class Globe {
     });
     for (const m of this.markers) m.getElement().classList.add('small');
     this.map.on('moveend', () => this.refresh());
+    this.map.on('load', () => { if (this.visited) this.setVisited([...this.visited], this.starsOf); });
     // 3D terrain only when close enough to see it: cheaper on phones, and pins sit true on the globe
     this.map.on('zoomend', () => this.terrain());
     this.onView = null;
@@ -104,9 +105,24 @@ export class Globe {
     });
   }
 
+  // your passport: parks you've skated glow gold on the globe; featured pins show your stars
+  setVisited(keys, starsOf = () => 0) {
+    this.visited = new Set(keys); this.starsOf = starsOf;
+    if (this.markers) FEATURED.forEach((f, i) => {
+      const el = this.markers[i].getElement(), n = this.visited.has(f.id) ? starsOf(f.id) : -1;
+      el.classList.toggle('done', n >= 0);
+      el.querySelector('span').textContent = n >= 0 ? `${f.name} ${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : f.name;
+    });
+    if (!this.ok || !this.map.getLayer('world')) return;
+    const ids = [...this.visited].filter((k) => /^(node|way|relation)\/\d+$/.test(k)).slice(0, 5000);
+    const col = ids.length ? ['match', ['get', 'id'], ids, '#ffcc33', '#c8ff2e'] : '#c8ff2e';
+    try { this.map.setPaintProperty('world', 'circle-color', col); this.map.setPaintProperty('parks', 'circle-color', col); } catch { /* style still loading */ }
+  }
+
   showPark(p) {
     this.fly(p.lat, p.lon, 17.2);
-    this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b>${p.city ? `<p>${esc(p.city)}</p>` : '<p>Skatepark from OpenStreetMap</p>'}<button class="btn go" id="skateIt">Skate it</button>`).addTo(this.map);
+    const extra = this.parkInfo ? this.parkInfo(p) : '';
+    this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b>${p.city ? `<p>${esc(p.city)}</p>` : '<p>Skatepark from OpenStreetMap</p>'}${extra}<button class="btn go" id="skateIt">Skate it</button>`).addTo(this.map);
     document.getElementById('skateIt').onclick = () => { this.popup.remove(); this.onSkate(p.featured && p.osmId ? { ...p, id: p.osmId, osm: true, featuredId: p.id } : p); };
   }
 
