@@ -28,6 +28,21 @@ export function quarter(start, dir, a0, a1, R, H, deck = 2) {
 }
 
 // ---------- height evaluation ----------
+const CELL = 8;
+
+// Conservative [x0, x1, z0, z1] around everything a feature can affect.
+export function featureBox(f) {
+  switch (f.type) {
+    case 'box': case 'wedge': return [f.x0, f.x1, f.z0, f.z1];
+    case 'quarter': {
+      const lo = Math.min(f.start, f.start + f.s * f.L), hi = Math.max(f.start, f.start + f.s * f.L);
+      return f.ax === 'x' ? [lo, hi, f.a0, f.a1] : [f.a0, f.a1, lo, hi];
+    }
+    case 'bowl': { const r = f.r0 + f.w + 0.01; return [f.cx - r, f.cx + r, f.cz - r, f.cz + r]; }
+    case 'ditch': { const r = f.r0 + f.w + 0.01; return [f.cx - r, f.cx + r, f.z0, f.z1]; }
+    default: return [f.bx0, f.bx1, f.bz0, f.bz1];
+  }
+}
 function inRect(f, x, z) { return x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1; }
 
 export function featureHeight(f, x, z) {
@@ -102,6 +117,7 @@ export class World {
     this.spots = spots;
     this.base = opts.base || null;
     this.size = opts.size || 250;
+    this.round = !!opts.round;          // real places: a circle you can roam, with a soft edge
     this.features = [];
     this.rails = [];
     for (const s of spots) {
@@ -113,16 +129,37 @@ export class World {
     this.rails.forEach((r, i) => { r.id = i; });
     this.surf = this.features.filter((f) => f.type === 'surface');
     this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch');
-    this.pos = this.features.filter((f) => !this.neg.includes(f) && !this.surf.includes(f));
+    this.pos = this.features.filter((f) => f.type !== 'surface' && f.type !== 'bowl' && f.type !== 'ditch');
+    // Spatial grid so a height lookup only tests features near the point (cities have thousands).
+    this.cell = CELL;
+    this.grid = new Map();
+    const EMPTY = { surf: [], neg: [], pos: [] };
+    this.empty = EMPTY;
+    const put = (f, list) => {
+      const b = featureBox(f);
+      const i0 = Math.floor(b[0] / CELL), i1 = Math.floor(b[1] / CELL), j0 = Math.floor(b[2] / CELL), j1 = Math.floor(b[3] / CELL);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const k = i * 65536 + j;
+        let c = this.grid.get(k);
+        if (!c) { c = { surf: [], neg: [], pos: [] }; this.grid.set(k, c); }
+        c[list].push(f);
+      }
+    };
+    for (const f of this.surf) put(f, 'surf');
+    for (const f of this.neg) put(f, 'neg');
+    for (const f of this.pos) put(f, 'pos');
   }
+
+  cellAt(x, z) { return this.grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || this.empty; }
 
   // Terrain height at (x,z). skipBoxes: ignore boxes and buildings (used to mesh the ground).
   height(x, z, skipBoxes = false) {
     const b = this.base ? this.base(x, z) : 0;
+    const c = this.cellAt(x, z);
     let h = 0;
-    for (const f of this.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
-    for (const f of this.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
-    for (const f of this.pos) {
+    for (const f of c.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
+    for (const f of c.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
+    for (const f of c.pos) {
       if (skipBoxes && (f.type === 'box' || f.type === 'poly')) continue;
       const v = featureHeight(f, x, z); if (v !== null && v > h) h = v;
     }
@@ -132,8 +169,27 @@ export class World {
   // Ground as measured (terrain + LiDAR), without anything we built on it.
   natural(x, z) {
     const b = this.base ? this.base(x, z) : 0;
-    for (const f of this.surf) { const v = featureHeight(f, x, z); if (v !== null) return b + v; }
+    for (const f of this.cellAt(x, z).surf) { const v = featureHeight(f, x, z); if (v !== null) return b + v; }
     return b;
+  }
+
+  // Rails whose bounding box comes within r of (x,z).
+  railsNear(x, z, r = 4) {
+    if (!this.railGrid) {
+      this.railGrid = new Map();
+      for (const rail of this.rails) {
+        const xs = rail.pts.map((p) => p[0]), zs = rail.pts.map((p) => p[2]);
+        const i0 = Math.floor((Math.min(...xs) - 4) / CELL), i1 = Math.floor((Math.max(...xs) + 4) / CELL);
+        const j0 = Math.floor((Math.min(...zs) - 4) / CELL), j1 = Math.floor((Math.max(...zs) + 4) / CELL);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const k = i * 65536 + j;
+          if (!this.railGrid.has(k)) this.railGrid.set(k, []);
+          this.railGrid.get(k).push(rail);
+        }
+      }
+    }
+    if (r > 4) return this.rails;
+    return this.railGrid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || [];
   }
 
   normal(x, z) {

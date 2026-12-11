@@ -62,8 +62,29 @@ export function step(world, s, inp, dt) {
   else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
+  if (world.round) softEdge(world, s, dt, ev);
   s.prevOllie = inp.ollie;
   return ev;
+}
+
+// Real places are a circle. Near the rim a growing pull turns you back; you never hit a wall.
+export const EDGE_ZONE = 25;
+function softEdge(world, s, dt, ev) {
+  const r = Math.hypot(s.pos.x, s.pos.z), r0 = world.size - EDGE_ZONE;
+  if (r <= r0) { s.edgeWarned = false; return; }
+  const ux = s.pos.x / r, uz = s.pos.z / r;
+  const k = Math.min(1, (r - r0) / EDGE_ZONE);
+  const out = s.vel.x * ux + s.vel.z * uz;
+  if (out > 0) {
+    const cut = out * Math.min(1, k * k * 6 * dt + k * 0.02);
+    s.vel.x -= ux * cut; s.vel.z -= uz * cut;
+  }
+  s.vel.x -= ux * k * 4 * dt; s.vel.z -= uz * k * 4 * dt;
+  if (r > world.size) {
+    s.pos.x = ux * world.size; s.pos.z = uz * world.size;
+    if (s.grounded && !s.grind) s.pos.y = world.height(s.pos.x, s.pos.z);
+  }
+  if (!s.edgeWarned) { s.edgeWarned = true; ev.push({ type: 'edge' }); }
 }
 
 function groundStep(world, s, inp, dt, ev) {
@@ -137,7 +158,7 @@ function moveGrounded(world, s, n, dt, ev) {
   const n2 = world.normal(nx, nz);
   const speed = len(s.vel) * (bump ? 0.88 : 1);
   s.vel = scale(norm(tangent(s.vel, n2)), speed);
-  if (s.pos.x < -world.size || s.pos.x > world.size || s.pos.z < -world.size || s.pos.z > world.size) {
+  if (!world.round && (s.pos.x < -world.size || s.pos.x > world.size || s.pos.z < -world.size || s.pos.z > world.size)) {
     s.pos.x = Math.max(-world.size, Math.min(world.size, s.pos.x));
     s.pos.z = Math.max(-world.size, Math.min(world.size, s.pos.z));
     s.vel = scale(s.vel, -0.3);
@@ -276,7 +297,7 @@ function segOf(rail, i) {
 const segCount = (rail) => (rail.loop ? rail.pts.length : rail.pts.length - 1);
 
 function tryGrind(world, s, prev, ev) {
-  for (const rail of world.rails) {
+  for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
     if (rail.id === s.lastRail && s.railCooldown > -0.2) continue;
     for (let i = 0; i < segCount(rail); i++) {
       const { a, b } = segOf(rail, i);
@@ -458,7 +479,7 @@ function endGrab(s) {
 
 function nearestCoping(world, s) {
   let best = null, bd = 1.3;
-  for (const rail of world.rails) {
+  for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
     if (rail.kind !== 'coping') continue;
     for (let i = 0; i < segCount(rail); i++) {
       const { a, b } = segOf(rail, i);

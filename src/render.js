@@ -2,11 +2,38 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { forward } from './physics.js';
+import { featureBox } from './world.js';
 
 export const COLORS = {
   lime: 0xc8ff2e, concrete: 0xc9c3b8, park: 0xd8d2c6, asphalt: 0x34323d, deck: 0x2a2c3a,
   hoodie: 0xff5a36, pants: 0x23263a, skin: 0xc58c6b, skyTop: 0x0f1433, horizon: 0xf08a5d, fog: 0x3a2f52,
 };
+
+function overlaps(f, x0, z0, T) {
+  const b = featureBox(f);
+  return b[0] <= x0 + T && b[1] >= x0 && b[2] <= z0 + T && b[3] >= z0;
+}
+
+// Merge indexed geometries (position/normal/uv) into one, so hundreds of rails are one draw call.
+function mergeGeoms(list) {
+  const pos = [], nor = [], uv = [], idx = [];
+  let off = 0;
+  for (const g of list) {
+    const p = g.attributes.position.array, n = g.attributes.normal.array, u = g.attributes.uv ? g.attributes.uv.array : null;
+    for (let i = 0; i < p.length; i++) { pos.push(p[i]); nor.push(n[i]); }
+    for (let i = 0; i < p.length / 3; i++) uv.push(u ? u[i * 2] : 0, u ? u[i * 2 + 1] : 0);
+    if (g.index) for (const k of g.index.array) idx.push(k + off);
+    else for (let i = 0; i < p.length / 3; i++) idx.push(i + off);
+    off += p.length / 3;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.setIndex(idx);
+  return out;
+}
 
 function canvasTex(size, draw, repeat = 1) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -104,7 +131,9 @@ export class Scene3D {
       this.buildGeoGround(level.geo);
       this.buildBuildings(level.geo);
       this.buildTrees(level.geo);
+      this.buildStreetBits(level.geo);
       this.buildFootprint(level.geo);
+      this.buildEdge();
     } else {
       this.buildGround();
       this.buildCity();
@@ -144,7 +173,17 @@ export class Scene3D {
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
   buildGeoGround(geo) {
     const w = this.world, T = 10, N = Math.ceil(w.size / T);
-    const fine = this.settings.quality === 'low' ? 0.5 : 0.25;
+    const fine = this.settings.quality === 'high' ? 0.25 : 0.5;
+    const lite = this.settings.quality !== 'high';
+    // Tiles touched by a ramp, bowl, quarter or wedge need fine triangles; find them from the grid.
+    const builtTile = (x0, z0) => {
+      for (let a = x0; a < x0 + T; a += w.cell) for (let b = z0; b < z0 + T; b += w.cell) {
+        const c = w.cellAt(a + 0.01, b + 0.01);
+        for (const f of c.neg) if (overlaps(f, x0, z0, T)) return true;
+        for (const f of c.pos) if (f.type !== 'box' && f.type !== 'poly' && overlaps(f, x0, z0, T)) return true;
+      }
+      return false;
+    };
     let tex = null;
     if (geo.imagery) {
       tex = new THREE.CanvasTexture(geo.imagery.canvas);
@@ -162,11 +201,11 @@ export class Scene3D {
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
-      let built = false;
-      for (let a = 0; a <= T && !built; a += 0.5) for (let b = 0; b <= T; b += 0.5) if (Math.abs(hb(x0 + a, z0 + b) - nat(x0 + a, z0 + b)) > 1e-3) { built = true; break; }
-      let lid = false;
-      if (!built && w.surf.length) for (let a = 0; a <= T && !lid; a += 1) for (let b = 0; b <= T; b += 1) if (w.surf.some((f) => f.bx0 <= x0 + a && f.bx1 >= x0 + a && f.bz0 <= z0 + b && f.bz1 >= z0 + b)) { lid = true; break; }
-      const res = built || lid ? fine : 2.5;
+      const dist = Math.hypot(Math.max(0, Math.abs(x0 + T / 2) - T / 2), Math.max(0, Math.abs(z0 + T / 2) - T / 2));
+      if (w.round && dist > w.size + 12) continue;     // the skirt covers beyond the edge
+      const built = builtTile(x0, z0);
+      const lid = !built && w.surf.some((f) => f.bx0 <= x0 + T && f.bx1 >= x0 && f.bz0 <= z0 + T && f.bz1 >= z0);
+      const res = built || lid ? fine : dist < 120 ? 2.5 : lite ? 10 : 5;
       const n = Math.round(T / res) + 1, base = pos.length / 3;
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
         const x = x0 + a * res, z = z0 + b * res, y = hb(x, z);
@@ -350,26 +389,83 @@ export class Scene3D {
   buildRails() {
     const steel = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 0.9, roughness: 0.28 });
     const glow = new THREE.MeshStandardMaterial({ color: 0x1b1f10, emissive: COLORS.lime, emissiveIntensity: 1.3, metalness: 0.3, roughness: 0.4 });
+    const steelG = [], glowG = [];
     for (const r of this.world.rails) {
+      if (r.hidden) continue;                       // curbs: the curb itself is the visual
       const pts = r.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
       const radius = r.kind === 'rail' ? 0.045 : r.kind === 'coping' ? 0.06 : 0.03;
       const path = new THREE.CurvePath();
       for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
       if (r.loop) path.add(new THREE.LineCurve3(pts[pts.length - 1], pts[0]));
-      const segs = Math.max(2, Math.ceil(path.getLength() * 2));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(path, segs, radius, 8, false), r.kind === 'rail' ? glow : steel);
-      tube.castShadow = true;
-      this.L.add(tube);
+      const segs = Math.max(2, Math.min(200, Math.ceil(path.getLength() * 2)));
+      (r.kind === 'rail' ? glowG : steelG).push(new THREE.TubeGeometry(path, segs, radius, r.street ? 6 : 8, false));
       if (r.kind === 'rail') {
-        // posts at each end
-        for (const p of [pts[0], pts[pts.length - 1]]) {
-          const h = p.y - this.world.height(p.x, p.z);
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, h, 8), steel);
-          post.position.set(p.x, p.y - h / 2, p.z); post.castShadow = true;
-          this.L.add(post);
+        // posts at each end (and along long street handrails)
+        const posts = r.street && pts.length > 2 ? pts : [pts[0], pts[pts.length - 1]];
+        for (const p of posts) {
+          const h = Math.max(0.05, p.y - this.world.height(p.x, p.z));
+          const post = new THREE.CylinderGeometry(0.04, 0.04, h, 6);
+          post.translate(p.x, p.y - h / 2, p.z);
+          steelG.push(post);
         }
       }
     }
+    for (const [list, mat] of [[steelG, steel], [glowG, glow]]) {
+      if (!list.length) continue;
+      const m = new THREE.Mesh(mergeGeoms(list), mat);
+      m.castShadow = true;
+      this.L.add(m);
+    }
+  }
+
+  // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
+  buildStreetBits(geo) {
+    if (!geo.streets || !geo.streets.length) return;
+    const w = this.world, pos = [], col = [];
+    const shade = { curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3] };
+    const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(...cl); };
+    for (const sb of geo.streets) {
+      const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
+      const top = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + sb.h, p.z]);
+      const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
+      for (let i = 1; i < n - 1; i++) { tri(top[0], top[i + 1], top[i], cl); tri(top[0], top[i], top[i + 1], cl); }
+      const dark = cl.map((c) => c * 0.82);
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
+    m.castShadow = m.receiveShadow = true;
+    this.L.add(m);
+  }
+
+  // A faint glowing fence where the roamable circle ends.
+  buildEdge() {
+    const w = this.world;
+    if (!w.round) return;
+    const N = 160, pos = [], uv = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, x = Math.cos(a) * w.size, z = Math.sin(a) * w.size;
+      const y = w.base ? w.base(x, z) : 0;
+      pos.push(x, y - 1, z, x, y + 7, z); uv.push(i / N * 40, 0, i / N * 40, 1);
+      if (i < N) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      uniforms: { c: { value: new THREE.Color(COLORS.lime) } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 c; varying vec2 vUv; void main(){ float stripe = step(0.5, fract(vUv.x)); float a = (1.0 - vUv.y) * (0.18 + 0.14 * stripe); gl_FragColor = vec4(c, a); }',
+    });
+    this.L.add(new THREE.Mesh(g, mat));
   }
 
   buildGates() {

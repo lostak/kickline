@@ -7,7 +7,7 @@ import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
 import { FEATURED, featured } from './featured.js';
-import { loadPlace, QUALITY } from './place.js';
+import { loadPlace, QUALITY, RADIUS, RADIUS_LITE } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 
 const $ = (id) => document.getElementById(id);
@@ -102,10 +102,14 @@ async function skatePlace(p, mode) {
     $('lBar').style.width = (8 + (k / steps.length) * 80 + (m ? Number(m[1]) * 0.16 : 0)) + '%';
   };
   try {
-    const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, { signal: ctrl.signal, progress, imageryZoom: settings.quality === 'low' ? 18 : 19 });
+    const lite = coarse || settings.quality === 'low';
+    const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
+      signal: ctrl.signal, progress, imageryZoom: settings.quality === 'low' ? 18 : 19,
+      radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096,
+    });
     if (ctrl.signal.aborted) return;
     const key = p.featured || featured(p.id) ? p.id : lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
-    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, buildings: lv.buildings, trees: lv.trees, poly: lv.poly }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured ? p.name : level.name;
     if (featured(p.id)) { stats.visited[p.id] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
@@ -204,6 +208,7 @@ function handle(evs) {
       case 'lipStart': g.live = ev.name; combo.hold = true; sound.land(3); break;
       case 'lipEnd': g.live = null; combo.hold = false; addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'revert': addTrick({ name: REVERT.name, points: REVERT.pts }); sound.pop(); break;
+      case 'edge': toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
         sound.bail(); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
