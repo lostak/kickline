@@ -53,6 +53,7 @@ const crew = new Crew({
   },
 });
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
+crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
 const sound = new Sound();
 const today = dayKey();
