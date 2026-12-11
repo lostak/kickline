@@ -22,6 +22,7 @@ const store = {
 
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
+if (settings.autoRes === undefined) settings.autoRes = true;
 const res = new ResScaler();   // dynamic resolution while playing
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
@@ -432,13 +433,14 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound' };
+  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
     el.addEventListener('input', () => {
       settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
       store.set('settings', settings);
+      if (key === 'autoRes' && !settings.autoRes) { res.reset(); scene.setResScale(1); }
       scene.applySettings(settings);
       sound.enabled(settings.sound);
     });
