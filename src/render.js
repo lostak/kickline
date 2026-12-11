@@ -277,7 +277,7 @@ export class Scene3D {
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
       m.position.y = y0 - 0.05; m.receiveShadow = true; this.L.add(m);
     }
-    if (!S.buildings.length) return;
+
     // eight pie slices, so the camera only draws the part of the city it is looking at
     const SECT = 8, slice = (x, z) => Math.min(SECT - 1, Math.floor(((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * SECT));
     const parts = [...Array(SECT)].map(() => ({ walls: { house: newWalls(), mid: newWalls(), tower: newWalls() }, roofs: { pos: [], col: [], uv: [] } }));
@@ -306,6 +306,19 @@ export class Scene3D {
       rg.setAttribute('uv', new THREE.Float32BufferAttribute(P.roofs.uv, 2));
       rg.computeVertexNormals();
       this.L.add(new THREE.Mesh(rg, roofMat));
+    }
+    if (S.trees && S.trees.length) {
+      const N = S.trees.length;
+      const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.26, 3, 5), new THREE.MeshStandardMaterial({ color: 0x5a4632 }), N);
+      const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.6, 0), new THREE.MeshStandardMaterial({ color: 0x4a7436, roughness: 0.95, flatShading: true }), N);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+      S.trees.forEach((p, i) => {
+        const k = p.k;
+        m.compose(new THREE.Vector3(p.x, y0 + 1.5 * k, p.z), q, new THREE.Vector3(k, k, k)); trunk.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(p.x, y0 + 4.4 * k, p.z), q, new THREE.Vector3(k, k * 1.15, k)); crown.setMatrixAt(i, m);
+        col.setHSL(0.27 + (k - 1) * 0.05, 0.45, 0.28 + (k - 0.7) * 0.08); crown.setColorAt(i, col);
+      });
+      this.L.add(trunk, crown);
     }
     // see the whole neighbourhood: push the haze back to the edge of the data
     this.scene.fog.near = 260; this.scene.fog.far = Math.min(1950, S.R * 1.45);

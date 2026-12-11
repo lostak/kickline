@@ -162,10 +162,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     const near = lvl.buildings.length > 0;
     const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
     const [b, far] = await Promise.all([
-      loadSurround(lvl.frame, { R: surroundR, skip, max: surroundR > 1000 ? 7000 : 3000, signal }).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
+      loadSurround(lvl.frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, signal }).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
       loadImagery(lvl.frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
     ]);
-    if (b || far) surround = { R: surroundR, buildings: b ? b.buildings : [], imagery: far };
+    if (b || far) surround = { R: surroundR, buildings: b ? b.buildings : [], trees: b ? b.trees : [], imagery: far };
   }
   return { ...lvl, imagery, surround, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
 }

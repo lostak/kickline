@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decode, rings, ringArea } from '../src/mvt.js';
-import { surroundFromTiles, tilesFor } from '../src/surround.js';
+import { surroundFromTiles, tilesFor, treesFromTiles } from '../src/surround.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
 
 // ---- a tiny MVT encoder, just for tests ----
@@ -20,8 +20,8 @@ function geom(rs) {
   }
   return out;
 }
-function tile(feats) {
-  const keys = ['render_height', 'render_min_height', 'colour'];
+function tile(feats, name = 'building') {
+  const keys = ['render_height', 'render_min_height', 'colour', 'class', 'subclass'];
   const vals = [], tagsOf = [];
   for (const f of feats) {
     const t = [];
@@ -31,7 +31,7 @@ function tile(feats) {
     });
     tagsOf.push(t);
   }
-  let layer = [...ld(1, str('building'))];
+  let layer = [...ld(1, str(name))];
   feats.forEach((f, i) => {
     const packedTags = tagsOf[i].flatMap(varint), g = geom(f.rings).flatMap(varint);
     layer.push(...ld(2, [...key(3, 0), 3, ...ld(2, packedTags), ...ld(4, g)]));
@@ -77,4 +77,16 @@ test('surround: buildings land in the local frame, skip the roamable box, neares
   const all = surroundFromTiles([{ ...k, layers: L }], fr, { R: 2000 });
   assert.equal(all.length, 2); assert.ok(all[0].d < all[1].d);
   assert.equal(surroundFromTiles([{ ...k, layers: L }], fr, { R: 2000, max: 1 }).length, 1);
+});
+
+test('trees: scattered inside mapped woods, none in the roamable circle', () => {
+  const lat = 39.7593, lon = -105.0028, fr = makeFrame(lat, lon, 0);
+  const [k] = tilesFor(fr, 10);
+  const E = 4096, fx = (lonToPx(lon, 14) / 256 - k.x) * E, fy = (latToPx(lat, 14) / 256 - k.y) * E;
+  const sq = (cx, cy, s) => [[cx - s, cy - s], [cx + s, cy - s], [cx + s, cy + s], [cx - s, cy + s], [cx - s, cy - s]].map(([a, b]) => [Math.round(a), Math.round(b)]);
+  const lc = decode(tile([{ props: [['class', 'wood']], rings: [sq(fx + 1200, fy, 150)] }, { props: [['class', 'farmland']], rings: [sq(fx - 1200, fy, 150)] }], 'landcover'));
+  const t = treesFromTiles([{ ...k, layers: lc }], fr, { R: 2000, skip: (x, z) => Math.hypot(x, z) < 300 });
+  assert.ok(t.length > 20, `got ${t.length}`);
+  assert.ok(t.every((p) => p.x > 300), 'only in the wood, east of the park');
+  assert.deepEqual(t, treesFromTiles([{ ...k, layers: lc }], fr, { R: 2000, skip: (x, z) => Math.hypot(x, z) < 300 }));
 });
