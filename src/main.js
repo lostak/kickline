@@ -8,6 +8,7 @@ import { Sound } from './sound.js';
 import { Globe } from './globe.js';
 import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
+import { Crew, parseJoin } from './crew.js';
 import { loadPlace, QUALITY, RADIUS, RADIUS_LITE } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 
@@ -25,6 +26,19 @@ stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
 
 const scene = new Scene3D($('c'), settings);
+
+// crew: profile, live sessions and ghost riders
+const crew = new Crew({
+  scene,
+  toast: (t, c) => toast(t, c),
+  getPlace: () => !level ? null : level.key === 'city' ? { key: 'city:' + level.spot.id, name: level.spot.name, lat: 0, lon: 0 } : { key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon },
+  onFeed: (it) => {
+    const f = $('feed');
+    f.insertAdjacentHTML('afterbegin', `<div class="them"><b>${esc(it.name)}</b> ${esc(it.text)}${it.pts ? ` +${fmt(it.pts)}` : ''}</div>`);
+    while (f.children.length > 4) f.lastChild.remove();
+  },
+});
+crew.ready.then((b) => { scene.setBoardColor(b.me().board_color); });
 const sound = new Sound();
 const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
@@ -50,6 +64,7 @@ const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
 function renderPanel() {
+  crew.renderCard();
   const st = streak(stats.daily, today);
   const prev = stats.daily[today];
   const dp = featured(daily.spotId);
@@ -78,6 +93,7 @@ function renderPanel() {
 
 function showGlobe() {
   if (g.view === 'play') saveBest();
+  crew.leave(true);
   g.view = 'globe'; g.mode = 'free';
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
   $('globe').classList.remove('hide'); $('space').classList.remove('hide');
@@ -244,6 +260,7 @@ function addTrick(t) {
 function banked(res) {
   if (!res) return;
   sound.bank();
+  crew.combo(res.label, res.value);
   const f = $('feed');
   f.insertAdjacentHTML('afterbegin', `<div><b>+${fmt(res.value)}</b> ${esc(res.label)}${res.mult > 1 ? ` ×${res.mult}` : ''}</div>`);
   while (f.children.length > 4) f.lastChild.remove();
@@ -290,6 +307,7 @@ addEventListener('keydown', (e) => {
     if (DIR_OF[k]) { const i = dirOrder.indexOf(k); if (i >= 0) dirOrder.splice(i, 1); dirOrder.push(k); }
     if (k === 'KeyH') toggle('help');
     if (k === 'KeyT') toggle('moves');
+    if (k === 'KeyN' && g.view === 'play') { if ($('crew').classList.contains('hide')) { closeAll(); crew.open(); } else $('crew').classList.add('hide'); }
     if (g.view === 'play' && !anyModal()) {
       if (k === 'KeyM' || k === 'Escape') showGlobe();
       if (k === 'KeyR') restart();
@@ -383,6 +401,7 @@ function placeLink() {
   if (featured(level.key)) return base + '#' + level.key;
   return `https://www.openstreetmap.org/?mlat=${level.lat.toFixed(5)}&mlon=${level.lon.toFixed(5)}#map=19/${level.lat.toFixed(5)}/${level.lon.toFixed(5)}`;
 }
+$('tCrew').onclick = () => crew.open();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
 $('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; copy(placeLink(), b); };
@@ -506,6 +525,14 @@ function fromHash() {
   const h = location.hash.slice(1);
   if (!h) return;
   if (h === 'daily') return skatePlace(trip(featured(daily.spotId)), 'daily');
+  const jn = parseJoin(h);
+  if (jn) {
+    // an invite link: load the park, then join the private session
+    const after = () => crew.join({ invite: jn.invite });
+    if (jn.key.startsWith('city:')) { openCity(jn.key.slice(5)); return after(); }
+    const isOsm = /^(way|node|relation)\//.test(jn.key);
+    return skatePlace({ id: isOsm ? jn.key : null, osm: isOsm, name: 'Session', lat: jn.lat, lon: jn.lon, ...(featured(jn.key) ? trip(featured(jn.key)) : {}) }, 'free').then(() => { if (g.view === 'play') after(); });
+  }
   if (featured(h)) return skatePlace(trip(featured(h)), 'free');
   if (h === 'city') return openCity();
   const cw = createWorld();
@@ -545,6 +572,7 @@ function frame(now) {
       updateHUD();
     } else acc = 0;
     scene.updateSkater(s, dt);
+    crew.tick(s, dt, level.world);
     scene.pulse(g.time);
     scene.render();
   }
@@ -560,4 +588,4 @@ if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection.
 fromHash();
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v) { open('help'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, get level() { return level; } };
+window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; } };
