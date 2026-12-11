@@ -40,10 +40,10 @@ function segDist(p, a, b) {
  * inPark(x,z): true inside the park footprint; radius: half-size of the playable area.
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
-export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400 }) {
+export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false }) {
   const features = [], rails = [], solids = [];
   const count = { curb: 0, ledge: 0, bench: 0, rail: 0 };
-  const inside = (p) => Math.abs(p.x) < radius - 4 && Math.abs(p.z) < radius - 4 && Math.hypot(p.x, p.z) < radius - 4;
+  const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
   const solid = (pts, h, kind, rail) => {

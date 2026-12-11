@@ -1,12 +1,13 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { createWorld } from './world.js';
-import { createSkater, step, emptyInput, placeSkater, forward } from './physics.js';
+import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle } from './physics.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT } from './tricks.js';
 import { dailyChallenge, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
-import { FEATURED, featured } from './featured.js';
+import { FEATURED, REGIONS, featured } from './featured.js';
+import { Space } from './space.js';
 import { loadPlace, QUALITY, RADIUS, RADIUS_LITE } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 
@@ -45,6 +46,8 @@ const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
 
 // ---------------- globe + panel ----------------
 const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { $('gStatus').textContent = t; } });
+const space = new Space($('space'));
+globe.onView = (v) => space.set(v);
 
 function renderPanel() {
   const st = streak(stats.daily, today);
@@ -56,14 +59,20 @@ function renderPanel() {
     <ul class="goals">${daily.goals.map((gl) => `<li class="${prev && prev.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join('')}</ul>
     ${prev ? `<div class="meta" style="margin-top:-4px">Today's best: <b>${fmt(prev.score)}</b></div>` : ''}
     <button class="btn go" id="playDaily" style="width:100%">${prev ? 'Play again' : 'Play the daily'}</button>`;
-  $('playDaily').onclick = () => skatePlace(dp, 'daily');
-  $('spotList').innerHTML = FEATURED.map((f) => {
-    const v = stats.visited[f.id], best = stats.best[f.id];
-    const q = v && v.quality ? `<span class="q q-${v.quality}">${QUALITY[v.quality].label}</span>` : '';
-    return `<button class="spot" data-id="${f.id}"><h3>${esc(f.name)}</h3>${q}<p>${esc(f.city)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+  $('playDaily').onclick = () => skatePlace(trip(dp), 'daily');
+  // featured parks, grouped by region (open the region you last used)
+  const openR = store.get('openRegion', REGIONS[0]);
+  $('spotList').innerHTML = REGIONS.map((r) => {
+    const list = FEATURED.filter((f) => f.region === r);
+    return `<details class="reg" data-r="${esc(r)}"${r === openR ? ' open' : ''}><summary>${esc(r)} <span>${list.length}</span></summary><div class="regl">${list.map((f) => {
+      const v = stats.visited[f.id], best = stats.best[f.id];
+      const q = v && v.quality ? `<span class="q q-${v.quality}">${QUALITY[v.quality].label}</span>` : '';
+      return `<button class="spot" data-id="${f.id}"><h3>${esc(f.name)}</h3>${q}<p>${esc(f.city)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+    }).join('')}</div></details>`;
   }).join('') + `<button class="spot" data-id="city"><h3>Kickline City</h3><span class="q q-generated">Fictional</span><p>Six hand-built spots. Works offline.</p></button>`;
+  document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot').forEach((b) => {
-    b.onclick = () => (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(featured(b.dataset.id), 'free'));
+    b.onclick = () => (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free'));
   });
 }
 
@@ -71,7 +80,7 @@ function showGlobe() {
   if (g.view === 'play') saveBest();
   g.view = 'globe'; g.mode = 'free';
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
-  $('globe').classList.remove('hide');
+  $('globe').classList.remove('hide'); $('space').classList.remove('hide');
   renderPanel();
   setHash('');
   sound.idle();
@@ -86,6 +95,8 @@ $('search').addEventListener('submit', (e) => {
 });
 
 // ---------------- loading real places ----------------
+// A featured park, pointed at its OpenStreetMap park once the index has snapped it.
+const trip = (f) => (f.osmId ? { ...f, id: f.osmId, osm: true, featuredId: f.id, featured: true } : { ...f, featuredId: f.id, featured: true });
 async function skatePlace(p, mode) {
   if (g.loadCtrl) g.loadCtrl.abort();
   const ctrl = new AbortController(); g.loadCtrl = ctrl;
@@ -108,10 +119,11 @@ async function skatePlace(p, mode) {
       radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096,
     });
     if (ctrl.signal.aborted) return;
-    const key = p.featured || featured(p.id) ? p.id : lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+    const fid = p.featuredId || (featured(p.id) ? p.id : null);
+    const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
-    level.spot.name = p.featured ? p.name : level.name;
-    if (featured(p.id)) { stats.visited[p.id] = { quality: lv.quality }; store.set('stats', stats); }
+    level.spot.name = p.featured || p.improvised ? p.name : level.name;
+    if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
     scene.setLevel(level);
@@ -153,7 +165,7 @@ function startSpot(sp, mode) {
   renderGoals();
   $('feed').innerHTML = '';
   g.view = 'play';
-  $('map').classList.add('hide'); $('globe').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
+  $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
   $('touch').classList.toggle('hide', !isTouch);
   g.camPos = null; edges.length = 0;
   sound.wake(settings.sound);
@@ -208,6 +220,8 @@ function handle(evs) {
       case 'lipStart': g.live = ev.name; combo.hold = true; sound.land(3); break;
       case 'lipEnd': g.live = null; combo.hold = false; addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'revert': addTrick({ name: REVERT.name, points: REVERT.pts }); sound.pop(); break;
+      case 'slideStart': g.live = ev.name; sound.grind(true); break;
+      case 'slideEnd': g.live = null; sound.grind(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'edge': toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
         sound.bail(); g.live = null; combo.hold = false; sound.grind(false);
@@ -267,7 +281,7 @@ const edges = [];
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const TRICK_OF = { KeyJ: 'flip', KeyK: 'grab', KeyL: 'shove', KeyI: 'special' };
-const tState = { steer: 0, push: false, brake: false, ollie: false, grab: false, special: false, dir: 'n' };
+const tState = { steer: 0, push: false, brake: false, ollie: false, grab: false, special: false, slide: false, dir: 'n' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   const k = e.code;
@@ -299,6 +313,7 @@ function readInput() {
   inp.steer = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
   inp.push = has('KeyW', 'ArrowUp'); inp.brake = has('KeyS', 'ArrowDown');
   inp.ollie = has('Space');
+  inp.slide = has('ShiftLeft', 'ShiftRight') || tState.slide;
   inp.grab = has('KeyK'); inp.special = has('KeyI');
   inp.dir = dirOrder.length ? DIR_OF[dirOrder[dirOrder.length - 1]] : 'n';
   // touch
@@ -314,7 +329,7 @@ function readInput() {
     if (Math.abs(ax) > 0.15) inp.steer = ax;
     inp.push = inp.push || ay < -0.5; inp.brake = inp.brake || ay > 0.5;
     if (Math.hypot(ax, ay) > 0.5) inp.dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'r' : 'l') : ay < 0 ? 'u' : 'd';
-    inp.ollie = inp.ollie || b(0); inp.grab = inp.grab || b(5) || b(7); inp.special = inp.special || b(3);
+    inp.ollie = inp.ollie || b(0); inp.slide = inp.slide || b(4) || b(6); inp.grab = inp.grab || b(5) || b(7); inp.special = inp.special || b(3);
     [[2, 'flip'], [1, 'shove'], [3, 'special'], [5, 'grab'], [7, 'grab']].forEach(([i, k]) => { if (b(i) && !prevPad[i]) edges.push(k); prevPad[i] = b(i); });
   }
   inp.steer *= settings.steer;
@@ -342,8 +357,8 @@ function readInput() {
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   document.querySelectorAll('#tbtns button').forEach((b) => {
     const k = b.dataset.k;
-    const on = (e) => { e.preventDefault(); b.classList.add('on'); if (k === 'ollie') tState.ollie = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
-    const off = () => { b.classList.remove('on'); if (k === 'ollie') tState.ollie = false; if (k === 'grab') tState.grab = false; if (k === 'special') tState.special = false; };
+    const on = (e) => { e.preventDefault(); b.classList.add('on'); if (k === 'ollie') tState.ollie = true; else if (k === 'slide') tState.slide = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
+    const off = () => { b.classList.remove('on'); if (k === 'ollie') tState.ollie = false; if (k === 'slide') tState.slide = false; if (k === 'grab') tState.grab = false; if (k === 'special') tState.special = false; };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   });
@@ -386,7 +401,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or 360 flip family'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground'],
-    ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
+    ['Shift', 'Powerslide (brake, or save a crooked landing)'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
@@ -443,12 +458,21 @@ function updateHUD() {
 function updatePlayCamera(dt) {
   const world = level.world, cam = scene.camera;
   const hv = Math.hypot(s.vel.x, s.vel.z);
-  let tx, tz;
-  if (hv > 2 && !(s.air && s.air.vert) && !s.lip) { tx = s.vel.x / hv; tz = s.vel.z / hv; }
-  else { const f = forward(s.yaw); const d = s.switchStance ? -1 : 1; tx = f.x * d; tz = f.z * d; if ((s.air && s.air.vert) || s.lip) { tx = g.camDir.x; tz = g.camDir.z; } }
-  const k = Math.min(1, dt * (s.grounded ? 3.2 : 1.2));
-  g.camDir.x += (tx - g.camDir.x) * k; g.camDir.z += (tz - g.camDir.z) * k;
-  const l = Math.hypot(g.camDir.x, g.camDir.z) || 1; g.camDir.x /= l; g.camDir.z /= l;
+  // Aim where the board points (honouring fakie), leaning toward the travel line only once
+  // there's real speed. Turn at a capped rate, so starting from a stop never whips the view.
+  const f = forward(s.yaw), d = s.switchStance ? -1 : 1;
+  let aim = Math.atan2(f.x * d, f.z * d);
+  if (hv > 1.5 && !(s.air && s.air.vert) && !s.lip) {
+    const vel = Math.atan2(s.vel.x, s.vel.z), w = Math.min(1, (hv - 1.5) / 3);
+    aim += wrapAngle(vel - aim) * w;
+  }
+  if ((s.air && s.air.vert) || s.lip || s.bail > 0) aim = Math.atan2(g.camDir.x, g.camDir.z);
+  const cur = Math.atan2(g.camDir.x, g.camDir.z);
+  const diff = wrapAngle(aim - cur);
+  const maxTurn = (s.grounded ? 3.2 : 1.6) * dt;
+  const turn = Math.sign(diff) * Math.min(Math.abs(diff) * Math.min(1, dt * 4), maxTurn);
+  g.camDir.x = Math.sin(cur + turn); g.camDir.z = Math.cos(cur + turn);
+  scene.setHeading && scene.setHeading(isTouch || hv < 2.5 ? Math.max(0, 1 - hv / 6) : 0);
   const mode = g.camMode;
   const dist = [4.6, 9, 3.2, 0][mode], hgt = [2.1, 4.2, 0.55, 1.55][mode];
   const want = mode === 3
@@ -476,8 +500,8 @@ function setHash(h) { try { history.replaceState(null, '', h ? '#' + h : locatio
 function fromHash() {
   const h = location.hash.slice(1);
   if (!h) return;
-  if (h === 'daily') return skatePlace(featured(daily.spotId), 'daily');
-  if (featured(h)) return skatePlace({ ...featured(h), featured: true }, 'free');
+  if (h === 'daily') return skatePlace(trip(featured(daily.spotId)), 'daily');
+  if (featured(h)) return skatePlace(trip(featured(h)), 'free');
   if (h === 'city') return openCity();
   const cw = createWorld();
   if (cw.spot(h)) return openCity(h);
@@ -531,4 +555,4 @@ if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection.
 fromHash();
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v) { open('help'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, get level() { return level; } };
+window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, get level() { return level; } };

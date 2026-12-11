@@ -1,6 +1,6 @@
 // Deep-space backdrop behind the globe: parallax stars and a few made-up planets that drift
 // around as you spin and tilt the Earth. Everything is drawn procedurally, no image assets.
-import { mulberry32 } from './daily.js';
+import { rng as mulberry32 } from './daily.js';
 
 // Each planet sits at a fixed "sky longitude" (az, degrees) and height (el, -1..1 of half the screen).
 export const PLANETS = [

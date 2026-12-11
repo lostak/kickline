@@ -197,7 +197,7 @@ export async function loadLidar(frame, box, signal) {
       if (!res.ok) { t.done(); continue; }
       const buf = await res.arrayBuffer();
       t.done();
-      if (fmt === 'bsq' && buf.byteLength === W * H * 4) vals = new Float32Array(buf.slice(0));
+      if (fmt === 'bsq' && buf.byteLength >= W * H * 4) vals = new Float32Array(buf.slice(0, W * H * 4));   // the server pads the end
       else if (fmt === 'tiff') vals = await readTiffFloat32(buf, W, H);
       if (vals) break;
     } catch (e) { if (signal && signal.aborted) throw e; }

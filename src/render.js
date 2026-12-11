@@ -132,6 +132,7 @@ export class Scene3D {
       this.buildBuildings(level.geo);
       this.buildTrees(level.geo);
       this.buildStreetBits(level.geo);
+      this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
       this.buildEdge();
     } else {
@@ -173,7 +174,7 @@ export class Scene3D {
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
   buildGeoGround(geo) {
     const w = this.world, T = 10, N = Math.ceil(w.size / T);
-    const fine = this.settings.quality === 'high' ? 0.25 : 0.5;
+    const fine = this.settings.quality === 'high' ? 0.4 : this.settings.quality === 'medium' ? 0.5 : 0.7;
     const lite = this.settings.quality !== 'high';
     // Tiles touched by a ramp, bowl, quarter or wedge need fine triangles; find them from the grid.
     const builtTile = (x0, z0) => {
@@ -317,6 +318,13 @@ export class Scene3D {
     this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.set(60, 50, 80); s.add(this.rim);
     this.skater = buildSkater();
     s.add(this.skater.root);
+    // forward arrow on the ground, so you always know which way you'll roll
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 1.55); sh.lineTo(0.38, 0.95); sh.lineTo(0.14, 0.95); sh.lineTo(0.14, 0.6); sh.lineTo(-0.14, 0.6); sh.lineTo(-0.14, 0.95); sh.lineTo(-0.38, 0.95); sh.closePath();
+    this.arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    this.arrow.renderOrder = 2;
+    s.add(this.arrow);
+    this.headingA = 0;
   }
 
   buildGround() {
@@ -444,6 +452,35 @@ export class Scene3D {
     this.L.add(m);
   }
 
+  // Background skyline past the edge, scaled to how built-up the real neighbourhood is.
+  buildSkyline(geo) {
+    const w = this.world, r = rng(Math.round(w.size * 7 + (geo.buildings.length || 1) * 13));
+    const nb = geo.buildings.length;
+    let tall = 0;
+    for (const b of geo.buildings) if (b.h > 20) tall++;
+    const density = Math.min(1, nb / 500), height = 8 + density * 30 + Math.min(60, tall * 2);
+    const N = Math.round((this.settings.quality === 'high' ? 520 : 300) * (0.35 + density * 0.65));
+    const geom = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const mesh = new THREE.InstancedMesh(geom, mat, N);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+    const y0 = w.base ? w.base(w.size, 0) : 0;
+    for (let i = 0; i < N; i++) {
+      const a = r() * Math.PI * 2, d = w.size + 30 + Math.pow(r(), 0.7) * 520;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const far = (d - w.size) / 550;
+      const h = Math.max(4, height * (0.3 + r() * r() * 2.2) * (1 - far * 0.4));
+      const sx = 10 + r() * 26, sz = 10 + r() * 26;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI);
+      m.compose(new THREE.Vector3(x, y0 - 2, z), q, new THREE.Vector3(sx, h, sz));
+      mesh.setMatrixAt(i, m);
+      const t = 0.55 + r() * 0.3;
+      c.setRGB(t * 0.95, t * 0.97, t * 1.04);
+      mesh.setColorAt(i, c);
+    }
+    this.L.add(mesh);
+  }
+
   // A faint glowing fence where the roamable circle ends.
   buildEdge() {
     const w = this.world;
@@ -543,7 +580,19 @@ export class Scene3D {
   }
 
   // ---- per-frame ----
-  updateSkater(s, dt) { this.skater.update(s, dt, this.world); }
+  updateSkater(s, dt) {
+    this.skater.update(s, dt, this.world);
+    const a = this.arrow;
+    a.material.opacity += ((s.grounded && !s.bail ? this.headingA : 0) * 0.75 - a.material.opacity) * Math.min(1, dt * 6);
+    a.visible = a.material.opacity > 0.02;
+    if (a.visible) {
+      const yaw = s.yaw + (s.switchStance ? Math.PI : 0);
+      a.position.set(s.pos.x, this.world.height(s.pos.x, s.pos.z) + 0.05, s.pos.z);
+      a.rotation.set(0, yaw, 0);
+    }
+  }
+
+  setHeading(v) { this.headingA = v; }
 
   pulse(t) {
     for (const list of Object.values(this.gates)) for (const m of list) {
@@ -620,14 +669,32 @@ function buildSkater() {
     const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.46, 4, 8), hoodie); a.position.y = -0.27; a.castShadow = true; arm.add(a);
     arm.rotation.x = z * 0.5; torso.add(arm); arms.push(arm);
   }
+  // How the board sits on the rail for each grind: pitch (+ = nose down), yaw, roll, and where
+  // along the deck (dz) and how far below the rail top (dy) the contact point is.
+  const POSE = {
+    '50-50 Grind': { dy: -0.06 }, 'Nosegrind': { pitch: 0.22, dz: -0.27, dy: -0.06 }, '5-0 Grind': { pitch: -0.22, dz: 0.27, dy: -0.06 },
+    'Crooked Grind': { pitch: 0.2, yaw: 0.3, dz: -0.27, dy: -0.07 }, 'Smith Grind': { pitch: -0.18, roll: 0.35, dz: 0.27, dy: -0.12 },
+    'Feeble Grind': { pitch: -0.18, roll: -0.3, dz: 0.27, dy: -0.12 }, 'Overcrook': { pitch: 0.2, yaw: 0.45, dz: -0.27, dy: -0.08 },
+    'Boardslide': { dy: -0.11 }, 'Lipslide': { dy: -0.11, yaw: 0.08 }, 'Noseslide': { pitch: 0.15, dz: -0.32, dy: -0.1 },
+    'Tailslide': { pitch: -0.15, dz: 0.32, dy: -0.1 }, 'Bluntslide': { pitch: -0.6, dz: 0.36, dy: -0.06 },
+    'Darkslide': { roll: Math.PI, dy: -0.2 }, 'Primo Slide': { roll: Math.PI / 2, dy: -0.12 },
+    'Hurricane': { pitch: -0.18, yaw: 0.5, roll: 0.2, dz: 0.27, dy: -0.08 }, 'Salad Grind': { pitch: -0.18, yaw: 0.3, dz: 0.27, dy: -0.07 },
+    'Willy Grind': { pitch: -0.18, yaw: -0.3, dz: 0.27, dy: -0.07 },
+  };
+  const gp = { pitch: 0, yaw: 0, roll: 0, dz: 0, dy: 0 };
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
-  let bailT = 0, pushW = 0;
+  let bailT = 0, pushW = 0, slideA = 0;
   function update(s, dt, world) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
-    const n = s.grounded || s.grind ? world.normal(s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
+    // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
+    const n = s.grounded && !s.grind ? world.normal(s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
     qn.setFromUnitVectors(up, new THREE.Vector3(n.x, n.y, n.z));
-    qy.setFromAxisAngle(up, s.yaw);
+    // powerslide: swing the board across the travel line
+    const ps = s.powerslide;
+    const slideT = ps ? ps.side * (ps.save ? 0.6 * Math.max(0, 1 - ps.time / ps.auto) : 1.2) : 0;
+    slideA += (slideT - slideA) * Math.min(1, dt * 12);
+    qy.setFromAxisAngle(up, s.yaw + slideA);
     target.copy(qn).multiply(qy);
     tilt.quaternion.slerp(target, Math.min(1, dt * (s.grounded ? 18 : 8)));
     // flips
@@ -638,10 +705,23 @@ function buildSkater() {
       board.rotation.set((an.pitch || 0) * p * Math.PI * 2, (an.yaw || 0) * p * Math.PI * 2, (an.roll || 0) * p * Math.PI * 2, 'YXZ');
       board.position.y = Math.sin(p * Math.PI) * 0.25;
     } else board.position.y = 0;
-    if (s.grind && s.grind.kind === 'slide') board.rotation.y = 0;
+    // grind pose, eased so switching grinds looks like a shift of weight, not a teleport
+    const want = s.grind ? POSE[s.grind.name.replace(/^Coping /, '')] || (s.grind.kind === 'slide' ? POSE.Boardslide : POSE['50-50 Grind']) : null;
+    let slope = 0;
+    if (s.grind && s.grind.kind === 'straight') {
+      const hv = Math.hypot(s.vel.x, s.vel.z) || 1, fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
+      slope = -Math.atan2(s.vel.y, hv) * Math.sign(fw || 1);
+    }
+    const ke = Math.min(1, dt * 14);
+    for (const k of ['pitch', 'yaw', 'roll', 'dz', 'dy']) gp[k] += (((want && want[k]) || 0) - gp[k]) * (want ? ke : 1);
+    if (s.grind) {
+      board.rotation.set(gp.pitch + slope, gp.yaw, gp.roll, 'YXZ');
+      board.position.set(0, gp.dy, gp.dz);
+    } else if (!s.flip) board.position.set(0, 0, 0);
     // body
     const c = s.crouch || 0;
-    body.position.y = board.position.y * 0.3 - c * 0.28;
+    body.position.y = (s.grind ? gp.dy : board.position.y * 0.3) - c * 0.28;
+    body.position.z = s.grind ? gp.dz * 0.85 : 0;
     torso.rotation.z = -0.15 - c * 0.35;
     legs.forEach((l, i) => { l.scale.y = 1 - c * 0.3; l.rotation.x = (i ? 1 : -1) * (0.11 + c * 0.12); l.position.x = 0; });
     // push stroke: back foot steps off beside the board, sweeps back along the ground, then returns

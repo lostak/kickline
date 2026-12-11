@@ -7,8 +7,10 @@ const PUSH_ACCEL = 7, PUSH_MAX = 8.5;
 const TURN_RATE = 2.4, SPIN_RATE = 6.6;
 const STEP_UP = 0.27;
 const GRIND_FRICTION = 0.5;
-const LAND_TOLERANCE = 0.62;      // radians off the travel line that still lands
-const HARD_IMPACT = 17;           // m/s into the surface = bail
+const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
+const SAVE_TOLERANCE = 1.3;       // up to here a crooked landing turns into a slide save instead of a bail
+const HARD_IMPACT = 24;           // m/s into the surface = bail
+const SLIDE_DECEL = 7.5;          // powerslide braking (m/s²)
 
 const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -39,7 +41,7 @@ export const forward = (yaw) => v3(Math.sin(yaw), 0, Math.cos(yaw));
 export function emptyInput() {
   // dir: direction held ('n','u','d','l','r'); press: trick key pressed this step ('flip'|'shove'|'special'|'grab');
   // grab / special: K / I held.
-  return { steer: 0, push: false, brake: false, ollie: false, dir: 'n', press: null, grab: false, special: false };
+  return { steer: 0, push: false, brake: false, ollie: false, dir: 'n', press: null, grab: false, special: false, slide: false };
 }
 
 // Advance by dt seconds. inp.ollie is "held"; release pops.
@@ -62,7 +64,7 @@ export function step(world, s, inp, dt) {
   else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
-  if (world.round) softEdge(world, s, dt, ev);
+  softEdge(world, s, dt, ev);
   s.prevOllie = inp.ollie;
   return ev;
 }
@@ -70,9 +72,11 @@ export function step(world, s, inp, dt) {
 // Real places are a circle. Near the rim a growing pull turns you back; you never hit a wall.
 export const EDGE_ZONE = 25;
 function softEdge(world, s, dt, ev) {
-  const r = Math.hypot(s.pos.x, s.pos.z), r0 = world.size - EDGE_ZONE;
+  // round worlds measure from the centre; the square city measures to its nearest side
+  const sq = !world.round, ax = Math.abs(s.pos.x), az = Math.abs(s.pos.z);
+  const r = sq ? Math.max(ax, az) : Math.hypot(s.pos.x, s.pos.z), r0 = world.size - EDGE_ZONE;
   if (r <= r0) { s.edgeWarned = false; return; }
-  const ux = s.pos.x / r, uz = s.pos.z / r;
+  const ux = sq ? (ax >= az ? Math.sign(s.pos.x) : 0) : s.pos.x / r, uz = sq ? (ax >= az ? 0 : Math.sign(s.pos.z)) : s.pos.z / r;
   const k = Math.min(1, (r - r0) / EDGE_ZONE);
   const out = s.vel.x * ux + s.vel.z * uz;
   if (out > 0) {
@@ -80,8 +84,15 @@ function softEdge(world, s, dt, ev) {
     s.vel.x -= ux * cut; s.vel.z -= uz * cut;
   }
   s.vel.x -= ux * k * 4 * dt; s.vel.z -= uz * k * 4 * dt;
+  // and swing the board round toward the middle, like a gentle hand on the shoulder
+  if (s.grounded && !s.grind && !s.manual) {
+    const inward = Math.atan2(-ux, -uz), d = s.switchStance ? Math.PI : 0;
+    const diff = wrapAngle(inward - (s.yaw + d));
+    s.yaw = wrapAngle(s.yaw + Math.sign(diff) * Math.min(Math.abs(diff), k * 1.6 * dt));
+  }
   if (r > world.size) {
-    s.pos.x = ux * world.size; s.pos.z = uz * world.size;
+    if (sq) { s.pos.x = Math.max(-world.size, Math.min(world.size, s.pos.x)); s.pos.z = Math.max(-world.size, Math.min(world.size, s.pos.z)); }
+    else { s.pos.x = ux * world.size; s.pos.z = uz * world.size; }
     if (s.grounded && !s.grind) s.pos.y = world.height(s.pos.x, s.pos.z);
   }
   if (!s.edgeWarned) { s.edgeWarned = true; ev.push({ type: 'edge' }); }
@@ -115,8 +126,19 @@ function groundStep(world, s, inp, dt, ev) {
     }
   } else s.pushPhase = 0;
   if (inp.brake && !s.manual) sp *= Math.exp(-2.4 * dt);
+  // powerslide: board kicked sideways, wheels scrubbing. Brakes hard; also how slide saves play out.
+  const ps = s.powerslide;
+  if (ps || (inp.slide && Math.abs(sp) > 2.2 && !s.manual)) {
+    if (!ps) { s.powerslide = { time: 0, side: inp.steer < 0 ? -1 : 1 }; ev.push({ type: 'slideStart', name: 'Powerslide' }); }
+    const p = s.powerslide;
+    p.time += dt;
+    sp -= Math.sign(sp) * Math.min(Math.abs(sp), (p.auto ? SLIDE_DECEL * 0.5 : SLIDE_DECEL) * dt);
+    const over = p.auto ? p.time >= p.auto : !inp.slide || Math.abs(sp) < 0.8;
+    if (over) { s.powerslide = null; ev.push({ type: 'slideEnd', name: p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: p.save ? 100 : 150 }); }
+  }
   sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + 0.004 * sp * sp) * dt);
-  s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : s.switchStance;
+  // stopped: pushing always goes the way the board points, so you're back to regular
+  s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : Math.abs(sp) < 0.05 ? false : s.switchStance;
   s.vel = add(scale(f, sp), scale(side, sd));
 
   // ollie: hold to crouch/charge, release to pop
@@ -158,11 +180,6 @@ function moveGrounded(world, s, n, dt, ev) {
   const n2 = world.normal(nx, nz);
   const speed = len(s.vel) * (bump ? 0.88 : 1);
   s.vel = scale(norm(tangent(s.vel, n2)), speed);
-  if (!world.round && (s.pos.x < -world.size || s.pos.x > world.size || s.pos.z < -world.size || s.pos.z > world.size)) {
-    s.pos.x = Math.max(-world.size, Math.min(world.size, s.pos.x));
-    s.pos.z = Math.max(-world.size, Math.min(world.size, s.pos.z));
-    s.vel = scale(s.vel, -0.3);
-  }
 }
 
 function wallHit(world, s, nx, nz, ev) {
@@ -239,13 +256,14 @@ function land(world, s, h, ev, bailing) {
   }
   let reason = null;
   endGrab(s);
-  if (s.flip) reason = s.flip.t / s.flip.dur < 0.8 ? 'Landed mid-flip' : null;
+  if (s.flip) reason = s.flip.t / s.flip.dur < 0.6 ? 'Landed mid-flip' : null;
   if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
-  let off = 0;
+  let off = 0, save = false;
   if (!reason && len(travel) > 0.2) {
     const fh = norm(v3(f.x, 0, f.z)), th = norm(travel);
     off = Math.acos(Math.min(1, Math.abs(dot(fh, th))));
-    if (off > LAND_TOLERANCE) reason = 'Landed sideways';
+    if (off > SAVE_TOLERANCE) reason = 'Landed sideways';
+    else if (off > LAND_TOLERANCE) save = true;
   }
   if (s.flip && !reason) { a.flips.push(s.flip.spec.name); s.flip = null; }
   s.flipQueue = null;
@@ -258,11 +276,20 @@ function land(world, s, h, ev, bailing) {
     s.yaw = Math.abs(wrapAngle(s.yaw - fwd)) < Math.abs(wrapAngle(s.yaw - back)) ? fwd : back;
   }
   if (a.vert) s.lastVertLand = s.time;
-  s.crouch = 0.6;
-  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: off > LAND_TOLERANCE * 0.6, impact });
+  // soak up the landing: deeper crouch for bigger drops, a little speed scrubbed off hard ones
+  s.crouch = Math.min(1, 0.45 + impact / 14);
+  if (impact > 9) s.vel = scale(s.vel, 1 - Math.min(0.25, (impact - 9) * 0.02));
+  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: save || off > LAND_TOLERANCE * 0.6, impact });
+  if (save) {
+    // crooked landing: skid it straight instead of slamming
+    s.vel = scale(s.vel, 0.82);
+    s.powerslide = { time: 0, side: Math.random() < 0.5 ? 1 : -1, auto: 0.45, save: true };
+    ev.push({ type: 'slideStart', name: 'Slide Save' });
+  }
 }
 
 function startBail(s, ev, reason) {
+  if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
   s.bail = 1.5; s.grind = null; s.flip = null; s.flipQueue = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;

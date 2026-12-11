@@ -1,6 +1,6 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
-import { World, polyFeature, surfaceFeature } from './world.js';
+import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { ringOf, loadPlaceData, loadTerrain, loadLidar, loadImagery } from './geodata.js';
 import { buildStreets } from './streets.js';
@@ -115,7 +115,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   }
 
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
-  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD });
+  const indoors = (x, z) => extra.some((f) => f.type === 'poly' && x >= f.bx0 && x <= f.bx1 && z >= f.bz0 && z <= f.bz1 && featureHeight(f, x, z) !== null);
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors });
   extra.push(...streets.features);
 
   const quality = park.quality;
