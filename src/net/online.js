@@ -67,6 +67,16 @@ export class LocalBackend {
   }
   async sessionByInvite(code) { return { id: 'invite-' + code, invite_code: code.toUpperCase(), visibility: 'private' }; }
   async submitScore() { /* kept on this device only */ }
+  // best single line (banked combo) per park: on this device for guests
+  localLines() { return ls.get('kl-lines', {}); }
+  async postLine(parkKey, value) {
+    const b = this.localLines();
+    if (value > (b[parkKey] || 0)) { b[parkKey] = value; ls.set('kl-lines', b); }
+  }
+  async parkBoard(parkKey) {
+    const v = this.localLines()[parkKey];
+    return v ? [{ user: this.profile.id, name: this.profile.skater_name, color: this.profile.board_color, value: v, you: true }] : [];
+  }
 }
 
 let lib = null;
@@ -147,6 +157,24 @@ export class CloudBackend extends LocalBackend {
     return data.map((s) => ({ ...s, host_name: s.host_profile && s.host_profile.skater_name }));
   }
   async sessionByInvite(code) { const { data, error } = await this.client.rpc('session_by_invite', { code }); if (error) throw error; return data && data[0]; }
+  async postLine(parkKey, value, count) {
+    await super.postLine(parkKey, value);
+    if (!this.user) return;
+    const { error } = await this.client.rpc('submit_score', { p_park: parkKey, p_score: value, p_combo: value, p_tricks: Math.min(400, count) });
+    if (error) throw error;
+  }
+  // top lines at a park, one row per skater (their best)
+  async parkBoard(parkKey) {
+    const { data, error } = await this.client.from('scores').select('user_id, score, profiles(skater_name, board_color)').eq('park_key', parkKey).order('score', { ascending: false }).limit(60);
+    if (error) throw error;
+    const seen = new Set(), out = [];
+    for (const r of data || []) {
+      if (seen.has(r.user_id)) continue; seen.add(r.user_id);
+      out.push({ user: r.user_id, name: r.profiles ? r.profiles.skater_name : 'Skater', color: r.profiles ? r.profiles.board_color : '#ffffff', value: r.score, you: !!this.user && r.user_id === this.user.id });
+      if (out.length >= 10) break;
+    }
+    return out;
+  }
   async submitScore(parkKey, score, combo, tricks) { if (this.user) await this.client.rpc('submit_score', { p_park: parkKey, p_score: score, p_combo: combo, p_tricks: tricks }); }
 }
 

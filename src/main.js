@@ -320,6 +320,7 @@ function banked(res) {
   while (f.children.length > 4) f.lastChild.remove();
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'bank', count: res.count });
+  noteLine(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
 }
 
@@ -363,6 +364,7 @@ addEventListener('keydown', (e) => {
     if (k === 'KeyH') toggle('help');
     if (k === 'KeyT') toggle('moves');
     if (k === 'KeyG') { if ($('locker').classList.contains('hide')) openLocker(); else closeAll(); }
+    if (k === 'KeyY' && g.view === 'play') { if ($('board').classList.contains('hide')) openBoard(); else closeAll(); }
     if (k === 'KeyN' && g.view === 'play') { if ($('crew').classList.contains('hide')) { closeAll(); crew.open(); } else $('crew').classList.add('hide'); }
     if (g.view === 'play' && !anyModal()) {
       if (k === 'KeyM' || k === 'Escape') showGlobe();
@@ -540,8 +542,40 @@ $('hTut').onclick = startTutorial;
 // ---------------- progress: achievements, levels, gear ----------------
 let progT = 0, saveT = 0, syncT = 0;
 const unlockQ = [];
+// ---------------- park leaderboards: your best single line per park ----------------
+const lineQ = new Map();   // park key -> { value, count } waiting to post (the server takes one a minute)
+let lineT = 60;
+const parkKeyNow = () => (!level || !level.spot ? null : level.key === 'city' ? 'city:' + level.spot.id : level.key);
+function noteLine(res) {
+  const pk = parkKeyNow(); if (!pk || g.mode !== 'free' || res.value < 1000 || res.value > 400000) return;
+  const cur = lineQ.get(pk);
+  if (!cur || res.value > cur.value) lineQ.set(pk, { value: res.value, count: res.count || 1 });
+}
+async function flushLines() {
+  const b = crew.b; if (!b || !b.postLine || !lineQ.size) return;
+  const [pk, v] = [...lineQ.entries()].sort((a, b2) => b2[1].value - a[1].value)[0];
+  lineQ.delete(pk);
+  try { await b.postLine(pk, Math.round(v.value), v.count); } catch (e) { if (!/slow down/.test(e.message || '')) console.warn('line', e); else lineQ.set(pk, v); }
+}
+async function openBoard() {
+  closeAll();
+  const pk = parkKeyNow();
+  $('boardTitle').textContent = pk ? `Best lines · ${level.spot.name || level.name}` : 'Best lines';
+  $('boardBody').innerHTML = '<p>Loading…</p>';
+  open('board');
+  if (lineQ.size) { lineT = 60; await flushLines(); }
+  if (!pk) { $('boardBody').innerHTML = '<p>Skate a park to see its board.</p>'; return; }
+  let rows = [];
+  try { rows = await crew.b.parkBoard(pk); } catch (e) { $('boardBody').innerHTML = '<p>The board could not load. Try again in a moment.</p>'; return; }
+  const signed = crew.b && crew.b.signedIn;
+  $('boardBody').innerHTML = `<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : crew.b && crew.b.kind === 'online' ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'}</p>
+    ${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.you ? 'you' : ''}"><b>${i + 1}</b><i style="background:${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#ffffff'}"></i>${esc(r.name)}<span>${fmt(r.value)}</span></li>`).join('')}</ol>` : '<p>No lines yet. Bank a combo of 1,000 or more and it goes up here.</p>'}`;
+}
+$('tBoard').onclick = openBoard;
+
 function progTick(dt) {
-  progT += dt; saveT += dt; syncT += dt;
+  progT += dt; saveT += dt; syncT += dt; lineT += dt;
+  if (lineT > 65 && lineQ.size) { lineT = 0; flushLines(); }
   if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); parkGoal(null); }
   if (saveT > 5 && prog.dirty) { saveT = 0; saveProgress(); }
   if (syncT > 45) { syncT = 0; syncProgress(); }

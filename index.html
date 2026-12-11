@@ -91,6 +91,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #landTag{font:800 13px Manrope;letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .4s;margin-top:2px}#landTag.show{opacity:1;transition:none}#landTag.perfect{color:var(--lime)}#landTag.sloppy{color:#ffb15a}
 #unlock{position:absolute;right:calc(14px + var(--sar,0px));top:calc(120px + var(--sat));width:min(300px,70vw);padding:12px 14px;border-radius:14px;background:rgba(16,18,40,.88);border:1px solid rgba(200,255,46,.45);transform:translateX(120%);opacity:0;transition:transform .35s,opacity .35s;pointer-events:none}
 #unlock.show{transform:none;opacity:1}#unlock small{display:block;font:800 11px Manrope;letter-spacing:.12em;text-transform:uppercase;color:var(--lime)}#unlock b{display:block;font:700 18px "Chakra Petch",sans-serif;margin:2px 0}#unlock span{font-size:13px;color:var(--dim)}
+#boardBody ol{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}#boardBody li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05)}#boardBody li.you{outline:1px solid var(--lime)}#boardBody li b{width:22px;color:var(--dim);font-variant-numeric:tabular-nums}#boardBody li i{width:12px;height:12px;border-radius:50%;flex:none}#boardBody li span{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--lime);font-weight:700}#boardBody p{font-size:13px;color:var(--dim);margin:0 0 10px}
 #unlock.level{border-color:#ffcc33}#unlock.level small{color:#ffcc33}#unlock.gear{border-color:#58c4ff}#unlock.gear small{color:#58c4ff}
 .lvl-chip{display:flex;align-items:center;gap:8px;margin-top:8px;width:100%;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:6px 10px;color:var(--ink);cursor:pointer;font:600 13px Manrope}.lvl-chip i,#lockerBody .lv i,#lockerBody .ach i{flex:1;height:5px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden;display:block}.lvl-chip u,#lockerBody u{display:block;height:100%;background:var(--lime)}
 #lockerBody .lv{display:grid;gap:4px;margin-bottom:6px}#lockerBody .lv b{font:700 20px "Chakra Petch",sans-serif}#lockerBody .lv span{font-size:13px;color:var(--dim)}
@@ -230,6 +231,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <button id="tCrew" title="Skate with others here">Crew<kbd>N</kbd></button>
     <button id="tLink" title="Copy a link to this spot">Link</button>
     <button id="tLocker" title="Gear and achievements">Locker<kbd>G</kbd></button>
+    <button id="tBoard" title="Best lines at this park">Top<kbd>Y</kbd></button>
     <button id="tHelp" title="All controls">Help<kbd>H</kbd></button>
   </div>
 </div>
@@ -263,6 +265,11 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   <div class="row"><button class="btn go" data-close>Close</button></div>
 </div></div>
 
+<div class="modal hide" id="board"><div class="glass">
+  <h2 id="boardTitle">Best lines</h2>
+  <div id="boardBody"></div>
+  <div class="row"><button class="btn go" data-close>Done</button></div>
+</div></div>
 <div class="modal hide" id="locker"><div class="glass">
   <h2>Locker</h2>
   <div id="lockerBody"></div>
