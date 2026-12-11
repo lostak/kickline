@@ -186,3 +186,12 @@ test('landing quality: a straight landing is perfect, a crooked one is sloppy', 
   const land2 = run(s2, 1.5).find((e) => e.type === 'land');
   assert.ok(land2 && land2.sloppy && !land2.perfect);
 });
+
+test('pushing comes in strokes, one foot-plant event per 0.62 s stroke', () => {
+  const s = createSkater(w, { x: 0, z: 60, yaw: 0 });
+  const evs = run(s, 2, () => ({ ...emptyInput(), push: true }));
+  const n = evs.filter((e) => e.type === 'push').length;
+  assert.ok(n >= 3 && n <= 4, `pushes ${n}`);
+  run(s, 1);
+  assert.equal(s.pushPhase, 0, 'stroke finishes and the foot comes back up after letting go');
+});
