@@ -74,3 +74,22 @@ test('parks and combos feed achievements', () => {
   assert.ok(p.has('parks-5')); assert.ok(p.has('combo-10k'));
   assert.equal(p.stat('parks'), 5);
 });
+
+import { parkGoals } from '../src/daily.js';
+test('park goals are stable per park and stars merge across devices', () => {
+  const a = parkGoals('osm:123', 8000), b = parkGoals('osm:123', 8000), c = parkGoals('osm:999', 8000);
+  assert.deepEqual(a, b);
+  assert.equal(a.goals.length, 3);
+  assert.ok(a.goals[0].n >= 9500);
+  assert.ok(parkGoals('city:harbor-plaza', 8000, 'harbor-plaza').goals[1].label.startsWith('Land'));
+  const p = new Progress(null);
+  assert.equal(p.star('osm:1', 'score'), true);
+  assert.equal(p.star('osm:1', 'score'), false);
+  p.star('osm:1', 'trick'); p.star('osm:1', 'combo');
+  assert.equal(p.stat('stars'), 3); assert.equal(p.stat('fullParks'), 1);
+  assert.equal(p.xp, 270);
+  p.check(); assert.ok(p.has('stars-1'));
+  const q = new Progress(null); q.star('osm:2', 'trick'); q.star('osm:1', 'combo');
+  const m = mergeProgress(p.toJSON(), q.toJSON());
+  assert.equal(Object.values(m.stars).flat().length, 4);
+});
