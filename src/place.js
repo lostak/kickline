@@ -142,7 +142,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   let terrain = null;
   try { terrain = await loadTerrain(frameGuess, radius + 20, signal); } catch (e) { if (signal && signal.aborted) throw e; }
   // first assembly to learn the frame and footprint, then LiDAR over the footprint
-  let lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess), lidar: null, radius });
+  let args = { id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess), lidar: null, radius };
+  let lvl = assembleLevel(args);
   progress('Checking for LiDAR scans');
   let lidar = null;
   try {
@@ -150,7 +151,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     lidar = await loadLidar(lvl.frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal);
   } catch (e) { if (signal && signal.aborted) throw e; }
   if (lidar || terrain) {
-    lvl = assembleLevel({ id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar, radius });
+    args = { ...args, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar };
+    lvl = assembleLevel(args);
   }
   progress('Satellite imagery');
   let imagery = null;
@@ -165,7 +167,21 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       loadSurround(lvl.frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, signal }).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
       loadImagery(lvl.frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
     ]);
-    if (b || far) surround = { R: surroundR, buildings: b ? b.buildings : [], trees: b ? b.trees : [], imagery: far };
+    let sb = b ? b.buildings : [];
+    // the map server was too busy to send buildings: use the tile footprints instead, as solid buildings
+    if (!near && sb.length) {
+      const inBox = (q) => q.pts.every((p) => Math.abs(p.x) <= radius && Math.abs(p.z) <= radius);
+      const els = sb.filter((q) => inBox(q) && q.h0 <= 0 && !pointInPoly(0, 0, q.pts)).map((q, i) => ({
+        type: 'way', id: 9e12 + i, tags: { building: 'yes', height: String(q.h) },
+        geometry: [...q.pts, q.pts[0]].map((p) => lvl.frame.toGeo(p.x, p.z)),
+      }));
+      if (els.length) {
+        const re = assembleLevel({ ...args, around: args.around.concat(els) });
+        if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) { lvl = re; }
+      }
+      sb = sb.filter((q) => !inBox(q) || (lvl.buildings.length === 0 && !pointInPoly(0, 0, q.pts)));
+    }
+    if (b || far) surround = { R: surroundR, buildings: sb, trees: b ? b.trees : [], imagery: far };
   }
   return { ...lvl, imagery, surround, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
 }
