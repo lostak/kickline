@@ -5,6 +5,7 @@ import { rng } from './daily.js';
 import { forward } from './physics.js';
 import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
+import { Post } from './post.js';
 
 export const COLORS = {
   lime: 0xc8ff2e, concrete: 0xc9c3b8, park: 0xd8d2c6, asphalt: 0x34323d, deck: 0x2a2c3a,
@@ -130,6 +131,8 @@ export class Scene3D {
     const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
     if (this.sky && (q === 'low') !== !this.scene.environment) this.bakeEnvironment();
+    if (q === 'high' && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
+    else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
     this.sun.castShadow = q !== 'low';
     const ms = q === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -189,7 +192,7 @@ export class Scene3D {
       this.sun.color.set(0xfff1dc); this.sun.intensity = 2.6;
       this.sunOffset = new THREE.Vector3(35, 75, -45);
       this.rim.intensity = 0.25;
-      this.renderer.toneMappingExposure = 1.0;
+      this.renderer.toneMappingExposure = 0.88;
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
@@ -201,6 +204,7 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.05;
     }
     this.mood = m; this.hemiBase = this.hemi.intensity;
+    if (this.post) this.post.setMood(m);
     this.bakeEnvironment();
   }
 
@@ -770,7 +774,10 @@ export class Scene3D {
     this.sun.target.position.set(p.x, p.y, p.z);
   }
 
-  render() { if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); } this.renderer.render(this.scene, this.camera); }
+  render() { if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
+    this.renderer.render(this.scene, this.camera);
+  }
   // dynamic resolution (see perf.js): scale is a multiplier on the quality's pixel ratio cap
   setResScale(k) {
     this.resScale = k;
