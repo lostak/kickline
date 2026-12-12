@@ -716,6 +716,20 @@ function updatePlayCamera(dt) {
       : { x: s.pos.x - g.camDir.x * dist, y: s.pos.y + hgt, z: s.pos.z - g.camDir.z * dist };
   const hc = world.height(want.x, want.z);
   if (mode !== 3) want.y = Math.max(want.y, hc + (hc > s.pos.y + 0.5 ? 2.2 : 0.4));
+  // keep a clear line of sight: if a wall, ledge or building sits between you and the camera,
+  // pull the camera in front of it (and a touch higher) instead of looking through it
+  if (mode !== 3) {
+    const ex = s.pos.x, ey = s.pos.y + 1.0, ez = s.pos.z;
+    for (let i = 1; i <= 8; i++) {
+      const t = i / 8, x = ex + (want.x - ex) * t, z = ez + (want.z - ez) * t, y = ey + (want.y - ey) * t;
+      if (world.height(x, z) > y - 0.15) {
+        const k = Math.max(0.15, t - 0.14);
+        want.x = ex + (want.x - ex) * k; want.z = ez + (want.z - ez) * k;
+        want.y = Math.max(ey + (want.y - ey) * k, world.height(want.x, want.z) + 0.4) + 0.5;
+        break;
+      }
+    }
+  }
   if (!g.camPos) g.camPos = { ...want };
   // pool cam: on a vert air or lip trick the camera holds its spot down in the bowl and looks
   // up at you, instead of chasing you up the wall and ending up overhead
@@ -723,6 +737,7 @@ function updatePlayCamera(dt) {
   if (vertCam) { want.x = g.camPos.x; want.z = g.camPos.z; want.y = Math.min(g.camPos.y, s.pos.y + 0.6); }
   const c = Math.min(1, dt * (mode === 3 ? 30 : 8));
   g.camPos.x += (want.x - g.camPos.x) * c; g.camPos.y += (want.y - g.camPos.y) * Math.min(1, dt * (vertCam ? 2 : 5)); g.camPos.z += (want.z - g.camPos.z) * c;
+  if (mode !== 3) g.camPos.y = Math.max(g.camPos.y, world.height(g.camPos.x, g.camPos.z) + 0.3);   // never dip under a surface while easing
   cam.position.set(g.camPos.x, g.camPos.y, g.camPos.z);
   // a little speed kick in the field of view
   const fov = settings.fov + Math.min(12, hv * 0.45);
