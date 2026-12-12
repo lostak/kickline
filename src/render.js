@@ -809,6 +809,26 @@ function nameTag(text, color) {
   return sp;
 }
 
+// a popsicle deck: rounded nose and tail in plan, both ends kicked up, slight concave in the middle
+function deckGeometry() {
+  const g = new THREE.BoxGeometry(0.22, 0.022, 0.8, 4, 1, 24), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i); const z = p.getZ(i), az = Math.abs(z);
+    if (az > 0.3) { const u = (az - 0.3) / 0.1; x *= Math.sqrt(Math.max(0, 1 - u * u * 0.85)); y += (az - 0.3) * 0.55 + u * u * 0.012; }
+    y += (Math.abs(x) / 0.11) ** 2 * 0.006 * (az < 0.3 ? 1 : 0);
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const WHEEL_GEO = (() => {
+  const pts = [];
+  for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; pts.push(new THREE.Vector2(0.008 + 0.024 * Math.max(0, Math.cos(a)) ** 0.5, 0.018 * Math.sin(a))); }
+  return new THREE.LatheGeometry(pts, 14).rotateZ(Math.PI / 2);
+})();
+const SHOE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.75, 1); return g; })();
+const SOLE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.054, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.22, 1.02); return g; })();
+
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
@@ -816,15 +836,18 @@ export function buildSkater(look = {}) {
   const grip = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.95 });
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.8), [deckMat, deckMat, grip, deckMat, deckMat, deckMat]);
+  const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, grip, deckMat, deckMat, deckMat]);
   deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.4 });
   for (const z of [-0.27, 0.27]) {
-    const tr = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.035, 0.05), metal); tr.position.set(0, 0.065, z); board.add(tr);
+    const bp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.08), metal); bp.position.set(0, 0.079, z); board.add(bp);
+    const kp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8), metal); kp.position.set(0, 0.06, z); board.add(kp);
+    const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 8).rotateZ(Math.PI / 2), metal); hg.position.set(0, 0.034, z); board.add(hg);
+    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.028, 0.035), metal); hb.position.set(0, 0.044, z); hb.castShadow = true; board.add(hb);
     for (const x of [-0.09, 0.09]) {
-      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 12).rotateZ(Math.PI / 2), wheelMat);
-      wh.position.set(x, 0.03, z); board.add(wh);
+      const wh = new THREE.Mesh(WHEEL_GEO, wheelMat);
+      wh.position.set(x * 1.05, 0.03, z); board.add(wh);
     }
   }
   const body = new THREE.Group(); tilt.add(body);
@@ -833,6 +856,7 @@ export function buildSkater(look = {}) {
   const skin = new THREE.MeshStandardMaterial({ color: COLORS.skin, roughness: 0.7 });
   const beanie = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.8 });
   const shoe = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
+  const sole = new THREE.MeshStandardMaterial({ color: 0xd9d2c3, roughness: 0.85 });
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
@@ -843,17 +867,25 @@ export function buildSkater(look = {}) {
     const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
     const sn = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, SHIN - 0.06, 4, 8), pants); sn.position.y = -SHIN / 2; sn.castShadow = true; knee.add(sn);
     const foot = new THREE.Group(); tilt.add(foot);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), shoe); sh.position.set(0, 0.035, 0.03); sh.castShadow = true; foot.add(sh);
+    const sh = new THREE.Mesh(SHOE_GEO, shoe); sh.position.set(0, 0.042, 0.03); sh.castShadow = true; foot.add(sh);
+    const so = new THREE.Mesh(SOLE_GEO, sole); so.position.set(0, 0.011, 0.03); foot.add(so);
     body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
   const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 4, 10), hoodie); chest.position.y = 0.3; chest.scale.z = 1.25; chest.castShadow = true; torso.add(chest);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), skin); head.position.y = 0.7; torso.add(head);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 8), skin); neck.position.y = 0.6; torso.add(neck);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), skin); head.position.y = 0.7; head.scale.set(0.95, 1.08, 0.92); head.castShadow = true; torso.add(head);
+  // hood bunched behind the neck plus a ribbed hem make the hoodie read as one
+  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.045, 8, 14, Math.PI * 1.2), hoodie);
+  hood.rotation.set(Math.PI / 2, 0, Math.PI * 0.9); hood.position.set(-0.03, 0.58, 0); hood.castShadow = true; torso.add(hood);
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 12), hoodie); hem.scale.z = 1.25; hem.position.y = 0.05; torso.add(hem);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), pants); belt.scale.z = 1.25; belt.position.y = 0.01; torso.add(belt);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), beanie); cap.position.y = 0.72; torso.add(cap);
   const arms = [];
   for (const z of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(0, 0.5, z * 0.22);
     const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.46, 4, 8), hoodie); a.position.y = -0.27; a.castShadow = true; arm.add(a);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), skin); hand.position.y = -0.6; hand.scale.set(0.9, 1.15, 0.7); arm.add(hand);
     arm.rotation.x = z * 0.5; torso.add(arm); arms.push(arm);
   }
   // How the board sits on the rail for each grind: pitch (+ = nose down), yaw, roll, and where
