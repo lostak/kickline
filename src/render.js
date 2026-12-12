@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { forward } from './physics.js';
 import { featureBox } from './world.js';
+import { pointInPoly } from './geo.js';
 
 export const COLORS = {
   lime: 0xc8ff2e, concrete: 0xc9c3b8, park: 0xd8d2c6, asphalt: 0x34323d, deck: 0x2a2c3a,
@@ -77,6 +78,31 @@ function windowTex() {
     }
     g.globalAlpha = 1;
   });
+}
+
+// Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
+// specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
+const NOISE_GLSL = `
+float kH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float kN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(kH(i), kH(i + vec2(1, 0)), f.x), mix(kH(i + vec2(0, 1)), kH(i + vec2(1, 1)), f.x), f.y); }
+vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
+  vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
+  float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
+  float sp = kH(floor(p * 55.0));
+  vec3 c = base * (0.86 + 0.22 * m);
+  c -= step(0.965, sp) * 0.10; c += step(0.985, kH(floor(p * 55.0) + 7.0)) * 0.06;
+  float st = smoothstep(0.55, 0.85, kN(p * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
+  vec2 f = abs(fract(p / 4.0) - 0.5);
+  float j = abs(wn.y) > 0.6 ? smoothstep(0.488, 0.497, max(f.x, f.y)) : 0.0;
+  return c * (1.0 - j * 0.35);
+}`;
+function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
+    sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
+  };
+  return mat;
 }
 
 export class Scene3D {
@@ -194,10 +220,8 @@ export class Scene3D {
       tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
-    mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'attribute float conc;\nvarying float vConc;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvConc = conc;');
-      sh.fragmentShader = 'varying float vConc;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.72, 0.68), vConc);');
-    };
+    concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc');
+    const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
     const hb = (x, z) => w.height(x, z, true);
     const nat = (x, z) => w.natural(x, z);
     const pos = [], nor = [], uv = [], conc = [], idx = [];
@@ -216,7 +240,7 @@ export class Scene3D {
         const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz);
         nor.push(nx / l, (2 * e) / l, nz / l);
         const t = uvOf(x, z); uv.push(t[0], t[1]);
-        conc.push(built && Math.abs(y - nat(x, z)) > 0.02 ? 1 : 0);
+        conc.push(built && Math.abs(y - nat(x, z)) > 0.02 ? 1 : poly && pointInPoly(x, z, poly) ? 0.6 : 0);
       }
       for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
         const p = base + a * n + b;
@@ -431,8 +455,8 @@ export class Scene3D {
 
   buildBoxes() {
     const mats = {
-      concrete: new THREE.MeshStandardMaterial({ color: COLORS.concrete, roughness: 0.7 }),
-      step: new THREE.MeshStandardMaterial({ color: 0xb4ada2, roughness: 0.8 }),
+      concrete: concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]),
+      step: concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]),
       deck: new THREE.MeshStandardMaterial({ color: 0x6a7090, roughness: 0.5, metalness: 0.35 }),
     };
     for (const f of this.world.features) {
