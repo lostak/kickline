@@ -152,6 +152,7 @@ export class Scene3D {
       });
     }
     this.world = level.world;
+    this.skyline = null; this.farRing = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
     this.setMood(level.geo ? 'day' : 'dusk');
@@ -259,6 +260,21 @@ export class Scene3D {
     const S = geo.surround, inner = S && S.imagery ? S.R * 0.995 : w.size * 0.98;
     const far = new THREE.Mesh(new THREE.RingGeometry(inner, 2500, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 }));
     far.position.y = (w.base ? w.base(w.size, 0) : 0) - 0.3; this.L.add(far);
+    this.farRing = far;
+  }
+
+  // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
+  addSurround(S) {
+    if (!this.L || !S) return;
+    const drop = (o) => { if (!o) return; this.L.remove(o); o.geometry.dispose(); o.material.dispose(); };
+    drop(this.skyline); this.skyline = null;
+    if (S.imagery && this.farRing) {
+      const y = this.farRing.position.y; drop(this.farRing);
+      const far = new THREE.Mesh(new THREE.RingGeometry(S.R * 0.995, 2500, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 }));
+      far.position.y = y; this.L.add(far); this.farRing = far;
+    }
+    this.buildSurround(S);
+    this.applySettings(this.settings);
   }
 
   buildBuildings(geo) {
@@ -570,6 +586,7 @@ export class Scene3D {
       mesh.setColorAt(i, c);
     }
     this.L.add(mesh);
+    this.skyline = mesh;
   }
 
   // A faint glowing fence where the roamable circle ends.
