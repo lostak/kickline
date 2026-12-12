@@ -179,7 +179,7 @@ export class Scene3D {
     const u = this.sky.material.uniforms;
     if (m === 'day') {
       u.top.value.set(0x2f6fd6); u.mid.value.set(0x7fb0ec); u.hor.value.set(0xd9e6f2);
-      u.sunDir.value.set(0.35, 0.75, -0.45).normalize();
+      u.sunDir.value.set(0.35, 0.75, -0.45).normalize(); u.cloud.value = 0.9;
       this.scene.fog.color.set(0xc9d8e6); this.scene.fog.near = 160; this.scene.fog.far = 900;
       this.hemi.color.set(0xcfe0ff); this.hemi.groundColor.set(0x6b6152); this.hemi.intensity = 1.5;
       this.sun.color.set(0xfff1dc); this.sun.intensity = 2.6;
@@ -188,7 +188,7 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.0;
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
-      u.sunDir.value.set(-0.8, 0.12, -0.3).normalize();
+      u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
       this.scene.fog.color.set(COLORS.fog); this.scene.fog.near = 90; this.scene.fog.far = 520;
       this.hemi.color.set(0x8c9cff); this.hemi.groundColor.set(0x3a2a30); this.hemi.intensity = 1.15;
       this.sun.color.set(0xffc08a); this.sun.intensity = 2.6;
@@ -375,9 +375,26 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; varying vec3 vP; void main(){ float h=clamp(vP.y,0.,1.); vec3 c=mix(hor,mid,smoothstep(0.,.18,h)); c=mix(c,top,smoothstep(.18,.7,h)); float sun=pow(max(dot(vP,sunDir),0.),180.); c+=vec3(1.,.75,.45)*sun*1.4; gl_FragColor=vec4(c,1.); }',
+      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; varying vec3 vP;
+        float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        void main(){
+          float h = clamp(vP.y, 0., 1.);
+          vec3 c = mix(hor, mid, smoothstep(0., .18, h)); c = mix(c, top, smoothstep(.18, .7, h));
+          float sd = max(dot(vP, sunDir), 0.);
+          c += vec3(1., .75, .45) * (pow(sd, 180.) * 1.4 + pow(sd, 10.) * 0.18);
+          if (vP.y > 0.0 && cloud > 0.0) {
+            vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
+            float d = fbm(uv) ; float k = smoothstep(0.55 - cloud * 0.18, 0.85, d) * smoothstep(0.0, 0.12, vP.y);
+            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), pow(sd, 3.0));
+            vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
+            c = mix(c, shade, k * 0.85);
+          }
+          gl_FragColor = vec4(c, 1.);
+        }`,
     }));
     sky.renderOrder = -1;
     s.add(sky);
@@ -707,7 +724,7 @@ export class Scene3D {
     this.sun.target.position.set(p.x, p.y, p.z);
   }
 
-  render() { this.renderer.render(this.scene, this.camera); }
+  render() { if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); } this.renderer.render(this.scene, this.camera); }
   // dynamic resolution (see perf.js): scale is a multiplier on the quality's pixel ratio cap
   setResScale(k) {
     this.resScale = k;
