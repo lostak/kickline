@@ -127,6 +127,9 @@ export class Scene3D {
     this.prCap = pr;
     this.renderer.setPixelRatio(pr * (this.resScale || 1));
     this.renderer.shadowMap.enabled = q !== 'low';
+    const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
+    if (this.sky && (q === 'low') !== !this.scene.environment) this.bakeEnvironment();
     this.sun.castShadow = q !== 'low';
     const ms = q === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -197,7 +200,33 @@ export class Scene3D {
       this.rim.intensity = 0.6;
       this.renderer.toneMappingExposure = 1.05;
     }
-    this.mood = m;
+    this.mood = m; this.hemiBase = this.hemi.intensity;
+    this.bakeEnvironment();
+  }
+
+  // Image-based lighting from our own sky: rails, glass towers and glossy decks reflect the real sky
+  // colours, and shadowed sides pick up soft sky light. Baked once per mood (a few ms), not per frame.
+  bakeEnvironment() {
+    if (this.hemiBase) this.hemi.intensity = this.hemiBase;
+    if (this.settings && this.settings.quality === 'low') { this.scene.environment = null; return; }
+    try {
+      if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
+      const es = new THREE.Scene();
+      const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
+      es.add(sky);
+      // a dim ground half, so reflections below the horizon aren't sky-blue
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.mood === 'day' ? 0x6f6a60 : 0x2a2230 }));
+      ground.position.y = -40; es.add(ground);
+      const cloud = this.sky.material.uniforms.cloud.value; this.sky.material.uniforms.cloud.value = 0;
+      const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
+      this.sky.material.uniforms.cloud.value = cloud;
+      ground.geometry.dispose(); ground.material.dispose();
+      if (this.envRT) this.envRT.dispose();
+      this.envRT = rt;
+      this.scene.environment = rt.texture;
+      this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
+      if (this.hemiBase) this.hemi.intensity = this.hemiBase * 0.8;
+    } catch (e) { this.scene.environment = null; }
   }
 
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
