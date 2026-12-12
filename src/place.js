@@ -155,24 +155,30 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     args = { ...args, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar };
     lvl = assembleLevel(args);
   }
+  // the neighbourhood past the roamable area (real buildings, trees, low-res aerial ground; scenery only)
+  // starts now, alongside the imagery. When the park has its own buildings it finishes in the background,
+  // after you're already skating; when the map server failed, we wait for it to make solid buildings.
+  const near = lvl.buildings.length > 0;
+  let surroundP = null;
+  if (surroundR > radius) {
+    const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
+    surroundP = Promise.all([
+      loadSurround(lvl.frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, signal }).catch(() => null),
+      loadImagery(lvl.frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(() => null),
+    ]).then(([sb, far]) => (sb || far ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far } : null));
+  }
   progress('Satellite imagery');
   let imagery = null;
   try { imagery = await loadImagery(lvl.frame, radius + 10, imageryZoom, signal, progress, maxTexture); } catch (e) { if (signal && signal.aborted) throw e; }
-  // the neighbourhood past the roamable area: real buildings + low-res aerial ground (scenery only)
   let surround = null;
-  if (surroundR > radius) {
+  if (surroundP && !near) {
     progress('Building the neighbourhood');
-    const near = lvl.buildings.length > 0;
-    const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
-    const [b, far] = await Promise.all([
-      loadSurround(lvl.frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, signal }).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
-      loadImagery(lvl.frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch((e) => { if (signal && signal.aborted) throw e; return null; }),
-    ]);
-    let sb = b ? b.buildings : [];
+    surround = await surroundP; surroundP = null;
+    if (signal && signal.aborted) throw new Error('aborted');
     // the map server was too busy to send buildings: use the tile footprints instead, as solid buildings
-    if (!near && sb.length) {
+    if (surround && surround.buildings.length) {
       const inBox = (q) => q.pts.every((p) => Math.abs(p.x) <= radius && Math.abs(p.z) <= radius);
-      const els = sb.filter((q) => inBox(q) && q.h0 <= 0 && !pointInPoly(0, 0, q.pts)).map((q, i) => ({
+      const els = surround.buildings.filter((q) => inBox(q) && q.h0 <= 0 && !pointInPoly(0, 0, q.pts)).map((q, i) => ({
         type: 'way', id: 9e12 + i, tags: { building: 'yes', height: String(q.h) },
         geometry: [...q.pts, q.pts[0]].map((p) => lvl.frame.toGeo(p.x, p.z)),
       }));
@@ -180,11 +186,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
         const re = assembleLevel({ ...args, around: args.around.concat(els) });
         if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) { lvl = re; }
       }
-      sb = sb.filter((q) => !inBox(q) || (lvl.buildings.length === 0 && !pointInPoly(0, 0, q.pts)));
+      surround.buildings = surround.buildings.filter((q) => !inBox(q) || (lvl.buildings.length === 0 && !pointInPoly(0, 0, q.pts)));
     }
-    if (b || far) surround = { R: surroundR, buildings: sb, trees: b ? b.trees : [], imagery: far };
   }
-  return { ...lvl, imagery, surround, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
+  return { ...lvl, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
 }
 
 // The terrain grid was sampled in an unrotated frame; wrap it to answer in another frame.

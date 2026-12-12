@@ -182,6 +182,11 @@ async function skatePlace(p, mode) {
     await new Promise((r) => setTimeout(r, 30));
     scene.setLevel(level);
     startSpot(level.spot, mode);
+    // the neighbourhood arrives after you've started skating
+    if (lv.surroundP) {
+      const mine = level;
+      lv.surroundP.then((S) => { if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; scene.addSurround(S); } });
+    }
   } catch (e) {
     if (ctrl.signal.aborted) return;
     $('lStep').textContent = 'Could not load this place (' + (e.message || 'network') + '). Try again, or pick another park.';
