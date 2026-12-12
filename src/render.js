@@ -131,7 +131,8 @@ export class Scene3D {
     const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
     if (this.sky && (q === 'low') !== !this.scene.environment) this.bakeEnvironment();
-    if (q === 'high' && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
+    if (q !== 'high') this.postAuto = false;
+    if (q === 'high' && !this.post && !this.postAuto) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
     else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
     this.sun.castShadow = q !== 'low';
     const ms = q === 'high' ? 2048 : 1024;
@@ -780,6 +781,8 @@ export class Scene3D {
   }
   // dynamic resolution (see perf.js): scale is a multiplier on the quality's pixel ratio cap
   setResScale(k) {
+    // a slow GPU sheds the bloom pass before the picture gets too soft; it stays off this session
+    if (this.post && k < 0.62) { this.post.dispose(); this.post = null; this.postAuto = true; }
     this.resScale = k;
     const pr = Math.max(0.5, (this.prCap || 1) * k);
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
