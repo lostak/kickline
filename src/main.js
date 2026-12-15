@@ -55,7 +55,7 @@ const crew = new Crew({
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
-const sound = new Sound();
+const sound = new Sound().bindPage();
 const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
 const daily = dailyChallenge(today, DAILY_POOL);
@@ -806,6 +806,7 @@ function frame(now) {
       }
       sound.roll(s.grounded && !s.grind && s.bail <= 0 ? Math.hypot(s.vel.x, s.vel.z) : 0);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
+      sound.tick();                                  // renew the loop leases; they fade if frames stop
       updatePlayCamera(dt);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
