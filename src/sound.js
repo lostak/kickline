@@ -1,10 +1,25 @@
 // Tiny synthesized sound: wheel roll, pop, land, grind, bank. No audio files.
+//
+// Never let the game's noise outlive the game:
+// - The looping beds (roll, grind, scrape, wind) run on a lease. Every time the game sets one, the
+//   audio thread is also told to fade it to silence LEASE seconds later. The game renews the lease
+//   each frame through tick(), so if frames stop (tab hidden, menu open, page frozen or hung, browser
+//   closing) the loops fade out by themselves without needing the page's code to run again.
+// - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
+//   closes it when the page is unloaded.
+export const LEASE = 0.35;
+const LOOPS = ['roll', 'grind', 'scrape', 'wind'];
+const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1 };
+
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; }
+  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0 }; }
 
   wake(enabled) {
     this.on = enabled;
-    if (!enabled || this.ctx) { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.asleep = false;
+    if (!enabled) { this.idle(); this.suspend(); return; }
+    if (this.ctx) { this.resumeCtx(); return; }
     try {
       const C = window.AudioContext || window.webkitAudioContext;
       if (!C) return;
@@ -21,8 +36,47 @@ export class Sound {
     } catch { this.ctx = null; }
   }
 
-  enabled(v) { this.on = v; if (this.master) this.master.gain.value = v ? 0.5 : 0; }
-  idle() { this.roll(0); for (const g of [this.grindG, this.scrapeG, this.windG]) if (g) g.gain.value = 0; }
+  enabled(v) {
+    this.on = v; if (this.master) this.master.gain.value = v ? 0.5 : 0;
+    if (!v) { this.idle(); this.suspend(); } else if (!this.asleep) this.resumeCtx();
+  }
+  idle() { for (const k of LOOPS) this.want[k] = 0; this.tick(); }
+
+  // Renew every loop's lease. Call once per game frame while a session is being played.
+  tick() { for (const k of LOOPS) this.hold(k); }
+  set(k, v) { this.want[k] = v; this.hold(k); }
+  hold(k) {
+    const g = this[k + 'G']; if (!g || !this.ctx) return;
+    const p = g.gain, t = this.ctx.currentTime;
+    p.cancelScheduledValues(t);
+    p.setTargetAtTime(this.on && !this.asleep ? this.want[k] : 0, t, TC[k]);
+    p.setTargetAtTime(0, t + LEASE, 0.06);              // dead man's switch, run by the audio thread
+  }
+  live() { return !!this.ctx && this.on && !this.asleep && this.ctx.state === 'running'; }
+
+  // ---- page lifecycle ----
+  suspend() { const c = this.ctx; if (c && c.state === 'running' && c.suspend) c.suspend().catch(() => {}); }
+  resumeCtx() { const c = this.ctx; if (c && this.on && !this.asleep && c.state === 'suspended' && c.resume) c.resume().catch(() => {}); }
+  sleep() { this.asleep = true; this.idle(); this.suspend(); }
+  rouse() { this.asleep = false; this.resumeCtx(); }
+  shut() {
+    this.asleep = true; this.idle();
+    const c = this.ctx; this.ctx = null; this.master = null;
+    for (const k of LOOPS) this[k + 'G'] = null;
+    if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
+  }
+  bindPage(win = window, doc = win.document) {
+    const visible = () => !doc.hidden && (!doc.hasFocus || doc.hasFocus());
+    doc.addEventListener('visibilitychange', () => { if (doc.hidden) this.sleep(); else if (visible()) this.rouse(); });
+    win.addEventListener('blur', () => this.sleep());
+    win.addEventListener('focus', () => { if (!doc.hidden) this.rouse(); });
+    doc.addEventListener('freeze', () => this.sleep());
+    win.addEventListener('pagehide', (e) => { if (e && e.persisted) this.sleep(); else this.shut(); });
+    win.addEventListener('beforeunload', () => this.sleep());
+    win.addEventListener('pageshow', (e) => { if (e && e.persisted && visible()) this.rouse(); });
+    if (doc.hidden) this.asleep = true;
+    return this;
+  }
 
   loop(freq, type, gain) {
     const ctx = this.ctx, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -32,7 +86,7 @@ export class Sound {
   }
 
   burst(freq, type, dur, vol) {
-    if (!this.ctx || !this.on) return;
+    if (!this.live()) return;
     const ctx = this.ctx, t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -40,17 +94,17 @@ export class Sound {
   }
 
   tone(freq, dur, vol, type = 'triangle') {
-    if (!this.ctx || !this.on) return;
+    if (!this.live()) return;
     const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
   }
 
-  roll(speed) { if (this.rollG) this.rollG.gain.setTargetAtTime(this.on ? Math.min(0.35, speed / 30) : 0, this.ctx.currentTime, 0.05); }
-  grind(on) { if (this.grindG) this.grindG.gain.setTargetAtTime(on && this.on ? 0.12 : 0, this.ctx.currentTime, 0.03); }
-  scrape(on) { if (this.scrapeG) this.scrapeG.gain.setTargetAtTime(on && this.on ? 0.16 : 0, this.ctx.currentTime, 0.04); }
-  wind(v) { if (this.windG) this.windG.gain.setTargetAtTime(this.on ? Math.min(0.12, Math.max(0, v - 6) / 80) : 0, this.ctx.currentTime, 0.1); }
+  roll(speed) { this.set('roll', Math.min(0.35, speed / 30)); }
+  grind(on) { this.set('grind', on ? 0.12 : 0); }
+  scrape(on) { this.set('scrape', on ? 0.16 : 0); }        // powerslide
+  wind(v) { this.set('wind', Math.min(0.12, Math.max(0, v - 6) / 80)); }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
   push() { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }   // shoe scuffing the ground
