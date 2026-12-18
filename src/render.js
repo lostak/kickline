@@ -190,8 +190,8 @@ function groundDetail(mat) {
           float clump = kN(p * 1.3) * 0.6 + kN(p * 4.1) * 0.4;
           vec3 grass = c0 * (0.72 + 0.5 * blade) * (0.85 + 0.3 * clump);
           grass = mix(grass, grass * vec3(1.08, 1.0, 0.72), smoothstep(0.65, 0.9, kN(p * 0.35 + 7.0)) * 0.6);
-          float grit = kH(floor(p * 60.0)); float crack = smoothstep(0.035, 0.0, abs(kN(p * 0.9) - 0.5)) * 0.25;
-          vec3 paved = c0 * (0.9 + 0.18 * grit) * (1.0 - crack) * (0.94 + 0.12 * kN(p * 2.3));
+          float grit = kH(floor(p * 60.0));
+          vec3 paved = c0 * (0.9 + 0.18 * grit) * (0.94 + 0.12 * kN(p * 2.3));
           diffuseColor.rgb = mix(c0, mix(paved, grass, green), near * (1.0 - vConc));
         } }`);
   };
