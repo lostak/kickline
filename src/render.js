@@ -107,10 +107,10 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
 }
 
 // A lumpy broadleaf crown: a few overlapping blobs with jittered corners, about 1 m in radius.
-function crownGeometry(detail = 1) {
+function crownGeometry(detail = 1, blobs = 5) {
   const r = rng(77), parts = [[0, 0, 0, 0.82], [0.42, -0.12, 0.18, 0.6], [-0.36, -0.08, -0.26, 0.62], [0.05, 0.34, -0.1, 0.58], [-0.1, -0.2, 0.42, 0.55]];
   const pos = [];
-  for (const [x, y, z, k] of parts) {
+  for (const [x, y, z, k] of parts.slice(0, blobs)) {
     const g = new THREE.IcosahedronGeometry(k, detail).toNonIndexed(), p = g.attributes.position;
     const jit = new Map();
     for (let i = 0; i < p.count; i++) {
@@ -124,6 +124,14 @@ function crownGeometry(detail = 1) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
   return g;
+}
+
+// Four stable 0..1 numbers for a tree at (x, z), so a tree looks the same on every visit.
+function treeHash(x, z) {
+  let a = (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663);
+  const out = [];
+  for (let i = 0; i < 4; i++) { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); a ^= a >>> 15; out.push((a >>> 0) / 4294967296); }
+  return out;
 }
 
 // Points along a polyline no more than `step` apart, so ribbons follow the terrain.
@@ -471,24 +479,43 @@ export class Scene3D {
   }
 
   // Trees: mapped ones plus the ones read from the satellite photo (src/canopy.js), each sized to
-  // its real crown. One instanced draw for trunks, one for crowns; lumpy crowns, varied greens.
+  // its real crown. Grouped into 8 pie slices x 2 rings so the camera skips what it can't see; the
+  // near ring gets lumpy, shadow-casting crowns, the far ring cheap ones without shadows.
   buildTrees(geo) {
     const T = geo.trees || [];
     if (!T.length) return;
-    const N = T.length, w = this.world;
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.17, 1, 6, 1, true).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4e3d2c, roughness: 1 }), N);
-    const crown = new THREE.InstancedMesh(crownGeometry(this.settings.quality === 'low' ? 0 : 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: true }), N);
+    const w = this.world, low = this.settings.quality === 'low';
+    const NEAR = 110, SECT = 8;
+    const geoms = {
+      crown: [crownGeometry(low ? 0 : 1, low ? 3 : 5), crownGeometry(0, 3)],
+      trunk: [new THREE.CylinderGeometry(0.1, 0.17, 1, 6, 1, true).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.1, 0.17, 1, 4, 1, true).translate(0, 0.5, 0)],
+    };
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: true });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4e3d2c, roughness: 1 });
+    const groups = new Map();
+    for (const t of T) {
+      const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
+      const sl = Math.min(SECT - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * SECT));
+      const key = ring * SECT + sl;
+      if (!groups.has(key)) groups.set(key, { ring, list: [] });
+      groups.get(key).list.push(t);
+    }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-    const r = rng(5 + N);
-    T.forEach((t, i) => {
-      const cr = t.r || 2.4, y = w.height(t.x, t.z), stem = 1.6 + cr * 0.55 + r() * 0.8;
-      q.setFromAxisAngle(up, r() * Math.PI * 2);
-      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(cr * 0.55 + 0.4, stem + cr * 0.5, cr * 0.55 + 0.4)); trunk.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(t.x, y + stem + cr * 0.62, t.z), q, new THREE.Vector3(cr, cr * (0.78 + r() * 0.3), cr)); crown.setMatrixAt(i, m);
-      col.setHSL(0.24 + r() * 0.07, 0.34 + r() * 0.16, 0.2 + r() * 0.09); crown.setColorAt(i, col);
-    });
-    trunk.castShadow = crown.castShadow = true; crown.receiveShadow = true;
-    this.L.add(trunk, crown);
+    for (const { ring, list } of groups.values()) {
+      const N = list.length;
+      const trunk = new THREE.InstancedMesh(geoms.trunk[ring], trunkMat, N);
+      const crown = new THREE.InstancedMesh(geoms.crown[ring], crownMat, N);
+      list.forEach((t, i) => {
+        const h = treeHash(t.x, t.z), cr = t.r || 2.4, y = w.height(t.x, t.z), stem = 1.6 + cr * 0.55 + h[0] * 0.8;
+        q.setFromAxisAngle(up, h[1] * Math.PI * 2);
+        m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(cr * 0.55 + 0.4, stem + cr * 0.5, cr * 0.55 + 0.4)); trunk.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(t.x, y + stem + cr * 0.62, t.z), q, new THREE.Vector3(cr, cr * (0.78 + h[2] * 0.3), cr)); crown.setMatrixAt(i, m);
+        col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09); crown.setColorAt(i, col);
+      });
+      trunk.computeBoundingSphere(); crown.computeBoundingSphere();
+      trunk.castShadow = crown.castShadow = ring === 0 && !low; crown.receiveShadow = ring === 0;
+      this.L.add(trunk, crown);
+    }
   }
 
   // Real roads drawn as asphalt with their lane markings, over the (blurry up close) photo.
