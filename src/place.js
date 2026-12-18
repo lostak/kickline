@@ -220,7 +220,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const useEarly = early && distM(early.c, c) <= slack;
   if (early && !useEarly) { earlyCtl.abort(); if (signal) signal.removeEventListener('abort', stopEarly); }
   const aroundP = baked ? Promise.resolve(within(baked.around, c, radius * 1.15))
-    : loadAround(c, radius * 1.15, signal, progress, { deadline, ...(useEarly ? { big: early.p.then((els) => els && within(els, c, radius * 1.15)), since: t0 } : {}) });
+    : loadAround(c, radius * 1.15, signal, progress, { deadline, ...(useEarly ? { big: early.p.then((els) => (els && !els.failed ? within(els, c, radius * 1.15) : els)), since: t0 } : {}) });
   const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
   const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
   const imageryP = loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
