@@ -7,6 +7,7 @@ import { forward } from './physics.js';
 import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
+import { junctions, crosswalks, crosswalkQuads, junctionClear } from './streetscape.js';
 
 export const COLORS = {
   lime: 0xc8ff2e, concrete: 0xc9c3b8, park: 0xd8d2c6, asphalt: 0x34323d, deck: 0x2a2c3a,
@@ -135,6 +136,27 @@ function treeHash(x, z) {
   return out;
 }
 
+// One street lamp (8 m, arm toward +z) as a single geometry: plinth, tapered pole, arm. Instances scale y.
+export const LAMP_H = 8;
+export function lampGeometry(low = false) {
+  const sides = low ? 5 : 8;
+  const parts = [
+    new THREE.CylinderGeometry(0.15, 0.18, 0.55, sides).translate(0, 0.275, 0),
+    new THREE.CylinderGeometry(0.055, 0.095, LAMP_H, sides, 1, true).translate(0, LAMP_H / 2, 0),
+    new THREE.BoxGeometry(0.07, 0.07, 1.6).rotateX(-0.12).translate(0, LAMP_H - 0.1, 0.8),
+  ];
+  const pos = [], nor = [];
+  for (const g of parts) {
+    const n = g.index ? g.toNonIndexed() : g;
+    pos.push(...n.attributes.position.array); nor.push(...n.attributes.normal.array);
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
 const ROAD_LIFT = 0.06;
 
@@ -149,7 +171,7 @@ function densify(pts, step) {
 }
 
 // A painted line `off` metres from a road's centre, `wd` wide; dashed (3 m paint, `dash` m gap) or solid.
-function ribbonLine(out, line, nrm, off, wd, dash, yb) {
+function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
   let along = 0;
   for (let i = 0; i < line.length - 1; i++) {
     const a = line[i], b = line[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
@@ -164,6 +186,10 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb) {
     }
     for (const [p0, p1] of pieces) {
       const t0 = p0 / L, t1 = p1 / L;
+      if (skip) {
+        const tm = (t0 + t1) / 2;
+        if (skip(a.x + (b.x - a.x) * tm, a.z + (b.z - a.z) * tm)) continue;
+      }
       const n0 = [nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t0, nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t0];
       const n1 = [nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t1, nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t1];
       const c0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 }, c1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
@@ -277,6 +303,7 @@ export class Scene3D {
       this.buildBuildings(level.geo);
       this.buildRoads(level.geo);
       this.buildTrees(level.geo);
+      this.buildLamps(level.geo);
       this.buildStreetBits(level.geo);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
@@ -315,6 +342,7 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.05;
     }
     this.mood = m; this.hemiBase = this.hemi.intensity;
+    if (this.lampGlass) this.lampGlass.emissiveIntensity = m === 'day' ? 0.05 : 2.2;
     if (this.post) this.post.setMood(m);
     this.bakeEnvironment();
   }
@@ -567,6 +595,35 @@ export class Scene3D {
     }
   }
 
+  // Street lamps (streetscape.js places them): a pole, a plinth and an arm reaching over the road, with
+  // the lamp head separate so it can glow at dusk. Four quadrant groups so off-screen ones are culled.
+  buildLamps(geo) {
+    const L = geo.lamps || [];
+    this.lampGlass = null;
+    if (!L.length) return;
+    const w = this.world, low = this.settings && this.settings.quality === 'low';
+    const pole = lampGeometry(low), head = new THREE.BoxGeometry(0.34, 0.12, 0.62).translate(0, LAMP_H - 0.24, 1.78);
+    const metal = new THREE.MeshStandardMaterial({ color: 0x8d9196, metalness: 0.6, roughness: 0.45 });
+    const dusk = this.mood && this.mood !== 'day';
+    const glass = new THREE.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.3, emissive: 0xffd9a0, emissiveIntensity: dusk ? 2.2 : 0.05 });
+    this.lampGlass = glass;
+    const quads = [[], [], [], []];
+    for (const l of L) quads[(l.x >= 0 ? 1 : 0) + (l.z >= 0 ? 2 : 0)].push(l);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (const list of quads) {
+      if (!list.length) continue;
+      const P = new THREE.InstancedMesh(pole, metal, list.length), H = new THREE.InstancedMesh(head, glass, list.length);
+      list.forEach((l, i) => {
+        q.setFromAxisAngle(up, Math.atan2(l.ax, l.az));
+        m.compose(new THREE.Vector3(l.x, w.height(l.x, l.z, true) - 0.05, l.z), q, new THREE.Vector3(1, l.h / LAMP_H, 1));
+        P.setMatrixAt(i, m); H.setMatrixAt(i, m);
+      });
+      P.computeBoundingSphere(); H.computeBoundingSphere();
+      P.castShadow = !low; P.receiveShadow = true;
+      this.L.add(P, H);
+    }
+  }
+
   // Real roads drawn as asphalt with their lane markings, over the (blurry up close) photo.
   buildRoads(geo) {
     const roads = geo.roads || [];
@@ -575,6 +632,8 @@ export class Scene3D {
     const R = w.size + 20;
     const pos = [], uv = [], idx = [], mk = { yellow: [], white: [] };
     const US = geo.region === 'na';
+    const js = geo.junctions || junctions(roads);
+    const clear = junctionClear(js, roads);
     for (const rd of roads) {
       const line = densify(rd.pts, 2.5);
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
@@ -610,11 +669,18 @@ export class Scene3D {
       if (!major || rd.hw < 3) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';
-        if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb); }
-        else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb);
+        if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb, clear); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb, clear); }
+        else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb, clear);
       } else if (lanes >= 2) {
-        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb);
+        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
       }
+    }
+    // crosswalks and stop lines at junctions with a major road
+    const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
+    const okAt = (x, z) => Math.hypot(x, z) < w.size - 2 && !(poly && pointInPoly(x, z, poly));
+    for (const qd of crosswalkQuads(crosswalks(roads, js, geo.region, okAt))) {
+      const v = qd.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.014, p.z]);
+      mk.white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]);
     }
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
