@@ -51,10 +51,23 @@ export async function decodePNG(buf) {
 }
 
 // Replace any height more than `tol` metres off the median of its 8 neighbours (bit-flip spikes) with that median.
+// Fast path (load time, Dec 18 2026: this sorted 8 numbers for each of ~600k heights, 170 ms on a
+// phone-speed CPU): the median lies between the neighbours' min and max, so a height with
+// max - tol <= v <= min + tol is within tol of it whatever it is: no sort needed. Same output.
 export function despike(vals, w, h, tol = 60) {
   const out = Float32Array.from(vals), nb = [];
   let fixed = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = vals[y * w + x];
+    let lo = Infinity, hi = -Infinity;
+    for (let dy = -1; dy <= 1; dy++) {
+      const yy = y + dy; if (yy < 0 || yy >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx; if ((!dx && !dy) || xx < 0 || xx >= w) continue;
+        const n = vals[yy * w + xx]; if (n < lo) lo = n; if (n > hi) hi = n;
+      }
+    }
+    if (v >= hi - tol && v <= lo + tol) continue;
     nb.length = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue;
