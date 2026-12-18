@@ -103,7 +103,8 @@ test('loadPlace: an OSM park, its neighbourhood and Terrarium ground become a pl
     assert.ok(lv.world.normal(st.x, st.z).y > 0.95);
     const b = lv.buildings.find((x) => x.id === 10).pts, cx = b.reduce((s, p) => s + p.x, 0) / b.length, cz = b.reduce((s, p) => s + p.z, 0) / b.length;
     assert.ok(lv.world.height(cx, cz) > 8);
-    assert.deepEqual(steps.slice(0, 4), ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Fetching terrain', 'Checking for LiDAR scans']);
+    // terrain, LiDAR and imagery download alongside the neighbourhood now (perf, Dec 18 2026)
+    assert.deepEqual(steps.slice(0, 3), ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Shaping the ground']);
     assert.equal(steps.at(-1), 'Satellite imagery');
     assert.ok(RADIUS > 200);
   });
