@@ -149,6 +149,18 @@ export function lampGeometry(low = false) {
   return mergeParts(parts);
 }
 
+// A fire hydrant, 0.8 m tall: flange, barrel, bonnet, two hose nozzles.
+export function hydrantGeometry(low = false) {
+  const n = low ? 6 : 10;
+  return mergeParts([
+    new THREE.CylinderGeometry(0.17, 0.17, 0.05, n).translate(0, 0.165, 0),
+    new THREE.CylinderGeometry(0.12, 0.13, 0.5, n).translate(0, 0.42, 0),
+    new THREE.CylinderGeometry(0.15, 0.15, 0.05, n).translate(0, 0.69, 0),
+    new THREE.SphereGeometry(0.12, n, low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.7, 0),
+    new THREE.CylinderGeometry(0.05, 0.05, 0.34, low ? 5 : 8).rotateZ(Math.PI / 2).translate(0, 0.5, 0),
+  ]);
+}
+
 // Traffic light lenses: where the lit one sits on the head, and its colour
 const LENS_Y = { red: 0.32, yellow: 0, green: -0.32 };
 const LENS_COL = { red: 0xff3b2f, yellow: 0xffc21a, green: 0x3cff8a };
@@ -336,6 +348,7 @@ export class Scene3D {
       this.buildLamps(level.geo);
       this.buildCars(level.geo);
       this.buildTraffic(level.geo);
+      this.buildFurniture(level.geo);
       this.buildStreetBits(level.geo);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
@@ -682,6 +695,23 @@ export class Scene3D {
       B.castShadow = D.castShadow = !low; B.receiveShadow = true;
       this.L.add(B, D);
     }
+  }
+
+  // Fire hydrants and trash cans at the corners (streetscape.js cornerFurniture): one instanced mesh each.
+  buildFurniture(geo) {
+    const F = geo.furniture;
+    if (!F) return;
+    const w = this.world, low = this.settings && this.settings.quality === 'low';
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    const put = (list, geom, mat) => {
+      if (!list.length) return;
+      const I = new THREE.InstancedMesh(geom, mat, list.length);
+      list.forEach((p, i) => { q.setFromAxisAngle(up, ((p.x * 7.3 + p.z * 3.1) % 6.28)); m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true), p.z), q, one); I.setMatrixAt(i, m); });
+      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
+      this.L.add(I);
+    };
+    put(F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
+    put(F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
   }
 
   // Traffic signals (pole, mast arm over the lanes, signal head with a lit lens) and stop signs.

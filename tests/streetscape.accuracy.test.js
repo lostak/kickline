@@ -2,9 +2,9 @@
 // buildRoads, the lamp meshes, and lamps as solid poles in a real assembled level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW } from '../src/streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, cornerFurniture, crossingAt } from '../src/streetscape.js';
 import { SIDEWALK_W, sidewalkSides } from '../src/streets.js';
-import { Scene3D, LAMP_H, carGeometry } from '../src/render.js';
+import { Scene3D, LAMP_H, carGeometry, hydrantGeometry } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';
 
@@ -165,6 +165,8 @@ test('lamps in a real level: solid poles beside the streets, never in a building
   }
   assert.equal(lvl.traffic.signals.length, 0);
   assert.equal(lvl.traffic.signs.length, 2);
+  assert.equal(lvl.furniture.hydrants.length, 1);
+  for (const q of lvl.furniture.hydrants) assert.ok(Math.abs(lvl.world.height(q.x, q.z) - 0.8) < 1e-6, 'hydrant is solid');
   for (const q of lvl.traffic.signs) assert.ok(Math.abs(lvl.world.height(q.x, q.z) - 2.5) < 1e-6, 'sign post is solid');
 });
 
@@ -292,4 +294,33 @@ test('traffic lights cycle green 13 s, yellow 3 s, red; crossing roads are never
   assert.ok(Math.abs(yr - yg - 0.64) < 1e-5, 'red lens 64 cm above green');
   assert.ok(cg[1] > cg[0] && cr[0] > cr[1], 'green then red');
   assert.equal(ctx.signalTick(tr), false, 'no change, no rewrite');
+});
+
+test('corner furniture: a hydrant at the curb past a crossing (North America), trash cans at main-road corners', () => {
+  const R = cross('tertiary', 'residential'), js = junctions(R);
+  const f = cornerFurniture(R, js, { region: 'na' });
+  assert.equal(f.hydrants.length, 1); assert.equal(f.bins.length, 1);
+  const [h] = f.hydrants, [b] = f.bins;
+  // the hydrant stands 45 cm in from the curb face, just past the crossing on its arm
+  const onX = Math.abs(h.z) < Math.abs(h.x);
+  const hw = onX ? 4.5 : 3.5, along = onX ? Math.abs(h.x) : Math.abs(h.z), across = onX ? Math.abs(h.z) : Math.abs(h.x);
+  assert.ok(Math.abs(across - (hw + 0.45)) < 1e-6, `hydrant ${across} m from the centreline`);
+  const arm = js[0].arms.find((a) => (onX ? Math.abs(a.dx) > 0.9 && Math.sign(a.dx) === Math.sign(h.x) : Math.abs(a.dz) > 0.9 && Math.sign(a.dz) === Math.sign(h.z)));
+  assert.ok(Math.abs(along - (crossingAt(R, js[0], arm) + CROSSWALK_W / 2 + 2)) < 1e-6);
+  const bOnX = Math.abs(b.z) < Math.abs(b.x), bhw = bOnX ? 4.5 : 3.5;
+  assert.ok(Math.abs((bOnX ? Math.abs(b.z) : Math.abs(b.x)) - (bhw + SIDEWALK_W - 0.45)) < 1e-6, 'bin at the back of the sidewalk');
+  assert.equal(cornerFurniture(R, js, { region: 'world' }).hydrants.length, 0, 'hydrant look is North American');
+  const quiet = cross('residential', 'residential');
+  const q = cornerFurniture(quiet, junctions(quiet), { region: 'na' });
+  assert.equal(q.hydrants.length, 1); assert.equal(q.bins.length, 0);
+  assert.equal(cornerFurniture(R, js, { ok: () => false }).hydrants.length, 0);
+  // never on a driveway
+  const cuts = R.map(() => [[-1e9, 1e9, 1], [-1e9, 1e9, -1]]);
+  assert.equal(cornerFurniture(R, js, { cuts }).hydrants.length, 0);
+  // meshes: one instance each, hydrant 0.8 m tall
+  const ctx = { world: { size: 200, base: () => 0, height: () => 0 }, settings: { quality: 'high' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  Scene3D.prototype.buildFurniture.call(ctx, { furniture: f });
+  assert.deepEqual(ctx.L.kids.map((m) => m.count), [1, 1]);
+  const g = hydrantGeometry(); g.computeBoundingBox();
+  assert.ok(Math.abs(g.boundingBox.max.y - 0.82) < 0.01 && g.boundingBox.min.y >= 0.13);
 });
