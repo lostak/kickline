@@ -168,7 +168,7 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb) {
       const c0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 }, c1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
       const v = (c, n, o) => { const x = c.x + n[0] * o, z = c.z + n[1] * o; return [x, yb(x, z) + ROAD_LIFT + 0.012, z]; };
       const A = v(c0, n0, off - wd / 2), B = v(c0, n0, off + wd / 2), C = v(c1, n1, off + wd / 2), D = v(c1, n1, off - wd / 2);
-      out.push(...A, ...C, ...B, ...A, ...D, ...C);
+      out.push(...A, ...B, ...C, ...A, ...C, ...D);     // counter-clockwise seen from above
     }
   }
 }
@@ -555,7 +555,7 @@ export class Scene3D {
       });
       for (let i = 0; i < line.length - 1; i++) for (let c = 0; c < C - 1; c++) {
         const a = base + i * C + c, b2 = a + C;
-        idx.push(a, b2, a + 1, a + 1, b2, b2 + 1);
+        idx.push(a, a + 1, b2, a + 1, b2 + 1, b2);       // counter-clockwise seen from above
       }
       // markings: two-way roads get a centre line (yellow in North America, white elsewhere),
       // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
