@@ -181,6 +181,13 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   #score{font-size:24px}
 }
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
+/* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
+#spotList .spot{height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.crew-list>div{height:44px;box-sizing:border-box;white-space:nowrap;overflow:hidden;flex:none}.crew-list>div .btn{min-height:0;height:30px;padding-top:0;padding-bottom:0}
+#boardBody li{height:40px;box-sizing:border-box;white-space:nowrap;overflow:hidden}
+#moveList table{table-layout:fixed}#moveList td{height:32px;padding-top:0;padding-bottom:0;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#moveList td:nth-child(2){width:128px}#moveList td.pts{width:64px}
+#lockerBody .ach{height:86px;box-sizing:border-box;overflow:hidden;align-content:start}#lockerBody .ach b,#lockerBody .ach span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goals li{height:1.5em;white-space:nowrap;overflow:hidden}.goals li>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 </style>
 </head>
 <body>

@@ -14,6 +14,7 @@ import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { loadPlace, QUALITY, RADIUS, RADIUS_LITE } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
+import { route, submitFor } from './keys.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,7 +88,7 @@ function renderPanel() {
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}, ${esc(dp.city)} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
-    <ul class="goals">${daily.goals.map((gl) => `<li class="${prev && prev.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join('')}</ul>
+    <ul class="goals">${daily.goals.map((gl) => `<li class="${prev && prev.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('')}</ul>
     ${prev ? `<div class="meta" style="margin-top:-4px">Today's best: <b>${fmt(prev.score)}</b></div>` : ''}
     <button class="btn go" id="playDaily" style="width:100%">${prev ? 'Play again' : 'Play the daily'}</button>`;
   $('playDaily').onclick = () => skatePlace(trip(dp), 'daily');
@@ -251,10 +252,10 @@ function saveBest() {
 }
 
 function renderGoals() {
-  if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join(''); return; }
+  if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
   if (!g.park) return;
   const n = Object.keys(g.park.done).length;
-  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join('');
+  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('');
 }
 // park goals (free skate): each goal is a star, kept forever
 function parkGoal(ev) {
@@ -280,7 +281,7 @@ function endDaily() {
   const dp = featured(daily.spotId);
   $('rTitle').textContent = `Daily #${daily.number} · ${dp.name}`;
   $('rScore').textContent = fmt(combo.score);
-  $('rBody').innerHTML = `<ul class="goals">${daily.goals.map((gl) => `<li class="${d.done[gl.id] ? 'ok' : ''}">${esc(gl.label)}</li>`).join('')}</ul>
+  $('rBody').innerHTML = `<ul class="goals">${daily.goals.map((gl) => `<li class="${d.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('')}</ul>
     <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>`;
   $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st }) + '\nlostak.github.io/kickline';
   open('result');
@@ -381,8 +382,26 @@ const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const TRICK_OF = { KeyJ: 'flip', KeyK: 'grab', KeyL: 'shove', KeyI: 'special' };
 const tState = { steer: 0, push: false, brake: false, ollie: false, grab: false, special: false, slide: false, dir: 'n' };
+function refreshData() {
+  // F5 / Ctrl+R: refresh what is on screen in place, never a full reload that drops your session
+  if (!$('board').classList.contains('hide')) openBoard();
+  else if (!$('locker').classList.contains('hide')) openLocker();
+  else if (!$('crew').classList.contains('hide')) crew.open();
+  else if (g.view === 'globe') { renderPanel(); passport(); }
+  toast('Refreshed');
+}
+function focusSearch() {
+  closeAll();
+  const q = $('q'); q.focus(); q.select();
+}
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const r = route(e, { view: g.view, modal: anyModal() });
+  if (r.prevent) e.preventDefault();
+  if (r.act === 'refresh') { if (!e.repeat) refreshData(); return; }
+  if (r.act === 'search') { focusSearch(); return; }
+  if (r.act === 'submit') { submitFor(e.target); return; }
+  if (r.act === 'close' && r.field) { e.target.blur(); if (anyModal()) closeAll(); return; }
+  if (r.act === 'text') return;
   const k = e.code;
   if (!e.repeat) {
     if (TRICK_OF[k]) edges.push(TRICK_OF[k]);

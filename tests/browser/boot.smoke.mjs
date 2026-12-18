@@ -59,6 +59,26 @@ try {
   });
   const end = await page.evaluate(() => { const k = window.__kickline; const t = k.combo.score ? k.combo.bestCombo : k.combo.tricks[0]; return { trick: t.label || t.name, points: t.value || t.points, bail: k.s.bail }; });
   assert.deepEqual(end, { trick: 'Ollie', points: 100, bail: 0 });
+  // standard shortcuts (Dec 18 2026): Ctrl+C copies instead of cycling the camera, C still cycles it,
+  // F5 refreshes in place (no reload: the session survives), typing in a field fires no game key
+  await page.evaluate(() => { window.__noReload = 1; });
+  const cam0 = await page.evaluate(() => window.__kickline.g.camMode);
+  await page.keyboard.press('Control+KeyC');
+  assert.equal(await page.evaluate(() => window.__kickline.g.camMode), cam0, 'Ctrl+C leaves the camera alone');
+  await page.keyboard.press('KeyC');
+  assert.equal(await page.evaluate(() => window.__kickline.g.camMode), (cam0 + 1) % 4, 'C cycles the camera');
+  await page.keyboard.press('F5');
+  await page.keyboard.press('Control+KeyR');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => [window.__noReload, window.__kickline.g.view]), [1, 'play'], 'F5 / Ctrl+R keep the session');
+  await page.evaluate(() => { const i = document.createElement('input'); i.id = '__t'; document.body.append(i); i.focus(); });
+  await page.keyboard.type('mcr');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('__t').value, window.__kickline.g.view, window.__kickline.g.camMode]), ['mcr', 'play', (cam0 + 1) % 4], 'typing reaches the field, not the game');
+  await page.keyboard.press('Control+KeyA');
+  await page.keyboard.press('Control+KeyX');
+  assert.equal(await page.evaluate(() => document.getElementById('__t').value), '', 'Ctrl+A, Ctrl+X cut the text');
+  await page.keyboard.press('Control+KeyZ');
+  assert.equal(await page.evaluate(() => document.getElementById('__t').value), 'mcr', 'Ctrl+Z undoes it');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {

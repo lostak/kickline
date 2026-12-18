@@ -1,0 +1,52 @@
+// Row heights (Bradley, Dec 18 2026: "consistent height between rows - across everything").
+// Loads the real index.html and its CSS (the game script is blocked so nothing boots), fills every
+// list with one short and one very long row in the same markup the game renders, then measures:
+// every row of a list must be exactly as tall as the others.
+// Run: npm run test:browser
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const html = await readFile(ROOT + 'index.html', 'utf8');
+const LONG = 'A very long name that keeps going and going well past the width of any list row on a phone or a desktop';
+const browser = await chromium.launch();
+try {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const page = await browser.newPage({ viewport });
+    await page.route('**/*', (r) => (r.request().url() === 'http://kickline.test/' ? r.fulfill({ contentType: 'text/html', body: html }) : r.abort()));
+    await page.goto('http://kickline.test/');
+    const res = await page.evaluate((LONG) => {
+      const $ = (id) => document.getElementById(id);
+      // show every list (and its dialog/panel) the way the game does when it opens them
+      for (const id of ['spotList', 'crewBody', 'boardBody', 'moveList', 'lockerBody', 'rBody']) for (let e = $(id); e; e = e.parentElement) e.classList.remove('hide');
+      $('spotList').innerHTML = `<details class="reg" open><summary>Region</summary><div class="regl">
+        <button class="spot"><h3>Short</h3><p>City</p></button>
+        <button class="spot"><h3>${LONG}</h3><span class="q q-osm">Mapped</span><p>${LONG} · best 12,345</p></button></div></details>`;
+      $('crewBody').innerHTML = `<div class="crew-list"><div><i></i>Al</div><div><i></i>${LONG} <span>(you)</span><span style="margin-left:auto">12,345</span><button class="btn" data-goto>Skate to</button></div></div>`;
+      $('boardBody').innerHTML = `<ol><li><b>1</b><i></i>Al<span>100</span></li><li class="you"><b>2</b><i></i>${LONG}<span>99,999</span></li></ol>`;
+      $('moveList').innerHTML = `<h3>Flips</h3><table><tbody><tr><td>Kickflip</td><td><kbd>J</kbd></td><td class="pts">500</td></tr><tr><td>${LONG}</td><td><kbd>S + A + J</kbd></td><td class="pts">12,000</td></tr></tbody></table>`;
+      $('lockerBody').innerHTML = `<div class="achs"><div class="ach"><b>One</b><span>Short</span><i><u></u></i><small>1 / 2</small></div><div class="ach done"><b>${LONG}</b><span>${LONG}</span><i><u></u></i><small>Done · 50 XP</small></div></div>`;
+      $('rBody').innerHTML = `<ul class="goals"><li><span>Short goal</span></li><li class="ok"><span>${LONG}</span></li></ul>`;
+      const h = (sel) => [...document.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10);
+      return {
+        parks: h('#spotList .spot'), crew: h('#crewBody .crew-list>div'), board: h('#boardBody li'),
+        moves: h('#moveList tr'), achievements: h('#lockerBody .ach'), goals: h('#rBody .goals li'),
+      };
+    }, LONG);
+    for (const [list, hs] of Object.entries(res)) {
+      assert.equal(hs.length, 2, `${list}: both rows rendered`);
+      assert.ok(hs[0] > 0, `${list}: rows are visible`);
+      assert.equal(hs[1], hs[0], `${list} rows differ in height at ${viewport.width}px: ${hs.join(' vs ')}`);
+    }
+    console.log(`rows ok at ${viewport.width}px`, JSON.stringify(res));
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}
