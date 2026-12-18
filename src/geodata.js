@@ -1,6 +1,6 @@
 // Network data for real places: OpenStreetMap (Overpass), terrain (AWS Terrarium), US LiDAR (USGS 3DEP), satellite imagery (Esri).
 import { decodePNG, despike } from './png.js';
-import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid } from './geo.js';
+import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid, makeFrame } from './geo.js';
 import { readTiffFloat32 } from './tiff.js';
 
 const OVERPASS = [
@@ -364,14 +364,51 @@ export async function loadLidar(frame, box, signal) {
 }
 
 // Satellite imagery stitched into one canvas, with a function mapping local (x,z) to texture uv.
-export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}, maxPx = 4096) {
+// The imagery tiles a square of ±R m in the frame needs: the deepest zoom (up to maxZoom) whose
+// picture fits maxPx, and the tile range covering the square's corners.
+export function imageryTiles(frame, R, maxZoom, maxPx = 4096) {
   const pts = [frame.toGeo(-R, -R), frame.toGeo(R, -R), frame.toGeo(-R, R), frame.toGeo(R, R)];
   let z = maxZoom;
   const span = (zz) => { const px = pts.map((p) => lonToPx(p.lon, zz)), py = pts.map((p) => latToPx(p.lat, zz)); return Math.max(Math.max(...px) - Math.min(...px), Math.max(...py) - Math.min(...py)) + 512; };
   while (z > 14 && span(z) > maxPx) z--;
   const px = pts.map((p) => lonToPx(p.lon, z)), py = pts.map((p) => latToPx(p.lat, z));
-  const tx0 = Math.floor(Math.min(...px) / 256), tx1 = Math.floor(Math.max(...px) / 256);
-  const ty0 = Math.floor(Math.min(...py) / 256), ty1 = Math.floor(Math.max(...py) / 256);
+  return { z, tx0: Math.floor(Math.min(...px) / 256), tx1: Math.floor(Math.max(...px) / 256), ty0: Math.floor(Math.min(...py) / 256), ty1: Math.floor(Math.max(...py) / 256) };
+}
+
+// Imagery tiles a park near (lat, lon) will need, known BEFORE the park lookup says exactly where it
+// is and how it's turned. Only tiles within R - slack of the point are listed (the park's centre can
+// be up to `slack` m from it). The zoom depends on the turn (a square fits fewer pixels on the
+// diagonal), so it's the zoom at least `agree` of the possible turns pick, or none at all.
+export const PREFETCH_TURNS = 12;
+export function prefetchZoom(lat, lon, R, maxZoom, maxPx = 4096, agree = 0.75) {
+  const n = {};
+  for (let k = 0; k < PREFETCH_TURNS; k++) { const z = imageryTiles(makeFrame(lat, lon, (k * Math.PI) / 2 / PREFETCH_TURNS), R, maxZoom, maxPx).z; n[z] = (n[z] || 0) + 1; }
+  const [z, c] = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return c / PREFETCH_TURNS >= agree ? Number(z) : null;
+}
+export function imageryTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150, agree = 0.75) {
+  const z = prefetchZoom(lat, lon, R, maxZoom, maxPx, agree);
+  if (z == null || R - slack < 50) return [];
+  const r = R - slack, cx = lonToPx(lon, z), cy = latToPx(lat, z);
+  const mpp = metersPerPx(lat, z), rp = r / mpp, out = [];
+  for (let tx = Math.floor((cx - rp) / 256); tx <= Math.floor((cx + rp) / 256); tx++) {
+    for (let ty = Math.floor((cy - rp) / 256); ty <= Math.floor((cy + rp) / 256); ty++) {
+      // the tile's nearest point to the centre must be inside the circle
+      const nx = Math.max(tx * 256, Math.min(cx, tx * 256 + 256)), ny = Math.max(ty * 256, Math.min(cy, ty * 256 + 256));
+      if (Math.hypot(nx - cx, ny - cy) <= rp) out.push({ z, x: tx, y: ty, url: tileUrl(IMAGERY_URL, z, tx, ty) });
+    }
+  }
+  return out;
+}
+
+// Warm the browser's HTTP cache (Esri tiles are cacheable for a day) so the real load finds them.
+export function prefetch(urls, signal) {
+  for (const u of urls) fetch(u, { signal, mode: 'cors', credentials: 'same-origin' }).then((r) => r.arrayBuffer()).catch(() => {});
+  return urls.length;
+}
+
+export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}, maxPx = 4096) {
+  const { z, tx0, tx1, ty0, ty1 } = imageryTiles(frame, R, maxZoom, maxPx);
   const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d');

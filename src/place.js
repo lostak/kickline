@@ -3,7 +3,7 @@ import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js'
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, parkPlace, loadAround, loadTerrain, loadLidar, loadImagery } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, loadTerrain, loadLidar, loadImagery, imageryTilesNear, prefetch } from './geodata.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
@@ -11,6 +11,7 @@ import { junctions, streetLamps, parkedCars, carFootprint, trafficControl } from
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
+export const PIN_SLACK = 80;        // m between an indexed park's pin (its bounding-box centre) and its outline's centroid
 
 const QUALITY = {
   lidar: { label: 'LiDAR scan', blurb: 'Ground shape measured by airborne LiDAR' },
@@ -186,6 +187,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
   if (bake) progress('Finding the park in OpenStreetMap');
   const baked = bake ? await loadBaked(bake, { signal }) : null;
+  // the park lookup can take seconds when Overpass is busy: start on the photo tiles the park is sure
+  // to need meanwhile (the real load then finds them in the browser's cache). A park from the index is
+  // centred within ~half its size of its pin; a clicked point can be up to the search radius away.
+  if (!baked && Number.isFinite(lat) && Number.isFinite(lon)) prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, id ? PIN_SLACK : 150).map((t) => t.url), signal);
   const found = baked ? parkPlace(baked.park, baked.lat, baked.lon) : await findPark(lat, lon, id, signal, progress, { hedge });
   const parkId = found.park ? `${found.park.type}/${found.park.id}` : id || null;
   const parkName = (found.park && found.park.tags && found.park.tags.name) || name || 'Street spot';
