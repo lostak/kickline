@@ -106,3 +106,46 @@ test('sky lighting bake: asking only marks it due; the next frame bakes once how
   S.bakeEnvironment(); S.bakeDue();
   assert.equal(n, 2, 'a new sky (sunset) bakes again');
 });
+
+test('real sky: applying the same sky again (settings re-applied on entering a park) bakes and redraws shadows once; a fixed mood in between makes it apply again', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  const { Scene3D } = await import('../src/render.js');
+  const { realSky } = await import('../src/sun.js');
+  const uniforms = { top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, cloud: { value: 0 } };
+  let bakes = 0, invalid = 0;
+  const ctx = {
+    sky: { material: { uniforms } }, scene: { fog: new THREE.Fog(0, 1, 2) },
+    hemi: new THREE.HemisphereLight(), sun: new THREE.DirectionalLight(), rim: new THREE.DirectionalLight(),
+    renderer: { toneMappingExposure: 1 }, bakeEnvironment() { bakes++; }, shadowCache: { invalidate() { invalid++; } },
+    lampGlass: { emissiveIntensity: 0 },
+  };
+  const noon = realSky(new Date(Date.parse('2026-06-21T19:55:00Z')), 34.04, -118.45, 0);
+  Scene3D.prototype.applySky.call(ctx, noon);
+  Scene3D.prototype.applySky.call(ctx, { ...noon });
+  assert.equal(bakes, 1, 'one bake for the same sky');
+  assert.equal(invalid, 1, 'one shadow refresh');
+  const later = realSky(new Date(Date.parse('2026-06-22T02:30:00Z')), 34.04, -118.45, 0);
+  Scene3D.prototype.applySky.call(ctx, later);
+  assert.equal(bakes, 2, 'a different sky bakes');
+  Scene3D.prototype.setMood.call(ctx, 'day');      // Settings: real sun off
+  assert.equal(bakes, 3);
+  Scene3D.prototype.applySky.call(ctx, later);     // and on again: the real sky comes back
+  assert.equal(bakes, 4);
+  assert.equal(ctx.mood, later.mood);
+});
+
+test('prepare: bakes the sky lighting first, then compiles; a driver that never finishes holds the start back at most maxMs', async () => {
+  const { Scene3D } = await import('../src/render.js');
+  const order = [];
+  const mk = (compile) => Object.assign(Object.create(Scene3D.prototype), { envDue: true, bakeEnvironmentNow() { order.push('bake'); }, scene: {}, camera: {}, renderer: { info: { programs: [1, 2, 3] }, compileAsync: () => { order.push('compile'); return compile(); } } });
+  const ok = mk(() => Promise.resolve());
+  assert.equal(await ok.prepare(), true);
+  assert.deepEqual(order, ['bake', 'compile'], 'environment map exists before programs are keyed');
+  assert.equal(ok.prepared.programs, 3);
+  const stuck = mk(() => new Promise(() => {}));
+  const t0 = Date.now();
+  assert.equal(await stuck.prepare(60), false);
+  assert.ok(Date.now() - t0 < 500, 'gave up after the cap');
+  const broken = mk(() => { throw new Error('lost context'); });
+  assert.equal(await broken.prepare(60), true, 'a throwing compile never blocks the start');
+});

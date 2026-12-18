@@ -235,6 +235,8 @@ async function skatePlace(p, mode) {
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
     scene.setLevel(level);
+    await scene.prepare();                           // shaders compile behind the loading screen
+    if (ctrl.signal.aborted) return;
     startSpot(level.spot, mode);
     crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
     sw.check(6000);                                  // look for a game update once the park is up
