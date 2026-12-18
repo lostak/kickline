@@ -370,8 +370,8 @@ function addTrick(t, opts) {
   if (!t) return;
   const added = combo.add(t, opts);
   if (t.landing) landTag(t.landing);
-  if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
-  parkGoal({ kind: 'trick', name: t.name });
+  if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
+  parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   return added;
 }
 

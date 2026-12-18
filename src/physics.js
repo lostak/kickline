@@ -525,7 +525,8 @@ export function placeSkater(world, s, at) {
 
 // ---------- tricks ----------
 function newAir(s, popped, vert) {
-  return { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert };
+  // fakie: rolling tail-first at takeoff (names the trick Fakie …, Half Cab, Full Cab)
+  return { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert, fakie: !!s.switchStance };
 }
 
 // A flip key pressed before the pop isn't lost. Pressed while loading the ollie (Space held) or while

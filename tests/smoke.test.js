@@ -99,4 +99,4 @@ test('smoke: the session is deterministic', () => {
 
 // 11 full routines (the 12th starts at 88 s and only gets to push), each banking the same 3-trick combo
 // worth 8,013: 11 × 8,013 = 88,143. Score and trick goals done; the 5-trick combo goal is not.
-const PINNED = { firstTricks: ['Hardflip', 'Manual', '180 Method'], score: 11 * 8013, best: 'Hardflip + Manual + 180 Method', done: { trick: true, score: true }, xp: 1649, flips: 11 };
+const PINNED = { firstTricks: ['Hardflip', 'Manual', 'FS 180 Method'], score: 11 * 8013, best: 'Hardflip + Manual + FS 180 Method', done: { trick: true, score: true }, xp: 1649, flips: 11 };

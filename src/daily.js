@@ -79,7 +79,7 @@ export function checkGoals(ch, done, ev, totalScore) {
     if (done[g.id]) continue;
     let ok = false;
     if (g.type === 'score') ok = totalScore >= g.n;
-    if (g.type === 'trick' && ev && ev.kind === 'trick') ok = trickMatches(ev.name, g.name);
+    if (g.type === 'trick' && ev && ev.kind === 'trick') ok = trickMatches(ev.name, g.name, ev.spin);
     if (g.type === 'combo' && ev && ev.kind === 'bank') ok = ev.count >= g.n;
     if (ok) { done[g.id] = true; fresh.push(g.id); }
   }
@@ -87,8 +87,11 @@ export function checkGoals(ch, done, ev, totalScore) {
 }
 
 // "360 Kickflip Indy" satisfies "360 Kickflip"; "Kickflip" is satisfied by any trick containing a kickflip.
-export function trickMatches(landed, goal) {
+// spin: the landed trick's spin in degrees, so a Half Cab (a fakie 180) counts for "Land a 180"
+export function trickMatches(landed, goal, spin) {
   const a = ' ' + landed.toLowerCase() + ' ', g = goal.toLowerCase();
+  const sm = g.match(/^(\d+)\s*(.*)$/);
+  if (sm && spin === +sm[1] && (!sm[2] || a.includes(' ' + sm[2]))) return true;
   if (/^\d/.test(g)) return a.includes(' ' + g + ' ') || a.startsWith(' ' + g + ' ');
   if (g === 'grind') return /grind|50-50|5-0/.test(a);
   if (g === 'slide') return /slide/.test(a);
