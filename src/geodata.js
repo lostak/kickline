@@ -246,10 +246,11 @@ async function aroundSlow(c, radius, signal, progress, opts = {}) {
 }
 
 // ---------- images ----------
-function loadImage(url, signal, ms = 12000) {
+function loadImage(url, signal, ms = 12000, priority = null) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    if (priority) img.fetchPriority = priority;
     const t = setTimeout(() => { img.src = ''; reject(new Error('image timeout')); }, ms);
     img.onload = () => { clearTimeout(t); resolve(img); };
     img.onerror = () => { clearTimeout(t); reject(new Error('image ' + url)); };
@@ -412,9 +413,21 @@ export function imageryTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150
 }
 
 // Warm the browser's HTTP cache (Esri tiles are cacheable for a day) so the real load finds them.
-export function prefetch(urls, signal) {
-  for (const u of urls) fetch(u, { signal, mode: 'cors', credentials: 'same-origin' }).then((r) => r.arrayBuffer()).catch(() => {});
+// priority: 'high' for the few tiles the quick photo needs, 'low' for the many sharp ones, so on a
+// phone link the quick photo isn't stuck behind a megabyte of sharp tiles.
+export function prefetch(urls, signal, priority = 'auto') {
+  for (const u of urls) fetch(u, { signal, mode: 'cors', credentials: 'same-origin', priority }).then((r) => r.arrayBuffer()).catch(() => {});
   return urls.length;
+}
+// The coarse tiles (drop zooms up) the quick photo of a park near (lat, lon) will use, before the
+// lookup says where exactly: they cover the square of half-size R + slack, a handful of tiles.
+export function quickTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150, drop = 2) {
+  const z = prefetchZoom(lat, lon, R, maxZoom, maxPx, 0.5);
+  if (z == null) return [];
+  const zl = z - drop, h = R * Math.SQRT2 + slack, mpp = metersPerPx(lat, zl);
+  const cx = lonToPx(lon, zl), cy = latToPx(lat, zl), d = h / mpp, out = [];
+  for (let x = Math.floor((cx - d) / 256); x <= Math.floor((cx + d) / 256); x++) for (let y = Math.floor((cy - d) / 256); y <= Math.floor((cy + d) / 256); y++) out.push({ z: zl, x, y, url: tileUrl(IMAGERY_URL, zl, x, y) });
+  return out;
 }
 
 export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}, maxPx = 4096) {
@@ -434,11 +447,41 @@ export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}
   }
   await Promise.all(jobs);
   if (!ok) return null;
-  const uv = (x, zz) => {
+  return { canvas: cv, uv: imageryUV(frame, z, tx0, ty0, W, H), zoom: z, mpp: metersPerPx(frame.lat0, z) };
+}
+// local (x, z) -> texture uv over the tile range tx0.., ty0.. at zoom z, W x H pixels at that zoom
+function imageryUV(frame, z, tx0, ty0, W, H) {
+  return (x, zz) => {
     const p = frame.toGeo(x, zz);
     return [(lonToPx(p.lon, z) - tx0 * 256) / W, 1 - (latToPx(p.lat, z) - ty0 * 256) / H];
   };
-  return { canvas: cv, uv, zoom: z, mpp: metersPerPx(frame.lat0, z) };
+}
+
+// Load speed (Dec 18 2026): a quick, softer version of loadImagery's photo, from tiles `drop` zooms
+// up (1/16 of the downloads for drop 2), covering exactly the same extent, so it has the very same
+// uv and the sharp photo can later replace it in the same texture (Scene3D.sharpen) with no rebuild.
+export async function loadImageryQuick(frame, R, maxZoom, signal, maxPx = 4096, drop = 2) {
+  const { z, tx0, tx1, ty0, ty1 } = imageryTiles(frame, R, maxZoom, maxPx);
+  const zl = Math.max(0, z - drop), k = 1 << (z - zl);
+  const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
+  const X0 = (tx0 * 256) / k, Y0 = (ty0 * 256) / k;
+  const cv = document.createElement('canvas'); cv.width = Math.ceil(W / k); cv.height = Math.ceil(H / k);
+  const g = cv.getContext('2d');
+  g.fillStyle = '#6d6a63'; g.fillRect(0, 0, cv.width, cv.height);
+  let ok = 0;
+  const jobs = [];
+  for (const [lx, ly] of quickTiles(tx0, tx1, ty0, ty1, k)) {
+    jobs.push(loadImage(tileUrl(IMAGERY_URL, zl, lx, ly), signal, 12000, 'high').then((img) => { g.drawImage(img, lx * 256 - X0, ly * 256 - Y0); ok++; }).catch(() => {}));
+  }
+  await Promise.all(jobs);
+  if (!ok) return null;
+  return { canvas: cv, uv: imageryUV(frame, z, tx0, ty0, W, H), zoom: zl, mpp: metersPerPx(frame.lat0, zl), quick: true };
+}
+// the tiles k times coarser that cover tile range tx0..tx1 x ty0..ty1
+export function quickTiles(tx0, tx1, ty0, ty1, k) {
+  const out = [];
+  for (let x = Math.floor(tx0 / k); x <= Math.floor(tx1 / k); x++) for (let y = Math.floor(ty0 / k); y <= Math.floor(ty1 / k); y++) out.push([x, y]);
+  return out;
 }
 
 // Place search (OpenStreetMap Nominatim). Called only on submit, at most once a second.
