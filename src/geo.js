@@ -42,10 +42,18 @@ export function polyArea(p) {
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j].x + p[i].x) * (p[j].z - p[i].z);
   return Math.abs(a / 2);
 }
+// Mean of a ring's distinct corners. OSM closes a way by repeating its first node; counting that
+// node twice pulls the centre towards it (about 4 m off on a 40 m park), so it is skipped.
+export function openRing(p) {
+  const n = p.length;
+  if (n > 1 && p[0].x === p[n - 1].x && p[0].z === p[n - 1].z) return p.slice(0, -1);
+  return p;
+}
 export function centroid(p) {
+  const r = openRing(p);
   let x = 0, z = 0;
-  for (const q of p) { x += q.x; z += q.z; }
-  return { x: x / p.length, z: z / p.length };
+  for (const q of r) { x += q.x; z += q.z; }
+  return { x: x / r.length, z: z / r.length };
 }
 export function pointInPoly(x, z, p) {
   let ins = false;

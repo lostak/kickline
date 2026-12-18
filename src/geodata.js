@@ -87,6 +87,14 @@ export function ringOf(el) {
   return [];
 }
 
+// Mean of a lat/lon ring's distinct corners (a closed OSM way repeats its first node: skip it).
+export function ringCenter(r0) {
+  const cl = r0.length > 1 && r0[0].lat === r0[r0.length - 1].lat && r0[0].lon === r0[r0.length - 1].lon;
+  const r = cl ? r0.slice(0, -1) : r0;
+  if (!r.length) return null;
+  return r.reduce((a, p) => ({ lat: a.lat + p.lat / r.length, lon: a.lon + p.lon / r.length }), { lat: 0, lon: 0 });
+}
+
 // Find the skatepark at/near a point (or by id) and everything around it.
 export async function loadPlaceData(lat, lon, wantId, radius, signal, progress = () => {}) {
   progress('Finding the park in OpenStreetMap');
@@ -97,12 +105,12 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
     const cands = j.elements.filter((el) => el.type !== 'node' || !j.elements.some((o) => o.type !== 'node'));
     if (wantId) park = j.elements.find((el) => `${el.type}/${el.id}` === wantId) || null;
     if (!park && cands.length) {
-      const d = (el) => { const r = ringOf(el); const c = r.reduce((a, p) => ({ lat: a.lat + p.lat / r.length, lon: a.lon + p.lon / r.length }), { lat: 0, lon: 0 }); return (c.lat - lat) ** 2 + ((c.lon - lon) * Math.cos(lat * Math.PI / 180)) ** 2; };
+      const d = (el) => { const c = ringCenter(ringOf(el)); if (!c) return Infinity; return (c.lat - lat) ** 2 + ((c.lon - lon) * Math.cos(lat * Math.PI / 180)) ** 2; };
       park = cands.filter((el) => ringOf(el).length > 2).sort((a, b) => d(a) - d(b))[0] || cands.sort((a, b) => d(a) - d(b))[0];
     }
   } catch (e) { if (signal && signal.aborted) throw e; }
   const ring = park ? ringOf(park) : [];
-  const c = ring.length > 2 ? ring.reduce((a, p) => ({ lat: a.lat + p.lat / ring.length, lon: a.lon + p.lon / ring.length }), { lat: 0, lon: 0 }) : ring[0] || { lat, lon };
+  const c = ring.length > 2 ? ringCenter(ring) : ring[0] || { lat, lon };
   progress('Loading buildings and mapped features');
   const q2 = `[out:json][timeout:30];(
     way["building"](around:${radius},${c.lat},${c.lon});

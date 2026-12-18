@@ -126,6 +126,10 @@ async function boot(browser, view, hash, errors) {
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => {
     localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    // Software WebGL on a 2-core CI runner spends every cycle drawing frames, which starved the
+    // clicks (the job ran past its time limit). This test checks layout and taps, not motion:
+    // 8 frames a second is plenty and leaves the CPU to the page.
+    globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 125);
     const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
     let a = 12345;
