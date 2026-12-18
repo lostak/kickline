@@ -103,3 +103,27 @@ test('facade glass: every wall style gets the glass map and the shader splices l
     assert.ok(f.indexOf('vec3 totalEmissiveRadiance') < f.indexOf('totalEmissiveRadiance += kGlass'), 'after emissive starts');
   }
 });
+
+// Round 11: wall colours by region when OSM has none (place.js climateOf + render.js CLIMATE_PALETTES)
+test('regional walls: stucco places get light walls, brick places mostly brick, tags still win', async () => {
+  const { climateOf } = await import('../src/place.js');
+  const THREE = await import('../vendor/three.module.min.js');
+  const where = { 'Los Angeles': [34.04, -118.45], Phoenix: [33.45, -112.07], Barcelona: [41.39, 2.17], Sydney: [-33.87, 151.21], Dubai: [25.2, 55.27],
+    Boston: [42.36, -71.06], Chicago: [41.88, -87.63], London: [51.51, -0.13], Amsterdam: [52.37, 4.9], Tokyo: [35.68, 139.69], 'São Paulo': [-23.55, -46.63], Seattle: [47.61, -122.33] };
+  const want = { 'Los Angeles': 'dry', Phoenix: 'dry', Barcelona: 'dry', Sydney: 'dry', Dubai: 'dry', Boston: 'brick', Chicago: 'brick', London: 'brick', Amsterdam: 'brick', Tokyo: 'mixed', 'São Paulo': 'mixed', Seattle: 'mixed' };
+  for (const [k, [la, lo]] of Object.entries(where)) assert.equal(climateOf(la, lo), want[k], k);
+  const brickish = (c) => { const hsl = {}; c.getHSL(hsl); return hsl.h < 0.08 && hsl.s > 0.3 && hsl.l < 0.55; };
+  const looks = (climate, kind, h) => [...Array(300)].map((_, i) => buildingLook({ id: 1000 + i * 7919, kind, h, pts: [] }, climate).col);
+  for (const kind of ['yes', 'house', 'apartments', 'shop', 'civic']) {
+    const n = looks('dry', kind, kind === 'apartments' ? 12 : 6).filter(brickish).length;
+    assert.equal(n, 0, `no brick-red ${kind} walls in stucco country`);
+  }
+  assert.ok(looks('mixed', 'apartments', 12).filter(brickish).length > 0, 'the check can see brick in the old palette');
+  const bostonFlats = looks('brick', 'apartments', 12).filter(brickish).length;
+  assert.ok(bostonFlats > 200, `brick blocks in brick country (${bostonFlats}/300)`);
+  // somewhere else: the old mixed palettes, unchanged
+  assert.deepEqual(buildingLook({ id: 5, kind: 'house', h: 6 }, 'mixed').col, buildingLook({ id: 5, kind: 'house', h: 6 }).col);
+  // building:colour beats the region
+  const red = buildingLook({ id: 9, kind: 'house', h: 6, colour: 'darkred' }, 'dry').col;
+  assert.ok(red.equals(new THREE.Color('darkred')));
+});

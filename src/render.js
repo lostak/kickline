@@ -693,7 +693,7 @@ export class Scene3D {
       let y0 = Infinity;
       for (const p of pts) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const y1 = y0 + b.h;
-      const look = buildingLook(b);
+      const look = buildingLook(b, geo.climate);
       const rh = facadeRhythm(b.id), shopRh = { bay: rh.bay, floor: BAY };       // shop fronts keep their height
       if (look.shopfront && b.h > SHOP_H + 1.5) {
         // a shop front along the street, ordinary floors above
@@ -2047,15 +2047,31 @@ const PALETTES = {
   industrial: ['#a9adb0', '#8f9aa3', '#b8b2a3', '#9fa59a', '#c2c0b8', '#7d8a96'],
   garage: ['#b5b0a6', '#c9c3b6', '#a9a49a'],
 };
+// Regional wall colours (place.js climateOf) where OSM gives no colour: stucco country isn't brick red.
+const CLIMATE_PALETTES = {
+  dry: {
+    house: ['#ece6d8', '#f2eee4', '#e3d6bd', '#d9c7a6', '#eadfca', '#cfd5d2', '#e8d2bd', '#f4f1ea', '#d6cdb8', '#e2c9a8'],
+    apartments: ['#e9e3d4', '#ded2bb', '#d4c6ac', '#efe9dc', '#cdc5b4', '#e3d9c4', '#d8cbb2', '#c9cfcc'],
+    shop: ['#efe9dd', '#e0d6c2', '#d6ccb8', '#c8bfae', '#ebe3d1'],
+    civic: ['#e4dac6', '#d6c4a4', '#cdbb9a', '#efe7d6'],
+  },
+  brick: {
+    house: ['#9e5a45', '#a8674f', '#8f4f3e', '#b07a62', '#e8e3d8', '#c9c2b2', '#7f4a3c', '#b8866c', '#dcd6c8'],
+    apartments: ['#9a573f', '#8a4a38', '#a5644c', '#7d4537', '#b0735a', '#94634f', '#c4a68c'],
+    shop: ['#a0614a', '#8d5442', '#c9bba5', '#b9876d', '#dcd3c2'],
+    civic: ['#9a5b44', '#a86b52', '#8d5240', '#c4a07e'],
+  },
+};
 const BAY = 3.2, SHOP_H = 4.2;
 const STYLES = ['house', 'mid', 'tower', 'shopfront', 'industrial'];
 // How a near building looks: wall style, colour, shop front, pitched roof. Stable per building id.
-export function buildingLook(b) {
+export function buildingLook(b, climate = 'mixed') {
   const kind = b.kind || 'yes', h = b.h, hash = ((b.id || 0) * 2654435761) >>> 0;
   let style = styleOf(h);
   if (kind === 'industrial' && h < 45) style = 'industrial';
   else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
-  const pal = PALETTES[kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind] || FACADE_PALETTE;
+  const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind;
+  const pal = (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE;
   let col = null;
   const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);

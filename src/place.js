@@ -23,6 +23,19 @@ export { QUALITY };
 // Road paint differs by region: North America marks two-way centre lines in yellow.
 export function regionOf(lat, lon) { return lat > 14 && lon > -170 && lon < -50 ? 'na' : 'world'; }
 
+// What walls are usually made of around here, for the colours of buildings whose OSM data doesn't say:
+// 'dry' = stucco and plaster in light colours (US Southwest, Mexico, the Mediterranean, the Middle East,
+// Australia), 'brick' = red and brown brick (US Northeast and Midwest, Britain and Ireland, the Low
+// Countries, north Germany, Denmark), 'mixed' elsewhere. Broad boxes: a guess, never stronger than tags.
+const CLIMATE_BOXES = [
+  ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86], ['dry', 30, 44, -10, 37], ['dry', 12, 38, 34, 60], ['dry', -40, -10, 112, 155],
+  ['brick', 38, 48, -95, -66], ['brick', 50, 59.5, -11, 2], ['brick', 51, 57.5, 3, 15],
+];
+export function climateOf(lat, lon) {
+  for (const [k, a, b, c, d] of CLIMATE_BOXES) if (lat >= a && lat <= b && lon >= c && lon <= d) return k;
+  return 'mixed';
+}
+
 // What a building is, from its OSM tags, for how its walls look. House-sized 'yes' buildings stay 'yes'
 // and are drawn by height.
 export function buildingKind(t) {
