@@ -856,6 +856,9 @@ export function popCurve(t) {
   const u = (t - 0.06) / 0.26;
   return 1 - u * u * (3 - 2 * u);
 }
+// A flipping board turns about its own middle, FLIP_PIVOT above the wheels' contact point, and rises
+// up to FLIP_LIFT toward the tucked feet at half flip.
+export const FLIP_PIVOT = 0.07, FLIP_LIFT = 0.28;
 // Flip board rotation progress for flip time progress p: whipped out fast, slowing into the catch.
 export function flipEase(p) { const q = Math.max(0, Math.min(1, p)); return 1 - Math.pow(1 - q, 1.8); }
 // How far the feet are back on the board (0 tucked .. 1 caught): from 72% to 95% of the flip.
@@ -954,7 +957,7 @@ export function buildSkater(look = {}) {
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
   let bailT = 0, pushW = 0, slideA = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let leanA = 0, leanYaw = null, spinL = 0;
-  const qz = new THREE.Quaternion(), FWD_Z = new THREE.Vector3(0, 0, 1);
+  const qz = new THREE.Quaternion(), FWD_Z = new THREE.Vector3(0, 0, 1), vPiv = new THREE.Vector3();
   function carveLean(s, dt, world) {
     if (leanYaw === null) leanYaw = s.yaw;
     let dy = s.yaw - leanYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
@@ -1017,7 +1020,10 @@ export function buildSkater(look = {}) {
       const p = flipEase(Math.min(1, s.flip.t / s.flip.dur));
       const an = s.flip.spec.anim;
       board.rotation.set((an.pitch || 0) * p * Math.PI * 2, (an.yaw || 0) * p * Math.PI * 2, (an.roll || 0) * p * Math.PI * 2, 'YXZ');
-      board.position.y = Math.sin(p * Math.PI) * 0.25;
+      // the board turns about its own middle (the deck, 0.07 m up), not the wheels' contact point, and
+      // rises to meet the tucked feet; it used to swing 0.2 m below them when upside down
+      board.position.set(0, Math.sin(Math.min(1, s.flip.t / s.flip.dur) * Math.PI) * FLIP_LIFT, 0);
+      board.position.add(vPiv.set(0, FLIP_PIVOT, 0)).sub(vPiv.applyEuler(board.rotation));
     } else board.position.y = 0;
     // grind pose, eased so switching grinds looks like a shift of weight, not a teleport
     const want = s.grind ? POSE[s.grind.name.replace(/^Coping /, '')] || (s.grind.kind === 'slide' ? POSE.Boardslide : POSE['50-50 Grind']) : null;
