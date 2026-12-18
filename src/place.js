@@ -3,7 +3,8 @@ import { fetchSurroundTiles, surroundFrom } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, loadAround, loadTerrain, loadLidar, loadImagery } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, loadTerrain, loadLidar, loadImagery } from './geodata.js';
+import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 
@@ -159,8 +160,11 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 // It used to be one after another: up to ~75 s on a busy Overpass day in New York.
 export const AROUND_DEADLINE = 10000;
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500 } = opts;
-  const found = await findPark(lat, lon, id, signal, progress, { hedge });
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null } = opts;
+  // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
+  if (bake) progress('Finding the park in OpenStreetMap');
+  const baked = bake ? await loadBaked(bake, { signal }) : null;
+  const found = baked ? parkPlace(baked.park, baked.lat, baked.lon) : await findPark(lat, lon, id, signal, progress, { hedge });
   const parkId = found.park ? `${found.park.type}/${found.park.id}` : id || null;
   const parkName = (found.park && found.park.tags && found.park.tags.name) || name || 'Street spot';
   const c = found.center;
@@ -171,7 +175,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const pre = assembleLevel(args);
   const frame = pre.frame;
   const xs = pre.poly.map((p) => p.x), zs = pre.poly.map((p) => p.z);
-  const aroundP = loadAround(c, radius * 1.15, signal, progress, { deadline });
+  const aroundP = baked ? Promise.resolve(within(baked.around, c, radius * 1.15)) : loadAround(c, radius * 1.15, signal, progress, { deadline });
   const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
   const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
   const imageryP = loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
@@ -215,7 +219,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     }
   }
   const trees = imagery ? lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 })).concat(canopyTrees(lvl, imagery, radius)) : lvl.trees;
-  return { ...lvl, trees, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial };
+  return { ...lvl, trees, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).

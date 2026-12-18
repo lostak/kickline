@@ -1,8 +1,8 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler } from './perf.js';
-import { rampSteer, thumpKick, thumpStep, chaseDistance, FixedClock, PressQueue, blendPose, JointTicker } from './feel.js';
+import { rampSteer, thumpKick, thumpStep, chaseDistance, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
-import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progress.js';
+import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
@@ -18,6 +18,8 @@ import { loadPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 import { route, submitFor } from './keys.js';
 import { parkRank } from './rank.js';
+import { Garage } from './garage.js';
+import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -182,7 +184,7 @@ async function skatePlace(p, mode) {
   $('lStep').textContent = 'Starting';
   $('lBar').style.width = '5%';
   let k = 0;
-  const steps = ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Fetching terrain', 'Checking for LiDAR scans', 'Satellite imagery', 'Building the neighbourhood'];
+  const steps = ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Shaping the ground', 'Satellite imagery', 'Building the neighbourhood'];
   const progress = (t) => {
     $('lStep').textContent = t + '…';
     const i = steps.findIndex((x) => t.startsWith(x)); if (i >= 0) k = Math.max(k, i);
@@ -194,6 +196,7 @@ async function skatePlace(p, mode) {
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
       signal: ctrl.signal, progress, imageryZoom: settings.quality === 'low' ? 18 : 19,
       radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096, surroundR: lite ? 800 : 1300,
+      bake: p.featuredId || null,                    // featured parks load their baked map data, no Overpass
     });
     if (ctrl.signal.aborted) return;
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
@@ -376,7 +379,7 @@ function banked(res) {
   if (!res) return;
   sound.bank();
   crew.bank(res);
-  prog.combo(res.value);
+  prog.combo(res.value, { label: res.label, count: res.count, park: level && (level.spot ? level.spot.name : level.name) });
   const f = $('feed');
   f.insertAdjacentHTML('afterbegin', `<div><b>+${fmt(res.value)}</b> ${esc(res.label)}${res.mult > 1 ? ` ×${res.mult}` : ''}</div>`);
   while (f.children.length > 4) f.lastChild.remove();
@@ -565,7 +568,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
-    ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground'],
+    ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
     ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
@@ -698,28 +701,45 @@ function renderLevelChip() {
   const el = $('lvlChip'); if (!el) return;
   el.innerHTML = `<b>Lv ${L.level}</b><i><u style="width:${L.need ? Math.round(100 * L.into / L.need) : 100}%"></u></i>`;
 }
-function openLocker() {
+// ---------------- the Locker (3D, src/garage.js) and the profile page (src/profilepage.js) ----------------
+const garage = new Garage($('locker'), {
+  prog, coarse,
+  onEquip: (id) => { if (!prog.equip(id)) return false; scene.setGear(prog.look()); saveProgress(); syncProgress(); return true; },
+});
+function openLocker(station) { closeAll(); garage.open(typeof station === 'string' ? station : 'skater'); }
+$('gProf').onclick = () => openProfile();
+$('mProf').onclick = () => openProfile();
+$('pLocker').onclick = () => openLocker();
+// your own profile, or (name) someone's public profile from a #skater/NAME link
+async function openProfile(name) {
   closeAll();
-  const L = levelFor(prog.xp), look = prog.look();
-  const fmtN = (v) => (v >= 1000 ? Math.round(v).toLocaleString() : Math.round(v * 10) / 10);
-  const slotName = { deck: 'Deck', wheels: 'Wheels', hoodie: 'Hoodie', pants: 'Pants', hat: 'Hat', shoes: 'Shoes' };
-  const lockText = (gr) => (gr.unlock.level ? `Level ${gr.unlock.level}` : (ACHIEVEMENTS.find((a) => a.id === gr.unlock.ach) || {}).name);
-  $('lockerBody').innerHTML = `
-    <div class="lv"><b>Level ${L.level}</b><span>${L.need ? `${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP to level ${L.level + 1}` : 'Max level'}</span><i><u style="width:${L.need ? Math.round(100 * L.into / L.need) : 100}%"></u></i></div>
-    <div class="lv"><b>★ ${prog.stat('stars')}</b><span>park stars · ${prog.stat('fullParks')} parks with all three · ${prog.stat('parks')} parks skated</span></div>
-    <div class="sec">Gear</div>
-    ${SLOTS.map((slot) => `<div class="slot"><span>${slotName[slot]}</span><div class="gear">${prog.gear(slot).map((gr) => {
-      const ok = prog.unlocked(gr), on = look[slot].id === gr.id;
-      const col = gr.color === 'deck' ? look.deck.color : gr.color || 'transparent';
-      return `<button data-gear="${gr.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}" ${ok ? '' : 'disabled'} title="${esc(gr.name)}${ok ? '' : ' · unlocks at ' + esc(lockText(gr))}"><i style="background:${esc(col)}${gr.glow ? `;box-shadow:0 0 ${6 + gr.glow * 10}px ${esc(col)}` : ''}"></i>${esc(gr.name)}${ok ? '' : `<small>${esc(lockText(gr))}</small>`}</button>`;
-    }).join('')}</div></div>`).join('')}
-    <div class="sec">Achievements · ${prog.d.done.length} of ${ACHIEVEMENTS.length}</div>
-    <div class="achs">${ACHIEVEMENTS.map((a) => { const v = Math.min(a.goal, prog.stat(a.stat)), done = prog.has(a.id);
-      return `<div class="ach${done ? ' done' : ''}"><b>${esc(a.name)}</b><span>${esc(a.desc)}</span><i><u style="width:${Math.round(100 * v / a.goal)}%"></u></i><small>${done ? 'Done' : `${fmtN(v)} / ${fmtN(a.goal)}`} · ${a.xp} XP${a.gear ? ' + gear' : ''}</small></div>`; }).join('')}</div>
-    <p style="font-size:12px;color:var(--dim)">${crew.b && crew.b.signedIn ? 'Saved to your account.' : crew.b && crew.b.kind === 'online' ? 'Saved on this device. Sign in (your skater card on the globe) to keep it on every device.' : 'Saved on this device.'}</p>`;
-  $('lockerBody').querySelectorAll('[data-gear]').forEach((bt) => { bt.onclick = () => { if (prog.equip(bt.dataset.gear)) { scene.setGear(prog.look()); saveProgress(); syncProgress(); openLocker(); } }; });
-  open('locker');
+  const b = crew.b, me = b && b.me ? b.me() : null;
+  const mine = !name || (me && me.skater_name === name);
+  $('pShare').classList.toggle('hide', !mine);
+  $('pLocker').classList.toggle('hide', !mine);
+  if (mine) {
+    const card = cardFrom(prog.d);
+    const m = profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
+    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(prog.look()) });
+  } else {
+    $('profBody').innerHTML = '<p>Loading…</p>';
+    open('profile');
+    let row = null;
+    try { if (b && b.client) { const { data, error } = await b.client.rpc('skater_card', { p_name: name }); if (error) throw error; row = data; } } catch (e) { console.warn('skater card', e); }
+    if (!row) { $('profBody').innerHTML = `<h2>${esc(name)}</h2><p>${b && b.client ? 'No skater by that name yet.' : 'Public profiles need a connection. Try again online.'}</p>`; return; }
+    const card = cardFrom(row.progress || {});
+    const m = profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
+    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(m.look) });
+  }
+  open('profile');
+  $('profile').querySelector('.glass').scrollTop = 0;   // open() focuses the first button, at the bottom
 }
+$('pShare').onclick = async () => {
+  const b = crew.b, me = b && b.me ? b.me() : null;
+  if (!b || !b.signedIn || !me || me.guest) { toast('Sign in (your skater card on the globe) to get a public profile link', '', 2600); return; }
+  const url = skaterLink(location.href, me.skater_name);
+  try { await navigator.clipboard.writeText(url); toast('Profile link copied', 'good'); } catch { toast(url, '', 6000); }
+};
 $('tLocker').onclick = openLocker;
 renderLevelChip();
 
@@ -829,6 +849,8 @@ function fromHash() {
   const h = location.hash.slice(1);
   if (!h) return;
   if (h === 'daily') return skatePlace(trip(featured(daily.spotId)), 'daily');
+  const sk = parseSkaterHash('#' + h);
+  if (sk) { crew.ready.then(() => openProfile(sk)); return; }
   const pc = parsePartyHash(h);
   if (pc) { if (!crew.party || crew.party.code !== pc) crew.joinParty(pc).then(() => crew.open()); return; }
   const jn = parseJoin(h);
@@ -852,7 +874,7 @@ addEventListener('resize', resize);
 resize();
 
 const DT = 1 / 120;
-const stepClock = new FixedClock(DT), joints = new JointTicker();
+const stepClock = new FixedClock(DT);
 let last = performance.now(), prevPose = null;
 function frame(now) {
   const raw = now - last;
@@ -864,17 +886,12 @@ function frame(now) {
     if (!anyModal()) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       const inp = readInput(dt);
+      const jx = s.pos.x, jz = s.pos.z;
       // fixed 120 Hz physics; the screen draws a blend of the last two steps (smooth at 60/144/165 Hz)
       for (let n = stepClock.advance(dt); n > 0; n--) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
         inp.press = edges.take();
-        const was = { x: s.pos.x, z: s.pos.z };
         handle(step(level.world, s, inp, DT));
-        // concrete joints clack under the wheels on flat ground
-        if (s.grounded && !s.grind && s.bail <= 0 && !s.powerslide) {
-          const sp = Math.hypot(s.vel.x, s.vel.z), nrm = level.world.normal(s.pos.x, s.pos.z);
-          for (const c of joints.roll(Math.hypot(s.pos.x - was.x, s.pos.z - was.z), sp, nrm.y > 0.995)) sound.joint(c.vol, c.delay);
-        }
       }
       const bp = blendPose(prevPose, s, stepClock.alpha);
       view = Object.assign(Object.create(s), { pos: bp.pos, yaw: bp.yaw });
@@ -887,6 +904,8 @@ function frame(now) {
         if (g.daily.t <= 0) endDaily();
       }
       sound.roll(s.grounded && !s.grind && s.bail <= 0 ? Math.hypot(s.vel.x, s.vel.z) : 0);
+      // concrete joints go clack-clack under the wheels on flat ground (feel.js)
+      if (s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
       updatePlayCamera(dt, view);

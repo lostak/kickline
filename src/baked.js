@@ -1,0 +1,61 @@
+// Featured parks ship with their OpenStreetMap data baked in (data/places/<id>.json, built by
+// scripts/bake-places.mjs in GitHub Actions), so opening one never waits on a busy Overpass server.
+// That's how GeoPeaks loads its mountains: its own pre-baked map data, served next to the game.
+// Compact format: coordinates at 6 decimals (~0.1 m), elements as [kind, id, tags, geometry].
+export const BAKE_VERSION = 1;
+const r6 = (v) => Math.round(v * 1e6) / 1e6;
+const flat = (geom) => geom.flatMap((g) => [r6(g.lat), r6(g.lon)]);
+const pts = (a) => { const out = []; for (let i = 0; i + 1 < a.length; i += 2) out.push({ lat: a[i], lon: a[i + 1] }); return out; };
+
+export function packElement(el) {
+  const tags = el.tags && Object.keys(el.tags).length ? el.tags : 0;
+  if (el.type === 'node') return ['n', el.id, tags, [r6(el.lat), r6(el.lon)]];
+  if (el.type === 'way') return ['w', el.id, tags, flat(el.geometry || [])];
+  if (el.type === 'relation') return ['r', el.id, tags, (el.members || []).filter((m) => m.role === 'outer' && m.geometry).map((m) => flat(m.geometry))];
+  return null;
+}
+export function unpackElement([k, id, tags, g]) {
+  const t = tags || {};
+  if (k === 'n') return { type: 'node', id, lat: g[0], lon: g[1], tags: t };
+  if (k === 'w') return { type: 'way', id, tags: t, geometry: pts(g) };
+  if (k === 'r') return { type: 'relation', id, tags: t, members: g.map((a) => ({ type: 'way', role: 'outer', geometry: pts(a) })) };
+  return null;
+}
+export function packPlace({ key, lat, lon, radius, park, around, date }) {
+  return { v: BAKE_VERSION, key, baked: date, lat, lon, radius, park: park ? packElement(park) : null, around: around.map(packElement).filter(Boolean) };
+}
+export function unpackPlace(d) {
+  if (!d || d.v !== BAKE_VERSION || !Array.isArray(d.around)) return null;
+  return { key: d.key, baked: d.baked, lat: d.lat, lon: d.lon, radius: d.radius, park: d.park ? unpackElement(d.park) : null, around: d.around.map(unpackElement).filter(Boolean) };
+}
+
+// Keep only elements that reach within r metres of c (phones roam a smaller neighbourhood than the bake).
+// Lines count by their segments, so a long street crossing the area stays even if its ends are outside.
+export function within(around, c, r) {
+  const k = Math.cos((c.lat * Math.PI) / 180), m = 111320, r2 = r * r;
+  const xy = (p) => [(p.lon - c.lon) * m * k, (p.lat - c.lat) * m];
+  const segNear = (a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / L)) : 0;
+    const x = a[0] + dx * t, y = a[1] + dy * t;
+    return x * x + y * y <= r2;
+  };
+  return around.filter((el) => {
+    if (el.type === 'node') { const [x, y] = xy(el); return x * x + y * y <= r2; }
+    const lines = el.geometry ? [el.geometry] : (el.members || []).map((x) => x.geometry || []);
+    return lines.some((g) => { const P = g.map(xy); if (P.length === 1) return segNear(P[0], P[0]); for (let i = 1; i < P.length; i++) if (segNear(P[i - 1], P[i])) return true; return false; });
+  });
+}
+
+const KEY = /^[a-z0-9-]{1,40}$/;
+export async function loadBaked(key, { signal, ms = 5000, base = new URL('../data/places/', import.meta.url) } = {}) {
+  if (!key || !KEY.test(key)) return null;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  const stop = () => c.abort(); if (signal) signal.addEventListener('abort', stop, { once: true });
+  try {
+    const r = await fetch(new URL(key + '.json', base), { signal: c.signal });
+    if (!r.ok) return null;
+    return unpackPlace(await r.json());
+  } catch (e) { if (signal && signal.aborted) throw e; return null; }
+  finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', stop); }
+}

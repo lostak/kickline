@@ -1,10 +1,10 @@
 // Riding, checked by number: smooth drawing at any refresh rate, no lost trick presses, carving
-// limited by grip that keeps its speed, the lean on the right side when riding fakie, concrete-joint
-// clacks and the landing thock.
+// limited by grip that keeps its speed, the lean on the right side when riding fakie, and the
+// landing thock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FixedClock, PressQueue, blendPose, JointTicker, WHEELBASE } from '../src/feel.js';
+import { FixedClock, PressQueue, blendPose } from '../src/feel.js';
 import { createWorld } from '../src/world.js';
 import { createSkater, step, emptyInput, turnRate, CARVE_GRIP, CARVE_MIN_RATE, wrapAngle } from '../src/physics.js';
 import { buildSkater } from '../src/render.js';
@@ -112,23 +112,11 @@ test('on the model: carving puts the head over the inside of the turn (regular a
   }
 });
 
-test('concrete joints: a clack pair every ~1.5–2.4 m, back wheels one wheelbase later', () => {
-  const j = new JointTicker(); const out = [];
-  const v = 6;
-  for (let i = 0; i < 120 * 10; i++) out.push(...j.roll(v * DT, v, true));     // 60 m rolled
-  assert.equal(out.length % 2, 0);
-  const pairs = out.length / 2;
-  assert.ok(pairs >= 60 / 2.4 && pairs <= 60 / 1.5 + 1, `${pairs} joints in 60 m`);
-  for (let i = 0; i < out.length; i += 2) { assert.equal(out[i].delay, 0); near(out[i + 1].delay, WHEELBASE / v, 1e-12); }
-  assert.deepEqual(new JointTicker().roll(5, 6, false), [], 'no joints on ramps');
-  assert.deepEqual(new JointTicker().roll(5, 0.5, true), [], 'too slow to hear');
-});
-
 // ---------- sound ----------
-test('landing thock deepens with the drop; a joint clack plays two sounds', () => {
+test('landing thock deepens with the drop', () => {
   assert.ok(landThock(2) > landThock(10) && landThock(100) === 70);
   installGlobals();
   const snd = new Sound(); snd.wake(true);
-  const c = FakeCtx.last;
-  const before = c.sources.length; snd.joint(0.8); assert.equal(c.sources.length, before + 2, 'joint clack plays');
+  const c = FakeCtx.last, osc = () => c.calls.filter((x) => x === 'osc').length, o0 = osc();
+  snd.land(10); assert.equal(osc(), o0 + 1, 'the thock is a tone');
 });

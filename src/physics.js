@@ -18,12 +18,17 @@ export function turnRate(speed, steerScale = 1) {
   return Math.min(TURN_RATE * steerScale, cap);
 }
 const STEP_UP = 0.27;
-const GRIND_FRICTION = 0.5;
+// Grind drag (m/s²) by surface: metal rails are fastest, steel coping a little slower, a waxed
+// concrete ledge slower again; slides (deck or wood on the edge) drag 1.6× a truck grind.
+export const GRIND_DRAG = { rail: 0.5, coping: 0.7, ledge: 0.9 };
+export const SLIDE_DRAG = 1.6;
+export const grindDrag = (railKind, kind) => (GRIND_DRAG[railKind] || GRIND_DRAG.rail) * (kind === 'slide' ? SLIDE_DRAG : 1);
 const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
 const SAVE_TOLERANCE = 1.3;       // up to here a crooked landing turns into a slide save instead of a bail
 const HARD_IMPACT = 24;           // m/s into the surface = bail
 const SLIDE_DECEL = 7.5;           // powerslide braking (m/s²)
 export const SLIDE_MIN_SPEED = 3.5;  // m/s (~13 km/h) to kick the board out into a powerslide
+export const MANUAL_CATCH = 0.2;    // s: a grab started this close to touchdown, still held, lands as a manual
 export const SLIDE_COOLDOWN = 0.8;   // s after one ends before the next can start
 const PUMP = 3.4;                 // m/s² gained pumping down a transition
 export const COYOTE = 0.12;       // s after rolling off a lip that an ollie release still pops
@@ -315,7 +320,10 @@ function land(world, s, h, ev, bailing) {
     travel = v3(-n.x, 0, -n.z);
   }
   let reason = null;
-  endGrab(s);
+  // land into a manual: K pressed in the last moments before touchdown and still held turns into a
+  // manual on landing instead of a scrap of a grab (how manuals link lines together)
+  const catchManual = !!(s.grab && s.grab.t < MANUAL_CATCH && s.grabHeld && n.y > 0.9);
+  endGrab(s);                       // (s.air is already cleared: a grab still held at touchdown scores nothing)
   if (s.flip) reason = s.flip.t / s.flip.dur < 0.6 ? 'Landed mid-flip' : null;
   if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
   let off = 0, save = false;
@@ -340,6 +348,11 @@ function land(world, s, h, ev, bailing) {
   s.crouch = Math.min(1, 0.45 + impact / 14);
   if (impact > 9) s.vel = scale(s.vel, 1 - Math.min(0.25, (impact - 9) * 0.02));
   ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: save || off > LAND_TOLERANCE * 0.6, perfect: !save && off < LAND_TOLERANCE * 0.2 && impact < HARD_IMPACT * 0.6, impact });
+  if (catchManual && !save && Math.hypot(s.vel.x, s.vel.z) > 1.5) {
+    const m = MANUALS[s.grabDir === 'u' ? 'u' : 'n'];
+    s.manual = { name: m.name, pts: m.pts, t: 0, bal: 0, caught: true };
+    ev.push({ type: 'manualStart', name: m.name, caught: true });
+  }
   if (save) {
     // crooked landing: skid it straight instead of slamming
     s.vel = scale(s.vel, 0.82);
@@ -433,7 +446,7 @@ function grindStep(world, s, inp, dt, ev) {
   g.time += dt;
   let { a, b } = segOf(g.rail, g.seg);
   let dir = scale(norm(sub(b, a)), g.sgn);
-  g.speed += -G * (s.grav || 1) * dir.y * dt - GRIND_FRICTION * dt;
+  g.speed += -G * (s.grav || 1) * dir.y * dt - grindDrag(g.rail.kind, g.kind) * dt;
   // balance drifts away from centre; steer to correct
   const diff = 1 + g.time * 0.25;
   g.bal += (g.bal * 1.8 * diff + Math.sin(s.time * 3.1 + g.seg) * 0.35) * dt - inp.steer * 2.6 * dt;
@@ -533,6 +546,7 @@ function startFlip(s, key, dir, diag) {
 
 function airTricks(world, s, inp, dt, ev) {
   const a = s.air;
+  s.grabHeld = !!inp.grab; s.grabDir = inp.dir;
   // lip tricks: I near the coping on the way up or at the peak of a vert air
   if (inp.press === 'special' && a.vert && !s.flip) {
     const lip = nearestCoping(world, s);

@@ -126,7 +126,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, top: [], updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -141,8 +141,24 @@ export function mergeProgress(a, b) {
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
   out.look = { ...DEFAULT_LOOK, ...(newer.look || {}) };
+  out.top = mergeTop(a.top, b.top);
   out.updated = Math.max(a.updated || 0, b.updated || 0);
   return out;
+}
+
+// Your best lines (the profile's highlight reel): the TOP_N biggest banked combos, each with its tricks,
+// park and day. Small on purpose: it syncs with the account and shows on your public profile.
+export const TOP_N = 5;
+export const TOP_MIN = 1000;
+const clip = (t, n) => String(t || '').slice(0, n);
+export function mergeTop(...lists) {
+  const seen = new Set(), all = [];
+  for (const L of lists) for (const h of L || []) {
+    if (!h || !(h.v > 0)) continue;
+    const k = `${Math.round(h.v)}|${h.t || 0}`; if (seen.has(k)) continue; seen.add(k);
+    all.push({ v: Math.round(h.v), l: clip(h.l, 120), p: clip(h.p, 48), n: h.n | 0, t: h.t || 0 });
+  }
+  return all.sort((x, y) => y.v - x.v || x.t - y.t).slice(0, TOP_N);
 }
 
 export class Progress {
@@ -238,9 +254,13 @@ export class Progress {
     }
   }
   // a banked combo: XP is a slice of the points, so bigger lines level you faster
-  combo(value) {
+  // info: { label, park, count } for the highlight reel
+  combo(value, info) {
     this.add('combos'); this.add('points', value);
     this.best('bestCombo', value);
+    if (info && value >= TOP_MIN && (this.d.top.length < TOP_N || value > this.d.top[this.d.top.length - 1].v)) {
+      this.d.top = mergeTop(this.d.top, [{ v: value, l: info.label, p: info.park, n: info.count, t: this.now() }]);
+    }
     this.addXp(Math.min(2000, 5 + value / 60));
   }
   roll(metres) { if (metres > 0 && metres < 50) { this.d.stats.distance += metres; this.dirty = true; } }

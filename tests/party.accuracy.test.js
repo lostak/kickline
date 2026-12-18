@@ -350,3 +350,82 @@ test('fun modes: Big air ranks the highest single air, Slam contest the fastest 
   r = b.roundState().results;
   assert.deepEqual(r.map((x) => [x.name, x.value]), [['Ana', 45], ['Bo', 29]], 'km/h of the hardest slam (12.5 m/s = 45 km/h)');
 });
+
+test('party chatter stays small: a party of one sends nothing, a party of 8 stays under 20 relay messages a second', async () => {
+  const { HI_EVERY } = await import('../src/net/party.js');
+  const count = (ps) => { let n = 0; for (const p of ps) { const send = p.t.send; p.t.send = (m) => { n++; send(m); }; } return () => n; };
+  // alone: a minute of heartbeats, nothing goes out
+  {
+    const h = hub(), c = clocks();
+    const a = await party(h, c, 'a', 'Ana', { create: true });
+    const n = count([a]);
+    for (let i = 0; i < 60; i++) { c.tick(1000); a.beat(); }
+    assert.equal(n(), 0);
+  }
+  // eight: count deliveries (one per receiver, as the relay bills them) over a minute of beats
+  const h = hub(), c = clocks();
+  const ps = [await party(h, c, 'p0', 'P0', { create: true })];
+  for (let i = 1; i < 8; i++) ps.push(await party(h, c, 'p' + i, 'P' + i, { code: ps[0].code }));
+  ps[0].setPlace(PARK);
+  const n = count(ps);
+  for (let i = 0; i < 60; i++) { c.tick(1000); for (const p of ps) p.beat(); }
+  const perSecond = (n() * 8) / 60;        // a send plus 7 deliveries
+  assert.ok(perSecond < 20, `${perSecond.toFixed(1)} relay messages a second`);
+  assert.ok(HI_EVERY >= 3 * BEAT_MS);
+  // and a dropped "where I am" still heals within HI_EVERY (plus one beat)
+  ps[3].t.mute = true; ps[3].arrive(ps[0].place.seq); ps[3].t.mute = false;
+  assert.notEqual(ps[0].peers.get('p3').at, ps[0].place.seq);
+  for (let i = 0; i < (HI_EVERY + BEAT_MS) / 1000; i++) { c.tick(1000); ps[3].beat(); }
+  assert.equal(ps[0].peers.get('p3').at, ps[0].place.seq);
+});
+
+test('a stalled leader keeps the party: no takeover while it is still talking, and it takes the lead back after a stall', async () => {
+  const { LEADER_GONE } = await import('../src/net/party.js');
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  const cc = await party(h, c, 'c', 'Cy', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });
+  // presence is slow to show Ana to Bo (a laggy phone), but her heartbeats get through: no takeover
+  b.peers.delete('a');
+  for (let i = 0; i < 10; i++) { c.tick(BEAT_MS); a.beat(); b.beat(); }
+  assert.equal(b.isLeader, false, 'still hearing her: she still leads');
+  // Ana's tab stalls (hears nothing, says nothing) and drops out of Bo's presence list: Bo steps up...
+  const stall = (on) => { a.t.mute = on; a.receive = on ? () => {} : Party.prototype.receive.bind(a); };
+  stall(true);
+  b.syncPeers([{ id: 'c', name: 'Cy', since: cc.me.since }]);
+  assert.equal(b.isLeader, true);
+  assert.equal(cc.leaderId, 'b');
+  // ...and when Ana's tab wakes up and hears Bo's next heartbeat, she leads on, with the same park
+  // and options, for everyone
+  stall(false);
+  c.tick(BEAT_MS); b.beat();
+  assert.equal(a.isLeader, true);
+  assert.equal(b.leaderId, 'a'); assert.equal(cc.leaderId, 'a');
+  assert.equal(b.place.key, PARK.key); assert.equal(b.opts.mode, 'points');
+  assert.ok(a.state.v === b.state.v && b.state.v === cc.state.v, 'everyone on one version');
+  // never seen in presence and silent past LEADER_GONE: taken as gone after that long, not before
+  stall(true); b.peers.delete('a');
+  c.tick(LEADER_GONE - BEAT_MS); b.beat();
+  assert.equal(b.isLeader, false, 'a few quiet seconds are not a leave');
+  c.tick(2 * BEAT_MS); b.beat();
+  assert.equal(b.isLeader, true);
+  stall(false);
+  // a takeover that already moved the party on is followed, not undone
+  stall(true); b.syncPeers([{ id: 'c', name: 'Cy', since: cc.me.since }]);
+  b.setPlace(PARK2); stall(false); c.tick(BEAT_MS); b.beat();
+  assert.equal(a.isLeader, false, 'Bo moved the party while Ana was away: she follows');
+  assert.equal(a.place.key, PARK2.key);
+});
+
+test('a lost handover heals: the old leader repeats it until the new one speaks', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.t.mute = true; a.promote('b'); a.t.mute = false;
+  assert.equal(b.isLeader, false);
+  c.tick(BEAT_MS); a.beat();
+  assert.equal(b.isLeader, true);
+  c.tick(BEAT_MS); b.beat();
+  assert.equal(a.handoff, null, 'stops repeating once Bo speaks as leader');
+});
