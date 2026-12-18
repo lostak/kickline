@@ -873,6 +873,30 @@ function popKick(s) {
   return popCurve(a.t - (a.late || 0));
 }
 
+// Slam board flight: thrown with you, bouncing off the ground (30% back up), then rolling out.
+export const SLAM_PITCH = 1.3, WHEEL_R = 0.032;
+export function stepSlam(sl, dt, world, g = 12.5) {
+  for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    sl.v.y -= g * h;
+    sl.p.x += sl.v.x * h; sl.p.y += sl.v.y * h; sl.p.z += sl.v.z * h;
+    sl.rx += sl.wx * h; sl.ry += sl.wy * h;
+    const gy = world.height(sl.p.x, sl.p.z) + 0.03;
+    if (sl.v.y > 0 && sl.p.y < gy - 0.05) sl.p.y = gy;             // thrown up a slope: never inside it
+    if (sl.p.y < gy && sl.v.y <= 0) {
+      sl.p.y = gy;
+      if (sl.v.y < -1) { sl.v.y *= -0.3; sl.v.x *= 0.82; sl.v.z *= 0.82; sl.wx *= 0.5; sl.wy *= 0.6; }
+      else {
+        // rolling / sliding out: friction, and the flip spin settles wheels-down or grip-down
+        sl.v.y = 0; const f = Math.exp(-0.9 * h); sl.v.x *= f; sl.v.z *= f;
+        sl.wx *= Math.exp(-8 * h); sl.wy *= Math.exp(-3 * h);
+        const flat = Math.round(sl.rx / Math.PI) * Math.PI; sl.rx += (flat - sl.rx) * Math.min(1, 10 * h);
+      }
+    }
+  }
+  return sl;
+}
+
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
@@ -883,6 +907,7 @@ export function buildSkater(look = {}) {
   const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, grip, deckMat, deckMat, deckMat]);
   deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
+  const wheels = [];
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.4 });
   for (const z of [-0.27, 0.27]) {
     const bp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.08), metal); bp.position.set(0, 0.079, z); board.add(bp);
@@ -891,7 +916,7 @@ export function buildSkater(look = {}) {
     const hb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.028, 0.035), metal); hb.position.set(0, 0.044, z); hb.castShadow = true; board.add(hb);
     for (const x of [-0.09, 0.09]) {
       const wh = new THREE.Mesh(WHEEL_GEO, wheelMat);
-      wh.position.set(x * 1.05, 0.03, z); board.add(wh);
+      wh.position.set(x * 1.05, 0.03, z); board.add(wh); wheels.push(wh);
     }
   }
   const body = new THREE.Group(); tilt.add(body);
@@ -955,6 +980,10 @@ export function buildSkater(look = {}) {
   const gp = { pitch: 0, yaw: 0, roll: 0, dz: 0, dy: 0 };
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
+  // slams: the board shoots off on its own (thrown on, bouncing, spinning, rolling out) while the
+  // rider goes down toward where they were heading; both come back together when you get up
+  let slam = null, slamB = 0, wheelA = 0, wheelW = 0;
+  const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, slideA = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let leanA = 0, leanYaw = null, spinL = 0;
   const qz = new THREE.Quaternion(), FWD_Z = new THREE.Vector3(0, 0, 1), vPiv = new THREE.Vector3();
@@ -1118,12 +1147,33 @@ export function buildSkater(look = {}) {
     }
     body.rotation.x = s.grind ? (s.grind.bal || 0) * 0.35 : 0;
     if (s.manual) { board.rotation.z = 0; board.rotation.x = (s.manual.name === 'Nose Manual' ? 0.25 : -0.25) + s.manual.bal * 0.1; board.position.y = 0.05; }
-    // bails: tumble
+    // bails: the rider goes down toward where they were heading, the board flies off on its own
     bailT = s.bail > 0 ? Math.min(1, bailT + dt * 4) : Math.max(0, bailT - dt * 3);
-    body.rotation.z = -1.35 * bailT - leanA * 0.7 * (1 - bailT);
-    body.position.y -= Math.abs(leanA) * 0.15;
-    body.position.x = 0.4 * bailT;
-    board.position.x = -0.5 * bailT;
+    if (s.bail > 0 && !slam) slam = startSlam(s);
+    const fd = slam ? slam.dir : 1;
+    body.rotation.z = -0.35 * bailT - leanA * 0.7 * (1 - bailT);
+    body.rotation.x += fd * SLAM_PITCH * bailT;
+    body.position.y -= Math.abs(leanA) * 0.15 + 0.12 * bailT;
+    body.position.x = 0.1 * bailT;
+    body.position.z += fd * 0.45 * bailT;
+    if (slam) {
+      if (s.bail > 0) stepSlam(slam, dt, world);
+      root.updateMatrixWorld(true);
+      // the board leaves your feet at once (the rider takes a beat to go down)
+      slamB = s.bail > 0 ? Math.min(1, slamB + dt * 20) : bailT;
+      tilt.worldToLocal(vSlam.copy(slam.p)).multiplyScalar(slamB);
+      board.position.copy(vSlam);
+      board.rotation.set(slam.rx * slamB, slam.ry * slamB, 0, 'YXZ');
+      if (bailT <= 0) { slam = null; slamB = 0; }
+    }
+    // wheels turn with the ground speed and keep spinning (slowing) in the air
+    {
+      const fwd = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
+      if (s.grounded && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
+      else wheelW *= Math.exp(-(s.grind || s.powerslide ? 6 : 0.6) * dt);
+      wheelA = (wheelA + wheelW * dt) % (Math.PI * 2);
+      for (const wh of wheels) wh.rotation.x = wheelA;
+    }
     // feet last, once the board and body are posed: on the deck over the bolts, following the board
     // (but not into a flip: they kick off and tuck), and the push foot on its stroke beside the board
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
@@ -1186,7 +1236,18 @@ export function buildSkater(look = {}) {
       cap.scale.set(1, look.hat.id === 'hat-helmet' ? 1.15 : 1, 1);
     }
   }
-  return { root, update, setGear, parts: { tilt, board, body, torso, legs, arms }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  function startSlam(s) {
+    root.position.set(s.pos.x, s.pos.y, s.pos.z); root.updateMatrixWorld(true);
+    const p = board.getWorldPosition(new THREE.Vector3());
+    const hv = Math.hypot(s.vel.x, s.vel.z), fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
+    // the board keeps going (a bit faster than you: your feet kicked it), up off the ground, spinning
+    const k = 1.3, side = Math.sin(s.time * 12.9898) > 0 ? 1 : -1;
+    return {
+      p, v: new THREE.Vector3(s.vel.x * k, Math.max(1.6, Math.abs(s.vel.y) * 0.3 + 1.5 + hv * 0.15), s.vel.z * k),
+      rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
+    };
+  }
+  return { root, update, setGear, slamState: () => slam, parts: { tilt, board, body, torso, legs, arms, wheels }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)
