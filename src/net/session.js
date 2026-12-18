@@ -20,6 +20,10 @@ export const MAX_PLAYERS = 8;
 export const JAM_MS = 120000;        // a jam: most points in two minutes
 export const JAM_LEAD = 5000;        // countdown before it starts
 export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
+// one-tap phrases (phones have no keyboard up while skating)
+export const QUICK = ['Nice!', 'Again!', 'Follow me', 'Watch this', 'Race you', 'gg'];
+export const BUBBLE_MS = 4000;       // a reaction or chat line floats over the rider this long
+export const BUBBLE_CHARS = 48;
 
 export function makeInvite(rng = Math.random) {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -99,11 +103,20 @@ export class Session {
       this.setJam(Number(m.start), Number(m.end), p ? p.name : 'Someone');
     } else if (m.type === 'react') {
       const p = this.peers.get(from);
-      if (REACTIONS.includes(m.e)) this.addFeed({ name: p ? p.name : 'Someone', text: m.e, react: true });
+      if (REACTIONS.includes(m.e)) { this.addFeed({ name: p ? p.name : 'Someone', text: m.e, react: true }); this.bubble(p, m.e, true); }
     } else if (m.type === 'chat') {
       const p = this.peers.get(from);
-      this.addFeed({ name: p ? p.name : 'Someone', text: String(m.text).slice(0, 140), chat: true });
+      const text = String(m.text).slice(0, 140);
+      this.addFeed({ name: p ? p.name : 'Someone', text, chat: true });
+      this.bubble(p, text, false);
     }
+  }
+  // what floats over a rider's head (the newest replaces the last)
+  bubble(p, text, react) {
+    if (!p) return;
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    p.bubble = { text: t.length > BUBBLE_CHARS ? t.slice(0, BUBBLE_CHARS - 1) + '…' : t, react, at: this.clock(), n: (p.bubble ? p.bubble.n : 0) + 1 };
   }
   addFeed(item) { this.feed.unshift({ ...item, at: Date.now() }); this.feed.length = Math.min(this.feed.length, 30); this.onChange('feed'); }
 
@@ -189,7 +202,8 @@ export class Session {
     const out = [];
     for (const p of this.peers.values()) {
       const st = p.interp.at(now, ground);
-      if (st) out.push({ id: p.id, name: p.name, color: p.color, look: typeof p.look === 'string' ? p.look : '', s: st, lagging: p.interp.stale(now) });
+      const b = p.bubble && now - p.bubble.at < BUBBLE_MS ? { text: p.bubble.text, react: p.bubble.react, age: now - p.bubble.at, n: p.bubble.n } : null;
+      if (st) out.push({ id: p.id, name: p.name, color: p.color, look: typeof p.look === 'string' ? p.look : '', s: st, lagging: p.interp.stale(now), bubble: b });
     }
     return out;
   }

@@ -1305,9 +1305,23 @@ export class Scene3D {
         gh.tag = nameTag(gh.name || 'Skater', g.color || '#58c4ff', lag); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0);
       }
       if (g.look !== gh.look) { gh.look = g.look; gh.sk.setGear(lookFromIds(g.look)); }
+      // a reaction or chat line over their head: pops in, fades out over the last 0.6 s
+      const bb = g.bubble;
+      if (bb && (!gh.bubble || gh.bubbleN !== bb.n)) {
+        if (gh.bubble) { gh.sk.root.remove(gh.bubble); disposeTag(gh.bubble); }
+        gh.bubble = speechBubble(bb.text, bb.react); gh.bubbleN = bb.n; gh.sk.root.add(gh.bubble);
+      }
+      if (gh.bubble && !bb) { gh.sk.root.remove(gh.bubble); disposeTag(gh.bubble); gh.bubble = null; gh.bubbleN = null; }
+      if (gh.bubble) {
+        const pop = Math.min(1, bb.age / 120), left = BUBBLE_LIFE - bb.age;
+        gh.bubble.material.opacity = Math.max(0, Math.min(1, left / 600)) * pop;
+        const k = 0.75 + 0.25 * pop;
+        gh.bubble.scale.set(gh.bubble.userData.w * k, gh.bubble.userData.h * k, 1);
+        gh.bubble.position.set(0, 2.75 + 0.15 * pop, 0);
+      }
       gh.sk.update({ ...g.s, time: performance.now() / 1000 }, dt, world || this.world);
     }
-    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); disposeTag(gh.tag); this.ghosts.delete(id); }
+    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); disposeTag(gh.tag); disposeTag(gh.bubble); this.ghosts.delete(id); }
   }
   clearGhosts() { if (this.ghosts) { for (const gh of this.ghosts.values()) this.scene.remove(gh.sk.root); this.ghosts.clear(); } }
 
@@ -1378,6 +1392,32 @@ export function nameTag(text, color, lag = false) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, opacity: lag ? 0.6 : 1 }));
   sp.scale.set(1.6, 0.4, 1); sp.renderOrder = 5;
   sp.userData.lag = lag;
+  return sp;
+}
+const BUBBLE_LIFE = 4000;            // session.js BUBBLE_MS
+// a speech bubble: a big emoji on its own, or a line of chat on a white card with a tail
+export function speechBubble(text, react = false) {
+  const cv = document.createElement('canvas');
+  const g = cv.getContext('2d');
+  const font = react ? '64px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif' : '700 30px Manrope, sans-serif';
+  g.font = font;
+  const tw = react ? 72 : Math.min(560, Math.ceil((g.measureText ? g.measureText(text).width : 0) || text.length * 16));
+  const W = Math.max(96, tw + 44), H = react ? 104 : 72;
+  cv.width = W; cv.height = H + 18;
+  g.font = font;
+  if (!react) {
+    g.fillStyle = 'rgba(255,255,255,.94)';
+    g.beginPath(); g.roundRect ? g.roundRect(2, 2, W - 4, H - 4, 22) : g.rect(2, 2, W - 4, H - 4); g.fill();
+    g.beginPath(); g.moveTo(W / 2 - 12, H - 3); g.lineTo(W / 2, H + 14); g.lineTo(W / 2 + 12, H - 3); g.fill();
+    g.fillStyle = '#0b0e1c';
+  }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, W / 2, react ? H / 2 + 4 : H / 2);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const h = react ? 0.62 : 0.42;
+  sp.userData = { w: h * (cv.width / cv.height), h, text, react };
+  sp.scale.set(sp.userData.w, h, 1); sp.renderOrder = 6;
   return sp;
 }
 function disposeTag(sp) { if (sp && sp.material) { if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); } }

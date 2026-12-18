@@ -80,6 +80,18 @@ try {
   assert.equal(await k(B, () => window.__kickline.level.spot.id), 'harbor-plaza');
   await A.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 8000 });
   await B.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 8000 });
+  // reacting: Ana presses 1, a 🔥 floats over her for Bo; Bo uses the HUD button (the phone way)
+  // to say a quick phrase, and it floats over him for Ana
+  await B.waitForFunction(() => !document.getElementById('reactBar').classList.contains('hide'), null, { timeout: 5000 });
+  await k(A, () => document.getElementById('crew').classList.add('hide'));
+  await A.keyboard.press('Digit1');
+  await B.waitForFunction(() => { const g = window.__kickline.scene.ghosts; const gh = g && [...g.values()][0]; return gh && gh.bubble && gh.bubble.userData.text === '🔥'; }, null, { timeout: 5000 });
+  await k(B, () => document.getElementById('crew').classList.add('hide'));
+  await B.click('#rbOpen');
+  await B.click('#rbList [data-rb-say="Nice!"]');
+  assert.equal(await k(B, () => document.getElementById('rbList').classList.contains('hide')), true, 'the list closes after a pick');
+  await A.waitForFunction(() => { const g = window.__kickline.scene.ghosts; const gh = g && [...g.values()][0]; return gh && gh.bubble && gh.bubble.userData.text === 'Nice!'; }, null, { timeout: 5000 });
+  if (process.env.SHOTS) { await B.click('#rbOpen'); await B.waitForTimeout(800); await B.screenshot({ path: process.env.SHOTS + '/reactbar.png' }); await B.click('#rbOpen'); }
   // Ana's list now says 2 skating, and that she's there
   await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 8000 });
   if (process.env.SHOTS) { await k(A, () => window.__kickline.crew.open()); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links.png' }); await A.setViewportSize({ width: 412, height: 923 }); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links-phone.png' }); }
