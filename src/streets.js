@@ -131,7 +131,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             const lo = RAMP_LIP, hs = side > 0 ? [lo, lo, CURB_H, CURB_H] : [CURB_H, CURB_H, lo, lo];
             const hl = (run[1] - run[0]) / 2, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W), z1 = side > 0 ? r.hw + SIDEWALK_W : -r.hw;
             const inner = { type: 'wedge', x0: -hl, x1: hl, z0, z1, axis: 'z', h0: side > 0 ? lo : CURB_H, h1: side > 0 ? CURB_H : lo };
-            features.push(turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)));
+            // street: true = drawn as a street solid, so the ground mesh neither follows it nor refines under it
+            features.push({ ...turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)), street: true });
             const drive = run[2] === 4;
             solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp' });
             // the bumpy warning pad at the bottom of a crossing's ramp, where it meets the street

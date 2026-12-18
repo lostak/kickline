@@ -155,3 +155,19 @@ test('driveways: a house beside a street gets a sloped apron in front of it, car
   const indoors = (x, z) => boxes.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
   assert.equal(buildStreets({ around, frame, radius: 200, indoors }).count.driveway, 2);
 });
+
+test('curb ramps and driveways are solid to ride but invisible to the ground mesh (it neither follows nor refines under them)', () => {
+  const around = [
+    way(1, { highway: 'tertiary' }, [[-150, 0], [0, 0]]), way(2, { highway: 'tertiary' }, [[0, 0], [150, 0]]),
+    way(3, { highway: 'residential' }, [[0, -150], [0, 0]]), way(4, { highway: 'residential' }, [[0, 0], [0, 150]]),
+  ];
+  const st = buildStreets({ around, frame, radius: 200 });
+  const ramps = st.features.filter((f) => f.type === 'turned');
+  assert.equal(ramps.length, 8);
+  assert.ok(ramps.every((f) => f.street));
+  const w = new World([], { extra: st.features, size: 200, round: true });
+  const r = st.solids.find((s) => s.kind === 'ramp');
+  const c = { x: r.pts.reduce((a, p) => a + p.x, 0) / 4, z: r.pts.reduce((a, p) => a + p.z, 0) / 4 };
+  assert.ok(w.height(c.x, c.z) > 0.05, 'you ride on the ramp');
+  assert.equal(w.height(c.x, c.z, true), 0, 'the ground mesh stays on the ground');
+});

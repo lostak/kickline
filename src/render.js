@@ -430,7 +430,7 @@ export class Scene3D {
       for (let a = x0; a < x0 + T; a += w.cell) for (let b = z0; b < z0 + T; b += w.cell) {
         const c = w.cellAt(a + 0.01, b + 0.01);
         for (const f of c.neg) if (overlaps(f, x0, z0, T)) return true;
-        for (const f of c.pos) if (f.type !== 'box' && f.type !== 'poly' && overlaps(f, x0, z0, T)) return true;
+        for (const f of c.pos) if (f.type !== 'box' && f.type !== 'poly' && !f.street && overlaps(f, x0, z0, T)) return true;
       }
       return false;
     };
