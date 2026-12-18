@@ -43,18 +43,21 @@ export async function readTiffFloat32(buf, expectW, expectH) {
   return out;
 }
 
+const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 function unpredict(bytes, w, h, pred, le) {
   const need = w * h * 4;
   const b = new Uint8Array(need); b.set(bytes.subarray(0, need));
   if (pred === 3) {
-    // floating-point predictor: byte-wise horizontal differencing over byte planes
+    // floating-point predictor: byte-wise horizontal differencing over byte planes. The planes are
+    // most-significant first whatever the file's byte order, so the bytes go out in this machine's order.
     const out = new Uint8Array(need);
     for (let y = 0; y < h; y++) {
       const row = b.subarray(y * w * 4, (y + 1) * w * 4);
       for (let i = 1; i < row.length; i++) row[i] = (row[i] + row[i - 1]) & 255;
       for (let x = 0; x < w; x++) for (let k = 0; k < 4; k++) {
         // planes are stored most-significant first
-        out[(y * w + x) * 4 + (le ? 3 - k : k)] = row[k * w + x];
+        out[(y * w + x) * 4 + (HOST_LE ? 3 - k : k)] = row[k * w + x];
       }
     }
     return new Float32Array(out.buffer);
