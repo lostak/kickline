@@ -124,10 +124,10 @@ test('inscribed rectangle stays inside the polygon and is centred on it', () => 
   }
 });
 
-// Known limit (found Dec 18 2026, round 2): the rectangle is centred on the vertex mean, so for a concave
-// footprint whose mean sits on or outside its edge (an L) the search bottoms out at 4% of the box and returns
-// a rectangle that does not fit. place.js only uses it for real park outlines; fixing it means a new search.
-test('inscribed rectangle inside a concave L footprint', { todo: 'vertex-mean centre lands on the L notch; result pokes outside' }, () => {
+// Found Dec 18 2026 (round 2), fixed in round 3: the rectangle was centred on the vertex mean, so for a concave
+// footprint whose mean sits on or outside its edge (an L) the search bottomed out at 4% of the box and returned
+// a rectangle that did not fit. Now a grid search finds the largest one (see tests/inscribed.accuracy.test.js).
+test('inscribed rectangle inside a concave L footprint', () => {
   const lr = inscribedRect(L);
   for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     assert.ok(pointInPoly(lr.cx + dx * lr.w / 2 * 0.999, lr.cz + dz * lr.d / 2 * 0.999, L), 'corner inside the L');
