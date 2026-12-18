@@ -34,7 +34,9 @@ const k = (page, fn, arg) => page.evaluate(fn, arg);
 async function open(ctx, hash, name) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
-  await page.goto(`${origin}/${hash}`);
+  // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
+  // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
   return page;
 }
 async function setup(ctx, name) {
@@ -60,7 +62,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await setup(ctx, 'Ana');
   const A = await open(ctx, '#city', 'Ana');
-  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 60000 });
   await A.waitForFunction(() => window.__kickline.crew.b, null, { timeout: 10000 });
   // the leader starts a party from the Party tool
   await A.click('#tCrew');
@@ -75,13 +77,13 @@ try {
 
   // a friend opens the link: same park, in the party's park room, sees Ana lead
   const B = await open(ctx, `#party/${code}`, 'Bo');
-  await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 30000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 60000 });
   // (on a slow machine Ana's tab can stall long enough for Bo to step up; she takes the lead back
   // as soon as she wakes, so wait for the party to agree)
   await B.waitForFunction(() => window.__kickline.crew.party.leaderId && !window.__kickline.crew.party.isLeader, null, { timeout: 15000 });
   const bState = await k(B, () => { const c = window.__kickline.crew; return { spot: window.__kickline.level.spot.id, room: c.session.room, leader: c.party.isLeader, count: c.party.count }; });
   assert.deepEqual(bState, { spot: 'harbor-plaza', room: `pt-${code}-1`, leader: false, count: 2 });
-  await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 5000 });
+  await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 15000 });
 
   // riders see each other: Ana pushes off, and Bo's copy of her follows her within a few metres,
   // and moves with her
@@ -105,7 +107,7 @@ try {
 
   // the two tabs link peer to peer (real WebRTC, BroadcastChannel as the relay): the party list
   // shows each rider's link, the HUD tag carries the connection dot
-  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 20000 });
+  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 30000 });
   await B.click('#tCrew');
   await B.waitForFunction(() => [...document.querySelectorAll('#crewBody .lk')].some((e) => /^Direct/.test(e.textContent)), null, { timeout: 8000 });
   assert.ok(await k(B, () => !!document.querySelector('#crewTag .nd')), 'connection dot on the HUD tag');
@@ -134,8 +136,11 @@ try {
   assert.deepEqual(await rows(A), [[true, 1200, 1], [false, 800, 2]]);
   assert.deepEqual(await rows(B), [[false, 1200, 1], [true, 800, 2]]);
   await B.waitForFunction(() => /^Points 0:[0-5]\d · you 2nd · 800$/.test(document.getElementById('crewTag').textContent), null, { timeout: 3000 });
-  const leftA = await k(A, () => window.__kickline.crew.party.roundState().left), leftB = await k(B, () => window.__kickline.crew.party.roundState().left);
-  assert.ok(Math.abs(leftA - leftB) < 600, `clocks agree: ${leftA} vs ${leftB}`);
+  // when each tab thinks the round ends, on the machine's one wall clock (reading the two tabs one
+  // after the other took up to ~0.8 s on a starved runner, which made "time left" look different)
+  const endAt = (page) => k(page, () => Date.now() + window.__kickline.crew.party.roundState().left);
+  const endA = await endAt(A), endB = await endAt(B);
+  assert.ok(Math.abs(endA - endB) < 600, `clocks agree: rounds end ${endB - endA} ms apart`);
   // the leader ends it; after the grace both have the final standings, and Bo's panel shows them
   await k(A, () => window.__kickline.crew.open());
   await A.click('#ptyEnd');
@@ -163,8 +168,8 @@ try {
   const C = await ctx.newPage();
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
   await C.setViewportSize({ width: 412, height: 923 });
-  await C.goto(`${origin}/#party/${code}`);
-  await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 30000 });
+  await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit' });
+  await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 90000 });
   await C.click('#tCrew');
   const bad = await k(C, () => {
     const out = [];
