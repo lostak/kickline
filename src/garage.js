@@ -11,7 +11,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { buildSkater } from './render.js';
 import { createSkater } from './physics.js';
 import { GEAR, SLOTS, ACHIEVEMENTS, gearById, PRESET_N } from './progress.js';
-import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, stampLayout, stampLines, photoName } from './photo.js';
+import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photo.js';
 
 // ---------------- room + layout (pure) ----------------
 import { ROOM, PLINTH, EYE } from './room.js';
@@ -541,7 +541,7 @@ export class Garage {
     const W = this.canvas.clientWidth || innerWidth, H = this.canvas.clientHeight || innerHeight;
     const cb = this.root.querySelector('#gStations')?.getBoundingClientRect();
     const top = cb && cb.height ? Math.min(H * 0.4, cb.bottom + 6) : 0;
-    if (this.photo) { const bar = this.root.querySelector('#gPhotoBar')?.getBoundingClientRect(); return { x: 0, y: 0, w: W, h: bar && bar.height ? Math.max(120, bar.top - 4) : H, W, H }; }
+    if (this.photo) return photoFree(W, H, this.root.querySelector('#gPhotoBar')?.getBoundingClientRect());
     const pn = this.root.querySelector('#gPanel'), b = pn && pn.getBoundingClientRect();
     if (!b || !b.width) return { x: 0, y: top, w: W, h: H - top, W, H };
     if (b.width > W * 0.8) return { x: 0, y: top, w: W, h: Math.max(120, b.top - 6 - top), W, H };      // bottom sheet

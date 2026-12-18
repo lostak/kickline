@@ -68,6 +68,13 @@ export function orbitFrom(pos, t = TARGET) {
   return clampOrbit({ yaw: Math.atan2(dx, dz), pitch: Math.asin(dy / dist), dist }, t);
 }
 
+// The part of the screen the photo frames: above the photo bar (portrait / desktop), or beside it when
+// a short landscape screen puts the bar down the right side.
+export function photoFree(W, H, bar) {
+  if (!bar || !bar.width || !bar.height) return { x: 0, y: 0, w: W, h: H, W, H };
+  if (bar.height > H * 0.6) return { x: 0, y: 0, w: Math.max(160, bar.left - 4), h: H, W, H };
+  return { x: 0, y: 0, w: W, h: Math.max(120, bar.top - 4), W, H };
+}
 // Output size: the long edge at `max` px (sharper than the screen), aspect kept, never below the screen.
 export function snapSize(w, h, max = 2560) {
   w = Math.max(1, w); h = Math.max(1, h);
