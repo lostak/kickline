@@ -1,5 +1,6 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler } from './perf.js';
+import { rampSteer } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
@@ -463,9 +464,11 @@ addEventListener('blur', () => { keys.clear(); dirOrder.length = 0; });
 
 const has = (...ks) => ks.some((k) => keys.has(k));
 let prevPad = {};
-function readInput() {
+let steerNow = 0;
+function readInput(dt = 0) {
   const inp = emptyInput();
   inp.steer = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
+  let analog = false;
   inp.push = has('KeyW', 'ArrowUp'); inp.brake = has('KeyS', 'ArrowDown');
   inp.ollie = has('Space');
   inp.slide = has('ShiftLeft', 'ShiftRight') || tState.slide;
@@ -473,7 +476,7 @@ function readInput() {
   inp.dir = dirOrder.length ? DIR_OF[dirOrder[dirOrder.length - 1]] : 'n';
   inp.diag = diagOf(has('KeyW', 'ArrowUp'), has('KeyS', 'ArrowDown'), has('KeyA', 'ArrowLeft'), has('KeyD', 'ArrowRight'));
   // touch
-  if (tState.steer) inp.steer = tState.steer;
+  if (tState.steer) { inp.steer = tState.steer; analog = true; }
   inp.push = inp.push || tState.push; inp.brake = inp.brake || tState.brake;
   inp.ollie = inp.ollie || tState.ollie; inp.grab = inp.grab || tState.grab; inp.special = inp.special || tState.special;
   if (tState.dir !== 'n') inp.dir = tState.dir;
@@ -483,14 +486,16 @@ function readInput() {
   const p = pads && [...pads].find(Boolean);
   if (p) {
     const ax = p.axes[0] || 0, ay = p.axes[1] || 0, b = (i) => p.buttons[i] && p.buttons[i].pressed;
-    if (Math.abs(ax) > 0.15) inp.steer = ax;
+    if (Math.abs(ax) > 0.15) { inp.steer = ax; analog = true; }
     inp.push = inp.push || ay < -0.5; inp.brake = inp.brake || ay > 0.5;
     if (Math.hypot(ax, ay) > 0.5) inp.dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'r' : 'l') : ay < 0 ? 'u' : 'd';
     if (Math.abs(ax) > 0.4 && Math.abs(ay) > 0.4) inp.diag = diagOf(ay < 0, ay > 0, ax < 0, ax > 0);
     inp.ollie = inp.ollie || b(0); inp.slide = inp.slide || b(4) || b(6); inp.grab = inp.grab || b(5) || b(7); inp.special = inp.special || b(3);
     [[2, 'flip'], [1, 'shove'], [3, 'special'], [5, 'grab'], [7, 'grab']].forEach(([i, k]) => { if (b(i) && !prevPad[i]) edges.push(k); prevPad[i] = b(i); });
   }
-  inp.steer *= settings.steer;
+  // keys lean into a turn on the ground instead of snapping to full lock (see feel.js)
+  steerNow = rampSteer(steerNow, inp.steer, dt, { air: !!(s && !s.grounded), analog });
+  inp.steer = steerNow * settings.steer;
   inp.press = edges.shift() || null;
   if (edges.length > 3) edges.length = 0;
   return inp;
@@ -856,7 +861,7 @@ function frame(now) {
     if (!anyModal()) {
       acc += dt;
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
-      const inp = readInput();
+      const inp = readInput(dt);
       while (acc >= DT) {
         handle(step(level.world, s, inp, DT));
         inp.press = null;
