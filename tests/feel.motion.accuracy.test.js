@@ -72,18 +72,18 @@ function deckEnds(sk) {
   const nose = deck.localToWorld(new THREE.Vector3(0, -0.011, 0.4)), tail = deck.localToWorld(new THREE.Vector3(0, -0.011, -0.4));
   return { nose, tail };
 }
-for (const fakie of [false, true]) {
-  test(`ollie ${fakie ? 'fakie' : 'regular'}: the leading end lifts, the trailing end stays on the ground`, () => {
+// Which end pops: the tail, whichever way you roll (a fakie ollie pops the tail, which then leads),
+// and the nose for a nollie. The popped end stays on the ground; the other end lifts.
+for (const [fakie, nollie] of [[false, false], [true, false], [false, true], [true, true]]) {
+  test(`ollie ${fakie ? 'fakie' : 'regular'}${nollie ? ' nollie' : ''}: the ${nollie ? 'nose' : 'tail'} pops and stays down, the other end lifts`, () => {
     const { sk, s } = rider({ vel: { x: 0, y: 0, z: fakie ? -4 : 4 }, switchStance: fakie });
     for (let i = 0; i < 20; i++) frame(sk, s);
-    s.grounded = false; s.air = { t: 0.06, popped: true, flips: [], grabs: [], spin: 0, startY: 0, maxY: 0 };
-    // settle the tilt slerp (the board's own pop pitch is applied directly)
+    s.grounded = false; s.air = { t: 0.06, popped: true, flips: [], grabs: [], spin: 0, startY: 0, maxY: 0, nollie };
     for (let i = 0; i < 1; i++) frame(sk, s, 0);
     const { nose, tail } = deckEnds(sk);
-    const lead = fakie ? tail : nose, trail = fakie ? nose : tail;
-    near(lead.y - trail.y, 0.8 * Math.sin(POP_PITCH), 0.03, 'leading end up by 0.8·sin(0.5)');
-    near(trail.y, 0.1 - 0.011, 0.03, 'trailing end stays where it was (pivot on the tail)');
-    // and flat again once the pop is done
+    const popped = nollie ? nose : tail, up = nollie ? tail : nose;
+    near(up.y - popped.y, 0.8 * Math.sin(POP_PITCH), 0.03, 'free end up by 0.8·sin(0.5)');
+    near(popped.y, 0.1 - 0.011, 0.03, 'popped end stays where it was (the pivot)');
     s.air.t = 0.4; frame(sk, s, 0);
     const e = deckEnds(sk);
     near(e.nose.y, e.tail.y, 1e-6, 'level after the pop');

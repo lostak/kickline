@@ -573,7 +573,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
-    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
+    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['S + Space', 'Nollie: hold S as you pop to pop off the nose (+10%; riding fakie it is a Switch trick, +20%)'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
@@ -935,4 +935,4 @@ if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection.
 fromHash();
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; } };
+window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage };

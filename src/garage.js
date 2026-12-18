@@ -299,6 +299,7 @@ export class Garage {
     this.keys = new Set();
     this.cam = { pos: new THREE.Vector3(0, EYE, 4.2), yaw: 0, pitch: -0.08 };
     this.glide = null;
+    this.spin = 0; this.spinUser = 0;     // turntable angle + your own drag spin (must start at 0: NaN hides the skater)
     this.built = false;
     this.running = false;
   }
@@ -688,7 +689,7 @@ export class Garage {
     if (!this.isOpen()) { this.running = false; this.keys.clear(); if (this.preview) { this.preview = null; } return; }
     requestAnimationFrame(this.frame);
     if (document.hidden) return;
-    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;   // rAF time can trail the open() stamp: never step backwards
     this.update(dt);
     this.renderer.render(this.scene, this.camera);
   };
