@@ -81,8 +81,10 @@ export function minAreaRect(pts) {
   if (best.d > best.w) { best = { ...best, ang: best.ang + Math.PI / 2, w: best.d, d: best.w }; }
   return best;
 }
-// Largest centred axis-aligned rectangle (in the current frame) that fits inside the polygon.
-export function inscribedRect(p) {
+// The old fit, kept as one candidate: an axis-aligned rectangle centred on the vertex mean, shrunk from the
+// bounding box until it fits, then grown side by side. Fine for convex footprints; for a concave one (an L) the
+// vertex mean can sit outside the shape and the result does not fit, so inscribedRect checks it before use.
+export function centredRect(p) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const q of p) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
   const c = centroid(p);
@@ -101,6 +103,130 @@ export function inscribedRect(p) {
   let hw = hw0 * k, hd = hd0 * k;
   for (let i = 0; i < 20; i++) { if (fits(hw * 1.03, hd)) hw *= 1.03; if (fits(hw, hd * 1.03)) hd *= 1.03; }
   return { cx: c.x, cz: c.z, w: hw * 2, d: hd * 2 };
+}
+
+// Does polygon edge a→b pass through the open box (x0, x1) × (z0, z1)? Touching a corner or running along a
+// side doesn't count. Liang–Barsky clip to the closed box: if the clipped piece has any point strictly inside
+// the box, its midpoint is one (a chord of a convex box is either all on one side or inside apart from its ends).
+function segCutsBox(a, b, x0, z0, x1, z1) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  let t0 = 0, t1 = 1;
+  const clip = (pp, q) => {
+    if (pp === 0) return q >= 0;
+    const r = q / pp;
+    if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+    return true;
+  };
+  if (!clip(-dx, a.x - x0) || !clip(dx, x1 - a.x) || !clip(-dz, a.z - z0) || !clip(dz, z1 - a.z) || t1 <= t0) return false;
+  const tm = (t0 + t1) / 2, mx = a.x + dx * tm, mz = a.z + dz * tm;
+  const ex = (x1 - x0) * 1e-9, ez = (z1 - z0) * 1e-9;
+  return mx > x0 + ex && mx < x1 - ex && mz > z0 + ez && mz < z1 - ez;
+}
+
+// Is the axis-aligned box [x0, x1] × [z0, z1] inside the polygon? Its centre is inside and no edge passes
+// through it, so the whole box is on the inside (its sides may touch the outline).
+export function rectInPoly(x0, z0, x1, z1, p) {
+  if (!(x1 > x0 && z1 > z0) || !pointInPoly((x0 + x1) / 2, (z0 + z1) / 2, p)) return false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (segCutsBox(p[j], p[i], x0, z0, x1, z1)) return false;
+  return true;
+}
+
+// Largest axis-aligned rectangle (in the current frame) inside the polygon, convex or not (an L, a U, a notch).
+// 1. Grid search: grid lines through every vertex plus `n` even steps each way; a cell is usable when its centre
+//    is inside and no edge crosses it; the largest block of usable cells is found row by row (largest rectangle
+//    under a histogram, with uneven column widths). 2. The old centred fit is a second candidate when it fits.
+// 3. Each side of the best candidate is pushed out as far as it still fits (binary search on rectInPoly), then
+//    pulled in by a hair so its corners are strictly inside. Convex footprints get the same or a larger rectangle
+//    than the old centred fit; every result fits. Cost ~O(n² + n·V) per call (V vertices).
+export function inscribedRect(p, n = 48) {
+  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (const q of p) { bx0 = Math.min(bx0, q.x); bx1 = Math.max(bx1, q.x); bz0 = Math.min(bz0, q.z); bz1 = Math.max(bz1, q.z); }
+  const span = Math.max(bx1 - bx0, bz1 - bz0);
+  if (!(p.length >= 3 && span > 0 && bx1 > bx0 && bz1 > bz0)) return centredRect(p);
+  const tol = span * 1e-9;
+  const lines = (lo, hi, key) => {
+    const v = p.map((q) => q[key]);
+    for (let i = 0; i <= n; i++) v.push(lo + ((hi - lo) * i) / n);
+    v.sort((a, b) => a - b);
+    const out = [v[0]];
+    for (const x of v) if (x - out[out.length - 1] > tol) out.push(x);
+    return out;
+  };
+  const xs = lines(bx0, bx1, 'x'), zs = lines(bz0, bz1, 'z');
+  const nx = xs.length - 1, nz = zs.length - 1;
+  const ok = new Uint8Array(nx * nz);
+  // cell centres inside: one scanline per row (crossings left of the centre are odd ⇔ inside, as pointInPoly)
+  for (let j = 0; j < nz; j++) {
+    const zc = (zs[j] + zs[j + 1]) / 2, cuts = [];
+    for (let i = 0, k = p.length - 1; i < p.length; k = i++) {
+      const a = p[i], b = p[k];
+      if ((a.z > zc) !== (b.z > zc)) cuts.push(((b.x - a.x) * (zc - a.z)) / (b.z - a.z) + a.x);
+    }
+    cuts.sort((a, b) => a - b);
+    let c = 0;
+    for (let i = 0; i < nx; i++) {
+      const xc = (xs[i] + xs[i + 1]) / 2;
+      while (c < cuts.length && cuts[c] <= xc) c++;
+      ok[j * nx + i] = (cuts.length - c) & 1;
+    }
+  }
+  // cells an edge passes through are not usable
+  const cell = (arr, v) => { let lo = 0, hi = arr.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (arr[m] <= v) lo = m; else hi = m - 1; } return lo; };
+  for (let i = 0, k = p.length - 1; i < p.length; k = i++) {
+    const a = p[k], b = p[i];
+    if (a.x === b.x && a.z === b.z) continue;
+    const i0 = cell(xs, Math.min(a.x, b.x)), i1 = cell(xs, Math.max(a.x, b.x));
+    const j0 = cell(zs, Math.min(a.z, b.z)), j1 = cell(zs, Math.max(a.z, b.z));
+    for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) {
+      const q = jj * nx + ii;
+      if (ok[q] && segCutsBox(a, b, xs[ii], zs[jj], xs[ii + 1], zs[jj + 1])) ok[q] = 0;
+    }
+  }
+  // largest block of usable cells: for each row, columns are bars as tall as their run of usable cells
+  const start = new Int32Array(nx).fill(-1);
+  let best = null;
+  const st = [];
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) start[i] = ok[j * nx + i] ? (start[i] < 0 ? j : start[i]) : -1;
+    const h = (i) => (i < nx && start[i] >= 0 ? zs[j + 1] - zs[start[i]] : 0);
+    st.length = 0;
+    for (let i = 0; i <= nx; i++) {
+      const hi = i < nx ? h(i) : -1;
+      while (st.length && h(st[st.length - 1]) >= hi) {
+        const top = st.pop();
+        if (start[top] < 0) continue;
+        const l = st.length ? st[st.length - 1] + 1 : 0;
+        const area = h(top) * (xs[i] - xs[l]);
+        if (!best || area > best.area) best = { area, x0: xs[l], x1: xs[i], z0: zs[start[top]], z1: zs[j + 1] };
+      }
+      st.push(i);
+    }
+  }
+  const cands = [];
+  if (best) cands.push(best);
+  const old = centredRect(p);
+  const o = { x0: old.cx - old.w / 2, x1: old.cx + old.w / 2, z0: old.cz - old.d / 2, z1: old.cz + old.d / 2 };
+  if (rectInPoly(o.x0, o.z0, o.x1, o.z1, p)) cands.push(o);
+  if (!cands.length) return old;
+  // push each side out as far as it still fits
+  const grow = (r) => {
+    for (let round = 0; round < 2; round++) {
+      for (const [key, lim] of [['x0', bx0], ['x1', bx1], ['z0', bz0], ['z1', bz1]]) {
+        let lo = r[key], hi = lim;
+        if (Math.abs(hi - lo) <= tol) continue;
+        const fits = (v) => { const t = { ...r, [key]: v }; return rectInPoly(t.x0, t.z0, t.x1, t.z1, p); };
+        if (fits(hi)) { r[key] = hi; continue; }
+        for (let it = 0; it < 24; it++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
+        r[key] = lo;
+      }
+    }
+    r.area = (r.x1 - r.x0) * (r.z1 - r.z0);
+    return r;
+  };
+  const r = cands.map((c) => grow({ ...c })).reduce((a, b) => (b.area > a.area ? b : a));
+  // a hair inside the outline so every corner tests as inside
+  const ex = Math.min(span * 1e-6, (r.x1 - r.x0) / 4), ez = Math.min(span * 1e-6, (r.z1 - r.z0) / 4);
+  return { cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2, w: r.x1 - r.x0 - 2 * ex, d: r.z1 - r.z0 - 2 * ez };
 }
 
 // Deterministic 32-bit hash of a string (park ids → layout seeds).
