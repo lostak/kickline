@@ -32,7 +32,7 @@ const TOUCH_FOR = {
   Space: '#tbtns [data-k="ollie"]', KeyJ: '#tbtns [data-k="flip"]', KeyK: '#tbtns [data-k="grab"]', KeyL: '#tbtns [data-k="shove"]',
   KeyI: '#tbtns [data-k="special"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
   KeyH: '#tHelp', KeyT: '#tMoves', KeyG: '#tLocker', KeyY: '#tBoard', KeyN: '#tCrew', KeyM: '#tMap', KeyR: '#tRestart',
-  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto',
+  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay',
 };
 // keys with no button of their own, and why that loses nothing on a phone
 const ALLOW = {

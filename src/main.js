@@ -17,6 +17,7 @@ import { parsePartyHash } from './net/party.js';
 import { loadPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 import { route, submitFor } from './keys.js';
+import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
@@ -126,6 +127,7 @@ function renderPanel() {
 }
 
 function showGlobe() {
+  stopReplay(); replays.clear();
   if (g.view === 'play') { recap(); saveBest(); }
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
@@ -245,6 +247,7 @@ function followParty(pl) {
 // ---------------- play ----------------
 function startSpot(sp, mode) {
   saveBest();
+  stopReplay(); replays.clear();
   level.spot = sp;
   g.mode = mode;
   if (!s) s = createSkater(level.world, sp.start);
@@ -420,6 +423,7 @@ function updateLine(dt) {
 // Ride: WASD or arrows. Ollie: Space. Tricks: J flip · K grab/manual · L shove · I special/lip.
 const keys = new Set();
 const edges = new PressQueue();
+const replays = new ReplayBuffer(), film = new FilmCam();   // instant replay (replay.js)
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const TRICK_OF = { KeyJ: 'flip', KeyK: 'grab', KeyL: 'shove', KeyI: 'special' };
@@ -454,7 +458,9 @@ addEventListener('keydown', (e) => {
     if (k === 'KeyY' && g.view === 'play') { if ($('board').classList.contains('hide')) openBoard(); else closeAll(); }
     if (k === 'KeyN' && g.view === 'play') { if ($('crew').classList.contains('hide')) { closeAll(); crew.open(); } else $('crew').classList.add('hide'); }
     if (g.view === 'play' && !anyModal()) {
-      if (k === 'KeyM' || k === 'Escape') showGlobe();
+      if (k === 'Escape' && g.replay) stopReplay();
+      else if (k === 'KeyM' || k === 'Escape') showGlobe();
+      if (k === 'KeyZ') startReplay();
       if (k === 'KeyR') restart();
       if (k === 'KeyB') mark();
       if (k === 'KeyV') goBack();
@@ -541,7 +547,44 @@ function goBack() {
   const at = g.check || level.spot.start;
   combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); g.camPos = null;
 }
-function cycleCam() { g.camMode = (g.camMode + 1) % CAMS.length; toast(CAMS[g.camMode] + ' camera'); }
+function cycleCam() {
+  if (g.replay) { film.mode = (film.mode + 1) % 2; film.reset(); return toast(['Filmer', 'Orbit'][film.mode] + ' shot'); }
+  g.camMode = (g.camMode + 1) % CAMS.length; toast(CAMS[g.camMode] + ' camera');
+}
+// ---------------- instant replay (replay.js) ----------------
+// The last few seconds ride again from a filmer's spot, trick airs at half speed. Physics waits.
+function startReplay() {
+  if (g.replay) return stopReplay();
+  const clip = replays.clip();
+  if (!clip) return toast('Nothing to replay yet: skate a line first');
+  g.replay = new Playback(clip); film.reset();
+  document.body.classList.add('replaying'); $('tReplay').setAttribute('aria-pressed', 'true');
+}
+function stopReplay() {
+  if (!g.replay) return;
+  g.replay = null; film.reset();
+  document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
+  edges.clear(); stepClock.reset(); prevPose = null;
+}
+function replayFrame(dt) {
+  const r = g.replay, { frame, dt: rdt } = r.advance(dt), cam = scene.camera, world = level.world;
+  const c = film.update(world, frame, dt);
+  cam.position.set(c.pos.x, c.pos.y, c.pos.z);
+  if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+  cam.lookAt(c.look.x, c.look.y, c.look.z);
+  scene.skater.root.visible = true;
+  scene.setHeading && scene.setHeading(0);
+  scene.followShadow(frame.pos);
+  const hv = Math.hypot(frame.vel.x, frame.vel.z);
+  sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
+  sound.wind(!frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
+  sound.tick();
+  $('rRate').textContent = r.rate < 0.75 ? 'SLOW-MO' : '';
+  $('rProg').style.width = (r.progress * 100).toFixed(1) + '%';
+  const out = { frame, dt: rdt };
+  if (r.done) stopReplay();
+  return out;
+}
 function photo() { try { $('photoImg').src = scene.snapshot(); open('photo'); } catch { toast('Photo failed', 'bad'); } }
 async function copy(text, btn) {
   try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
@@ -556,7 +599,7 @@ function placeLink() {
 }
 $('tCrew').onclick = () => crew.open();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
-$('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
+$('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
 $('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; copy(placeLink(), b); };
 $('mHelp').onclick = () => open('help'); $('mSet').onclick = () => open('settings'); $('mMoves').onclick = () => open('moves');
 $('rCopy').onclick = (e) => { e.currentTarget.dataset.label = 'Copy result'; copy($('rShare').textContent, e.currentTarget); };
@@ -573,7 +616,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
-    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['S + Space', 'Nollie: hold S as you pop to pop off the nose (+10%; riding fakie it is a Switch trick, +20%)'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
+    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['S + Space', 'Nollie: hold S as you pop to pop off the nose (+10%; riding fakie it is a Switch trick, +20%)'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['Z', 'Instant replay of your last line from a filmer\'s spot, trick airs in slow motion (Z or Esc skips, C changes the shot)'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
@@ -907,8 +950,11 @@ function frame(now) {
   if (g.view === 'play' && settings.autoRes !== false && !document.hidden && !modal) { const k = res.sample(raw); if (k != null) scene.setResScale(k); }
   g.time += dt;
   if (g.view === 'play' && s && level) {
-    let view = s;
-    if (!modal) {
+    let view = s, skDt = dt;
+    if (!modal && g.replay) {
+      const rf = replayFrame(dt);
+      view = rf.frame; skDt = rf.dt;
+    } else if (!modal) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       const inp = readInput(dt);
       const jx = s.pos.x, jz = s.pos.z;
@@ -920,6 +966,7 @@ function frame(now) {
       }
       const bp = blendPose(prevPose, s, stepClock.alpha);
       view = Object.assign(Object.create(s), { pos: bp.pos, yaw: bp.yaw });
+      replays.push(snapRide(view, g.time));            // the last few seconds, for an instant replay (Z)
       banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
       updateLine(dt);
       g.sessionT += dt;
@@ -939,7 +986,7 @@ function frame(now) {
       if (s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
       progTick(dt);
     } else stepClock.reset();
-    scene.updateSkater(view, dt);
+    scene.updateSkater(view, skDt);
     crew.tick(s, dt, level.world);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
