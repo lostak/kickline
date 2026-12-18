@@ -18,6 +18,9 @@ export const GRIND_TONE = {
 const LOOPS = ['roll', 'grind', 'scrape', 'wind'];
 const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1 };
 
+// deck thock pitch (Hz): bigger drops land lower and heavier
+export const landThock = (impact) => Math.round(Math.max(70, 150 - Math.max(0, impact) * 5));
+
 export class Sound {
   constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0 }; }
 
@@ -128,7 +131,20 @@ export class Sound {
   stall() { this.burst(1400, 'bandpass', 0.12, 0.35); this.tone(180, 0.08, 0.15, 'square'); }
   edge() { this.tone(520, 0.2, 0.08, 'sine'); setTimeout(() => this.tone(390, 0.25, 0.07, 'sine'), 120); }
   pop() { this.burst(1800, 'highpass', 0.08, 0.6); this.tone(160, 0.07, 0.3, 'square'); }
-  land(impact = 4, sloppy = false) { this.burst(300, 'lowpass', 0.18, Math.min(1, 0.3 + impact / 12)); this.burst(sloppy ? 900 : 1600, 'bandpass', 0.06, sloppy ? 0.35 : 0.2); }
+  // landing: the deck slapping down (a woody thock that deepens with the drop), the trucks' clack,
+  // and on a sloppy one the wheels skidding
+  land(impact = 4, sloppy = false) {
+    const k = Math.min(1, 0.3 + impact / 12);
+    this.burst(300, 'lowpass', 0.18, k);
+    this.tone(landThock(impact), 0.09, 0.22 * k, 'sine');
+    this.burst(sloppy ? 900 : 1600, 'bandpass', 0.06, sloppy ? 0.35 : 0.2);
+  }
+  // the clack of the wheels over a concrete joint (front pair, then back pair a wheelbase later)
+  joint(vol = 0.5, delay = 0) {
+    if (!this.live()) return;
+    const go = () => { this.burst(1900, 'bandpass', 0.035, 0.22 * vol); this.burst(160, 'lowpass', 0.06, 0.32 * vol); };
+    if (delay > 0) setTimeout(go, delay * 1000); else go();
+  }
   bail() { this.burst(200, 'lowpass', 0.4, 0.9); this.burst(1200, 'bandpass', 0.25, 0.3); }
   bank() { this.tone(660, 0.12, 0.12); setTimeout(() => this.tone(990, 0.16, 0.1), 70); }
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }

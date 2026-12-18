@@ -1,6 +1,6 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler } from './perf.js';
-import { rampSteer, thumpKick, thumpStep, chaseDistance } from './feel.js';
+import { rampSteer, thumpKick, thumpStep, chaseDistance, FixedClock, PressQueue, blendPose, JointTicker } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
@@ -270,7 +270,7 @@ function startSpot(sp, mode) {
   g.view = 'play';
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
   $('touch').classList.toggle('hide', !isTouch);
-  g.camPos = null; edges.length = 0;
+  g.camPos = null; edges.clear(); stepClock.reset(); prevPose = null;
   sound.wake(settings.sound);
   setHash(mode === 'daily' ? 'daily' : level.key === 'city' ? sp.id : featured(level.key) ? level.key : '');
   toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
@@ -412,7 +412,7 @@ function updateLine(dt) {
 // ---------------- input ----------------
 // Ride: WASD or arrows. Ollie: Space. Tricks: J flip · K grab/manual · L shove · I special/lip.
 const keys = new Set();
-const edges = [];
+const edges = new PressQueue();
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const TRICK_OF = { KeyJ: 'flip', KeyK: 'grab', KeyL: 'shove', KeyI: 'special' };
@@ -460,7 +460,7 @@ addEventListener('keydown', (e) => {
   sound.wake(settings.sound);
 });
 addEventListener('keyup', (e) => { keys.delete(e.code); const i = dirOrder.indexOf(e.code); if (i >= 0) dirOrder.splice(i, 1); });
-addEventListener('blur', () => { keys.clear(); dirOrder.length = 0; });
+addEventListener('blur', () => { keys.clear(); dirOrder.length = 0; edges.clear(); });
 
 const has = (...ks) => ks.some((k) => keys.has(k));
 let prevPad = {};
@@ -496,8 +496,7 @@ function readInput(dt = 0) {
   // keys lean into a turn on the ground instead of snapping to full lock (see feel.js)
   steerNow = rampSteer(steerNow, inp.steer, dt, { air: !!(s && !s.grounded), analog });
   inp.steer = steerNow * settings.steer;
-  inp.press = edges.shift() || null;
-  if (edges.length > 3) edges.length = 0;
+  inp.press = null;          // handed out per physics step in frame(), so a frame with no step keeps it
   return inp;
 }
 
@@ -757,7 +756,7 @@ function updateHUD() {
 }
 
 // ---------------- camera ----------------
-function updatePlayCamera(dt) {
+function updatePlayCamera(dt, s) {
   const world = level.world, cam = scene.camera;
   const hv = Math.hypot(s.vel.x, s.vel.z);
   // Aim where the board points (honouring fakie), leaning toward the travel line only once
@@ -853,22 +852,32 @@ addEventListener('resize', resize);
 resize();
 
 const DT = 1 / 120;
-let acc = 0, last = performance.now();
+const stepClock = new FixedClock(DT), joints = new JointTicker();
+let last = performance.now(), prevPose = null;
 function frame(now) {
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000); last = now;
   if (g.view === 'play' && settings.autoRes !== false && !document.hidden) { const k = res.sample(raw); if (k != null) scene.setResScale(k); }
   g.time += dt;
   if (g.view === 'play' && s && level) {
+    let view = s;
     if (!anyModal()) {
-      acc += dt;
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       const inp = readInput(dt);
-      while (acc >= DT) {
+      // fixed 120 Hz physics; the screen draws a blend of the last two steps (smooth at 60/144/165 Hz)
+      for (let n = stepClock.advance(dt); n > 0; n--) {
+        prevPose = { pos: { ...s.pos }, yaw: s.yaw };
+        inp.press = edges.take();
+        const was = { x: s.pos.x, z: s.pos.z };
         handle(step(level.world, s, inp, DT));
-        inp.press = null;
-        acc -= DT;
+        // concrete joints clack under the wheels on flat ground
+        if (s.grounded && !s.grind && s.bail <= 0 && !s.powerslide) {
+          const sp = Math.hypot(s.vel.x, s.vel.z), nrm = level.world.normal(s.pos.x, s.pos.z);
+          for (const c of joints.roll(Math.hypot(s.pos.x - was.x, s.pos.z - was.z), sp, nrm.y > 0.995)) sound.joint(c.vol, c.delay);
+        }
       }
+      const bp = blendPose(prevPose, s, stepClock.alpha);
+      view = Object.assign(Object.create(s), { pos: bp.pos, yaw: bp.yaw });
       banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
       updateLine(dt);
       g.sessionT += dt;
@@ -880,13 +889,13 @@ function frame(now) {
       sound.roll(s.grounded && !s.grind && s.bail <= 0 ? Math.hypot(s.vel.x, s.vel.z) : 0);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
-      updatePlayCamera(dt);
+      updatePlayCamera(dt, view);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
       if (s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
       progTick(dt);
-    } else acc = 0;
-    scene.updateSkater(s, dt);
+    } else stepClock.reset();
+    scene.updateSkater(view, dt);
     crew.tick(s, dt, level.world);
     scene.pulse(g.time);
     scene.render();
