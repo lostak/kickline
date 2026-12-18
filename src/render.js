@@ -1337,6 +1337,50 @@ function popKick(s) {
   return popCurve(a.t - (a.late || 0));
 }
 
+// The rider's drawn heading. Turning (carves up to 2.4 rad/s, air spins 6.6) passes straight through;
+// a jump bigger than YAW_SNAP_RATE·dt is a snap the physics made, so the drawn rider keeps its heading
+// and turns to the new one at up to YAW_SMOOTH_V rad/s, speeding up and slowing at ≤ YAW_SMOOTH_A.
+// A teleport (restart, checkpoint) is a cut: no smoothing.
+export const LEAN_A = 30, LEAN_V = 3;   // rad/s², rad/s: how fast the carve lean can build and settle
+export const YAW_SNAP_RATE = 9, YAW_SMOOTH_K = 22, YAW_SMOOTH_A = 160, YAW_SMOOTH_V = 11;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+export const isSnap = (d, dt) => Math.abs(d) > YAW_SNAP_RATE * Math.max(dt, 1 / 240) + 1e-3;
+export function yawSmooth(st, s, dt) {
+  const p = s.pos, moved = st.lastPos ? Math.hypot(p.x - st.lastPos.x, p.z - st.lastPos.z) : 0;
+  if (st.last === null || moved > 4) { st.x = s.yaw; st.v = 0; st.last = s.yaw; st.lastPos = { x: p.x, z: p.z }; return s.yaw; }
+  if (!(dt > 0)) return st.x;
+  const d = wrapA(s.yaw - st.last);
+  // the physics' own turning rate, fed forward (a snap isn't turning: it's caught up below)
+  let rate = d / dt;
+  if (isSnap(d, dt)) rate = 0;
+  st.last = s.yaw; st.lastPos = { x: p.x, z: p.z };
+  // gap to where the rider was a frame ago: this frame's own turning is the feed-forward above
+  const err = wrapA(s.yaw - rate * dt - st.x), ae = Math.abs(err);
+  const want = rate + Math.sign(err) * Math.min(YAW_SMOOTH_V, YAW_SMOOTH_K * ae, Math.sqrt(2 * YAW_SMOOTH_A * ae));
+  st.v += Math.max(-YAW_SMOOTH_A * dt, Math.min(YAW_SMOOTH_A * dt, want - st.v));
+  st.x = wrapA(st.x + st.v * dt);
+  return st.x;
+}
+
+// The board's tilt onto the surface (its yaw is drawn by yawSmooth): the up vector follows the
+// surface's with a velocity heading for min(TILT_V, TILT_K·gap, √(2·TILT_A·gap)), that velocity
+// changing by ≤ TILT_A·dt as a vector, so it never reverses or starts in one frame.
+export const TILT_K = 18, TILT_A = 220, TILT_V = 12, TILT_K_AIR = 8, TILT_A_AIR = 90;
+export function followTilt(st, n, dt, grounded) {
+  if (!st.n) { st.n = { x: n.x, y: n.y, z: n.z }; st.v = { x: 0, y: 0, z: 0 }; return st.n; }
+  if (!(dt > 0)) return st.n;
+  const dx = n.x - st.n.x, dy = n.y - st.n.y, dz = n.z - st.n.z, d = Math.hypot(dx, dy, dz);
+  const k = grounded ? TILT_K : TILT_K_AIR, a = grounded ? TILT_A : TILT_A_AIR;
+  const sp = d > 1e-9 ? Math.min(TILT_V, k * d, Math.sqrt(2 * a * d)) / d : 0;
+  let ax = dx * sp - st.v.x, ay = dy * sp - st.v.y, az = dz * sp - st.v.z;
+  const am = Math.hypot(ax, ay, az), lim = a * dt;
+  if (am > lim) { ax *= lim / am; ay *= lim / am; az *= lim / am; }
+  st.v.x += ax; st.v.y += ay; st.v.z += az;
+  const x = st.n.x + st.v.x * dt, y = st.n.y + st.v.y * dt, z = st.n.z + st.v.z * dt, l = Math.hypot(x, y, z) || 1;
+  st.n.x = x / l; st.n.y = y / l; st.n.z = z / l;
+  return st.n;
+}
+
 // Slam board flight: thrown with you, bouncing off the ground (30% back up), then rolling out.
 export const SLAM_PITCH = 1.3, WHEEL_R = 0.032, TRUCK_MAX = 0.22;
 export function stepSlam(sl, dt, world, g = 12.5) {
@@ -1455,18 +1499,27 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
   const vSlam = new THREE.Vector3();
-  let bailT = 0, pushW = 0, slideA = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
-  let leanA = 0, leanYaw = null, spinL = 0;
+  let bailT = 0, pushW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
+  // heading smoothing (yawSmooth): physics may set the yaw outright (landing square to the travel line,
+  // locking onto a rail, a wallride, a respawn); the drawn rider turns there fast but smooth
+  const yawSm = { x: 0, v: 0, last: null, lastPos: null }, yawIn = { yaw: 0, pos: null };
+  const tiltSm = { n: null, v: null }, vN = new THREE.Vector3();
   const qz = new THREE.Quaternion(), FWD_Z = new THREE.Vector3(0, 0, 1), vPiv = new THREE.Vector3();
   function carveLean(s, dt, world) {
     if (leanYaw === null) leanYaw = s.yaw;
     let dy = s.yaw - leanYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
     leanYaw = s.yaw;
+    if (isSnap(dy, dt)) dy = 0;                    // a snap (landing square, onto a rail) is not turning
     const riding = s.grounded && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
     // signed speed along the board: rolling fakie the turn's inside is the board's other side
     const fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
     const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z) * (fw < 0 ? -1 : 1), dy / dt) : 0;
-    leanA += (want - leanA) * Math.min(1, dt * 10);
+    if (dt > 0) {                                  // eased with capped speed and acceleration: no lean flicks
+      const e = want - leanA, ae = Math.abs(e);
+      leanV += Math.max(-LEAN_A * dt, Math.min(LEAN_A * dt, Math.sign(e) * Math.min(LEAN_V, 10 * ae, Math.sqrt(2 * LEAN_A * ae)) - leanV));
+      leanA += leanV * dt;
+    }
     // spins: shoulders wind ahead of the board, like you're leading the rotation with your head
     const spinning = !s.grounded && !s.grind && !s.lip && !(s.bail > 0) && dt > 0;
     spinL += ((spinning ? spinLeadFor(dy / dt) : 0) - spinL) * Math.min(1, dt * 12);
@@ -1498,19 +1551,23 @@ export function buildSkater(look = {}) {
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
     const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind ? world.normal(s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
-    qn.setFromUnitVectors(up, new THREE.Vector3(n.x, n.y, n.z));
+    // the board tips onto the surface through a follower with capped speed and acceleration: a ramp
+    // is met in one smooth motion, and a one-frame kink in the ground (a ledge edge) barely shows
+    const ns = followTilt(tiltSm, n, dt, s.grounded || s.wallride);
+    qn.setFromUnitVectors(up, vN.set(ns.x, ns.y, ns.z));
     // powerslide: swing the board across the travel line
     const ps = s.powerslide;
     const slideT = ps ? ps.side * (ps.save ? 0.6 * Math.max(0, 1 - ps.time / ps.auto) : 1.2) : 0;
-    slideA += (slideT - slideA) * Math.min(1, dt * 12);
-    qy.setFromAxisAngle(up, s.yaw + slideA);
+    // heading + powerslide swing drawn through one smoother: together they never snap or outrun YAW_SMOOTH_V
+    yawIn.yaw = s.yaw + slideT; yawIn.pos = s.pos;
+    qy.setFromAxisAngle(up, yawSmooth(yawSm, yawIn, dt));
     target.copy(qn).multiply(qy);
     // carving: lean into the turn like the trucks make you (toeside or heelside). The lean grows with
     // speed × turn rate (the sideways pull of the turn against gravity), the deck rolls a little on
     // its trucks and the body takes the rest.
     const lw = carveLean(s, dt, world);
     if (lw) { qz.setFromAxisAngle(FWD_Z, -lw * 0.3); target.multiply(qz); }
-    tilt.quaternion.slerp(target, Math.min(1, dt * (s.grounded || s.wallride ? 18 : 8)));
+    tilt.quaternion.copy(target);
     // flips
     board.rotation.set(0, 0, 0);
     // the pop: the back foot snaps the tail down and the board pivots up off it, nose high, then
@@ -1576,6 +1633,7 @@ export function buildSkater(look = {}) {
     if (lastYaw === null) lastYaw = s.yaw;
     let dy = s.yaw - lastYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
     lastYaw = s.yaw;
+    if (isSnap(dy, dt)) dy = 0;
     turnR += ((s.grounded && !s.grind && dt > 0 ? Math.max(-3, Math.min(3, dy / dt)) : 0) - turnR) * Math.min(1, dt * 6);
     const hv = Math.hypot(s.vel.x, s.vel.z), spd = Math.min(1, hv / 9);
     // [x: swing out along the board (tail arm +, nose arm -), y: twist, z: forward(+) / back(-), elbow bend]
@@ -1732,7 +1790,7 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
-  return { root, update, setGear, slamState: () => slam, parts: { tilt, board, body, torso, legs, arms, wheels, trucks }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, legs, arms, wheels, trucks }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)

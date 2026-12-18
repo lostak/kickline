@@ -88,3 +88,39 @@ export const JOINT = 4, WHEELBASE = 0.54;
 export function jointsCrossed(ax, az, bx, bz, size = JOINT) {
   return Math.abs(Math.floor(bx / size) - Math.floor(ax / size)) + Math.abs(Math.floor(bz / size) - Math.floor(az / size));
 }
+
+// ---- the drawn position never jumps ----
+// Physics sometimes moves the rider outright: locking onto a rail, a lip trick, settling onto a ledge.
+// Drawn as is, that's a snap sideways on screen. PoseSmoother keeps the drawn rider where it was and
+// closes the gap at up to POS_V m/s, speeding up and slowing at ≤ POS_A: a quick slide, not a jump.
+// Ordinary motion (the step expected from the velocity) passes straight through; a jump over CUT
+// metres (restart, checkpoint) is a cut, not smoothed.
+export const POS_SNAP = 0.04, POS_K = 18, POS_A = 60, POS_V = 5, POS_CUT = 4;
+export class PoseSmoother {
+  constructor() { this.reset(); }
+  reset() { this.last = null; this.vel = null; this.o = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }; }
+  apply(pos, vel, dt) {
+    const o = this.o;
+    if (this.last && dt > 0) {
+      const pv = this.vel, dx = pos.x - this.last.x, dy = pos.y - this.last.y, dz = pos.z - this.last.z;
+      const ex = dx - dt * (pv.x + vel.x) / 2, ey = dy - dt * (pv.y + vel.y) / 2, ez = dz - dt * (pv.z + vel.z) / 2;
+      const jump = Math.hypot(ex, ey, ez), dv = Math.hypot(vel.x - pv.x, vel.y - pv.y, vel.z - pv.z);
+      if (Math.hypot(dx, dy, dz) > POS_CUT) { o.x = o.y = o.z = o.vx = o.vy = o.vz = 0; }
+      else if (jump > POS_SNAP + 0.5 * dt * dv) { o.x -= ex; o.y -= ey; o.z -= ez; }
+      // close the gap: velocity heads for min(POS_V, POS_K·gap, √(2·POS_A·gap)) back toward zero
+      const d = Math.hypot(o.x, o.y, o.z);
+      if (d > 1e-6 || o.vx || o.vy || o.vz) {
+        const sp = d > 1e-9 ? Math.min(POS_V, POS_K * d, Math.sqrt(2 * POS_A * d)) / d : 0;
+        let ax = -o.x * sp - o.vx, ay = -o.y * sp - o.vy, az = -o.z * sp - o.vz;
+        const am = Math.hypot(ax, ay, az), lim = POS_A * dt;
+        if (am > lim) { ax *= lim / am; ay *= lim / am; az *= lim / am; }
+        o.vx += ax; o.vy += ay; o.vz += az;
+        o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+        if (d < 1e-4 && Math.hypot(o.vx, o.vy, o.vz) < 1e-3) { o.x = o.y = o.z = o.vx = o.vy = o.vz = 0; }
+      }
+    }
+    this.last = { x: pos.x, y: pos.y, z: pos.z }; this.vel = { x: vel.x, y: vel.y, z: vel.z };
+    return { x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z };
+  }
+}
+
