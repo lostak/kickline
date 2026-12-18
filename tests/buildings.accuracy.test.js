@@ -57,3 +57,27 @@ test('a two-storey shop gets a 4.2 m shop front band and ordinary walls above', 
   const ys = walls.map((m) => { const p = m.geometry.attributes.position; let lo = Infinity, hi = -Infinity; for (let i = 0; i < p.count; i++) { lo = Math.min(lo, p.getY(i)); hi = Math.max(hi, p.getY(i)); } return [Math.round(lo * 100) / 100, Math.round(hi * 100) / 100]; }).sort((a, b) => a[0] - b[0]);
   assert.deepEqual(ys, [[-1, 4.2], [4.2, 9]]);
 });
+
+test('facade rhythm: bays 2.6-3.8 m and floors 3.0-3.6 m, stable per building, varied along a street', async () => {
+  const { facadeRhythm } = await import('../src/render.js');
+  const seen = new Set();
+  for (let id = 1; id < 400; id++) {
+    const r = facadeRhythm(id * 7919);
+    assert.ok(r.bay >= 2.6 && r.bay <= 3.8 + 1e-9, `bay ${r.bay}`);
+    assert.ok(r.floor >= 3.0 && r.floor <= 3.6 + 1e-9, `floor ${r.floor}`);
+    assert.deepEqual(facadeRhythm(id * 7919), r);
+    seen.add(Math.round(r.bay * 10));
+  }
+  assert.ok(seen.size >= 10, 'many different bay widths');
+  // neighbouring OSM ids (mapped one after another along a street) still differ
+  const a = facadeRhythm(123456789), b = facadeRhythm(123456790);
+  assert.ok(Math.abs(a.bay - b.bay) > 0.05 || Math.abs(a.floor - b.floor) > 0.05);
+  // applied to the walls: a 10 m wall spans 10 / (2 bays) texture repeats, 9 m tall = 10 m / (2 floors)
+  const ctx = { world: { base: () => 0 }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  const sq = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }, { x: 0, z: 10 }];
+  Scene3D.prototype.buildBuildings.call(ctx, { buildings: [{ pts: sq, h: 9, id: 4242, kind: 'apartments' }], imagery: null });
+  const wall = ctx.L.kids.find((m) => m.material.map && m.geometry.attributes.color);
+  const uv = wall.geometry.attributes.uv, r = facadeRhythm(4242);
+  assert.ok(Math.abs(uv.getX(1) - uv.getX(0) - 10 / (2 * r.bay)) < 1e-5, 'bay width');
+  assert.ok(Math.abs(uv.getY(2) - uv.getY(1) - 10 / (2 * r.floor)) < 1e-5, 'floor height');
+});

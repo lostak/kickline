@@ -510,11 +510,12 @@ export class Scene3D {
       for (const p of pts) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const y1 = y0 + b.h;
       const look = buildingLook(b);
+      const rh = facadeRhythm(b.id), shopRh = { bay: rh.bay, floor: BAY };       // shop fronts keep their height
       if (look.shopfront && b.h > SHOP_H + 1.5) {
         // a shop front along the street, ordinary floors above
-        pushWalls(walls.shopfront, pts, y0 - 1, y0 + SHOP_H, y0, look.col);
-        pushWalls(walls[look.style], pts, y0 + SHOP_H, y1, y0, look.col);
-      } else pushWalls(walls[look.shopfront ? 'shopfront' : look.style], pts, y0 - 1, y1, y0, look.col);
+        pushWalls(walls.shopfront, pts, y0 - 1, y0 + SHOP_H, y0, look.col, shopRh);
+        pushWalls(walls[look.style], pts, y0 + SHOP_H, y1, y0, look.col, rh);
+      } else pushWalls(walls[look.shopfront ? 'shopfront' : look.style], pts, y0 - 1, y1, y0, look.col, look.shopfront ? shopRh : rh);
       pushRoof(roofs, pts, y1, look.pitched, uvOf, null);
     }
     for (const st of STYLES) { const m = wallMesh(walls[st], st, true); if (m) { m.castShadow = m.receiveShadow = true; this.L.add(m); } }
@@ -1852,13 +1853,20 @@ function pushRoof(roofs, pts, top, pitched, uvOf, col) {
   for (const t of tris) tri(...[t[0], t[2], t[1]].map((k) => ({ x: pts[k].x, y: top, z: pts[k].z })));
 }
 // extrude a footprint's walls into the arrays; v is metres above `ground` so windows line up with floors
-function pushWalls(walls, pts, y0, y1, ground, col) {
+// Per-building facade rhythm: window bays 2.6-3.8 m wide and floors 3.0-3.6 m tall, stable per building,
+// so a street of same-style buildings doesn't repeat one window grid. Shared texture, no extra cost.
+export function facadeRhythm(id) {
+  let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; h ^= h >>> 16;
+  return { bay: 2.6 + ((h & 1023) / 1023) * 1.2, floor: 3.0 + (((h >>> 10) & 1023) / 1023) * 0.6 };
+}
+function pushWalls(walls, pts, y0, y1, ground, col, rh = null) {
   let run = 0;
+  const bu = rh ? rh.bay * 2 : BAY * 2, bv = rh ? rh.floor * 2 : BAY * 2;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], c = pts[(i + 1) % pts.length];
     const nx = c.z - a.z, nz = -(c.x - a.x), l = Math.hypot(nx, nz) || 1;
-    const u0 = run / (BAY * 2), u1 = (run + l) / (BAY * 2); run += l;
-    const v0 = (y0 - ground) / (BAY * 2), v1 = (y1 - ground) / (BAY * 2);
+    const u0 = run / bu, u1 = (run + l) / bu; run += l;
+    const v0 = (y0 - ground) / bv, v1 = (y1 - ground) / bv;
     const quad = [[a.x, y0, a.z, u0, v0], [c.x, y0, c.z, u1, v0], [c.x, y1, c.z, u1, v1], [a.x, y0, a.z, u0, v0], [c.x, y1, c.z, u1, v1], [a.x, y1, a.z, u0, v1]];
     for (const q of quad) { walls.pos.push(q[0], q[1], q[2]); walls.uv.push(q[3], q[4]); walls.nor.push(-nx / l, 0, -nz / l); walls.col.push(col.r, col.g, col.b); }
   }
