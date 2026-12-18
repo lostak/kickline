@@ -31,6 +31,7 @@ const store = {
 
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
+if (settings.realSun === undefined) settings.realSun = true;      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 const res = new ResScaler();   // dynamic resolution while playing
 let tut = null;               // first-time tutorial (tutorial.js) while it runs
@@ -204,7 +205,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, roads: lv.roads, junctions: lv.junctions, lamps: lv.lamps, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, junctions: lv.junctions, lamps: lv.lamps, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
@@ -624,7 +625,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sMoon: 'moon' };
+  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sMoon: 'moon', sSun: 'realSun' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];

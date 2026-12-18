@@ -7,6 +7,7 @@ import { forward } from './physics.js';
 import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
+import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
@@ -311,6 +312,7 @@ export class Scene3D {
     if (q === 'high' && !this.post && !this.postAuto) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
     else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
     this.sun.castShadow = q !== 'low';
+    if (this.sky && this.realPlace !== undefined) this.updateSky(true);
     const ms = q === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -362,7 +364,40 @@ export class Scene3D {
     this.buildRails();
     this.buildGates();
     this.gateGroup.visible = this.settings.beacons;
+    // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
+    this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
     this.applySettings(this.settings);
+  }
+
+  // Sky, light and shadows from the real sun over the real place; refreshed once a minute while you play.
+  updateSky(force = false, now = Date.now()) {
+    const on = this.realPlace && this.settings && this.settings.realSun !== false;
+    if (!on) {
+      if (this.skyLive) { this.skyLive = null; this.setMood(this.realPlace ? 'day' : 'dusk'); }
+      return null;
+    }
+    if (!force && this.skyLive && now - this.skyLive.t < 60000) return null;
+    const k = realSky(new Date(now), this.realPlace.lat, this.realPlace.lon, this.realPlace.rot);
+    this.applySky(k);
+    this.skyLive = { t: now, elev: k.elev };
+    return k;
+  }
+  applySky(k) {
+    const u = this.sky.material.uniforms;
+    u.top.value.set(k.top); u.mid.value.set(k.mid); u.hor.value.set(k.hor);
+    u.sunDir.value.set(k.sunDir.x, k.sunDir.y, k.sunDir.z).normalize(); u.cloud.value = k.cloud;
+    this.scene.fog.color.set(k.fog); this.scene.fog.near = k.near; this.scene.fog.far = k.far;
+    this.hemi.color.set(k.hemi); this.hemi.groundColor.set(k.ground); this.hemi.intensity = k.hemiI;
+    this.sun.color.set(k.sun); this.sun.intensity = k.sunI;
+    this.sunOffset = new THREE.Vector3(k.lightDir.x, k.lightDir.y, k.lightDir.z).multiplyScalar(95);
+    this.rim.intensity = 0.25 + 0.35 * k.lamps;
+    this.renderer.toneMappingExposure = k.exposure;
+    const changed = this.mood !== k.mood;
+    this.mood = k.mood; this.hemiBase = this.hemi.intensity;
+    if (this.post && changed) this.post.setMood(k.mood);
+    if (this.lampGlass) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * k.lamps;
+    this.bakeEnvironment();
+    if (this.shadowCache) this.shadowCache.invalidate();
   }
 
   setMood(m) {
@@ -1238,6 +1273,7 @@ export class Scene3D {
   }
 
   render() { if (this.signalTick) this.signalTick(Date.now());
+    if (this.skyLive) this.updateSky();
     if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.shadowCache.prepare();
     if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
