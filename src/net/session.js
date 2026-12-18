@@ -1,7 +1,15 @@
 // A skate session: who's in it, their live skaters, and a shared feed of landed combos.
-import { encodeState, decodeState, Interp } from './state.js';
+import { encodeState, decodeState, Interp, poseKey, isActive } from './state.js';
 
-export const SEND_HZ = 12;
+export const SEND_HZ = 12;           // moving, over the relay with one other rider
+export const DIRECT_HZ = 20;         // moving, peer to peer (costs the relay nothing)
+export const IDLE_MS = 1000;         // standing still: one keep-alive a second
+export const EVENT_GAP = 35;         // a trick starting or a landing goes out at once, at most this often
+// The free relay (Supabase Realtime) counts a broadcast once per receiver and allows 100 messages
+// a second for the whole project, 2 million a month. A room of n riders sending h times a second
+// costs n·n·h, so the rate comes down as the room fills (peer-to-peer links don't count).
+export const RELAY_BUDGET = 50;
+export const relayHz = (n) => Math.max(1, Math.min(SEND_HZ, RELAY_BUDGET / Math.max(1, n * n)));
 export const MAX_PLAYERS = 8;
 export const JAM_MS = 120000;        // a jam: most points in two minutes
 export const JAM_LEAD = 5000;        // countdown before it starts
@@ -49,9 +57,10 @@ export class Session {
   }
   receive(m, from) {
     if (m.type === 's') {
+      if (!Array.isArray(m.d)) return;
       let p = this.peers.get(from);
       if (!p) { p = { id: from, name: '…', interp: new Interp() }; this.peers.set(from, p); }
-      p.interp.push(decodeState(m.d));
+      p.interp.push(decodeState(m.d), this.clock());
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);
       const name = p ? p.name : 'Someone';
@@ -70,13 +79,23 @@ export class Session {
   }
   addFeed(item) { this.feed.unshift({ ...item, at: Date.now() }); this.feed.length = Math.min(this.feed.length, 30); this.onChange('feed'); }
 
-  // Call every frame with the local skater; sends at SEND_HZ.
+  // how often to send while moving: full rate peer to peer, a share of the relay budget otherwise
+  sendHz() {
+    if (this.t.direct && this.t.direct()) return DIRECT_HZ;
+    return relayHz(this.peers.size + 1);
+  }
+  // Call every frame with the local skater. Nobody else here: nothing is sent at all. Standing
+  // still: a keep-alive a second. Moving: sendHz(). A trick starting, a landing or a bail: at once.
   tick(s) {
-    if (!this.joined) return;
+    if (!this.joined || !this.peers.size) return false;
     const now = this.clock();
-    if (now - this.lastSend < 1000 / SEND_HZ) return;
-    this.lastSend = now;
+    const key = poseKey(s), since = now - this.lastSend;
+    const due = key !== this.lastKey ? since >= EVENT_GAP : since >= (isActive(s) ? 1000 / this.sendHz() : IDLE_MS);
+    if (!due) return false;
+    this.lastSend = now; this.lastKey = key;
     this.t.send({ type: 's', d: encodeState(s, now) });
+    this.sent = (this.sent || 0) + 1;
+    return true;
   }
   combo(text, pts) { this.score(this.me.id, this.me.name, pts); this.addFeed({ name: this.me.name, text, pts, self: true }); if (this.joined) this.t.send({ type: 'combo', text, pts }); }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, react: true, self: true }); if (this.joined) this.t.send({ type: 'react', e }); }
@@ -123,16 +142,13 @@ export class Session {
   }
   chat(text) { this.addFeed({ name: this.me.name, text, chat: true, self: true }); if (this.joined) this.t.send({ type: 'chat', text }); }
 
-  // Remote skaters posed for drawing at time `now` (clocks differ per peer, so each peer's
-  // timeline is shifted so its newest snapshot lines up with when we received it).
-  ghosts(now = this.clock()) {
+  // Remote skaters posed for drawing at our time `now` (each peer's own clock is mapped onto ours
+  // by its Interp, which also sizes the jitter buffer for that link).
+  ghosts(now = this.clock(), ground = null) {
     const out = [];
     for (const p of this.peers.values()) {
-      const b = p.interp.buf;
-      if (!b.length) continue;
-      if (p.offset === undefined || Math.abs(b[b.length - 1].t + p.offset - now) > 500) p.offset = now - b[b.length - 1].t;
-      const st = p.interp.sample(now - p.offset);
-      if (st) out.push({ id: p.id, name: p.name, color: p.color, look: typeof p.look === 'string' ? p.look : '', s: st });
+      const st = p.interp.at(now, ground);
+      if (st) out.push({ id: p.id, name: p.name, color: p.color, look: typeof p.look === 'string' ? p.look : '', s: st, lagging: p.interp.stale(now) });
     }
     return out;
   }

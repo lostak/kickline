@@ -474,7 +474,8 @@ export class Crew {
       if (open && this.session && this.session.jam) this.renderJam();
       if (open && this.party && this.party.round) this.renderRound();
     }
-    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.session.ghosts(), dt, world);
+    // (a rider coasting through a gap in their updates is kept on top of the ground)
+    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.session.ghosts(undefined, world && world.height ? (x, z) => world.height(x, z) : null), dt, world);
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a banked combo: to the park feed, and to the party round if one is live

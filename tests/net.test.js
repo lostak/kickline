@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeState, decodeState, Interp, DELAY } from '../src/net/state.js';
+import { encodeState, decodeState, Interp, DELAY, COAST_MS } from '../src/net/state.js';
 import { Session, roomFor, makeInvite } from '../src/net/session.js';
 import { parseJoin } from '../src/crew.js';
 import { NAME_RE, guestName } from '../src/net/online.js';
@@ -42,7 +42,7 @@ test('interpolation blends between snapshots and coasts briefly when they stop',
   ip.push(snap(0, 0)); ip.push(snap(100, 1)); ip.push(snap(50, 9));   // late packet ignored
   assert.equal(ip.sample(50 + DELAY).pos.x, 0.5);
   assert.ok(Math.abs(ip.sample(200 + DELAY).pos.x - 2) < 1e-9, 'coasts 100 ms at 10 m/s');
-  assert.ok(ip.sample(5000 + DELAY).pos.x <= 1 + 2.5 + 1e-9, 'coasting stops after 250 ms');
+  assert.ok(ip.sample(5000 + DELAY).pos.x <= 1 + 10 * COAST_MS / 1000 + 1e-9, 'coasting stops after COAST_MS');
 });
 
 test('two skaters in a session see each other and their combos', async () => {
