@@ -181,9 +181,64 @@ function mergeParts(parts) {
 }
 
 // A parked car in unit size (width 1, height 1, length 1, facing +z), scaled per instance to its real
-// size: painted body + roof, and a dark part (glass cabin, wheels). Wheels are made elliptical here so
-// they come out round on a 1.5 m tall, 4.6 m long car.
+// size. body: the painted shell cut from a side profile (bumpers, sloped hood and boot, wheel arches,
+// sides leaning in above the belt line) plus the roof. dark: glasshouse, tyres, hubs and lamps, coloured
+// per vertex so it stays one draw call. Wheels are made elliptical here so they come out round on a
+// 1.5 m tall, 4.6 m long car. low: the old two-box car.
 export function carGeometry(low = false) {
+  if (low) return carBoxes();
+  // side profile (z forward, y up), around the outline: under the car rearward, over the top forward
+  const prof = [[0.47, 0.17]];
+  for (const zc of [0.31, -0.31]) {
+    const rz = 0.092, ry = 0.255;
+    for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI; prof.push([zc + rz * Math.cos(a), 0.2 + ry * Math.sin(a) - (k === 0 || k === 6 ? 0.03 : 0)]); }
+  }
+  prof.push([-0.47, 0.17], [-0.5, 0.24], [-0.5, 0.5], [-0.48, 0.6], [-0.42, 0.655], [-0.33, 0.67], [0.12, 0.68], [0.3, 0.655], [0.43, 0.62], [0.49, 0.56], [0.5, 0.45], [0.5, 0.25]);
+  const halfW = (y) => 0.5 - Math.max(0, y - 0.5) * 0.18;            // sides lean in above the belt line
+  const pos = [];
+  const tri = (a, b, c, want) => {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+    if (n.dot(want) < 0) [b, c] = [c, b];
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  };
+  const V = (x, z, y) => new THREE.Vector3(x, y, z);
+  const tris = THREE.ShapeUtils.triangulateShape(prof.map(([z, y]) => new THREE.Vector2(z, y)), []);
+  for (const sd of [-1, 1]) for (const [a, b, c] of tris) {
+    const P = [a, b, c].map((i) => V(sd * halfW(prof[i][1]), prof[i][0], prof[i][1]));
+    tri(P[0], P[1], P[2], new THREE.Vector3(sd, 0, 0));
+  }
+  // the skin around the profile; outward = away from the outline's inside
+  const area = prof.reduce((s, p, i) => { const q = prof[(i + 1) % prof.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0);
+  for (let i = 0; i < prof.length; i++) {
+    const [z0, y0] = prof[i], [z1, y1] = prof[(i + 1) % prof.length];
+    const out = area > 0 ? new THREE.Vector3(0, -(z1 - z0), y1 - y0) : new THREE.Vector3(0, z1 - z0, -(y1 - y0));
+    const a = V(-halfW(y0), z0, y0), b = V(halfW(y0), z0, y0), c = V(halfW(y1), z1, y1), d = V(-halfW(y1), z1, y1);
+    tri(a, b, c, out); tri(a, c, d, out);
+  }
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  shell.computeVertexNormals();
+  const roof = new THREE.BoxGeometry(0.76, 0.03, 0.23).translate(0, 0.982, -0.12);
+  const body = mergeParts([shell, roof]);
+  // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
+  const cabin = new THREE.BoxGeometry(0.82, 0.3, 0.45).translate(0, 0.82, -0.105);
+  const cp = cabin.attributes.position;
+  for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.9) { cp.setX(i, cp.getX(i) * 0.92); cp.setZ(i, cp.getZ(i) > -0.1 ? -0.005 : -0.235); }
+  cabin.computeVertexNormals();
+  const parts = [[cabin, CAR_TRIM.glass]];
+  for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
+    parts.push([new THREE.CylinderGeometry(1, 1, 0.13, 8).rotateZ(Math.PI / 2).scale(1, 0.21, 0.068).translate(wx, 0.21, wz), CAR_TRIM.tyre]);
+    parts.push([new THREE.CircleGeometry(0.62, 6).rotateY(Math.sign(wx) * Math.PI / 2).scale(1, 0.21, 0.068).translate(wx + Math.sign(wx) * 0.067, 0.21, wz), CAR_TRIM.hub]);
+  }
+  for (const sx of [-1, 1]) {
+    parts.push([new THREE.BoxGeometry(0.2, 0.06, 0.02).translate(sx * 0.32, 0.5, 0.497), CAR_TRIM.head]);
+    parts.push([new THREE.BoxGeometry(0.17, 0.08, 0.02).translate(sx * 0.35, 0.53, -0.497), CAR_TRIM.tail]);
+  }
+  parts.push([new THREE.BoxGeometry(0.44, 0.07, 0.02).translate(0, 0.36, 0.502), CAR_TRIM.grille]);
+  return { body, dark: mergeColoured(parts) };
+}
+const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023' };
+function carBoxes() {
   const cabin = new THREE.BoxGeometry(0.86, 0.33, 0.5).translate(0, 0.83, -0.06);
   const p = cabin.attributes.position;
   for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, -0.06 + (p.getZ(i) + 0.06) * 0.72); }
@@ -192,11 +247,24 @@ export function carGeometry(low = false) {
     new THREE.BoxGeometry(1, 0.46, 1).translate(0, 0.43, 0),
     new THREE.BoxGeometry(0.8, 0.04, 0.37).translate(0, 1.0, -0.06),
   ]);
-  const sides = low ? 5 : 7, wheels = [];
+  const wheels = [];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
-    wheels.push(new THREE.CylinderGeometry(1, 1, 0.13, sides).rotateZ(Math.PI / 2).scale(1, 0.21, 0.068).translate(wx, 0.21, wz));
+    wheels.push([new THREE.CylinderGeometry(1, 1, 0.13, 5).rotateZ(Math.PI / 2).scale(1, 0.21, 0.068).translate(wx, 0.21, wz), CAR_TRIM.tyre]);
   }
-  return { body, dark: mergeParts([cabin, ...wheels]) };
+  return { body, dark: mergeColoured([[cabin, CAR_TRIM.glass], ...wheels]) };
+}
+// mergeParts with a flat colour per part (vertex colours)
+function mergeColoured(parts) {
+  const out = mergeParts(parts.map(([g]) => g)), n = out.attributes.position.count, col = new Float32Array(n * 3);
+  let o = 0;
+  const c = new THREE.Color();
+  for (const [g, hex] of parts) {
+    c.set(hex);
+    const k = g.index ? g.index.count : g.attributes.position.count;
+    for (let i = 0; i < k; i++, o++) { col[o * 3] = c.r; col[o * 3 + 1] = c.g; col[o * 3 + 2] = c.b; }
+  }
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
 }
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
@@ -763,8 +831,11 @@ export class Scene3D {
     if (!C.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
     const g = carGeometry(low);
-    const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1c2026, metalness: 0.3, roughness: 0.25 });
+    // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
+    const paint = this.settings && this.settings.quality === 'high'
+      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
+      : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 });
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
