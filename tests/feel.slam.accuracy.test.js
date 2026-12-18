@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { buildSkater, stepSlam, WHEEL_R } from '../src/render.js';
 import { createWorld } from '../src/world.js';
 import { createSkater, step, emptyInput, MANUAL_CATCH } from '../src/physics.js';
+import { scoreAir } from '../src/tricks.js';
 
 const w = createWorld();
 const DT = 1 / 120;
@@ -102,10 +103,15 @@ test('K pressed just before touchdown and held: lands straight into a manual, no
   assert.equal(nose.manual && nose.manual.name, 'Nose Manual');
 });
 
-test('a real grab held into the landing (longer than the catch window) is not turned into a manual', () => {
+test('a real grab held into the landing scores, lands sloppy, and is not turned into a manual', () => {
   const { s, evs } = landWithK(MANUAL_CATCH + 0.15);
   const land = evs.find((e) => e.type === 'land');
-  assert.equal(land.air.grabs.length, 0, 'held through touchdown: not scored (as before)');
+  assert.equal(land.air.grabs.length, 1, 'held through touchdown: the grab still counts');
+  assert.ok(land.air.grabs[0].t >= MANUAL_CATCH + 0.1, `its whole hold counts: ${land.air.grabs[0].t}`);
+  assert.ok(land.sloppy && !land.perfect, 'let go late = sloppy landing');
+  const sloppy = scoreAir(land.air, land.height, 'sloppy'), clean = scoreAir(land.air, land.height, '');
+  assert.ok(/Grab|Air/.test(sloppy.name) && sloppy.points > 0, `scored as a grab: ${sloppy.name}`);
+  assert.ok(sloppy.points < clean.points, 'worth less than letting go in time');
   assert.ok(!evs.some((e) => e.type === 'manualStart'), 'no manual');
   assert.equal(s.manual, null);
 });
