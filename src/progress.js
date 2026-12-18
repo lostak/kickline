@@ -221,9 +221,10 @@ export class Progress {
       case 'land': {
         const a = ev.air || {};
         if ((a.flips || []).length) this.add('flips', a.flips.length);
-        if ((a.grabs || []).some((g) => g.t > 0.12)) this.add('grabs');
+        const held = (a.grabs || []).some((g) => g.t > 0.12);   // same rule as scoreAir: a tapped grab is no trick
+        if (held) this.add('grabs');
         if (a.vert) this.add('vertAirs');
-        if (ev.perfect && ((a.flips || []).length || (a.grabs || []).length || spinDegrees(a.spin || 0) >= 180)) this.add('perfect');
+        if (ev.perfect && ((a.flips || []).length || held || spinDegrees(a.spin || 0) >= 180)) this.add('perfect');
         this.best('bestSpin', spinDegrees(a.spin || 0));
         this.best('bestHeight', Math.round((ev.height || 0) * 10) / 10);
         break;
