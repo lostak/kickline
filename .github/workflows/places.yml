@@ -17,7 +17,7 @@ concurrency:
 jobs:
   bake:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,10 +26,12 @@ jobs:
       - name: Bake
         env:
           IDS: ${{ inputs.ids }}
+          BAKE_BUDGET_MIN: '70'
         run: |
           case "$IDS" in *[!a-z0-9\ -]*) echo "bad ids"; exit 1;; esac
           node scripts/bake-places.mjs $IDS
       - name: Commit
+        if: always()
         run: |
           git config user.name "kickline-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

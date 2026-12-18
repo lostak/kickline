@@ -106,3 +106,14 @@ test('no bake file: falls back to Overpass as before', async () => {
     assert.equal(lv.baked, null);
   });
 });
+
+test('bake queue: named ids always; else unbaked parks first, then the stalest, fresh ones skipped (a cut-short run resumes)', async () => {
+  const { bakeQueue } = await import('../src/baked.js');
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(bakeQueue(ids, ['d', 'b'], { b: 1, d: 1 }), ['b', 'd'], 'named ids keep list order and are baked even if fresh');
+  assert.deepEqual(bakeQueue(ids, [], {}), ids, 'nothing baked yet: all, in list order');
+  // a run baked a and b today, then hit its budget
+  assert.deepEqual(bakeQueue(ids, [], { a: 0.1, b: 0.1 }), ['c', 'd', 'e'], 'the next run does only the rest');
+  assert.deepEqual(bakeQueue(ids, [], { a: 31, b: 25, c: 2, d: 40, e: 19.9 }), ['d', 'a', 'b'], 'monthly refresh: stalest first, under 20 days skipped');
+  assert.deepEqual(bakeQueue(ids, [], { a: 0, b: 0, c: 0, d: 0, e: 0 }), [], 'all fresh: nothing to do');
+});
