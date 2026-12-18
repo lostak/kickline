@@ -146,6 +146,11 @@ export function lampGeometry(low = false) {
     new THREE.CylinderGeometry(0.055, 0.095, LAMP_H, sides, 1, true).translate(0, LAMP_H / 2, 0),
     new THREE.BoxGeometry(0.07, 0.07, 1.6).rotateX(-0.12).translate(0, LAMP_H - 0.1, 0.8),
   ];
+  return mergeParts(parts);
+}
+
+// Geometries merged into one (non-indexed), so a group of parts is one instanced draw.
+function mergeParts(parts) {
   const pos = [], nor = [];
   for (const g of parts) {
     const n = g.index ? g.toNonIndexed() : g;
@@ -156,6 +161,25 @@ export function lampGeometry(low = false) {
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   return out;
+}
+
+// A parked car in unit size (width 1, height 1, length 1, facing +z), scaled per instance to its real
+// size: painted body + roof, and a dark part (glass cabin, wheels). Wheels are made elliptical here so
+// they come out round on a 1.5 m tall, 4.6 m long car.
+export function carGeometry(low = false) {
+  const cabin = new THREE.BoxGeometry(0.86, 0.33, 0.5).translate(0, 0.83, -0.06);
+  const p = cabin.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, -0.06 + (p.getZ(i) + 0.06) * 0.72); }
+  cabin.computeVertexNormals();
+  const body = mergeParts([
+    new THREE.BoxGeometry(1, 0.46, 1).translate(0, 0.43, 0),
+    new THREE.BoxGeometry(0.8, 0.04, 0.37).translate(0, 1.0, -0.06),
+  ]);
+  const sides = low ? 5 : 7, wheels = [];
+  for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
+    wheels.push(new THREE.CylinderGeometry(1, 1, 0.13, sides).rotateZ(Math.PI / 2).scale(1, 0.21, 0.068).translate(wx, 0.21, wz));
+  }
+  return { body, dark: mergeParts([cabin, ...wheels]) };
 }
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
@@ -306,6 +330,8 @@ export class Scene3D {
       this.buildRoads(level.geo);
       this.buildTrees(level.geo);
       this.buildLamps(level.geo);
+      this.buildCars(level.geo);
+      this.buildTraffic(level.geo);
       this.buildStreetBits(level.geo);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
@@ -623,6 +649,76 @@ export class Scene3D {
       P.computeBoundingSphere(); H.computeBoundingSphere();
       P.castShadow = !low; P.receiveShadow = true;
       this.L.add(P, H);
+    }
+  }
+
+  // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
+  // instanced in four quadrant groups so the ones behind you are culled.
+  buildCars(geo) {
+    const C = geo.cars || [];
+    if (!C.length) return;
+    const w = this.world, low = this.settings && this.settings.quality === 'low';
+    const g = carGeometry(low);
+    const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1c2026, metalness: 0.3, roughness: 0.25 });
+    const quads = [[], [], [], []];
+    for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    for (const list of quads) {
+      if (!list.length) continue;
+      const B = new THREE.InstancedMesh(g.body, paint, list.length), D = new THREE.InstancedMesh(g.dark, dark, list.length);
+      list.forEach((c, i) => {
+        q.setFromAxisAngle(up, Math.atan2(c.dx, c.dz));
+        m.compose(new THREE.Vector3(c.x, w.height(c.x, c.z, true), c.z), q, new THREE.Vector3(c.wid, c.h, c.len));
+        B.setMatrixAt(i, m); D.setMatrixAt(i, m);
+        B.setColorAt(i, col.setStyle(c.colour));
+      });
+      B.computeBoundingSphere(); D.computeBoundingSphere();
+      B.castShadow = D.castShadow = !low; B.receiveShadow = true;
+      this.L.add(B, D);
+    }
+  }
+
+  // Traffic signals (pole, mast arm over the lanes, signal head with a lit lens) and stop signs.
+  buildTraffic(geo) {
+    const T = geo.traffic;
+    if (!T || !(T.signals.length + T.signs.length)) return;
+    const w = this.world;
+    const metal = new THREE.MeshStandardMaterial({ color: 0x5d6166, metalness: 0.55, roughness: 0.5 });
+    const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.map((q) => ({ ...q, h: 2.5 })));
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    const P = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.08, 1, 8, 1, true).translate(0, 0.5, 0), metal, posts.length);
+    posts.forEach((p, i) => { m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true) - 0.05, p.z), q.identity(), new THREE.Vector3(1, p.h + 0.05, 1)); P.setMatrixAt(i, m); });
+    P.computeBoundingSphere(); P.castShadow = true; this.L.add(P);
+    if (T.signals.length) {
+      const N = T.signals.length;
+      const arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 1).translate(0, 0, 0.5), metal, N);
+      const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 1.05, 0.28), new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.6 }), N);
+      const lens = new THREE.InstancedMesh(new THREE.CircleGeometry(0.11, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
+      const col = new THREE.Color();
+      T.signals.forEach((s, i) => {
+        const y = w.height(s.x, s.z, true) + 5.8;
+        q.setFromAxisAngle(up, Math.atan2(s.ax, s.az));
+        m.compose(new THREE.Vector3(s.x, y, s.z), q, new THREE.Vector3(1, 1, s.reach)); arm.setMatrixAt(i, m);
+        const hx = s.x + s.ax * s.reach, hz = s.z + s.az * s.reach;
+        // the head faces the oncoming drivers (along its road, away from the junction)
+        q.setFromAxisAngle(up, Math.atan2(s.fx, s.fz));
+        m.compose(new THREE.Vector3(hx, y - 0.6, hz), q, one); head.setMatrixAt(i, m);
+        // one road shows green, the crossing road red
+        const green = Math.abs(s.fx) > Math.abs(s.fz);
+        m.compose(new THREE.Vector3(hx + s.fx * 0.145, y - 0.6 + (green ? -0.32 : 0.32), hz + s.fz * 0.145), q, one); lens.setMatrixAt(i, m);
+        lens.setColorAt(i, col.set(green ? 0x3cff8a : 0xff3b2f));
+      });
+      for (const o of [arm, head, lens]) { o.computeBoundingSphere(); this.L.add(o); }
+      arm.castShadow = head.castShadow = true;
+    }
+    if (T.signs.length) {
+      const plate = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8), new THREE.MeshStandardMaterial({ color: 0xb3121a, roughness: 0.5 }), T.signs.length);
+      T.signs.forEach((s, i) => {
+        q.setFromAxisAngle(up, Math.atan2(s.fx, s.fz));
+        m.compose(new THREE.Vector3(s.x + s.fx * 0.07, w.height(s.x, s.z, true) + 2.2, s.z + s.fz * 0.07), q, one); plate.setMatrixAt(i, m);
+      });
+      plate.computeBoundingSphere(); plate.castShadow = true; this.L.add(plate);
     }
   }
 

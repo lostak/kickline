@@ -7,7 +7,7 @@ import { ringOf, findPark, parkPlace, loadAround, loadTerrain, loadLidar, loadIm
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
-import { junctions, streetLamps } from './streetscape.js';
+import { junctions, streetLamps, parkedCars, carFootprint, trafficControl } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
@@ -145,10 +145,22 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const js = junctions(streets.roads);
   const roadHit = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
   const lamps = streetLamps(streets.roads, js, {
-    max: RAD < RADIUS ? 250 : 600, hash: (n) => hashStr(String(n)),
+    max: RAD < RADIUS ? 250 : 600,
     ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z),
   });
-  for (const l of lamps) extra.push(polyFeature([{ x: l.x - 0.14, z: l.z - 0.14 }, { x: l.x + 0.14, z: l.z - 0.14 }, { x: l.x + 0.14, z: l.z + 0.14 }, { x: l.x - 0.14, z: l.z + 0.14 }], l.h, 'pole'));
+  const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
+  for (const l of lamps) post(l.x, l.z, l.h);
+  // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
+  const region = regionOf(lat, lon);
+  const traffic = trafficControl(streets.roads, js, region, (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z));
+  for (const q of traffic.signals) post(q.x, q.z, 6);
+  for (const q of traffic.signs) post(q.x, q.z, 2.5);
+  const bHit = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] });
+  const cars = parkedCars(streets.roads, js, {
+    max: RAD < RADIUS ? 150 : 400,
+    ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
+  });
+  for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
 
   const quality = park.quality;
   const spot = {
@@ -157,7 +169,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal,
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, junctions: js, lamps, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, junctions: js, lamps, cars, traffic, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

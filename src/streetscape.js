@@ -2,6 +2,9 @@
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
 import { SIDEWALK_W } from './streets.js';
+import { hashStr } from './geo.js';
+
+const H = (n) => hashStr(String(n)) >>> 0;
 
 export const MAJOR = /^(trunk|primary|secondary|tertiary)$/;
 export const CROSSWALK_W = 3;          // metres along the road
@@ -207,11 +210,11 @@ export function junctionClear(js, roads) {
  * the park or another road. ok(x, z) says whether a spot is free. Returns [{ x, z, ax, az, h }], (ax, az)
  * pointing from the pole to the road, h the pole height.
  */
-export function streetLamps(roads, js, { ok = () => true, max = 600, hash = (n) => n } = {}) {
+export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } = {}) {
   const lamps = [], CELL = 12, grid = new Map();
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
-  const inJunction = (x, z) => js.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + 5);
+  const inJunction = (x, z) => js.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + SIDEWALK_W + 6);   // corners keep signals and signs
   const tooClose = (x, z) => {
     const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
     for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++)
@@ -245,4 +248,102 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = (n) 
     }
   }
   return lamps;
+}
+
+// ---------- parked cars, signals, stop signs ----------
+
+// Which sides a road has parking on. OSM: parking:both|left|right (newer) or parking:lane:* = no|no_parking|
+// no_stopping|fire_lane means none. Untagged streets park both sides, narrow ones one side.
+export function parkingSides(t, hw) {
+  const v = (k) => t['parking:' + k] || t['parking:lane:' + k];
+  const no = (x) => /^(no|no_parking|no_stopping|fire_lane|separate)$/.test(x || '');
+  if (t.highway === 'trunk' || t.highway === 'motorway') return { left: false, right: false };
+  const both = v('both');
+  let left = !no(both) && !no(v('left')), right = !no(both) && !no(v('right'));
+  if (hw < 3.2 && left && right && !v('left') && !v('both')) left = false;   // narrow: one side
+  return { left, right };
+}
+
+export const CAR = { len: [4.4, 4.9], wid: 1.82, h: [1.45, 1.75] };
+const CAR_COLOURS = ['#e9e9e6', '#1d1f22', '#9aa0a6', '#5c6167', '#2b3a55', '#8e1c1c', '#c9c2b0', '#ffffff', '#3e4a3d', '#2d2f33'];
+export { CAR_COLOURS };
+
+/**
+ * Cars parked along the curbs: 6 m slots, some empty (more on side streets than main roads), never in a
+ * junction or its crosswalks. Facing the way traffic drives on that side (right-hand traffic).
+ * Returns [{ x, z, dx, dz (heading), len, wid, h, suv, colour }].
+ */
+export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H } = {}) {
+  const cars = [];
+  const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
+  const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
+  const keepOut = (x, z) => js.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + SIDEWALK_W + CROSSWALK_W + 3);
+  for (const ri of order) {
+    const r = roads[ri], t = r.tags || {};
+    if (r.hw < 2.8) continue;
+    const sides = parkingSides(t, r.hw);
+    const major = MAJOR.test(t.highway || '');
+    const ow = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0;
+    const total = r.pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - r.pts[i].x, p.z - r.pts[i].z), 0);
+    for (const side of [-1, 1]) {
+      if (!(side < 0 ? sides.left : sides.right)) continue;
+      for (let s = 4, slot = 0; s < total - 4; s += 6, slot++) {
+        if (cars.length >= max) return cars;
+        const hsh = hash(`${r.id || ri}:${side}:${slot}`) >>> 0;
+        if (hsh % 100 >= (major ? 45 : 60)) continue;               // empty space
+        const p = pointAlong(r, s);
+        const nx = -p.dz * side, nz = p.dx * side;
+        const off = r.hw - CAR.wid / 2 - 0.25;
+        const x = p.x + nx * off, z = p.z + nz * off;
+        if (keepOut(x, z) || !ok(x, z)) continue;
+        // right-hand traffic: the right side (side > 0) faces along the way; one-way roads all face the flow
+        const f = ow ? ow : side;
+        const suv = (hsh >>> 7) % 3 === 0;
+        cars.push({
+          x, z, dx: p.dx * f, dz: p.dz * f,
+          len: CAR.len[0] + ((hsh >>> 3) % 6) / 10, wid: CAR.wid, h: suv ? CAR.h[1] : CAR.h[0], suv,
+          colour: CAR_COLOURS[(hsh >>> 9) % CAR_COLOURS.length],
+        });
+      }
+    }
+  }
+  return cars;
+}
+
+// The car's footprint, corners counter-clockwise from above, for a solid feature.
+export function carFootprint(c) {
+  const hl = c.len / 2, hw = c.wid / 2, vx = -c.dz, vz = c.dx;
+  return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([a, b]) => ({ x: c.x + c.dx * a + vx * b, z: c.z + c.dz * a + vz * b }));
+}
+
+/**
+ * Traffic control at junctions. Two major roads meeting: a signal on each approach, on a pole at the
+ * right-hand corner with a mast arm over the lanes. North America, a side street meeting a major road:
+ * a stop sign at the right-hand corner of the side street. Returns { signals: [{ x, z, ax, az, reach }],
+ * signs: [{ x, z, fx, fz }] }: (ax, az) points along the arm, (fx, fz) is the way the sign faces.
+ */
+export function trafficControl(roads, js, region = 'na', ok = () => true) {
+  const signals = [], signs = [];
+  for (const j of js) {
+    const majors = j.arms.filter((a) => MAJOR.test((roads[a.ri].tags || {}).highway || ''));
+    const both = majors.length >= 2 && majors.some((a) => majors.some((b) => Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7));
+    for (const a of j.arms) {
+      const r = roads[a.ri], t = r.tags || {};
+      const others = Math.max(...j.arms.filter((b) => b.ri !== a.ri && Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7).map((b) => roads[b.ri].hw), 0);
+      if (!others) continue;
+      const leaving = ((t.oneway === 'yes' || t.oneway === '1') && a.dir > 0) || (t.oneway === '-1' && a.dir < 0);
+      if (leaving) continue;                    // one-way traffic only drives away from here
+      // traffic on this arm drives toward the junction; its right-hand side
+      const rx = a.dz, rz = -a.dx;
+      const back = others + SIDEWALK_W + 0.6, side = r.hw + 0.8;
+      const room = a.dir > 0 ? a.total - a.s : a.s;
+      if (room < back + 2) continue;
+      const p = pointAlong(roads[a.ri], a.s + a.dir * back);
+      const x = p.x + rx * side, z = p.z + rz * side;
+      if (!ok(x, z)) continue;
+      if (both) signals.push({ x, z, ax: -rx, az: -rz, reach: Math.min(7, r.hw * 0.75 + 0.8), fx: a.dx, fz: a.dz });
+      else if (region === 'na' && j.major && !MAJOR.test(t.highway || '')) signs.push({ x, z, fx: a.dx, fz: a.dz });
+    }
+  }
+  return { signals, signs };
 }
