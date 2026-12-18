@@ -856,6 +856,14 @@ export function popCurve(t) {
   const u = (t - 0.06) / 0.26;
   return 1 - u * u * (3 - 2 * u);
 }
+// Flip board rotation progress for flip time progress p: whipped out fast, slowing into the catch.
+export function flipEase(p) { const q = Math.max(0, Math.min(1, p)); return 1 - Math.pow(1 - q, 1.8); }
+// How far the feet are back on the board (0 tucked .. 1 caught): from 72% to 95% of the flip.
+export function catchWeight(p) { const u = Math.max(0, Math.min(1, (p - 0.72) / 0.23)); return u * u * (3 - 2 * u); }
+// The front foot's flick off the board's edge: out and back within the first 30% of the flip.
+export function flickOut(p) { return p <= 0 || p >= 0.3 ? 0 : Math.sin((p / 0.3) * Math.PI); }
+// Shoulders lead an air spin: 0.07 rad per rad/s of spin, at most 0.45 rad.
+export function spinLeadFor(rate) { return Math.max(-0.45, Math.min(0.45, rate * 0.07)); }
 function popKick(s) {
   const a = s.air;
   if (!a || !a.popped || s.grounded) return 0;
@@ -945,7 +953,7 @@ export function buildSkater(look = {}) {
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
   let bailT = 0, pushW = 0, slideA = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
-  let leanA = 0, leanYaw = null;
+  let leanA = 0, leanYaw = null, spinL = 0;
   const qz = new THREE.Quaternion(), FWD_Z = new THREE.Vector3(0, 0, 1);
   function carveLean(s, dt, world) {
     if (leanYaw === null) leanYaw = s.yaw;
@@ -956,6 +964,9 @@ export function buildSkater(look = {}) {
     const fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
     const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z) * (fw < 0 ? -1 : 1), dy / dt) : 0;
     leanA += (want - leanA) * Math.min(1, dt * 10);
+    // spins: shoulders wind ahead of the board, like you're leading the rotation with your head
+    const spinning = !s.grounded && !s.grind && !s.lip && !(s.bail > 0) && dt > 0;
+    spinL += ((spinning ? spinLeadFor(dy / dt) : 0) - spinL) * Math.min(1, dt * 12);
     return leanA;
   }
   // arm springs: [x, y, z, elbow] angle and velocity per arm; slightly under-damped for follow-through
@@ -1002,7 +1013,8 @@ export function buildSkater(look = {}) {
     // the front foot drags it level. Pivoting about the tail keeps the tail on the ground, not through it.
     const pk = popKick(s);
     if (s.flip) {
-      const p = Math.min(1, s.flip.t / s.flip.dur);
+      // flicked hard, slowing as the feet come back down to catch it
+      const p = flipEase(Math.min(1, s.flip.t / s.flip.dur));
       const an = s.flip.spec.anim;
       board.rotation.set((an.pitch || 0) * p * Math.PI * 2, (an.yaw || 0) * p * Math.PI * 2, (an.roll || 0) * p * Math.PI * 2, 'YXZ');
       board.position.y = Math.sin(p * Math.PI) * 0.25;
@@ -1050,7 +1062,7 @@ export function buildSkater(look = {}) {
     body.position.z += 0.07 * pw * mir;
     body.position.y -= (0.13 + 0.04 * drive) * pw;
     torso.rotation.x = 0.18 * pw * mir;
-    torso.rotation.y = -0.45 * pw * mir;
+    torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
     // ---- arms: pick a target pose, then let the springs carry them there ----
     if (lastYaw === null) lastYaw = s.yaw;
@@ -1112,8 +1124,15 @@ export function buildSkater(look = {}) {
     const pushing = pw > 0.001;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], f = footT[i];
-      if (s.flip) f.set(0, DECK + 0.1 + board.position.y, L.z * 2.1 + board.position.z);
-      else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
+      if (s.flip) {
+        // feet leave the board for the flip: the front foot flicks off the toe (kickflips) or heel
+        // (heelflips) edge, both tuck up, then they come back down onto the bolts to catch it
+        const pr = Math.min(1, s.flip.t / s.flip.dur), an = s.flip.spec.anim;
+        f.set(0, DECK + 0.1 + board.position.y, L.z * 2.1 + board.position.z);
+        if (i === 1 && an.roll) { const k = flickOut(pr); f.x += Math.sign(an.roll) * 0.2 * k; f.y += 0.06 * k; }
+        const w = catchWeight(pr);
+        if (w > 0) f.lerp(tmp.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix), w);
+      } else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
       if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
     }
