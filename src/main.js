@@ -1,5 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
-import { ResScaler, shouldDraw, FrameCap, capOf } from './perf.js';
+import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
@@ -33,7 +33,9 @@ const store = {
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
 if (settings.autoRes === undefined) settings.autoRes = true;
-if (settings.fpsCap === undefined) settings.fpsCap = coarse ? 60 : 0;   // phones: 60 fps saves battery on 90-120 Hz screens
+// frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
+// battery is low / the device is hot (perf.AutoCap). v2 replaced the fixed 60 phones got briefly.
+if (settings.fpsCapV !== 2) { settings.fpsCap = 'auto'; settings.fpsCapV = 2; }
 const res = new ResScaler();   // dynamic resolution while playing
 let tut = null;               // first-time tutorial (tutorial.js) while it runs
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
@@ -895,7 +897,11 @@ resize();
 const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
 let last = performance.now(), prevPose = null, lastDraw = 0, steady = false;
-const cap = new FrameCap();
+const cap = new FrameCap(), autoCap = new AutoCap();
+let autoFps = 0, strained = false;
+// low battery (not charging, 20% or less) or a hot, throttling device: hold 60 on fast screens
+if (navigator.getBattery) navigator.getBattery().then((b) => { const f = () => { strained = strained === 'heat' ? strained : !b.charging && b.level <= 0.2; }; f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
+if (globalThis.PressureObserver) try { new PressureObserver((recs) => { const st = recs[recs.length - 1].state; strained = st === 'serious' || st === 'critical' ? 'heat' : false; }).observe('cpu'); } catch { /* not allowed here */ }
 function frame(now) {
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000); last = now;
@@ -944,14 +950,18 @@ function frame(now) {
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;
-    const capFps = Number(settings.fpsCap) || 0;
+    const auto = settings.fpsCap === 'auto';
+    const capFps = auto ? autoFps : Number(settings.fpsCap) || 0;
     if (idle ? shouldDraw(now, lastDraw, true) : cap.ok(now, capFps)) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
-      if (steady && !modal && settings.autoRes !== false && !document.hidden) { const k = res.sample(capOf(now - lastDraw, capFps)); if (k != null) scene.setResScale(k); }
+      const measured = steady && !modal && !document.hidden;
+      if (measured && settings.autoRes !== false) { const k = res.sample(capOf(now - lastDraw, capFps)); if (k != null) scene.setResScale(k); }
+      if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
+      else autoCap.light(raw);
       scene.render(); lastDraw = now; steady = !modal;
-    }
-  }
+    } else autoCap.light(raw);                       // a skipped draw: the refresh interval itself
+  } else autoCap.light(raw);
   requestAnimationFrame(frame);
 }
 
