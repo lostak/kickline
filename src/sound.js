@@ -95,9 +95,9 @@ export class Sound {
     return withFilter ? [g, f] : g;
   }
 
-  burst(freq, type, dur, vol) {
+  burst(freq, type, dur, vol, delay = 0) {
     if (!this.live()) return;
-    const ctx = this.ctx, t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    const ctx = this.ctx, t = ctx.currentTime + delay, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f); f.connect(g); g.connect(this.master); src.start(t); src.stop(t + dur);
@@ -127,6 +127,14 @@ export class Sound {
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
   push() { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }   // shoe scuffing the ground
+  // a concrete expansion joint under the wheels: front truck, then the back one a wheelbase later
+  joint(speed, wheelbase = 0.54) {
+    if (speed < 1.2) return;
+    const v = Math.min(0.28, 0.07 + speed / 50), gap = Math.min(0.25, wheelbase / speed);
+    this.burst(900, 'bandpass', 0.035, v); this.burst(180, 'lowpass', 0.05, v * 0.8);
+    this.burst(900, 'bandpass', 0.035, v * 0.85, gap); this.burst(180, 'lowpass', 0.05, v * 0.7, gap);
+    return gap;
+  }
   pump() { this.burst(250, 'lowpass', 0.3, 0.18); }
   stall() { this.burst(1400, 'bandpass', 0.12, 0.35); this.tone(180, 0.08, 0.15, 'square'); }
   edge() { this.tone(520, 0.2, 0.08, 'sine'); setTimeout(() => this.tone(390, 0.25, 0.07, 'sine'), 120); }
@@ -139,12 +147,7 @@ export class Sound {
     this.tone(landThock(impact), 0.09, 0.22 * k, 'sine');
     this.burst(sloppy ? 900 : 1600, 'bandpass', 0.06, sloppy ? 0.35 : 0.2);
   }
-  // the clack of the wheels over a concrete joint (front pair, then back pair a wheelbase later)
-  joint(vol = 0.5, delay = 0) {
-    if (!this.live()) return;
-    const go = () => { this.burst(1900, 'bandpass', 0.035, 0.22 * vol); this.burst(160, 'lowpass', 0.06, 0.32 * vol); };
-    if (delay > 0) setTimeout(go, delay * 1000); else go();
-  }
+
   bail() { this.burst(200, 'lowpass', 0.4, 0.9); this.burst(1200, 'bandpass', 0.25, 0.3); }
   bank() { this.tone(660, 0.12, 0.12); setTimeout(() => this.tone(990, 0.16, 0.1), 70); }
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }

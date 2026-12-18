@@ -81,24 +81,10 @@ export function blendPose(prev, cur, alpha, snap = 3) {
   };
 }
 
-// ---- concrete joints ----
-// Sidewalks and park slabs have expansion joints about every 1.5–2.5 m. Each one goes "clack-clack"
-// as the front then the back wheels roll over it (the second click one wheelbase later), the sound
-// everybody knows from skating down a street. Returns the clicks due this step, each with its delay.
-export const WHEELBASE = 0.54;
-export class JointTicker {
-  constructor(spacing = 1.8) { this.spacing = spacing; this.d = 0; }
-  // dist: metres rolled this step; speed in m/s; flat: on level, slab-like ground
-  roll(dist, speed, flat) {
-    if (!flat || speed < 0.8) { this.d = Math.min(this.d, this.spacing * 0.5); return []; }
-    this.d += dist;
-    const out = [];
-    while (this.d >= this.spacing) {
-      this.d -= this.spacing;
-      // a little irregularity so it never sounds like a metronome
-      this.spacing = 1.5 + ((this.spacing * 7.31) % 1) * 0.9;
-      out.push({ delay: 0, vol: Math.min(1, 0.35 + speed / 14) }, { delay: WHEELBASE / speed, vol: Math.min(1, 0.3 + speed / 16) });
-    }
-    return out;
-  }
+// Expansion joints: poured concrete is cut every JOINT metres (the 4 m lines drawn by the concrete
+// shader in render.js, at whole multiples of 4 in world x and z). Rolling over one goes clack-clack:
+// front wheels, then back wheels a wheelbase later. Counts the joint lines crossed between two points.
+export const JOINT = 4, WHEELBASE = 0.54;
+export function jointsCrossed(ax, az, bx, bz, size = JOINT) {
+  return Math.abs(Math.floor(bx / size) - Math.floor(ax / size)) + Math.abs(Math.floor(bz / size) - Math.floor(az / size));
 }
