@@ -1499,7 +1499,7 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
   const vSlam = new THREE.Vector3();
-  let bailT = 0, pushW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
   // heading smoothing (yawSmooth): physics may set the yaw outright (landing square to the travel line,
   // locking onto a rail, a wallride, a respawn); the drawn rider turns there fast but smooth
@@ -1741,6 +1741,12 @@ export function buildSkater(look = {}) {
       const fy = contact ? 0.005 : Math.sin(u * Math.PI) * 0.16;
       footT[pushLeg].lerp(tmp.set(0.22, fy + ANKLE, pushLeg ? -fz : fz), pw);
     }
+    // boneless: the front foot steps off the heel side and plants on the ground while you load, then
+    // comes back up onto the board as you jump off it
+    const boneT = s.bone && s.grounded ? 1 : s.air && s.air.boneless && !s.grounded ? Math.max(0, 1 - s.air.t / 0.16) : 0;
+    boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
+    const boneLeg = 1 - pushLeg;
+    if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
     const onBoard = !s.flip && bailT < 0.01;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], back = i === pushLeg;
@@ -1752,7 +1758,7 @@ export function buildSkater(look = {}) {
       const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
       L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)), 0, 'YXZ');
       qa.setFromEuler(L.foot.rotation);
-      if (onBoard && !(back && pushing)) qa.premultiply(board.quaternion);
+      if (onBoard && !(back && pushing) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
     }
