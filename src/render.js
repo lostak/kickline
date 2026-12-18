@@ -840,11 +840,11 @@ const SHOE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.05, 0.17, 4, 10)
 const SOLE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.054, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.22, 1.02); return g; })();
 
 // How far a rider leans into a carve (radians, + = toward the turn centre on the +yaw side):
-// the angle that balances the turn's sideways pull (v·ω) against gravity, softened to 60% because
-// knees and ankles soak up the rest, and capped at 0.42 rad (24°).
-export const LEAN_MAX = 0.42;
+// the angle that balances the turn's sideways pull (v·ω) against gravity, softened to half because
+// knees and ankles soak up the rest, and capped at 0.32 rad (18°).
+export const LEAN_MAX = 0.32;
 export function leanFor(speed, yawRate) {
-  const a = Math.atan2(speed * Math.max(-6, Math.min(6, yawRate)), 9.8) * 0.6;
+  const a = Math.atan2(speed * Math.max(-6, Math.min(6, yawRate)), 9.8) * 0.5;
   return Math.max(-LEAN_MAX, Math.min(LEAN_MAX, a));
 }
 // Ollie pop: how far the nose is up (0..1) at a given time since the pop. Snaps up in 0.06 s, then

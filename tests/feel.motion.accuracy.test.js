@@ -20,13 +20,13 @@ function rider(extra = {}) {
 const frame = (sk, s, dt = DT) => { s.time += dt; sk.update(s, dt, flat); sk.root.updateMatrixWorld(true); };
 
 // ---------- carve lean ----------
-test('lean angle balances the turn: atan(v·ω / 9.8) × 0.6, capped at 24°', () => {
+test('lean angle balances the turn: atan(v·ω / 9.8) × 0.5, capped at 18°', () => {
   assert.equal(leanFor(0, 2.4), 0);
   assert.equal(leanFor(6, 0), 0);
-  near(leanFor(4, 1), Math.atan(4 / 9.8) * 0.6, 1e-12);       // 0.2326 rad ≈ 13°
-  near(leanFor(4, -1), -Math.atan(4 / 9.8) * 0.6, 1e-12);
+  near(leanFor(4, 1), Math.atan(4 / 9.8) * 0.5, 1e-12);       // 0.194 rad ≈ 11°
+  near(leanFor(4, -1), -Math.atan(4 / 9.8) * 0.5, 1e-12);
   assert.equal(leanFor(9, 2.4), LEAN_MAX);                      // fast hard carve hits the cap
-  assert.equal(LEAN_MAX, 0.42);
+  assert.equal(LEAN_MAX, 0.32);
 });
 
 test('carving at speed the rider leans into the turn (head toward the centre), riding straight they stand up', () => {
