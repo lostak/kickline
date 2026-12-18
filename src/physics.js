@@ -18,7 +18,11 @@ export function turnRate(speed, steerScale = 1) {
   return Math.min(TURN_RATE * steerScale, cap);
 }
 const STEP_UP = 0.27;
-const GRIND_FRICTION = 0.5;
+// Grind drag (m/s²) by surface: metal rails are fastest, steel coping a little slower, a waxed
+// concrete ledge slower again; slides (deck or wood on the edge) drag 1.6× a truck grind.
+export const GRIND_DRAG = { rail: 0.5, coping: 0.7, ledge: 0.9 };
+export const SLIDE_DRAG = 1.6;
+export const grindDrag = (railKind, kind) => (GRIND_DRAG[railKind] || GRIND_DRAG.rail) * (kind === 'slide' ? SLIDE_DRAG : 1);
 const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
 const SAVE_TOLERANCE = 1.3;       // up to here a crooked landing turns into a slide save instead of a bail
 const HARD_IMPACT = 24;           // m/s into the surface = bail
@@ -442,7 +446,7 @@ function grindStep(world, s, inp, dt, ev) {
   g.time += dt;
   let { a, b } = segOf(g.rail, g.seg);
   let dir = scale(norm(sub(b, a)), g.sgn);
-  g.speed += -G * (s.grav || 1) * dir.y * dt - GRIND_FRICTION * dt;
+  g.speed += -G * (s.grav || 1) * dir.y * dt - grindDrag(g.rail.kind, g.kind) * dt;
   // balance drifts away from centre; steer to correct
   const diff = 1 + g.time * 0.25;
   g.bal += (g.bal * 1.8 * diff + Math.sin(s.time * 3.1 + g.seg) * 0.35) * dt - inp.steer * 2.6 * dt;
