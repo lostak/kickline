@@ -92,7 +92,9 @@ const g = {
 const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
 
 // ---------------- globe + panel ----------------
-const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { $('gStatus').textContent = t; } });
+// a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
+const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { $('gStatus').textContent = t; }, lazy: !!location.hash.slice(1) });
+const globeUp = () => globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; });
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
@@ -142,9 +144,13 @@ function showGlobe() {
   renderPanel();
   setHash('');
   sound.idle();
-  globe.resize();
-  passport();
-  if (level && level.lat !== undefined) globe.fly(level.lat, level.lon, 16.5);
+  const back = level;
+  globeUp().then(() => {
+    if (g.view !== 'globe') return;
+    globe.resize();
+    passport();
+    if (back && back.lat !== undefined) globe.fly(back.lat, back.lon, 16.5);
+  });
 }
 // a one-line summary when you leave a park after a real session
 function recap() {
@@ -186,6 +192,7 @@ const trip = (f) => (f.osmId ? { ...f, id: f.osmId, osm: true, featuredId: f.id,
 async function skatePlace(p, mode) {
   if (g.loadCtrl) g.loadCtrl.abort();
   const ctrl = new AbortController(); g.loadCtrl = ctrl;
+  globe.quiet();                                     // no fly-in drawing tiles behind the loading screen
   $('loading').classList.remove('hide');
   $('lTitle').textContent = p.name || 'Street spot';
   $('lStep').textContent = 'Starting';
@@ -225,11 +232,12 @@ async function skatePlace(p, mode) {
   } catch (e) {
     if (ctrl.signal.aborted) return;
     $('lStep').textContent = 'Could not load this place (' + (e.message || 'network') + '). Try again, or pick another park.';
+    globeUp();
     return;
   }
   $('loading').classList.add('hide');
 }
-$('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').classList.add('hide'); };
+$('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').classList.add('hide'); if (g.view !== 'play') globeUp(); };
 
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
   if (!city) city = { world: createWorld(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
@@ -971,8 +979,8 @@ bindSettings();
 renderPanel();
 $('load').remove();
 $('map').classList.remove('hide');
-if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.';
 fromHash();
+if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
 window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage };

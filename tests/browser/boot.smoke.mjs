@@ -29,6 +29,7 @@ const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  const mlReqs = []; page.on('request', (r) => { if (r.url().includes('maplibre-gl.js')) mlReqs.push(r.url()); });
   // offline: only the local server answers; map tiles, Supabase etc. are refused (the city needs none of them)
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   // fixed clock (same daily for every run) and a seeded Math.random
@@ -86,10 +87,27 @@ try {
     k.g.recap.t0 = performance.now() - 120000;
     k.crew.b.parkBoard = async () => [{ name: 'Al', value: 12000 }, { name: 'Bo', value: 8000 }, { name: 'You', value: 7500, you: true }];
   });
+  // load speed: a link straight into a park never loads the globe (MapLibre, its tiles, the park
+  // index) behind it; going to the globe builds it then
+  assert.equal(await page.evaluate(() => typeof window.maplibregl), 'undefined', 'no MapLibre while skating from a link');
+  assert.equal(mlReqs.length, 0, 'MapLibre not even downloaded');
+  assert.equal(await page.evaluate(() => window.__kickline.globe.ok), false);
   await page.keyboard.press('KeyM');
+  await page.waitForFunction(() => window.__kickline.globe.ok === true, null, { timeout: 20000 });
+  assert.equal(mlReqs.length, 1, 'MapLibre loaded once, on the way to the globe');
   await page.waitForFunction(() => /park board/.test(document.getElementById('recapCard').textContent), null, { timeout: 10000 });
   const rc = await page.evaluate(() => document.getElementById('recapCard').textContent);
   assert.match(rc, /^Last session 2:0\d at .+ · 3rd of 3 on the park board · 501 to pass Bo$/, rc);
+  // opening the site itself (no link): the globe is built straight away, MapLibre preloaded in the head
+  const p2 = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  p2.on('pageerror', (e) => errors.push(e.stack || e.message));
+  const ml2 = []; p2.on('request', (r) => { if (r.url().includes('maplibre-gl.js')) ml2.push(r.url()); });
+  await p2.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await p2.goto(`${origin}/`);
+  await p2.waitForFunction(() => window.__kickline && window.__kickline.globe.ok === true, null, { timeout: 30000 });
+  assert.equal(await p2.evaluate(() => window.__kickline.g.view), 'globe');
+  assert.equal(ml2.length, 1, `MapLibre fetched once (preload reused): ${ml2.length}`);
+  await p2.close();
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {
