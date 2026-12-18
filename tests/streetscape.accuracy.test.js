@@ -2,9 +2,9 @@
 // buildRoads, the lamp meshes, and lamps as solid poles in a real assembled level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W } from '../src/streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carFootprint, trafficControl, CAR } from '../src/streetscape.js';
 import { SIDEWALK_W, sidewalkSides } from '../src/streets.js';
-import { Scene3D, LAMP_H } from '../src/render.js';
+import { Scene3D, LAMP_H, carGeometry } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';
 
@@ -157,4 +157,85 @@ test('lamps in a real level: solid poles beside the streets, never in a building
     assert.ok(Math.abs(lvl.world.height(l.x, l.z) - l.h) < 1e-6, 'the pole is solid');
     assert.ok(Math.abs(lvl.world.height(l.x + 0.4, l.z + 0.4)) < 0.2, 'only the pole');
   }
+  // parked cars: solid, on the road, never in the building; a stop sign where the side street meets the main road
+  assert.ok(lvl.cars.length >= 20, `${lvl.cars.length} cars`);
+  for (const c of lvl.cars) {
+    assert.ok(Math.abs(lvl.world.height(c.x, c.z) - c.h) < 1e-6, 'a car is solid');
+    assert.ok(!carFootprint(c).some((p) => pointInPoly(p.x, p.z, b)));
+  }
+  assert.equal(lvl.traffic.signals.length, 0);
+  assert.equal(lvl.traffic.signs.length, 2);
+  for (const q of lvl.traffic.signs) assert.ok(Math.abs(lvl.world.height(q.x, q.z) - 2.5) < 1e-6, 'sign post is solid');
+});
+
+test('parking: untagged streets park both sides, tags and trunks turn it off, narrow streets one side', () => {
+  assert.deepEqual(parkingSides({ highway: 'residential' }, 3.5), { left: true, right: true });
+  assert.deepEqual(parkingSides({ highway: 'residential', 'parking:both': 'no' }, 3.5), { left: false, right: false });
+  assert.deepEqual(parkingSides({ highway: 'residential', 'parking:lane:left': 'no_stopping' }, 3.5), { left: false, right: true });
+  assert.deepEqual(parkingSides({ highway: 'trunk' }, 7), { left: false, right: false });
+  assert.deepEqual(parkingSides({ highway: 'residential' }, 3), { left: false, right: true });
+});
+
+test('parked cars: in the parking lane, facing the traffic on their side, 6 m slots, some empty', () => {
+  const R = [road(1, { highway: 'residential' }, 3.5, [[-150, 0], [150, 0]])];
+  const cars = parkedCars(R, []);
+  const slots = Math.floor((300 - 8) / 6) + 1;
+  assert.ok(cars.length > slots * 2 * 0.4 && cars.length < slots * 2 * 0.8, `${cars.length} of ${slots * 2} slots`);
+  for (const c of cars) {
+    assert.ok(Math.abs(Math.abs(c.z) - (3.5 - CAR.wid / 2 - 0.25)) < 1e-6, 'kerbside, inside the road');
+    assert.ok(carFootprint(c).every((p) => Math.abs(p.z) <= 3.5), 'never over the curb');
+    // way runs east; right of travel is +z: cars there face east, cars on the left face west
+    assert.equal(Math.sign(c.dx), Math.sign(c.z));
+    assert.ok(c.len >= CAR.len[0] && c.len <= CAR.len[1] + 1e-9);
+    assert.ok(Math.abs(((c.x + 150 - 4) / 6) - Math.round((c.x + 150 - 4) / 6)) < 1e-6, 'on a 6 m slot');
+  }
+  assert.deepEqual(parkedCars(R, []).map((c) => c.colour), cars.map((c) => c.colour), 'same street, same cars');
+  const ow = parkedCars([road(1, { highway: 'residential', oneway: 'yes' }, 3.5, [[-150, 0], [150, 0]])], []);
+  assert.ok(ow.every((c) => c.dx > 0), 'one-way: all face the flow');
+  const X = cross(), js = junctions(X);
+  for (const c of parkedCars(X, js)) assert.ok(Math.hypot(c.x, c.z) > 4.5 + SIDEWALK_W + CROSSWALK_W + 3 - 1e-9, 'clear of the junction');
+  assert.ok(parkedCars(X, js, { ok: (x) => x > 0 }).every((c) => c.x > 0));
+  assert.equal(parkedCars(X, js, { max: 5 }).length, 5);
+});
+
+test('traffic control: signals where two main roads cross, stop signs on side streets (North America only)', () => {
+  const big = cross('secondary', 'tertiary');
+  const t1 = trafficControl(big, junctions(big), 'na');
+  assert.equal(t1.signals.length, 4); assert.equal(t1.signs.length, 0);
+  for (const s of t1.signals) {
+    // on the corner to the right of traffic approaching along this arm, with the arm reaching over the lanes
+    const along = s.fx * s.x + s.fz * s.z, across = -s.fz * s.x + s.fx * s.z;
+    assert.ok(along > 4.5, `behind the crossing street (${along})`);
+    assert.ok(across < 0, 'right-hand side of approaching traffic');
+    assert.ok(Math.abs(s.ax * s.fx + s.az * s.fz) < 1e-9, 'arm crosses the road');
+    const tip = { x: s.x + s.ax * s.reach, z: s.z + s.az * s.reach };
+    assert.ok(Math.abs(-s.fz * tip.x + s.fx * tip.z) < Math.abs(across), 'arm reaches toward the lanes');
+  }
+  const side = cross('tertiary', 'residential');
+  const t2 = trafficControl(side, junctions(side), 'na');
+  assert.equal(t2.signals.length, 0); assert.equal(t2.signs.length, 2);
+  for (const s of t2.signs) assert.ok(Math.abs(s.fx) < 1e-9 && Math.abs(Math.abs(s.fz) - 1) < 1e-9, 'faces drivers on the side street');
+  assert.equal(trafficControl(side, junctions(side), 'world').signs.length, 0);
+  // a one-way side street leaving the junction has nobody to stop
+  const ow = [road(1, { highway: 'tertiary' }, 4.5, [[-120, 0], [120, 0]]), road(2, { highway: 'residential', oneway: 'yes' }, 3.5, [[0, 0], [0, 120]]), road(3, { highway: 'residential', oneway: 'yes' }, 3.5, [[0, -120], [0, 0]])];
+  assert.equal(trafficControl(ow, junctions(ow), 'na').signs.length, 1);
+});
+
+test('car and traffic meshes: round wheels at real size, one instance per car/post, few draw calls', () => {
+  const g = carGeometry();
+  const p = g.dark.attributes.position;
+  let ymax = -Infinity, zmin = Infinity, zmax = -Infinity;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.45 && p.getX(i) > 0.3 && p.getZ(i) > 0) { ymax = Math.max(ymax, p.getY(i)); zmin = Math.min(zmin, p.getZ(i)); zmax = Math.max(zmax, p.getZ(i)); }
+  const ry = (ymax - 0.21) * 1.5, rz = ((zmax - zmin) / 2) * 4.6;
+  assert.ok(Math.abs(ry - rz) / rz < 0.12, `wheel ${ry} x ${rz}`);
+  const R = cross('secondary', 'tertiary'), js = junctions(R);
+  const cars = parkedCars(R, js), traffic = trafficControl(R, js, 'na');
+  const ctx = { world: { size: 200, base: () => 0, height: () => 0 }, settings: { quality: 'high' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  Scene3D.prototype.buildCars.call(ctx, { cars });
+  assert.equal(ctx.L.kids.reduce((s, m) => s + m.count, 0), cars.length * 2);
+  assert.ok(ctx.L.kids.length <= 8);
+  ctx.L.kids = [];
+  Scene3D.prototype.buildTraffic.call(ctx, { traffic });
+  assert.equal(ctx.L.kids.length, 4, 'posts, arms, heads, lenses');
+  assert.equal(ctx.L.kids[0].count, 4);
 });
