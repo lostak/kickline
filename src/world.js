@@ -27,6 +27,18 @@ export function quarter(start, dir, a0, a1, R, H, deck = 2) {
   return { features: [q, deckBox], rails: [rail] };
 }
 
+// Any height feature built in its own frame around (0, 0), then turned by `ang` and moved to (cx, cz):
+// real ramps, quarters and banks sit at the angle they are mapped at, not snapped to the park's axes.
+export function turned(inner, cx, cz, ang) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const [x0, x1, z0, z1] = featureBox(inner);
+  const xs = [], zs = [];
+  for (const [u, v] of [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]) { xs.push(cx + u * c - v * s); zs.push(cz + u * s + v * c); }
+  return { type: 'turned', inner, cx, cz, c, s, bx0: Math.min(...xs), bx1: Math.max(...xs), bz0: Math.min(...zs), bz1: Math.max(...zs) };
+}
+// A point [u, y, v] in a turned feature's own frame, in world coordinates.
+export const turnPt = (f, [u, y, v]) => [f.cx + u * f.c - v * f.s, y, f.cz + u * f.s + v * f.c];
+
 // ---------- pools ----------
 // A pool is a shape (circles and rounded boxes blended together) with a transition all the way
 // round. Depth can change from a shallow end to a deep end, and the deep end can go past
@@ -34,8 +46,31 @@ export function quarter(start, dir, a0, a1, R, H, deck = 2) {
 const smin = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (b - a)) / k)); return b + (a - b) * h - k * h * (1 - h); };
 function partSdf(p, x, z) {
   if (p.t === 'c') return Math.hypot(x - p.x, z - p.z) - p.r;
+  if (p.t === 'p') return polySdf(p.pts, x, z);
   const qx = Math.abs(x - p.x) - (p.hx - p.rad), qz = Math.abs(z - p.z) - (p.hz - p.rad);
   return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - p.rad;
+}
+// Signed distance to a polygon outline (negative inside): real mapped pool outlines.
+export function polySdf(pts, x, z) {
+  let d = Infinity, ins = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[j], b = pts[i], abx = b.x - a.x, abz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
+    d = Math.min(d, Math.hypot(x - a.x - abx * t, z - a.z - abz * t));
+    if ((b.z > z) !== (a.z > z) && x < ((a.x - b.x) * (z - b.z)) / (a.z - b.z) + b.x) ins = !ins;
+  }
+  return ins ? -d : d;
+}
+// A polygon part for pool(): the pool's coping follows this outline exactly.
+export function polyPart(pts) {
+  let a = 0, cx = 0, cz = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const cr = pts[j].x * pts[i].z - pts[i].x * pts[j].z;
+    a += cr; cx += (pts[j].x + pts[i].x) * cr; cz += (pts[j].z + pts[i].z) * cr;
+  }
+  const area = Math.abs(a / 2);
+  const c = a ? { x: cx / (3 * a), z: cz / (3 * a) } : { x: pts[0].x, z: pts[0].z };
+  return { t: 'p', pts, x: c.x, z: c.z, area };
 }
 export function poolSdf(f, x, z) {
   let d = Infinity;
@@ -73,6 +108,10 @@ export function pool(parts, o = {}) {
   f.ax0 = sx; f.az0 = sz; f.adx = dx - sx; f.adz = dz - sz; f.alen2 = f.adx ** 2 + f.adz ** 2 || 1;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const p of parts) {
+    if (p.t === 'p') {
+      for (const q of p.pts) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
+      continue;
+    }
     const rx = p.t === 'c' ? p.r : p.hx, rz = p.t === 'c' ? p.r : p.hz;
     x0 = Math.min(x0, p.x - rx); x1 = Math.max(x1, p.x + rx); z0 = Math.min(z0, p.z - rz); z1 = Math.max(z1, p.z + rz);
   }
@@ -80,7 +119,7 @@ export function pool(parts, o = {}) {
   Object.assign(f, { bx0: x0 - pad, bx1: x1 + pad, bz0: z0 - pad, bz1: z1 + pad });
   // centre for tracing the coping: the area-weighted middle of the parts
   let cx = 0, cz = 0, wsum = 0;
-  for (const p of parts) { const a = p.t === 'c' ? p.r * p.r * Math.PI : p.hx * p.hz * 4; cx += p.x * a; cz += p.z * a; wsum += a; }
+  for (const p of parts) { const a = p.t === 'p' ? p.area || 1 : p.t === 'c' ? p.r * p.r * Math.PI : p.hx * p.hz * 4; cx += p.x * a; cz += p.z * a; wsum += a; }
   f.cx = cx / wsum; f.cz = cz / wsum;
   return f;
 }
@@ -167,6 +206,11 @@ export function featureHeight(f, x, z) {
       return profile(r, f.r0, f.R, f.D, f.w);
     }
     case 'pool': return poolHeight(f, x, z);
+    case 'turned': {
+      if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
+      const dx = x - f.cx, dz = z - f.cz;
+      return featureHeight(f.inner, dx * f.c + dz * f.s, -dx * f.s + dz * f.c);
+    }
     case 'poly': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
       return pointInPolyXZ(x, z, f.pts) ? f.h : null;
