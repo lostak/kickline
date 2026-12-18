@@ -1,8 +1,9 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
-import { FLIPS, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
+import { flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
 
 export const G = 12.5;            // arcade gravity (m/s²)
+export const MOON = 0.38;         // moon gravity fun mode: a multiplier on G
 const PUSH_ACCEL = 7, PUSH_MAX = 8.5;
 const TURN_RATE = 2.4, SPIN_RATE = 6.6;
 const STEP_UP = 0.27;
@@ -44,7 +45,8 @@ export const forward = (yaw) => v3(Math.sin(yaw), 0, Math.cos(yaw));
 export function emptyInput() {
   // dir: direction held ('n','u','d','l','r'); press: trick key pressed this step ('flip'|'shove'|'special'|'grab');
   // grab / special: K / I held.
-  return { steer: 0, push: false, brake: false, ollie: false, dir: 'n', press: null, grab: false, special: false, slide: false };
+  // diag: two directions held together ('ul','ur','dl','dr') for the big flips, else null
+  return { steer: 0, push: false, brake: false, ollie: false, dir: 'n', diag: null, press: null, grab: false, special: false, slide: false };
 }
 
 // Advance by dt seconds. inp.ollie is "held"; release pops.
@@ -114,7 +116,7 @@ function groundStep(world, s, inp, dt, ev) {
   let f = norm(tangent(forward(s.yaw), n));
   const side = norm(cross(n, f));
   let sp = dot(s.vel, f), sd = dot(s.vel, side);
-  const g = v3(0, -G, 0);
+  const g = v3(0, -G * (s.grav || 1), 0);
   sp += dot(g, f) * dt;
   sd += dot(g, side) * dt;
   sd *= Math.exp(-14 * dt);                       // wheels grip sideways
@@ -237,7 +239,7 @@ function airStep(world, s, inp, dt, ev) {
 
 function airMove(world, s, dt, ev, bailing) {
   const prev = { ...s.pos };
-  s.vel.y -= G * dt;
+  s.vel.y -= G * (s.grav || 1) * dt;            // s.grav: 1 on Earth, MOON on the moon (fun mode)
   s.pos = add(s.pos, scale(s.vel, dt));
   if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
   // rolling off a lip (no ollie) drops in; it doesn't lock onto the coping you just rolled over
@@ -250,10 +252,16 @@ function airMove(world, s, dt, ev, bailing) {
     const e = 0.2, x = s.pos.x + s.vel.x * dt * 2, z = s.pos.z + s.vel.z * dt * 2;
     const gx = world.height(x + e, z) - world.height(x - e, z);
     const gz = world.height(x, z + e) - world.height(x, z - e);
-    const gl = Math.hypot(gx, gz) || 1, w = v3(-gx / gl, 0, -gz / gl);
+    // the wall's normal from the height gradient; a sheer face can read flat right at the probe, so
+    // then push straight back against the way you were flying
+    const gl = Math.hypot(gx, gz), hv = Math.hypot(s.vel.x, s.vel.z);
+    const w = gl > 1e-6 ? v3(-gx / gl, 0, -gz / gl) : hv > 1e-6 ? v3(-s.vel.x / hv, 0, -s.vel.z / hv) : v3();
     const into = dot(s.vel, w);
     if (into < 0) s.vel = add(s.vel, scale(w, -1.2 * into));
-    s.pos.y = Math.max(s.pos.y, world.height(s.pos.x, s.pos.z));
+    // slid down the face to the ground in front of it: land there (it used to hang in the gap forever,
+    // gravity adding up with nothing to land on)
+    const g0 = world.height(s.pos.x, s.pos.z);
+    if (s.pos.y <= g0 + 1e-3) { s.pos.y = g0; land(world, s, g0, ev, bailing); return; }
     return;
   }
   land(world, s, h, ev, bailing);
@@ -308,11 +316,13 @@ function land(world, s, h, ev, bailing) {
 }
 
 function startBail(s, ev, reason) {
+  const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
   s.bail = 1.5; s.grind = null; s.flip = null; s.flipQueue = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
-  ev.push({ type: 'bail', reason });
+  // how fast you were going when it went wrong (the slam contest scores this)
+  ev.push({ type: 'bail', reason, speed: speedAt });
 }
 
 function recover(world, s, ev) {
@@ -390,7 +400,7 @@ function grindStep(world, s, inp, dt, ev) {
   g.time += dt;
   let { a, b } = segOf(g.rail, g.seg);
   let dir = scale(norm(sub(b, a)), g.sgn);
-  g.speed += -G * dir.y * dt - GRIND_FRICTION * dt;
+  g.speed += -G * (s.grav || 1) * dir.y * dt - GRIND_FRICTION * dt;
   // balance drifts away from centre; steer to correct
   const diff = 1 + g.time * 0.25;
   g.bal += (g.bal * 1.8 * diff + Math.sin(s.time * 3.1 + g.seg) * 0.35) * dt - inp.steer * 2.6 * dt;
@@ -469,8 +479,8 @@ function newAir(s, popped, vert) {
   return { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert };
 }
 
-function startFlip(s, key, dir) {
-  const spec = FLIPS[key][dir] || FLIPS[key].n;
+function startFlip(s, key, dir, diag) {
+  const spec = flipFor(key, dir, diag);
   s.flip = { spec, kind: key, t: 0, dur: spec.dur };
 }
 
@@ -489,8 +499,8 @@ function airTricks(world, s, inp, dt, ev) {
     }
   }
   if (inp.press && inp.press !== 'grab') {
-    if (!s.flip) startFlip(s, inp.press, inp.dir);
-    else s.flipQueue = { key: inp.press, dir: inp.dir };
+    if (!s.flip) startFlip(s, inp.press, inp.dir, inp.diag);
+    else s.flipQueue = { key: inp.press, dir: inp.dir, diag: inp.diag };
   }
   if (s.flip) {
     s.flip.t += dt;
@@ -498,7 +508,7 @@ function airTricks(world, s, inp, dt, ev) {
       a.flips.push(s.flip.spec.name);
       ev.push({ type: 'flip', name: s.flip.spec.name });
       s.flip = null;
-      if (s.flipQueue) { startFlip(s, s.flipQueue.key, s.flipQueue.dir); s.flipQueue = null; }
+      if (s.flipQueue) { startFlip(s, s.flipQueue.key, s.flipQueue.dir, s.flipQueue.diag); s.flipQueue = null; }
     }
   }
   // grabs: hold K; the direction when you start picks the grab; tap twice for the special one

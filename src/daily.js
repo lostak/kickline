@@ -25,7 +25,7 @@ export function rng(seed) {
 }
 
 // Goals any park can give you (every generated park has a ledge or rail and room to flip).
-const GENERIC_GOALS = ['Kickflip', 'Heelflip', 'Hardflip', '360 Flip', 'Varial Kickflip', 'Pop Shove-it', 'Manual', 'Grind', 'Slide', '180 Kickflip', 'Impossible', 'Melon Grab'];
+const GENERIC_GOALS = ['Kickflip', 'Heelflip', 'Hardflip', 'Tre Flip', 'Varial Kickflip', 'Pop Shove-it', 'Manual', 'Grind', 'Slide', '180 Kickflip', 'Impossible', 'Melon Grab'];
 
 const TRICK_GOALS = {
   'harbor-plaza': ['Kickflip', 'Heelflip', 'Boardslide', '5-0 Grind', '180 Kickflip', '50-50 Grind', 'Smith Grind'],

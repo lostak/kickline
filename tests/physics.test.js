@@ -101,7 +101,7 @@ test('ollie onto the flat bar starts a grind', () => {
 });
 
 test('direction picks the flip: S + J is a hardflip, A + L a 360 flip', () => {
-  for (const [dir, press, name] of [['d', 'flip', 'Hardflip'], ['l', 'shove', '360 Flip'], ['n', 'special', 'Impossible']]) {
+  for (const [dir, press, name] of [['d', 'flip', 'Hardflip'], ['l', 'shove', 'Tre Flip'], ['n', 'special', 'Impossible']]) {
     const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 5 });
     const evs = run(s, 2, (t) => ({ ...emptyInput(), ollie: t < 0.45, dir: t > 0.46 && t < 0.5 ? dir : 'n', press: t > 0.46 && t < 0.468 ? press : null }));
     const land = evs.find((e) => e.type === 'land');

@@ -64,6 +64,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .party .pwhere{font-size:14px;margin:6px 2px}.party .pwhere b{color:var(--lime)}.party .pdesc{font-size:13px;color:var(--dim);margin:6px 2px}
 .popts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.popts label{display:grid;gap:4px;font-size:12px;color:var(--dim);font-weight:700}
 .popts select{font:600 15px Manrope;min-height:42px;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 8px;width:100%}
+.popts .pmoon{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);min-height:40px}.popts .pmoon input{width:22px;height:22px;accent-color:#c8ff2e}
 .popts.ro span{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);font-weight:700;font-size:14px}
 #crewBody .jam .you{color:var(--lime);font-weight:700}#crewBody .jam.done{background:rgba(88,196,255,.08);border-color:rgba(88,196,255,.35)}#crewBody .jam.done b{color:#58c4ff}
 .sk.pty .pi{display:grid;place-items:center;background:rgba(200,255,46,.16);color:var(--lime);font:700 13px Manrope;font-style:normal}.sk.pty.on{border-color:rgba(200,255,46,.45)}.sk.pty span{max-width:60%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -205,7 +206,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   body.touch #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 /* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
-#spotList .spot{height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#spotList .spot,#specialList .spot{height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p,#specialList .spot h3,#specialList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crew-list>div{height:44px;box-sizing:border-box;white-space:nowrap;overflow:hidden;flex:none}.crew-list>div .btn{min-height:0;height:30px;padding-top:0;padding-bottom:0}
 #boardBody li{height:40px;box-sizing:border-box;white-space:nowrap;overflow:hidden}
 #moveList table{table-layout:fixed}#moveList td{height:32px;padding-top:0;padding-bottom:0;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#moveList td:nth-child(2){width:128px}#moveList td.pts{width:64px}
@@ -231,6 +232,8 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <div id="partyCard"></div>
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
+    <div class="sec">Special maps · Kickline City</div>
+    <div id="specialList" style="display:grid;gap:8px"></div>
     <div class="sec">Featured parks</div>
     <div id="spotList" style="display:grid;gap:8px"></div>
     <div class="row" style="margin-top:4px"><button class="btn" id="mHelp">Controls</button><button class="btn" id="mMoves">Trick list</button><button class="btn" id="mSet">Settings</button></div>
@@ -334,6 +337,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <label for="sFov">Field of view</label><input type="range" id="sFov" min="55" max="100" step="5">
     <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">
     <label for="sSound">Sound</label><input type="checkbox" id="sSound">
+    <label for="sMoon">Moon gravity<small>Fun mode: about a third of the gravity. Huge, floaty airs.</small></label><input type="checkbox" id="sMoon">
   </div>
   <div class="row"><button class="btn go" data-close>Done</button></div>
 </div></div>

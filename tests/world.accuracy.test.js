@@ -12,10 +12,11 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''}
 const round = (k, v) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v);
 const sig = (x) => hashKey(JSON.stringify(x, round));
 
-test('the city: seven named spots in a fixed order with fixed score targets', () => {
-  assert.deepEqual(buildSpots().map((s) => [s.id, s.target]), [
-    ['harbor-plaza', 9000], ['moon-bowl', 7000], ['mega-ramp', 12000], ['mini-ramp', 6000],
-    ['skyway-bomb', 8000], ['spillway', 7000], ['vert-yard', 9000],
+test('the city: seven named spots then four special maps, in a fixed order with fixed score targets', () => {
+  assert.deepEqual(buildSpots().map((s) => [s.id, s.target, !!s.special]), [
+    ['harbor-plaza', 9000, false], ['moon-bowl', 7000, false], ['mega-ramp', 12000, false], ['mini-ramp', 6000, false],
+    ['skyway-bomb', 8000, false], ['spillway', 7000, false], ['vert-yard', 9000, false],
+    ['titan-mega', 16000, true], ['superpipe', 14000, true], ['rooftops', 11000, true], ['kicker-canyon', 10000, true],
   ]);
 });
 

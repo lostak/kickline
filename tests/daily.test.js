@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { buildSpots } from '../src/world.js';
 import { dailyChallenge, dayNumber, checkGoals, shareText, streak, trickMatches, shiftKey, dayKey } from '../src/daily.js';
 
-const spots = buildSpots();
+// the seven original city spots: pinned dailies keep their courses when special maps are added
+const spots = buildSpots().filter((s) => !s.special);
 
 test('day numbers count from 1 Dec 2026', () => {
   assert.equal(dayNumber('2026-12-01'), 1);

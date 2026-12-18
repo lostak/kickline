@@ -16,7 +16,7 @@ function session() {
   Math.random = rng(20261218);
   try {
     const w = createWorld();
-    const ch = dailyChallenge('2026-12-18', w.spots);
+    const ch = dailyChallenge('2026-12-18', w.spots.filter((x) => !x.special));
     const combo = new ComboTracker();
     const prog = new Progress(null, () => Date.UTC(2026, 11, 18));
     const done = {}, log = [];

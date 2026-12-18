@@ -24,7 +24,7 @@ test('move book has a big unique trick list with points', () => {
   const names = book.filter((r) => r.pts > 0).map((r) => r.name);
   assert.ok(names.length >= 45, `only ${names.length}`);
   assert.equal(new Set(names).size, names.length, 'no duplicate trick names');
-  for (const n of ['Hardflip', '360 Flip', 'Laser Flip', 'Impossible', 'Crooked Grind', 'Smith Grind', 'Feeble Grind', 'Lipslide', 'Tailslide', 'Nose Manual', 'Rock to Fakie', 'Revert', 'Stalefish', 'Christ Air']) assert.ok(names.includes(n), n);
+  for (const n of ['Hardflip', 'Tre Flip', 'Laser Flip', 'Impossible', 'Crooked Grind', 'Smith Grind', 'Feeble Grind', 'Lipslide', 'Tailslide', 'Nose Manual', 'Rock to Fakie', 'Revert', 'Stalefish', 'Christ Air']) assert.ok(names.includes(n), n);
 });
 
 test('harder flips score more', () => {

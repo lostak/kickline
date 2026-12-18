@@ -6,7 +6,8 @@ import { buildSpots } from '../src/world.js';
 import { FEATURED } from '../src/featured.js';
 import { dailyChallenge, parkGoals, dayNumber, dayKey, shiftKey, streak, rng, hashKey, trickMatches, checkGoals, shareText, SESSION_SECONDS, EPOCH } from '../src/daily.js';
 
-const spots = buildSpots();
+// the seven original city spots: pinned dailies keep their courses when special maps are added
+const spots = buildSpots().filter((s) => !s.special);
 const summary = (c) => [c.number, c.spotId, ...c.goals.map((g) => g.label)].join(' | ');
 
 test('epoch and session length', () => {

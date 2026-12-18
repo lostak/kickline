@@ -495,5 +495,79 @@ function vertYard() {
   };
 }
 
-export function buildSpots() { return [plaza(), moonBowl(), megaRamp(), miniRamp(), hillBomb(), spillway(), vertYard()]; }
+// ---------- special maps (Dec 18 2026): bigger, stranger, all original ----------
+// (all inside ±222 m: the last 25 m of the city is the soft edge that turns you back)
+function titanMega() {
+  // a 27 m tower, a 44 m roll-in, a 5 m kicker over a 16 m gap, a long landing and a 9 m quarter
+  const x0 = 190, x1 = 206, f = [], r = [];
+  f.push(box(x0, x1, -222, -214, 27, { mat: 'deck' }));
+  f.push(wedge(x0, x1, -214, -170, 'z', 27, 0));                    // roll-in
+  f.push(wedge(x0, x1, -158, -150, 'z', 0, 5));                     // kicker
+  f.push(box(x0, x1, -150, -149, 5, { mat: 'deck' }));
+  f.push(box(x0, x1, -133, -129, 4.5, { mat: 'deck' }));            // knuckle deck
+  f.push(wedge(x0, x1, -129, -99, 'z', 4.5, 0));                    // landing
+  const q = quarter(-84, '+z', x0, x1, 9.5, 9, 3);
+  f.push(...q.features); r.push(...q.rails);
+  // a rail down the side of the roll-in, for the brave
+  const hAt = (z) => (27 * (-170 - z)) / 44;
+  r.push({ kind: 'rail', pts: [[x0 + 1.2, hAt(-208) + 0.55, -208], [x0 + 1.2, hAt(-180) + 0.55, -180]] });
+  return {
+    id: 'titan-mega', name: 'Titan Mega', kind: 'Mega ramp', blurb: 'A 27 m tower, a 16 m gap and a 9 m quarter. The biggest air in Kickline.',
+    center: [198, -150], bounds: [184, 212, -225, -68], start: { x: 198, z: -219, yaw: 0, speed: 2 },
+    gates: [[198, -195], [198, -164], [198, -141, 9], [198, -115], [198, -78, 9]], par: 12, target: 16000,
+    features: f, rails: r, special: true,
+  };
+}
+
+function superpipe() {
+  // two 5.6 m quarters facing each other over a 10 m flat: back and forth forever
+  const z0 = 100, z1 = 180, R = 6.4, H = 5.6;
+  const qa = quarter(188, '-x', z0, z1, R, H, 3), qb = quarter(198, '+x', z0, z1, R, H, 3);
+  return {
+    id: 'superpipe', name: 'Superpipe', kind: 'Halfpipe', blurb: 'An 80 m long, 5.6 m tall halfpipe. Pump, boost, spin and grab wall to wall.',
+    center: [193, 140], bounds: [174, 212, 96, 184], start: { x: 193, z: 104, yaw: Math.PI / 2, speed: 9 },
+    gates: [], par: 0, target: 14000,
+    features: [...qa.features, ...qb.features], rails: [...qa.rails, ...qb.rails], special: true,
+  };
+}
+
+function rooftops() {
+  // three rooftops and two gaps, a rail and a ledge up top, then a roof bank down to a street quarter
+  const x0 = -222, x1 = -202, f = [], r = [];
+  f.push(box(x0, x1, -222, -182, 12));                               // roof A
+  f.push(wedge(x0 + 4, x1 - 4, -188, -182, 'z', 12, 13.3));          // roof kicker
+  f.push(box(x0, x1, -176, -144, 11));                               // roof B (a step down)
+  f.push(box(x0 + 1, x0 + 2.5, -170, -152, 11.5, { grind: 'long' })); // ledge
+  r.push({ kind: 'rail', pts: [[-206, 11.6, -171], [-206, 11.6, -151]] });
+  f.push(wedge(x0 + 4, x1 - 4, -150, -144, 'z', 11, 12.2));          // roof kicker
+  f.push(box(x0, x1, -139, -100, 9.5));                              // roof C
+  f.push(box(x1 - 5, x1 - 1.5, -126, -122, 10.3, { grind: 'all' })); // AC unit, off to the side
+  f.push(wedge(x0, x1, -100, -62, 'z', 9.5, 0));                     // roof bank to the street
+  const q = quarter(-46, '+z', x0, x1, 4, 3.6, 3);
+  f.push(...q.features); r.push(...q.rails);
+  return {
+    id: 'rooftops', name: 'Rooftop Run', kind: 'Rooftops', blurb: 'Gap the alleys roof to roof, 12 m up. Miss and you\'re in the alley.',
+    center: [-212, -130], bounds: [-225, -198, -225, -36], start: { x: -212, z: -218, yaw: 0, speed: 3 },
+    gates: [[-212, -196], [-212, -179, 14.5], [-206, -162, 12.8], [-212, -142, 13.5], [-212, -113], [-212, -76], [-212, -40, 4]], par: 16, target: 11000,
+    features: f, rails: r, special: true,
+  };
+}
+
+function kickerCanyon() {
+  // a 110 m slope with four step-down kickers, each bigger than the last
+  const x0 = 92, x1 = 110, f = [], r = [];
+  f.push(box(x0, x1, 100, 108, 22, { mat: 'deck' }));
+  f.push(wedge(x0, x1, 108, 218, 'z', 22, 0));
+  const hAt = (z) => (22 * (218 - z)) / 110;
+  for (const [z, k] of [[126, 1.1], [152, 1.6], [178, 2.2], [202, 2.9]]) f.push(wedge(x0 + 3, x1 - 3, z, z + 5, 'z', hAt(z), hAt(z + 5) + k));
+  r.push({ kind: 'rail', pts: [[x0 + 1.5, hAt(112) + 0.5, 112], [x0 + 1.5, hAt(140) + 0.5, 140]] });
+  return {
+    id: 'kicker-canyon', name: 'Kicker Canyon', kind: 'Jump line', blurb: 'A long slope with four kickers that keep getting bigger. Flip every one.',
+    center: [101, 160], bounds: [86, 116, 96, 222], start: { x: 101, z: 104, yaw: 0, speed: 2 },
+    gates: [[101, 120], [101, 136, 8.5], [101, 162, 6.5], [101, 188, 4.5], [101, 212, 2.5]], par: 13, target: 10000,
+    features: f, rails: r, special: true,
+  };
+}
+
+export function buildSpots() { return [plaza(), moonBowl(), megaRamp(), miniRamp(), hillBomb(), spillway(), vertYard(), titanMega(), superpipe(), rooftops(), kickerCanyon()]; }
 export function createWorld() { return new World(buildSpots()); }

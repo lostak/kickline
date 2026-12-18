@@ -2,9 +2,9 @@
 import { ResScaler } from './perf.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progress.js';
-import { createWorld } from './world.js';
-import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle } from './physics.js';
-import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT } from './tricks.js';
+import { createWorld, buildSpots } from './world.js';
+import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
+import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
@@ -108,9 +108,16 @@ function renderPanel() {
       const q = v && v.quality ? `<span class="q q-${v.quality}">${QUALITY[v.quality].label}</span>` : '';
       return `<button class="spot" data-id="${f.id}"><h3>${esc(f.name)}</h3>${q}<p>${esc(f.city)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
     }).join('')}</div></details>`;
-  }).join('') + `<button class="spot" data-id="city"><h3>Kickline City</h3><span class="q q-generated">Fictional</span><p>Seven hand-built spots. Works offline.</p></button>`;
+  }).join('');
+  // special maps and the rest of Kickline City: hand-built, original, work offline
+  const cityList = buildSpots();
+  $('specialList').innerHTML = cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map((c) => {
+    const best = stats.best[c.id];
+    return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(c.blurb)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+  }).join('');
+  document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
-  document.querySelectorAll('.spot').forEach((b) => {
+  document.querySelectorAll('.spot[data-id]').forEach((b) => {
     b.onclick = () => (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free'));
   });
 }
@@ -321,7 +328,7 @@ function handle(evs) {
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
+      case 'land': sound.land(ev.impact, ev.sloppy); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
       case 'grindStart':
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
         g.live = ev.name; sound.grind(true); sound.clack(); break;
@@ -337,6 +344,7 @@ function handle(evs) {
       case 'push': sound.push(); break;
       case 'edge': sound.edge(); toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
+        crew.note('slam', ev.speed);
         sound.bail(); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
@@ -407,7 +415,7 @@ const edges = [];
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const TRICK_OF = { KeyJ: 'flip', KeyK: 'grab', KeyL: 'shove', KeyI: 'special' };
-const tState = { steer: 0, push: false, brake: false, ollie: false, grab: false, special: false, slide: false, dir: 'n' };
+const tState = { steer: 0, push: false, brake: false, ollie: false, grab: false, special: false, slide: false, dir: 'n', diag: null };
 function refreshData() {
   // F5 / Ctrl+R: refresh what is on screen in place, never a full reload that drops your session
   if (!$('board').classList.contains('hide')) openBoard();
@@ -463,11 +471,13 @@ function readInput() {
   inp.slide = has('ShiftLeft', 'ShiftRight') || tState.slide;
   inp.grab = has('KeyK'); inp.special = has('KeyI');
   inp.dir = dirOrder.length ? DIR_OF[dirOrder[dirOrder.length - 1]] : 'n';
+  inp.diag = diagOf(has('KeyW', 'ArrowUp'), has('KeyS', 'ArrowDown'), has('KeyA', 'ArrowLeft'), has('KeyD', 'ArrowRight'));
   // touch
   if (tState.steer) inp.steer = tState.steer;
   inp.push = inp.push || tState.push; inp.brake = inp.brake || tState.brake;
   inp.ollie = inp.ollie || tState.ollie; inp.grab = inp.grab || tState.grab; inp.special = inp.special || tState.special;
   if (tState.dir !== 'n') inp.dir = tState.dir;
+  if (tState.diag) inp.diag = tState.diag;
   // gamepad: left stick rides and picks direction; A ollie, X flip, B shove, Y special, RB/RT grab
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const p = pads && [...pads].find(Boolean);
@@ -476,6 +486,7 @@ function readInput() {
     if (Math.abs(ax) > 0.15) inp.steer = ax;
     inp.push = inp.push || ay < -0.5; inp.brake = inp.brake || ay > 0.5;
     if (Math.hypot(ax, ay) > 0.5) inp.dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'r' : 'l') : ay < 0 ? 'u' : 'd';
+    if (Math.abs(ax) > 0.4 && Math.abs(ay) > 0.4) inp.diag = diagOf(ay < 0, ay > 0, ax < 0, ax > 0);
     inp.ollie = inp.ollie || b(0); inp.slide = inp.slide || b(4) || b(6); inp.grab = inp.grab || b(5) || b(7); inp.special = inp.special || b(3);
     [[2, 'flip'], [1, 'shove'], [3, 'special'], [5, 'grab'], [7, 'grab']].forEach(([i, k]) => { if (b(i) && !prevPad[i]) edges.push(k); prevPad[i] = b(i); });
   }
@@ -497,10 +508,12 @@ function readInput() {
     tState.steer = Math.abs(dx) > 0.15 ? dx : 0;
     tState.push = dy < -0.35; tState.brake = dy > 0.45;
     tState.dir = Math.hypot(dx, dy) < 0.5 ? 'n' : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : dy < 0 ? 'u' : 'd';
+    // the stick pushed toward a corner (both axes past 0.38): a two-direction big flip
+    tState.diag = Math.abs(dx) > 0.38 && Math.abs(dy) > 0.38 ? diagOf(dy < 0, dy > 0, dx < 0, dx > 0) : null;
   };
   stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); sound.wake(settings.sound); });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
-  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; tState.steer = 0; tState.push = tState.brake = false; tState.dir = 'n'; };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; tState.steer = 0; tState.push = tState.brake = false; tState.dir = 'n'; tState.diag = null; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   document.querySelectorAll('#tbtns button').forEach((b) => {
     const k = b.dataset.k;
@@ -548,7 +561,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
-    ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or 360 flip family'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground'],
+    ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground'],
     ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
@@ -557,7 +570,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes' };
+  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sMoon: 'moon' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
@@ -842,6 +855,7 @@ function frame(now) {
   if (g.view === 'play' && s && level) {
     if (!anyModal()) {
       acc += dt;
+      s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       const inp = readInput();
       while (acc >= DT) {
         handle(step(level.world, s, inp, DT));

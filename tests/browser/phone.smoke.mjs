@@ -154,7 +154,8 @@ const modalControls = (page, id) => page.evaluate((id) => [...document.getElemen
 
 async function press(page, sel, how) {
   const loc = page.locator(sel).first();
-  if (how === 'tap') await loc.tap({ timeout: 4000 }); else await loc.click({ timeout: 4000 });
+  // CI runners render with slow software GL: a busy frame can hold the click for seconds, so allow 20 s
+  if (how === 'tap') await loc.tap({ timeout: 20000 }); else await loc.click({ timeout: 20000 });
 }
 
 // does `sel` do the same thing here as on desktop?
@@ -222,7 +223,7 @@ try {
     D.loading = await modalControls(page, 'loading');
     await press(page, '#lCancel', 'click');
     // Kickline City: into the park
-    D.panelFx['#spotList [data-id="city"]'] = await act(page, '#spotList [data-id="city"]', 'click');
+    D.panelFx['#specialList [data-city="harbor-plaza"]'] = await act(page, '#specialList [data-city="harbor-plaza"]', 'click');
     await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
     D.tools = await idsOf(page, '#tools button');
     D.toolFx = {};
@@ -271,7 +272,7 @@ try {
         ok(!first.length, view, `${reg} first park`, first.join('; '));
       }
       for (const [sel, fx] of Object.entries(D.panelFx)) {
-        if (sel === '#spotList [data-id="city"]' || sel === '#playDaily') continue;   // checked below
+        if (sel === '#specialList [data-city="harbor-plaza"]' || sel === '#playDaily') continue;   // checked below
         const got = await act(page, sel, 'tap');
         ok(JSON.stringify(got) === JSON.stringify(fx), view, sel, `tap does ${JSON.stringify(got)}, desktop click ${JSON.stringify(fx)}`);
         if (got.modals) await checkModal(page, view, ins, got.modals, D.modals[got.modals], 'tap');
@@ -296,7 +297,7 @@ try {
       const lb = await page.evaluate(() => window.__probe('#lCancel')); ok(!lb.length, view, '#lCancel', lb.join('; '));
       await page.locator('#lCancel').tap();
       ok(await page.evaluate(() => document.getElementById('loading').classList.contains('hide')), view, '#lCancel', 'tap leaves the loading screen up');
-      const city = await act(page, '#spotList [data-id="city"]', 'tap');
+      const city = await act(page, '#specialList [data-city="harbor-plaza"]', 'tap');
       ok(city.view === 'play', view, 'Kickline City', `tap does ${JSON.stringify(city)}`);
     }
     await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
