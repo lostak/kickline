@@ -20,6 +20,20 @@ export { QUALITY };
 // Road paint differs by region: North America marks two-way centre lines in yellow.
 export function regionOf(lat, lon) { return lat > 14 && lon > -170 && lon < -50 ? 'na' : 'world'; }
 
+// What a building is, from its OSM tags, for how its walls look. House-sized 'yes' buildings stay 'yes'
+// and are drawn by height.
+export function buildingKind(t) {
+  const b = t.building || 'yes', a = t.amenity || '', sh = t.shop;
+  if (/^(industrial|warehouse|factory|manufacture|storage_tank|hangar|service|garages|transportation|depot)$/.test(b) || t.industrial) return 'industrial';
+  if (/^(retail|commercial|supermarket|kiosk|shop)$/.test(b) || sh || /^(restaurant|cafe|fast_food|bar|pub|bank|pharmacy)$/.test(a)) return 'shop';
+  if (/^(office|government)$/.test(b) || t.office) return 'office';
+  if (/^(school|university|college|church|cathedral|chapel|mosque|temple|synagogue|civic|public|hospital|train_station|fire_station|library|museum|stadium|sports_hall)$/.test(b)) return 'civic';
+  if (/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|residential|hut|static_caravan)$/.test(b)) return 'house';
+  if (/^(apartments|dormitory|hotel)$/.test(b)) return 'apartments';
+  if (/^(garage|shed|carport|roof)$/.test(b)) return 'garage';
+  return 'yes';
+}
+
 function buildingHeight(t) {
   if (t.height && parseFloat(t.height)) return Math.min(200, parseFloat(t.height));
   if (t['building:levels']) return Math.min(200, parseFloat(t['building:levels']) * 3.2 + 1);
@@ -113,7 +127,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
       const h = buildingHeight(t);
       const f = polyFeature(pts, h);
-      extra.push(f); buildings.push({ pts, h, id: el.id });
+      extra.push(f); buildings.push({ pts, h, id: el.id, kind: buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push(p);

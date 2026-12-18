@@ -397,7 +397,7 @@ export class Scene3D {
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
     const w = this.world;
-    const walls = { house: newWalls(), mid: newWalls(), tower: newWalls() }, roofs = { pos: [], uv: [] };
+    const walls = Object.fromEntries(STYLES.map((st) => [st, newWalls()])), roofs = { pos: [], uv: [] };
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 20, z / 20];
     for (const b of geo.buildings) {
       let pts = b.pts.slice();
@@ -407,9 +407,13 @@ export class Scene3D {
       let y0 = Infinity;
       for (const p of pts) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const y1 = y0 + b.h;
-      const st = styleOf(b.h), col = tintFor(st, FACADE_PALETTE[(b.id * 2654435761 >>> 0) % FACADE_PALETTE.length]);
-      pushWalls(walls[st], pts, y0 - 1, y1, y0, col);
-      pushRoof(roofs, pts, y1, st === 'house', uvOf, null);
+      const look = buildingLook(b);
+      if (look.shopfront && b.h > SHOP_H + 1.5) {
+        // a shop front along the street, ordinary floors above
+        pushWalls(walls.shopfront, pts, y0 - 1, y0 + SHOP_H, y0, look.col);
+        pushWalls(walls[look.style], pts, y0 + SHOP_H, y1, y0, look.col);
+      } else pushWalls(walls[look.shopfront ? 'shopfront' : look.style], pts, y0 - 1, y1, y0, look.col);
+      pushRoof(roofs, pts, y1, look.pitched, uvOf, null);
     }
     for (const st of STYLES) { const m = wallMesh(walls[st], st, true); if (m) { m.castShadow = m.receiveShadow = true; this.L.add(m); } }
     const rg = new THREE.BufferGeometry();
@@ -1355,13 +1359,40 @@ function lookFromIds(str) {
 // a little canvas texture for the underside of special decks
 // ---- facades: one tileable texture (2 bays x 2 floors, 3.2 m each), tinted per building ----
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
-const BAY = 3.2;
-const STYLES = ['house', 'mid', 'tower'];
+// wall colours by what the building is (OSM building=*); a building:colour tag always wins
+const PALETTES = {
+  house: ['#e8e0cf', '#d8c3a5', '#f0ebe0', '#c9b79c', '#b8c4c9', '#e3d3b8', '#a8705a', '#d9cbb0', '#c7a98a', '#eae4d6'],
+  apartments: ['#b8836a', '#a86f58', '#c9b39a', '#d6cbb8', '#9b6a55', '#cfc4b0', '#b9a48d'],
+  shop: ['#e6e1d6', '#d4c8b2', '#c9c3b8', '#b7a48c', '#e9e2d0', '#a9b2b8'],
+  office: ['#c9ccd0', '#b9bfc6', '#d5d2cb', '#aeb6bf'],
+  civic: ['#b07a5c', '#c4a07e', '#d8cfbd', '#a86b52', '#cbbfa6'],
+  industrial: ['#a9adb0', '#8f9aa3', '#b8b2a3', '#9fa59a', '#c2c0b8', '#7d8a96'],
+  garage: ['#b5b0a6', '#c9c3b6', '#a9a49a'],
+};
+const BAY = 3.2, SHOP_H = 4.2;
+const STYLES = ['house', 'mid', 'tower', 'shopfront', 'industrial'];
+// How a near building looks: wall style, colour, shop front, pitched roof. Stable per building id.
+export function buildingLook(b) {
+  const kind = b.kind || 'yes', h = b.h, hash = ((b.id || 0) * 2654435761) >>> 0;
+  let style = styleOf(h);
+  if (kind === 'industrial' && h < 45) style = 'industrial';
+  else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
+  const pal = PALETTES[kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind] || FACADE_PALETTE;
+  let col = null;
+  const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);
+  if (!col) col = new THREE.Color(pal[hash % pal.length]);
+  col = tintFor(style, col);
+  const shopfront = (kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower';
+  const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
+  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage'));
+  return { style, col, shopfront, pitched, kind };
+}
 const styleOf = (h) => (h <= 9 ? 'house' : h >= 45 ? 'tower' : 'mid');
 const newWalls = () => ({ pos: [], nor: [], col: [], uv: [] });
 const GLASS = new THREE.Color('#c4d2df');
 function tintFor(style, hex) {
-  const c = new THREE.Color(hex);
+  const c = hex && hex.isColor ? hex.clone() : new THREE.Color(hex);
   return style === 'tower' ? c.lerp(GLASS, 0.7) : c;
 }
 const facadeTex = {};
@@ -1370,7 +1401,22 @@ function facadeTexture(style = 'mid') {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const x = c.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+  if (style === 'shopfront') {
+    // the bottom 4.2 m of a 6.4 m-tall, 2-bay tile (v = 0 is the canvas bottom): kick plate, plate
+    // glass in dark frames, a door in the second bay, a sign band at the top of the ground floor
+    for (let i = 0; i < 2; i++) {
+      const ox = i * 64;
+      x.fillStyle = '#34373c'; x.fillRect(ox, 44, 64, 84);                                     // frames
+      x.fillStyle = '#f3efe6'; x.fillRect(ox + 1, 45, 62, 11);                                 // sign band
+      x.fillStyle = i ? '#b03a2e' : '#1f5f8b'; x.fillRect(ox + 10, 48, 44, 5);                 // lettering
+      const gr = x.createLinearGradient(0, 60, 0, 121);
+      gr.addColorStop(0, '#9db3c7'); gr.addColorStop(0.45, '#3e4f61'); gr.addColorStop(1, '#20262e');
+      x.fillStyle = gr; x.fillRect(ox + 4, 60, 56, 61);
+      x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(ox + 4, 60, 56, 4);
+      if (i === 1) { x.fillStyle = '#171a1f'; x.fillRect(ox + 38, 70, 18, 51); x.fillStyle = '#c9c3b5'; x.fillRect(ox + 52, 95, 2, 6); }
+      x.fillStyle = '#8f8a80'; x.fillRect(ox, 121, 64, 7);                                     // kick plate
+    }
+  } else for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
     const ox = i * 64, oy = j * 64;
     if (style === 'tower') {
       // curtain wall: glass from floor to floor, thin mullions, a spandrel band per floor
@@ -1379,6 +1425,11 @@ function facadeTexture(style = 'mid') {
       x.fillStyle = gr; x.fillRect(ox, oy, 64, 64);
       x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(ox, oy, 64, 3);
       x.fillStyle = '#d9dee4'; x.fillRect(ox, oy + 56, 64, 8); x.fillRect(ox, oy, 2, 64); x.fillRect(ox + 31, oy, 2, 56);
+    } else if (style === 'industrial') {
+      // corrugated metal cladding, a strip of small high windows
+      for (let k = 0; k < 64; k += 4) { x.fillStyle = 'rgba(0,0,0,.10)'; x.fillRect(ox + k, oy, 2, 64); x.fillStyle = 'rgba(255,255,255,.10)'; x.fillRect(ox + k + 2, oy, 1, 64); }
+      if (j === 0) { x.fillStyle = '#3d4855'; for (let k = 6; k < 64; k += 20) x.fillRect(ox + k, oy + 10, 12, 7); }
+      x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(ox, oy + 62, 64, 2);
     } else if (style === 'house') {
       // one smaller window per bay, more wall
       x.fillStyle = '#f1eee8'; x.fillRect(ox + 19, oy + 18, 26, 30);
@@ -1406,7 +1457,7 @@ function facadeTexture(style = 'mid') {
   return t;
 }
 function wallMesh(walls, style, doubleSide, shared = null) {
-  if (!walls.pos.length) return null;
+  if (!walls || !walls.pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(walls.pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(walls.nor, 3));
