@@ -1696,7 +1696,7 @@ export function buildSkater(look = {}) {
     qn.setFromUnitVectors(up, vN.set(ns.x, ns.y, ns.z));
     // powerslide: swing the board across the travel line
     const ps = s.powerslide;
-    const slideT = ps ? ps.side * (ps.save ? 0.6 * Math.max(0, 1 - ps.time / ps.auto) : 1.2) : 0;
+    const slideT = ps ? ps.side * (ps.save ? (ps.off ?? 0.6) * Math.max(0, 1 - ps.time / ps.auto) : 1.2) : 0;
     // heading + powerslide swing drawn through one smoother: together they never snap or outrun YAW_SMOOTH_V
     yawIn.yaw = s.yaw + slideT; yawIn.pos = s.pos;
     qy.setFromAxisAngle(up, yawSmooth(yawSm, yawIn, dt));

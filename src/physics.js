@@ -499,6 +499,7 @@ function land(world, s, h, ev, bailing) {
   s.flipQueue = null;
   if (reason) { startBail(s, ev, reason); s.flip = null; return; }
   // clean: snap the board to the travel line (forward or fakie)
+  const yawLanded = s.yaw;
   if (len(travel) > 0.2) {
     const th = norm(travel);
     const fwd = Math.atan2(th.x, th.z);
@@ -518,7 +519,10 @@ function land(world, s, h, ev, bailing) {
   if (save) {
     // crooked landing: skid it straight instead of slamming
     s.vel = scale(s.vel, 0.82);
-    s.powerslide = { time: 0, side: Math.random() < 0.5 ? 1 : -1, auto: 0.45, save: true };
+    // the board skids straight from the angle it actually landed at, on the side it landed crooked
+    // (never whipping across to the other side first)
+    const crook = wrapAngle(yawLanded - s.yaw);
+    s.powerslide = { time: 0, side: crook < 0 ? -1 : 1, off: Math.abs(crook), auto: 0.45, save: true };
     ev.push({ type: 'slideStart', name: 'Slide Save' });
   }
 }
@@ -576,7 +580,8 @@ function tryGrind(world, s, prev, ev) {
         const align = Math.abs(dot(fh, dirH));
         const kind = align > 0.6 ? 'straight' : 'slide';
         const gt = (kind === 'straight' ? GRINDS : SLIDES)[s.dir || 'n'];
-        s.grind = { rail, seg: i, t, sgn: along >= 0 ? 1 : -1, speed: Math.max(2.5, Math.abs(along) + 0.3), bal: (Math.random() - 0.5) * 0.3, time: 0, kind, name: prefixName(rail.kind, gt.name), pts: gt.pts };
+        const sgn = along >= 0 ? 1 : -1;
+        s.grind = { rail, seg: i, t, sgn, speed: Math.max(2.5, Math.abs(along) + 0.3), bal: grindEntryBal(s.vel, s.yaw, dirH, sgn, kind), time: 0, kind, name: prefixName(rail.kind, gt.name), pts: gt.pts };
         // snap yaw to the rail (straight) or across it (slide)
         const ry = Math.atan2(dirH.x * s.grind.sgn, dirH.z * s.grind.sgn);
         if (kind === 'straight') s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
@@ -593,6 +598,22 @@ function tryGrind(world, s, prev, ev) {
     }
   }
   return false;
+}
+
+// Balance on lock-on comes from the approach, not a dice roll: sideways momentum across the rail
+// carries you toward that side (the needle starts there), and a board that comes in crooked to the
+// rail (or to square, for a slide) adds to it. Lined up straight = starts centred.
+export const ENTRY_LAT_K = 1.1, ENTRY_YAW_K = 0.5, ENTRY_BAL_MAX = 0.7;
+export function grindEntryBal(vel, yaw, dirH, sgn, kind) {
+  const tx = dirH.x * sgn, tz = dirH.z * sgn;               // direction of travel along the rail
+  const sp = Math.hypot(vel.x, vel.z);
+  const lat = sp > 1e-6 ? (vel.x * -tz + vel.z * tx) / sp : 0;   // + = across toward the rider's right
+  // crooked board: angle from the rail line (straight) or from square to it (slide), folded to ±90°
+  const rail = Math.atan2(tx, tz) + (kind === 'straight' ? 0 : Math.PI / 2);
+  let crook = wrapAngle(yaw - rail);
+  if (crook > Math.PI / 2) crook -= Math.PI; else if (crook < -Math.PI / 2) crook += Math.PI;
+  const b = ENTRY_LAT_K * lat - ENTRY_YAW_K * Math.sin(crook);
+  return Math.max(-ENTRY_BAL_MAX, Math.min(ENTRY_BAL_MAX, b));
 }
 
 function prefixName(railKind, name) { return railKind === 'coping' ? 'Coping ' + name : name; }
