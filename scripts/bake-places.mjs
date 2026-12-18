@@ -7,7 +7,7 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { FEATURED, snapFeatured } from '../src/featured.js';
 import { parkQuery, aroundQuery, pickPark, parkPlace } from '../src/geodata.js';
-import { packPlace, unpackPlace } from '../src/baked.js';
+import { packPlace, unpackPlace, bakeQueue } from '../src/baked.js';
 import { RADIUS } from '../src/place.js';
 
 const MIRRORS = [
@@ -17,10 +17,10 @@ const MIRRORS = [
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function overpass(q) {
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     const url = MIRRORS[attempt % MIRRORS.length];
     try {
-      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'kickline-bake/1.0 (github.com/lostak/kickline)' }, signal: AbortSignal.timeout(120000) });
+      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'kickline-bake/1.0 (github.com/lostak/kickline)' }, signal: AbortSignal.timeout(90000) });
       if (res.ok) return await res.json();
       console.log(`  ${url} -> ${res.status}`);
     } catch (e) { console.log(`  ${url} -> ${e.message}`); }
@@ -36,9 +36,20 @@ if (parks) snapFeatured(list, parks.parks.map(([lon, lat, id]) => ({ lon: lon / 
 const R = Math.round(RADIUS * 1.15);
 const date = new Date().toISOString().slice(0, 10);
 mkdirSync('data/places', { recursive: true });
-let ok = 0, failed = [];
+// Time budget (Dec 18 2026): the first full run hit the job's 90 min limit with nothing committed.
+// Stop starting parks after BAKE_BUDGET_MIN, commit what's done; the next run picks up the rest.
+const budget = Number(process.env.BAKE_BUDGET_MIN || 70) * 60000, t0 = Date.now();
+const ages = {};
 for (const f of list) {
-  if (want.length && !want.includes(f.id)) continue;
+  try { const d = JSON.parse(readFileSync(`data/places/${f.id}.json`, 'utf8')); ages[f.id] = (Date.now() - Date.parse(d.baked)) / 864e5; } catch { /* not baked yet */ }
+}
+const byId = new Map(list.map((f) => [f.id, f]));
+const queue = bakeQueue(list.map((f) => f.id), want, ages);
+console.log(`${queue.length} to bake (${list.length - queue.length} fresh)`);
+let ok = 0, failed = [], left = [];
+for (const id of queue) {
+  const f = byId.get(id);
+  if (Date.now() - t0 > budget) { left.push(id); continue; }
   try {
     console.log(`${f.id}: ${f.name}`);
     const j1 = await overpass(parkQuery(f.lat, f.lon));
@@ -55,5 +66,5 @@ for (const f of list) {
     await sleep(5000);
   } catch (e) { console.log(`  FAILED ${e.message}`); failed.push(f.id); }
 }
-console.log(`baked ${ok}, failed ${failed.length}${failed.length ? ': ' + failed.join(' ') : ''}`);
-if (!ok) process.exit(1);
+console.log(`baked ${ok}, failed ${failed.length}${failed.length ? ': ' + failed.join(' ') : ''}, left for next run ${left.length}${left.length ? ': ' + left.join(' ') : ''}`);
+if (!ok && failed.length) process.exit(1);   // every park tried failed: Overpass is down
