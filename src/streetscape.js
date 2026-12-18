@@ -359,9 +359,19 @@ export function trafficControl(roads, js, region = 'na', ok = () => true) {
       const p = pointAlong(roads[a.ri], a.s + a.dir * back);
       const x = p.x + rx * side, z = p.z + rz * side;
       if (!ok(x, z)) continue;
-      if (both) signals.push({ x, z, ax: -rx, az: -rz, reach: Math.min(7, r.hw * 0.75 + 0.8), fx: a.dx, fz: a.dz });
+      if (both) signals.push({ x, z, ax: -rx, az: -rz, reach: Math.min(7, r.hw * 0.75 + 0.8), fx: a.dx, fz: a.dz, jx: j.x, jz: j.z, axis: Math.abs(a.dx) >= Math.abs(a.dz) ? 0 : 1 });
       else if (region === 'na' && j.major && !MAJOR.test(t.highway || '')) signs.push({ x, z, fx: a.dx, fz: a.dz });
     }
   }
   return { signals, signs };
+}
+
+// Traffic light cycle, on the wall clock so every player sees the same lights. One road of a junction
+// gets green 13 s, yellow 3 s, then red while the crossing road has its turn; junctions are offset.
+export const SIGNAL_CYCLE = 32, SIGNAL_GREEN = 13, SIGNAL_YELLOW = 3;
+export function signalPhase(tMs, s) {
+  const off = H(`${Math.round(s.jx || 0)},${Math.round(s.jz || 0)}`) % SIGNAL_CYCLE;
+  const t = ((tMs / 1000 + off) % SIGNAL_CYCLE + SIGNAL_CYCLE) % SIGNAL_CYCLE;
+  const k = s.axis ? (t + SIGNAL_CYCLE / 2) % SIGNAL_CYCLE : t;      // the crossing road runs half a cycle later
+  return k < SIGNAL_GREEN ? 'green' : k < SIGNAL_GREEN + SIGNAL_YELLOW ? 'yellow' : 'red';
 }

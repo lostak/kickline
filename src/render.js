@@ -7,7 +7,7 @@ import { forward } from './physics.js';
 import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
-import { junctions, crosswalks, crosswalkQuads, junctionClear } from './streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
@@ -148,6 +148,10 @@ export function lampGeometry(low = false) {
   ];
   return mergeParts(parts);
 }
+
+// Traffic light lenses: where the lit one sits on the head, and its colour
+const LENS_Y = { red: 0.32, yellow: 0, green: -0.32 };
+const LENS_COL = { red: 0xff3b2f, yellow: 0xffc21a, green: 0x3cff8a };
 
 // Geometries merged into one (non-indexed), so a group of parts is one instanced draw.
 function mergeParts(parts) {
@@ -681,6 +685,7 @@ export class Scene3D {
 
   // Traffic signals (pole, mast arm over the lanes, signal head with a lit lens) and stop signs.
   buildTraffic(geo) {
+    this.signalTick = null;
     const T = geo.traffic;
     if (!T || !(T.signals.length + T.signs.length)) return;
     const w = this.world;
@@ -695,7 +700,6 @@ export class Scene3D {
       const arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 1).translate(0, 0, 0.5), metal, N);
       const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 1.05, 0.28), new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.6 }), N);
       const lens = new THREE.InstancedMesh(new THREE.CircleGeometry(0.11, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
-      const col = new THREE.Color();
       T.signals.forEach((s, i) => {
         const y = w.height(s.x, s.z, true) + 5.8;
         q.setFromAxisAngle(up, Math.atan2(s.ax, s.az));
@@ -704,13 +708,28 @@ export class Scene3D {
         // the head faces the oncoming drivers (along its road, away from the junction)
         q.setFromAxisAngle(up, Math.atan2(s.fx, s.fz));
         m.compose(new THREE.Vector3(hx, y - 0.6, hz), q, one); head.setMatrixAt(i, m);
-        // one road shows green, the crossing road red
-        const green = Math.abs(s.fx) > Math.abs(s.fz);
-        m.compose(new THREE.Vector3(hx + s.fx * 0.145, y - 0.6 + (green ? -0.32 : 0.32), hz + s.fz * 0.145), q, one); lens.setMatrixAt(i, m);
-        lens.setColorAt(i, col.set(green ? 0x3cff8a : 0xff3b2f));
+        s.lens = { x: hx + s.fx * 0.145, y: y - 0.6, z: hz + s.fz * 0.145, yaw: Math.atan2(s.fx, s.fz) };
       });
       for (const o of [arm, head, lens]) { o.computeBoundingSphere(); this.L.add(o); }
       arm.castShadow = head.castShadow = true;
+      // the lit lens moves between red (top), yellow and green (bottom) with the cycle; only changes are written
+      const state = new Array(N).fill(null), col = new THREE.Color();
+      this.signalTick = (tMs) => {
+        let dirty = false;
+        T.signals.forEach((s, i) => {
+          const ph = signalPhase(tMs, s);
+          if (ph === state[i]) return;
+          state[i] = ph; dirty = true;
+          const L = s.lens;
+          q.setFromAxisAngle(up, L.yaw);
+          m.compose(new THREE.Vector3(L.x, L.y + LENS_Y[ph], L.z), q, one); lens.setMatrixAt(i, m);
+          lens.setColorAt(i, col.set(LENS_COL[ph]));
+        });
+        if (dirty) { lens.instanceMatrix.needsUpdate = true; if (lens.instanceColor) lens.instanceColor.needsUpdate = true; }
+        return dirty;
+      };
+      this.signalTick(Date.now());
+      this.signalLens = lens;
     }
     if (T.signs.length) {
       const plate = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8), new THREE.MeshStandardMaterial({ color: 0xb3121a, roughness: 0.5 }), T.signs.length);
@@ -1187,7 +1206,8 @@ export class Scene3D {
     if (q.key !== this.shadowKey) { this.shadowKey = q.key; this.shadowCache.invalidate(); }
   }
 
-  render() { if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+  render() { if (this.signalTick) this.signalTick(Date.now());
+    if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.shadowCache.prepare();
     if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
     this.renderer.render(this.scene, this.camera);
