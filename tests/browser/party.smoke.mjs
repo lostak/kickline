@@ -46,6 +46,8 @@ async function setup(ctx, name) {
   });
   await ctx.addInitScript((n) => {
     localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    // two pages of software WebGL starve a 2-core CI runner (clicks timed out): 8 frames a second is plenty here
+    globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 125);
     localStorage.setItem('kickline.seen2', JSON.stringify({ v: true }));
     localStorage.setItem('kickline.tutorial', JSON.stringify({ v: true }));
     if (!localStorage.getItem('kl-profile')) localStorage.setItem('kl-profile', JSON.stringify({ id: 'id-' + n, skater_name: n, board_color: '#58c4ff', guest: true }));
