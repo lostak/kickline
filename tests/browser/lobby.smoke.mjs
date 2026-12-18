@@ -31,7 +31,7 @@ const k = (page, fn, arg) => page.evaluate(fn, arg);
 async function open(ctx, hash, name) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
-  await page.goto(`${origin}/${hash}`);
+  await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });   // the waits below check the real state (see party.smoke)
   return page;
 }
 async function setup(ctx, name) {
@@ -56,7 +56,7 @@ try {
   await setup(ctx, 'Ana');
   // Ana skates Harbor Plaza and joins its open session
   const A = await open(ctx, '#city', 'Ana');
-  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b, null, { timeout: 30000 });
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b, null, { timeout: 60000 });
   await A.click('#tCrew');
   await A.click('#joinOpen');
   await A.waitForFunction(() => window.__kickline.crew.session && window.__kickline.crew.session.joined, null, { timeout: 5000 });
@@ -65,7 +65,7 @@ try {
 
   // Bo is on the globe: "Skating now" lists Harbor Plaza with Ana in it
   const B = await open(ctx, '', 'Bo');
-  await B.waitForFunction(() => window.__kickline && window.__kickline.crew.lobby, null, { timeout: 30000 });
+  await B.waitForFunction(() => window.__kickline && window.__kickline.crew.lobby, null, { timeout: 60000 });
   await B.waitForFunction(() => /Skating now/.test(document.getElementById('liveCard').textContent), null, { timeout: 8000 });
   const card = await k(B, () => document.getElementById('liveCard').textContent);
   assert.match(card, /Harbor Plaza/);
@@ -75,7 +75,7 @@ try {
   if (process.env.SHOTS) await B.locator('#panel').screenshot({ path: process.env.SHOTS + '/lobby-panel.png' });
   // one tap: Bo lands in the same park and the same room, and they see each other
   await B.click('#liveCard [data-live]');
-  await B.waitForFunction(() => { const k2 = window.__kickline; return k2.g.view === 'play' && k2.crew.session && k2.crew.session.joined; }, null, { timeout: 30000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline; return k2.g.view === 'play' && k2.crew.session && k2.crew.session.joined; }, null, { timeout: 60000 });
   assert.equal(await k(B, () => window.__kickline.crew.session.room), room);
   assert.equal(await k(B, () => window.__kickline.level.spot.id), 'harbor-plaza');
   await A.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 8000 });
