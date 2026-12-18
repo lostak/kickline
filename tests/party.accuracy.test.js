@@ -350,3 +350,31 @@ test('fun modes: Big air ranks the highest single air, Slam contest the fastest 
   r = b.roundState().results;
   assert.deepEqual(r.map((x) => [x.name, x.value]), [['Ana', 45], ['Bo', 29]], 'km/h of the hardest slam (12.5 m/s = 45 km/h)');
 });
+
+test('party chatter stays small: a party of one sends nothing, a party of 8 stays under 20 relay messages a second', async () => {
+  const { HI_EVERY } = await import('../src/net/party.js');
+  const count = (ps) => { let n = 0; for (const p of ps) { const send = p.t.send; p.t.send = (m) => { n++; send(m); }; } return () => n; };
+  // alone: a minute of heartbeats, nothing goes out
+  {
+    const h = hub(), c = clocks();
+    const a = await party(h, c, 'a', 'Ana', { create: true });
+    const n = count([a]);
+    for (let i = 0; i < 60; i++) { c.tick(1000); a.beat(); }
+    assert.equal(n(), 0);
+  }
+  // eight: count deliveries (one per receiver, as the relay bills them) over a minute of beats
+  const h = hub(), c = clocks();
+  const ps = [await party(h, c, 'p0', 'P0', { create: true })];
+  for (let i = 1; i < 8; i++) ps.push(await party(h, c, 'p' + i, 'P' + i, { code: ps[0].code }));
+  ps[0].setPlace(PARK);
+  const n = count(ps);
+  for (let i = 0; i < 60; i++) { c.tick(1000); for (const p of ps) p.beat(); }
+  const perSecond = (n() * 8) / 60;        // a send plus 7 deliveries
+  assert.ok(perSecond < 20, `${perSecond.toFixed(1)} relay messages a second`);
+  assert.ok(HI_EVERY >= 3 * BEAT_MS);
+  // and a dropped "where I am" still heals within HI_EVERY (plus one beat)
+  ps[3].t.mute = true; ps[3].arrive(ps[0].place.seq); ps[3].t.mute = false;
+  assert.notEqual(ps[0].peers.get('p3').at, ps[0].place.seq);
+  for (let i = 0; i < (HI_EVERY + BEAT_MS) / 1000; i++) { c.tick(1000); ps[3].beat(); }
+  assert.equal(ps[0].peers.get('p3').at, ps[0].place.seq);
+});

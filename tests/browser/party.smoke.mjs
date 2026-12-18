@@ -80,6 +80,24 @@ try {
   assert.deepEqual(bState, { spot: 'harbor-plaza', room: `pt-${code}-1`, leader: false, count: 2 });
   await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 5000 });
 
+  // riders see each other: Ana pushes off, and Bo's copy of her follows her within a few metres,
+  // and moves with her
+  await A.keyboard.down('KeyW');
+  await A.waitForTimeout(1500);
+  await B.waitForFunction(() => { const s = window.__kickline.scene; return s.ghosts && s.ghosts.size === 1; }, null, { timeout: 5000 });
+  const track = await k(B, () => new Promise((done) => {
+    const out = []; const ses = window.__kickline.crew.session;
+    const t0 = performance.now();
+    const f = () => { const g = ses.ghosts()[0]; if (g) out.push({ t: performance.now(), x: g.s.pos.x, z: g.s.pos.z }); if (performance.now() - t0 < 1500) setTimeout(f, 10); else done(out); };
+    f();
+  }));
+  const aNow = await k(A, () => { const s = window.__kickline.s; return { x: s.pos.x, z: s.pos.z, v: Math.hypot(s.vel.x, s.vel.z) }; });
+  await A.keyboard.up('KeyW');
+  assert.ok(track.length >= 2, `ghost samples ${track.length}`);   // software GL: two game tabs run a few frames a second here
+  const g = track.at(-1);
+  assert.ok(Math.hypot(g.x - aNow.x, g.z - aNow.z) < Math.max(3, aNow.v * 0.6), `ghost ${g.x.toFixed(1)},${g.z.toFixed(1)} vs Ana ${aNow.x.toFixed(1)},${aNow.z.toFixed(1)}`);
+  assert.ok(Math.hypot(g.x - track[0].x, g.z - track[0].z) > 0.05, 'and moves with her');   // smoothness itself: tests/netsync.accuracy.test.js
+
   // options: only the leader has the pickers; members see them read-only
   await A.selectOption('#ptyMode', 'points');
   await A.selectOption('#ptyLen', '1');

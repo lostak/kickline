@@ -26,6 +26,10 @@ export const ROUND_LEAD = 5000;      // countdown before a round starts
 export const GRACE = 1500;           // late scores still count this long after the clock runs out
 export const JOIN_WAIT = 6000;       // nobody answers a code in this long: the earliest one here leads
 export const BEAT_MS = 2000;
+// Members say where they are when it changes, and repeat it this often in case one was lost.
+// (The free relay counts every message once per receiver: 8 members saying hi every 2 s was
+// a third of the whole project's 100 a second.) Presence already tells who is still here.
+export const HI_EVERY = 6000;
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
 
 export const partyRoom = (code) => `party-${code}`;
@@ -172,8 +176,10 @@ export class Party {
     this.roundState();                               // fires 'roundEnd' when the clock runs out
     if (now - (this.lastBeat || 0) >= BEAT_MS) {
       this.lastBeat = now;
-      if (this.isLeader) this.broadcast();
-      this.sendHi();
+      if (this.peers.size) {                         // nobody else here: nothing to tell anyone
+        if (this.isLeader) this.broadcast();
+        if (now - (this.lastHi || -Infinity) >= HI_EVERY) this.sendHi();
+      }
     }
   }
 
@@ -239,6 +245,7 @@ export class Party {
   }
   sendHi() {
     if (!this.joined) return;
+    this.lastHi = this.now();
     this.t.send({ type: 'hi', at: this.at });
     if (this.round && this.round.scored) this.sendScore();
   }
