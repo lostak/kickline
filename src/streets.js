@@ -101,7 +101,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   // Where crossings meet the sidewalks: curb ramps there (roll from the street onto the sidewalk)
   const spans = crossingSpans(roads, junctions(roads));
   // Driveways: houses beside a street get a sloped curb cut (an apron) in front of them
-  const cuts = driveways(around, roads, local, spans, inside);
+  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4);
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));

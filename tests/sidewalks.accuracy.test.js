@@ -150,4 +150,8 @@ test('driveways: a house beside a street gets a sloped apron in front of it, car
     for (const [c0, c1, sd] of cuts) if (sd === side) assert.ok(sAt - c.len / 2 >= c1 || sAt + c.len / 2 <= c0, `car at ${sAt} across driveway ${c0}-${c1}`);
   }
   assert.ok(cars.length < parkedCars([road], []).length || cars.length > 0);
+  // as in a real level, where building footprints count as indoors (the house centre is inside its house)
+  const boxes = [[-42, 10, -30, 22], [20, -24, 34, -12], [60, 40, 72, 52], [90, 9, 130, 40], [-100, 9, -70, 30]];
+  const indoors = (x, z) => boxes.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+  assert.equal(buildStreets({ around, frame, radius: 200, indoors }).count.driveway, 2);
 });
