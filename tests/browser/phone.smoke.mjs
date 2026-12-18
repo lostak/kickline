@@ -214,7 +214,7 @@ try {
     await checkModal(page, 'desktop', ins, 'welcome', null, 'click');
     D.panel = await idsOf(page, '#panel button, #panel summary, #panel input');
     D.panelFx = {};
-    for (const sel of ['#skBtn', '#lvlChip', '#mHelp', '#mMoves', '#mSet']) {
+    for (const sel of ['#skBtn', '#lvlChip', '#mHelp', '#mMoves', '#mProf', '#mSet']) {
       D.panelFx[sel] = await act(page, sel, 'click');
       const m = D.panelFx[sel].modals;
       if (m) { D.modals[m] = await modalControls(page, m); await checkModal(page, 'desktop', ins, m, null, 'click'); }

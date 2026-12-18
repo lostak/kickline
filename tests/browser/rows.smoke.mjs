@@ -24,19 +24,21 @@ try {
     const res = await page.evaluate((LONG) => {
       const $ = (id) => document.getElementById(id);
       // show every list (and its dialog/panel) the way the game does when it opens them
-      for (const id of ['spotList', 'crewBody', 'boardBody', 'moveList', 'lockerBody', 'rBody']) for (let e = $(id); e; e = e.parentElement) e.classList.remove('hide');
+      for (const id of ['spotList', 'crewBody', 'boardBody', 'moveList', 'gPanel', 'profBody', 'rBody']) for (let e = $(id); e; e = e.parentElement) e.classList.remove('hide');
       $('spotList').innerHTML = `<details class="reg" open><summary>Region</summary><div class="regl">
         <button class="spot"><h3>Short</h3><p>City</p></button>
         <button class="spot"><h3>${LONG}</h3><span class="q q-osm">Mapped</span><p>${LONG} · best 12,345</p></button></div></details>`;
       $('crewBody').innerHTML = `<div class="crew-list"><div><i></i>Al</div><div><i></i>${LONG} <span>(you)</span><span style="margin-left:auto">12,345</span><button class="btn" data-goto>Skate to</button></div></div>`;
       $('boardBody').innerHTML = `<ol><li><b>1</b><i></i>Al<span>100</span></li><li class="you"><b>2</b><i></i>${LONG}<span>99,999</span></li></ol>`;
       $('moveList').innerHTML = `<h3>Flips</h3><table><tbody><tr><td>Kickflip</td><td><kbd>J</kbd></td><td class="pts">500</td></tr><tr><td>${LONG}</td><td><kbd>S + A + J</kbd></td><td class="pts">12,000</td></tr></tbody></table>`;
-      $('lockerBody').innerHTML = `<div class="achs"><div class="ach"><b>One</b><span>Short</span><i><u></u></i><small>1 / 2</small></div><div class="ach done"><b>${LONG}</b><span>${LONG}</span><i><u></u></i><small>Done · 50 XP</small></div></div>`;
+      // the Locker's gear and trophy grid (src/garage.js) and the profile's best lines (src/profilepage.js)
+      $('gPanel').innerHTML = `<div class="gitems"><button><i></i><span>One</span><small>On</small></button><button class="locked"><i></i><span>${LONG}</span><small>🔒</small></button></div>`;
+      $('profBody').innerHTML = `<ol class="pf-list"><li><b>1</b><span>Kickflip<small>Park</small></span><b>1,000</b></li><li><b>2</b><span>${LONG}<small>${LONG}</small></span><b>99,999</b></li></ol>`;
       $('rBody').innerHTML = `<ul class="goals"><li><span>Short goal</span></li><li class="ok"><span>${LONG}</span></li></ul>`;
       const h = (sel) => [...document.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10);
       return {
         parks: h('#spotList .spot'), crew: h('#crewBody .crew-list>div'), board: h('#boardBody li'),
-        moves: h('#moveList tr'), achievements: h('#lockerBody .ach'), goals: h('#rBody .goals li'),
+        moves: h('#moveList tr'), gear: h('#gPanel .gitems button'), lines: h('#profBody .pf-list li'), goals: h('#rBody .goals li'),
       };
     }, LONG);
     for (const [list, hs] of Object.entries(res)) {
