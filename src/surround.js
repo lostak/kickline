@@ -120,13 +120,20 @@ async function fetchT(url, signal, ms) {
 }
 
 export async function loadSurround(frame, { R = 1200, skip, treeSkip, max, signal } = {}) {
+  return surroundFrom(await fetchSurroundTiles(frame, R, signal), frame, { R, skip, treeSkip, max });
+}
+// The two halves of loadSurround, so the tiles can download while other data is still on its way and
+// be turned into buildings once the level knows what it already has (skip).
+export async function fetchSurroundTiles(frame, R, signal) {
   const t = await tileTemplate(signal);
-  const tiles = await Promise.all(tilesFor(frame, R).map(async (k) => {
+  return Promise.all(tilesFor(frame, R).map(async (k) => {
     try {
       const buf = await (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
       return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park']) };
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));
+}
+export function surroundFrom(tiles, frame, { R = 1200, skip, treeSkip, max } = {}) {
   const buildings = surroundFromTiles(tiles, frame, { R, skip, max });
   const trees = treesFromTiles(tiles, frame, { R, skip: treeSkip || (() => false), max: Math.round((max || 6000) / 2) });
   return buildings.length || trees.length ? { buildings, trees, R } : null;

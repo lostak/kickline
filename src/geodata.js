@@ -39,10 +39,14 @@ async function cachePut(q, json) {
 }
 
 let bestMirror = 0;
-export async function overpass(query, signal, ms = 15000) {
+// opts.hedge (ms): if the mirror being asked hasn't answered by then, ask the next one too and take
+// whichever answers first (the others are cancelled). Busy mirrors often sit on a request for 25 s before
+// failing; hedging turns that wait into a couple of seconds. Without hedge: one mirror after another.
+export async function overpass(query, signal, ms = 15000, opts = {}) {
   if (cache.has(query)) return cache.get(query);
   const stored = await cacheGet(query);
   if (stored) { cache.set(query, stored); return stored; }
+  if (opts.hedge > 0) return hedged(query, signal, ms, opts.hedge);
   let lastErr;
   const start = Date.now();
   for (let k = 0; k < OVERPASS.length; k++) {
@@ -61,6 +65,36 @@ export async function overpass(query, signal, ms = 15000) {
     } catch (e) { t.done(); if (signal && signal.aborted) throw e; lastErr = e; }
   }
   throw lastErr || new Error('Overpass unavailable');
+}
+
+function hedged(query, signal, ms, hedge) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now(), live = new Set();
+    let next = 0, done = false, lastErr = null, timer = null;
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); for (const t of live) t.abort(); fn(v); };
+    const launch = () => {
+      if (done || next >= OVERPASS.length) return;
+      if (next && Date.now() - start > ms * 1.6) return;
+      const i = (bestMirror + next++) % OVERPASS.length;
+      const t = timeoutSignal(signal, ms), ac = new AbortController();
+      const ctl = { abort: () => { t.done(); ac.abort(); } };
+      t.signal.addEventListener('abort', () => ac.abort(), { once: true });
+      live.add(ctl);
+      clearTimeout(timer); timer = setTimeout(launch, hedge);
+      fetch(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal })
+        .then((res) => { if (!res.ok) throw new Error('Overpass ' + res.status); return res.json(); })
+        .then((json) => { live.delete(ctl); t.done(); bestMirror = i; cache.set(query, json); cachePut(query, json); finish(resolve, json); })
+        .catch((e) => {
+          live.delete(ctl); t.done(); if (done) return;
+          if (signal && signal.aborted) return finish(reject, e);
+          lastErr = e;
+          launch();                                              // a quick failure moves straight on
+          if (!live.size) finish(reject, lastErr || new Error('Overpass unavailable'));
+        });
+    };
+    if (signal && signal.aborted) return reject(signal.reason || new Error('aborted'));
+    launch();
+  });
 }
 
 const SKATE_FILTER = (area) => `nwr["leisure"="skatepark"]${area};nwr["sport"~"skateboard"]["leisure"]${area};`;
@@ -97,11 +131,18 @@ export function ringCenter(r0) {
 
 // Find the skatepark at/near a point (or by id) and everything around it.
 export async function loadPlaceData(lat, lon, wantId, radius, signal, progress = () => {}) {
+  const { park, ring, center } = await findPark(lat, lon, wantId, signal, progress);
+  const around = await loadAround(center, radius, signal, progress);
+  return { park, ring, center, around };
+}
+
+// Step 1: the park itself (outline + tags). opts.hedge: see overpass().
+export async function findPark(lat, lon, wantId, signal, progress = () => {}, opts = {}) {
   progress('Finding the park in OpenStreetMap');
   const q1 = `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)});out geom tags;`;
   let park = null;
   try {
-    const j = await overpass(q1, signal, 12000);
+    const j = await overpass(q1, signal, 12000, opts);
     const cands = j.elements.filter((el) => el.type !== 'node' || !j.elements.some((o) => o.type !== 'node'));
     if (wantId) park = j.elements.find((el) => `${el.type}/${el.id}` === wantId) || null;
     if (!park && cands.length) {
@@ -111,6 +152,43 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
   } catch (e) { if (signal && signal.aborted) throw e; }
   const ring = park ? ringOf(park) : [];
   const c = ring.length > 2 ? ringCenter(ring) : ring[0] || { lat, lon };
+  return { park, ring, center: c };
+}
+
+// Skatepark equipment mapped inside/next to the park: small, so it's asked for on its own and never
+// lost when the big neighbourhood query is slow.
+export const parkFeaturesQuery = (c) => `[out:json][timeout:20];(
+    nwr["skatepark"](around:150,${c.lat},${c.lon});
+    nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
+    nwr["playground"~"skate|ramp|halfpipe|bowl"](around:150,${c.lat},${c.lon});
+  );out geom tags 500;`;
+
+// Step 2: everything around the park. With opts.deadline (ms) it never waits longer than that: the park's
+// own features are asked for separately (hedged), and if the big query is still out at the deadline the
+// level is built without it (the game falls back to vector-tile footprints) while the query finishes in
+// the background and lands in the cache for the next visit. Without a deadline: the original behaviour.
+export async function loadAround(c, radius, signal, progress = () => {}, opts = {}) {
+  if (!opts.deadline) return aroundSlow(c, radius, signal, progress);
+  progress('Loading buildings and mapped features');
+  const hedge = opts.hedge || 5000;
+  const featP = overpass(parkFeaturesQuery(c), signal, 12000, { hedge: 2500 }).then((j) => j.elements, (e) => { if (signal && signal.aborted) throw e; return []; });
+  const bigP = aroundSlow(c, radius, signal, () => {}, { hedge }).catch((e) => { if (signal && signal.aborted) throw e; return null; });
+  let timer;
+  const late = new Promise((r) => { timer = setTimeout(() => r(null), opts.deadline); });
+  const big = await Promise.race([bigP, late]);
+  clearTimeout(timer);
+  // the park's own features get a little longer than the neighbourhood: they matter most
+  let t2;
+  const feat = await Promise.race([featP, new Promise((r) => { t2 = setTimeout(() => r([]), big ? 0 : 4000); })]).then((v) => v, () => []);
+  clearTimeout(t2);
+  const out = new Map();
+  for (const el of (big || []).concat(feat)) out.set(el.type + '/' + el.id, el);
+  const res = [...out.values()];
+  res.partial = !big;
+  return res;
+}
+
+async function aroundSlow(c, radius, signal, progress, opts = {}) {
   progress('Loading buildings and mapped features');
   const q2 = `[out:json][timeout:30];(
     way["building"](around:${radius},${c.lat},${c.lon});
@@ -124,7 +202,7 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
     node["natural"="tree"](around:${radius},${c.lat},${c.lon});
   );out geom tags 9000;`;
   let around = [];
-  try { around = (await overpass(q2, signal, 25000)).elements; } catch (e) {
+  try { around = (await overpass(q2, signal, 25000, opts)).elements; } catch (e) {
     if (signal && signal.aborted) throw e;
     // big city, slow server: settle for the blocks right around the park
     progress('Busy map server, loading a smaller area');
@@ -135,9 +213,9 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
       nwr["skatepark"](around:150,${c.lat},${c.lon});
       nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
     );out geom tags 3000;`;
-    try { around = (await overpass(q3, signal, 12000)).elements; } catch (e2) { if (signal && signal.aborted) throw e2; }
+    try { around = (await overpass(q3, signal, 12000, opts)).elements; } catch (e2) { if (signal && signal.aborted) throw e2; }
   }
-  return { park, ring, center: c, around };
+  return around;
 }
 
 // ---------- images ----------

@@ -1,9 +1,9 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
-import { loadSurround } from './surround.js';
+import { fetchSurroundTiles, surroundFrom } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, loadPlaceData, loadTerrain, loadLidar, loadImagery } from './geodata.js';
+import { ringOf, findPark, loadAround, loadTerrain, loadLidar, loadImagery } from './geodata.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 
@@ -136,44 +136,51 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
+//
+// Load order (Dec 18 2026, perf): once the park's outline is known, everything that only needs the
+// park's frame starts at once and downloads side by side: the neighbourhood query, terrain, LiDAR, the
+// satellite imagery and the vector tiles for the surroundings. The big neighbourhood query gets
+// AROUND_DEADLINE; past that the level is built without it (tile footprints stand in, as they already
+// did when Overpass failed) and the query finishes in the background into the cache for the next visit.
+// It used to be one after another: up to ~75 s on a busy Overpass day in New York.
+export const AROUND_DEADLINE = 10000;
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0 } = opts;
-  const data = await loadPlaceData(lat, lon, id, radius * 1.15, signal, progress);
-  const parkId = data.park ? `${data.park.type}/${data.park.id}` : id || null;
-  const parkName = (data.park && data.park.tags && data.park.tags.name) || name || 'Street spot';
-  const c = data.center;
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500 } = opts;
+  const found = await findPark(lat, lon, id, signal, progress, { hedge });
+  const parkId = found.park ? `${found.park.type}/${found.park.id}` : id || null;
+  const parkName = (found.park && found.park.tags && found.park.tags.name) || name || 'Street spot';
+  const c = found.center;
   const frameGuess = makeFrame(c.lat, c.lon, 0);
-  progress('Fetching terrain');
-  let terrain = null;
-  try { terrain = await loadTerrain(frameGuess, radius + 20, signal); } catch (e) { if (signal && signal.aborted) throw e; }
-  // first assembly to learn the frame and footprint, then LiDAR over the footprint
-  let args = { id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: data.ring, parkTags: data.park ? data.park.tags : {}, around: data.around, terrain: terrain && reframe(terrain, frameGuess), lidar: null, radius };
+  const keep = (e) => { if (signal && signal.aborted) throw e; return null; };
+  // the frame and footprint depend only on the park outline, so learn them now (no network)
+  let args = { id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: found.ring, parkTags: found.park ? found.park.tags : {}, around: [], terrain: null, lidar: null, radius };
+  const pre = assembleLevel(args);
+  const frame = pre.frame;
+  const xs = pre.poly.map((p) => p.x), zs = pre.poly.map((p) => p.z);
+  const aroundP = loadAround(c, radius * 1.15, signal, progress, { deadline });
+  const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
+  const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
+  const imageryP = loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
+  const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
+  const farP = surroundR > radius ? loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(keep) : null;
+  const [around, terrain, lidar] = await Promise.all([aroundP, terrainP, lidarP]);
+  progress('Shaping the ground');
+  args = { ...args, around, terrain: terrain && reframe(terrain, frameGuess, frame), lidar };
   let lvl = assembleLevel(args);
-  progress('Checking for LiDAR scans');
-  let lidar = null;
-  try {
-    const xs = lvl.poly.map((p) => p.x), zs = lvl.poly.map((p) => p.z);
-    lidar = await loadLidar(lvl.frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal);
-  } catch (e) { if (signal && signal.aborted) throw e; }
-  if (lidar || terrain) {
-    args = { ...args, terrain: terrain && reframe(terrain, frameGuess, lvl.frame), lidar };
-    lvl = assembleLevel(args);
-  }
-  // the neighbourhood past the roamable area (real buildings, trees, low-res aerial ground; scenery only)
-  // starts now, alongside the imagery. When the park has its own buildings it finishes in the background,
-  // after you're already skating; when the map server failed, we wait for it to make solid buildings.
+  // the neighbourhood past the roamable area (real buildings, trees, low-res aerial ground; scenery only).
+  // When the park has its own buildings it finishes in the background, after you're already skating;
+  // when the map server didn't deliver, we wait for it to make solid buildings.
   const near = lvl.buildings.length > 0;
   let surroundP = null;
-  if (surroundR > radius) {
+  if (tilesP) {
     const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
-    surroundP = Promise.all([
-      loadSurround(lvl.frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, signal }).catch(() => null),
-      loadImagery(lvl.frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(() => null),
-    ]).then(([sb, far]) => (sb || far ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far } : null));
+    surroundP = Promise.all([tilesP, farP]).then(([tiles, far]) => {
+      const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000 }) : null;
+      return sb || far ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far } : null;
+    }).catch(() => null);
   }
   progress('Satellite imagery');
-  let imagery = null;
-  try { imagery = await loadImagery(lvl.frame, radius + 10, imageryZoom, signal, progress, maxTexture); } catch (e) { if (signal && signal.aborted) throw e; }
+  const imagery = await imageryP;
   let surround = null;
   if (surroundP && !near) {
     progress('Building the neighbourhood');
@@ -194,7 +201,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     }
   }
   const trees = imagery ? lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 })).concat(canopyTrees(lvl, imagery, radius)) : lvl.trees;
-  return { ...lvl, trees, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: data.park ? 'osm' : 'point' };
+  return { ...lvl, trees, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial };
 }
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
