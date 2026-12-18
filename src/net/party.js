@@ -30,6 +30,9 @@ export const BEAT_MS = 2000;
 // (The free relay counts every message once per receiver: 8 members saying hi every 2 s was
 // a third of the whole project's 100 a second.) Presence already tells who is still here.
 export const HI_EVERY = 6000;
+// a leader we can't see in the room and haven't heard a word from in this long is taken as gone
+// (a phone or a busy tab can stall for several seconds without having left)
+export const LEADER_GONE = 12000;
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
 
 export const partyRoom = (code) => `party-${code}`;
@@ -98,6 +101,7 @@ export class Party {
     this.full = false;
     this.seen = new Set();           // everyone who has been here, so "gone" means really gone
     this.heard = 0;                  // when the leader last spoke
+    this.lastFrom = new Map();       // id → when we last heard anything from them
     transport.onMessage((m, from) => this.receive(m, from));
     transport.onPeers((list) => this.syncPeers(list));
   }
@@ -158,7 +162,8 @@ export class Party {
     if (!force && !this.seen.has(this.state.leader)) return;
     const next = successor(this.members());
     if (!next) return;
-    if (next.id === this.me.id) this.lead({ ...this.state, v: this.state.v + 1, leader: this.me.id }, true);
+    // `took` marks a takeover (not a handover): if the old leader was only stalled, it takes the lead back
+    if (next.id === this.me.id) this.lead({ ...this.state, v: this.state.v + 1, leader: this.me.id, took: this.state.leader }, true);
     else { this.state = { ...this.state, leader: next.id }; this.onChange('leader'); }
   }
 
@@ -172,12 +177,15 @@ export class Party {
       if (next && next.id === this.me.id) this.lead({ v: 1, leader: this.me.id, place: null, opts: { ...DEFAULT_OPTS }, round: null });
     }
     // the leader went quiet and never showed up in the room: treat as gone
-    if (this.state && !this.isLeader && !this.peers.has(this.state.leader) && now - this.heard > 3 * BEAT_MS) this.checkLeader(true);
+    if (this.state && !this.isLeader && !this.peers.has(this.state.leader)
+      && now - Math.max(this.heard, this.lastFrom.get(this.state.leader) || 0) > LEADER_GONE) this.checkLeader(true);
     this.roundState();                               // fires 'roundEnd' when the clock runs out
     if (now - (this.lastBeat || 0) >= BEAT_MS) {
       this.lastBeat = now;
       if (this.peers.size) {                         // nobody else here: nothing to tell anyone
         if (this.isLeader) this.broadcast();
+        // handed the lead on: repeat the handover until the new leader speaks (a lost one heals)
+        else if (this.handoff && this.state && this.state.leader === this.handoff.id && this.handoff.n-- > 0) this.broadcast(true);
         if (now - (this.lastHi || -Infinity) >= HI_EVERY) this.sendHi();
       }
     }
@@ -229,7 +237,8 @@ export class Party {
   }
   promote(id) {
     if (!this.isLeader || !this.peers.has(id)) return false;
-    return this.bump({ leader: id });
+    this.handoff = { id, n: 5 };
+    return this.bump({ leader: id, took: null });
   }
 
   // ---- what everyone sends ----
@@ -289,6 +298,7 @@ export class Party {
   // ---- receiving ----
   receive(m, from) {
     if (!m || !from || from === this.me.id) return;
+    this.lastFrom.set(from, this.now());
     if (m.type === 'state' && m.st) return this.takeState(m.st, from);
     if (m.type === 'hi') {
       const p = this.peers.get(from);
@@ -315,6 +325,14 @@ export class Party {
     const cur = this.state;
     // only the leader speaks for the party (or the old leader, handing over)
     if (st.leader !== from && !(cur && cur.leader === from)) return;
+    // someone took over because I went quiet (a stall, not a leave) and has changed nothing since:
+    // I'm here, so I lead on with the place, options and round I had (everyone takes the higher
+    // version). If they already moved the party on, I follow instead.
+    if (cur && cur.leader === this.me.id && st.took === this.me.id && st.leader !== this.me.id && this.joined && Number(st.v) === cur.v + 1) {
+      this.state = { ...cur, v: cur.v + 1 }; this.bump({ took: null });
+      return;
+    }
+    if (this.handoff && from === this.handoff.id) this.handoff = null;
     const sinceOf = (id) => (id === this.me.id ? this.me.since : (this.peers.get(id) || {}).since);
     if (cur) {
       if (st.v < cur.v) return;
@@ -328,7 +346,7 @@ export class Party {
     const leaderChanged = !cur || cur.leader !== st.leader;
     const fresh = !cur || st.v !== cur.v || leaderChanged;     // a heartbeat repeats the same version
     this.heard = this.now();
-    this.state = { v: Number(st.v) || 1, leader: st.leader, place: cleanPlace(st.place), opts: cleanOpts(st.opts), round: null };
+    this.state = { v: Number(st.v) || 1, leader: st.leader, place: cleanPlace(st.place), opts: cleanOpts(st.opts), round: null, took: typeof st.took === 'string' ? st.took : null };
     if (placeMoved && this.at !== null && (!this.state.place || this.at !== this.state.place.seq)) this.at = null;
     this.takeRound(st.round);
     if (leaderChanged) this.onChange('leader');

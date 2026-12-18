@@ -76,12 +76,16 @@ try {
   // a friend opens the link: same park, in the party's park room, sees Ana lead
   const B = await open(ctx, `#party/${code}`, 'Bo');
   await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 30000 });
+  // (on a slow machine Ana's tab can stall long enough for Bo to step up; she takes the lead back
+  // as soon as she wakes, so wait for the party to agree)
+  await B.waitForFunction(() => window.__kickline.crew.party.leaderId && !window.__kickline.crew.party.isLeader, null, { timeout: 15000 });
   const bState = await k(B, () => { const c = window.__kickline.crew; return { spot: window.__kickline.level.spot.id, room: c.session.room, leader: c.party.isLeader, count: c.party.count }; });
   assert.deepEqual(bState, { spot: 'harbor-plaza', room: `pt-${code}-1`, leader: false, count: 2 });
   await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 5000 });
 
   // riders see each other: Ana pushes off, and Bo's copy of her follows her within a few metres,
   // and moves with her
+  const aStart = await k(A, () => ({ x: window.__kickline.s.pos.x, z: window.__kickline.s.pos.z }));
   await A.keyboard.down('KeyW');
   await A.waitForTimeout(1500);
   await B.waitForFunction(() => { const s = window.__kickline.scene; return s.ghosts && s.ghosts.size === 1; }, null, { timeout: 5000 });
@@ -96,7 +100,8 @@ try {
   assert.ok(track.length >= 2, `ghost samples ${track.length}`);   // software GL: two game tabs run a few frames a second here
   const g = track.at(-1);
   assert.ok(Math.hypot(g.x - aNow.x, g.z - aNow.z) < Math.max(3, aNow.v * 0.6), `ghost ${g.x.toFixed(1)},${g.z.toFixed(1)} vs Ana ${aNow.x.toFixed(1)},${aNow.z.toFixed(1)}`);
-  assert.ok(Math.hypot(g.x - track[0].x, g.z - track[0].z) > 0.05, 'and moves with her');   // smoothness itself: tests/netsync.accuracy.test.js
+  // (on a starved CPU the game may barely advance: only demand movement when Ana really moved)
+  if (Math.hypot(aNow.x - aStart.x, aNow.z - aStart.z) > 0.5) assert.ok(Math.hypot(g.x - track[0].x, g.z - track[0].z) > 0.05 || Math.hypot(track[0].x - aStart.x, track[0].z - aStart.z) > 0.3, 'and moves with her');
 
   // options: only the leader has the pickers; members see them read-only
   await A.selectOption('#ptyMode', 'points');

@@ -378,3 +378,54 @@ test('party chatter stays small: a party of one sends nothing, a party of 8 stay
   for (let i = 0; i < (HI_EVERY + BEAT_MS) / 1000; i++) { c.tick(1000); ps[3].beat(); }
   assert.equal(ps[0].peers.get('p3').at, ps[0].place.seq);
 });
+
+test('a stalled leader keeps the party: no takeover while it is still talking, and it takes the lead back after a stall', async () => {
+  const { LEADER_GONE } = await import('../src/net/party.js');
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  const cc = await party(h, c, 'c', 'Cy', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });
+  // presence is slow to show Ana to Bo (a laggy phone), but her heartbeats get through: no takeover
+  b.peers.delete('a');
+  for (let i = 0; i < 10; i++) { c.tick(BEAT_MS); a.beat(); b.beat(); }
+  assert.equal(b.isLeader, false, 'still hearing her: she still leads');
+  // Ana's tab stalls (hears nothing, says nothing) and drops out of Bo's presence list: Bo steps up...
+  const stall = (on) => { a.t.mute = on; a.receive = on ? () => {} : Party.prototype.receive.bind(a); };
+  stall(true);
+  b.syncPeers([{ id: 'c', name: 'Cy', since: cc.me.since }]);
+  assert.equal(b.isLeader, true);
+  assert.equal(cc.leaderId, 'b');
+  // ...and when Ana's tab wakes up and hears Bo's next heartbeat, she leads on, with the same park
+  // and options, for everyone
+  stall(false);
+  c.tick(BEAT_MS); b.beat();
+  assert.equal(a.isLeader, true);
+  assert.equal(b.leaderId, 'a'); assert.equal(cc.leaderId, 'a');
+  assert.equal(b.place.key, PARK.key); assert.equal(b.opts.mode, 'points');
+  assert.ok(a.state.v === b.state.v && b.state.v === cc.state.v, 'everyone on one version');
+  // never seen in presence and silent past LEADER_GONE: taken as gone after that long, not before
+  stall(true); b.peers.delete('a');
+  c.tick(LEADER_GONE - BEAT_MS); b.beat();
+  assert.equal(b.isLeader, false, 'a few quiet seconds are not a leave');
+  c.tick(2 * BEAT_MS); b.beat();
+  assert.equal(b.isLeader, true);
+  stall(false);
+  // a takeover that already moved the party on is followed, not undone
+  stall(true); b.syncPeers([{ id: 'c', name: 'Cy', since: cc.me.since }]);
+  b.setPlace(PARK2); stall(false); c.tick(BEAT_MS); b.beat();
+  assert.equal(a.isLeader, false, 'Bo moved the party while Ana was away: she follows');
+  assert.equal(a.place.key, PARK2.key);
+});
+
+test('a lost handover heals: the old leader repeats it until the new one speaks', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.t.mute = true; a.promote('b'); a.t.mute = false;
+  assert.equal(b.isLeader, false);
+  c.tick(BEAT_MS); a.beat();
+  assert.equal(b.isLeader, true);
+  c.tick(BEAT_MS); b.beat();
+  assert.equal(a.handoff, null, 'stops repeating once Bo speaks as leader');
+});
