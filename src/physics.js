@@ -15,6 +15,8 @@ const SLIDE_DECEL = 7.5;           // powerslide braking (m/s²)
 export const SLIDE_MIN_SPEED = 3.5;  // m/s (~13 km/h) to kick the board out into a powerslide
 export const SLIDE_COOLDOWN = 0.8;   // s after one ends before the next can start
 const PUMP = 3.4;                 // m/s² gained pumping down a transition
+export const COYOTE = 0.12;       // s after rolling off a lip that an ollie release still pops
+export const FLIP_BUFFER = 0.15;  // s a flip key pressed on the ground (or on a rail) waits for the pop
 
 const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -125,7 +127,7 @@ function groundStep(world, s, inp, dt, ev) {
   if (inp.press === 'shove' && s.time - s.lastVertLand < 0.4) {
     s.yaw = wrapAngle(s.yaw + Math.PI); s.lastVertLand = -9;
     ev.push({ type: 'revert' });
-  }
+  } else if (inp.press && inp.press !== 'grab') bufferFlip(s, inp);
   // pushing comes in strokes: the foot is on the ground for the first 45% of each 0.62 s cycle
   const canPush = !s.manual && Math.abs(sp) < PUSH_MAX && n.y > 0.9;
   if ((inp.push && canPush) || (s.pushPhase > 0 && s.pushPhase < 1)) {
@@ -169,6 +171,7 @@ function groundStep(world, s, inp, dt, ev) {
     s.charge = 0; s.crouch = 0;
     endManual(s, ev, true);
     takeoff(world, s, ev, true);
+    fireBufferedFlip(s);
     s.pos.y += 0.02;
     return;
   } else { s.charge = 0; s.crouch *= Math.exp(-8 * dt); }
@@ -228,6 +231,15 @@ function takeoff(world, s, ev, popped) {
 function airStep(world, s, inp, dt, ev) {
   const a = s.air;
   a.t += dt;
+  // coyote pop: let go of the ollie a beat after rolling off a ledge or a kicker's lip and it still
+  // pops, off the lip, the way your feet would. Late pops cost what gravity already took.
+  if (!a.popped && !a.vert && a.t <= COYOTE && s.prevOllie && !inp.ollie && s.charge > 0) {
+    s.vel.y += 4.4 + 1.9 * s.charge;
+    s.charge = 0; s.crouch = 0;
+    a.popped = true; a.late = a.t;
+    ev.push({ type: 'pop', late: a.t });
+    fireBufferedFlip(s);
+  }
   const dy = inp.steer * SPIN_RATE * dt;
   s.yaw = wrapAngle(s.yaw - dy);
   a.spin += dy;
@@ -273,6 +285,7 @@ function land(world, s, h, ev, bailing) {
   const impact = -dot(s.vel, n);
   s.vel = tangent(s.vel, n);
   s.grounded = true;
+  s.flipBuf = null;
   const a = s.air; s.air = null;
   if (bailing) return;
   const f = norm(tangent(forward(s.yaw), n));
@@ -318,7 +331,7 @@ function land(world, s, h, ev, bailing) {
 function startBail(s, ev, reason) {
   const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
-  s.bail = 1.5; s.grind = null; s.flip = null; s.flipQueue = null; s.grab = null; s.manual = null; s.lip = null;
+  s.bail = 1.5; s.grind = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
@@ -414,6 +427,8 @@ function grindStep(world, s, inp, dt, ev) {
       ev.push({ type: 'grindStart', name, air: null, height: 0 });
     }
   }
+  // flip out of a grind: a flip or shove pressed on the rail waits for the pop off it
+  if (inp.press === 'flip' || inp.press === 'shove') bufferFlip(s, inp, true);
   const segLen = len(sub(b, a));
   g.t += (g.speed * dt / segLen) * g.sgn;
   while (g.t > 1 || g.t < 0) {
@@ -444,6 +459,7 @@ function grindStep(world, s, inp, dt, ev) {
   if (!inp.ollie && s.prevOllie) {          // pop off the rail
     s.vel = add(scale(dir, g.speed), v3(0, 4.8, 0));
     leaveGrind(world, s, ev, true);
+    fireBufferedFlip(s);
     return;
   }
   if (g.speed < 0.8) { s.vel = add(scale(dir, 0.8), v3(-dirH.z, 0, dirH.x)); s.vel.y = 1; leaveGrind(world, s, ev); }
@@ -471,12 +487,23 @@ export function placeSkater(world, s, at) {
   s.yaw = at.yaw || 0;
   s.vel = scale(forward(s.yaw), at.speed || 0);
   s.grounded = true; s.air = null; s.grind = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
-  s.lastRail = -1; s.railCooldown = 0;
+  s.lastRail = -1; s.railCooldown = 0; s.flipBuf = null;
 }
 
 // ---------- tricks ----------
 function newAir(s, popped, vert) {
   return { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert };
+}
+
+// A flip key pressed before the pop isn't lost. Pressed while loading the ollie (Space held) or while
+// grinding, it waits as long as you hold; otherwise it waits FLIP_BUFFER seconds. Then it fires on the pop.
+function bufferFlip(s, inp, held = false) {
+  s.flipBuf = { key: inp.press, dir: inp.dir || 'n', diag: inp.diag || null, t: s.time, held: held || s.charge > 0 || !!inp.ollie };
+}
+function fireBufferedFlip(s) {
+  const b = s.flipBuf; s.flipBuf = null;
+  if (!b || !s.air || s.flip) return;
+  if (b.held || s.time - b.t <= FLIP_BUFFER + 1e-9) startFlip(s, b.key, b.dir, b.diag);
 }
 
 function startFlip(s, key, dir, diag) {
