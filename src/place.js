@@ -3,7 +3,7 @@ import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js'
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, parkPlace, loadAround, loadTerrain, loadLidar, loadImagery, imageryTilesNear, prefetch } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, imageryTilesNear, prefetch } from './geodata.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
@@ -186,6 +186,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 // did when Overpass failed) and the query finishes in the background into the cache for the next visit.
 // It used to be one after another: up to ~75 s on a busy Overpass day in New York.
 export const AROUND_DEADLINE = 10000;
+const distM = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111320;
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null } = opts;
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
@@ -194,8 +195,17 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // the park lookup can take seconds when Overpass is busy: start on the photo tiles the park is sure
   // to need meanwhile (the real load then finds them in the browser's cache). A park from the index is
   // centred within ~half its size of its pin; a clicked point can be up to the search radius away.
-  if (!baked && Number.isFinite(lat) && Number.isFinite(lon)) prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, id ? PIN_SLACK : 150).map((t) => t.url), signal);
-  const found = baked ? parkPlace(baked.park, baked.lat, baked.lon) : await findPark(lat, lon, id, signal, progress, { hedge });
+  const pinned = !baked && Number.isFinite(lat) && Number.isFinite(lon), slack = id ? PIN_SLACK : 150, t0 = Date.now();
+  if (pinned) prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal);
+  // the neighbourhood query too: ask for it around the pin (a little wider, to cover wherever the park
+  // turns out to be) at the same time as the lookup, instead of one after the other
+  const earlyCtl = pinned ? new AbortController() : null;
+  const stopEarly = () => earlyCtl.abort();
+  if (earlyCtl && signal) signal.addEventListener('abort', stopEarly, { once: true });
+  const early = pinned && deadline ? { c: { lat, lon }, p: startAround({ lat, lon }, Math.round(radius * 1.15 + slack), earlyCtl.signal, { hedge: 5000 }).catch(() => null) } : null;
+  let found;
+  try { found = baked ? parkPlace(baked.park, baked.lat, baked.lon) : await findPark(lat, lon, id, signal, progress, { hedge }); }
+  catch (e) { if (earlyCtl) earlyCtl.abort(); throw e; }
   const parkId = found.park ? `${found.park.type}/${found.park.id}` : id || null;
   const parkName = (found.park && found.park.tags && found.park.tags.name) || name || 'Street spot';
   const c = found.center;
@@ -206,7 +216,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const pre = assembleLevel(args);
   const frame = pre.frame;
   const xs = pre.poly.map((p) => p.x), zs = pre.poly.map((p) => p.z);
-  const aroundP = baked ? Promise.resolve(within(baked.around, c, radius * 1.15)) : loadAround(c, radius * 1.15, signal, progress, { deadline });
+  // the early query covers the park if it's within the slack of the pin; else ask around the park itself
+  const useEarly = early && distM(early.c, c) <= slack;
+  if (early && !useEarly) { earlyCtl.abort(); if (signal) signal.removeEventListener('abort', stopEarly); }
+  const aroundP = baked ? Promise.resolve(within(baked.around, c, radius * 1.15))
+    : loadAround(c, radius * 1.15, signal, progress, { deadline, ...(useEarly ? { big: early.p.then((els) => els && within(els, c, radius * 1.15)), since: t0 } : {}) });
   const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
   const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
   const imageryP = loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);

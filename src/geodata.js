@@ -183,14 +183,22 @@ export const parkFeaturesQuery = (c) => `[out:json][timeout:20];(
 // own features are asked for separately (hedged), and if the big query is still out at the deadline the
 // level is built without it (the game falls back to vector-tile footprints) while the query finishes in
 // the background and lands in the cache for the next visit. Without a deadline: the original behaviour.
+// The big neighbourhood query on its own, started early (before the park lookup has answered), so
+// loadAround can take it over: { big } below. Resolves to its elements, or null if it failed.
+export function startAround(c, radius, signal, opts = {}) {
+  return aroundSlow(c, radius, signal, () => {}, { hedge: opts.hedge || 5000 }).catch((e) => { if (signal && signal.aborted) throw e; return null; });
+}
+// opts.big: a startAround() promise already on its way (its deadline counts from opts.since, when it
+// was started, so the head start isn't wasted)
 export async function loadAround(c, radius, signal, progress = () => {}, opts = {}) {
   if (!opts.deadline) { const r = await aroundSlow(c, radius, signal, progress); if (r.failed) r.partial = true; return r; }
   progress('Loading buildings and mapped features');
   const hedge = opts.hedge || 5000;
   const featP = overpass(parkFeaturesQuery(c), signal, 12000, { hedge: 2500 }).then((j) => j.elements, (e) => { if (signal && signal.aborted) throw e; return []; });
-  const bigP = aroundSlow(c, radius, signal, () => {}, { hedge }).catch((e) => { if (signal && signal.aborted) throw e; return null; });
+  const bigP = opts.big || startAround(c, radius, signal, { hedge });
   let timer;
-  const late = new Promise((r) => { timer = setTimeout(() => r(null), opts.deadline); });
+  const wait = Math.max(0, opts.deadline - (opts.since != null ? Date.now() - opts.since : 0));
+  const late = new Promise((r) => { timer = setTimeout(() => r(null), wait); });
   const big = await Promise.race([bigP, late]);
   clearTimeout(timer);
   // the park's own features get a little longer than the neighbourhood: they matter most
