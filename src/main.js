@@ -221,8 +221,10 @@ async function skatePlace(p, mode) {
   };
   try {
     const lite = coarse || settings.quality === 'low';
+    let drawn; const firstFrame = new Promise((r) => { drawn = r; });
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
       signal: ctrl.signal, progress, ...placeOpts(), surroundR: lite ? 800 : 1300,
+      treesAfter: firstFrame,                        // photo-read trees after the first frame, not before it
       bake: p.featuredId || null,                    // featured parks load their baked map data, no Overpass
     });
     if (ctrl.signal.aborted) return;
@@ -238,15 +240,17 @@ async function skatePlace(p, mode) {
     await scene.prepare();                           // shaders compile behind the loading screen
     if (ctrl.signal.aborted) return;
     startSpot(level.spot, mode);
+    g.onDrawn = drawn;
     crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
     sw.check(6000);                                  // look for a game update once the park is up
-    // started on the quick photo: the sharp one (and the trees read from it) swap in when they land
+    // started on the quick photo, or the photo-read trees were left for after the first frame: they
+    // (and the sharp photo, if this was the quick one) come in when they land
     if (lv.later) {
       const mine = level, quickCanvas = lv.imagery.canvas;
       lv.later.then((L) => {
         if (!L || level !== mine || ctrl.signal.aborted) return;
         mine.geo.imagery = L.imagery;
-        scene.sharpen(quickCanvas, L.imagery.canvas);
+        if (L.imagery.canvas !== quickCanvas) scene.sharpen(quickCanvas, L.imagery.canvas);
         scene.addTrees(L.trees);
         mine.geo.trees = (mine.geo.trees || []).concat(L.trees);
       });
@@ -1001,6 +1005,7 @@ function frame(now) {
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
       scene.render(); lastDraw = now; steady = !modal;
+      if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }
     } else autoCap.light(raw);                       // a skipped draw: the refresh interval itself
   } else autoCap.light(raw);
   requestAnimationFrame(frame);
