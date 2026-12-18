@@ -839,6 +839,29 @@ const WHEEL_GEO = (() => {
 const SHOE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.75, 1); return g; })();
 const SOLE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.054, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.22, 1.02); return g; })();
 
+// How far a rider leans into a carve (radians, + = toward the turn centre on the +yaw side):
+// the angle that balances the turn's sideways pull (v·ω) against gravity, softened to 60% because
+// knees and ankles soak up the rest, and capped at 0.42 rad (24°).
+export const LEAN_MAX = 0.42;
+export function leanFor(speed, yawRate) {
+  const a = Math.atan2(speed * Math.max(-6, Math.min(6, yawRate)), 9.8) * 0.6;
+  return Math.max(-LEAN_MAX, Math.min(LEAN_MAX, a));
+}
+// Ollie pop: how far the nose is up (0..1) at a given time since the pop. Snaps up in 0.06 s, then
+// levels out over the next 0.26 s, eased.
+export const POP_PITCH = 0.5;
+export function popCurve(t) {
+  if (t < 0 || t >= 0.32) return 0;
+  if (t < 0.06) return t / 0.06;
+  const u = (t - 0.06) / 0.26;
+  return 1 - u * u * (3 - 2 * u);
+}
+function popKick(s) {
+  const a = s.air;
+  if (!a || !a.popped || s.grounded) return 0;
+  return popCurve(a.t - (a.late || 0));
+}
+
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
@@ -922,6 +945,17 @@ export function buildSkater(look = {}) {
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
   let bailT = 0, pushW = 0, slideA = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let leanA = 0, leanYaw = null;
+  const qz = new THREE.Quaternion(), FWD_Z = new THREE.Vector3(0, 0, 1);
+  function carveLean(s, dt, world) {
+    if (leanYaw === null) leanYaw = s.yaw;
+    let dy = s.yaw - leanYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+    leanYaw = s.yaw;
+    const riding = s.grounded && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
+    const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z), dy / dt) : 0;
+    leanA += (want - leanA) * Math.min(1, dt * 10);
+    return leanA;
+  }
   // arm springs: [x, y, z, elbow] angle and velocity per arm; slightly under-damped for follow-through
   const armP = [[0.7, 0, 0.2, 0.5], [-0.7, 0, 0.2, 0.5]], armV = [[0, 0, 0, 0], [0, 0, 0, 0]];
   const ARM_K = 140, ARM_D = 2 * Math.sqrt(ARM_K) * 0.72;
@@ -954,9 +988,17 @@ export function buildSkater(look = {}) {
     slideA += (slideT - slideA) * Math.min(1, dt * 12);
     qy.setFromAxisAngle(up, s.yaw + slideA);
     target.copy(qn).multiply(qy);
+    // carving: lean into the turn like the trucks make you (toeside or heelside). The lean grows with
+    // speed × turn rate (the sideways pull of the turn against gravity), the deck rolls a little on
+    // its trucks and the body takes the rest.
+    const lw = carveLean(s, dt, world);
+    if (lw) { qz.setFromAxisAngle(FWD_Z, -lw * 0.3); target.multiply(qz); }
     tilt.quaternion.slerp(target, Math.min(1, dt * (s.grounded ? 18 : 8)));
     // flips
     board.rotation.set(0, 0, 0);
+    // the pop: the back foot snaps the tail down and the board pivots up off it, nose high, then
+    // the front foot drags it level. Pivoting about the tail keeps the tail on the ground, not through it.
+    const pk = popKick(s);
     if (s.flip) {
       const p = Math.min(1, s.flip.t / s.flip.dur);
       const an = s.flip.spec.anim;
@@ -976,6 +1018,12 @@ export function buildSkater(look = {}) {
       board.rotation.set(gp.pitch + slope, gp.yaw, gp.roll, 'YXZ');
       board.position.set(0, gp.dy, gp.dz);
     } else if (!s.flip) board.position.set(0, 0, 0);
+    if (pk && !s.grind) {
+      const lead = s.switchStance ? -1 : 1, th = -POP_PITCH * pk * lead, zt = -0.4 * lead;
+      board.rotation.x += th;
+      board.position.y += zt * Math.sin(th);
+      board.position.z += zt - zt * Math.cos(th);
+    }
     // body: knees tuck for grabs and flips, eased so airs look caught rather than snapped
     tuckW += (((s.grab ? 0.85 : s.flip ? 0.5 : 0)) - tuckW) * Math.min(1, dt * 12);
     const c = Math.max(s.crouch || 0, tuckW);
@@ -1052,7 +1100,8 @@ export function buildSkater(look = {}) {
     if (s.manual) { board.rotation.z = 0; board.rotation.x = (s.manual.name === 'Nose Manual' ? 0.25 : -0.25) + s.manual.bal * 0.1; board.position.y = 0.05; }
     // bails: tumble
     bailT = s.bail > 0 ? Math.min(1, bailT + dt * 4) : Math.max(0, bailT - dt * 3);
-    body.rotation.z = -1.35 * bailT;
+    body.rotation.z = -1.35 * bailT - leanA * 0.7 * (1 - bailT);
+    body.position.y -= Math.abs(leanA) * 0.15;
     body.position.x = 0.4 * bailT;
     board.position.x = -0.5 * bailT;
     // feet last, once the board and body are posed: on the deck over the bolts, following the board

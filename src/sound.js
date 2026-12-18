@@ -8,6 +8,13 @@
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
 export const LEASE = 0.35;
+// wheel roar filter: 220 Hz at a crawl, rising 38 Hz per m/s, capped at 900 Hz (about 18 m/s)
+export const rollFreq = (speed) => Math.min(900, 220 + 38 * Math.max(0, speed));
+export const GRIND_TONE = {
+  rail: { freq: 2600, q: 6, gain: 0.12 },     // round or square metal rail: a bright ring
+  coping: { freq: 1700, q: 4, gain: 0.13 },   // steel pool coping: lower, rattly
+  ledge: { freq: 1100, q: 2.2, gain: 0.15 },  // waxed concrete or granite ledge: wide, gritty
+};
 const LOOPS = ['roll', 'grind', 'scrape', 'wind'];
 const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1 };
 
@@ -29,8 +36,8 @@ export class Sound {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = buf;
       this.master = ctx.createGain(); this.master.gain.value = 0.5; this.master.connect(ctx.destination);
-      this.rollG = this.loop(400, 'lowpass', 0);
-      this.grindG = this.loop(2600, 'bandpass', 0);
+      [this.rollG, this.rollF] = this.loop(400, 'lowpass', 0, true);
+      [this.grindG, this.grindF] = this.loop(2600, 'bandpass', 0, true);
       this.scrapeG = this.loop(900, 'bandpass', 0);       // powerslide: urethane scrubbing
       this.windG = this.loop(700, 'highpass', 0);         // rushing air on big airs
     } catch { this.ctx = null; }
@@ -78,11 +85,11 @@ export class Sound {
     return this;
   }
 
-  loop(freq, type, gain) {
+  loop(freq, type, gain, withFilter = false) {
     const ctx = this.ctx, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise; src.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = type === 'bandpass' ? 6 : 0.7;
     g.gain.value = gain; src.connect(f); f.connect(g); g.connect(this.master); src.start();
-    return g;
+    return withFilter ? [g, f] : g;
   }
 
   burst(freq, type, dur, vol) {
@@ -101,8 +108,17 @@ export class Sound {
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
   }
 
-  roll(speed) { this.set('roll', Math.min(0.35, speed / 30)); }
-  grind(on) { this.set('grind', on ? 0.12 : 0); }
+  // wheels: louder and brighter the faster you roll (a low hum crawling, a hiss at speed)
+  roll(speed) {
+    this.set('roll', Math.min(0.35, speed / 30));
+    const f = this.rollF; if (f && this.ctx) f.frequency.setTargetAtTime(rollFreq(speed), this.ctx.currentTime, 0.08);
+  }
+  // trucks on metal ring high, on a waxed concrete ledge they grit low, on pool coping in between
+  grind(on, rail = 'rail') {
+    this.set('grind', on ? GRIND_TONE[rail]?.gain ?? GRIND_TONE.rail.gain : 0);
+    const t = GRIND_TONE[rail] || GRIND_TONE.rail, f = this.grindF;
+    if (on && f && this.ctx) { f.frequency.setTargetAtTime(t.freq, this.ctx.currentTime, 0.01); f.Q.setTargetAtTime(t.q, this.ctx.currentTime, 0.01); }
+  }
   scrape(on) { this.set('scrape', on ? 0.16 : 0); }        // powerslide
   wind(v) { this.set('wind', Math.min(0.12, Math.max(0, v - 6) / 80)); }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked

@@ -391,7 +391,7 @@ function tryGrind(world, s, prev, ev) {
         s.flipQueue = null;
         s.pos = v3(q.x, q.y, q.z);
         const name = s.grind.name;
-        ev.push({ type: 'grindStart', name, air: s.air, height: s.air ? s.air.maxY - s.air.startY : 0 });
+        ev.push({ type: 'grindStart', name, rail: rail.kind || 'rail', air: s.air, height: s.air ? s.air.maxY - s.air.startY : 0 });
         s.air = null;
         return true;
       }
@@ -424,7 +424,7 @@ function grindStep(world, s, inp, dt, ev) {
     if (name !== g.name) {
       ev.push({ type: 'grindEnd', name: g.name, time: g.time, clean: true, pts: g.pts });
       g.name = name; g.pts = nt.pts; g.time = 0;
-      ev.push({ type: 'grindStart', name, air: null, height: 0 });
+      ev.push({ type: 'grindStart', name, rail: g.rail.kind || 'rail', air: null, height: 0 });
     }
   }
   // flip out of a grind: a flip or shove pressed on the rail waits for the pop off it
