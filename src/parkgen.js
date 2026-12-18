@@ -1,7 +1,32 @@
 // Builds a skate spot on a real footprint: measured/mapped features first, improvised ones only to fill the gaps.
 // Pure and deterministic: the same inputs and seed always give the same park.
-import { box, wedge, bowl, quarter, poolShape, poolCoping, POOL_SHAPES } from './world.js';
+import { box, wedge, bowl, quarter, poolShape, poolCoping, POOL_SHAPES, pool, polyPart, polyFeature, turned, turnPt } from './world.js';
 import { rng } from './daily.js';
+import { minAreaRect } from './geo.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : NaN; };
+
+// Oriented box around points: centre, long side w along angle ang, short side d.
+export function orientedBox(pts) {
+  const r = minAreaRect(pts);
+  const c = Math.cos(r.ang), s = Math.sin(r.ang);
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const p of pts) { const u = p.x * c + p.z * s, v = -p.x * s + p.z * c; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  return { cx: um * c - vm * s, cz: um * s + vm * c, w: u1 - u0, d: v1 - v0, ang: r.ang };
+}
+// Corners of a w × d rectangle centred at (cx, cz), long side along ang.
+export function rectPts(cx, cz, w, d, ang) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([u, v]) => ({ x: cx + u * c - v * s, z: cz + u * s + v * c }));
+}
+// A mapped way: its points without the repeated closing point, and whether it is a closed area.
+export function wayShape(pts) {
+  const n = pts.length;
+  const closed = n >= 4 && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].z - pts[n - 1].z) < 0.05;
+  return { closed, pts: closed ? pts.slice(0, -1) : pts };
+}
 
 // Words in OSM tags that tell us what an element is.
 const KIND_WORDS = [
@@ -45,7 +70,7 @@ export function buildPark(opt) {
   const r = rng(opt.seed || 1);
   const rect = opt.rect;                              // {cx, cz, w, d} in local metres
   const X0 = rect.cx - rect.w / 2, X1 = rect.cx + rect.w / 2, Z0 = rect.cz - rect.d / 2, Z1 = rect.cz + rect.d / 2;
-  const features = [], rails = [], occ = [], placed = [];
+  const features = [], rails = [], occ = [], placed = [], solids = [];
   const notes = [];
   const blocked = opt.blocked || (() => false);       // e.g. measured LiDAR relief
   const free = (x0, x1, z0, z1, pad = 1.6) => {
@@ -55,6 +80,16 @@ export function buildPark(opt) {
     return true;
   };
   const claim = (x0, x1, z0, z1, kind, src) => { occ.push([x0, x1, z0, z1]); placed.push({ kind, src, x: (x0 + x1) / 2, z: (z0 + z1) / 2 }); };
+  const claimPts = (pts, kind, src, pad = 0.3) => {
+    const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
+    claim(Math.min(...xs) - pad, Math.max(...xs) + pad, Math.min(...zs) - pad, Math.max(...zs) + pad, kind, src);
+  };
+  // A solid block at any angle (ledges, stairs, decks): physics prism + a mesh, optional grind edges.
+  const prism = (pts, h, kind, edges = []) => {
+    features.push(polyFeature(pts, h, kind));
+    solids.push({ pts, h, kind });
+    for (const [a, b] of edges) rails.push({ kind: 'ledge', pts: [[a.x, h, a.z], [b.x, h, b.z]] });
+  };
   // Find room for a w×d footprint (tries both orientations).
   const spotFor = (w, d) => {
     for (let t = 0; t < 140; t++) {
@@ -175,41 +210,205 @@ export function buildPark(opt) {
     return true;
   }
 
-  // 1) mapped elements with real positions
+  // 1) mapped elements with real positions: real outline, length, angle and (where tagged) height
+  const centre = { x: rect.cx, z: rect.cz };
+  const mappedKinds = [];
   let mappedCount = 0;
   for (const m of opt.mapped || []) {
-    const pts = m.pts;
-    if (!pts || !pts.length) continue;
+    if (!m.pts || !m.pts.length) continue;
+    const before = occ.length;
+    let ok = true;
+    try { ok = placeMapped(m); } catch { ok = false; }
+    if (ok && occ.length > before) { mappedCount++; mappedKinds.push(m.kind); }
+  }
+
+  function placeMapped(m) {
+    const { closed, pts } = wayShape(m.pts);
+    const t = m.tags || {};
+    const tagH = num(t.height);
     const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
     const ex = Math.max(...xs) - Math.min(...xs), ez = Math.max(...zs) - Math.min(...zs);
     const rot = ez > ex;
-    const len = Math.max(2, Math.hypot(ex, ez));
-    let ok = true;
-    const before = occ.length;
-    try {
-      if (m.kind === 'ledge') make.ledge(cx, cz, rot, Math.min(len, 20), m.height || 0.45, 'osm');
-      else if (m.kind === 'rail') make.rail(cx, cz, rot, Math.min(len, 16), 'osm');
-      else if (m.kind === 'steps') {
-        const a = pts[0], b = pts[pts.length - 1];
+    const ob = pts.length >= 3 ? orientedBox(pts) : null;
+    const line = pts.length >= 2 && !closed;
+    const a = pts[0], b = pts[pts.length - 1];
+    const lineAng = line ? Math.atan2(b.z - a.z, b.x - a.x) : 0;
+    const lineLen = line ? Math.hypot(b.x - a.x, b.z - a.z) : 0;
+    // which way faces the middle of the park (riders come from there)
+    const towardCentre = (x, z, ang) => ((centre.x - x) * Math.cos(ang) + (centre.z - z) * Math.sin(ang) >= 0 ? 1 : -1);
+
+    if (m.kind === 'rail') {
+      if (pts.length < 2) { make.rail(cx, cz, rot, 6, 'osm'); return true; }
+      const h = Number.isFinite(tagH) ? clamp(tagH, 0.25, 1.2) : 0.55;
+      const path = closed && ob ? [rectPts(ob.cx, ob.cz, ob.w, 0, ob.ang)[0], rectPts(ob.cx, ob.cz, ob.w, 0, ob.ang)[1]] : pts;
+      rails.push({ kind: 'rail', pts: path.map((p) => [p.x, h, p.z]) });
+      claimPts(path, 'rail', 'osm');
+      return true;
+    }
+    if (m.kind === 'ledge') {
+      const h = Number.isFinite(tagH) ? clamp(tagH, 0.15, 1.2) : m.height ? clamp(m.height, 0.15, 1.2) : 0.45;
+      if (closed && ob && ob.w > 0.5) {
+        const r = rectPts(ob.cx, ob.cz, ob.w, Math.max(0.3, ob.d), ob.ang);
+        const edges = ob.d < 2.5 ? [[r[0], r[1]], [r[3], r[2]]] : [[r[0], r[1]], [r[1], r[2]], [r[3], r[2]], [r[0], r[3]]];
+        prism(r, h, 'ledge', edges.map(([p, q]) => [p, q]));
+        claimPts(r, 'ledge', 'osm');
+        return true;
+      }
+      if (!line) { make.ledge(cx, cz, rot, 6, h, 'osm'); return true; }
+      const wdt = clamp(num(t.width) || 0.6, 0.3, 3);
+      let any = false;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i], q = pts[i + 1], L = Math.hypot(q.x - p.x, q.z - p.z);
+        if (L < 0.5) continue;
+        const ang = Math.atan2(q.z - p.z, q.x - p.x);
+        const r = rectPts((p.x + q.x) / 2, (p.z + q.z) / 2, L, wdt, ang);
+        prism(r, h, 'ledge', [[r[0], r[1]], [r[3], r[2]]]);
+        claimPts(r, 'ledge', 'osm');
+        any = true;
+      }
+      return any;
+    }
+    if (m.kind === 'steps') {
+      if (!line || lineLen < 1) {
         const down = rot ? Math.sign(b.z - a.z) || 1 : Math.sign(b.x - a.x) || 1;
         make.stairs(cx, cz, rot, 'osm', m.incline === 'up' ? -down : down);
-      } else if (m.kind === 'bowl') make.bowl(cx, cz, Math.max(3.5, Math.min(9, Math.sqrt(m.area / Math.PI) || 5)), 'osm');
-      else if (m.kind === 'halfpipe') make.halfpipe(cx, cz, rot, 'osm', Math.max(3, Math.min(8, len - 10)));
-      else if (m.kind === 'quarter') {
-        const toward = Math.abs(cx - X0) < Math.abs(cx - X1) ? '-x' : '+x';
-        make.quarter(cx, cz, toward, Math.max(4, Math.min(12, rot ? ez : ex)), 3, 2.2, 'osm');
-      } else if (m.kind === 'funbox') make.funbox(cx, cz, rot, 'osm');
-      else if (m.kind === 'ramp') make.kicker(cx, cz, rot, 'osm');
-      else ok = false;
-    } catch { ok = false; }
-    if (ok && occ.length > before) mappedCount++;
+        return true;
+      }
+      // OSM draws steps along the way; incline=up means the way climbs, so the top is its far end
+      const up = m.incline === 'up' || t.incline === 'up';
+      const top = up ? b : a;
+      const ang = up ? lineAng + Math.PI : lineAng;          // direction you go down
+      const len = clamp(lineLen, 1, 14);
+      const count = Math.round(clamp(num(t.step_count) || len / 0.33, 2, 16));
+      const rise = Number.isFinite(tagH) ? clamp(tagH / count, 0.1, 0.2) : 0.15;
+      const H = count * rise, tread = len / count;
+      const width = clamp(num(t.width) || 3, 1.2, 8);
+      const c = Math.cos(ang), s = Math.sin(ang);
+      const P = (u, v) => ({ x: top.x + u * c - v * s, z: top.z + u * s + v * c });
+      const R4 = (u0, u1, v0, v1) => [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)];
+      const deck = 3, half = width / 2 + 0.7;
+      const plat = R4(-deck, 0, -half, half);
+      prism(plat, H, 'ledge', [[plat[0], plat[1]], [plat[3], plat[2]]]);
+      for (let i = 0; i < count - 1; i++) prism(R4(i * tread, (i + 1) * tread, -width / 2, width / 2), H - (i + 1) * rise + 0.0001, 'step');
+      // handrails: where tagged (handrail:left/right/center), else one down the left side
+      const sides = [];
+      if (t['handrail:center'] === 'yes') sides.push(0);
+      if (t['handrail:left'] === 'yes') sides.push(-1);
+      if (t['handrail:right'] === 'yes') sides.push(1);
+      if (!sides.length && t.handrail !== 'no') sides.push(-1);
+      for (const sd of sides) {
+        const v = sd * (width / 2 + 0.15);
+        const p0 = P(-deck + 1, v), p1 = P(0, v), p2 = P(len, v);
+        rails.push({ kind: 'rail', pts: [[p0.x, H + 0.85, p0.z], [p1.x, H + 0.85, p1.z], [p2.x, 0.85, p2.z]] });
+      }
+      claimPts([...plat, ...R4(0, len, -half, half)], 'steps', 'osm', 0.2);
+      return true;
+    }
+    if (m.kind === 'bowl') {
+      if (closed && pts.length >= 3 && (m.area || 0) >= 12) {
+        // the real outline: the coping follows the mapped edge, deep end at the far end of its long axis
+        const size = Math.min(ob.w, ob.d);
+        const D = Number.isFinite(num(t.depth)) ? clamp(num(t.depth), 0.8, 4) : clamp(size * 0.28, 1.2, 2.8);
+        const cA = Math.cos(ob.ang) * ob.w * 0.4, sA = Math.sin(ob.ang) * ob.w * 0.4;
+        const Rr = clamp(size * 0.35, 1.4, 2.6);
+        const f = pool([polyPart(pts)], { k: 0.01, shallow: [ob.cx + cA, ob.cz + sA], deep: [ob.cx - cA, ob.cz - sA], D0: D * 0.75, D1: D, R0: Rr, R1: Rr, shape: 'mapped' });
+        features.push(f);
+        rails.push({ kind: 'coping', pts: pts.map((p) => [p.x, 0, p.z]), loop: true });
+        claim(f.bx0, f.bx1, f.bz0, f.bz1, 'bowl', 'osm');
+        return true;
+      }
+      make.bowl(cx, cz, Math.max(3.5, Math.min(9, Math.sqrt(m.area / Math.PI) || 5)), 'osm');
+      return true;
+    }
+    if ((m.kind === 'quarter' || m.kind === 'halfpipe' || m.kind === 'ramp' || m.kind === 'funbox') && !(closed && ob && ob.w >= 1.5)) {
+      // a point or a line: no outline to follow, keep the old snapped placement
+      if (m.kind === 'halfpipe') make.halfpipe(cx, cz, rot, 'osm', Math.max(3, Math.min(8, Math.hypot(ex, ez) - 10)));
+      else if (m.kind === 'quarter') make.quarter(cx, cz, Math.abs(cx - X0) < Math.abs(cx - X1) ? '-x' : '+x', Math.max(4, Math.min(12, rot ? ez : ex)), 3, 2.2, 'osm');
+      else if (m.kind === 'funbox') make.funbox(cx, cz, rot, 'osm');
+      else make.kicker(cx, cz, rot, 'osm');
+      return true;
+    }
+    // ---- areas with a real outline: built in the outline's own frame and turned to its real angle ----
+    // a quarter of height H fitted into `room` metres of run: radius 3 m unless the room is short
+    const fitQuarter = (room, Hwant) => {
+      let R = 3, H = Math.min(Hwant, R);
+      const Lof = (R0, H0) => Math.sqrt(R0 * R0 - (R0 - H0) ** 2);
+      while (Lof(R, H) > room && H > 0.6) H -= 0.05;
+      return { R, H, L: Lof(R, H) };
+    };
+    const deckOn = (f, u0, u1, v0, v1, H) => {
+      const r = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => { const w = turnPt(f, [u, 0, v]); return { x: w[0], z: w[2] }; });
+      if (u1 - u0 > 0.1) prism(r, H, 'ledge');
+    };
+    if (m.kind === 'quarter') {
+      // rises across the short side, away from the middle of the park; the long side is its width
+      const ang0 = ob.ang + Math.PI / 2;
+      const ang = towardCentre(ob.cx, ob.cz, ang0) > 0 ? ang0 + Math.PI : ang0;   // +u points away from the middle
+      const q = fitQuarter(Math.max(0.8, ob.d - 0.6), Number.isFinite(tagH) ? clamp(tagH, 0.6, 4) : 2.2);
+      const inner = quarter(-ob.d / 2, '+x', -ob.w / 2, ob.w / 2, q.R, q.H, 0);
+      const f = turned(inner.features[0], ob.cx, ob.cz, ang);
+      features.push(f);
+      rails.push({ kind: 'coping', pts: inner.rails[0].pts.map((p) => turnPt(f, p)) });
+      deckOn(f, -ob.d / 2 + q.L, ob.d / 2, -ob.w / 2, ob.w / 2, q.H);
+      claim(f.bx0, f.bx1, f.bz0, f.bz1, 'quarter', 'osm');
+      return true;
+    }
+    if (m.kind === 'halfpipe') {
+      // two quarters facing each other along the long side; flat bottom in the middle
+      const want = Number.isFinite(tagH) ? clamp(tagH, 0.6, 4) : ob.w > 14 ? 2.6 : 1.6;
+      const deck = ob.w > 10 ? 1.5 : 0.8;
+      const q = fitQuarter(Math.max(0.8, (ob.w - 2 * deck - 1.5) / 2), want);
+      const flat = Math.max(0.5, ob.w - 2 * (q.L + deck));
+      for (const dir of ['+x', '-x']) {
+        const sgn = dir === '+x' ? 1 : -1;
+        const inner = quarter(sgn * flat / 2, dir, -ob.d / 2, ob.d / 2, q.R, q.H, 0);
+        const f = turned(inner.features[0], ob.cx, ob.cz, ob.ang);
+        features.push(f);
+        rails.push({ kind: 'coping', pts: inner.rails[0].pts.map((p) => turnPt(f, p)) });
+        const lip = sgn * (flat / 2 + q.L);
+        deckOn(f, Math.min(lip, sgn * ob.w / 2), Math.max(lip, sgn * ob.w / 2), -ob.d / 2, ob.d / 2, q.H);
+      }
+      claimPts(rectPts(ob.cx, ob.cz, ob.w, ob.d, ob.ang), 'halfpipe', 'osm', 0.2);
+      return true;
+    }
+    if (m.kind === 'ramp') {
+      // a bank or kicker: rises along its long side toward the park's edge
+      const H = Number.isFinite(tagH) ? clamp(tagH, 0.2, 3) : clamp(ob.w * 0.25, 0.4, 1.2);
+      const ang = towardCentre(ob.cx, ob.cz, ob.ang) > 0 ? ob.ang + Math.PI : ob.ang;
+      const f = turned(wedge(-ob.w / 2, ob.w / 2, -ob.d / 2, ob.d / 2, 'x', 0, H), ob.cx, ob.cz, ang);
+      features.push(f);
+      claim(f.bx0, f.bx1, f.bz0, f.bz1, 'ramp', 'osm');
+      return true;
+    }
+    if (m.kind === 'funbox') {
+      // up ramp, a grindable top, down ramp, across the real footprint
+      const H = Number.isFinite(tagH) ? clamp(tagH, 0.2, 1.5) : clamp(ob.w * 0.09, 0.3, 0.8);
+      const ramp = Math.min(ob.w * 0.33, Math.max(0.6, H * 3.5));
+      const topHalf = ob.w / 2 - ramp;
+      const up = turned(wedge(-ob.w / 2, -topHalf, -ob.d / 2, ob.d / 2, 'x', 0, H), ob.cx, ob.cz, ob.ang);
+      const dn = turned(wedge(topHalf, ob.w / 2, -ob.d / 2, ob.d / 2, 'x', H, 0), ob.cx, ob.cz, ob.ang);
+      features.push(up, dn);
+      if (topHalf > 0.05) {
+        const r = rectPts(ob.cx, ob.cz, topHalf * 2, ob.d, ob.ang);
+        prism(r, H, 'ledge', [[r[0], r[1]], [r[3], r[2]]]);
+      }
+      claimPts(rectPts(ob.cx, ob.cz, ob.w, ob.d, ob.ang), 'funbox', 'osm', 0.2);
+      return true;
+    }
+    return false;
   }
   if (mappedCount) notes.push(`${mappedCount} feature${mappedCount > 1 ? 's' : ''} placed where OpenStreetMap maps ${mappedCount > 1 ? 'them' : 'it'}`);
 
   // 2) inventory listed on the park (real kinds, improvised positions)
+  // the list says what the park has; anything already placed from the map is that same item, not another one
   let invCount = 0;
-  for (const kind of opt.equipment || []) if (placeKind(kind, 'inventory')) invCount++;
+  const left = mappedKinds.slice();
+  for (const kind of opt.equipment || []) {
+    const i = left.indexOf(kind);
+    if (i >= 0) { left.splice(i, 1); continue; }
+    if (placeKind(kind, 'inventory')) invCount++;
+  }
   if (invCount) notes.push(`${invCount} feature${invCount > 1 ? 's' : ''} from the park's mapped equipment list`);
 
   // 3) improvise to fill the rest, unless measured terrain already gives the park its shape
@@ -228,7 +427,8 @@ export function buildPark(opt) {
     }
     if (!lidar) plan.push('quarter', 'quarter');
     plan.push('ledge', 'rail', 'funbox', 'steps', 'ledge', 'ramp', 'rail', 'ledge', 'funbox', 'ramp');
-    const budget = known > 3 ? 3 : 14;
+    // a park mapped in detail is built as it is: nothing invented between its real features
+    const budget = mappedCount >= 3 ? 0 : known > 3 ? 3 : 14;
     for (const k of plan) {
       if (genCount >= budget) break;
       if (placeKind(k, 'gen')) genCount++;
@@ -247,7 +447,7 @@ export function buildPark(opt) {
     if (free(X0 + 0.5, X0 + 2.5, z - 0.8, z + 0.8, 0.2)) { start = { x: X0 + 1.5, z, yaw: Math.PI / 2, speed: 2 }; break; }
   }
   return {
-    features, rails, gates, start, quality, notes, placed,
+    features, rails, gates, start, quality, notes, placed, solids,
     bounds: [X0 - 4, X1 + 4, Z0 - 4, Z1 + 4], center: [rect.cx, rect.cz],
   };
 }

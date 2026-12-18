@@ -571,7 +571,7 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
     const w = this.world, pos = [], col = [];
-    const shade = { curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3] };
+    const shade = { curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(...cl); };
     for (const sb of geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
