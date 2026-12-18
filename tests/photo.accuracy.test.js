@@ -2,7 +2,7 @@
 // never leaves the room, shots are sharper than the screen with the same framing, and the stamp fits.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POSES, poseById, LIGHTS, lightById, TARGET, targetFor, fitDist, ORBIT, orbitPos, roomReach, clampOrbit, orbitFrom, snapSize, shotFov, stampLayout, stampLines, photoName } from '../src/photo.js';
+import { POSES, poseById, LIGHTS, lightById, TARGET, targetFor, fitDist, ORBIT, orbitPos, roomReach, clampOrbit, orbitFrom, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from '../src/photo.js';
 import { ROOM, PLINTH } from '../src/room.js';
 import { GRABS, GRAB_SPECIAL } from '../src/tricks.js';
 
@@ -113,4 +113,11 @@ test('the opening shot fits the whole skater on a desktop, a phone and a landsca
     assert.ok(1.2 / d >= t * 0.5 || 0.65 / d >= t * aspect * 0.5, 'and fills at least half the frame one way');
   }
   assert.ok(fitDist(55, 0.4) > fitDist(55, 1.6), 'a narrow screen stands back further');
+});
+
+test('the photo frames the screen above the bar, or beside it when the bar runs down the side', () => {
+  assert.deepEqual(photoFree(1280, 800, null), { x: 0, y: 0, w: 1280, h: 800, W: 1280, H: 800 });
+  assert.deepEqual(photoFree(412, 923, { left: 8, top: 780, width: 396, height: 135 }), { x: 0, y: 0, w: 412, h: 776, W: 412, H: 923 });
+  assert.deepEqual(photoFree(923, 412, { left: 665, top: 8, width: 250, height: 396 }), { x: 0, y: 0, w: 661, h: 412, W: 923, H: 412 });
+  assert.equal(photoFree(400, 300, { left: 0, top: 50, width: 400, height: 150 }).h, 120, 'never squeezed below 120 px');
 });

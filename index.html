@@ -96,6 +96,17 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #tut p{margin:6px 0 8px;font-size:16px;line-height:1.4}#tut kbd{background:rgba(255,255,255,.14);border-radius:5px;padding:1px 6px;font:700 13px Manrope}
 .tut-dots{display:flex;gap:6px}.tut-dots i{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.15)}.tut-dots i.on{background:var(--lime)}.tut-dots i.now{background:rgba(200,255,46,.45)}
 #tut.flash{animation:tutf .5s}#touch .tut-hi{box-shadow:0 0 0 3px var(--lime),0 0 22px rgba(200,255,46,.6)}@keyframes tutf{0%{box-shadow:0 0 0 0 rgba(200,255,46,.8)}100%{box-shadow:0 0 0 14px rgba(200,255,46,0)}}
+/* instant replay: letterbox bars, a tag, the live HUD out of the way */
+#rBars,#rTag{display:none}
+body.replaying #rBars{display:block;position:absolute;inset:0}
+#rBars i{position:absolute;left:0;right:0;height:9vh;background:#000;opacity:.82}#rBars i:first-child{top:0}#rBars i:last-child{bottom:0}
+body.replaying #rTag{display:block;position:absolute;left:calc(16px + var(--sal));bottom:calc(9vh + 12px + var(--sab));font:800 15px Manrope,system-ui,sans-serif;letter-spacing:.18em;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+#rTag b{color:var(--lime)}#rTag #rRate{font-size:12px;letter-spacing:.1em;color:#ffb15a}
+#rTag .rProg{width:180px;height:3px;background:rgba(255,255,255,.25);border-radius:2px;margin:6px 0 4px}#rTag .rProg i{display:block;height:100%;width:0;background:var(--lime);border-radius:2px}
+#rTag small{display:block;font:600 11px Manrope,system-ui,sans-serif;letter-spacing:.04em;color:var(--dim)}
+body.touch #rTag small{display:none}
+body.replaying #combo,body.replaying #meters,body.replaying #hud .tc,body.replaying #hud .tr,body.replaying #hud .tl,body.replaying #touch,body.replaying #feed{visibility:hidden}
+body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
 @media(prefers-reduced-motion:reduce){#tut.flash{animation:none}}
 @media(max-width:700px){#tut{left:calc(8px + var(--sal));transform:none;width:calc(100% - 96px - var(--sal) - var(--sar,0px));top:calc(78px + var(--sat));padding:10px 12px}#tut p{font-size:14px}#tut .tut-h{font-size:10px}}
 #landTag{font:800 13px Manrope;letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .4s;margin-top:2px}#landTag.show{opacity:1;transition:none}#landTag.perfect{color:var(--lime)}#landTag.sloppy{color:#ffb15a}
@@ -188,9 +199,11 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 /* phones (Bradley, Dec 18 2026: "The mobile versions of the projects should be lossless"): every tool a desktop
    player has stays on screen, clear of the thumb controls, the HUD and the system bars */
+@media(orientation:portrait){body.touch #tools button{min-height:37px}}
 @media(orientation:portrait) and (max-height:880px){body.touch #tools button{min-height:34px}}
 @media(orientation:landscape) and (max-height:500px){
   body.touch #tools{display:grid;grid-template-columns:repeat(2,58px);top:calc(92px + var(--sat))}
+  body.touch #tools button{min-height:36px}
   body.touch #tbtns{right:calc(140px + var(--sar))}
   body.touch #hud .tc{top:calc(14px + var(--sat));width:200px}
   body.touch #meters{width:170px}
@@ -257,8 +270,9 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 .gp-row{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}.gp-row::-webkit-scrollbar{display:none}
 .gp-row button{flex:none;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:700 12px Manrope;cursor:pointer}.gp-row button.on{background:var(--lime);color:#10140a;border-color:var(--lime)}
 .gp-act{display:flex;align-items:center;gap:8px}.gp-act span{flex:1;text-align:center;font:600 11px Manrope;color:var(--dim)}.gp-act .btn{min-height:42px}
+@media (max-height:500px) and (orientation:landscape){#locker.photo #gPhotoBar{left:auto;right:8px;top:8px;bottom:8px;transform:none;width:250px;overflow:auto;align-content:start}#locker.photo .gp-row{flex-wrap:wrap}#locker.photo .gp-act{flex-wrap:wrap}#locker.photo .gp-act span{order:3;flex-basis:100%}}
 #gShot{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:12px;padding:16px;background:rgba(5,6,14,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-#gShot img{max-width:100%;max-height:calc(100% - 80px);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);border:1px solid var(--line)}
+#gShot img{max-width:100%;max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);border:1px solid var(--line)}
 #gShot>div{display:flex;gap:8px}#gShot .btn{min-height:44px;text-decoration:none;display:inline-flex;align-items:center;color:var(--ink)}#gShot .btn.go{color:#10140a}
 /* ---- Profile page (src/profilepage.js) ---- */
 #profile .glass{width:min(860px,100%)}
@@ -320,6 +334,8 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 </div></div>
 
 <div id="hud" class="hide">
+  <div id="rBars" aria-hidden="true"><i></i><i></i></div>
+  <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint">Z or Esc to skip · C to change the shot</small></div>
   <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div></div>
   <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul></div>
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
@@ -338,6 +354,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
     <button id="tMoves" title="Every trick and its input">Tricks<kbd>T</kbd></button>
     <button id="tCam" title="Change camera">Cam<kbd>C</kbd></button>
     <button id="tPhoto" title="Take a photo">Photo<kbd>P</kbd></button>
+    <button id="tReplay" title="Watch your last line again" aria-pressed="false">Replay<kbd>Z</kbd></button>
     <button id="tCrew" title="Party up with friends, or skate with others here">Party<kbd>N</kbd></button>
     <button id="tLink" title="Copy a link to this spot">Link</button>
     <button id="tLocker" title="Gear and achievements">Locker<kbd>G</kbd></button>
