@@ -3,16 +3,41 @@ import { IMAGERY_URL, TERRAIN_URL, parksInBBox, searchPlace } from './geodata.js
 import { FEATURED, snapFeatured } from './featured.js';
 
 const INDEX_URL = 'data/parks.json', CITIES_URL = 'data/cities.json';
+export const MAPLIBRE_URL = 'vendor/maplibre-gl.js';
+function loadScript(src) {
+  return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error('script ' + src)); document.head.appendChild(sc); });
+}
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class Globe {
-  constructor(el, { onSkate, onStatus }) {
+  // lazy: build the map only when start() is called. A link straight into a park (#stoner, #daily,
+  // an invite) skates first: MapLibre's 800 kB script, its tiles and the 30k-park index would
+  // otherwise load and render behind the loading screen, fighting the park for CPU and network
+  // (phone profile: 9.4 s to skating with the globe, 6.3 s without).
+  constructor(el, { onSkate, onStatus, lazy = false }) {
+    this.el = el;
     this.onSkate = onSkate;
     this.onStatus = onStatus || (() => {});
     this.parks = new Map();
     this.ok = false;
+    this.onView = null;
+    this.started = null;
+    if (!lazy) this.start();
+  }
+
+  // builds the globe once (loading MapLibre first if the page didn't); resolves when it's usable
+  start() {
+    if (!this.started) this.started = (window.maplibregl ? Promise.resolve() : loadScript(MAPLIBRE_URL)).catch(() => {}).then(() => this.build());
+    return this.started;
+  }
+
+  // while a park loads, the globe stops moving (a fly-in would keep fetching and drawing tiles)
+  quiet() { if (this.ok) try { this.map.stop(); } catch { /* not ready */ } }
+
+  build() {
+    const el = this.el;
     const ml = window.maplibregl;
     if (!ml) { this.onStatus('The globe could not load here.'); return; }
     try {
@@ -59,7 +84,6 @@ export class Globe {
     this.map.on('load', () => { if (this.visited) this.setVisited([...this.visited], this.starsOf); });
     // 3D terrain only when close enough to see it: cheaper on phones, and pins sit true on the globe
     this.map.on('zoomend', () => this.terrain());
-    this.onView = null;
     this.map.on('move', () => { if (this.onView) { const c = this.map.getCenter(); this.onView({ lng: c.lng, lat: c.lat, zoom: this.map.getZoom(), bearing: this.map.getBearing(), pitch: this.map.getPitch() }); } });
     this.loadIndex();
     for (const layer of ['world', 'cities']) {

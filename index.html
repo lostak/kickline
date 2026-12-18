@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#0f1433">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
+<script>if (!location.hash.slice(1)) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'vendor/maplibre-gl.js'; document.head.appendChild(l); }</script>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a skate video at golden hour, a little sci-fi: confident, playful, terse.
@@ -462,7 +463,6 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
   <div class="row"><button class="btn go" id="rCopy">Copy result</button><button class="btn" id="rAgain">Skate again</button><button class="btn" id="rMap">Map</button></div>
 </div></div>
 
-<script src="vendor/maplibre-gl.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
