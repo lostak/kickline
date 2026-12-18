@@ -1,11 +1,13 @@
-// The streets around a park: curbs along real roads, ledges on real low walls, benches,
-// handrails beside real stairs. Everything comes from OpenStreetMap; nothing is invented.
+// The streets around a park: sidewalks (curb height) along real roads, ledges on real low walls,
+// benches, handrails beside real stairs. Placement comes from OpenStreetMap; where a road does not
+// say whether it has sidewalks (most don't), it gets them on both sides, as most city streets do.
 import { polyFeature } from './world.js';
 import { ringOf } from './geodata.js';
 import { hashStr } from './geo.js';
 
 export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5 };
 export const CURB_H = 0.14;
+export const SIDEWALK_W = 2.2;     // curb face to the back of the sidewalk, metres
 const LIMITS = { curb: 2500, ledge: 600, bench: 300, rail: 400 };
 
 export function roadHalfWidth(t) {
@@ -16,6 +18,17 @@ export function roadHalfWidth(t) {
   const lanes = parseInt(t.lanes, 10);
   if (lanes > 0 && lanes < 10) return Math.max(base, lanes * 3.2) / 2;
   return base / 2;
+}
+
+// Which sides of a road have a sidewalk. OSM: sidewalk=both|left|right|no|separate (left/right
+// relative to the way's direction). Untagged roads get both, footways mapped apart (separate) too.
+export function sidewalkSides(t) {
+  const v = t.sidewalk || (t['sidewalk:both'] ? (t['sidewalk:both'] === 'no' ? 'no' : 'both') : null);
+  if (v === 'no' || v === 'none') return { left: false, right: false };
+  if (v === 'left') return { left: true, right: t['sidewalk:right'] === 'yes' };
+  if (v === 'right') return { left: t['sidewalk:left'] === 'yes', right: true };
+  const l = t['sidewalk:left'], rt = t['sidewalk:right'];
+  return { left: l !== 'no', right: rt !== 'no' };
 }
 
 // A thin quad strip either side of a segment, offset sideways by `off`.
@@ -42,7 +55,7 @@ function segDist(p, a, b) {
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false }) {
   const features = [], rails = [], solids = [];
-  const count = { curb: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { curb: 0, sidewalk: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -60,7 +73,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     const hw = roadHalfWidth(t);
     if (!hw || t.tunnel === 'yes' || t.bridge === 'yes' || t.area === 'yes' || t.layer && t.layer !== '0') continue;
     const pts = local(el);
-    if (pts.length > 1) roads.push({ pts, hw, id: el.id });
+    if (pts.length > 1) roads.push({ pts, hw, id: el.id, tags: t, walk: sidewalkSides(t) });
   }
   const CELL = 24, grid = new Map();
   roads.forEach((r, ri) => {
@@ -93,28 +106,37 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       const L = Math.hypot(b.x - a.x, b.z - a.z);
       if (L < 3) continue;
       for (const side of [-1, 1]) {
-        // walk the segment in 3 m pieces, keep runs that are clear of other roads and the park
+        // walk the segment in 3 m pieces; each piece gets a sidewalk, a bare curb or nothing,
+        // and runs of the same kind become one solid
         const n = Math.ceil(L / 3);
+        const dx = b.x - a.x, dz = b.z - a.z, nx = -dz / L, nz = dx / L;
+        const wantWalk = side < 0 ? r.walk.left : r.walk.right;
         let run = null;
         const flush = () => {
           if (run && run[1] - run[0] >= 2.5 && count.curb < LIMITS.curb) {
-            const p0 = { x: a.x + (b.x - a.x) * run[0] / L, z: a.z + (b.z - a.z) * run[0] / L };
-            const p1 = { x: a.x + (b.x - a.x) * run[1] / L, z: a.z + (b.z - a.z) * run[1] / L };
-            const pts = strip(p0, p1, side * (r.hw + 0.15), 0.3);
-            const dx = b.x - a.x, dz = b.z - a.z, nx = -dz / L, nz = dx / L, o = side * (r.hw + 0.15);
+            const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
+            const p1 = { x: a.x + dx * run[1] / L, z: a.z + dz * run[1] / L };
+            const wide = run[2] === 2, w = wide ? SIDEWALK_W : 0.3;
+            const pts = strip(p0, p1, side * (r.hw + w / 2), w);
+            const o = side * (r.hw + 0.05);
             const e0 = { x: p0.x + nx * o, z: p0.z + nz * o }, e1 = { x: p1.x + nx * o, z: p1.z + nz * o };
-            solid(pts, CURB_H, 'curb', { kind: 'curb', hidden: true, pts: [[e0.x, yAt(e0, CURB_H), e0.z], [e1.x, yAt(e1, CURB_H), e1.z]] });
+            solid(pts, CURB_H, wide ? 'sidewalk' : 'curb', { kind: 'curb', hidden: true, pts: [[e0.x, yAt(e0, CURB_H), e0.z], [e1.x, yAt(e1, CURB_H), e1.z]] });
             count.curb++;
+            if (wide) count.sidewalk++;
           }
           run = null;
         };
+        // a piece is clear at an offset when its start, middle and end all are
+        const clear = (s0, s1, off) => [s0 + 0.05, (s0 + s1) / 2, s1 - 0.05].every((sv) => {
+          const p = { x: a.x + dx * sv / L + nx * side * off, z: a.z + dz * sv / L + nz * side * off };
+          return inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
+        });
         for (let k = 0; k < n; k++) {
-          const s0 = (k / n) * L, s1 = ((k + 1) / n) * L, sm = (s0 + s1) / 2;
-          const c = { x: a.x + (b.x - a.x) * sm / L, z: a.z + (b.z - a.z) * sm / L };
-          const dx = b.x - a.x, dz = b.z - a.z;
-          const p = { x: c.x - dz / L * side * (r.hw + 0.15), z: c.z + dx / L * side * (r.hw + 0.15) };
-          const ok = inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
-          if (ok) { if (run) run[1] = s1; else run = [s0, s1]; } else flush();
+          const s0 = (k / n) * L, s1 = ((k + 1) / n) * L;
+          let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
+          if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
+          if (run && run[2] === st) run[1] = s1;
+          else { flush(); if (st) run = [s0, s1, st]; }
         }
         flush();
       }
@@ -170,5 +192,5 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       count.bench++;
     }
   }
-  return { features, rails, solids, count };
+  return { features, rails, solids, count, roads };
 }

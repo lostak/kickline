@@ -4,7 +4,8 @@ import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, 
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { ringOf, findPark, loadAround, loadTerrain, loadLidar, loadImagery } from './geodata.js';
-import { buildStreets } from './streets.js';
+import { buildStreets, SIDEWALK_W } from './streets.js';
+import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
@@ -15,6 +16,9 @@ const QUALITY = {
   generated: { label: 'Improvised', blurb: 'Real footprint, layout invented for fun' },
 };
 export { QUALITY };
+
+// Road paint differs by region: North America marks two-way centre lines in yellow.
+export function regionOf(lat, lon) { return lat > 14 && lon > -170 && lon < -50 ? 'na' : 'world'; }
 
 function buildingHeight(t) {
   if (t.height && parseFloat(t.height)) return Math.min(200, parseFloat(t.height));
@@ -128,7 +132,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal,
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
-  return { world, spot, frame, poly, buildings, trees, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -196,7 +200,29 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       surround.buildings = surround.buildings.filter((q) => !inBox(q) || (lvl.buildings.length === 0 && !pointInPoly(0, 0, q.pts)));
     }
   }
-  return { ...lvl, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial };
+  const trees = imagery ? lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 })).concat(canopyTrees(lvl, imagery, radius)) : lvl.trees;
+  return { ...lvl, trees, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial };
+}
+
+// Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
+// Never inside the park, a building, a road or its sidewalks, on a ramp, or on top of a mapped tree.
+export function canopyTrees(lvl, imagery, radius, pixels = null) {
+  try {
+    let data = pixels;
+    if (!data) {
+      const cv = imagery.canvas;
+      data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
+    }
+    const W = imagery.canvas.width, H = imagery.canvas.height;
+    const segs = [];
+    for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) segs.push({ a: r.pts[i], b: r.pts[i + 1], pad: r.hw + SIDEWALK_W + 0.4 });
+    for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 });
+    const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
+    const w = lvl.world;
+    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04;
+    const max = radius < RADIUS ? 900 : 2500;
+    return findTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max });
+  } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
 }
 
 // The terrain grid was sampled in an unrotated frame; wrap it to answer in another frame.

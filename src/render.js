@@ -106,6 +106,88 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
   return mat;
 }
 
+// A lumpy broadleaf crown: a few overlapping blobs with jittered corners, about 1 m in radius.
+function crownGeometry(detail = 1, blobs = 5) {
+  const r = rng(77), parts = [[0, 0, 0, 0.82], [0.42, -0.12, 0.18, 0.6], [-0.36, -0.08, -0.26, 0.62], [0.05, 0.34, -0.1, 0.58], [-0.1, -0.2, 0.42, 0.55]];
+  const pos = [];
+  for (const [x, y, z, k] of parts.slice(0, blobs)) {
+    const g = new THREE.IcosahedronGeometry(k, detail).toNonIndexed(), p = g.attributes.position;
+    const jit = new Map();
+    for (let i = 0; i < p.count; i++) {
+      const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+      if (!jit.has(key)) jit.set(key, 0.82 + r() * 0.32);
+      const j = jit.get(key);
+      pos.push(x + p.getX(i) * j, y + p.getY(i) * j * 0.9, z + p.getZ(i) * j);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Four stable 0..1 numbers for a tree at (x, z), so a tree looks the same on every visit.
+function treeHash(x, z) {
+  let a = (Math.round(x * 10) * 73856093) ^ (Math.round(z * 10) * 19349663);
+  const out = [];
+  for (let i = 0; i < 4; i++) { a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); a ^= a >>> 15; out.push((a >>> 0) / 4294967296); }
+  return out;
+}
+
+// Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
+const ROAD_LIFT = 0.06;
+
+// Points along a polyline no more than `step` apart, so ribbons follow the terrain.
+function densify(pts, step) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+  }
+  return out;
+}
+
+// A painted line `off` metres from a road's centre, `wd` wide; dashed (3 m paint, `dash` m gap) or solid.
+function ribbonLine(out, line, nrm, off, wd, dash, yb) {
+  let along = 0;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i], b = line[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+    const s0 = along; along += L;
+    const pieces = dash ? [] : [[0, L]];
+    if (dash) {
+      const per = 3 + dash;
+      for (let st = Math.ceil(s0 / per) * per - per; st < along; st += per) {
+        const p0 = Math.max(0, st - s0), p1 = Math.min(L, st + 3 - s0);
+        if (p1 > p0 + 0.05) pieces.push([p0, p1]);
+      }
+    }
+    for (const [p0, p1] of pieces) {
+      const t0 = p0 / L, t1 = p1 / L;
+      const n0 = [nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t0, nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t0];
+      const n1 = [nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t1, nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t1];
+      const c0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 }, c1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
+      const v = (c, n, o) => { const x = c.x + n[0] * o, z = c.z + n[1] * o; return [x, yb(x, z) + ROAD_LIFT + 0.012, z]; };
+      const A = v(c0, n0, off - wd / 2), B = v(c0, n0, off + wd / 2), C = v(c1, n1, off + wd / 2), D = v(c1, n1, off - wd / 2);
+      out.push(...A, ...B, ...C, ...A, ...C, ...D);     // counter-clockwise seen from above
+    }
+  }
+}
+
+// Asphalt in the shader (world space): aggregate grain, darker wheel tracks, patches and wear.
+function asphaltMaterial(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
+    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 p = vWp.xz; float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
+        vec3 c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
+        float gr = kH(floor(p * 70.0)); c += step(0.93, gr) * 0.05; c -= step(0.97, kH(floor(p * 70.0) + 3.0)) * 0.04;
+        float lat = abs(vRd.x); float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
+        float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
+        diffuseColor.rgb = c; }`);
+  };
+  return mat;
+}
+
 export class Scene3D {
   constructor(canvas, settings) {
     this.settings = settings;
@@ -166,6 +248,7 @@ export class Scene3D {
     if (level.geo) {
       this.buildGeoGround(level.geo);
       this.buildBuildings(level.geo);
+      this.buildRoads(level.geo);
       this.buildTrees(level.geo);
       this.buildStreetBits(level.geo);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
@@ -398,18 +481,113 @@ export class Scene3D {
     this.scene.fog.near = 260; this.scene.fog.far = Math.min(1950, S.R * 1.45);
   }
 
+  // Trees: mapped ones plus the ones read from the satellite photo (src/canopy.js), each sized to
+  // its real crown. Grouped into 8 pie slices x 2 rings so the camera skips what it can't see; the
+  // near ring gets lumpy, shadow-casting crowns, the far ring cheap ones without shadows.
   buildTrees(geo) {
-    if (!geo.trees.length) return;
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.22, 3, 6), new THREE.MeshStandardMaterial({ color: 0x5a4632 }), geo.trees.length);
-    const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.2, 1), new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.9, flatShading: true }), geo.trees.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = rng(5);
-    geo.trees.forEach((p, i) => {
-      const y = this.world.height(p.x, p.z), k = 0.8 + r() * 0.6;
-      m.compose(new THREE.Vector3(p.x, y + 1.5 * k, p.z), q, new THREE.Vector3(k, k, k)); trunk.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(p.x, y + 4.2 * k, p.z), q, new THREE.Vector3(k, k * 1.1, k)); crown.setMatrixAt(i, m);
-    });
-    trunk.castShadow = crown.castShadow = true;
-    this.L.add(trunk, crown);
+    const T = geo.trees || [];
+    if (!T.length) return;
+    const w = this.world, low = this.settings.quality === 'low';
+    const NEAR = 110, SECT = 8;
+    const geoms = {
+      crown: [crownGeometry(low ? 0 : 1, low ? 3 : 5), crownGeometry(0, 3)],
+      trunk: [new THREE.CylinderGeometry(0.1, 0.17, 1, 6, 1, true).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.1, 0.17, 1, 4, 1, true).translate(0, 0.5, 0)],
+    };
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: true });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4e3d2c, roughness: 1 });
+    const groups = new Map();
+    for (const t of T) {
+      const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
+      const sl = Math.min(SECT - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * SECT));
+      const key = ring * SECT + sl;
+      if (!groups.has(key)) groups.set(key, { ring, list: [] });
+      groups.get(key).list.push(t);
+    }
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+    for (const { ring, list } of groups.values()) {
+      const N = list.length;
+      const trunk = new THREE.InstancedMesh(geoms.trunk[ring], trunkMat, N);
+      const crown = new THREE.InstancedMesh(geoms.crown[ring], crownMat, N);
+      list.forEach((t, i) => {
+        const h = treeHash(t.x, t.z), cr = t.r || 2.4, y = w.height(t.x, t.z), stem = 1.6 + cr * 0.55 + h[0] * 0.8;
+        q.setFromAxisAngle(up, h[1] * Math.PI * 2);
+        m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(cr * 0.55 + 0.4, stem + cr * 0.5, cr * 0.55 + 0.4)); trunk.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(t.x, y + stem + cr * 0.62, t.z), q, new THREE.Vector3(cr, cr * (0.78 + h[2] * 0.3), cr)); crown.setMatrixAt(i, m);
+        col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09); crown.setColorAt(i, col);
+      });
+      trunk.computeBoundingSphere(); crown.computeBoundingSphere();
+      trunk.castShadow = crown.castShadow = ring === 0 && !low; crown.receiveShadow = ring === 0;
+      this.L.add(trunk, crown);
+    }
+  }
+
+  // Real roads drawn as asphalt with their lane markings, over the (blurry up close) photo.
+  buildRoads(geo) {
+    const roads = geo.roads || [];
+    if (!roads.length) return;
+    const w = this.world, yb = (x, z) => (w.base ? w.base(x, z) : 0);
+    const R = w.size + 20;
+    const pos = [], uv = [], idx = [], mk = { yellow: [], white: [] };
+    const US = geo.region === 'na';
+    for (const rd of roads) {
+      const line = densify(rd.pts, 2.5);
+      if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
+      const nrm = line.map((p, i) => {
+        const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
+        const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+        let nx = -dz / l, nz = dx / l, k = 1;
+        if (i > 0 && i < line.length - 1) {     // miter at a bend, capped so sharp corners don't spike
+          const d0x = p.x - a.x, d0z = p.z - a.z, l0 = Math.hypot(d0x, d0z) || 1;
+          const c = Math.abs((-d0z / l0) * nx + (d0x / l0) * nz);
+          k = Math.min(1.6, 1 / Math.max(0.3, c));
+        }
+        return [nx * k, nz * k];
+      });
+      // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
+      const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
+      let along = 0;
+      line.forEach((p, i) => {
+        if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
+        for (const sd of ACROSS) {
+          const x = p.x + nrm[i][0] * rd.hw * sd, z = p.z + nrm[i][1] * rd.hw * sd;
+          pos.push(x, yb(x, z) + ROAD_LIFT, z); uv.push(sd * rd.hw, along);
+        }
+      });
+      for (let i = 0; i < line.length - 1; i++) for (let c = 0; c < C - 1; c++) {
+        const a = base + i * C + c, b2 = a + C;
+        idx.push(a, a + 1, b2, a + 1, b2 + 1, b2);       // counter-clockwise seen from above
+      }
+      // markings: two-way roads get a centre line (yellow in North America, white elsewhere),
+      // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
+      const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
+      const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2;
+      if (!major || rd.hw < 3) continue;
+      if (!oneway) {
+        const c = US ? 'yellow' : 'white';
+        if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb); }
+        else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb);
+      } else if (lanes >= 2) {
+        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb);
+      }
+    }
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    asphaltMaterial(mat);
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1;
+    this.L.add(m);
+    for (const [c, arr] of Object.entries(mk)) {
+      if (!arr.length) continue;
+      const mg = new THREE.BufferGeometry();
+      mg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      mg.computeVertexNormals();
+      const mm = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: c === 'yellow' ? 0xd9a520 : 0xe8e6df, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      mm.receiveShadow = true; mm.renderOrder = 2;
+      this.L.add(mm);
+    }
   }
 
   buildFootprint(geo) {
@@ -570,11 +748,13 @@ export class Scene3D {
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
-    const w = this.world, pos = [], col = [];
-    const shade = { curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
-    const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(...cl); };
+    const w = this.world, pos = [], col = [], conc = [];
+    const shade = { sidewalk: [0.74, 0.73, 0.7], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    let cc = 0;
+    const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { col.push(...cl); conc.push(cc); } };
     for (const sb of geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
+      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' ? 1 : 0;      // poured concrete, with joints
       const top = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + sb.h, p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
       for (let i = 1; i < n - 1; i++) { tri(top[0], top[i + 1], top[i], cl); tri(top[0], top[i], top[i + 1], cl); }
@@ -587,8 +767,9 @@ export class Scene3D {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('conc', new THREE.Float32BufferAttribute(conc, 1));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), [0.72, 0.71, 0.68], 'conc'));
     m.castShadow = m.receiveShadow = true;
     this.L.add(m);
   }

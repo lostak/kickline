@@ -1,0 +1,81 @@
+// Sidewalks along real roads (src/streets.js) and the trees read from the photo around them (place.js).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H } from '../src/streets.js';
+import { makeFrame } from '../src/geo.js';
+import { World, featureHeight } from '../src/world.js';
+import { canopyTrees } from '../src/place.js';
+
+const frame = makeFrame(40, -105, 0);
+const way = (id, tags, pts) => ({ type: 'way', id, tags, geometry: pts.map(([x, z]) => frame.toGeo(x, z)) });
+const heightAt = (st, x, z) => { for (const f of st.features) { const h = featureHeight(f, x, z); if (h !== null) return h; } return 0; };
+
+test('sidewalk tags: untagged and both get two, left/right one, no gets none', () => {
+  assert.deepEqual(sidewalkSides({}), { left: true, right: true });
+  assert.deepEqual(sidewalkSides({ sidewalk: 'both' }), { left: true, right: true });
+  assert.deepEqual(sidewalkSides({ sidewalk: 'separate' }), { left: true, right: true });
+  assert.deepEqual(sidewalkSides({ sidewalk: 'no' }), { left: false, right: false });
+  assert.deepEqual(sidewalkSides({ sidewalk: 'left' }), { left: true, right: false });
+  assert.deepEqual(sidewalkSides({ sidewalk: 'right' }), { left: false, right: true });
+  assert.deepEqual(sidewalkSides({ 'sidewalk:both': 'no' }), { left: false, right: false });
+  assert.deepEqual(sidewalkSides({ 'sidewalk:right': 'no' }), { left: true, right: false });
+});
+
+test('an untagged street gets curb-height sidewalks 2.2 m deep on both sides; the road stays clear', () => {
+  const st = buildStreets({ around: [way(1, { highway: 'residential' }, [[-150, 0], [150, 0]])], frame, radius: 200 });
+  const hw = roadHalfWidth({ highway: 'residential' });
+  assert.ok(st.count.sidewalk >= 2);
+  for (const side of [-1, 1]) {
+    for (const d of [0.2, 1.1, SIDEWALK_W - 0.2]) assert.equal(heightAt(st, 20, side * (hw + d)), CURB_H, `side ${side} at ${d} m`);
+    assert.equal(heightAt(st, 20, side * (hw + SIDEWALK_W + 0.3)), 0, 'behind the sidewalk is ground');
+  }
+  assert.equal(heightAt(st, 20, 0), 0, 'the road itself is flat');
+  assert.equal(heightAt(st, 20, hw - 0.2), 0);
+  // the grind edge sits on the curb face
+  for (const r of st.rails) for (const p of r.pts) assert.ok(Math.abs(Math.abs(p[2]) - (hw + 0.05)) < 1e-6);
+  assert.equal(st.roads.length, 1);
+});
+
+test('sidewalk=no leaves bare curbs; sidewalk=right puts it on the right of travel only', () => {
+  const hw = roadHalfWidth({ highway: 'residential' });
+  const bare = buildStreets({ around: [way(1, { highway: 'residential', sidewalk: 'no' }, [[-150, 0], [150, 0]])], frame, radius: 200 });
+  assert.equal(bare.count.sidewalk, 0);
+  assert.equal(heightAt(bare, 20, hw + 0.15), CURB_H);
+  assert.equal(heightAt(bare, 20, hw + 1), 0);
+  // travelling east (+x); with x east and z south, the right-hand side is +z (south)
+  const one = buildStreets({ around: [way(1, { highway: 'residential', sidewalk: 'right' }, [[-150, 0], [150, 0]])], frame, radius: 200 });
+  assert.equal(heightAt(one, 20, hw + 1), CURB_H, 'south (right) side');
+  assert.equal(heightAt(one, 20, -(hw + 1)), 0, 'north (left) side');
+});
+
+test('sidewalks stop short of a crossing road and of the park', () => {
+  const around = [way(1, { highway: 'residential' }, [[-150, 0], [150, 0]]), way(2, { highway: 'residential' }, [[0, -150], [0, 150]])];
+  const inPark = (x, z) => x > 60 && x < 100 && z > 0 && z < 40;
+  const st = buildStreets({ around, frame, radius: 200, inPark });
+  const hw = roadHalfWidth({ highway: 'residential' });
+  for (let x = -hw + 0.3; x < hw; x += 0.5) assert.equal(heightAt(st, x, hw + 1), 0, `no sidewalk across the side road at x=${x}`);
+  for (let x = 62; x < 98; x += 2) assert.ok(!st.solids.some((s) => s.kind === 'sidewalk' && s.pts.some((p) => inPark(p.x, p.z))), 'no sidewalk in the park');
+});
+
+test('trees from the photo stay off the road, its sidewalks, the park and buildings', () => {
+  // the whole photo is canopy green: only the blocking decides where trees go
+  const W = 512, H = 512, data = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < W * H; i++) data.set([50, 76, 42, 255], i * 4);
+  const R = 120, uv = (x, z) => [(x + 128) / 256, 1 - (z + 128) / 256];
+  const imagery = { canvas: { width: W, height: H }, uv, mpp: 0.5 };
+  const st = buildStreets({ around: [way(1, { highway: 'residential' }, [[-150, 0], [150, 0]])], frame, radius: R });
+  const poly = [{ x: -20, z: 20 }, { x: 20, z: 20 }, { x: 20, z: 50 }, { x: -20, z: 50 }];
+  const bld = [{ pts: [{ x: 40, z: -40 }, { x: 70, z: -40 }, { x: 70, z: -20 }, { x: 40, z: -20 }], h: 10 }];
+  const lvl = { roads: st.roads, trees: [{ x: -60, z: -60 }], poly, buildings: bld, world: new World([], { size: R, extra: st.features, round: true }), spot: { id: 't' } };
+  const trees = canopyTrees(lvl, imagery, R, data);
+  assert.ok(trees.length > 40, `trees ${trees.length}`);
+  const hw = roadHalfWidth({ highway: 'residential' });
+  const pip = (x, z, p) => { let ins = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) ins = !ins; } return ins; };
+  for (const t of trees) {
+    assert.ok(Math.abs(t.z) > hw + SIDEWALK_W, `tree on the road or sidewalk at ${t.x},${t.z}`);
+    assert.ok(!pip(t.x, t.z, poly), 'tree in the park');
+    assert.ok(!pip(t.x, t.z, bld[0].pts), 'tree in a building');
+    assert.ok(Math.hypot(t.x + 60, t.z + 60) > 3, 'tree on top of a mapped tree');
+    assert.ok(Math.hypot(t.x, t.z) < R - 3, 'tree past the edge');
+  }
+});
