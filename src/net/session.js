@@ -1,15 +1,21 @@
 // A skate session: who's in it, their live skaters, and a shared feed of landed combos.
 import { encodeState, decodeState, Interp, poseKey, isActive } from './state.js';
+import { linkTone, linkLabel, roomTone } from './mesh.js';
 
 export const SEND_HZ = 12;           // moving, over the relay with one other rider
 export const DIRECT_HZ = 20;         // moving, peer to peer (costs the relay nothing)
 export const IDLE_MS = 1000;         // standing still: one keep-alive a second
-export const EVENT_GAP = 35;         // a trick starting or a landing goes out at once, at most this often
+export const EVENT_GAP = 35;
+export const SLACK = 4;              // ms: a send this close to due goes on this frame, not the next         // a trick starting or a landing goes out at once, at most this often
 // The free relay (Supabase Realtime) counts a broadcast once per receiver and allows 100 messages
 // a second for the whole project, 2 million a month. A room of n riders sending h times a second
 // costs n·n·h, so the rate comes down as the room fills (peer-to-peer links don't count).
 export const RELAY_BUDGET = 50;
 export const relayHz = (n) => Math.max(1, Math.min(SEND_HZ, RELAY_BUDGET / Math.max(1, n * n)));
+// With the peer-to-peer mesh only some riders use the relay. One relay message costs n (sent once,
+// received by the n-1 others); about k+1 riders are sending there (me and the k I can only reach
+// that way), so each of us gets BUDGET / ((k+1)·n). Everyone on the relay (k = n-1) is relayHz(n).
+export const relayHzMesh = (n, k) => (k <= 0 ? 0 : Math.max(1, Math.min(SEND_HZ, RELAY_BUDGET / Math.max(1, (k + 1) * n))));
 export const MAX_PLAYERS = 8;
 export const JAM_MS = 120000;        // a jam: most points in two minutes
 export const JAM_LEAD = 5000;        // countdown before it starts
@@ -36,10 +42,32 @@ export class Session {
     this.now = opts.now || (() => Date.now());
     this.onChange = opts.onChange || (() => {});
     this.lastSend = 0;
+    this.lastRelay = 0;
     this.clock = opts.clock || (() => performance.now());
+    this.status = 'live';            // the relay connection: live, or reconnecting (direct links carry on)
     transport.onMessage((m, from) => this.receive(m, from));
     transport.onPeers((list) => this.syncPeers(list));
+    if (transport.onStatus) transport.onStatus((st) => this.setStatus(st));
+    if (transport.onLinks) transport.onLinks(() => this.onChange('links'));
   }
+  setStatus(st) {
+    if (st === this.status) return;
+    const was = this.status; this.status = st;
+    if (st === 'live' && was !== 'live') { this.lastKey = null; this.downFor = this.clock() - (this.downAt || this.clock()); }   // back: say where we are at once
+    if (st !== 'live' && was === 'live') this.downAt = this.clock();
+    this.onChange('status');
+  }
+  // how each other rider is reached and how well: { route: direct|relay, rtt, loss, linking, stale, tone, label }
+  link(id, now = this.clock()) {
+    const p = this.peers.get(id);
+    const l = this.t.link ? this.t.link(id) : { route: this.t.direct && this.t.direct() ? 'direct' : 'relay', rtt: null, loss: 0 };
+    const stale = !!(p && p.interp.buf.length && p.interp.stale(now));
+    const out = { ...l, stale };
+    return { ...out, tone: linkTone(out), label: linkLabel(out) };
+  }
+  links(now = this.clock()) { return [...this.peers.keys()].map((id) => ({ id, ...this.link(id, now) })); }
+  // the whole room in one word for the HUD dot: good / ok / weak / bad
+  tone(now = this.clock()) { return roomTone(this.status, this.links(now)); }
   async join() { await this.t.join(this.room, this.me); this.joined = true; this.onChange('joined'); }
   leave() { if (this.joined) this.t.leave(); this.joined = false; this.peers.clear(); this.onChange('left'); }
 
@@ -79,21 +107,34 @@ export class Session {
   }
   addFeed(item) { this.feed.unshift({ ...item, at: Date.now() }); this.feed.length = Math.min(this.feed.length, 30); this.onChange('feed'); }
 
+  // riders reached over the relay right now (all of them without the mesh)
+  relayCount() {
+    if (this.t.relayPeers) return Math.min(this.peers.size, this.t.relayPeers());
+    return this.t.direct && this.t.direct() ? 0 : this.peers.size;
+  }
   // how often to send while moving: full rate peer to peer, a share of the relay budget otherwise
   sendHz() {
-    if (this.t.direct && this.t.direct()) return DIRECT_HZ;
-    return relayHz(this.peers.size + 1);
+    const k = this.relayCount();
+    return k === 0 ? DIRECT_HZ : relayHzMesh(this.peers.size + 1, k);
   }
   // Call every frame with the local skater. Nobody else here: nothing is sent at all. Standing
-  // still: a keep-alive a second. Moving: sendHz(). A trick starting, a landing or a bail: at once.
+  // still: a keep-alive a second. Moving: DIRECT_HZ over direct links, and the relay's share for
+  // riders only the relay reaches (paced separately). A trick starting, a landing or a bail: at once.
   tick(s) {
     if (!this.joined || !this.peers.size) return false;
     const now = this.clock();
-    const key = poseKey(s), since = now - this.lastSend;
-    const due = key !== this.lastKey ? since >= EVENT_GAP : since >= (isActive(s) ? 1000 / this.sendHz() : IDLE_MS);
-    if (!due) return false;
-    this.lastSend = now; this.lastKey = key;
-    this.t.send({ type: 's', d: encodeState(s, now) });
+    const key = poseKey(s), active = isActive(s), event = key !== this.lastKey;
+    const k = this.relayCount(), direct = this.peers.size - k;
+    // (SLACK: frames land a few ms either side of the interval; without it 20/s at 60 fps
+    // comes out as 15/s, every 4th frame, and 12/s as 10/s)
+    const due = (last, hz) => (event ? now - last >= EVENT_GAP : now - last >= (active ? 1000 / hz : IDLE_MS) - SLACK);
+    const dDirect = direct > 0 && due(this.lastSend, DIRECT_HZ);
+    const dRelay = k > 0 && due(this.lastRelay, relayHzMesh(this.peers.size + 1, k));
+    if (!dDirect && !dRelay) return false;
+    this.lastKey = key;
+    if (dDirect || !direct) this.lastSend = now;
+    if (dRelay) this.lastRelay = now;
+    this.t.send({ type: 's', d: encodeState(s, now) }, { direct: dDirect, relay: dRelay });
     this.sent = (this.sent || 0) + 1;
     return true;
   }

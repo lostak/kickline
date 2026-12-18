@@ -104,6 +104,19 @@ export class Party {
     this.lastFrom = new Map();       // id → when we last heard anything from them
     transport.onMessage((m, from) => this.receive(m, from));
     transport.onPeers((list) => this.syncPeers(list));
+    this.status = 'live';
+    if (transport.onStatus) transport.onStatus((st) => this.setStatus(st));
+  }
+  // the relay dropped and came back: whatever we said meanwhile was lost, so say it again now
+  // (the leader's state first, so nobody who stayed connected takes over a leader who was only away)
+  setStatus(st) {
+    if (st === this.status) return;
+    const was = this.status; this.status = st;
+    if (st === 'live' && was !== 'live' && this.joined) {
+      if (this.isLeader) this.broadcast();
+      this.sendHi();
+    }
+    this.onChange('status');
   }
 
   // ---- membership ----
