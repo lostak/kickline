@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Party, rankRows, successor, parsePartyHash, cleanOpts, cleanPlace, needsRound, lengthLabel, partyRoom, partyParkRoom,
-  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS,
+  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS, SKEW_AGE, SKEW_STEP, skewSample,
 } from '../src/net/party.js';
 
 // An in-memory room hub: presence lists and broadcast, delivered synchronously, per room.
@@ -430,28 +430,62 @@ test('a lost handover heals: the old leader repeats it until the new one speaks'
   assert.equal(a.handoff, null, 'stops repeating once Bo speaks as leader');
 });
 
-test('round clock: a first copy that arrived late is corrected by the next quick one; a late repeat never moves it', async () => {
+test('round clock: a copy that sat in a busy tab lands where a quick one would; a late first copy with no earlier word is corrected by the next quick one', async () => {
   const h = hub(), c = clocks();
   const a = await party(h, c, 'a', 'Ana', { create: true });
-  const b = await party(h, c, 'b', 'Bo', { code: a.code });
-  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code, off: -42000 });    // Bo's clock is 42 s behind
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });          // quick messages: Bo learns Ana's clock
+  assert.equal(b.skews.get('a').min, -42000, 'offset = clock difference + quickest trip (0 here)');
   // hold Ana's messages to model transit time (a busy tab, a slow link)
   const held = [];
   const send = a.t.send; a.t.send = (m) => held.push(JSON.parse(JSON.stringify(m)));
   const flush = () => { while (held.length) send(held.shift()); };
+  const lag = (p) => (p.round.end - (p === b ? -42000 : 0)) - a.round.end;   // on the one wall clock
   a.startRound();
   c.tick(700); flush();                                   // the first copy took 0.7 s
-  assert.equal(b.round.end - a.round.end, 700, 'first copy: Bo\'s clock is 0.7 s behind Ana\'s');
-  assert.equal(b.round.start - a.round.start, 700);
-  c.tick(BEAT_MS); a.broadcast(); flush();                // the next beat arrives at once
-  assert.equal(b.round.end, a.round.end, 'corrected to the exact end');
-  assert.equal(b.round.start, a.round.start, 'and the exact start');
+  assert.equal(lag(b), 700 * SKEW_AGE, 'placed at when Ana sent it: no 0.7 s lag (just the 3.5 ms creep)');
+  assert.equal(b.round.start + 42000 - a.round.start, 700 * SKEW_AGE);
   c.tick(BEAT_MS); a.broadcast(); c.tick(1200); flush();  // a slow repeat
-  assert.equal(b.round.end, a.round.end, 'a late copy never pushes it back');
+  assert.equal(lag(b), 700 * SKEW_AGE, 'a late copy never pushes it back');
   // the leader stopping the clock still goes through, and is announced
+  c.tick(BEAT_MS);                                        // live now
   b.events.length = 0;
   a.t.send = send;
   a.endRound();
-  assert.ok(b.round.end <= a.round.end);
+  assert.equal(b.round.end + 42000, a.round.end, 'stopped at the same moment');
   assert.ok(b.events.includes('round'));
+
+  // a member who has heard nothing from Ana yet: the late first copy can only be taken as now,
+  // and the next quick copy corrects it to the exact end
+  const h2 = hub(), c2 = clocks();
+  const x = await party(h2, c2, 'a', 'Ana', { create: true });
+  const y = await party(h2, c2, 'b', 'Bo', { code: x.code });
+  x.setPlace(PARK); x.setOpts({ mode: 'points', minutes: 2 });
+  y.skews.clear();
+  const held2 = []; const send2 = x.t.send; x.t.send = (m) => held2.push(JSON.parse(JSON.stringify(m)));
+  x.startRound();
+  c2.tick(700); while (held2.length) send2(held2.shift());
+  assert.equal(y.round.end - x.round.end, 700, 'first word at all: 0.7 s behind');
+  c2.tick(BEAT_MS); x.broadcast(); while (held2.length) send2(held2.shift());
+  assert.equal(y.round.end, x.round.end, 'corrected to the exact end');
+  assert.equal(y.round.start, x.round.start, 'and the exact start');
+});
+
+test('clock links: the quickest trip wins, a freak one ages out, a clock stepped back starts over, junk is ignored', () => {
+  let k = skewSample(null, 120, 0);
+  assert.deepEqual(k, { min: 120, at: 0 });
+  k = skewSample(k, 80, 1000);  assert.equal(k.min, 80, 'a quicker trip wins at once');
+  k = skewSample(k, 300, 2000); assert.equal(k.min, 80 + 1000 * SKEW_AGE, 'a slower one only lets it creep');
+  k = skewSample(k, 1000, 62000); assert.equal(k.min, 80 + 61000 * SKEW_AGE, '0.3 s a minute');
+  k = skewSample(k, NaN, 63000); assert.equal(k.min, 80 + 61000 * SKEW_AGE, 'junk changes nothing');
+  k = skewSample(k, 400 + SKEW_STEP, 64000); assert.equal(k.min, 400 + SKEW_STEP, 'stepped back: start over');
+  // a party message with junk ts still gets through, timed as now
+  const c = clocks();
+  const p = new Party({ send() {}, onMessage() {}, onPeers() {}, join: async () => {}, leave() {} }, { id: 'b', name: 'Bo' }, { timers: false, now: c.at() });
+  p.receive({ type: 'hi', at: null, ts: 'soon' }, 'a');
+  assert.equal(p.skews.has('a'), false);
+  assert.equal(p.sentAt('soon', 'a'), c.t);
+  p.receive({ type: 'hi', at: null, ts: c.t - 50 }, 'a');
+  assert.equal(p.sentAt(c.t - 1000, 'a'), c.t - 950, 'sent 1 s ago on its clock, plus the 50 ms quickest trip');
+  assert.equal(p.sentAt(c.t + 5000, 'a'), c.t, 'never later than now');
 });

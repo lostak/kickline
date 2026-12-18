@@ -142,7 +142,8 @@ try {
   // after the other took up to ~0.8 s on a starved runner, which made "time left" look different)
   const endAt = (page) => k(page, () => Date.now() + window.__kickline.crew.party.roundState().left);
   const endA = await endAt(A), endB = await endAt(B);
-  assert.ok(Math.abs(endA - endB) < 600, `clocks agree: rounds end ${endB - endA} ms apart`);
+  const skewB = await k(B, () => JSON.stringify([...window.__kickline.crew.party.skews]));
+  assert.ok(Math.abs(endA - endB) < 600, `clocks agree: rounds end ${endB - endA} ms apart (Bo's clock links ${skewB})`);
   // the leader ends it; after the grace both have the final standings, and Bo's panel shows them
   await k(A, () => window.__kickline.crew.open());
   await A.click('#ptyEnd');
