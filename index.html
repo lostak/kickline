@@ -60,6 +60,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .reg{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.reg summary{cursor:pointer;padding:10px 14px;font:700 15px "Chakra Petch",sans-serif;list-style:none;display:flex;justify-content:space-between}.reg summary::-webkit-details-marker{display:none}.reg summary span{color:var(--dim);font-weight:400}.reg[open] summary{color:var(--lime)}.regl{display:grid;gap:6px;padding:0 8px 8px}.regl .spot{padding:9px 12px}.regl .spot h3{font-size:16px}
 .spot .best{grid-column:1/-1;font-size:12px;color:var(--ink);opacity:.8}
 .party .phead{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}.party .phead b{font:700 20px "Chakra Petch",sans-serif;color:var(--lime);letter-spacing:.06em}.party .phead span{color:var(--dim);font-size:13px}
+/* connection quality: a dot (HUD tag, connection line) and a small label per rider */
+.nd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px;box-shadow:0 0 0 1.5px rgba(6,32,46,.55)}.nd.good{background:#2fd67b}.nd.ok{background:#c8ff2e}.nd.weak{background:#ffb020}.nd.bad{background:#ff4d3d;animation:ndb 1s ease-in-out infinite}@keyframes ndb{50%{opacity:.35}}
+.lk{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:8px;background:rgba(255,255,255,.07);color:var(--dim);white-space:nowrap}.lk.good{color:#2fd67b}.lk.ok{color:#c8ff2e}.lk.weak{color:#ffb020}.lk.bad{color:#ff4d3d}
+.netline{font-size:12px;color:var(--dim);margin:4px 0 6px;display:flex;align-items:center}
+@media (max-width:520px){.lk{max-width:96px;overflow:hidden;text-overflow:ellipsis;margin-left:6px;padding:1px 6px}}
 .party .lead{font-style:normal;color:var(--lime);margin-right:2px}.party .crew-list .st{margin-left:auto;font-size:12px;color:var(--dim)}.party .crew-list .btn{min-height:32px;padding:0 10px;font-size:12px;margin-left:6px}
 .party .pwhere{font-size:14px;margin:6px 2px}.party .pwhere b{color:var(--lime)}.party .pdesc{font-size:13px;color:var(--dim);margin:6px 2px}
 .popts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.popts label{display:grid;gap:4px;font-size:12px;color:var(--dim);font-weight:700}
@@ -432,6 +437,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
     <label for="sUnits">Speed units</label><select id="sUnits"><option value="kmh">km/h</option><option value="mph">mph</option></select>
     <label for="sQuality">Graphics<small>Lower it if the game stutters. Applies to the next park you load.</small></label><select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
     <label for="sAutoRes">Auto resolution<small>Lowers the render resolution a little when frames drop, so phones stay smooth.</small></label><input type="checkbox" id="sAutoRes">
+    <label for="sFps">Frame rate<small>Auto runs at your screen's full rate (up to 120 Hz) while it stays smooth, and holds a steady 60 when frames would stutter, the battery is low or the phone is hot.</small></label><select id="sFps"><option value="auto">Auto</option><option value="0">Full rate always</option><option value="60">60 fps</option><option value="30">30 fps (battery saver)</option></select>
     <label for="sSteer">Steering response<small>Higher turns and spins faster.</small></label><input type="range" id="sSteer" min="0.6" max="1.6" step="0.1">
     <label for="sFov">Field of view</label><input type="range" id="sFov" min="55" max="100" step="5">
     <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">

@@ -34,8 +34,16 @@ test('the first frame behind a menu is drawn at once, so it never shows a stale 
 
 test('the loop wires it: menus are idle only when no other skater is moving, and never feed the res scaler', () => {
   const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(shouldDraw\(now, lastDraw, modal && alone\)\) \{ scene\.render\(\); lastDraw = now; \}/);
+  assert.match(src, /const idle = modal && alone;/);
+  assert.match(src, /if \(idle \? shouldDraw\(now, lastDraw, true\) : cap\.ok\(now, capFps\)\) \{/);
+  assert.match(src, /const capFps = auto \? autoFps : Number\(settings\.fpsCap\) \|\| 0;/);
+  // the adaptive cap learns only from drawn, non-menu play frames (misses) and light frames (refresh)
+  assert.match(src, /if \(measured && auto\) autoFps = autoCap\.sample\(now - lastDraw, now, !!strained\);/);
   assert.match(src, /const alone = !\(crew\.session && crew\.session\.peers && crew\.session\.peers\.size\);/);
-  assert.match(src, /!document\.hidden && !modal\) \{ const k = res\.sample\(raw\)/);
+  // the res scaler only reads gaps between two drawn, non-menu play frames
+  assert.match(src, /const measured = steady && !modal && !document\.hidden;/);
+  assert.match(src, /if \(measured && settings\.autoRes !== false\) \{ const k = res\.sample\(capOf\(now - lastDraw, capFps\)\)/);
+  assert.match(src, /scene\.render\(\); lastDraw = now; steady = !modal;/);
+  assert.equal((src.match(/res\.sample\(/g) || []).length, 1, 'no other res scaler sample');
   assert.equal((src.match(/scene\.render\(\)/g) || []).length, 1, 'no other unthrottled draw in the loop');
 });

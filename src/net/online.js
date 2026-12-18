@@ -92,11 +92,15 @@ function loadLib() {
   return lib;
 }
 
+export const realtimeOpts = (g = globalThis) => (typeof g.Worker === 'function' ? { worker: true } : {});
+
 export class CloudBackend extends LocalBackend {
   constructor() { super(); this.kind = 'online'; this.user = null; this.cloudProfile = null; }
   async init() {
     const sb = await loadLib();
-    this.client = sb.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+    // realtime.worker: the heartbeat runs in a Web Worker, so a tab in the background (timers
+    // throttled to once a minute) doesn't miss heartbeats and get dropped from the room
+    this.client = sb.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, detectSessionInUrl: true }, realtime: realtimeOpts() });
     const { data } = await this.client.auth.getSession();
     this.user = data.session ? data.session.user : null;
     this.client.auth.onAuthStateChange((_e, sess) => {

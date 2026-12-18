@@ -103,6 +103,15 @@ try {
   // (on a starved CPU the game may barely advance: only demand movement when Ana really moved)
   if (Math.hypot(aNow.x - aStart.x, aNow.z - aStart.z) > 0.5) assert.ok(Math.hypot(g.x - track[0].x, g.z - track[0].z) > 0.05 || Math.hypot(track[0].x - aStart.x, track[0].z - aStart.z) > 0.3, 'and moves with her');
 
+  // the two tabs link peer to peer (real WebRTC, BroadcastChannel as the relay): the party list
+  // shows each rider's link, the HUD tag carries the connection dot
+  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 20000 });
+  await B.click('#tCrew');
+  await B.waitForFunction(() => [...document.querySelectorAll('#crewBody .lk')].some((e) => /^Direct/.test(e.textContent)), null, { timeout: 8000 });
+  assert.ok(await k(B, () => !!document.querySelector('#crewTag .nd')), 'connection dot on the HUD tag');
+  assert.match(await k(B, () => document.getElementById('netLine') ? document.getElementById('netLine').textContent : 'none'), /none|1 direct/);
+  await k(B, () => document.getElementById('crew').classList.add('hide'));
+
   // options: only the leader has the pickers; members see them read-only
   await A.selectOption('#ptyMode', 'points');
   await A.selectOption('#ptyLen', '1');

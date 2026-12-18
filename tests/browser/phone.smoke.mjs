@@ -259,6 +259,8 @@ try {
   for (const view of ['portrait', 'landscape']) {
     const { page, ctx, ins } = await boot(browser, view, view === 'portrait' ? '' : 'city', errors);
     ok(await page.evaluate(() => document.body.classList.contains('touch')), view, 'body.touch', 'touch layout is off');
+    // phones start on the adaptive frame rate (full 120 Hz while smooth, 60 when not)
+    ok(await page.evaluate(() => document.getElementById('sFps').value === 'auto'), view, '#sFps', 'phone frame rate is not Auto by default');
     if (view === 'portrait') {
       ok(await page.evaluate(() => !document.getElementById('welcome').classList.contains('hide')), view, '#welcome', 'not shown on the first visit');
       await checkModal(page, view, ins, 'welcome', D.modals.welcome, 'tap');

@@ -4,6 +4,7 @@ import { backend, COLORS, NAME_RE } from './net/online.js';
 import { Session, MAX_PLAYERS, REACTIONS, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
+import { MeshTransport } from './net/mesh.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,7 +93,12 @@ export class Crew {
   }
 
   // ---- sessions ----
-  transport() { return this.b.kind === 'online' && this.b.client ? new SupabaseTransport(this.b.client) : new LocalTransport(); }
+  // park rooms (mesh = true) get peer-to-peer links between riders, with the relay as fallback;
+  // the party room stays on the relay (a few small messages, and it must reach everyone)
+  transport(mesh = false) {
+    const base = this.b.kind === 'online' && this.b.client ? new SupabaseTransport(this.b.client) : new LocalTransport();
+    return mesh && meshAllowed() ? new MeshTransport(base) : base;
+  }
 
   async join({ invite = null, visibility = 'public' } = {}) {
     await this.ready;
@@ -102,7 +108,7 @@ export class Crew {
     let code = invite;
     if (!code && visibility === 'private') { const s = await this.b.createSession({ parkKey: place.key, parkName: place.name, lat: place.lat, lon: place.lon, visibility: 'private' }); code = s.invite_code; }
     this.counted = false;
-    this.session = new Session(this.transport(), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what) });
+    this.session = new Session(this.transport(true), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what) });
     this.info = { invite: code, place };
     try { await this.session.join(); } catch (e) { this.session = null; this.toast('Could not join: ' + e.message, 'bad'); return; }
     this.toast(code ? 'Private session started' : 'Joined the open session', 'good');
@@ -177,7 +183,7 @@ export class Crew {
     if (this.session && this.session.room === room) return;
     this.leave(true);
     this.counted = false;
-    const ses = new Session(this.transport(), this.me(), { parkKey: p.place.key, room, onChange: (what) => this.changed(what) });
+    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, onChange: (what) => this.changed(what) });
     this.session = ses; this.info = { party: true, place: p.place };
     try { await ses.join(); } catch (e) { if (this.session === ses) { this.session = null; this.info = null; } this.toast('Could not connect to the party here: ' + e.message, 'bad'); }
     this.render();
@@ -193,6 +199,7 @@ export class Crew {
   }
   partyChanged(p, w) {
     if (p !== this.party) return;
+    if (w === 'status') { this.netNotice(); this.updateTag(); return; }
     if (w === 'full') { this.toast(`That party is full (${PARTY_MAX} skaters)`, 'bad'); this.leaveParty(true); return; }
     const first = !this.partyKnown && w === 'state';
     if (w === 'state') this.partyKnown = true;
@@ -230,6 +237,8 @@ export class Crew {
   }
 
   changed(what) {
+    if (what === 'links') { this.renderLinks(); return; }      // round trips change every second: never rebuild the panel for them
+    if (what === 'status') { this.netNotice(); this.renderLinks(); this.updateTag(); return; }
     if (what === 'feed') {
       const it = this.session.feed[0];
       if (it && !it.self) this.onFeed(it);
@@ -258,7 +267,54 @@ export class Crew {
     const tag = $('crewTag'); if (!tag) return;
     const on = !!(this.session || this.party) && this.inPark();
     tag.classList.toggle('hide', !on);
-    if (on) tag.textContent = this.tagText();
+    if (!on) return;
+    const n = this.net();
+    const html = `<i class="nd ${n.tone}" title="${esc(n.title)}"></i>${esc(n.down ? n.text : this.tagText())}`;
+    if (html !== this.tagHTML) { this.tagHTML = html; tag.innerHTML = html; }
+  }
+  // the connection in one look: a dot colour, and while the relay is down, what still works
+  net() {
+    const ses = this.session, pty = this.party;
+    const down = (ses && ses.status !== 'live') || (pty && pty.status !== 'live');
+    const links = ses ? ses.links() : [];
+    const d = links.filter((l) => l.route === 'direct').length, r = links.length - d;
+    const tone = down ? (d ? 'weak' : 'bad') : ses ? ses.tone() : 'good';
+    const text = down ? `Reconnecting…${d ? ` · ${d} rider${d === 1 ? '' : 's'} still linked` : ''}` : '';
+    const title = down ? 'Lost the connection to the room. Trying again.' : !links.length ? 'Connected' : `${d} direct · ${r} over the relay`;
+    return { tone, down, text, title, direct: d, relay: r };
+  }
+  // the relay went down / came back: say so once it's been down long enough to notice
+  netNotice() {
+    if (this.net().down) {
+      if (!this.netDownT) this.netDownT = setTimeout(() => { this.netDownT = null; this.netToasted = true; this.toast('Connection dropped. Reconnecting…', 'bad'); }, 3000);
+    } else {
+      if (this.netDownT) { clearTimeout(this.netDownT); this.netDownT = null; }
+      if (this.netToasted) { this.netToasted = false; this.toast('Reconnected', 'good'); }
+    }
+  }
+  // just the link labels and the connection line, in place (the panel itself is left alone)
+  renderLinks() {
+    this.updateTag();
+    const ses = this.session; if (!ses || !$('crewBody')) return;
+    const now = performance.now();
+    if (this.linksAt && now - this.linksAt < 250) { if (!this.linksT) this.linksT = setTimeout(() => { this.linksT = null; this.renderLinks(); }, 260); return; }
+    this.linksAt = now;
+    document.querySelectorAll('#crewBody [data-link]').forEach((el) => {
+      const l = ses.link(el.dataset.link);
+      el.textContent = l.label; el.className = `lk ${l.tone}`;
+    });
+    const line = $('netLine'); if (line) line.innerHTML = this.netLineHTML();
+  }
+  netLineHTML() {
+    const n = this.net();
+    if (n.down) return `<i class="nd ${n.tone}"></i>${esc(n.text)}`;
+    if (!n.direct && !n.relay) return `<i class="nd good"></i>Connected · waiting for riders`;
+    return `<i class="nd ${n.tone}"></i>${[n.direct ? `${n.direct} direct` : '', n.relay ? `${n.relay} over the relay` : ''].filter(Boolean).join(' · ')}`;
+  }
+  linkSpan(id) {
+    if (!this.session || !this.session.peers.has(id)) return '';
+    const l = this.session.link(id);
+    return `<span class="lk ${l.tone}" data-link="${esc(id)}">${esc(l.label)}</span>`;
   }
 
   render() {
@@ -292,8 +348,9 @@ export class Crew {
     const people = [{ ...me, you: true }, ...[...this.session.peers.values()]];
     const board = new Map(this.session.standings().map((r) => [r.id, r]));
     return `${full ? `<div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
-      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
+      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
       <div id="jamBox"></div>` : ''}
+      <div class="netline" id="netLine">${this.netLineHTML()}</div>
       <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
       ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
       <div class="sec">Feed</div>
@@ -335,7 +392,7 @@ export class Crew {
     return `<div class="party">
       <div class="phead"><b>Party ${esc(p.code)}</b><span>${p.count} of ${PARTY_MAX}${p.state ? '' : ' · connecting…'}</span></div>
       <div class="invite"><input id="ptyLink" readonly value="${esc(this.partyLink())}" aria-label="Party link"><button class="btn" id="ptyCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="ptyShare">Share</button>' : ''}</div>
-      <div class="crew-list">${members.map((m) => `<div><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
+      <div class="crew-list">${members.map((m) => `<div><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
       <div class="pwhere">${pl ? `Skating <b>${esc(pl.name)}</b>` : p.state ? (L ? 'Pick a park on the globe and the party follows you.' : `${esc(ld ? ld.name : 'The leader')} is picking a park.`) : 'Finding the party…'}</div>
       ${L ? `<div class="row"><button class="btn" id="ptyPick">${pl ? 'Move the party' : 'Pick a park'}</button></div>` : ''}
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
@@ -482,6 +539,12 @@ export class Crew {
   bank(res) { if (!res) return; this.combo(res.label, res.value); if (this.party) this.party.bank(res); }
   // a landed air's height (m) or a bail's speed (m/s): for the Big air and Slam contest rounds
   note(kind, v) { if (this.party) this.party.note(kind, v); }
+}
+
+// peer-to-peer links need WebRTC; localStorage kickline.mesh = "off" keeps everything on the relay
+export function meshAllowed(g = globalThis) {
+  if (typeof g.RTCPeerConnection !== 'function') return false;
+  try { return g.localStorage.getItem('kickline.mesh') !== 'off'; } catch { return true; }
 }
 
 // "#join/CODE/lat,lon/parkKey" → { invite, lat, lon, key }
