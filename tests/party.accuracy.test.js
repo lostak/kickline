@@ -429,3 +429,29 @@ test('a lost handover heals: the old leader repeats it until the new one speaks'
   c.tick(BEAT_MS); b.beat();
   assert.equal(a.handoff, null, 'stops repeating once Bo speaks as leader');
 });
+
+test('round clock: a first copy that arrived late is corrected by the next quick one; a late repeat never moves it', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });
+  // hold Ana's messages to model transit time (a busy tab, a slow link)
+  const held = [];
+  const send = a.t.send; a.t.send = (m) => held.push(JSON.parse(JSON.stringify(m)));
+  const flush = () => { while (held.length) send(held.shift()); };
+  a.startRound();
+  c.tick(700); flush();                                   // the first copy took 0.7 s
+  assert.equal(b.round.end - a.round.end, 700, 'first copy: Bo\'s clock is 0.7 s behind Ana\'s');
+  assert.equal(b.round.start - a.round.start, 700);
+  c.tick(BEAT_MS); a.broadcast(); flush();                // the next beat arrives at once
+  assert.equal(b.round.end, a.round.end, 'corrected to the exact end');
+  assert.equal(b.round.start, a.round.start, 'and the exact start');
+  c.tick(BEAT_MS); a.broadcast(); c.tick(1200); flush();  // a slow repeat
+  assert.equal(b.round.end, a.round.end, 'a late copy never pushes it back');
+  // the leader stopping the clock still goes through, and is announced
+  b.events.length = 0;
+  a.t.send = send;
+  a.endRound();
+  assert.ok(b.round.end <= a.round.end);
+  assert.ok(b.events.includes('round'));
+});

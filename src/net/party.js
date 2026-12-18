@@ -6,7 +6,8 @@
 //
 // Wire messages on the party room (all carry `from` via the transport):
 //   state  { st: { v, leader, place, opts, round } }   leader only; round times are RELATIVE
-//          (startIn / endIn ms from when it was sent), so device clocks never need to agree
+//          (startIn / endIn ms from when it was sent), so device clocks never need to agree;
+//          members keep the earliest start/end any copy gives (the quickest delivery is the truest)
 //   hi     { at, score? }                             everyone, on change and every beat
 //   score  { round, pts, best, n }                    cumulative totals for this round (idempotent)
 import { makeInvite } from './session.js';
@@ -379,10 +380,17 @@ export class Party {
       this.onChange('round');
       return;
     }
-    // same round: only take a clearly different end (the leader stopped the clock)
+    // same round, heard again (the leader repeats it every beat). Each copy says "starts/ends in X
+    // ms" as of when it was SENT, so the later one arrives, the later it puts the clock: the copy
+    // that came through quickest is the truest. Keep the earliest start and end seen, so a first
+    // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
+    const r = this.round;
+    if (w.startIn != null && now < r.start) { const st = now + Number(w.startIn); if (Number.isFinite(st) && st < r.start) r.start = st; }
     if (w.endIn != null) {
       const end = now + Number(w.endIn);
-      if (this.round.end == null || end < this.round.end - 1000) { this.round.end = end; this.onChange('round'); }
+      if (!Number.isFinite(end)) return;
+      if (r.end == null || end < r.end - 1000) { r.end = end; this.onChange('round'); }   // the leader stopped the clock
+      else if (end < r.end) r.end = end;                                                   // a quicker copy: a few ms truer
     }
   }
   setRound(r) {
