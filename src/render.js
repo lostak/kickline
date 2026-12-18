@@ -952,7 +952,9 @@ export function buildSkater(look = {}) {
     let dy = s.yaw - leanYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
     leanYaw = s.yaw;
     const riding = s.grounded && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
-    const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z), dy / dt) : 0;
+    // signed speed along the board: rolling fakie the turn's inside is the board's other side
+    const fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
+    const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z) * (fw < 0 ? -1 : 1), dy / dt) : 0;
     leanA += (want - leanA) * Math.min(1, dt * 10);
     return leanA;
   }

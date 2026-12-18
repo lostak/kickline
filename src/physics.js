@@ -6,6 +6,17 @@ export const G = 12.5;            // arcade gravity (m/s²)
 export const MOON = 0.38;         // moon gravity fun mode: a multiplier on G
 const PUSH_ACCEL = 7, PUSH_MAX = 8.5;
 const TURN_RATE = 2.4, SPIN_RATE = 6.6;
+// Carving: wheels only hold so much sideways force, so the faster you go the wider you turn. Below
+// ~5.6 km/h you can still pivot at full lock (kick turns); above that the turn rate is capped so the
+// sideways acceleration v·ω stays under CARVE_GRIP, never below CARVE_MIN_RATE.
+export const CARVE_GRIP = 13.5;     // m/s²
+export const CARVE_MIN_RATE = 1.15; // rad/s, so a flat-out run can still make a park corner
+export const CARVE_SCRUB = 0.05;    // fraction of speed lost per radian turned (wheel slip)
+export function turnRate(speed, steerScale = 1) {
+  const v = Math.abs(speed);
+  const cap = v > 1e-6 ? Math.max(CARVE_MIN_RATE, CARVE_GRIP / v) : TURN_RATE;
+  return Math.min(TURN_RATE * steerScale, cap);
+}
 const STEP_UP = 0.27;
 const GRIND_FRICTION = 0.5;
 const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
@@ -114,7 +125,16 @@ function softEdge(world, s, dt, ev) {
 function groundStep(world, s, inp, dt, ev) {
   const n = world.normal(s.pos.x, s.pos.z);
   const steerScale = Math.max(0.65, n.y);         // carve: you can still turn up on the wall
-  s.yaw = wrapAngle(s.yaw - inp.steer * TURN_RATE * steerScale * dt);
+  const w = -inp.steer * turnRate(Math.hypot(s.vel.x, s.vel.y, s.vel.z), steerScale);
+  s.yaw = wrapAngle(s.yaw + w * dt);
+  // the wheels roll where the board points: a carve turns the velocity with the board instead of
+  // scrubbing it sideways (that bled ~25% of your speed per second of turning), minus a little slip
+  if (w) {
+    const c = Math.cos(w * dt), sn = Math.sin(w * dt), vx = s.vel.x, vz = s.vel.z;
+    s.vel.x = vx * c + vz * sn; s.vel.z = -vx * sn + vz * c;
+    const k = Math.max(0, 1 - CARVE_SCRUB * Math.abs(w) * dt);
+    s.vel.x *= k; s.vel.y *= k; s.vel.z *= k;
+  }
   let f = norm(tangent(forward(s.yaw), n));
   const side = norm(cross(n, f));
   let sp = dot(s.vel, f), sd = dot(s.vel, side);
