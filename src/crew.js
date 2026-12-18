@@ -5,6 +5,8 @@ import { Session, MAX_PLAYERS, REACTIONS, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { MeshTransport } from './net/mesh.js';
+import { Lobby, ridersLine } from './net/lobby.js';
+import { roomFor } from './net/session.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,8 +18,11 @@ const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 export const partyValue = (r, mode) => (mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
+export const LOBBY_PARK_MS = 120000;
+
 export class Crew {
-  constructor({ getPlace, onFeed, toast, scene, onGoto, onFollow, onPick, onParty, inPark }) {
+  constructor({ getPlace, onFeed, toast, scene, onGoto, onFollow, onPick, onParty, inPark, onJoinOpen }) {
+    this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
     this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onEvent = () => {};
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
@@ -25,7 +30,7 @@ export class Crew {
     this.onParty = onParty || (() => {});     // joined or left a party (the page link changes)
     this.inPark = inPark || (() => true);
     this.session = null; this.info = null; this.party = null; this.here = null;
-    this.ready = backend().then((b) => { this.b = b; b.onAuth = () => { this.renderCard(); this.listenInbox(); }; this.renderCard(); this.listenInbox(); return b; });
+    this.ready = backend().then((b) => { this.b = b; b.onAuth = () => { this.renderCard(); this.listenInbox(); }; this.renderCard(); this.listenInbox(); this.wantLobby(); return b; });
   }
 
   // one connection per tab (the same account in two tabs is two riders)
@@ -92,6 +97,67 @@ export class Crew {
     $('skater').classList.remove('hide');
   }
 
+  // ---- "Skating now": open sessions with riders in them, anywhere ----
+  // The lobby holds a relay connection, and the free plan allows 200 at once for the whole game, so
+  // it's only open while it's useful: on the globe (to see where people skate), for the first
+  // LOBBY_PARK_MS in a park (to see "3 skating here" and join them), and while you're in an open
+  // session (so others see you). Skating alone after that, or a tab in the background, holds none.
+  wantLobby() {
+    if (!this.b) return;
+    const open = this.session && this.info && !this.info.invite && !this.info.party;
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const fresh = Date.now() - (this.arrivedAt || 0) < LOBBY_PARK_MS;
+    const want = open || (!hidden && (!this.inPark() || fresh));
+    clearTimeout(this.lobbyT);
+    if (want && !open && this.inPark()) this.lobbyT = setTimeout(() => this.wantLobby(), LOBBY_PARK_MS + 50);
+    if (want) this.startLobby(); else this.stopLobby();
+    if (!this.lobbyVis && typeof document !== 'undefined' && document.addEventListener) {
+      this.lobbyVis = () => this.wantLobby();
+      document.addEventListener('visibilitychange', this.lobbyVis);
+    }
+  }
+  stopLobby() {
+    const lb = this.lobby; if (!lb) return;
+    this.lobby = null; lb.stop();
+    const el = $('liveCard'); if (el) { el.innerHTML = ''; this.liveCardHTML = ''; }
+  }
+  startLobby() {
+    if (this.lobby || typeof BroadcastChannel === 'undefined' && this.b.kind !== 'online') return;
+    const lb = new Lobby(this.transport(false), { onChange: () => this.renderLive() });
+    this.lobby = lb;
+    lb.start(this.me()).then(() => { if (this.session && this.info && !this.info.invite && !this.info.party) this.lobbySpot(); }).catch(() => { if (this.lobby === lb) this.lobby = null; });
+  }
+  lobbySpot() {
+    if (!this.lobby) return;
+    const open = this.session && this.info && !this.info.invite && !this.info.party;
+    this.lobby.setSpot(open ? { room: this.session.room, ...this.info.place } : null);
+  }
+  renderLive() {
+    const el = $('liveCard'); if (!el || !this.lobby) return;
+    const rooms = this.lobby.rooms();
+    const html = rooms.length ? `<div class="sec">Skating now</div><div class="live-list">${rooms.map((r) => `<button class="live${r.here ? ' here' : ''}" data-live="${esc(r.room)}" title="${r.here ? 'You\'re skating here' : `Skate ${esc(r.name)} with them`}"><i class="ldot"></i><b>${esc(r.name)}</b><span>${esc(ridersLine(r))}</span><em>${r.here ? 'You\'re here' : `${r.count} · Join`}</em></button>`).join('')}</div>` : '';
+    if (html !== this.liveCardHTML) {
+      this.liveCardHTML = html; el.innerHTML = html;
+      el.querySelectorAll('[data-live]').forEach((bt) => { bt.onclick = () => {
+        const r = this.lobby.rooms().find((x) => x.room === bt.dataset.live);
+        if (!r) return this.toast('They just left', 'bad');
+        if (r.here) return this.open();
+        this.toast(`Heading to ${r.name}`, 'good');
+        this.onJoinOpen(r);
+      }; });
+    }
+    // the park you're in: how many are already in its open session
+    // (only when that number changes: the panel may hold a half-typed party code)
+    const n = this.liveHere(this.inPark() ? this.getPlace() : null);
+    if (n !== this.lastHere) { this.lastHere = n; if (!this.session && $('crew') && !$('crew').classList.contains('hide')) this.render(); }
+  }
+  // riders in the open session at this park right now (from the lobby)
+  liveHere(place) {
+    if (!this.lobby || !place) return 0;
+    const r = this.lobby.rooms().find((x) => x.room === roomFor({ parkKey: place.key }));
+    return r ? r.count : 0;
+  }
+
   // ---- sessions ----
   // park rooms (mesh = true) get peer-to-peer links between riders, with the relay as fallback;
   // the party room stays on the relay (a few small messages, and it must reach everyone)
@@ -111,6 +177,7 @@ export class Crew {
     this.session = new Session(this.transport(true), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what) });
     this.info = { invite: code, place };
     try { await this.session.join(); } catch (e) { this.session = null; this.toast('Could not join: ' + e.message, 'bad'); return; }
+    this.wantLobby(); this.lobbySpot();
     this.toast(code ? 'Private session started' : 'Joined the open session', 'good');
     this.render();
   }
@@ -118,6 +185,7 @@ export class Crew {
   leave(quiet) {
     if (!this.session) return;
     this.session.leave(); this.session = null; this.info = null;
+    this.lobbySpot(); this.wantLobby();
     if (this.b && this.b.mine) this.b.endSession();
     if (this.scene && this.scene.clearGhosts) this.scene.clearGhosts();
     if (!quiet) this.toast('Left the session');
@@ -157,7 +225,8 @@ export class Crew {
   // a park finished loading here (mode 'free' or 'daily'). The leader takes the party along;
   // a member who loaded the party's park is "there" and joins its park room.
   arrived(place, mode = 'free') {
-    this.here = place;
+    this.here = place; this.arrivedAt = Date.now();
+    this.wantLobby();
     const p = this.party; if (!p || !place) return;
     if (p.isLeader && mode === 'free') {
       if (p.place && p.place.key === place.key) p.arrive(p.place.seq);   // back at the same park: nobody reloads
@@ -174,6 +243,7 @@ export class Crew {
   }
   // back to the globe
   departed() {
+    setTimeout(() => this.wantLobby(), 0);       // (the view flips to the globe after this call)
     this.here = null; this.following = null;
     if (this.party) { this.party.arrive(null); this.renderPartyCard(); }
   }
@@ -326,7 +396,7 @@ export class Crew {
       body.innerHTML = party + (this.party ? '' : place ? `
         <div class="sec">Or skate with anyone here</div>
         <p style="color:var(--dim);font-size:14px;margin:0 0 10px">Skate ${esc(place.name)} with other people, live. Everyone sees each other ride and the combos you land.</p>
-        <div class="row"><button class="btn" id="joinOpen">Join the open session here</button><button class="btn" id="startPriv">Start a private session</button></div>
+        <div class="row"><button class="btn${this.liveHere(place) ? ' go' : ''}" id="joinOpen">${this.liveHere(place) ? `Join the ${this.liveHere(place)} skating here` : 'Join the open session here'}</button><button class="btn" id="startPriv">Start a private session</button></div>
         <p style="color:var(--dim);font-size:12px">${this.b && this.b.kind === 'online' ? 'Private sessions are invite-only: share the link with friends.' : 'Online play is switching on soon. For now sessions connect tabs in this browser, which is how it is being tested.'}</p>`
         : '');
       if ($('joinOpen')) { $('joinOpen').onclick = () => this.join(); $('startPriv').onclick = () => this.join({ visibility: 'private' }); }
@@ -347,10 +417,10 @@ export class Crew {
     const me = this.me();
     const people = [{ ...me, you: true }, ...[...this.session.peers.values()]];
     const board = new Map(this.session.standings().map((r) => [r.id, r]));
-    return `${full ? `<div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
+    return `${full ? '' : `<div class="netline" id="netLine">${this.netLineHTML()}</div>`}${full ? `<div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
+      <div class="netline" id="netLine">${this.netLineHTML()}</div>
       <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
       <div id="jamBox"></div>` : ''}
-      <div class="netline" id="netLine">${this.netLineHTML()}</div>
       <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
       ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
       <div class="sec">Feed</div>

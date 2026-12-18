@@ -1247,11 +1247,18 @@ export class Scene3D {
         gh = { sk, tag, name: g.name };
         this.ghosts.set(g.id, gh);
       }
-      if (g.name && g.name !== gh.name) { gh.sk.root.remove(gh.tag); gh.tag = nameTag(g.name, g.color || '#58c4ff'); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0); gh.name = g.name; }
+      // a rider we've heard nothing from for a while (STALE_MS): the tag fades and says so, so a
+      // frozen rider reads as "their connection", not as someone standing still
+      const lag = !!g.lagging;
+      if ((g.name && g.name !== gh.name) || lag !== !!gh.lag) {
+        gh.sk.root.remove(gh.tag); disposeTag(gh.tag);
+        gh.name = g.name || gh.name; gh.lag = lag;
+        gh.tag = nameTag(gh.name || 'Skater', g.color || '#58c4ff', lag); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0);
+      }
       if (g.look !== gh.look) { gh.look = g.look; gh.sk.setGear(lookFromIds(g.look)); }
       gh.sk.update({ ...g.s, time: performance.now() / 1000 }, dt, world || this.world);
     }
-    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); this.ghosts.delete(id); }
+    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); disposeTag(gh.tag); this.ghosts.delete(id); }
   }
   clearGhosts() { if (this.ghosts) { for (const gh of this.ghosts.values()) this.scene.remove(gh.sk.root); this.ghosts.clear(); } }
 
@@ -1309,17 +1316,21 @@ export class Scene3D {
 }
 
 // ---------- skater model ----------
-function nameTag(text, color) {
+export function nameTag(text, color, lag = false) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
   const g = cv.getContext('2d');
   g.fillStyle = 'rgba(10,12,30,.7)'; g.beginPath(); g.roundRect ? g.roundRect(4, 8, 248, 48, 24) : g.rect(4, 8, 248, 48); g.fill();
   g.fillStyle = color; g.beginPath(); g.arc(30, 32, 9, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#fff'; g.font = '700 26px "Chakra Petch", sans-serif'; g.textBaseline = 'middle'; g.fillText(text.slice(0, 16), 48, 33);
+  if (lag) { g.fillStyle = 'rgba(10,12,30,.85)'; g.beginPath(); g.arc(30, 32, 5, 0, Math.PI * 2); g.fill(); }   // a hollow dot: no signal
+  g.fillStyle = lag ? '#b8bccc' : '#fff'; g.font = '700 26px "Chakra Petch", sans-serif'; g.textBaseline = 'middle';
+  g.fillText(lag ? `${text.slice(0, 11)} · lag` : text.slice(0, 16), 48, 33);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, opacity: lag ? 0.6 : 1 }));
   sp.scale.set(1.6, 0.4, 1); sp.renderOrder = 5;
+  sp.userData.lag = lag;
   return sp;
 }
+function disposeTag(sp) { if (sp && sp.material) { if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); } }
 
 // a popsicle deck: rounded nose and tail in plan, both ends kicked up, slight concave in the middle
 function deckGeometry() {

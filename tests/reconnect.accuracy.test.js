@@ -142,3 +142,21 @@ test('background tabs keep their heartbeat (Realtime worker on when the browser 
   assert.equal(meshAllowed(g), false, 'kickline.mesh=off keeps everything on the relay');
   assert.equal(meshAllowed({}), false, 'no WebRTC: relay only');
 });
+
+test('listening on the relay without being listed, then showing up, then stepping out (the lobby)', async () => {
+  const c = fakeClient();
+  const t = new SupabaseTransport(c, { auto: false });
+  await t.join('lobby-v1', { id: 'me', name: 'Me' }, { listen: true });
+  const ch = c.channels[0];
+  assert.equal(ch.tracked, 0, 'a listener is not in the presence list');
+  t.update({ id: 'me', name: 'Me', spot: { room: 'pub-x' } });
+  assert.equal(ch.tracked, 1);
+  ch.status('CHANNEL_ERROR'); ch.status('SUBSCRIBED');
+  assert.equal(ch.tracked, 2, 'listed again after a rejoin');
+  t.update(null);
+  assert.equal(ch.untracked, 1);
+  ch.status('CHANNEL_ERROR'); ch.status('SUBSCRIBED');
+  assert.equal(ch.tracked, 2, 'and not re-listed after stepping out');
+  t.leave();
+  assert.equal(ch.untracked, 1, 'leaving as a listener untracks nothing');
+});

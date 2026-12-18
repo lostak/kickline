@@ -5,14 +5,22 @@
 
 export class LocalTransport {
   constructor() { this.kind = 'local'; this.handlers = []; this.peerHandlers = []; this.peers = new Map(); this.ch = null; }
-  async join(room, me) {
-    this.me = me;
+  // opts.listen: hear who's here without being listed yourself (update(me) to show up later)
+  async join(room, me, opts = {}) {
+    this.me = me; this.silent = !!opts.listen;
     this.ch = new BroadcastChannel('kickline-' + room);
     this.ch.onmessage = (e) => this.receive(e.data);
-    this.post({ type: 'hello', me });
-    this.beat = setInterval(() => { this.post({ type: 'hello', me: this.me, quiet: true }); this.reap(); }, 1500);
+    if (!this.silent) this.post({ type: 'hello', me });
+    this.beat = setInterval(() => { if (!this.silent) this.post({ type: 'hello', me: this.me, quiet: true }); this.reap(); }, 1500);
+  }
+  // change what the others see of me (null: stop being listed, keep listening)
+  update(me) {
+    if (!me) { if (!this.silent) this.post({ type: 'bye' }); this.silent = true; return; }
+    const was = this.silent; this.silent = false; this.me = { ...me, id: this.me.id };
+    this.post({ type: 'hello', me: this.me, quiet: !was });
   }
   post(msg) { if (this.ch) this.ch.postMessage({ ...msg, from: this.me.id }); }
+  // (a listener answers nobody's hello: it isn't in the room as far as the others know)
   send(msg) { this.post(msg); }
   receive(m) {
     if (!m || m.from === this.me.id) return;
@@ -20,7 +28,7 @@ export class LocalTransport {
     if (m.type === 'hello' || m.type === 'bye') {
       const had = this.peers.has(m.from);
       if (m.type === 'bye') this.peers.delete(m.from);
-      else { this.peers.set(m.from, { ...m.me, seen: Date.now() }); if (!had && !m.quiet) this.post({ type: 'hello', me: this.me, to: m.from }); }
+      else { this.peers.set(m.from, { ...m.me, seen: Date.now() }); if (!had && !m.quiet && !this.silent) this.post({ type: 'hello', me: this.me, to: m.from }); }
       if (had !== this.peers.has(m.from) || m.type === 'hello') this.emitPeers();
       return;
     }
@@ -31,7 +39,7 @@ export class LocalTransport {
   emitPeers() { const list = [...this.peers.values()]; for (const h of this.peerHandlers) h(list); }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
-  leave() { this.post({ type: 'bye' }); clearInterval(this.beat); if (this.ch) this.ch.close(); this.ch = null; this.peers.clear(); }
+  leave() { if (!this.silent) this.post({ type: 'bye' }); clearInterval(this.beat); if (this.ch) this.ch.close(); this.ch = null; this.peers.clear(); }
 }
 
 // Supabase Realtime: presence for who's here, broadcast for messages. In park rooms MeshTransport
@@ -51,8 +59,8 @@ export class SupabaseTransport {
     this.now = opts.now || (() => Date.now());
     this.auto = opts.auto !== false;
   }
-  async join(room, me) {
-    this.me = me; this.room = room; this.leaving = false;
+  async join(room, me, opts = {}) {
+    this.me = me; this.room = room; this.leaving = false; this.listen = !!opts.listen;
     await this.open();
     if (this.auto) {
       this.healT = setInterval(() => this.check(), 3000);
@@ -78,7 +86,7 @@ export class SupabaseTransport {
     let first = true;
     return new Promise((res, rej) => ch.subscribe((s) => {
       if (ch !== this.ch || this.leaving) return;
-      if (s === 'SUBSCRIBED') { ch.track(me); this.setStatus('live'); if (first) { first = false; res(); } }
+      if (s === 'SUBSCRIBED') { if (!this.listen) ch.track(this.me); this.setStatus('live'); if (first) { first = false; res(); } }
       else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') {
         if (first) { first = false; this.setStatus('offline'); rej(new Error(s)); } else this.setStatus('reconnecting');
       }
@@ -100,6 +108,14 @@ export class SupabaseTransport {
     this.setStatus('reconnecting');
     this.open().catch(() => { /* still down: check() tries again after HEAL_MS */ this.setStatus('reconnecting'); });
   }
+  // change what the others see of me (null: stop being listed, keep listening)
+  update(me) {
+    const was = this.listen;
+    this.listen = !me;
+    if (me) this.me = { ...me, id: this.me.id };
+    if (!this.ch || this.status !== 'live') return;     // the next (re)join tracks the right thing
+    if (me) this.ch.track(this.me); else if (!was) this.ch.untrack();
+  }
   send(msg) { if (this.ch && this.status === 'live') this.ch.send({ type: 'broadcast', event: 'm', payload: { ...msg, from: this.me.id } }); }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
@@ -108,6 +124,6 @@ export class SupabaseTransport {
     this.leaving = true;
     if (this.healT) clearInterval(this.healT);
     if (this.wake) { window.removeEventListener('online', this.wake); document.removeEventListener('visibilitychange', this.vis); this.wake = null; }
-    if (this.ch) { const ch = this.ch; this.ch = null; ch.untrack(); this.client.removeChannel(ch); }
+    if (this.ch) { const ch = this.ch; this.ch = null; if (!this.listen) ch.untrack(); this.client.removeChannel(ch); }
   }
 }
