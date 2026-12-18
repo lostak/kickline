@@ -59,3 +59,12 @@ export async function loadBaked(key, { signal, ms = 5000, base = new URL('../dat
   } catch (e) { if (signal && signal.aborted) throw e; return null; }
   finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', stop); }
 }
+
+// Which featured parks a bake run works on, in order: the named ones always; otherwise parks with no
+// bake yet first, then the stalest, skipping any baked in the last `fresh` days. So a run cut short
+// by its time budget is finished by the next one instead of starting over (`ages`: id -> days old).
+export function bakeQueue(ids, want = [], ages = {}, fresh = 20) {
+  if (want.length) return ids.filter((id) => want.includes(id));
+  const age = (id) => (id in ages ? ages[id] : Infinity);
+  return ids.filter((id) => age(id) >= fresh).map((id, i) => [id, i]).sort((a, b) => age(b[0]) - age(a[0]) || a[1] - b[1]).map(([id]) => id);
+}
