@@ -1,0 +1,331 @@
+// Parties (src/net/party.js): friends skate together, the leader picks the park and the session
+// options, everyone follows. These check the numbers and the agreement between members exactly:
+// who leads, where everyone goes, round clocks (also across devices whose clocks disagree),
+// scores and rankings for every mode, handover when the leader leaves.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  Party, rankRows, successor, parsePartyHash, cleanOpts, cleanPlace, needsRound, lengthLabel, partyRoom, partyParkRoom,
+  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS,
+} from '../src/net/party.js';
+
+// An in-memory room hub: presence lists and broadcast, delivered synchronously, per room.
+function hub() {
+  const rooms = new Map();
+  return {
+    make() {
+      const t = { handlers: [], peerHandlers: [] };
+      t.join = async (room, me) => {
+        t.room = room; t.me = me;
+        if (!rooms.has(room)) rooms.set(room, new Map());
+        rooms.get(room).set(me.id, t);
+        for (const m of rooms.get(room).values()) m.emitPeers();
+      };
+      t.emitPeers = () => { const list = [...rooms.get(t.room).values()].filter((m) => m !== t).map((m) => m.me); for (const h of t.peerHandlers) h(list); };
+      t.send = (msg) => { if (t.mute) return; for (const m of rooms.get(t.room).values()) if (m !== t) for (const h of m.handlers) h(JSON.parse(JSON.stringify(msg)), t.me.id); };
+      t.onMessage = (fn) => t.handlers.push(fn);
+      t.onPeers = (fn) => t.peerHandlers.push(fn);
+      t.leave = () => { const r = rooms.get(t.room); r.delete(t.me.id); for (const m of r.values()) m.emitPeers(); };
+      return t;
+    },
+  };
+}
+
+// a shared wall clock, with an optional per-device offset (phones and PCs never agree exactly)
+function clocks() {
+  let t = 1_750_000_000_000;
+  return { tick: (ms) => { t += ms; }, at: (off = 0) => () => t + off, get t() { return t; } };
+}
+
+async function party(h, c, id, name, opts = {}) {
+  c.tick(10);   // members join in order: since increases
+  const p = new Party(h.make(), { id, name, color: '#c8ff2e' }, { timers: false, now: c.at(opts.off || 0), ...opts });
+  p.events = [];
+  p.onChange = (w) => p.events.push(w);
+  await p.join();
+  return p;
+}
+
+const PARK = { key: 'way/723835951', name: 'Denver Skatepark', lat: 39.7593, lon: -105.0028, id: 'way/723835951', osm: true };
+const PARK2 = { key: 'mesa-ridge', name: 'Mesa Ridge', lat: 36.1, lon: -115.2, featuredId: 'mesa-ridge' };
+
+test('create, join by code: everyone agrees who leads, the defaults, and who is in', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  assert.match(a.code, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.equal(a.isLeader, true); assert.equal(b.isLeader, false);
+  assert.equal(b.leaderId, 'a'); assert.equal(b.leader.name, 'Ana');
+  assert.deepEqual(b.opts, { mode: 'free', minutes: 0 }, 'default: free skate, no time limit');
+  assert.deepEqual(DEFAULT_OPTS, { mode: 'free', minutes: 0 });
+  assert.equal(needsRound(b.opts), false, 'a free skate with no time limit just runs');
+  assert.equal(a.count, 2); assert.equal(b.count, 2);
+  assert.deepEqual(b.members().map((m) => [m.name, !!m.you]), [['Ana', false], ['Bo', true]], 'listed in join order');
+  assert.equal(partyRoom(a.code), `party-${a.code}`);
+});
+
+test('the leader picks the park and everyone follows; members cannot move the party', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  const cc = await party(h, c, 'c', 'Cy', { code: a.code });
+  assert.equal(b.setPlace(PARK2), false, 'only the leader picks');
+  assert.equal(b.place, null);
+  b.events.length = 0;
+  a.setPlace({ ...PARK, extra: '<script>' });
+  for (const p of [a, b, cc]) assert.deepEqual({ key: p.place.key, name: p.place.name, lat: p.place.lat, lon: p.place.lon, seq: p.place.seq }, { key: 'way/723835951', name: 'Denver Skatepark', lat: 39.7593, lon: -105.0028, seq: 1 });
+  assert.equal(b.place.extra, undefined, 'only the fields needed to load the park travel');
+  assert.ok(b.events.includes('place'));
+  assert.equal(a.at, 1, 'the leader is there already');
+  assert.equal(b.at, null, 'members are not there until they load it');
+  b.arrive(1);
+  assert.equal(a.members().find((m) => m.id === 'b').at, 1, 'the leader sees who has arrived');
+  assert.equal(partyParkRoom(a.code, 1), `pt-${a.code}-1`);
+  // the leader moves on: seq 2, and those at the old place are no longer "there"
+  a.setPlace(PARK2);
+  assert.equal(b.place.seq, 2); assert.equal(b.place.featuredId, 'mesa-ridge');
+  assert.equal(b.at, null);
+});
+
+test('session options: modes and lengths, only the leader sets them, bad values fall back', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks']);
+  assert.deepEqual(LENGTHS, [0, 1, 2, 3, 5, 10]);
+  assert.equal(lengthLabel(0), 'No time limit'); assert.equal(lengthLabel(2), '2 min');
+  assert.equal(b.setOpts({ mode: 'points' }), false);
+  a.setOpts({ mode: 'points', minutes: 2 });
+  assert.deepEqual(b.opts, { mode: 'points', minutes: 2 });
+  a.setOpts({ minutes: 7 });                       // not an offered length
+  assert.deepEqual(b.opts, { mode: 'points', minutes: 0 });
+  assert.deepEqual(cleanOpts({ mode: 'hax', minutes: '5' }), { mode: 'free', minutes: 5 });
+  assert.equal(needsRound({ mode: 'free', minutes: 2 }), true, 'a 2-minute sesh is a round');
+  assert.equal(needsRound({ mode: 'line', minutes: 0 }), true);
+});
+
+test('a 2-minute "most points" round: same clock and same result for everyone', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code, off: 3 * 3600e3 });     // Bo's phone clock is 3 h off
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });
+  assert.equal(b.startRound(), false, 'only the leader starts');
+  assert.equal(a.startRound(), true);
+  let rs = b.roundState();
+  assert.equal(rs.phase, 'countdown'); assert.equal(rs.left, ROUND_LEAD); assert.equal(rs.by, 'Ana');
+  assert.equal(b.bank({ value: 9000, names: ['Kickflip'] }), false, 'nothing counts in the countdown');
+  assert.equal(a.setOpts({ mode: 'line' }), false, 'options are locked during a round');
+  c.tick(ROUND_LEAD);
+  assert.equal(a.roundState().phase, 'live'); assert.equal(b.roundState().phase, 'live');
+  assert.equal(b.roundState().left, 120000);
+  a.bank({ value: 1200, names: ['Kickflip', '50-50 Grind'] });
+  b.bank({ value: 800, names: ['Ollie'] });
+  c.tick(60000);
+  assert.equal(b.roundState().left, 60000, 'one minute left, on both clocks');
+  b.bank({ value: 900, names: ['Heelflip'] });
+  a.bank({ value: 300, names: ['Kickflip'] });
+  const want = [['Bo', 1700, 1], ['Ana', 1500, 2]];
+  assert.deepEqual(a.roundState().results.map((r) => [r.name, r.value, r.place]), want);
+  assert.deepEqual(b.roundState().results.map((r) => [r.name, r.value, r.place]), want);
+  // the clock runs out; scores that land within the grace still count, then it is over (once)
+  c.tick(60000 + 500);
+  assert.equal(b.roundState().phase, 'scoring');
+  assert.equal(b.bank({ value: 5000, names: ['Tre Flip'] }), false, 'after the buzzer: does not count');
+  c.tick(GRACE);
+  for (const p of [a, b]) {
+    const st = p.roundState(); p.roundState();
+    assert.equal(st.phase, 'over');
+    assert.equal(p.events.filter((e) => e === 'roundEnd').length, 1);
+    assert.deepEqual(st.results.map((r) => [r.name, r.value, r.place]), want);
+  }
+  // the next round starts from zero
+  a.startRound();
+  assert.deepEqual(b.roundState().results.map((r) => r.value), [0, 0]);
+});
+
+test('best line and trick hunt rank by their own numbers', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK);
+  a.setOpts({ mode: 'line', minutes: 1 }); a.startRound(); c.tick(ROUND_LEAD);
+  a.bank({ value: 400, names: ['Ollie'] }); a.bank({ value: 400, names: ['Ollie'] }); a.bank({ value: 400, names: ['Ollie'] });
+  b.bank({ value: 1000, names: ['Kickflip', 'Heelflip'] });
+  let r = a.roundState().results;
+  assert.deepEqual(r.map((x) => [x.name, x.value, x.pts]), [['Bo', 1000, 1000], ['Ana', 400, 1200]], 'line: best single combo, not the total');
+  c.tick(60000 + GRACE + 1);
+  assert.equal(a.roundState().phase, 'over');
+  a.setOpts({ mode: 'tricks' }); a.startRound(); c.tick(ROUND_LEAD);
+  a.bank({ value: 100, names: ['Ollie', 'Ollie', 'Kickflip'] });
+  a.bank({ value: 100, names: ['Kickflip', 'Boardslide'] });
+  b.bank({ value: 9000, names: ['Tre Flip', 'Tre Flip'] });
+  r = b.roundState().results;
+  assert.deepEqual(r.map((x) => [x.name, x.value]), [['Ana', 3], ['Bo', 1]], 'trick hunt: different tricks, repeats count once');
+  assert.equal(MODES.tricks.unit, 'tricks');
+});
+
+test('no time limit: runs until the leader ends it, then everyone gets the result', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 0 }); a.startRound();
+  c.tick(ROUND_LEAD + 45 * 60000);
+  const rs = b.roundState();
+  assert.equal(rs.phase, 'live'); assert.equal(rs.left, null); assert.equal(rs.elapsed, 45 * 60000);
+  b.bank({ value: 700, names: ['Ollie'] });
+  assert.equal(b.endRound(), false, 'members cannot end it');
+  a.endRound();
+  assert.equal(b.roundState().phase, 'scoring');
+  c.tick(GRACE + 1);
+  assert.equal(b.roundState().phase, 'over'); assert.equal(a.roundState().phase, 'over');
+  assert.deepEqual(a.roundState().results.map((r) => [r.name, r.value]), [['Bo', 700], ['Ana', 0]]);
+});
+
+test('ending in the countdown calls the round off; moving the party mid-round does too', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ minutes: 2 });
+  a.startRound(); c.tick(1000); a.endRound();
+  assert.equal(b.roundState(), null); assert.equal(a.roundState(), null);
+  a.startRound(); c.tick(ROUND_LEAD + 1000);
+  b.bank({ value: 500, names: ['Ollie'] });
+  a.setPlace(PARK2);
+  assert.equal(b.roundState(), null, 'a new park, a fresh start');
+  assert.equal(b.place.seq, 2);
+});
+
+test('someone joining mid-round gets the same clock and the standings so far', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 5 }); a.startRound();
+  c.tick(ROUND_LEAD + 90000);
+  b.bank({ value: 2500, names: ['Kickflip'] });
+  const d = await party(h, c, 'd', 'Dee', { code: a.code, off: -7200e3 });
+  assert.equal(d.place.key, PARK.key);
+  const rs = d.roundState();
+  assert.equal(rs.phase, 'live');
+  assert.ok(Math.abs(rs.left - (300000 - 90000 - 10)) <= 1, `left ${rs.left}`);
+  b.sendHi();          // the next heartbeat carries Bo's running total
+  assert.deepEqual(d.roundState().results.map((r) => [r.name, r.value]), [['Bo', 2500], ['Ana', 0], ['Dee', 0]]);
+});
+
+test('the leader leaves: the earliest to join takes over, keeping the park, options and round', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  const cc = await party(h, c, 'c', 'Cy', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 }); a.startRound();
+  c.tick(ROUND_LEAD + 1000);
+  const v = b.state.v;
+  a.leave();
+  assert.equal(b.isLeader, true); assert.equal(cc.leaderId, 'b');
+  assert.ok(cc.state.v > v);
+  assert.equal(cc.place.key, PARK.key);
+  assert.deepEqual(cc.opts, { mode: 'points', minutes: 2 });
+  assert.equal(cc.roundState().phase, 'live');
+  assert.equal(b.setPlace(PARK2), true, 'the new leader picks now');
+  assert.equal(cc.place.seq, 2);
+  assert.equal(successor([{ id: 'z', since: 5 }, { id: 'y', since: 5 }, { id: 'x', since: 9 }]).id, 'y', 'ties go to the lower id');
+});
+
+test('the leader can hand over to someone else', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  const cc = await party(h, c, 'c', 'Cy', { code: a.code });
+  assert.equal(b.promote('c'), false);
+  assert.equal(a.promote('nobody'), false);
+  a.promote('c');
+  for (const p of [a, b, cc]) assert.equal(p.leaderId, 'c');
+  assert.equal(a.setPlace(PARK), false);
+  assert.equal(cc.setPlace(PARK), true);
+  assert.equal(a.place.key, PARK.key);
+});
+
+test('a leader who never shows up in the room is replaced after a few beats', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.t.mute = true; a.t.leave();           // vanished without a goodbye reaching anyone's state
+  b.checkLeader();
+  assert.equal(b.isLeader, true, 'seen then gone: immediate');
+  // a code nobody is in: after a short wait, the one who came becomes its leader
+  const h2 = hub(), c2 = clocks();
+  const solo = await party(h2, c2, 's', 'Sol', { code: 'ABC234' });
+  assert.equal(solo.state, null);
+  c2.tick(JOIN_WAIT - 1); solo.beat(); assert.equal(solo.state, null);
+  c2.tick(2); solo.beat();
+  assert.equal(solo.isLeader, true); assert.deepEqual(solo.opts, DEFAULT_OPTS);
+});
+
+test('two who stepped up at once settle on the earlier one; strangers cannot take over', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  const cc = await party(h, c, 'c', 'Cy', { code: a.code });
+  const v = a.state.v;
+  // Cy claims the same version as a leader: Bo keeps Ana (she joined earlier)
+  b.receive({ type: 'state', st: { v, leader: 'c', place: PARK, opts: { mode: 'points', minutes: 2 }, round: null } }, 'c');
+  assert.equal(b.leaderId, 'a');
+  // someone who is not the leader can't push a state, even with a higher version
+  b.receive({ type: 'state', st: { v: v + 5, leader: 'a', place: PARK2, opts: {}, round: null } }, 'c');
+  assert.equal(b.leaderId, 'a'); assert.equal(b.place, null);
+  // an older version from the real leader is ignored
+  a.setPlace(PARK);
+  b.receive({ type: 'state', st: { v: 1, leader: 'a', place: PARK2, opts: {}, round: null } }, 'a');
+  assert.equal(b.place.key, PARK.key);
+  assert.ok(cc);
+});
+
+test('scores: late or replayed totals never undo newer ones; junk is clamped', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 }); a.startRound(); c.tick(ROUND_LEAD);
+  const id = a.round.id;
+  a.receive({ type: 'score', round: id, pts: 900, best: 900, n: 2 }, 'b');
+  a.receive({ type: 'score', round: id, pts: 400, best: 400, n: 1 }, 'b');      // older, arrived late
+  assert.equal(a.scores.get('b').pts, 900);
+  a.receive({ type: 'score', round: 'old-round', pts: 99999, best: 1, n: 1 }, 'b');
+  assert.equal(a.scores.get('b').pts, 900, 'another round\'s score is ignored');
+  a.receive({ type: 'score', round: id, pts: 1e12, best: -5, n: 'x' }, 'b');
+  assert.deepEqual(a.scores.get('b'), { name: 'Bo', pts: 1e8, best: 0, n: 0 });
+  assert.ok(b);
+});
+
+test('a party holds eight; the ninth is turned away', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'P0', { create: true });
+  const ps = [a];
+  for (let i = 1; i < PARTY_MAX; i++) ps.push(await party(h, c, 'p' + i, 'P' + i, { code: a.code }));
+  assert.equal(a.count, PARTY_MAX);
+  assert.ok(ps.every((p) => !p.full));
+  const late = await party(h, c, 'zz', 'Late', { code: a.code });
+  assert.equal(late.full, true);
+  assert.ok(late.events.includes('full'));
+});
+
+test('ranking ties, links, place cleaning', () => {
+  const r = rankRows([{ id: '1', name: 'Cy', pts: 50 }, { id: '2', name: 'Bo', pts: 100 }, { id: '3', name: 'Al', pts: 100 }], 'points');
+  assert.deepEqual(r.map((x) => [x.name, x.place]), [['Al', 1], ['Bo', 1], ['Cy', 3]]);
+  assert.equal(parsePartyHash('party/abc234'), 'ABC234');
+  assert.equal(parsePartyHash('party/ABC2341'), null);
+  assert.equal(parsePartyHash('party/ABCI10'), null, 'no look-alike letters');
+  assert.equal(parsePartyHash('join/ABC234/1,2/x'), null);
+  const p = cleanPlace({ name: 'x'.repeat(500), lat: 'NaN', lon: 2, seq: -3 });
+  assert.equal(p.name.length, 120); assert.equal(p.lat, 0); assert.equal(p.seq, 0);
+  assert.equal(cleanPlace(null), null);
+  assert.equal(BEAT_MS, 2000);
+});
+
+test('heartbeats: the leader re-sends the state so a dropped message heals', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.t.mute = true; a.setPlace(PARK); a.t.mute = false;      // the move got lost
+  assert.equal(b.place, null);
+  c.tick(BEAT_MS); a.beat();
+  assert.equal(b.place.key, PARK.key);
+});

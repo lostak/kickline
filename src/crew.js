@@ -4,17 +4,27 @@ import { backend, COLORS, NAME_RE } from './net/online.js';
 import { Session, MAX_PLAYERS, REACTIONS, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
+import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
 const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const fmtUp = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const fmtN = (n) => Math.round(n).toLocaleString('en-US');
+// a ranked row's number in the mode's own unit
+export const partyValue = (r, mode) => (mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : fmtN(r.value));
+const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export class Crew {
-  constructor({ getPlace, onFeed, toast, scene, onGoto }) {
+  constructor({ getPlace, onFeed, toast, scene, onGoto, onFollow, onPick, onParty, inPark }) {
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
     this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onEvent = () => {};
-    this.session = null; this.info = null;
-    this.ready = backend().then((b) => { this.b = b; b.onAuth = () => this.renderCard(); this.renderCard(); return b; });
+    this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
+    this.onPick = onPick || (() => {});       // the leader wants to pick a park: show the globe
+    this.onParty = onParty || (() => {});     // joined or left a party (the page link changes)
+    this.inPark = inPark || (() => true);
+    this.session = null; this.info = null; this.party = null; this.here = null;
+    this.ready = backend().then((b) => { this.b = b; b.onAuth = () => { this.renderCard(); this.listenInbox(); }; this.renderCard(); this.listenInbox(); return b; });
   }
 
   // one connection per tab (the same account in two tabs is two riders)
@@ -27,6 +37,20 @@ export class Crew {
     const tag = this.b.signedIn ? 'Signed in' : this.b.kind === 'online' ? 'Guest · sign in for friends' : 'Guest';
     el.innerHTML = `<button class="sk" id="skBtn"><i style="background:${esc(p.board_color)}"></i><b>${esc(p.skater_name)}</b><span>${tag}</span></button>`;
     $('skBtn').onclick = () => this.openSkater();
+    this.renderPartyCard();
+  }
+
+  // the party button on the globe panel
+  renderPartyCard() {
+    const el = $('partyCard'); if (!el) return;
+    const p = this.party;
+    if (!p) el.innerHTML = '<button class="sk pty" id="ptyBtn" title="Skate with friends: the leader picks the park, everyone follows"><i class="pi">+</i><b>Party up</b><span>Skate with friends</span></button>';
+    else {
+      const ld = p.leader, pl = p.place;
+      const where = pl ? `at ${pl.name}` : p.state ? (p.isLeader ? 'pick a park on the globe' : `${ld ? ld.name : 'The leader'} is picking a park`) : 'connecting…';
+      el.innerHTML = `<button class="sk pty on" id="ptyBtn"><i class="pi">${p.count}</i><b>Party ${esc(p.code)}</b><span>${esc(p.isLeader ? 'You lead' : ld ? `${ld.name} leads` : '')} · ${esc(where)}</span></button>`;
+    }
+    $('ptyBtn').onclick = () => this.open();
   }
 
   openSkater() {
@@ -94,6 +118,111 @@ export class Crew {
     this.render();
   }
 
+  // ---- parties: friends skate together, the leader picks the park and the options ----
+  async startParty() { return this.enterParty(null); }
+  async joinParty(code) {
+    code = String(code || '').trim().toUpperCase();
+    if (!CODE_RE.test(code)) { this.toast('Party codes are 6 letters and numbers', 'bad'); return; }
+    return this.enterParty(code);
+  }
+  async enterParty(code) {
+    await this.ready;
+    if (this.party && code && this.party.code === code) return this.open();
+    this.leaveParty(true);
+    const p = new Party(this.transport(), this.me(), { code: code || undefined, create: !code, onChange: (w) => this.partyChanged(p, w) });
+    this.party = p; this.partyKnown = false;
+    try { await p.join(); } catch (e) { if (this.party === p) this.party = null; this.toast('Could not reach the party: ' + e.message, 'bad'); this.render(); return; }
+    if (this.party !== p) return;
+    this.toast(code ? `Joined party ${p.code}` : `Party ${p.code} is on. Send your friends the link.`, 'good');
+    this.onParty(p.code);
+    this.render(); this.renderPartyCard();
+  }
+  leaveParty(quiet) {
+    const p = this.party; if (!p) return;
+    this.party = null; this.following = null;
+    p.leave();
+    if (this.info && this.info.party) this.leave(true);
+    if (!quiet) this.toast('Left the party');
+    this.onParty(null);
+    this.render(); this.renderPartyCard();
+  }
+  partyLink() { return this.party ? `${location.href.split('#')[0]}#party/${this.party.code}` : ''; }
+
+  // a park finished loading here (mode 'free' or 'daily'). The leader takes the party along;
+  // a member who loaded the party's park is "there" and joins its park room.
+  arrived(place, mode = 'free') {
+    this.here = place;
+    const p = this.party; if (!p || !place) return;
+    if (p.isLeader && mode === 'free') {
+      if (p.place && p.place.key === place.key) p.arrive(p.place.seq);   // back at the same park: nobody reloads
+      else { p.setPlace(place); this.toast('The party follows you here', 'good'); }
+      this.joinPartyPark();
+    } else if (p.place && mode === 'free' && (place.key === p.place.key || this.following === p.place.seq)) {
+      p.arrive(p.place.seq); this.joinPartyPark();
+    } else {
+      p.arrive(null);
+      if (p.state && !p.isLeader) this.toast(p.place ? `You're away from the party (it's at ${p.place.name})` : 'You\'re skating on your own until the leader picks a park');
+    }
+    this.following = null;
+    this.render(); this.renderPartyCard();
+  }
+  // back to the globe
+  departed() {
+    this.here = null; this.following = null;
+    if (this.party) { this.party.arrive(null); this.renderPartyCard(); }
+  }
+  async joinPartyPark() {
+    const p = this.party; if (!p || !p.place || p.at !== p.place.seq) return;
+    const room = partyParkRoom(p.code, p.place.seq);
+    if (this.session && this.session.room === room) return;
+    this.leave(true);
+    this.counted = false;
+    const ses = new Session(this.transport(), this.me(), { parkKey: p.place.key, room, onChange: (what) => this.changed(what) });
+    this.session = ses; this.info = { party: true, place: p.place };
+    try { await ses.join(); } catch (e) { if (this.session === ses) { this.session = null; this.info = null; } this.toast('Could not connect to the party here: ' + e.message, 'bad'); }
+    this.render();
+  }
+  // a member goes where the leader is
+  follow() {
+    const p = this.party, pl = p && p.place; if (!pl) return;
+    if (this.here && this.here.key === pl.key && this.inPark()) { p.arrive(pl.seq); this.joinPartyPark(); this.render(); return; }
+    this.following = pl.seq;
+    if ($('crew')) $('crew').classList.add('hide');
+    this.toast(`Party is heading to ${pl.name}`, 'good');
+    this.onFollow(pl);
+  }
+  partyChanged(p, w) {
+    if (p !== this.party) return;
+    if (w === 'full') { this.toast(`That party is full (${PARTY_MAX} skaters)`, 'bad'); this.leaveParty(true); return; }
+    const first = !this.partyKnown && w === 'state';
+    if (w === 'state') this.partyKnown = true;
+    if (w === 'place' && !p.isLeader && p.place) this.follow();
+    if (w === 'leader' && this.partyKnown) { const ld = p.leader; this.toast(p.isLeader ? 'You lead the party now: pick the park and the options' : `${ld ? ld.name : 'Someone'} leads the party now`, p.isLeader ? 'good' : ''); }
+    if (w === 'round') {
+      const r = p.roundState();
+      if (r && r.phase === 'countdown') this.toast(`${r.by} started ${MODES[r.mode].name}${r.minutes ? ` · ${r.minutes} min` : ''}. Go in ${Math.ceil(r.left / 1000)}`, 'good');
+      else if (!r && this.partyKnown) this.toast('Round called off');
+    }
+    if (w === 'roundEnd') this.roundEnded();
+    if (first && p.isLeader && !p.place && this.here) this.arrived(this.here);    // nobody led the code: start it here
+    if (w === 'peers' || w === 'state' || w === 'leader' || w === 'at' || w === 'opts' || w === 'place') this.renderPartyCard();
+    if (w === 'score') this.renderRound();          // just the standings: chat being typed stays put
+    else this.render();
+    this.updateTag();
+  }
+  roundEnded() {
+    const p = this.party, r = p && p.roundState(); if (!r) return;
+    const res = r.results, me = res.find((x) => x.you), top = res[0];
+    const scored = r.mode !== 'free' && top && top.value > 0;
+    if (r.mode === 'free') this.toast(`Session over · you banked ${fmtN(me ? me.pts : 0)}`, 'good', 3500);
+    else if (!scored) this.toast('Round over. Nobody landed anything.', '', 3500);
+    else if (top.you && (res[1] ? res[1].value < top.value : true)) this.toast(`You won ${MODES[r.mode].name} · ${partyValue(top, r.mode)}`, 'good', 3500);
+    else this.toast(`${top.name} won ${MODES[r.mode].name} · ${partyValue(top, r.mode)}. You were ${ord(me ? me.place : res.length)}.`, '', 3500);
+    if (scored && top.you && res.length > 1 && (!res[1] || res[1].value < top.value)) this.onEvent('jamWon');
+    if (this.session) this.session.addFeed({ name: 'Round', text: scored ? `won by ${top.name} with ${partyValue(top, r.mode)}` : 'over' });
+    if (this.inPark()) this.open();          // show the standings
+  }
+
   inviteLink() {
     if (!this.info || !this.info.invite) return '';
     const p = this.info.place;
@@ -125,46 +254,179 @@ export class Crew {
     this.render();
   }
 
+  updateTag() {
+    const tag = $('crewTag'); if (!tag) return;
+    const on = !!(this.session || this.party) && this.inPark();
+    tag.classList.toggle('hide', !on);
+    if (on) tag.textContent = this.tagText();
+  }
+
   render() {
-    const tag = $('crewTag');
-    if (tag) { tag.classList.toggle('hide', !this.session); if (this.session) tag.textContent = this.tagText(); }
+    this.updateTag();
     const body = $('crewBody'); if (!body || $('crew').classList.contains('hide')) return;
+    const party = this.party ? this.partyHTML() : this.partyUpHTML();
     if (!this.session) {
-      const place = this.getPlace();
-      body.innerHTML = place ? `
+      const place = this.inPark() ? this.getPlace() : null;
+      body.innerHTML = party + (this.party ? '' : place ? `
+        <div class="sec">Or skate with anyone here</div>
         <p style="color:var(--dim);font-size:14px;margin:0 0 10px">Skate ${esc(place.name)} with other people, live. Everyone sees each other ride and the combos you land.</p>
-        <div class="row"><button class="btn go" id="joinOpen">Join the open session here</button><button class="btn" id="startPriv">Start a private session</button></div>
+        <div class="row"><button class="btn" id="joinOpen">Join the open session here</button><button class="btn" id="startPriv">Start a private session</button></div>
         <p style="color:var(--dim);font-size:12px">${this.b && this.b.kind === 'online' ? 'Private sessions are invite-only: share the link with friends.' : 'Online play is switching on soon. For now sessions connect tabs in this browser, which is how it is being tested.'}</p>`
-        : '<p>Load a park first.</p>';
-      if (place) { $('joinOpen').onclick = () => this.join(); $('startPriv').onclick = () => this.join({ visibility: 'private' }); }
+        : '');
+      if ($('joinOpen')) { $('joinOpen').onclick = () => this.join(); $('startPriv').onclick = () => this.join({ visibility: 'private' }); }
+      this.bindParty(body);
       return;
     }
+    if (this.info.party) {
+      body.innerHTML = party + this.liveHTML(false);
+      this.bindParty(body); this.bindLive(body);
+      return;
+    }
+    body.innerHTML = party + this.liveHTML(true);
+    this.bindParty(body); this.bindLive(body);
+  }
+
+  // the park room: who's here, jam (not in a party: rounds replace it), reactions, feed, chat
+  liveHTML(full) {
     const me = this.me();
     const people = [{ ...me, you: true }, ...[...this.session.peers.values()]];
     const board = new Map(this.session.standings().map((r) => [r.id, r]));
-    body.innerHTML = `
-      <div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
+    return `${full ? `<div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
       <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
-      <div id="jamBox"></div>
+      <div id="jamBox"></div>` : ''}
       <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
-      ${this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
+      ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
       <div class="sec">Feed</div>
       <div class="crew-list" style="max-height:180px;overflow:auto">${this.session.feed.slice(0, 12).map((f) => `<div><b>${esc(f.name)}</b> ${esc(f.text)}${f.pts ? ` <span style="margin-left:auto;color:var(--lime)">+${f.pts.toLocaleString()}</span>` : ''}</div>`).join('') || '<p style="font-size:13px;color:var(--dim)">Land something.</p>'}</div>
       <div class="invite"><input id="chatIn" maxlength="140" placeholder="Say something"><button class="btn" id="chatGo">Send</button></div>
-      <div class="row"><button class="btn" id="leaveS">Leave session</button></div>`;
-    $('leaveS').onclick = () => this.leave();
+      ${full ? '<div class="row"><button class="btn" id="leaveS">Leave session</button></div>' : ''}`;
+  }
+  bindLive(body) {
+    if ($('leaveS')) $('leaveS').onclick = () => this.leave();
     this.renderJam();
     body.querySelectorAll('[data-react]').forEach((bt) => { bt.onclick = () => { this.session.react(bt.dataset.react); this.render(); }; });
-    body.querySelectorAll('[data-goto]').forEach((bt) => { bt.onclick = () => {
-      const gh = this.session.ghosts().find((x) => x.id === bt.dataset.goto);
-      if (!gh) return this.toast('They haven\'t moved yet', 'bad');
-      this.onGoto(gh.s); $('crew').classList.add('hide');
-    }; });
+    body.querySelectorAll('[data-goto]').forEach((bt) => { bt.onclick = () => this.goTo(bt.dataset.goto); });
     $('chatGo').onclick = () => { const v = $('chatIn').value.trim(); if (v) { this.session.chat(v); $('chatIn').value = ''; } };
-    if (this.info.invite) $('invCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.inviteLink()); e.target.textContent = 'Copied'; } catch { $('invIn').select(); } };
+    if ($('invCopy')) $('invCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.inviteLink()); e.target.textContent = 'Copied'; } catch { $('invIn').select(); } };
+  }
+  goTo(id) {
+    const gh = this.session && this.session.ghosts().find((x) => x.id === id);
+    if (!gh) return this.toast('They haven\'t moved yet', 'bad');
+    this.onGoto(gh.s); $('crew').classList.add('hide');
+  }
+
+  // not in a party: start one, or join with a code
+  partyUpHTML() {
+    return `<div class="party">
+      <div class="sec" style="margin-top:0">Party</div>
+      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh) and everyone follows.</p>
+      <div class="row"><button class="btn go" id="ptyNew">Start a party</button></div>
+      <div class="invite"><input id="ptyCode" maxlength="6" placeholder="Party code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code"><button class="btn" id="ptyJoin">Join</button></div>
+    </div>`;
+  }
+  // in a party: members, where it is, options, the round, invites
+  partyHTML() {
+    const p = this.party, L = p.isLeader, o = p.opts, pl = p.place, ld = p.leader;
+    const members = p.members();
+    const status = (m) => (m.id === p.leaderId && !pl ? 'picking a park' : !pl ? '' : m.at === pl.seq ? 'here' : m.you && this.following === pl.seq ? 'on the way' : 'away');
+    const r = p.roundState();
+    const away = pl && p.at !== pl.seq && this.following !== pl.seq;
+    const friends = this.friendsCache || [];
+    return `<div class="party">
+      <div class="phead"><b>Party ${esc(p.code)}</b><span>${p.count} of ${PARTY_MAX}${p.state ? '' : ' · connecting…'}</span></div>
+      <div class="invite"><input id="ptyLink" readonly value="${esc(this.partyLink())}" aria-label="Party link"><button class="btn" id="ptyCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="ptyShare">Share</button>' : ''}</div>
+      <div class="crew-list">${members.map((m) => `<div><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
+      <div class="pwhere">${pl ? `Skating <b>${esc(pl.name)}</b>` : p.state ? (L ? 'Pick a park on the globe and the party follows you.' : `${esc(ld ? ld.name : 'The leader')} is picking a park.`) : 'Finding the party…'}</div>
+      ${L ? `<div class="row"><button class="btn" id="ptyPick">${pl ? 'Move the party' : 'Pick a park'}</button></div>` : ''}
+      ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
+      <div class="sec">Session</div>
+      ${L ? `<div class="popts"><label>Mode<select id="ptyMode"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${Object.entries(MODES).map(([k, m]) => `<option value="${k}"${o.mode === k ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+        <label>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label></div>`
+        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span><span>${esc(lengthLabel(o.minutes))}</span></div>`}
+      <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes ? '' : ' No clock: it runs until the leader ends it.'}</p>
+      <div id="roundBox"></div>
+      ${this.b && this.b.signedIn && friends.length ? `<div class="sec">Invite friends</div><div class="crew-list">${friends.map((f) => `<div><i style="background:${esc(f.color)}"></i>${esc(f.name)}<button class="btn" data-inv="${esc(f.id)}" style="margin-left:auto">Invite</button></div>`).join('')}</div>` : ''}
+      <div class="row"><button class="btn" id="ptyLeave">Leave party</button></div>
+    </div>`;
+  }
+  bindParty(body) {
+    if ($('ptyNew')) $('ptyNew').onclick = () => this.startParty();
+    if ($('ptyJoin')) {
+      const go = () => this.joinParty($('ptyCode').value);
+      $('ptyJoin').onclick = go;
+      $('ptyCode').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+    }
+    const p = this.party; if (!p) return;
+    $('ptyCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.partyLink()); e.target.textContent = 'Copied'; } catch { $('ptyLink').select(); } };
+    if ($('ptyShare')) $('ptyShare').onclick = () => navigator.share({ title: 'Kickline party', text: `Skate with me on Kickline · party ${p.code}`, url: this.partyLink() }).catch(() => {});
+    if ($('ptyPick')) $('ptyPick').onclick = () => { $('crew').classList.add('hide'); this.onPick(); };
+    if ($('ptyGo')) $('ptyGo').onclick = () => this.follow();
+    if ($('ptyMode')) $('ptyMode').onchange = (e) => { p.setOpts({ mode: e.target.value }); };
+    if ($('ptyLen')) $('ptyLen').onchange = (e) => { p.setOpts({ minutes: Number(e.target.value) }); };
+    $('ptyLeave').onclick = () => this.leaveParty();
+    body.querySelectorAll('[data-lead]').forEach((bt) => { bt.onclick = () => { p.promote(bt.dataset.lead); }; });
+    body.querySelectorAll('[data-inv]').forEach((bt) => { bt.onclick = async () => { bt.disabled = true; try { await this.inviteFriend(bt.dataset.inv); bt.textContent = 'Invited'; } catch { bt.textContent = 'Failed'; bt.disabled = false; } }; });
+    if (p.state && this.b && this.b.signedIn && !this.friendsAsked) {
+      this.friendsAsked = true;
+      this.b.friends().then((f) => { this.friendsCache = f.filter((x) => x.status === 'accepted'); if (this.friendsCache.length) this.render(); }).catch(() => {});
+    }
+    this.renderRound();
+  }
+  // just the round box, so the clock ticking doesn't wipe what you're typing in chat
+  renderRound() {
+    const box = $('roundBox'), p = this.party; if (!box || !p) return;
+    const o = p.opts, r = p.roundState(), L = p.isLeader, pl = p.place;
+    const rows = (res, mode) => res.map((x) => `<div class="${x.you ? 'you' : ''}">${x.place}. ${esc(x.name)}${x.you ? ' (you)' : ''}<span>${partyValue(x, mode)}</span></div>`).join('');
+    let info = '', btns = '';
+    if (r && r.phase !== 'over') {
+      const head = r.phase === 'countdown' ? `${MODES[r.mode].name} starts in ${Math.ceil(r.left / 1000)}`
+        : r.phase === 'live' ? `${MODES[r.mode].name} · ${r.left == null ? `${fmtUp(r.elapsed)} · no limit` : `${fmtClock(r.left)} left`}` : `${MODES[r.mode].name} · adding up scores`;
+      info = `<div class="jam"><b>${esc(head)}</b>${rows(r.results, r.mode)}</div>`;
+      if (L) btns = `<div class="row"><button class="btn" id="ptyEnd">${r.phase === 'countdown' ? 'Call it off' : 'End round'}</button></div>`;
+    } else {
+      if (r) info = `<div class="jam done"><b>${esc(MODES[r.mode].name)} · final</b>${rows(r.results, r.mode)}</div>`;
+      if (L && pl && needsRound(o)) btns = `<div class="row"><button class="btn go" id="ptyStart">${r ? 'Play again' : 'Start'}: ${esc(MODES[o.mode].name)}${o.minutes ? ` · ${o.minutes} min` : ''}</button></div>`;
+      else if (L && !pl && needsRound(o)) info += '<p class="pdesc">Pick a park, then start the round.</p>';
+      else if (!L && needsRound(o)) info += `<p class="pdesc">Waiting for ${esc(p.leader ? p.leader.name : 'the leader')} to start the round.</p>`;
+    }
+    // the clock ticks 4 times a second: rebuild the buttons only when they change, so a tap that
+    // lands between two ticks still hits the same button
+    if (!$('roundInfo')) box.innerHTML = '<div id="roundInfo"></div><div id="roundBtns"></div>';
+    $('roundInfo').innerHTML = info;
+    const bb = $('roundBtns');
+    if (bb.dataset.html !== btns) {
+      bb.dataset.html = btns; bb.innerHTML = btns;
+      if ($('ptyStart')) $('ptyStart').onclick = () => { p.startRound(); this.render(); };
+      if ($('ptyEnd')) $('ptyEnd').onclick = () => { p.endRound(); this.render(); };
+    }
+  }
+
+  // friend invites: a signed-in skater listens on their own inbox room
+  async listenInbox() {
+    if (this.inbox || !this.b || !this.b.signedIn || !this.b.user) return;
+    const t = this.transport(); this.inbox = t;
+    t.onMessage((m) => { if (m && m.type === 'invite' && CODE_RE.test(String(m.code))) this.showInvite(m); });
+    try { await t.join('inbox-' + this.b.user.id, { id: this.me().id + ':in', name: this.me().name }); } catch { this.inbox = null; }
+  }
+  async inviteFriend(userId) {
+    if (!this.party) return;
+    const t = this.transport();
+    await t.join('inbox-' + userId, { id: this.me().id + ':out', name: this.me().name });
+    t.send({ type: 'invite', code: this.party.code, name: this.me().name, place: this.party.place ? this.party.place.name : '' });
+    setTimeout(() => t.leave(), 2500);
+  }
+  showInvite(m) {
+    const el = $('ptyInvite'); if (!el || (this.party && this.party.code === m.code)) return;
+    el.innerHTML = `<span><b>${esc(String(m.name || 'A friend').slice(0, 16))}</b> invited you to a party${m.place ? ` at ${esc(String(m.place).slice(0, 60))}` : ''}</span><button class="btn go" id="ptyInvGo">Join</button><button class="btn" id="ptyInvNo" aria-label="Dismiss">✕</button>`;
+    el.classList.remove('hide');
+    clearTimeout(this.invT); this.invT = setTimeout(() => el.classList.add('hide'), 45000);
+    $('ptyInvGo').onclick = () => { el.classList.add('hide'); this.joinParty(m.code); };
+    $('ptyInvNo').onclick = () => el.classList.add('hide');
   }
 
   open() { $('crew').classList.remove('hide'); this.render(); }
+  // the code box on the globe/crew panel: Enter joins
+  submitCode() { if ($('ptyCode')) this.joinParty($('ptyCode').value); }
 
   // just the jam box, so a live clock doesn't wipe what you're typing in chat
   renderJam() {
@@ -177,6 +439,19 @@ export class Crew {
   }
 
   tagText() {
+    const p = this.party;
+    if (p) {
+      const r = p.roundState(), pl = p.place;
+      if (r && r.phase === 'countdown') return `${MODES[r.mode].short} starts in ${Math.ceil(r.left / 1000)}`;
+      if (r && r.phase === 'live') {
+        const me = r.results.find((x) => x.you) || { place: 1, value: 0 };
+        return `${MODES[r.mode].short} ${r.left == null ? fmtUp(r.elapsed) : fmtClock(r.left)} · you ${ord(me.place)} · ${partyValue(me, r.mode)}`;
+      }
+      if (r && r.phase === 'scoring') return 'Round over · scoring';
+      if (pl && p.at !== pl.seq) return `Party at ${pl.name} · away`;
+      if (!pl) return `Party ${p.code} · waiting for a park`;
+      return `Party · ${p.count} skating${p.isLeader ? ' · you lead' : ''}`;
+    }
     const base = `${this.info.invite ? 'Private' : 'Open'} session · ${this.session.count} skating`;
     const j = this.session.jamState();
     if (!j || j.phase === 'over') return base;
@@ -187,18 +462,21 @@ export class Crew {
 
   // per frame while playing
   tick(s, dt, world) {
-    if (!this.session) return;
-    this.session.tick(s);
+    if (!this.session && !this.party) return;
+    if (this.session) this.session.tick(s);
     this.tagT = (this.tagT || 0) + dt;
-    if (this.tagT > 0.25) {        // the jam clock on the HUD tag, and the open crew panel
+    if (this.tagT > 0.25) {        // the jam / round clock on the HUD tag, and the open crew panel
       this.tagT = 0;
-      const tag = $('crewTag'); if (tag) tag.textContent = this.tagText();
-      const j = this.session.jam;
-      if (j && !$('crew').classList.contains('hide')) this.renderJam();
+      this.updateTag();
+      const open = !$('crew').classList.contains('hide');
+      if (open && this.session && this.session.jam) this.renderJam();
+      if (open && this.party && this.party.round) this.renderRound();
     }
-    if (this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.session.ghosts(), dt, world);
+    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.session.ghosts(), dt, world);
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
+  // a banked combo: to the park feed, and to the party round if one is live
+  bank(res) { if (!res) return; this.combo(res.label, res.value); if (this.party) this.party.bank(res); }
 }
 
 // "#join/CODE/lat,lon/parkKey" → { invite, lat, lon, key }

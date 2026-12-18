@@ -1,0 +1,158 @@
+// Party smoke test: two players in two tabs of one browser (the same BroadcastChannel transport the
+// game uses before/without the online backend), driving the real UI.
+// Leader starts a party at a park; a friend opens the party link and lands in the same park; the
+// leader sets "Most points · 1 min" and starts a round; both see the same clock and standings; the
+// leader ends it; the leader moves to another park and the friend follows; the leader hands over.
+// Then a third player joins at phone size (412x923) and every party control is visible and tappable.
+// Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+const k = (page, fn, arg) => page.evaluate(fn, arg);
+async function open(ctx, hash, name) {
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
+  await page.goto(`${origin}/${hash}`);
+  return page;
+}
+async function setup(ctx, name) {
+  // offline, and the online backend switched off so tabs meet over BroadcastChannel
+  await ctx.route('**/*', (rt) => {
+    const u = rt.request().url();
+    if (u.endsWith('/src/net/config.js')) return rt.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;" });
+    return u.startsWith(origin) ? rt.continue() : rt.abort();
+  });
+  await ctx.addInitScript((n) => {
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    localStorage.setItem('kickline.seen2', JSON.stringify({ v: true }));
+    localStorage.setItem('kickline.tutorial', JSON.stringify({ v: true }));
+    if (!localStorage.getItem('kl-profile')) localStorage.setItem('kl-profile', JSON.stringify({ id: 'id-' + n, skater_name: n, board_color: '#58c4ff', guest: true }));
+  }, name);
+}
+const crewText = (page) => k(page, () => document.getElementById('crewBody').textContent);
+
+try {
+  // tabs of one browser share BroadcastChannel (and the guest profile); each tab is its own skater
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await setup(ctx, 'Ana');
+  const A = await open(ctx, '#city', 'Ana');
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
+  await A.waitForFunction(() => window.__kickline.crew.b, null, { timeout: 10000 });
+  // the leader starts a party from the Party tool
+  await A.click('#tCrew');
+  await A.click('#ptyNew');
+  await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p && p.place && p.place.key === 'city:harbor-plaza'; }, null, { timeout: 5000 });
+  const code = await k(A, () => window.__kickline.crew.party.code);
+  assert.match(code, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.equal(await k(A, () => location.hash), `#party/${code}`, 'the page link is the party link');
+  assert.match(await crewText(A), new RegExp(`Party ${code}`));
+  assert.match(await crewText(A), /Skating Harbor Plaza/);
+  assert.equal(await k(A, () => document.getElementById('ptyLink').value), `${origin}/#party/${code}`);
+
+  // a friend opens the link: same park, in the party's park room, sees Ana lead
+  const B = await open(ctx, `#party/${code}`, 'Bo');
+  await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 30000 });
+  const bState = await k(B, () => { const c = window.__kickline.crew; return { spot: window.__kickline.level.spot.id, room: c.session.room, leader: c.party.isLeader, count: c.party.count }; });
+  assert.deepEqual(bState, { spot: 'harbor-plaza', room: `pt-${code}-1`, leader: false, count: 2 });
+  await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 5000 });
+
+  // options: only the leader has the pickers; members see them read-only
+  await A.selectOption('#ptyMode', 'points');
+  await A.selectOption('#ptyLen', '1');
+  await B.waitForFunction(() => { const o = window.__kickline.crew.party.opts; return o.mode === 'points' && o.minutes === 1; }, null, { timeout: 5000 });
+  await B.click('#tCrew');
+  assert.equal(await k(B, () => !!document.getElementById('ptyMode')), false);
+  assert.match(await crewText(B), /Most points\s*1 min/);
+  assert.match(await crewText(B), /Waiting for .+ to start the round/);
+  await k(B, () => document.getElementById('crew').classList.add('hide'));
+
+  // the round: same countdown, same standings, the HUD tag shows your place
+  await A.click('#ptyStart');
+  await B.waitForFunction(() => /Points starts in [1-5]/.test(document.getElementById('crewTag').textContent), null, { timeout: 3000 });
+  await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 8000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 3000 });
+  await k(A, () => window.__kickline.crew.bank({ label: 'Kickflip + 50-50 Grind', value: 1200, names: ['Kickflip', '50-50 Grind'] }));
+  await k(B, () => window.__kickline.crew.bank({ label: 'Ollie', value: 800, names: ['Ollie'] }));
+  const rows = (page) => k(page, () => window.__kickline.crew.party.roundState().results.map((r) => [r.you, r.value, r.place]));
+  await B.waitForFunction(() => window.__kickline.crew.party.roundState().results[0].value === 1200, null, { timeout: 3000 });
+  assert.deepEqual(await rows(A), [[true, 1200, 1], [false, 800, 2]]);
+  assert.deepEqual(await rows(B), [[false, 1200, 1], [true, 800, 2]]);
+  await B.waitForFunction(() => /^Points 0:[0-5]\d · you 2nd · 800$/.test(document.getElementById('crewTag').textContent), null, { timeout: 3000 });
+  const leftA = await k(A, () => window.__kickline.crew.party.roundState().left), leftB = await k(B, () => window.__kickline.crew.party.roundState().left);
+  assert.ok(Math.abs(leftA - leftB) < 600, `clocks agree: ${leftA} vs ${leftB}`);
+  // the leader ends it; after the grace both have the final standings, and Bo's panel shows them
+  await k(A, () => window.__kickline.crew.open());
+  await A.click('#ptyEnd');
+  await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 5000 });
+  await B.waitForFunction(() => !document.getElementById('crew').classList.contains('hide') && /Most points · final/.test(document.getElementById('crewBody').textContent), null, { timeout: 3000 });
+  assert.deepEqual(await rows(B), [[false, 1200, 1], [true, 800, 2]]);
+  await k(B, () => document.getElementById('crew').classList.add('hide'));
+
+  // the leader moves the party: Bo follows to the new park, into the new park room
+  await A.click('#ptyPick');
+  assert.equal(await k(A, () => window.__kickline.g.view), 'globe', 'Move the party opens the globe');
+  assert.equal(await k(A, () => location.hash), `#party/${code}`);
+  await k(A, () => window.__kickline.openCity('mini-ramp'));
+  await B.waitForFunction((c) => { const k2 = window.__kickline; return k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2 && k2.crew.session && k2.crew.session.room === `pt-${c}-2`; }, code, { timeout: 15000 });
+
+  // hand over the lead
+  await k(A, () => window.__kickline.crew.open());
+  await A.click('[data-lead]');
+  await B.waitForFunction(() => window.__kickline.crew.party.isLeader, null, { timeout: 3000 });
+  assert.equal(await k(A, () => window.__kickline.crew.party.isLeader), false);
+  assert.equal(await k(A, () => !!document.getElementById('ptyMode')), false, 'the pickers moved to the new leader');
+
+  // a third player at phone size: lands in the same park, every party control fits and answers a tap
+  // (a third tab of the same browser at phone size: BroadcastChannel only reaches tabs of one profile)
+  const C = await ctx.newPage();
+  C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
+  await C.setViewportSize({ width: 412, height: 923 });
+  await C.goto(`${origin}/#party/${code}`);
+  await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 30000 });
+  await C.click('#tCrew');
+  const bad = await k(C, () => {
+    const out = [];
+    for (const el of document.querySelectorAll('#crewBody button, #crewBody input, #crewBody select')) {
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) { out.push(`${el.id || el.textContent} outside`); continue; }
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (hit !== el && !el.contains(hit)) out.push(`${el.id || el.textContent} covered by ${hit && (hit.id || hit.className)}`);
+    }
+    return out;
+  });
+  assert.deepEqual(bad, [], 'every party control is visible and tappable on the phone');
+  assert.equal(await k(C, () => window.__kickline.crew.party.count), 3);
+
+  // leaving: the others carry on
+  await k(A, () => window.__kickline.crew.leaveParty());
+  await B.waitForFunction(() => window.__kickline.crew.party.count === 2, null, { timeout: 8000 });
+  assert.equal(await k(A, () => location.hash.startsWith('#party/')), false, 'out of the party: the link is the park again');
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('party smoke ok', JSON.stringify({ code, members: 3 }));
+} finally {
+  await browser.close();
+  srv.close();
+}

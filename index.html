@@ -59,6 +59,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #feed .them b{color:var(--sky,#58c4ff)}#crewTag{position:absolute;left:calc(12px + var(--sal));top:calc(118px + var(--sat));font:700 12px Manrope;background:rgba(88,196,255,.85);color:#06202e;padding:3px 10px;border-radius:999px;pointer-events:none}
 .reg{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.reg summary{cursor:pointer;padding:10px 14px;font:700 15px "Chakra Petch",sans-serif;list-style:none;display:flex;justify-content:space-between}.reg summary::-webkit-details-marker{display:none}.reg summary span{color:var(--dim);font-weight:400}.reg[open] summary{color:var(--lime)}.regl{display:grid;gap:6px;padding:0 8px 8px}.regl .spot{padding:9px 12px}.regl .spot h3{font-size:16px}
 .spot .best{grid-column:1/-1;font-size:12px;color:var(--ink);opacity:.8}
+.party .phead{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}.party .phead b{font:700 20px "Chakra Petch",sans-serif;color:var(--lime);letter-spacing:.06em}.party .phead span{color:var(--dim);font-size:13px}
+.party .lead{font-style:normal;color:var(--lime);margin-right:2px}.party .crew-list .st{margin-left:auto;font-size:12px;color:var(--dim)}.party .crew-list .btn{min-height:32px;padding:0 10px;font-size:12px;margin-left:6px}
+.party .pwhere{font-size:14px;margin:6px 2px}.party .pwhere b{color:var(--lime)}.party .pdesc{font-size:13px;color:var(--dim);margin:6px 2px}
+.popts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.popts label{display:grid;gap:4px;font-size:12px;color:var(--dim);font-weight:700}
+.popts select{font:600 15px Manrope;min-height:42px;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 8px;width:100%}
+.popts.ro span{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);font-weight:700;font-size:14px}
+#crewBody .jam .you{color:var(--lime);font-weight:700}#crewBody .jam.done{background:rgba(88,196,255,.08);border-color:rgba(88,196,255,.35)}#crewBody .jam.done b{color:#58c4ff}
+.sk.pty .pi{display:grid;place-items:center;background:rgba(200,255,46,.16);color:var(--lime);font:700 13px Manrope;font-style:normal}.sk.pty.on{border-color:rgba(200,255,46,.45)}.sk.pty span{max-width:60%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ptyInvite{position:fixed;left:50%;top:calc(12px + var(--sat));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;max-width:calc(100vw - 24px - var(--sal) - var(--sar));font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}#ptyInvite.hide{display:none}#ptyInvite b{color:var(--lime)}#ptyInvite .btn{min-height:40px;padding:0 12px}
 .sec{font-size:13px;color:var(--dim);font-weight:700;margin:4px 2px -4px}
 #hint{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);white-space:nowrap;pointer-events:none}
 #hint b{color:var(--ink)}
@@ -219,6 +228,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
     <div id="recapCard" class="hide"></div>
     <div id="skaterCard"></div>
+    <div id="partyCard"></div>
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
     <div class="sec">Featured parks</div>
@@ -227,6 +237,8 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   </div>
   <div id="hint" class="glass"><b>Click a pin</b> to skate a park · zoom right in and <b>click a street</b> to skate anywhere · <b>drag</b> to spin · <b>right-drag</b> to tilt</div>
 </div>
+
+<div id="ptyInvite" class="glass hide" role="status" aria-live="polite"></div>
 
 <div id="loading" class="hide"><div class="glass">
   <h2 id="lTitle">Loading</h2><p id="lStep"></p><div class="bar"><i id="lBar"></i></div>
@@ -252,7 +264,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
     <button id="tMoves" title="Every trick and its input">Tricks<kbd>T</kbd></button>
     <button id="tCam" title="Change camera">Cam<kbd>C</kbd></button>
     <button id="tPhoto" title="Take a photo">Photo<kbd>P</kbd></button>
-    <button id="tCrew" title="Skate with others here">Crew<kbd>N</kbd></button>
+    <button id="tCrew" title="Party up with friends, or skate with others here">Party<kbd>N</kbd></button>
     <button id="tLink" title="Copy a link to this spot">Link</button>
     <button id="tLocker" title="Gear and achievements">Locker<kbd>G</kbd></button>
     <button id="tBoard" title="Best lines at this park">Top<kbd>Y</kbd></button>
@@ -301,7 +313,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 </div></div>
 
 <div class="modal hide" id="crew"><div class="glass">
-  <h2>Crew</h2>
+  <h2>Party &amp; crew</h2>
   <div id="crewBody"></div>
   <div class="row"><button class="btn go" data-close>Close</button></div>
 </div></div>
