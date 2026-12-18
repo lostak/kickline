@@ -57,7 +57,7 @@ function segDist(p, a, b) {
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false }) {
   const features = [], rails = [], solids = [];
-  const count = { curb: 0, sidewalk: 0, ramp: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { curb: 0, sidewalk: 0, ramp: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -100,6 +100,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 
   // Where crossings meet the sidewalks: curb ramps there (roll from the street onto the sidewalk)
   const spans = crossingSpans(roads, junctions(roads));
+  // Driveways: houses beside a street get a sloped curb cut (an apron) in front of them
+  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4);
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
@@ -121,7 +123,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         const wantWalk = side < 0 ? r.walk.left : r.walk.right;
         let run = null;
         const flush = () => {
-          if (run && run[2] === 3 && count.curb < LIMITS.curb) {
+          if (run && (run[2] === 3 || run[2] === 4) && count.curb < LIMITS.curb) {
             // a curb ramp: from street level at the curb face up to the sidewalk at its back
             const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
             const p1 = { x: a.x + dx * run[1] / L, z: a.z + dz * run[1] / L };
@@ -129,12 +131,16 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             const lo = RAMP_LIP, hs = side > 0 ? [lo, lo, CURB_H, CURB_H] : [CURB_H, CURB_H, lo, lo];
             const hl = (run[1] - run[0]) / 2, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W), z1 = side > 0 ? r.hw + SIDEWALK_W : -r.hw;
             const inner = { type: 'wedge', x0: -hl, x1: hl, z0, z1, axis: 'z', h0: side > 0 ? lo : CURB_H, h1: side > 0 ? CURB_H : lo };
-            features.push(turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)));
-            solids.push({ pts, h: CURB_H, hs, kind: 'ramp' });
-            // the bumpy warning pad at the bottom, where the ramp meets the street
-            const pad = strip(p0, p1, side * (r.hw + 0.35), 0.6), k = (0.6 / SIDEWALK_W) * (CURB_H - lo);
-            solids.push({ pts: pad, h: lo, hs: (side > 0 ? [lo, lo, lo + k, lo + k] : [lo + k, lo + k, lo, lo]).map((v) => v + 0.008), kind: 'tactile' });
-            count.curb++; count.ramp++;
+            // street: true = drawn as a street solid, so the ground mesh neither follows it nor refines under it
+            features.push({ ...turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)), street: true });
+            const drive = run[2] === 4;
+            solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp' });
+            // the bumpy warning pad at the bottom of a crossing's ramp, where it meets the street
+            if (!drive) {
+              const pad = strip(p0, p1, side * (r.hw + 0.35), 0.6), k = (0.6 / SIDEWALK_W) * (CURB_H - lo);
+              solids.push({ pts: pad, h: lo, hs: (side > 0 ? [lo, lo, lo + k, lo + k] : [lo + k, lo + k, lo, lo]).map((v) => v + 0.008), kind: 'tactile' });
+            }
+            count.curb++; if (drive) count.driveway++; else count.ramp++;
             run = null;
             return;
           }
@@ -162,6 +168,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
           // a sidewalk piece that a crossing lands on becomes a curb ramp
           if (st === 2 && spans[ri].some(([c0, c1]) => Math.min(c1, sAt + s1) - Math.max(c0, sAt + s0) >= 1.2)) st = 3;
+          // a driveway: an apron like a ramp (no warning pad) where there is a sidewalk, the curb cut where there isn't
+          else if (st && cuts[ri].some(([c0, c1, sd]) => sd === side && Math.min(c1, sAt + s1) - Math.max(c0, sAt + s0) >= 1.2)) st = st === 2 ? 4 : 0;
           if (run && run[2] === st) run[1] = s1;
           else { flush(); if (st) run = [s0, s1, st]; }
         }
@@ -219,5 +227,53 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       count.bench++;
     }
   }
-  return { features, rails, solids, count, roads };
+  return { features, rails, solids, count, roads, cuts };
+}
+
+// Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
+// of the house, clear of the junction ramps. Returns per road [[s0, s1, side], ...] in arc length.
+const HOUSE = /^(house|detached|semidetached_house|terrace|bungalow|residential|garage|garages|yes)$/;
+export const DRIVEWAY_W = 3;
+export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true) {
+  const cuts = roads.map(() => []);
+  const segs = [];
+  roads.forEach((r, ri) => {
+    let acc = 0;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+      if (/^(residential|unclassified|living_street|tertiary)$/.test((r.tags || {}).highway || '')) segs.push({ ri, a, b, L, s: acc });
+      acc += L;
+    }
+  });
+  if (!segs.length) return cuts;
+  for (const el of around) {
+    const t = el.tags || {};
+    if (el.type !== 'way' || !t.building || !HOUSE.test(t.building)) continue;
+    const pts = local(el);
+    if (pts.length < 4) continue;
+    let area = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) area += pts[j].x * pts[i].z - pts[i].x * pts[j].z;
+    area = Math.abs(area) / 2;
+    if (area < 40 || area > 450 || (parseFloat(t.height) || 0) > 12 || (parseFloat(t['building:levels']) || 0) > 3) continue;
+    const c = pts.reduce((o, p) => ({ x: o.x + p.x / pts.length, z: o.z + p.z / pts.length }), { x: 0, z: 0 });
+    if (!inside(c)) continue;
+    // nearest street centreline to the house
+    let best = null;
+    for (const g of segs) {
+      const dx = g.b.x - g.a.x, dz = g.b.z - g.a.z;
+      const u = Math.max(0, Math.min(1, ((c.x - g.a.x) * dx + (c.z - g.a.z) * dz) / (g.L * g.L || 1)));
+      const d = Math.hypot(g.a.x + dx * u - c.x, g.a.z + dz * u - c.z);
+      if (!best || d < best.d) best = { g, u, d, side: Math.sign(-dz * (c.x - g.a.x) + dx * (c.z - g.a.z)) || 1 };
+    }
+    const r = roads[best.g.ri];
+    // the house must face the street: its nearest wall within a front yard of it
+    const wall = Math.min(...pts.map((p) => { const g = best.g, dx = g.b.x - g.a.x, dz = g.b.z - g.a.z; return Math.abs(-dz * (p.x - g.a.x) + dx * (p.z - g.a.z)) / (g.L || 1); }));
+    if (wall > r.hw + SIDEWALK_W + 14 || best.u <= 0.02 || best.u >= 0.98) continue;
+    const s = best.g.s + best.g.L * best.u;
+    const span = [s - DRIVEWAY_W / 2, s + DRIVEWAY_W / 2, best.side];
+    const clash = (q) => Math.min(q[1], span[1]) - Math.max(q[0], span[0]) > -4;      // keep 4 m apart
+    if (spans[best.g.ri].some(clash) || cuts[best.g.ri].some((q) => q[2] === span[2] && clash(q))) continue;
+    cuts[best.g.ri].push(span);
+  }
+  return cuts;
 }

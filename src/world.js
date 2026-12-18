@@ -307,7 +307,7 @@ export class World {
     for (const f of c.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
     for (const f of c.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
     for (const f of c.pos) {
-      if (skipBoxes && (f.type === 'box' || f.type === 'poly')) continue;
+      if (skipBoxes && (f.type === 'box' || f.type === 'poly' || f.street)) continue;     // drawn by their own meshes
       const v = featureHeight(f, x, z); if (v !== null && v > h) h = v;
     }
     return b + h;

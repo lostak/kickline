@@ -112,3 +112,62 @@ test('curb ramps: every junction corner gets one where the crossing meets the si
   // a quiet street with no junction has no ramps
   assert.equal(buildStreets({ around: [way(1, { highway: 'residential' }, [[-150, 0], [150, 0]])], frame, radius: 200 }).count.ramp, 0);
 });
+
+test('driveways: a house beside a street gets a sloped apron in front of it, cars never park across it', async () => {
+  const { RAMP_LIP, DRIVEWAY_W } = await import('../src/streets.js');
+  const { parkedCars } = await import('../src/streetscape.js');
+  const house = (id, x0, z0, x1, z1, tags = {}) => way(id, { building: 'house', ...tags }, [[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]]);
+  const around = [
+    way(1, { highway: 'residential' }, [[-150, 0], [150, 0]]),
+    house(10, -42, 10, -30, 22),                      // south side (right of travel east), front wall 10 m from the centre
+    house(11, 20, -24, 34, -12),                      // north side
+    house(12, 60, 40, 72, 52),                        // set far back: no driveway to this street
+    house(13, 90, 9, 130, 40, { building: 'apartments' }),   // not a house
+    house(14, -100, 9, -70, 30),                      // too big for a house (630 m2)
+  ];
+  const st = buildStreets({ around, frame, radius: 200 });
+  const hw = roadHalfWidth({ highway: 'residential' });
+  assert.equal(st.count.driveway, 2);
+  const dws = st.solids.filter((s) => s.kind === 'driveway');
+  const centre = (s) => ({ x: s.pts.reduce((a, p) => a + p.x, 0) / 4, z: s.pts.reduce((a, p) => a + p.z, 0) / 4 });
+  const cs = dws.map(centre).sort((a, b) => a.x - b.x);
+  assert.ok(Math.abs(cs[0].x - -36) < 3 && cs[0].z > 0, `south driveway at ${cs[0].x},${cs[0].z}`);
+  assert.ok(Math.abs(cs[1].x - 27) < 3 && cs[1].z < 0, `north driveway at ${cs[1].x},${cs[1].z}`);
+  for (const c of cs) {
+    const s = Math.sign(c.z);
+    assert.ok(Math.abs(heightAt(st, c.x, s * (hw + 0.01)) - RAMP_LIP) < 0.005, 'street level at the curb');
+    assert.ok(Math.abs(heightAt(st, c.x, s * (hw + SIDEWALK_W - 0.01)) - CURB_H) < 0.005, 'sidewalk height at the back');
+  }
+  assert.equal(st.solids.filter((s) => s.kind === 'tactile').length, 0, 'driveways have no warning pads');
+  // cuts are recorded per side, DRIVEWAY_W wide, and parked cars keep clear of them
+  const cuts = st.cuts[0];
+  assert.equal(cuts.length, 2);
+  for (const q of cuts) assert.ok(Math.abs(q[1] - q[0] - DRIVEWAY_W) < 1e-9);
+  const road = { ...st.roads[0] };
+  const cars = parkedCars([road], [], { cuts: st.cuts });
+  for (const c of cars) {
+    const sAt = c.x + 150, side = Math.sign(c.z);
+    for (const [c0, c1, sd] of cuts) if (sd === side) assert.ok(sAt - c.len / 2 >= c1 || sAt + c.len / 2 <= c0, `car at ${sAt} across driveway ${c0}-${c1}`);
+  }
+  assert.ok(cars.length < parkedCars([road], []).length || cars.length > 0);
+  // as in a real level, where building footprints count as indoors (the house centre is inside its house)
+  const boxes = [[-42, 10, -30, 22], [20, -24, 34, -12], [60, 40, 72, 52], [90, 9, 130, 40], [-100, 9, -70, 30]];
+  const indoors = (x, z) => boxes.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+  assert.equal(buildStreets({ around, frame, radius: 200, indoors }).count.driveway, 2);
+});
+
+test('curb ramps and driveways are solid to ride but invisible to the ground mesh (it neither follows nor refines under them)', () => {
+  const around = [
+    way(1, { highway: 'tertiary' }, [[-150, 0], [0, 0]]), way(2, { highway: 'tertiary' }, [[0, 0], [150, 0]]),
+    way(3, { highway: 'residential' }, [[0, -150], [0, 0]]), way(4, { highway: 'residential' }, [[0, 0], [0, 150]]),
+  ];
+  const st = buildStreets({ around, frame, radius: 200 });
+  const ramps = st.features.filter((f) => f.type === 'turned');
+  assert.equal(ramps.length, 8);
+  assert.ok(ramps.every((f) => f.street));
+  const w = new World([], { extra: st.features, size: 200, round: true });
+  const r = st.solids.find((s) => s.kind === 'ramp');
+  const c = { x: r.pts.reduce((a, p) => a + p.x, 0) / 4, z: r.pts.reduce((a, p) => a + p.z, 0) / 4 };
+  assert.ok(w.height(c.x, c.z) > 0.05, 'you ride on the ramp');
+  assert.equal(w.height(c.x, c.z, true), 0, 'the ground mesh stays on the ground');
+});
