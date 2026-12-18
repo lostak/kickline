@@ -1,0 +1,40 @@
+name: Bake featured parks
+# Featured parks' OpenStreetMap data, baked next to the game (data/places/) so they load without Overpass.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: 'Only these featured ids (space separated); empty = all'
+        required: false
+        default: ''
+  schedule:
+    - cron: '41 5 2 * *'   # monthly, the day after the park index refresh
+permissions:
+  contents: write
+concurrency:
+  group: places
+  cancel-in-progress: false
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bake
+        env:
+          IDS: ${{ inputs.ids }}
+        run: |
+          case "$IDS" in *[!a-z0-9\ -]*) echo "bad ids"; exit 1;; esac
+          node scripts/bake-places.mjs $IDS
+      - name: Commit
+        run: |
+          git config user.name "kickline-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/places
+          git diff --cached --quiet && exit 0
+          git commit -m "Bake featured parks' map data"
+          for i in 1 2 3; do git pull --rebase -X theirs origin main && git push && exit 0; sleep 10; done
+          exit 1
