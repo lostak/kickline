@@ -1,6 +1,6 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler } from './perf.js';
-import { rampSteer } from './feel.js';
+import { rampSteer, thumpKick, thumpStep, chaseDistance } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, ACHIEVEMENTS, SLOTS, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
@@ -77,7 +77,7 @@ let city = null;                // the fictional city, built on demand
 const combo = new ComboTracker();
 let s = null;
 const g = {
-  view: 'globe', mode: 'free', camMode: 0, camDir: { x: 0, z: 1 }, camPos: null,
+  view: 'globe', mode: 'free', camMode: 0, camDir: { x: 0, z: 1 }, camPos: null, thump: { y: 0, v: 0 },
   line: { next: 0, t: 0, running: false, done: false }, sessionT: 0, check: null,
   daily: null, live: null, time: 0, loadCtrl: null,
 };
@@ -329,10 +329,10 @@ function handle(evs) {
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
+      case 'land': sound.land(ev.impact, ev.sloppy); thumpKick(g.thump, ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
       case 'grindStart':
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
-        g.live = ev.name; sound.grind(true); sound.clack(); break;
+        g.live = ev.name; sound.grind(true, ev.rail); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(ev.name, ev.time, ev.pts)); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
       case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
@@ -346,7 +346,7 @@ function handle(evs) {
       case 'edge': sound.edge(); toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
         crew.note('slam', ev.speed);
-        sound.bail(); g.live = null; combo.hold = false; sound.grind(false);
+        sound.bail(); thumpKick(g.thump, ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
         if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ }
@@ -776,7 +776,7 @@ function updatePlayCamera(dt) {
   g.camDir.x = Math.sin(cur + turn); g.camDir.z = Math.cos(cur + turn);
   scene.setHeading && scene.setHeading(isTouch || hv < 2.5 ? Math.max(0, 1 - hv / 6) : 0);
   const mode = g.camMode;
-  const dist = [4.6, 9, 3.2, 0][mode], hgt = [2.1, 4.2, 0.55, 1.55][mode];
+  const dist = mode < 2 ? chaseDistance([4.6, 9][mode], hv) : [4.6, 9, 3.2, 0][mode], hgt = [2.1, 4.2, 0.55, 1.55][mode];
   const want = mode === 3
     ? { x: s.pos.x + g.camDir.x * 0.2, y: s.pos.y + hgt, z: s.pos.z + g.camDir.z * 0.2 }
     : mode === 2
@@ -806,7 +806,9 @@ function updatePlayCamera(dt) {
   const c = Math.min(1, dt * (mode === 3 ? 30 : 8));
   g.camPos.x += (want.x - g.camPos.x) * c; g.camPos.y += (want.y - g.camPos.y) * Math.min(1, dt * (vertCam ? 2 : 5)); g.camPos.z += (want.z - g.camPos.z) * c;
   if (mode !== 3) g.camPos.y = Math.max(g.camPos.y, world.height(g.camPos.x, g.camPos.z) + 0.3);   // never dip under a surface while easing
-  cam.position.set(g.camPos.x, g.camPos.y, g.camPos.z);
+  // landing thump (feel.js): a spring offset on top of the eased position, never below the surface
+  const th = mode === 3 ? 0 : thumpStep(g.thump, dt);
+  cam.position.set(g.camPos.x, Math.max(g.camPos.y + th, world.height(g.camPos.x, g.camPos.z) + 0.2), g.camPos.z);
   // a little speed kick in the field of view
   const fov = settings.fov + Math.min(12, hv * 0.45);
   if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
