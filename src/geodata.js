@@ -139,17 +139,23 @@ export async function loadPlaceData(lat, lon, wantId, radius, signal, progress =
 // Step 1: the park itself (outline + tags). opts.hedge: see overpass().
 export async function findPark(lat, lon, wantId, signal, progress = () => {}, opts = {}) {
   progress('Finding the park in OpenStreetMap');
-  const q1 = `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)});out geom tags;`;
   let park = null;
-  try {
-    const j = await overpass(q1, signal, 12000, opts);
-    const cands = j.elements.filter((el) => el.type !== 'node' || !j.elements.some((o) => o.type !== 'node'));
-    if (wantId) park = j.elements.find((el) => `${el.type}/${el.id}` === wantId) || null;
-    if (!park && cands.length) {
-      const d = (el) => { const c = ringCenter(ringOf(el)); if (!c) return Infinity; return (c.lat - lat) ** 2 + ((c.lon - lon) * Math.cos(lat * Math.PI / 180)) ** 2; };
-      park = cands.filter((el) => ringOf(el).length > 2).sort((a, b) => d(a) - d(b))[0] || cands.sort((a, b) => d(a) - d(b))[0];
-    }
-  } catch (e) { if (signal && signal.aborted) throw e; }
+  try { park = pickPark((await overpass(parkQuery(lat, lon), signal, 12000, opts)).elements, lat, lon, wantId); } catch (e) { if (signal && signal.aborted) throw e; }
+  return parkPlace(park, lat, lon);
+}
+export const parkQuery = (lat, lon) => `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)});out geom tags;`;
+// the park a click (or a featured pin) means: the wanted id, else the nearest outline, else the nearest pin
+export function pickPark(elements, lat, lon, wantId) {
+  let park = null;
+  const cands = elements.filter((el) => el.type !== 'node' || !elements.some((o) => o.type !== 'node'));
+  if (wantId) park = elements.find((el) => `${el.type}/${el.id}` === wantId) || null;
+  if (!park && cands.length) {
+    const d = (el) => { const c = ringCenter(ringOf(el)); if (!c) return Infinity; return (c.lat - lat) ** 2 + ((c.lon - lon) * Math.cos(lat * Math.PI / 180)) ** 2; };
+    park = cands.filter((el) => ringOf(el).length > 2).sort((a, b) => d(a) - d(b))[0] || cands.sort((a, b) => d(a) - d(b))[0];
+  }
+  return park;
+}
+export function parkPlace(park, lat, lon) {
   const ring = park ? ringOf(park) : [];
   const c = ring.length > 2 ? ringCenter(ring) : ring[0] || { lat, lon };
   return { park, ring, center: c };
@@ -188,9 +194,7 @@ export async function loadAround(c, radius, signal, progress = () => {}, opts = 
   return res;
 }
 
-async function aroundSlow(c, radius, signal, progress, opts = {}) {
-  progress('Loading buildings and mapped features');
-  const q2 = `[out:json][timeout:30];(
+export const aroundQuery = (c, radius) => `[out:json][timeout:30];(
     way["building"](around:${radius},${c.lat},${c.lon});
     relation["building"](around:${radius},${c.lat},${c.lon});
     way["highway"~"^(steps|primary|secondary|tertiary|residential|unclassified|living_street|trunk)$"](around:${radius},${c.lat},${c.lon});
@@ -201,6 +205,9 @@ async function aroundSlow(c, radius, signal, progress, opts = {}) {
     nwr["playground"~"skate|ramp|halfpipe|bowl"](around:150,${c.lat},${c.lon});
     node["natural"="tree"](around:${radius},${c.lat},${c.lon});
   );out geom tags 9000;`;
+async function aroundSlow(c, radius, signal, progress, opts = {}) {
+  progress('Loading buildings and mapped features');
+  const q2 = aroundQuery(c, radius);
   let around = [];
   try { around = (await overpass(q2, signal, 25000, opts)).elements; } catch (e) {
     if (signal && signal.aborted) throw e;

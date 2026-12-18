@@ -184,7 +184,7 @@ async function skatePlace(p, mode) {
   $('lStep').textContent = 'Starting';
   $('lBar').style.width = '5%';
   let k = 0;
-  const steps = ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Fetching terrain', 'Checking for LiDAR scans', 'Satellite imagery', 'Building the neighbourhood'];
+  const steps = ['Finding the park in OpenStreetMap', 'Loading buildings and mapped features', 'Shaping the ground', 'Satellite imagery', 'Building the neighbourhood'];
   const progress = (t) => {
     $('lStep').textContent = t + '…';
     const i = steps.findIndex((x) => t.startsWith(x)); if (i >= 0) k = Math.max(k, i);
@@ -196,6 +196,7 @@ async function skatePlace(p, mode) {
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
       signal: ctrl.signal, progress, imageryZoom: settings.quality === 'low' ? 18 : 19,
       radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096, surroundR: lite ? 800 : 1300,
+      bake: p.featuredId || null,                    // featured parks load their baked map data, no Overpass
     });
     if (ctrl.signal.aborted) return;
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
