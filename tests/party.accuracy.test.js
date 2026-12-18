@@ -56,8 +56,8 @@ test('create, join by code: everyone agrees who leads, the defaults, and who is 
   assert.match(a.code, /^[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(a.isLeader, true); assert.equal(b.isLeader, false);
   assert.equal(b.leaderId, 'a'); assert.equal(b.leader.name, 'Ana');
-  assert.deepEqual(b.opts, { mode: 'free', minutes: 0 }, 'default: free skate, no time limit');
-  assert.deepEqual(DEFAULT_OPTS, { mode: 'free', minutes: 0 });
+  assert.deepEqual(b.opts, { mode: 'free', minutes: 0, moon: false }, 'default: free skate, no time limit, Earth gravity');
+  assert.deepEqual(DEFAULT_OPTS, { mode: 'free', minutes: 0, moon: false });
   assert.equal(needsRound(b.opts), false, 'a free skate with no time limit just runs');
   assert.equal(a.count, 2); assert.equal(b.count, 2);
   assert.deepEqual(b.members().map((m) => [m.name, !!m.you]), [['Ana', false], ['Bo', true]], 'listed in join order');
@@ -91,15 +91,17 @@ test('session options: modes and lengths, only the leader sets them, bad values 
   const h = hub(), c = clocks();
   const a = await party(h, c, 'a', 'Ana', { create: true });
   const b = await party(h, c, 'b', 'Bo', { code: a.code });
-  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks']);
+  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks', 'air', 'slam']);
   assert.deepEqual(LENGTHS, [0, 1, 2, 3, 5, 10]);
   assert.equal(lengthLabel(0), 'No time limit'); assert.equal(lengthLabel(2), '2 min');
   assert.equal(b.setOpts({ mode: 'points' }), false);
   a.setOpts({ mode: 'points', minutes: 2 });
-  assert.deepEqual(b.opts, { mode: 'points', minutes: 2 });
+  assert.deepEqual(b.opts, { mode: 'points', minutes: 2, moon: false });
   a.setOpts({ minutes: 7 });                       // not an offered length
-  assert.deepEqual(b.opts, { mode: 'points', minutes: 0 });
-  assert.deepEqual(cleanOpts({ mode: 'hax', minutes: '5' }), { mode: 'free', minutes: 5 });
+  assert.deepEqual(b.opts, { mode: 'points', minutes: 0, moon: false });
+  a.setOpts({ moon: true });
+  assert.equal(b.opts.moon, true, 'moon gravity for everyone');
+  assert.deepEqual(cleanOpts({ mode: 'hax', minutes: '5', moon: 'yes' }), { mode: 'free', minutes: 5, moon: false });
   assert.equal(needsRound({ mode: 'free', minutes: 2 }), true, 'a 2-minute sesh is a round');
   assert.equal(needsRound({ mode: 'line', minutes: 0 }), true);
 });
@@ -223,7 +225,7 @@ test('the leader leaves: the earliest to join takes over, keeping the park, opti
   assert.equal(b.isLeader, true); assert.equal(cc.leaderId, 'b');
   assert.ok(cc.state.v > v);
   assert.equal(cc.place.key, PARK.key);
-  assert.deepEqual(cc.opts, { mode: 'points', minutes: 2 });
+  assert.deepEqual(cc.opts, { mode: 'points', minutes: 2, moon: false });
   assert.equal(cc.roundState().phase, 'live');
   assert.equal(b.setPlace(PARK2), true, 'the new leader picks now');
   assert.equal(cc.place.seq, 2);
@@ -291,7 +293,7 @@ test('scores: late or replayed totals never undo newer ones; junk is clamped', a
   a.receive({ type: 'score', round: 'old-round', pts: 99999, best: 1, n: 1 }, 'b');
   assert.equal(a.scores.get('b').pts, 900, 'another round\'s score is ignored');
   a.receive({ type: 'score', round: id, pts: 1e12, best: -5, n: 'x' }, 'b');
-  assert.deepEqual(a.scores.get('b'), { name: 'Bo', pts: 1e8, best: 0, n: 0 });
+  assert.deepEqual(a.scores.get('b'), { name: 'Bo', pts: 1e8, best: 0, n: 0, air: 0, slam: 0 });
   assert.ok(b);
 });
 
@@ -328,4 +330,23 @@ test('heartbeats: the leader re-sends the state so a dropped message heals', asy
   assert.equal(b.place, null);
   c.tick(BEAT_MS); a.beat();
   assert.equal(b.place.key, PARK.key);
+});
+
+test('fun modes: Big air ranks the highest single air, Slam contest the fastest bail', async () => {
+  const h = hub(), c = clocks();
+  const a = await party(h, c, 'a', 'Ana', { create: true });
+  const b = await party(h, c, 'b', 'Bo', { code: a.code });
+  a.setPlace(PARK);
+  a.setOpts({ mode: 'air', minutes: 1 }); a.startRound();
+  assert.equal(a.note('air', 3), false, 'not before the start');
+  c.tick(ROUND_LEAD);
+  a.note('air', 2.345); a.note('air', 1.1); b.note('air', 4.06); b.note('slam', 20);
+  assert.equal(a.note('jump', 9), false);
+  let r = a.roundState().results;
+  assert.deepEqual(r.map((x) => [x.name, x.value]), [['Bo', 406], ['Ana', 235]], 'centimetres, best air only');
+  c.tick(60000 + GRACE + 1); a.roundState();
+  a.setOpts({ mode: 'slam' }); a.startRound(); c.tick(ROUND_LEAD);
+  a.note('slam', 12.5); b.note('slam', 8); a.note('slam', 3);
+  r = b.roundState().results;
+  assert.deepEqual(r.map((x) => [x.name, x.value]), [['Ana', 45], ['Bo', 29]], 'km/h of the hardest slam (12.5 m/s = 45 km/h)');
 });

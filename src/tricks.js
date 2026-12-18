@@ -22,7 +22,7 @@ export const FLIPS = {
     n: T('Pop Shove-it', 300, 0.34, { yaw: 0.5 }),
     u: T('360 Shove-it', 650, 0.42, { yaw: 1 }),
     d: T('Frontside Shove-it', 350, 0.34, { yaw: -0.5 }),
-    l: T('360 Flip', 1100, 0.5, { roll: 1, yaw: 1 }),
+    l: T('Tre Flip', 1100, 0.5, { roll: 1, yaw: 1 }),          // a.k.a. 360 flip
     r: T('Laser Flip', 1250, 0.52, { roll: -1, yaw: -1 }),
   },
   special: {
@@ -33,6 +33,40 @@ export const FLIPS = {
     r: T('Hospital Flip', 1200, 0.54, { roll: 0.5, yaw: 1 }),
   },
 };
+
+// Two directions held together (W+A, W+D, S+A, S+D) with a flip key: the harder variations.
+export const DIAGS = ['ul', 'ur', 'dl', 'dr'];
+export const DIAG_KEYS = { ul: 'W+A', ur: 'W+D', dl: 'S+A', dr: 'S+D' };
+export const FLIPS_DIAG = {
+  flip: {
+    ul: T('Casper Flip', 1150, 0.52, { roll: 0.5, pitch: 0.5 }),
+    ur: T('Dolphin Flip', 1250, 0.52, { pitch: -1 }),
+    dl: T('360 Hardflip', 1600, 0.58, { roll: 1, pitch: 0.5, yaw: 1 }),
+    dr: T('Gazelle Flip', 1750, 0.6, { roll: 1, yaw: 1.5 }),
+  },
+  shove: {
+    ul: T('540 Shove-it', 1000, 0.5, { yaw: 1.5 }),
+    ur: T('Bigspin Heelflip', 1300, 0.52, { roll: -1, yaw: 1 }),
+    dl: T('Tre Flip 540', 1800, 0.6, { roll: 1, yaw: 1.5 }),
+    dr: T('Double Tre Flip', 2100, 0.64, { roll: 2, yaw: 1 }),
+  },
+  special: {
+    ul: T('Pressure Flip', 1200, 0.52, { roll: 1, yaw: -0.5 }),
+    ur: T('360 Inward Heelflip', 1550, 0.56, { roll: -1, yaw: 1 }),
+    dl: T('Mullet Flip', 1800, 0.6, { pitch: 1, yaw: 1 }),
+    dr: T('Rocket Impossible', 2000, 0.62, { pitch: 2 }),
+  },
+};
+// the flip for a key and the direction(s) held: a diagonal picks its own trick when it has one
+export function flipFor(key, dir, diag) {
+  return (diag && FLIPS_DIAG[key] && FLIPS_DIAG[key][diag]) || (FLIPS[key] && (FLIPS[key][dir] || FLIPS[key].n)) || null;
+}
+// up/down + left/right held together → 'ul' | 'ur' | 'dl' | 'dr', else null
+export function diagOf(up, down, left, right) {
+  const v = up && !down ? 'u' : down && !up ? 'd' : '';
+  const h = left && !right ? 'l' : right && !left ? 'r' : '';
+  return v && h ? v + h : null;
+}
 
 export const GRABS = {
   n: { name: 'Indy', pts: 250 }, u: { name: 'Melon', pts: 250 }, d: { name: 'Stalefish', pts: 300 },
@@ -137,6 +171,8 @@ export function moveBook() {
   for (const k of DIRS) add('Flips (in the air)', d(k) + 'J', FLIPS.flip[k]);
   for (const k of DIRS) add('Shove-its and 360 flips (in the air)', d(k) + 'L', FLIPS.shove[k]);
   for (const k of DIRS) add('Specials (in the air)', d(k) + 'I', FLIPS.special[k]);
+  const KEY = { flip: 'J', shove: 'L', special: 'I' };
+  for (const key of ['flip', 'shove', 'special']) for (const k of DIAGS) add('Big flips (hold two directions)', `${DIAG_KEYS[k]} + ${KEY[key]}`, FLIPS_DIAG[key][k]);
   for (const k of DIRS) add('Grabs (hold in the air)', d(k) + 'K', GRABS[k]);
   add('Grabs (hold in the air)', 'K, K', GRAB_SPECIAL);
   for (const k of DIRS) add('Grinds (land on a rail lined up)', d(k) + 'land', GRINDS[k]);

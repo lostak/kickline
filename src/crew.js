@@ -12,7 +12,7 @@ const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(
 const fmtUp = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export class Crew {
@@ -319,7 +319,7 @@ export class Crew {
   partyUpHTML() {
     return `<div class="party">
       <div class="sec" style="margin-top:0">Party</div>
-      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh) and everyone follows.</p>
+      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
       <div class="row"><button class="btn go" id="ptyNew">Start a party</button></div>
       <div class="invite"><input id="ptyCode" maxlength="6" placeholder="Party code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code"><button class="btn" id="ptyJoin">Join</button></div>
     </div>`;
@@ -341,8 +341,9 @@ export class Crew {
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
       <div class="sec">Session</div>
       ${L ? `<div class="popts"><label>Mode<select id="ptyMode"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${Object.entries(MODES).map(([k, m]) => `<option value="${k}"${o.mode === k ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-        <label>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label></div>`
-        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span><span>${esc(lengthLabel(o.minutes))}</span></div>`}
+        <label>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label>
+        <label class="pmoon"><input type="checkbox" id="ptyMoon"${o.moon ? ' checked' : ''}> Moon gravity for everyone</label></div>`
+        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span><span>${esc(lengthLabel(o.minutes))}</span>${o.moon ? '<span>Moon gravity</span>' : ''}</div>`}
       <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes ? '' : ' No clock: it runs until the leader ends it.'}</p>
       <div id="roundBox"></div>
       ${this.b && this.b.signedIn && friends.length ? `<div class="sec">Invite friends</div><div class="crew-list">${friends.map((f) => `<div><i style="background:${esc(f.color)}"></i>${esc(f.name)}<button class="btn" data-inv="${esc(f.id)}" style="margin-left:auto">Invite</button></div>`).join('')}</div>` : ''}
@@ -363,6 +364,7 @@ export class Crew {
     if ($('ptyGo')) $('ptyGo').onclick = () => this.follow();
     if ($('ptyMode')) $('ptyMode').onchange = (e) => { p.setOpts({ mode: e.target.value }); };
     if ($('ptyLen')) $('ptyLen').onchange = (e) => { p.setOpts({ minutes: Number(e.target.value) }); };
+    if ($('ptyMoon')) $('ptyMoon').onchange = (e) => { p.setOpts({ moon: e.target.checked }); };
     $('ptyLeave').onclick = () => this.leaveParty();
     body.querySelectorAll('[data-lead]').forEach((bt) => { bt.onclick = () => { p.promote(bt.dataset.lead); }; });
     body.querySelectorAll('[data-inv]').forEach((bt) => { bt.onclick = async () => { bt.disabled = true; try { await this.inviteFriend(bt.dataset.inv); bt.textContent = 'Invited'; } catch { bt.textContent = 'Failed'; bt.disabled = false; } }; });
@@ -477,6 +479,8 @@ export class Crew {
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a banked combo: to the park feed, and to the party round if one is live
   bank(res) { if (!res) return; this.combo(res.label, res.value); if (this.party) this.party.bank(res); }
+  // a landed air's height (m) or a bail's speed (m/s): for the Big air and Slam contest rounds
+  note(kind, v) { if (this.party) this.party.note(kind, v); }
 }
 
 // "#join/CODE/lat,lon/parkKey" → { invite, lat, lon, key }
