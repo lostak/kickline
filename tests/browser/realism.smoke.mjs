@@ -1,0 +1,98 @@
+// Realism smoke: builds a real-world level in the browser from offline OpenStreetMap-shaped data and a
+// painted "satellite photo" (place.js assembleLevel + canopyTrees), draws it with the real renderer
+// and checks that every shader compiles, the photo's trees stand up, and asphalt, paint and sidewalks
+// show where they should (read back from the frame). Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 480, height: 360 } });
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 600)); });
+  await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await page.addInitScript(() => {
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'high', autoRes: false }));
+    globalThis.requestAnimationFrame = () => 0;      // the game loop stays still: this test draws frames itself
+  });
+  await page.goto(`${origin}/`);
+  await page.waitForFunction(() => window.__kickline && window.__kickline.scene, null, { timeout: 30000 });
+  const out = await page.evaluate(async () => {
+    const { assembleLevel, canopyTrees, regionOf } = await import('./src/place.js');
+    const { makeFrame } = await import('./src/geo.js');
+    const lat = 34.0, lon = -118.45, f = makeFrame(lat, lon, 0);
+    const g = (pts) => pts.map(([x, z]) => f.toGeo(x, z));
+    const ring = g([[-20, -15], [20, -15], [20, 15], [-20, 15], [-20, -15]]);
+    const around = [
+      { type: 'way', id: 1, tags: { leisure: 'skatepark' }, geometry: ring },
+      { type: 'way', id: 2, tags: { highway: 'tertiary' }, geometry: g([[-200, 40], [200, 40]]) },
+      { type: 'way', id: 3, tags: { building: 'yes', 'building:levels': '3' }, geometry: g([[30, 60], [60, 60], [60, 80], [30, 80], [30, 60]]) },
+    ];
+    const lvl = assembleLevel({ id: 'way/1', name: 'Test', lat, lon, ring, parkTags: {}, around, terrain: null, lidar: null, radius: 120 });
+    // the "photo": grey city, a row of dark-green crowns along the far side of the street, a lawn
+    const W = 512, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c2 = cv.getContext('2d'); c2.fillStyle = '#7f7d79'; c2.fillRect(0, 0, W, H);
+    const px = (x, z) => [((x + 128) / 256) * W, ((z + 128) / 256) * H];
+    c2.fillStyle = '#78a056'; const l0 = px(-100, -100); c2.fillRect(l0[0], l0[1], 60, 60);
+    c2.fillStyle = '#304a28';
+    for (let x = -90; x <= 90; x += 9) { const [u, v] = px(x, 54); c2.beginPath(); c2.arc(u, v, 3.2 * W / 256, 0, Math.PI * 2); c2.fill(); }
+    const imagery = { canvas: cv, uv: (x, z) => [(x + 128) / 256, 1 - (z + 128) / 256], zoom: 19, mpp: 0.5 };
+    const trees = canopyTrees(lvl, imagery, 120);
+    const k = window.__kickline, sc = k.scene;
+    const level = { world: lvl.world, spot: lvl.spot, geo: { imagery, surround: null, buildings: lvl.buildings, trees, poly: lvl.poly, streets: lvl.streets, roads: lvl.roads, region: regionOf(lat, lon) } };
+    sc.setLevel(level);
+    sc.setResScale(1);
+    const gl = sc.renderer.getContext();
+    // look straight down on the street: asphalt dark, centre line yellow, sidewalks light
+    const shot = (pos, look) => {
+      sc.camera.position.set(...pos); sc.camera.lookAt(...look); sc.camera.updateMatrixWorld();
+      sc.render();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, buf = new Uint8Array(4);
+      return (x, z) => {
+        const p = new (sc.camera.position.constructor)(x, 0.1, z).project(sc.camera);
+        gl.readPixels(Math.round((p.x * 0.5 + 0.5) * w), Math.round((p.y * 0.5 + 0.5) * h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        return [...buf.slice(0, 3)];
+      };
+    };
+    const at = shot([0.01, 30, 40], [0, 0, 40]);
+    return {
+      trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
+      asphalt: at(-6, 41.8), line: at(-6, 40), sidewalk: at(-6, 40 + 4.5 + 1.1), roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
+    };
+  });
+  // trees: the crowns along z = 54 became trees there; nothing on the street, the lawn or the park
+  assert.ok(out.trees.length >= 12 && out.trees.length <= 24, `trees ${out.trees.length}`);
+  for (const [x, z] of out.trees) assert.ok(Math.abs(z - 54) <= 3 && Math.abs(x) <= 95, `tree at ${x},${z}`);
+  const lum = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
+  assert.ok(lum(out.asphalt) < 90, `asphalt ${out.asphalt}`);
+  assert.ok(out.line[0] > 120 && out.line[1] > 80 && out.line[2] < out.line[0] * 0.6, `yellow centre line ${out.line}`);
+  assert.ok(lum(out.sidewalk) > lum(out.asphalt) + 40, `sidewalk ${out.sidewalk} brighter than asphalt ${out.asphalt}`);
+  assert.ok(out.sidewalks >= 2);
+  assert.deepEqual(errors, []);
+  console.log('realism smoke ok', JSON.stringify({ trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk }));
+} finally {
+  await browser.close();
+  srv.close();
+}
+if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

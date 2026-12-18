@@ -182,7 +182,7 @@ function asphaltMaterial(mat) {
         vec3 c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
         float gr = kH(floor(p * 70.0)); c += step(0.93, gr) * 0.05; c -= step(0.97, kH(floor(p * 70.0) + 3.0)) * 0.04;
         float lat = abs(vRd.x); float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
-        float patch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, patch);
+        float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         diffuseColor.rgb = c; }`);
   };
   return mat;
