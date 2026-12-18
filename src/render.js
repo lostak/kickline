@@ -513,6 +513,7 @@ export class Scene3D {
     this.mood = k.mood; this.hemiBase = this.hemi.intensity;
     if (this.post && changed) this.post.setMood(k.mood);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * k.lamps;
+    WINDOW_GLOW.value = 1.4 * k.lamps;
     this.bakeEnvironment();
     if (this.shadowCache) this.shadowCache.invalidate();
   }
@@ -541,6 +542,7 @@ export class Scene3D {
     }
     this.mood = m; this.hemiBase = this.hemi.intensity;
     if (this.lampGlass) this.lampGlass.emissiveIntensity = m === 'day' ? 0.05 : 2.2;
+    WINDOW_GLOW.value = m === 'day' ? 0 : 1.4;
     if (this.post) this.post.setMood(m);
     this.bakeEnvironment();
   }
@@ -2116,6 +2118,54 @@ function facadeTexture(style = 'mid') {
   facadeTex[style] = t;
   return t;
 }
+// Where the glass is on each facade tile (same layout as facadeTexture), as a roughness map: glass is
+// smooth (reflects the sky, more so at a glancing angle down a street), everything else keeps the
+// material's roughness. The wall shader also uses it to keep the wall colour off the glass and to
+// light some windows at night.
+const glassTex = {};
+export const WINDOW_GLOW = { value: 0 };
+function facadeGlass(style = 'mid') {
+  if (glassTex[style]) return glassTex[style];
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
+  x.fillStyle = '#121212';
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const ox = i * 64, oy = j * 64;
+    if (style === 'shopfront') { if (j === 0) x.fillRect(ox + 4, 60, 56, 61); }
+    else if (style === 'tower') { x.fillRect(ox + 2, oy, 29, 56); x.fillRect(ox + 33, oy, 31, 56); }
+    else if (style === 'industrial') { if (j === 0) for (let k = 6; k < 64; k += 20) x.fillRect(ox + k, oy + 10, 12, 7); }
+    else if (style === 'house') { x.fillRect(ox + 21, oy + 20, 10, 12); x.fillRect(ox + 33, oy + 20, 10, 12); x.fillRect(ox + 21, oy + 34, 10, 12); x.fillRect(ox + 33, oy + 34, 10, 12); }
+    else { x.fillRect(ox + 16, oy + 14, 15, 36); x.fillRect(ox + 33, oy + 14, 15, 36); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  glassTex[style] = t;
+  return t;
+}
+export function facadeMaterial(style, doubleSide = false) {
+  const tower = style === 'tower';
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(style), roughnessMap: facadeGlass(style), roughness: tower ? 0.35 : 0.85, metalness: tower ? 0.25 : 0, side: doubleSide ? THREE.DoubleSide : THREE.FrontSide });
+  mat.userData.glass = true;
+  mat.customProgramCacheKey = () => 'facade';
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlow = WINDOW_GLOW;
+    sh.fragmentShader = 'uniform float uGlow;\n' + sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float kGlass = 1.0 - texelRoughness.g;
+        roughnessFactor = max(roughnessFactor, 0.06);
+        // glass isn't painted the wall colour; darker, so the reflection carries it
+        diffuseColor.rgb = mix(diffuseColor.rgb, sampledDiffuseColor.rgb * 0.5, kGlass);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // evenings: about a third of the windows lit, warm, each window on or off as a whole
+        if (uGlow > 0.0) { float kOn = step(0.64, kH(floor(vMapUv * 2.0) + 17.0));
+          totalEmissiveRadiance += kGlass * kOn * uGlow * vec3(1.0, 0.72, 0.42) * (0.55 + 0.45 * kH(floor(vMapUv * 2.0)));
+        }`);
+  };
+  return mat;
+}
 function wallMesh(walls, style, doubleSide, shared = null) {
   if (!walls || !walls.pos.length) return null;
   const g = new THREE.BufferGeometry();
@@ -2123,8 +2173,7 @@ function wallMesh(walls, style, doubleSide, shared = null) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(walls.nor, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(walls.col, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
-  const tower = style === 'tower';
-  const mat = (shared && shared[style]) || new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(style), roughness: tower ? 0.35 : 0.85, metalness: tower ? 0.25 : 0, side: doubleSide ? THREE.DoubleSide : THREE.FrontSide });
+  const mat = (shared && shared[style]) || facadeMaterial(style, doubleSide);
   if (shared) shared[style] = mat;
   return new THREE.Mesh(g, mat);
 }

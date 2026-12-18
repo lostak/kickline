@@ -81,3 +81,25 @@ test('facade rhythm: bays 2.6-3.8 m and floors 3.0-3.6 m, stable per building, v
   assert.ok(Math.abs(uv.getX(1) - uv.getX(0) - 10 / (2 * r.bay)) < 1e-5, 'bay width');
   assert.ok(Math.abs(uv.getY(2) - uv.getY(1) - 10 / (2 * r.floor)) < 1e-5, 'floor height');
 });
+
+// Round 10: facade glass. A roughness map marks the panes: smooth glass reflects the sky, the wall
+// colour stays off it, and the panes light up (a share of them, whole windows) when the lamps do.
+test('facade glass: every wall style gets the glass map and the shader splices land', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  const { facadeMaterial, WINDOW_GLOW } = await import('../src/render.js');
+  for (const st of ['house', 'mid', 'tower', 'shopfront', 'industrial']) {
+    const m = facadeMaterial(st);
+    assert.ok(m.roughnessMap && m.map && m.roughnessMap !== m.map, `${st}: separate glass map`);
+    assert.ok(m.vertexColors && m.userData.glass);
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    m.onBeforeCompile(sh);
+    assert.equal(sh.uniforms.uGlow, WINDOW_GLOW);
+    assert.match(sh.fragmentShader, /float kGlass = 1\.0 - texelRoughness\.g;/);
+    assert.match(sh.fragmentShader, /totalEmissiveRadiance \+= kGlass \* kOn \* uGlow/);
+    assert.match(sh.fragmentShader, /float kH\(vec2 p\)/);
+    // the glass mix comes after the wall colour is applied (else the tint would come back)
+    const f = sh.fragmentShader;
+    assert.ok(f.indexOf('#include <color_fragment>') < f.indexOf('kGlass = 1.0'), 'after the wall colour');
+    assert.ok(f.indexOf('vec3 totalEmissiveRadiance') < f.indexOf('totalEmissiveRadiance += kGlass'), 'after emissive starts');
+  }
+});

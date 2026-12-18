@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { sunPosition, skyVector, skyAt, realSky, SKY_KEYS } from '../src/sun.js';
 import { makeFrame } from '../src/geo.js';
-import { Scene3D } from '../src/render.js';
+import { Scene3D, WINDOW_GLOW } from '../src/render.js';
 
 const LA = [34.05, -118.25];
 const highest = (day, lat, lon) => {
@@ -89,6 +89,7 @@ test('renderer: updateSky lights a real place for the time there, once a minute,
   assert.ok(ctx.sunOffset.y / ctx.sunOffset.length() > 0.97, 'sun overhead at noon');
   assert.equal(ctx.renderer.toneMappingExposure, k.exposure);
   assert.ok(ctx.lampGlass.emissiveIntensity < 0.1, 'lamps off by day');
+  assert.ok(WINDOW_GLOW.value < 0.05, 'windows dark by day');
   assert.equal(invalid, 1, 'cached shadows redrawn for the new sun');
   // within the minute nothing changes; after it the sky is recomputed
   assert.equal(Scene3D.prototype.updateSky.call(ctx, false, noon + 30000), null);
@@ -96,6 +97,7 @@ test('renderer: updateSky lights a real place for the time there, once a minute,
   assert.ok(Scene3D.prototype.updateSky.call(ctx, false, night));
   assert.equal(ctx.mood, 'dusk');
   assert.ok(ctx.lampGlass.emissiveIntensity > 2, 'street lamps on at night');
+  assert.ok(WINDOW_GLOW.value > 1, 'windows lit at night');
   assert.ok(ctx.renderer.toneMappingExposure >= 1);
   // Settings: always day
   ctx.settings.realSun = false;
