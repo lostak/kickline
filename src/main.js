@@ -12,6 +12,7 @@ import { Globe } from './globe.js';
 import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
+import { parsePartyHash } from './net/party.js';
 import { loadPlace, QUALITY, RADIUS, RADIUS_LITE } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 import { route, submitFor } from './keys.js';
@@ -53,6 +54,11 @@ const crew = new Crew({
     placeSkater(level.world, s, { x: g2.pos.x - Math.sin(yaw) * 2.5, z: g2.pos.z - Math.cos(yaw) * 2.5, yaw, speed: 0 });
     g.camPos = null; combo.bail();
   },
+  // parties: a member follows the leader's park; the leader goes to the globe to pick one
+  onFollow: (pl) => followParty(pl),
+  onPick: () => showGlobe(),
+  onParty: () => setHash(g.hash || ''),
+  inPark: () => g.view === 'play',
 });
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
@@ -111,7 +117,7 @@ function renderPanel() {
 
 function showGlobe() {
   if (g.view === 'play') { recap(); saveBest(); }
-  crew.leave(true);
+  crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
   g.view = 'globe'; g.mode = 'free';
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
@@ -192,6 +198,7 @@ async function skatePlace(p, mode) {
     await new Promise((r) => setTimeout(r, 30));
     scene.setLevel(level);
     startSpot(level.spot, mode);
+    crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
     // the neighbourhood arrives after you've started skating
     if (lv.surroundP) {
       const mine = level;
@@ -211,7 +218,17 @@ function openCity(spotId = 'harbor-plaza', mode = 'free') {
   level = city;
   prog.visit('city:' + spotId);
   scene.setLevel(level);
-  startSpot(city.world.spot(spotId) || city.world.spots[0], mode);
+  const sp = city.world.spot(spotId) || city.world.spots[0];
+  startSpot(sp, mode);
+  crew.arrived({ key: 'city:' + sp.id, name: sp.name, lat: 0, lon: 0, spot: sp.id }, mode);
+}
+// a party member goes where the leader went
+function followParty(pl) {
+  closeAll();
+  if (tut) { tut = null; renderTut(); }
+  if (pl.spot) return openCity(pl.spot, 'free');
+  const f = pl.featuredId && featured(pl.featuredId);
+  return skatePlace({ id: pl.id, osm: pl.osm, name: pl.name, lat: pl.lat, lon: pl.lon, city: pl.city, improvised: pl.improvised, ...(f ? { featuredId: f.id, featured: true } : {}) }, 'free');
 }
 
 // ---------------- play ----------------
@@ -349,7 +366,7 @@ function addTrick(t, opts) {
 function banked(res) {
   if (!res) return;
   sound.bank();
-  crew.combo(res.label, res.value);
+  crew.bank(res);
   prog.combo(res.value);
   const f = $('feed');
   f.insertAdjacentHTML('afterbegin', `<div><b>+${fmt(res.value)}</b> ${esc(res.label)}${res.mult > 1 ? ` ×${res.mult}` : ''}</div>`);
@@ -783,11 +800,18 @@ function updatePlayCamera(dt) {
 }
 
 // ---------------- hash ----------------
-function setHash(h) { try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch { /* sandboxed */ } }
+// in a party the page link is the party's, so a reload (or a copied address) brings you back to it
+function setHash(h) {
+  g.hash = h;
+  if (crew.party) h = 'party/' + crew.party.code;
+  try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch { /* sandboxed */ }
+}
 function fromHash() {
   const h = location.hash.slice(1);
   if (!h) return;
   if (h === 'daily') return skatePlace(trip(featured(daily.spotId)), 'daily');
+  const pc = parsePartyHash(h);
+  if (pc) { if (!crew.party || crew.party.code !== pc) crew.joinParty(pc).then(() => crew.open()); return; }
   const jn = parseJoin(h);
   if (jn) {
     // an invite link: load the park, then join the private session

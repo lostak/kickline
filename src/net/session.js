@@ -20,7 +20,7 @@ export class Session {
   constructor(transport, me, opts = {}) {
     this.t = transport; this.me = me;
     this.parkKey = opts.parkKey; this.invite = opts.invite || null;
-    this.room = roomFor({ parkKey: this.parkKey, invite: this.invite });
+    this.room = opts.room || roomFor({ parkKey: this.parkKey, invite: this.invite });   // parties pass their own park room
     this.peers = new Map();          // id → { id, name, color, interp, last }
     this.feed = [];                  // { name, text, pts, at }
     this.board = new Map();          // id → { name, best, total } for this session

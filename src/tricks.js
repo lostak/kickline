@@ -189,7 +189,7 @@ export class ComboTracker {
 
   bank() {
     if (!this.tricks.length) return null;
-    const res = { label: this.label, base: this.base, mult: this.mult, value: this.value, count: this.tricks.length };
+    const res = { label: this.label, base: this.base, mult: this.mult, value: this.value, count: this.tricks.length, names: this.tricks.map((t) => t.name) };
     this.score += res.value;
     if (!this.bestCombo || res.value > this.bestCombo.value) this.bestCombo = res;
     this.feed.unshift(res); this.feed.length = Math.min(this.feed.length, 5);
