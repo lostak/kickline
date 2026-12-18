@@ -240,6 +240,7 @@ export class Scene3D {
         for (const m of ms) { if (m.map) m.map.dispose(); if (m.emissiveMap) m.emissiveMap.dispose(); m.dispose(); }
       });
     }
+    if (this.texCache) this.texCache.clear();
     this.world = level.world;
     this.skyline = null; this.farRing = null;
     this.L = new THREE.Group();
@@ -317,6 +318,22 @@ export class Scene3D {
     } catch (e) { this.scene.environment = null; }
   }
 
+  // One GPU texture per imagery canvas. Ground and roofs (and the far ring and its roofs) drape the same
+  // aerial photo; each used to get its own CanvasTexture, i.e. a second upload of up to 4096² RGBA with
+  // mipmaps (~85 MB of GPU memory, and a hitch while it uploads). Cleared with the level.
+  imageryTex(canvas, aniso = 1) {
+    if (!this.texCache) this.texCache = new Map();
+    let t = this.texCache.get(canvas);
+    if (!t) {
+      t = new THREE.CanvasTexture(canvas);
+      t.colorSpace = THREE.SRGBColorSpace; t.flipY = true;
+      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+      this.texCache.set(canvas, t);
+    }
+    t.anisotropy = Math.max(t.anisotropy || 1, aniso);
+    return t;
+  }
+
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
   buildGeoGround(geo) {
     const w = this.world, T = 10, N = Math.ceil(w.size / T);
@@ -333,9 +350,7 @@ export class Scene3D {
     };
     let tex = null;
     if (geo.imagery) {
-      tex = new THREE.CanvasTexture(geo.imagery.canvas);
-      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.flipY = true;
-      tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex = this.imageryTex(geo.imagery.canvas, 8);
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
     concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc');
@@ -417,7 +432,7 @@ export class Scene3D {
     rg.setAttribute('uv', new THREE.Float32BufferAttribute(roofs.uv, 2));
     rg.computeVertexNormals();
     let rtex = null;
-    if (geo.imagery) { rtex = new THREE.CanvasTexture(geo.imagery.canvas); rtex.colorSpace = THREE.SRGBColorSpace; }
+    if (geo.imagery) rtex = this.imageryTex(geo.imagery.canvas, 8);
     const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: rtex, color: rtex ? 0xffffff : 0x8a8580, roughness: 0.9, side: THREE.DoubleSide }));
     rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
@@ -430,7 +445,7 @@ export class Scene3D {
       const g = new THREE.RingGeometry(w.size * 0.98, S.R, 128, 6).rotateX(-Math.PI / 2);
       const p = g.attributes.position, uv = g.attributes.uv;
       for (let i = 0; i < p.count; i++) { const u = S.imagery.uv(p.getX(i), p.getZ(i)); uv.setXY(i, u[0], u[1]); }
-      const t = new THREE.CanvasTexture(S.imagery.canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      const t = this.imageryTex(S.imagery.canvas, 4);
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
       m.position.y = y0 - 0.05; m.receiveShadow = true; this.L.add(m);
     }
@@ -448,7 +463,7 @@ export class Scene3D {
       try { pushRoof(P.roofs, pts, top, st === 'house', uvOf, c.clone().multiplyScalar(0.8)); } catch (e) { /* bad footprint */ }
     }
     let rt = null;
-    if (S.imagery) { rt = new THREE.CanvasTexture(S.imagery.canvas); rt.colorSpace = THREE.SRGBColorSpace; }
+    if (S.imagery) rt = this.imageryTex(S.imagery.canvas, 4);
     const roofMat = new THREE.MeshStandardMaterial(rt ? { map: rt, roughness: 0.9, side: THREE.DoubleSide } : { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
     const wallMats = {};
     for (const P of parts) {
