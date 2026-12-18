@@ -2,7 +2,7 @@
 // buildRoads, the lamp meshes, and lamps as solid poles in a real assembled level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carFootprint, trafficControl, CAR } from '../src/streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW } from '../src/streetscape.js';
 import { SIDEWALK_W, sidewalkSides } from '../src/streets.js';
 import { Scene3D, LAMP_H, carGeometry } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
@@ -238,4 +238,58 @@ test('car and traffic meshes: round wheels at real size, one instance per car/po
   Scene3D.prototype.buildTraffic.call(ctx, { traffic });
   assert.equal(ctx.L.kids.length, 4, 'posts, arms, heads, lenses');
   assert.equal(ctx.L.kids[0].count, 4);
+});
+
+test('curb ramp meshes slope with the ramp; warning pads are yellow and paint-thin', () => {
+  const ctx = { world: { size: 200, base: () => 0 }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  const pts = [{ x: 0, z: 3.5 }, { x: 3, z: 3.5 }, { x: 3, z: 5.7 }, { x: 0, z: 5.7 }];
+  Scene3D.prototype.buildStreetBits.call(ctx, { streets: [{ pts, h: 0.14, hs: [0.02, 0.02, 0.14, 0.14], kind: 'ramp' }, { pts: pts.map((p) => ({ x: p.x, z: Math.min(p.z, 4.1) })), h: 0.028, hs: [0.028, 0.028, 0.06, 0.06], kind: 'tactile' }] });
+  const [m] = ctx.L.kids, p = m.geometry.attributes.position, c = m.geometry.attributes.color;
+  let ramp = 0, pad = 0;
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) < -0.1) continue;                    // skirt bottoms
+    const yel = c.getX(i) > 0.8 && c.getZ(i) < 0.3;
+    if (yel) { pad++; continue; }
+    if (c.getX(i) < 0.7) continue;                     // darker side faces
+    ramp++;
+    const want = p.getZ(i) < 4 ? 0.02 : 0.14;
+    assert.ok(Math.abs(p.getY(i) - want) < 1e-6, `ramp top at z ${p.getZ(i)}: ${p.getY(i)}`);
+  }
+  assert.equal(pad, 12, 'pad: the top only (both windings), no sides');
+  assert.ok(ramp >= 6);
+});
+
+test('traffic lights cycle green 13 s, yellow 3 s, red; crossing roads are never green together; the lit lens moves', () => {
+  const a = { jx: 40, jz: -12, axis: 0 }, b = { jx: 40, jz: -12, axis: 1 };
+  const counts = { green: 0, yellow: 0, red: 0 };
+  let prev = signalPhase(0, a), changes = [];
+  for (let t = 0; t < SIGNAL_CYCLE * 1000; t += 100) {
+    const pa = signalPhase(t, a), pb = signalPhase(t, b);
+    counts[pa]++;
+    assert.ok(!(pa !== 'red' && pb !== 'red'), `both roads moving at ${t} ms (${pa}/${pb})`);
+    if (pa !== prev) changes.push(`${prev}>${pa}`);
+    prev = pa;
+  }
+  assert.equal(counts.green, SIGNAL_GREEN * 10);
+  assert.equal(counts.yellow, SIGNAL_YELLOW * 10);
+  assert.equal(counts.red, (SIGNAL_CYCLE - SIGNAL_GREEN - SIGNAL_YELLOW) * 10);
+  for (const c of changes) assert.ok(['green>yellow', 'yellow>red', 'red>green'].includes(c), c);
+  // same clock, same lights for everyone; other junctions run on their own offsets
+  assert.equal(signalPhase(1234567, a), signalPhase(1234567, { ...a }));
+  const offs = new Set();
+  for (let k = 0; k < 20; k++) { const s = { jx: k * 97, jz: k * 31, axis: 0 }; let t = 0; while (signalPhase(t, s) !== 'green' || signalPhase(t - 100, s) === 'green') t += 100; offs.add(t); }
+  assert.ok(offs.size > 5, 'junctions not all in lockstep');
+
+  // the mesh: lens position and colour follow the phase, rewritten only when it changes
+  const R = cross('secondary', 'tertiary'), traffic = trafficControl(R, junctions(R), 'na');
+  const ctx = { world: { size: 200, base: () => 0, height: () => 0 }, settings: { quality: 'high' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  Scene3D.prototype.buildTraffic.call(ctx, { traffic });
+  const lens = ctx.signalLens, s0 = traffic.signals[0];
+  let tg = 0; while (signalPhase(tg, s0) !== 'green') tg += 100;
+  let tr = 0; while (signalPhase(tr, s0) !== 'red') tr += 100;
+  const yAt = (t) => { ctx.signalTick(t); return [lens.instanceMatrix.array[13], lens.instanceColor.array.slice(0, 3)]; };
+  const [yg, cg] = yAt(tg), [yr, cr] = yAt(tr);
+  assert.ok(Math.abs(yr - yg - 0.64) < 1e-5, 'red lens 64 cm above green');
+  assert.ok(cg[1] > cg[0] && cr[0] > cr[1], 'green then red');
+  assert.equal(ctx.signalTick(tr), false, 'no change, no rewrite');
 });

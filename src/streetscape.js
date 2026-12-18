@@ -118,6 +118,25 @@ export function junctions(roads) {
 
 const oneway = (t) => t.oneway === 'yes' || t.oneway === '1' || t.oneway === '-1' || t.junction === 'roundabout';
 
+// Widest street crossing this arm (its own other half doesn't count), and how far from the junction centre
+// the crossing (crosswalk, curb ramps) sits along the arm.
+export function crossedWidth(roads, j, a) {
+  return Math.max(...j.arms.filter((b) => b.ri !== a.ri && Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7).map((b) => roads[b.ri].hw), 0);
+}
+export function crossingAt(roads, j, a) { return crossedWidth(roads, j, a) + SIDEWALK_W * 0.5 + CROSSWALK_W / 2; }
+
+// Arc-length spans (per road) where a crossing meets the sidewalks: curb ramps go there, at every junction
+// corner (painted or not), like real streets.
+export function crossingSpans(roads, js) {
+  const spans = roads.map(() => []);
+  for (const j of js) for (const a of j.arms) {
+    if (!crossedWidth(roads, j, a)) continue;
+    const c = a.s + a.dir * crossingAt(roads, j, a);
+    spans[a.ri].push([c - CROSSWALK_W / 2, c + CROSSWALK_W / 2]);
+  }
+  return spans;
+}
+
 /**
  * Painted crossings at junctions. Junctions with a major road are painted, quiet residential ones are not
  * (as in most cities). North America: ladder bars across major roads, two lines across side streets, and a
@@ -134,8 +153,7 @@ export function crosswalks(roads, js, region = 'na', ok = () => true) {
       const r = roads[a.ri], t = r.tags || {};
       if (r.hw < 2.5) continue;
       // the street being crossed: arms not running the same line as this one (its own other half)
-      const others = Math.max(...j.arms.filter((b) => b.ri !== a.ri && Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7).map((b) => roads[b.ri].hw), 0);
-      const d = others + SIDEWALK_W * 0.5 + CROSSWALK_W / 2;
+      const d = crossingAt(roads, j, a);
       const room = a.dir > 0 ? a.total - a.s : a.s;
       if (room < d + CROSSWALK_W) continue;
       const p = pointAlong(r, a.s + a.dir * d);
@@ -341,9 +359,19 @@ export function trafficControl(roads, js, region = 'na', ok = () => true) {
       const p = pointAlong(roads[a.ri], a.s + a.dir * back);
       const x = p.x + rx * side, z = p.z + rz * side;
       if (!ok(x, z)) continue;
-      if (both) signals.push({ x, z, ax: -rx, az: -rz, reach: Math.min(7, r.hw * 0.75 + 0.8), fx: a.dx, fz: a.dz });
+      if (both) signals.push({ x, z, ax: -rx, az: -rz, reach: Math.min(7, r.hw * 0.75 + 0.8), fx: a.dx, fz: a.dz, jx: j.x, jz: j.z, axis: Math.abs(a.dx) >= Math.abs(a.dz) ? 0 : 1 });
       else if (region === 'na' && j.major && !MAJOR.test(t.highway || '')) signs.push({ x, z, fx: a.dx, fz: a.dz });
     }
   }
   return { signals, signs };
+}
+
+// Traffic light cycle, on the wall clock so every player sees the same lights. One road of a junction
+// gets green 13 s, yellow 3 s, then red while the crossing road has its turn; junctions are offset.
+export const SIGNAL_CYCLE = 32, SIGNAL_GREEN = 13, SIGNAL_YELLOW = 3;
+export function signalPhase(tMs, s) {
+  const off = H(`${Math.round(s.jx || 0)},${Math.round(s.jz || 0)}`) % SIGNAL_CYCLE;
+  const t = ((tMs / 1000 + off) % SIGNAL_CYCLE + SIGNAL_CYCLE) % SIGNAL_CYCLE;
+  const k = s.axis ? (t + SIGNAL_CYCLE / 2) % SIGNAL_CYCLE : t;      // the crossing road runs half a cycle later
+  return k < SIGNAL_GREEN ? 'green' : k < SIGNAL_GREEN + SIGNAL_YELLOW ? 'yellow' : 'red';
 }

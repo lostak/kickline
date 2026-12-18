@@ -1,13 +1,15 @@
 // The streets around a park: sidewalks (curb height) along real roads, ledges on real low walls,
 // benches, handrails beside real stairs. Placement comes from OpenStreetMap; where a road does not
 // say whether it has sidewalks (most don't), it gets them on both sides, as most city streets do.
-import { polyFeature } from './world.js';
+import { polyFeature, turned } from './world.js';
 import { ringOf } from './geodata.js';
 import { hashStr } from './geo.js';
+import { junctions, crossingSpans } from './streetscape.js';
 
 export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5 };
 export const CURB_H = 0.14;
 export const SIDEWALK_W = 2.2;     // curb face to the back of the sidewalk, metres
+export const RAMP_LIP = 0.02;      // a curb ramp's lip above the street
 const LIMITS = { curb: 2500, ledge: 600, bench: 300, rail: 400 };
 
 export function roadHalfWidth(t) {
@@ -55,7 +57,7 @@ function segDist(p, a, b) {
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false }) {
   const features = [], rails = [], solids = [];
-  const count = { curb: 0, sidewalk: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { curb: 0, sidewalk: 0, ramp: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -96,14 +98,20 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     return false;
   };
 
+  // Where crossings meet the sidewalks: curb ramps there (roll from the street onto the sidewalk)
+  const spans = crossingSpans(roads, junctions(roads));
+
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
   for (const ri of order) {
     const r = roads[ri];
+    let segS = 0;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
       const L = Math.hypot(b.x - a.x, b.z - a.z);
+      const sAt = segS;
+      segS += L;
       if (L < 3) continue;
       for (const side of [-1, 1]) {
         // walk the segment in 3 m pieces; each piece gets a sidewalk, a bare curb or nothing,
@@ -113,6 +121,23 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         const wantWalk = side < 0 ? r.walk.left : r.walk.right;
         let run = null;
         const flush = () => {
+          if (run && run[2] === 3 && count.curb < LIMITS.curb) {
+            // a curb ramp: from street level at the curb face up to the sidewalk at its back
+            const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
+            const p1 = { x: a.x + dx * run[1] / L, z: a.z + dz * run[1] / L };
+            const pts = strip(p0, p1, side * (r.hw + SIDEWALK_W / 2), SIDEWALK_W);
+            const lo = RAMP_LIP, hs = side > 0 ? [lo, lo, CURB_H, CURB_H] : [CURB_H, CURB_H, lo, lo];
+            const hl = (run[1] - run[0]) / 2, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W), z1 = side > 0 ? r.hw + SIDEWALK_W : -r.hw;
+            const inner = { type: 'wedge', x0: -hl, x1: hl, z0, z1, axis: 'z', h0: side > 0 ? lo : CURB_H, h1: side > 0 ? CURB_H : lo };
+            features.push(turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)));
+            solids.push({ pts, h: CURB_H, hs, kind: 'ramp' });
+            // the bumpy warning pad at the bottom, where the ramp meets the street
+            const pad = strip(p0, p1, side * (r.hw + 0.35), 0.6), k = (0.6 / SIDEWALK_W) * (CURB_H - lo);
+            solids.push({ pts: pad, h: lo, hs: (side > 0 ? [lo, lo, lo + k, lo + k] : [lo + k, lo + k, lo, lo]).map((v) => v + 0.008), kind: 'tactile' });
+            count.curb++; count.ramp++;
+            run = null;
+            return;
+          }
           if (run && run[1] - run[0] >= 2.5 && count.curb < LIMITS.curb) {
             const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
             const p1 = { x: a.x + dx * run[1] / L, z: a.z + dz * run[1] / L };
@@ -135,6 +160,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           const s0 = (k / n) * L, s1 = ((k + 1) / n) * L;
           let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
           if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
+          // a sidewalk piece that a crossing lands on becomes a curb ramp
+          if (st === 2 && spans[ri].some(([c0, c1]) => Math.min(c1, sAt + s1) - Math.max(c0, sAt + s0) >= 1.2)) st = 3;
           if (run && run[2] === st) run[1] = s1;
           else { flush(); if (st) run = [s0, s1, st]; }
         }

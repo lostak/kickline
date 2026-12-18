@@ -79,3 +79,36 @@ test('trees from the photo stay off the road, its sidewalks, the park and buildi
     assert.ok(Math.hypot(t.x, t.z) < R - 3, 'tree past the edge');
   }
 });
+
+test('curb ramps: every junction corner gets one where the crossing meets the sidewalk, street level at the curb', async () => {
+  const { RAMP_LIP } = await import('../src/streets.js');
+  const { junctions, crossingAt } = await import('../src/streetscape.js');
+  const around = [
+    way(1, { highway: 'tertiary' }, [[-150, 0], [0, 0]]), way(2, { highway: 'tertiary' }, [[0, 0], [150, 0]]),
+    way(3, { highway: 'residential' }, [[0, -150], [0, 0]]), way(4, { highway: 'residential' }, [[0, 0], [0, 150]]),
+  ];
+  const st = buildStreets({ around, frame, radius: 200 });
+  const ramps = st.solids.filter((s) => s.kind === 'ramp');
+  assert.equal(st.count.ramp, 8, 'four arms, both sides');
+  assert.equal(ramps.length, 8);
+  assert.equal(st.solids.filter((s) => s.kind === 'tactile').length, 8, 'a warning pad on each');
+  const js = junctions(st.roads);
+  for (const r of ramps) {
+    const cx = r.pts.reduce((s, p) => s + p.x, 0) / 4, cz = r.pts.reduce((s, p) => s + p.z, 0) / 4;
+    // which arm: along x (tertiary, crossing the residential) or along z
+    const alongX = Math.abs(cz) < Math.abs(cx);
+    const hw = alongX ? roadHalfWidth({ highway: 'tertiary' }) : roadHalfWidth({ highway: 'residential' });
+    const arm = js[0].arms.find((a) => (alongX ? Math.sign(a.dx) === Math.sign(cx) && Math.abs(a.dx) > 0.9 : Math.sign(a.dz) === Math.sign(cz) && Math.abs(a.dz) > 0.9));
+    const d = crossingAt(st.roads, js[0], arm);
+    const along = alongX ? Math.abs(cx) : Math.abs(cz), across = alongX ? cz : cx;
+    assert.ok(Math.abs(along - d) <= 1.6, `ramp centre ${along} m out, crossing at ${d}`);
+    assert.ok(Math.abs(Math.abs(across) - (hw + SIDEWALK_W / 2)) < 1e-6, 'fills the sidewalk');
+    // slope: street level at the curb face, sidewalk height at the back, half way in the middle
+    const at = (off) => { const s = Math.sign(across); return alongX ? heightAt(st, cx, s * off) : heightAt(st, s * off, cz); };
+    assert.ok(Math.abs(at(hw + 0.01) - RAMP_LIP) < 0.005, `lip ${at(hw + 0.01)}`);
+    assert.ok(Math.abs(at(hw + SIDEWALK_W - 0.01) - CURB_H) < 0.005);
+    assert.ok(Math.abs(at(hw + SIDEWALK_W / 2) - (RAMP_LIP + CURB_H) / 2) < 0.005);
+  }
+  // a quiet street with no junction has no ramps
+  assert.equal(buildStreets({ around: [way(1, { highway: 'residential' }, [[-150, 0], [150, 0]])], frame, radius: 200 }).count.ramp, 0);
+});
