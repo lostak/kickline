@@ -170,7 +170,10 @@ try {
   await C.setViewportSize({ width: 412, height: 923 });
   await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit' });
   await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 90000 });
-  await C.click('#tCrew');
+  // the newest of three software-GL tabs on two cores can wait a long time for a frame: put it in
+  // front (as a real phone would be) before tapping, and give the tap time to find it stable
+  await C.bringToFront();
+  await C.click('#tCrew', { timeout: 60000 });
   const bad = await k(C, () => {
     const out = [];
     for (const el of document.querySelectorAll('#crewBody button, #crewBody input, #crewBody select')) {
