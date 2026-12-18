@@ -1,0 +1,248 @@
+// Street furniture that the map rarely records but every real street has: junctions found from the
+// road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
+// Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
+import { SIDEWALK_W } from './streets.js';
+
+export const MAJOR = /^(trunk|primary|secondary|tertiary)$/;
+export const CROSSWALK_W = 3;          // metres along the road
+export const BAR_W = 0.5, BAR_GAP = 0.6;
+const MERGE = 4;                        // way ends closer than this are one junction
+
+function segHit(a, b, c, d) {
+  const rx = b.x - a.x, rz = b.z - a.z, sx = d.x - c.x, sz = d.z - c.z;
+  const den = rx * sz - rz * sx;
+  if (Math.abs(den) < 1e-9) return null;
+  const qx = c.x - a.x, qz = c.z - a.z;
+  const t = (qx * sz - qz * sx) / den, u = (qx * rz - qz * rx) / den;
+  const la = Math.hypot(rx, rz), lc = Math.hypot(sx, sz);
+  const ea = 0.6 / (la || 1), ec = 0.6 / (lc || 1);       // way ends that stop just short still meet
+  if (t < -ea || t > 1 + ea || u < -ec || u > 1 + ec) return null;
+  return { x: a.x + rx * t, z: a.z + rz * t };
+}
+
+// Where a road passes a point: arc length there and the directions you can leave along it.
+function armsAt(r, p) {
+  let best = null, along = 0;
+  const lens = [];
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+    lens.push(L);
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (L * L || 1)));
+    const d = Math.hypot(a.x + (b.x - a.x) * t - p.x, a.z + (b.z - a.z) * t - p.z);
+    if (!best || d < best.d) best = { d, s: along + L * t };
+    along += L;
+  }
+  const arms = [];
+  if (best.s > 3) arms.push(-1);
+  if (along - best.s > 3) arms.push(1);
+  return { s: best.s, total: along, arms };
+}
+
+// The point and direction a distance along a road (clamped to its ends).
+export function pointAlong(r, s) {
+  let acc = 0;
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+    if (s <= acc + L || i === r.pts.length - 2) {
+      const t = L ? Math.max(0, Math.min(1, (s - acc) / L)) : 0;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: (b.x - a.x) / (L || 1), dz: (b.z - a.z) / (L || 1) };
+    }
+    acc += L;
+  }
+  const p = r.pts[0];
+  return { x: p.x, z: p.z, dx: 1, dz: 0 };
+}
+
+/**
+ * Real junctions (three or more ways out) between road centrelines. Overpass `out geom tags` gives no
+ * node ids, so they come from the geometry: crossings and way ends that touch another road.
+ * Returns [{ x, z, hw (widest road there), major, arms: [{ ri, dir (+1/-1 along the way), s, dx, dz }] }].
+ */
+export function junctions(roads) {
+  const CELL = 30, grid = new Map(), hits = [];
+  roads.forEach((r, ri) => {
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      for (let gx = Math.floor(Math.min(a.x, b.x) / CELL); gx <= Math.floor(Math.max(a.x, b.x) / CELL); gx++)
+        for (let gz = Math.floor(Math.min(a.z, b.z) / CELL); gz <= Math.floor(Math.max(a.z, b.z) / CELL); gz++) {
+          const k = gx * 65536 + gz;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push([ri, i]);
+        }
+    }
+  });
+  const seen = new Set();
+  for (const cell of grid.values()) {
+    for (let m = 0; m < cell.length; m++) for (let n = m + 1; n < cell.length; n++) {
+      const [ra, ia] = cell[m], [rb, ib] = cell[n];
+      if (ra === rb) continue;
+      const key = ra < rb ? `${ra}.${ia}.${rb}.${ib}` : `${rb}.${ib}.${ra}.${ia}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const p = segHit(roads[ra].pts[ia], roads[ra].pts[ia + 1], roads[rb].pts[ib], roads[rb].pts[ib + 1]);
+      if (p) hits.push({ ...p, rs: [ra, rb] });
+    }
+  }
+  // merge hits that are the same junction (four way ends meeting give six pairs)
+  const groups = [];
+  for (const h of hits) {
+    const g = groups.find((q) => Math.hypot(q.x - h.x, q.z - h.z) < MERGE);
+    if (g) { g.n++; g.x += (h.x - g.x) / g.n; g.z += (h.z - g.z) / g.n; h.rs.forEach((r) => g.rs.add(r)); }
+    else groups.push({ x: h.x, z: h.z, n: 1, rs: new Set(h.rs) });
+  }
+  const out = [];
+  for (const g of groups) {
+    const arms = [];
+    for (const ri of g.rs) {
+      const r = roads[ri], at = armsAt(r, g);
+      for (const dir of at.arms) {
+        const q = pointAlong(r, at.s + dir * 3);
+        const p0 = pointAlong(r, at.s);
+        const l = Math.hypot(q.x - p0.x, q.z - p0.z) || 1;
+        const dx = (q.x - p0.x) / l, dz = (q.z - p0.z) / l;
+        // two pieces of one street leaving the same way (overlapping ways) are one arm
+        if (arms.some((a) => a.dx * dx + a.dz * dz > 0.94)) continue;
+        arms.push({ ri, dir, s: at.s, total: at.total, dx, dz });
+      }
+    }
+    if (arms.length < 3) continue;          // a bend or one street continuing as another way
+    const hw = Math.max(...arms.map((a) => roads[a.ri].hw));
+    const major = arms.some((a) => MAJOR.test((roads[a.ri].tags || {}).highway || ''));
+    out.push({ x: g.x, z: g.z, hw, major, arms });
+  }
+  return out;
+}
+
+const oneway = (t) => t.oneway === 'yes' || t.oneway === '1' || t.oneway === '-1' || t.junction === 'roundabout';
+
+/**
+ * Painted crossings at junctions. Junctions with a major road are painted, quiet residential ones are not
+ * (as in most cities). North America: ladder bars across major roads, two lines across side streets, and a
+ * stop line on side streets meeting a major road. Elsewhere: zebra bars on every arm.
+ * Returns { walks: [{ x, z, dx, dz, hw, style: 'bars'|'lines' }], stops: [{ x, z, dx, dz, hw }] } where
+ * (dx, dz) runs along the road away from the junction and (x, z) is the crosswalk's centre.
+ */
+export function crosswalks(roads, js, region = 'na', ok = () => true) {
+  const walks = [], stops = [];
+  const NA = region === 'na';
+  for (const j of js) {
+    if (!j.major) continue;
+    for (const a of j.arms) {
+      const r = roads[a.ri], t = r.tags || {};
+      if (r.hw < 2.5) continue;
+      // the street being crossed: arms not running the same line as this one (its own other half)
+      const others = Math.max(...j.arms.filter((b) => b.ri !== a.ri && Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7).map((b) => roads[b.ri].hw), 0);
+      const d = others + SIDEWALK_W * 0.5 + CROSSWALK_W / 2;
+      const room = a.dir > 0 ? a.total - a.s : a.s;
+      if (room < d + CROSSWALK_W) continue;
+      const p = pointAlong(r, a.s + a.dir * d);
+      if (!ok(p.x, p.z)) continue;
+      const isMajor = MAJOR.test(t.highway || '');
+      walks.push({ x: p.x, z: p.z, dx: a.dx, dz: a.dz, hw: r.hw, style: NA && !isMajor ? 'lines' : 'bars' });
+      if (NA && !isMajor && !oneway(t)) {
+        const q = pointAlong(r, a.s + a.dir * (d + CROSSWALK_W / 2 + 0.9));
+        stops.push({ x: q.x, z: q.z, dx: a.dx, dz: a.dz, hw: r.hw });
+      }
+    }
+  }
+  return { walks, stops };
+}
+
+/**
+ * Quads (4 corners each, counter-clockwise from above) for the paint of crosswalks and stop lines.
+ * Bars run along the road (continental / zebra), lines are two 30 cm stripes across it.
+ */
+export function crosswalkQuads({ walks, stops }) {
+  const quads = [];
+  const quad = (cx, cz, ux, uz, vx, vz, hu, hv) => {
+    // u along the road, v across it; corners counter-clockwise seen from above (y up, z south)
+    const c = [[-hu, -hv], [-hu, hv], [hu, hv], [hu, -hv]].map(([a, b]) => ({ x: cx + ux * a + vx * b, z: cz + uz * a + vz * b }));
+    const cross = (c[1].x - c[0].x) * (c[2].z - c[0].z) - (c[1].z - c[0].z) * (c[2].x - c[0].x);
+    quads.push(cross < 0 ? c : c.reverse());
+  };
+  for (const w of walks) {
+    const vx = -w.dz, vz = w.dx, span = w.hw - 0.3;
+    if (w.style === 'bars') {
+      const n = Math.max(1, Math.floor((2 * span + BAR_GAP) / (BAR_W + BAR_GAP)));
+      const used = n * BAR_W + (n - 1) * BAR_GAP;
+      for (let k = 0; k < n; k++) {
+        const o = -used / 2 + BAR_W / 2 + k * (BAR_W + BAR_GAP);
+        quad(w.x + vx * o, w.z + vz * o, w.dx, w.dz, vx, vz, CROSSWALK_W / 2, BAR_W / 2);
+      }
+    } else {
+      for (const s of [-1, 1]) quad(w.x + w.dx * s * (CROSSWALK_W / 2 - 0.15), w.z + w.dz * s * (CROSSWALK_W / 2 - 0.15), w.dx, w.dz, vx, vz, 0.15, span);
+    }
+  }
+  for (const s of stops) {
+    // traffic on this arm drives toward the junction (-d); in North America it keeps right of that
+    const rx = s.dz, rz = -s.dx, half = (s.hw - 0.3) / 2;
+    quad(s.x + rx * (half + 0.15), s.z + rz * (half + 0.15), s.dx, s.dz, rx, rz, 0.2, half);
+  }
+  return quads;
+}
+
+// Paint (centre and lane lines) stops at junctions instead of running across the other road.
+export function junctionClear(js, roads) {
+  const CELL = 40, grid = new Map();
+  for (const j of js) {
+    const r = j.hw + 0.4;
+    for (let gx = Math.floor((j.x - r) / CELL); gx <= Math.floor((j.x + r) / CELL); gx++)
+      for (let gz = Math.floor((j.z - r) / CELL); gz <= Math.floor((j.z + r) / CELL); gz++) {
+        const k = gx * 65536 + gz;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(j);
+      }
+  }
+  return (x, z) => {
+    for (const j of grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || []) {
+      if (Math.hypot(x - j.x, z - j.z) < j.hw + 0.4 + (j.major ? CROSSWALK_W + SIDEWALK_W * 0.5 : 0)) return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * Street lamps along the roads: both sides (staggered) on major roads every 30 m, one side on side
+ * streets every 34 m, at the back of the sidewalk (or just off the curb), never in a junction, a building,
+ * the park or another road. ok(x, z) says whether a spot is free. Returns [{ x, z, ax, az, h }], (ax, az)
+ * pointing from the pole to the road, h the pole height.
+ */
+export function streetLamps(roads, js, { ok = () => true, max = 600, hash = (n) => n } = {}) {
+  const lamps = [], CELL = 12, grid = new Map();
+  const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
+  const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
+  const inJunction = (x, z) => js.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + 5);
+  const tooClose = (x, z) => {
+    const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
+    for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++)
+      for (const l of grid.get((gx + i) * 65536 + gz + k) || []) if (Math.hypot(l.x - x, l.z - z) < 12) return true;
+    return false;
+  };
+  for (const ri of order) {
+    const r = roads[ri], t = r.tags || {};
+    const major = MAJOR.test(t.highway || '');
+    const spacing = major ? 30 : 34;
+    const total = r.pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - r.pts[i].x, p.z - r.pts[i].z), 0);
+    const one = hash(r.id || ri) % 2 ? 1 : -1;
+    const sides = major ? [-1, 1] : [one];
+    for (const side of sides) {
+      const walk = side < 0 ? r.walk && r.walk.left : r.walk && r.walk.right;
+      const off = r.hw + (walk ? SIDEWALK_W - 0.35 : 0.7);
+      const start = (side > 0 && major ? spacing / 2 : 0) + 6 + (hash((r.id || ri) + 7) % 10);
+      for (let s = start; s < total - 3; s += spacing) {
+        if (lamps.length >= max) return lamps;
+        const p = pointAlong(r, s);
+        const nx = -p.dz * side, nz = p.dx * side;           // side > 0: right of the way's direction
+        const x = p.x + nx * off, z = p.z + nz * off;
+        if (inJunction(x, z) || tooClose(x, z) || !ok(x, z)) continue;
+        const h = major ? 8 : 6.5;
+        const l = { x, z, ax: -nx, az: -nz, h };
+        lamps.push(l);
+        const k = Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(l);
+      }
+    }
+  }
+  return lamps;
+}
