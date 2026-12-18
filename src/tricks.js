@@ -114,10 +114,11 @@ export function scoreAir(air, height, landing = '') {
   let name = [deg ? (air.vert && !flips ? 'Air ' : '') + deg : '', flips].filter(Boolean).join(' ');
   if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : `${grabName} Grab`;
   if (!name) name = air.vert ? 'Air' : air.popped ? 'Ollie' : 'Drop';
-  if (!pts && air.popped) pts = 100;
-  if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
-  if (!pts) pts = 60;
   const trick = !!(deg || flips || grabName);
+  if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
+  // a plain ollie is worth at least 100 (a drop 60): the air-time bonus only ever adds to that,
+  // so a bigger ollie never scores less than a small one
+  if (!trick) pts = Math.max(pts, air.popped ? 100 : 60);
   const land = trick && LANDING[landing] ? landing : '';
   if (land) pts *= LANDING[land];
   return { name, points: Math.round(pts), spin: deg, flips: (air.flips || []).slice(), height, landing: land };

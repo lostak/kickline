@@ -1,0 +1,67 @@
+// Browser smoke test: boots the real game (index.html + src/main.js) in headless Chromium, fully offline,
+// drops into Kickline City and lands an ollie with the keyboard. Fails on any page error.
+// Run: npm run test:browser   (needs `playwright` + its Chromium; CI installs them, npm test does not)
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  // offline: only the local server answers; map tiles, Supabase etc. are refused (the city needs none of them)
+  await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  // fixed clock (same daily for every run) and a seeded Math.random
+  // (Date only: rAF / performance.now keep real time so frames still run)
+  await page.addInitScript(() => {
+    // software GL is slow: low quality keeps the frame rate up (settings are read from localStorage on boot)
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
+    globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
+    let a = 12345;
+    Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  });
+  await page.goto(`${origin}/#city`);
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
+  const st = await page.evaluate(() => { const k = window.__kickline; return { spot: k.level.spot.id, spots: k.world.spots.length, score: k.combo.score, grounded: k.s.grounded }; });
+  assert.deepEqual(st, { spot: 'harbor-plaza', spots: 7, score: 0, grounded: true });
+  // frames are running: the clock inside the game advances
+  const t0 = await page.evaluate(() => window.__kickline.g.time);
+  await page.waitForFunction((t) => window.__kickline.g.time > t + 0.3, t0, { timeout: 10000 });
+  // stand still, then hold Space (crouch) and release: an ollie, scored exactly 100 points on landing
+  await page.evaluate(() => { const k = window.__kickline; k.s.vel = { x: 0, y: 0, z: 0 }; });
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(350);
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => (window.__kickline.combo.score > 0 || window.__kickline.combo.tricks.length > 0) && window.__kickline.s.grounded, null, { timeout: 30000 }).catch(async (e) => {
+    const dbg = await page.evaluate(() => { const k = window.__kickline; return { t: k.g.time, view: k.g.view, tricks: k.combo.tricks, s: { pos: k.s.pos, grounded: k.s.grounded, bail: k.s.bail, charge: k.s.charge }, modal: [...document.querySelectorAll('.modal:not(.hide), dialog[open]')].map((m) => m.id) }; });
+    throw new Error(`no ollie scored: ${JSON.stringify(dbg)} ${errors.join(' | ')}`, { cause: e });
+  });
+  const end = await page.evaluate(() => { const k = window.__kickline; const t = k.combo.score ? k.combo.bestCombo : k.combo.tricks[0]; return { trick: t.label || t.name, points: t.value || t.points, bail: k.s.bail }; });
+  assert.deepEqual(end, { trick: 'Ollie', points: 100, bail: 0 });
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
+} finally {
+  await browser.close();
+  srv.close();
+}
