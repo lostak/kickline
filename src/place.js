@@ -157,7 +157,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
   const bHit = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] });
   const cars = parkedCars(streets.roads, js, {
-    max: RAD < RADIUS ? 150 : 400,
+    max: RAD < RADIUS ? 150 : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
   for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));

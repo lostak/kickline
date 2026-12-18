@@ -288,10 +288,10 @@ export { CAR_COLOURS };
 
 /**
  * Cars parked along the curbs: 6 m slots, some empty (more on side streets than main roads), never in a
- * junction or its crosswalks. Facing the way traffic drives on that side (right-hand traffic).
+ * junction or its crosswalks, or across a driveway (cuts: per road [[s0, s1, side]]). Facing the way traffic drives on that side (right-hand traffic).
  * Returns [{ x, z, dx, dz (heading), len, wid, h, suv, colour }].
  */
-export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H } = {}) {
+export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null } = {}) {
   const cars = [];
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
@@ -309,6 +309,7 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H } =
         if (cars.length >= max) return cars;
         const hsh = hash(`${r.id || ri}:${side}:${slot}`) >>> 0;
         if (hsh % 100 >= (major ? 45 : 60)) continue;               // empty space
+        if (cuts && cuts[ri] && cuts[ri].some(([c0, c1, sd]) => sd === side && c0 < s + 3 && c1 > s - 3)) continue;   // never across a driveway
         const p = pointAlong(r, s);
         const nx = -p.dz * side, nz = p.dx * side;
         const off = r.hw - CAR.wid / 2 - 0.25;
