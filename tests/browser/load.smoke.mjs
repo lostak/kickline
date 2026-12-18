@@ -1,0 +1,252 @@
+// Load-time budget (perf, Dec 18 2026): opens a featured park on a phone profile (Pixel viewport,
+// CPU slowed 4x) from a link, fully offline, and fails if the game got slower to load. Two runs:
+//   baked: the park's map data comes from data/places/<id>.json (how featured parks load live)
+//   cold:  no bake, OpenStreetMap answers from Overpass after a fixed delay (any other park)
+// Every outside host is served from generated fixtures by a local HTTPS server that Chromium is
+// pointed at (host-resolver rules + a trusted throwaway certificate), with a modelled phone link, so the
+// timeline depends only on our own code. No request interception: that would switch off the HTTP cache,
+// and warming the cache ahead of the loaders is part of what's measured. Budgets are in units of a CPU calibration loop run in the same throttled
+// page, so a slower machine (hosted CI) gets proportionally more time and a slower game still fails.
+// GPU work isn't budgeted: software GL here is nothing like a phone GPU.
+// Run: node tests/browser/load.smoke.mjs   (LOAD_REPORT=1 prints the timeline)
+import { createServer } from 'node:http';
+import { createServer as createHttps } from 'node:https';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { createHash, X509Certificate } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { encodeRGB, terrariumRGB } from '../pngenc.js';
+import { packPlace } from '../../src/baked.js';
+import { makeFrame } from '../../src/geo.js';
+import { featured } from '../../src/featured.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+// Budgets, in calibration units (one unit = the calibration loop's time in the throttled page; ~135 ms
+// on the dev container at 4x). Measured Dec 18 on the dev container (3 runs each), then ~1.5x headroom.
+//   boot: link opened -> loading screen (modules parsed, game built)
+//   load: loading screen -> level data ready (downloads, decoding, assembling the level)
+//   play: loading screen -> first frame of skating (includes the first frame's software-GL draw)
+//   setLevel: building the 3D scene; longest: the longest main-thread stall while loading
+// Dec 18 dev container: baked boot 2.8 / load 7.5 / play 15.6 / setLevel 2.3 / longest 2.6;
+// cold boot 2.9 / load 12.2 / play 20.6 / setLevel 2.4 / longest 2.6. Before the lazy sky bake and
+// warmPlace, baked load was 14 and longest 7.5 (a 1 s start-up stall the downloads waited behind).
+export const BUDGET = {
+  baked: { boot: 5, load: 12, play: 26, setLevel: 4, longest: 4.5 },
+  cold: { boot: 5, load: 19, play: 34, setLevel: 4, longest: 4.5 },
+};
+export const OVERPASS_DELAY = 600;   // ms per Overpass answer in the cold run
+// a phone's connection: one shared 12 Mbit/s link with 60 ms round trips; tiles take the link one after
+// another at their real-world sizes (Esri JPEG ~25 KB, Terrarium PNG ~110 KB, vector tile ~60 KB)
+const RTT = 60, LINK_BPS = (Number(process.env.LINK_MBPS) || 12) * 1e6 / 8, SIZE = { imagery: 25e3, terrain: 110e3, vector: 60e3 };
+let linkFree = 0;
+const viaLink = async (bytes) => { const now = Date.now(), start = Math.max(now, linkFree); linkFree = start + (bytes / LINK_BPS) * 1000; await wait(linkFree - now + RTT); };
+
+// ---------- fixtures: a believable city block around the featured park ----------
+const SPOT = featured('stoner');
+const fr = makeFrame(SPOT.lat, SPOT.lon, 0);
+const geo = (x, z) => { const g = fr.toGeo(x, z); return { lat: g.lat, lon: g.lon }; };
+const ringXZ = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]].map(([x, z]) => geo(x, z));
+let nid = 1000;
+const park = { type: 'way', id: 4242, tags: { leisure: 'skatepark', name: SPOT.name }, geometry: ringXZ(-25, -18, 25, 18) };
+const around = [park];
+// mapped equipment inside the park
+for (const [x, z, kind] of [[-15, -8, 'quarter_pipe'], [12, -6, 'bank'], [0, 8, 'ledge'], [-8, 10, 'rail'], [15, 9, 'manual_pad']]) {
+  around.push({ type: 'way', id: nid++, tags: { skatepark: kind }, geometry: ringXZ(x - 3, z - 1.5, x + 3, z + 1.5) });
+}
+// street grid every 90 m, residential with a tertiary through the middle, sidewalks tagged
+for (let k = -2; k <= 2; k++) {
+  const c = k * 90 + 45, hw = k === 0 ? 'tertiary' : 'residential';
+  around.push({ type: 'way', id: nid++, tags: { highway: hw, name: `Street ${k}`, sidewalk: 'both' }, geometry: [geo(-260, c), geo(260, c)] });
+  around.push({ type: 'way', id: nid++, tags: { highway: hw, name: `Avenue ${k}`, sidewalk: 'both' }, geometry: [geo(c, -260), geo(c, 260)] });
+}
+// houses and small blocks on every lot, clear of the park and the streets
+for (let x = -235; x <= 235; x += 26) for (let z = -235; z <= 235; z += 26) {
+  if (Math.abs(x) < 50 && Math.abs(z) < 40) continue;
+  const mx = ((x % 90) + 90 + 45) % 90, mz = ((z % 90) + 90 + 45) % 90;
+  if (mx < 14 || mx > 76 || mz < 14 || mz > 76) continue;
+  const big = (x * 7 + z * 13) % 5 === 0;
+  around.push({ type: 'way', id: nid++, tags: big ? { building: 'apartments', 'building:levels': '4' } : { building: 'house' }, geometry: ringXZ(x - 6, z - 5, x + 6, z + 5) });
+}
+for (let x = -200; x <= 200; x += 17) around.push({ type: 'node', id: nid++, lat: geo(x, 58).lat, lon: geo(x, 58).lon, tags: { natural: 'tree' } });
+const features = around.filter((e) => e.tags.skatepark || e.tags.leisure);
+const BAKE = JSON.stringify(packPlace({ key: 'stoner', lat: SPOT.lat, lon: SPOT.lon, radius: 400, park, around, date: '2026-12-18' }));
+
+// a "satellite" tile: grey city with green and roof-coloured blotches (cheap to make, real to decode)
+const photo = encodeRGB(256, 256, (x, y) => { const n = ((x * 73856093) ^ (y * 19349663)) >>> 0; const g = ((x >> 4) + (y >> 4)) % 3; return g === 0 ? [60 + (n & 15), 92 + (n & 31), 52] : g === 1 ? [128 + (n & 15), 126, 120] : [150, 96 + (n & 15), 80]; });
+const terrain = encodeRGB(256, 256, (x, y) => terrariumRGB(30 + x * 0.02 + y * 0.01));
+// response headers as the real hosts send them: CORS everywhere; Esri and OpenFreeMap say how long to
+// cache, Terrarium (S3) only has Last-Modified (the browser caches it heuristically)
+const CORS = { 'access-control-allow-origin': '*' };
+const ESRI = { ...CORS, 'cache-control': 'max-age=86400' }, S3 = { ...CORS, 'last-modified': 'Mon, 01 May 2017 00:00:00 GMT' }, OFM = { ...CORS, 'cache-control': 'max-age=31536000' };
+const TILEJSON = JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/1/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 });
+
+// ---------- server + browser ----------
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const OFFLINE_CONFIG = "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;";
+let mode = 'baked';
+const seen = {};
+const srv = createServer(async (q, r) => {
+  const path = q.url.split('?')[0];
+  if (path === '/src/net/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end(OFFLINE_CONFIG); }
+  if (path.startsWith('/data/places/')) {
+    seen.baked++;
+    if (mode === 'baked' && path === '/data/places/stoner.json') { r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'max-age=600' }); return r.end(BAKE); }
+    r.writeHead(404); return r.end();
+  }
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// the outside world: one HTTPS server answering for every host the game talks to
+const HOSTS = ['server.arcgisonline.com', 's3.amazonaws.com', 'tiles.openfreemap.org', 'overpass-api.de', 'overpass.kumi.systems', 'maps.mail.ru', 'elevation.nationalmap.gov', 'nominatim.openstreetmap.org', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const certDir = mkdtempSync(join(tmpdir(), 'kl-load-'));
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=kickline-load-test', '-keyout', join(certDir, 'k.pem'), '-out', join(certDir, 'c.pem'), '-addext', 'subjectAltName=' + HOSTS.map((h) => 'DNS:' + h).join(',')], { stdio: 'ignore' });
+const key = readFileSync(join(certDir, 'k.pem')), cert = readFileSync(join(certDir, 'c.pem'));
+rmSync(certDir, { recursive: true, force: true });
+const spki = createHash('sha256').update(new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+const body = (q) => new Promise((ok) => { const b = []; q.on('data', (c) => b.push(c)); q.on('end', () => ok(Buffer.concat(b).toString())); });
+const world = createHttps({ key, cert }, async (q, r) => {
+  const host = (q.headers.host || '').split(':')[0], u = q.url;
+  const send = (status, headers, b = '') => { r.writeHead(status, { ...CORS, ...headers }); r.end(b); };
+  if (q.method === 'OPTIONS') return send(204, { 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' });
+  if (u.includes('/api/interpreter')) {
+    seen.overpass++;
+    if (mode === 'baked') return send(503, {});
+    const qs = decodeURIComponent((await body(q)).replace(/^data=/, '').replace(/\+/g, ' '));
+    const els = /out geom tags (9000|3000)/.test(qs) ? around : /out geom tags 500/.test(qs) ? features : [park];
+    await wait(OVERPASS_DELAY);
+    return send(200, { 'content-type': 'application/json' }, JSON.stringify({ elements: els }));
+  }
+  if (host === 'server.arcgisonline.com') { seen.imagery++; await viaLink(SIZE.imagery); return send(200, { 'content-type': 'image/png', ...ESRI }, photo); }
+  if (host === 's3.amazonaws.com' && u.includes('elevation-tiles-prod')) { seen.terrain++; await viaLink(SIZE.terrain); return send(200, { 'content-type': 'image/png', ...S3 }, terrain); }
+  if (host === 'tiles.openfreemap.org' && u === '/planet') return send(200, { 'content-type': 'application/json', 'cache-control': 'max-age=3600' }, TILEJSON);
+  if (host === 'tiles.openfreemap.org') { seen.vector++; await viaLink(SIZE.vector); return send(200, { 'content-type': 'application/x-protobuf', ...OFM }, Buffer.alloc(0)); }
+  if (!/nationalmap|nominatim|fonts\./.test(host)) seen.other.push(host + u.slice(0, 40));
+  return send(404, {});
+});
+await new Promise((ok) => world.listen(0, '127.0.0.1', ok));
+const worldPort = world.address().port;
+const PHONE = { viewport: { width: 412, height: 923 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' };
+
+async function run(browser, which) {
+  mode = which; linkFree = 0;
+  Object.assign(seen, { overpass: 0, imagery: 0, terrain: 0, vector: 0, baked: 0, other: [] });
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  if (process.env.LOAD_DEBUG) page.on('requestfailed', (q) => console.log('failed', q.url().slice(0, 90), q.failure() && q.failure().errorText));
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.addInitScript(() => {
+    localStorage.setItem('kickline.tutorialDone', '1');
+    const T0 = performance.now(), lt = (window.__lt = { marks: {}, long: [], setLevel: 0 });
+    const mark = (k) => { if (!(k in lt.marks)) lt.marks[k] = performance.now() - T0; };
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) lt.long.push([e.startTime - T0, e.duration]); }).observe({ type: 'longtask', buffered: true });
+    const iv = setInterval(() => {
+      const k = window.__kickline; if (!k || !k.scene) return; clearInterval(iv);
+      mark('game');
+      const S = k.scene, sl = S.setLevel.bind(S), rd = S.render.bind(S);
+      S.setLevel = (...a) => { const t = performance.now(); mark('data'); const r = sl(...a); lt.setLevel = performance.now() - t; return r; };
+      S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level) mark('firstFrame'); return r; };
+    }, 2);
+    // watch the loading text from the moment the parser creates it (the game's module runs before
+    // DOMContentLoaded, so waiting for that event misses the first steps)
+    const watch = (el) => new MutationObserver(() => { mark('loading'); lt.steps.push([Math.round(performance.now() - T0), el.textContent]); }).observe(el, { childList: true, characterData: true, subtree: true });
+    lt.steps = [];
+    const finder = new MutationObserver(() => { const el = document.getElementById('lStep'); if (el) { finder.disconnect(); watch(el); } });
+    finder.observe(document, { childList: true, subtree: true });
+  });
+  // LOAD_PROF=1: print where the main thread spent the load (CPU profile, self and inclusive ms)
+  if (process.env.LOAD_PROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
+  await page.goto(`${origin}/#stoner`);
+  await page.waitForFunction(() => window.__lt && window.__lt.marks.firstFrame, null, { timeout: 180000, polling: 50 });
+  if (process.env.LOAD_PROF) { const { profile } = await cdp.send('Profiler.stop'); printProfile(profile, mode); (await import('node:fs')).writeFileSync(`/tmp/load-${mode}.cpuprofile`, JSON.stringify(profile)); }
+  // calibration: a fixed JS workload (arrays, maths, objects: what a level build does) in the same page
+  const unit = await page.evaluate(() => {
+    const once = () => {
+      const t = performance.now(); let acc = 0; const a = new Float32Array(200000);
+      for (let r = 0; r < 6; r++) { for (let i = 0; i < a.length; i++) a[i] = Math.sin(i * 0.001 + r) * Math.sqrt(i + r); const o = []; for (let i = 0; i < 20000; i++) o.push({ x: a[i], z: a[i + 1], k: 'p' + (i & 63) }); o.sort((p, q) => p.x - q.x); acc += o[100].x; }
+      return [performance.now() - t, acc];
+    };
+    const ts = []; for (let i = 0; i < 5; i++) ts.push(once()[0]);
+    return ts.sort((p, q) => p - q)[2];
+  });
+  const r = await page.evaluate(() => {
+    const k = window.__kickline, lv = k.level, lt = window.__lt;
+    const from = lt.marks.loading || 0, to = lt.marks.firstFrame;
+    // long tasks between the loading screen and the first frame; the first frame itself is GPU-bound here
+    const longest = Math.max(0, ...lt.long.filter(([s, d]) => s >= from && s + d <= to).map(([, d]) => d));
+    return { bakes: k.scene.envBakes || 0, long: lt.long.map(([s, d]) => [Math.round(s), Math.round(d)]), steps: lt.steps.filter((x, i, a) => i === 0 || x[1].replace(/\d+%/, '') !== a[i - 1][1].replace(/\d+%/, '')), marks: lt.marks, setLevel: lt.setLevel, longest, view: k.g.view, buildings: (lv.geo.buildings || []).length, roads: (lv.geo.roads || []).length, features: lv.world ? lv.world.features.length : 0, zoom: lv.geo.imagery && lv.geo.imagery.zoom, name: lv.spot.name };
+  });
+  await ctx.close();
+  const m = r.marks;
+  return { mode, unit, seen: { ...seen }, errors, ...r, boot: m.loading, load: m.data - m.loading, play: m.firstFrame - m.loading };
+}
+
+function printProfile(profile, mode) {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n])), parent = new Map(), self = new Map(), total = new Map();
+  for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+  const name = (f) => `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`;
+  profile.samples.forEach((id, i) => {
+    const d = (profile.timeDeltas[i + 1] || 0) / 1000, k = name(byId.get(id).callFrame);
+    self.set(k, (self.get(k) || 0) + d);
+    const seen = new Set(); for (let cur = id; cur; cur = parent.get(cur)) { const kk = name(byId.get(cur).callFrame); if (!seen.has(kk)) { seen.add(kk); total.set(kk, (total.get(kk) || 0) + d); } }
+  });
+  const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${v.toFixed(0).padStart(6)} ${k}`).join('\n');
+  console.log(`--- ${mode} self ms\n${top(self, 20)}\n--- ${mode} inclusive ms\n${top(total, 40)}`);
+}
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+  // every outside host goes to the fake world; anything else doesn't resolve (and is reported)
+  `--host-resolver-rules=${HOSTS.map((h) => `MAP ${h} 127.0.0.1:${worldPort}`).join(', ')}, MAP *.supabase.co ~NOTFOUND, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
+  `--ignore-certificate-errors-spki-list=${spki}`, '--no-proxy-server'],
+  // and never through a proxy from the environment (it would resolve the hosts itself)
+  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k))) });
+const results = [];
+try {
+  for (const mode of ['baked', 'cold']) {
+    const res = await run(browser, mode);
+    results.push(res);
+    const u = res.unit, B = BUDGET[mode];
+    const line = (k) => `${k} ${Math.round(res[k])} ms = ${(res[k] / u).toFixed(1)} units (budget ${B[k]})`;
+    const KEYS = Object.keys(B);
+    console.log(`${mode}: calibration unit ${u.toFixed(0)} ms\n  ` + KEYS.map(line).join('\n  '));
+    if (process.env.LOAD_REPORT) console.log(JSON.stringify(res, null, 1));
+    assert.deepEqual(res.errors, [], `${mode}: no page errors`);
+    assert.deepEqual(res.seen.other, [], `${mode}: no unmocked hosts`);
+    assert.equal(res.view, 'play', `${mode}: skating`);
+    assert.equal(res.name, SPOT.name);
+    assert.ok(res.buildings >= 80, `${mode}: the neighbourhood's buildings are in (${res.buildings})`);
+    assert.ok(res.roads >= 8, `${mode}: streets are in (${res.roads})`);
+    assert.ok(res.seen.imagery > 0 && res.seen.terrain > 0, `${mode}: photo and terrain were fetched`);
+    assert.equal(res.seen.imagery, 46, `${mode}: every photo tile downloaded once (warmed tiles come from the cache)`);
+    assert.equal(res.bakes, 1, `${mode}: one sky lighting bake before the first frame, none while starting up`);
+    if (mode === 'baked') assert.equal(res.seen.overpass, 0, 'baked park: Overpass never asked');
+    else assert.ok(res.seen.overpass >= 2, 'cold park: answered by Overpass');
+    for (const k of KEYS) assert.ok(res[k] / u <= B[k], `${mode}: ${line(k)} is over budget`);
+  }
+  const [baked, cold] = results;
+  // the bake is the point: its data has to be ready at least one Overpass round trip sooner
+  // (the cold path overlaps its queries with the photo and terrain, so less than a full round trip)
+  assert.ok(cold.load - baked.load >= OVERPASS_DELAY * 0.4, `baked park's data is ready sooner than Overpass can answer (${Math.round(baked.load)} vs ${Math.round(cold.load)} ms)`);
+  console.log('load budget ok');
+} finally {
+  await browser.close();
+  srv.close(); world.close();
+}
