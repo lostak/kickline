@@ -1,5 +1,5 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
-import { fetchSurroundTiles, surroundFrom } from './surround.js';
+import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
@@ -221,7 +221,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   }
   progress('Satellite imagery');
   const imagery = await imageryP;
-  let surround = null;
+  let surround = null, tileBuildings = [];
   if (surroundP && !near) {
     progress('Building the neighbourhood');
     surround = await surroundP; surroundP = null;
@@ -235,9 +235,22 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       }));
       if (els.length) {
         const re = assembleLevel({ ...args, around: args.around.concat(els) });
-        if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) { lvl = re; }
+        if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) { lvl = re; tileBuildings = els; }
       }
       surround.buildings = surround.buildings.filter((q) => !inBox(q) || (lvl.buildings.length === 0 && !pointInPoly(0, 0, q.pts)));
+    }
+  }
+  // the map server didn't send the streets in time: take them from the vector tiles (already downloading
+  // for the skyline), so sidewalks, lamps, crosswalks and parked cars are there on a first visit too
+  if (tilesP && !lvl.roads.length && around.partial) {
+    let tt;
+    const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), 4000); })]);
+    clearTimeout(tt);
+    if (signal && signal.aborted) throw new Error('aborted');
+    const roadEls = tiles ? roadsFromTiles(tiles, lvl.frame, radius * 1.15) : [];
+    if (roadEls.length) {
+      const re = assembleLevel({ ...args, around: args.around.concat(tileBuildings, roadEls) });
+      if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) lvl = re;
     }
   }
   const trees = imagery ? lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 })).concat(canopyTrees(lvl, imagery, radius)) : lvl.trees;

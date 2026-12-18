@@ -47,7 +47,7 @@ test('terrain: flat inside the park, real ground (relative to the park) past a 1
   for (const [x, z] of [[0, 0], [-18, 10], [18, -10]]) assert.ok(Math.abs(ground(x, z)) < 0.05, `park floor at ${x},${z}: ${ground(x, z)}`);
 });
 
-test('a closed OSM ring (first node repeated) still centres the level on the park', { todo: 'place.js averages the repeated closing node into the centroid: the frame sits 20% of the half-size toward the first corner (gameplay file, reported)' }, () => {
+test('a closed OSM ring (first node repeated) still centres the level on the park (fixed Dec 18: centroid skips the closing node)', () => {
   const lv = assembleLevel({ id: 'way/3', name: 'Closed', lat: LAT, lon: LON, ring: box(-20, -12, 20, 12), parkTags: {}, around: [], terrain: null, lidar: null });
   const xs = lv.poly.map((p) => p.x), zs = lv.poly.map((p) => p.z);
   assert.ok(Math.abs(Math.min(...xs) + Math.max(...xs)) < 0.5, `x span ${Math.min(...xs)}..${Math.max(...xs)}`);
