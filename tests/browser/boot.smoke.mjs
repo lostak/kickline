@@ -79,6 +79,17 @@ try {
   assert.equal(await page.evaluate(() => document.getElementById('__t').value), '', 'Ctrl+A, Ctrl+X cut the text');
   await page.keyboard.press('Control+KeyZ');
   assert.equal(await page.evaluate(() => document.getElementById('__t').value), 'mcr', 'Ctrl+Z undoes it');
+  await page.evaluate(() => document.getElementById('__t').blur());
+  // leaving a park after a session: the recap card says where you stand on its board
+  await page.evaluate(() => {
+    const k = window.__kickline;
+    k.g.recap.t0 = performance.now() - 120000;
+    k.crew.b.parkBoard = async () => [{ name: 'Al', value: 12000 }, { name: 'Bo', value: 8000 }, { name: 'You', value: 7500, you: true }];
+  });
+  await page.keyboard.press('KeyM');
+  await page.waitForFunction(() => /park board/.test(document.getElementById('recapCard').textContent), null, { timeout: 10000 });
+  const rc = await page.evaluate(() => document.getElementById('recapCard').textContent);
+  assert.match(rc, /^Last session 2:0\d at .+ · 3rd of 3 on the park board · 501 to pass Bo$/, rc);
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {

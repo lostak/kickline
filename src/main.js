@@ -15,6 +15,7 @@ import { Crew, parseJoin } from './crew.js';
 import { loadPlace, QUALITY, RADIUS, RADIUS_LITE } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 import { route, submitFor } from './keys.js';
+import { parkRank } from './rank.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -131,6 +132,14 @@ function recap() {
   const xp = prog.xp - R.xp; if (xp > 0) parts.push(`+${fmt(xp)} XP`);
   const st = prog.stat('stars') - R.stars; if (st > 0) parts.push(`+${st} ★`);
   const el = $('recapCard'); el.innerHTML = `<b>Last session</b> ${esc(parts.join(' · '))}`; el.classList.remove('hide');
+  // then where that leaves you on this park's board ("3rd of 10 on the park board · 501 to pass Bo")
+  const pk = parkKeyNow(), b = crew.b, t0 = R.t0;
+  if (!pk || !b || !b.parkBoard) return;
+  (async () => {
+    if (lineQ.has(pk)) { lineT = 60; await flushLines(); }
+    const r = parkRank(await b.parkBoard(pk), (b.localLines ? b.localLines()[pk] : 0) || 0);
+    if (r && g.recap && g.recap.t0 === t0) el.innerHTML += `<span class="rank${r.rank === 1 ? ' top' : ''}"> · ${esc(r.text)}</span>`;
+  })().catch(() => {});
 }
 // parks you've skated: gold on the globe, stars on the featured pins and in the park popup
 function passport() { globe.setVisited(prog.d.parks, (k) => prog.starsAt(k).length); }
