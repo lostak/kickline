@@ -95,6 +95,7 @@ export const LIPS = {
 };
 export const REVERT = { name: 'Revert', pts: 150 };
 export const WALLRIDE = { name: 'Wallride', pts: 400 };
+export const BONELESS = { name: 'Boneless', pts: 200 };   // front foot planted, jump off it (K while loading the ollie)
 export const POWERSLIDE = { name: 'Powerslide', pts: 150 };
 export const SLIDE_SAVE = { name: 'Slide Save', pts: 100 };
 
@@ -165,11 +166,13 @@ export function scoreAir(air, height, landing = '') {
       spinName = stance === 'Fakie' && side === 'BS' && (deg === 180 || deg === 360) ? (deg === 180 ? 'Half Cab' : 'Full Cab') : `${side} ${deg}`;
     }
   }
+  const bone = !!air.boneless && street;
   let name = [spinName, flips].filter(Boolean).join(' ');
-  if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : `${grabName} Grab`;
+  if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : bone ? grabName : `${grabName} Grab`;
+  if (bone) { name = name ? `${BONELESS.name} ${name}` : BONELESS.name; pts += BONELESS.pts; }
   if (!name) name = air.vert ? 'Air' : air.popped ? (stance === 'Nollie' ? 'Nollie' : stance ? stance + ' Ollie' : 'Ollie') : 'Drop';
   else if (stance && !/Cab/.test(name)) name = stance + ' ' + name;
-  const trick = !!(deg || flips || grabName);
+  const trick = !!(deg || flips || grabName || bone);
   if (stance && trick) pts *= STANCE_BONUS[stance];
   if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
   // a plain ollie is worth at least 100 (a drop 60): the air-time bonus only ever adds to that,
@@ -208,6 +211,7 @@ export function moveBook() {
   add('Reverts', 'L right after a vert landing', REVERT);
   add('Stance', 'hold S as you pop', { name: 'Nollie (+10%; Switch riding fakie, +20%)', pts: 100 });
   add('Wallrides', 'ollie into a wall at a shallow angle; Space again to wallie off', WALLRIDE);
+  add('Stance', 'hold Space, press and hold K, let go of Space', { name: 'Boneless (front foot planted; jumps higher)', pts: BONELESS.pts });
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });

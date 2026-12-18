@@ -189,19 +189,25 @@ function groundStep(world, s, inp, dt, ev) {
   s.vel = add(scale(f, sp), scale(side, sd));
 
   // ollie: hold to crouch/charge, release to pop
+  // boneless: K pressed while loading the ollie plants your front foot on the ground; keep holding K
+  // and the pop is a jump off that foot, BONELESS_POP higher than an ollie
+  if (inp.ollie && inp.press === 'grab' && !s.manual) s.bone = true;
+  if (s.bone && !inp.grab) s.bone = false;
   if (inp.ollie) { s.charge = Math.min(1, s.charge + dt / 0.45); s.crouch = s.charge; }
   else if (s.prevOllie && s.charge > 0) {
-    const pop = 4.4 + 1.9 * s.charge;
+    const bone = !!s.bone; s.bone = false;
+    const pop = 4.4 + 1.9 * s.charge + (bone ? BONELESS_POP : 0);
     const up = norm(add(n, v3(0, 1, 0)));
     s.vel = add(s.vel, scale(up, pop));
     s.charge = 0; s.crouch = 0;
     endManual(s, ev, true);
     takeoff(world, s, ev, true);
-    s.air.nollie = !!inp.brake;       // S held as you pop: off the nose
+    s.air.nollie = !!inp.brake && !bone;   // S held as you pop: off the nose
+    s.air.boneless = bone;
     fireBufferedFlip(s);
     s.pos.y += 0.02;
     return;
-  } else { s.charge = 0; s.crouch *= Math.exp(-8 * dt); }
+  } else { s.charge = 0; s.crouch *= Math.exp(-8 * dt); s.bone = false; }
 
   moveGrounded(world, s, n, dt, ev);
 }
@@ -316,6 +322,7 @@ export const WALL_MAX_INTO = 0.75;    // fraction of your speed heading into the
 export const WALL_GRAV = 0.45;        // share of gravity you feel on the wall
 export const WALL_MAX_T = 1.4;        // s at most on one wall
 export const WALL_MIN_RUN = 0.9;      // m of wall ahead of you needed to stick
+export const BONELESS_POP = 1.0;    // m/s more pop than an ollie: you jump off your planted front foot
 export const WALL_EASE_V = 2.5;       // m/s the rider eases out to WALL_GAP from the face
 export const WALL_GAP = 0.25;         // m from the face to the rider's centre
 function wallNormalAt(world, x, z, vx, vz) {
@@ -732,7 +739,7 @@ function lipStep(world, s, inp, dt, ev) {
 // Manuals: hold K while rolling; W/S balance. The combo clock pauses while you hold one.
 function manualStep(s, inp, dt, ev, sp, n) {
   if (!s.manual) {
-    if (inp.grab && inp.press === 'grab' && Math.abs(sp) > 1.5 && n.y > 0.9) {
+    if (inp.grab && inp.press === 'grab' && !inp.ollie && Math.abs(sp) > 1.5 && n.y > 0.9) {
       const m = MANUALS[inp.dir === 'u' ? 'u' : 'n'];
       s.manual = { name: m.name, pts: m.pts, t: 0, bal: (Math.random() - 0.5) * 0.2 };
       ev.push({ type: 'manualStart', name: m.name });
