@@ -129,7 +129,7 @@ export async function fetchSurroundTiles(frame, R, signal) {
   return Promise.all(tilesFor(frame, R).map(async (k) => {
     try {
       const buf = await (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
-      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park']) };
+      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park', 'transportation']) };
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));
 }
@@ -137,4 +137,59 @@ export function surroundFrom(tiles, frame, { R = 1200, skip, treeSkip, max } = {
   const buildings = surroundFromTiles(tiles, frame, { R, skip, max });
   const trees = treesFromTiles(tiles, frame, { R, skip: treeSkip || (() => false), max: Math.round((max || 6000) / 2) });
   return buildings.length || trees.length ? { buildings, trees, R } : null;
+}
+
+// Streets from the vector tiles, as OpenStreetMap-like ways, for when the map server is too slow to send
+// them: same centrelines (OpenMapTiles 'transportation' layer is OSM's highways), road class -> highway,
+// one-way and bridges/tunnels kept. Lines are clipped to their own tile, so neighbours don't overlap.
+const TILE_HIGHWAY = { trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', minor: 'residential' };
+function clipSeg(a, b, E) {
+  let t0 = 0, t1 = 1;
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0]], [dx, E - a[0]], [-dy, a[1]], [dy, E - a[1]]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]];
+}
+function segToOrigin(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
+  const t = L ? Math.max(0, Math.min(1, -(a.x * dx + a.z * dz) / L)) : 0;
+  return Math.hypot(a.x + dx * t, a.z + dz * t);
+}
+export function roadsFromTiles(tiles, frame, R) {
+  const out = [];
+  let id = 8e12;
+  for (const t of tiles) {
+    const L = t.layers && t.layers.transportation; if (!L) continue;
+    const E = L.extent;
+    for (const f of L.features) {
+      const hw = TILE_HIGHWAY[f.props.class];
+      if (f.type !== 2 || !hw || f.props.ramp) continue;
+      const tags = { highway: hw, source: 'tiles' };
+      if (f.props.brunnel === 'bridge' || f.props.brunnel === 'tunnel') tags[f.props.brunnel] = 'yes';
+      if (f.props.oneway === 1) tags.oneway = 'yes'; else if (f.props.oneway === -1) tags.oneway = '-1';
+      const geo = (x, y) => { const px = (t.x + x / E) * 256, py = (t.y + y / E) * 256; return { lat: pxToLat(py, t.z), lon: pxToLon(px, t.z) }; };
+      for (const line of f.rings) {
+        let run = [];
+        const flush = () => {
+          if (run.length > 1) {
+            const pts = run.map(([x, y]) => { const g = geo(x, y); return frame.toLocal(g.lat, g.lon); });
+            if (pts.some((p, i) => i && segToOrigin(pts[i - 1], p) < R)) out.push({ type: 'way', id: id++, tags, geometry: run.map(([x, y]) => geo(x, y)) });
+          }
+          run = [];
+        };
+        for (let i = 0; i < line.length - 1; i++) {
+          const c = clipSeg(line[i], line[i + 1], E);
+          if (!c) { flush(); continue; }
+          const last = run[run.length - 1];
+          if (!last || Math.abs(last[0] - c[0][0]) > 1e-6 || Math.abs(last[1] - c[0][1]) > 1e-6) { flush(); run.push(c[0]); }
+          run.push(c[1]);
+        }
+        flush();
+      }
+    }
+  }
+  return out;
 }
