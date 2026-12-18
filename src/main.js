@@ -67,6 +67,12 @@ const crew = new Crew({
   onFollow: (pl) => followParty(pl),
   onPick: () => showGlobe(),
   onParty: () => setHash(g.hash || ''),
+  // "Skating now" on the globe: load that park and join its open session
+  onJoinOpen: (r) => {
+    const here = crew.getPlace();
+    if (g.view === 'play' && here && here.key === r.key) return crew.join();
+    return skateKey(r.key, r.lat, r.lon, r.name, () => crew.join());
+  },
   inPark: () => g.view === 'play',
 });
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
@@ -875,6 +881,12 @@ function setHash(h) {
   if (crew.party) h = 'party/' + crew.party.code;
   try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch { /* sandboxed */ }
 }
+// load a park from its key (a Kickline City spot, a mapped OSM park, a featured park), then `after`
+function skateKey(key, lat, lon, name, after) {
+  if (key.startsWith('city:')) { openCity(key.slice(5)); return after(); }
+  const isOsm = /^(way|node|relation)\//.test(key);
+  return skatePlace({ id: isOsm ? key : null, osm: isOsm, name: name || 'Session', lat, lon, ...(featured(key) ? trip(featured(key)) : {}) }, 'free').then(() => { if (g.view === 'play') after(); });
+}
 function fromHash() {
   const h = location.hash.slice(1);
   if (!h) return;
@@ -886,10 +898,7 @@ function fromHash() {
   const jn = parseJoin(h);
   if (jn) {
     // an invite link: load the park, then join the private session
-    const after = () => crew.join({ invite: jn.invite });
-    if (jn.key.startsWith('city:')) { openCity(jn.key.slice(5)); return after(); }
-    const isOsm = /^(way|node|relation)\//.test(jn.key);
-    return skatePlace({ id: isOsm ? jn.key : null, osm: isOsm, name: 'Session', lat: jn.lat, lon: jn.lon, ...(featured(jn.key) ? trip(featured(jn.key)) : {}) }, 'free').then(() => { if (g.view === 'play') after(); });
+    return skateKey(jn.key, jn.lat, jn.lon, 'Session', () => crew.join({ invite: jn.invite }));
   }
   if (featured(h)) return skatePlace(trip(featured(h)), 'free');
   if (h === 'city') return openCity();

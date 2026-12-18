@@ -1,0 +1,94 @@
+// Lobby smoke test: "Skating now" on the globe. Ana joins the open session at a park in one tab;
+// Bo, browsing the globe in another, sees it listed with Ana in it, taps once, and lands in the same
+// park and the same room. When Ana leaves, Bo's list updates at once.
+// Run: node tests/browser/lobby.smoke.mjs
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+const k = (page, fn, arg) => page.evaluate(fn, arg);
+async function open(ctx, hash, name) {
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
+  await page.goto(`${origin}/${hash}`);
+  return page;
+}
+async function setup(ctx, name) {
+  // offline, and the online backend switched off so tabs meet over BroadcastChannel
+  await ctx.route('**/*', (rt) => {
+    const u = rt.request().url();
+    if (u.endsWith('/src/net/config.js')) return rt.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;" });
+    return u.startsWith(origin) ? rt.continue() : rt.abort();
+  });
+  await ctx.addInitScript((n) => {
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    // two pages of software WebGL starve a 2-core CI runner (clicks timed out): 8 frames a second is plenty here
+    globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 125);
+    localStorage.setItem('kickline.seen2', JSON.stringify({ v: true }));
+    localStorage.setItem('kickline.tutorial', JSON.stringify({ v: true }));
+    if (!localStorage.getItem('kl-profile')) localStorage.setItem('kl-profile', JSON.stringify({ id: 'id-' + n, skater_name: n, board_color: '#58c4ff', guest: true }));
+  }, name);
+}
+
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await setup(ctx, 'Ana');
+  // Ana skates Harbor Plaza and joins its open session
+  const A = await open(ctx, '#city', 'Ana');
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b, null, { timeout: 30000 });
+  await A.click('#tCrew');
+  await A.click('#joinOpen');
+  await A.waitForFunction(() => window.__kickline.crew.session && window.__kickline.crew.session.joined, null, { timeout: 5000 });
+  const room = await k(A, () => window.__kickline.crew.session.room);
+  assert.equal(room, 'pub-city_harbor_plaza');
+
+  // Bo is on the globe: "Skating now" lists Harbor Plaza with Ana in it
+  const B = await open(ctx, '', 'Bo');
+  await B.waitForFunction(() => window.__kickline && window.__kickline.crew.lobby, null, { timeout: 30000 });
+  await B.waitForFunction(() => /Skating now/.test(document.getElementById('liveCard').textContent), null, { timeout: 8000 });
+  const card = await k(B, () => document.getElementById('liveCard').textContent);
+  assert.match(card, /Harbor Plaza/);
+  assert.match(card, /1 · Join/);
+  const box = await k(B, () => { const r = document.querySelector('#liveCard [data-live]').getBoundingClientRect(); return { w: r.width, h: r.height, vis: r.width > 0 && r.height > 0 }; });
+  assert.ok(box.vis && box.h >= 40, `tappable row ${JSON.stringify(box)}`);
+  if (process.env.SHOTS) await B.locator('#panel').screenshot({ path: process.env.SHOTS + '/lobby-panel.png' });
+  // one tap: Bo lands in the same park and the same room, and they see each other
+  await B.click('#liveCard [data-live]');
+  await B.waitForFunction(() => { const k2 = window.__kickline; return k2.g.view === 'play' && k2.crew.session && k2.crew.session.joined; }, null, { timeout: 30000 });
+  assert.equal(await k(B, () => window.__kickline.crew.session.room), room);
+  assert.equal(await k(B, () => window.__kickline.level.spot.id), 'harbor-plaza');
+  await A.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 8000 });
+  await B.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 8000 });
+  // Ana's list now says 2 skating, and that she's there
+  await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 8000 });
+  if (process.env.SHOTS) { await k(A, () => window.__kickline.crew.open()); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links.png' }); await A.setViewportSize({ width: 412, height: 923 }); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links-phone.png' }); }
+  // Ana leaves the session: Bo's lobby count drops at once
+  await k(A, () => window.__kickline.crew.leave());
+  await B.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 1; }, null, { timeout: 4000 });
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('lobby smoke ok', room);
+} finally {
+  await browser.close();
+  srv.close();
+}
