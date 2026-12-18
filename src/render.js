@@ -282,6 +282,54 @@ function asphaltMaterial(mat) {
   return mat;
 }
 
+// Leafy crowns in the shader, for the plain instanced blobs of buildTrees: rounded (normals bent out
+// from the crown's centre, so light wraps like it does on a real canopy instead of facets), leaf clumps
+// from 3D noise (stable per tree), darker underneath, a slow sway in the wind, and near trees get a
+// ragged outline (the noise cuts the rim away where the crown turns from the camera). No textures and
+// no extra triangles. FOLIAGE_TIME drives the wind (render() moves it).
+export const FOLIAGE_TIME = { value: 0 };
+export function foliageMaterial({ cut = true, color = 0xffffff } = {}) {
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
+  mat.userData.foliage = { cut };
+  mat.customProgramCacheKey = () => 'foliage' + (cut ? 1 : 0);
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFolT = FOLIAGE_TIME;
+    sh.vertexShader = 'uniform float uFolT;\nvarying vec3 vLeaf;\nvarying float vLy;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 kIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #else
+          vec3 kIp = vec3(0.0);
+        #endif
+        float kSw = (position.y + 0.9) * 0.03;
+        transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
+        transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
+        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`);
+    sh.fragmentShader = 'varying vec3 vLeaf;\nvarying float vLy;\n' + sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + NOISE3_GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float kLeaf = kN3(vLeaf) * 0.55 + kN3(vLeaf * 2.9 + 13.0) * 0.45;
+        float kNear = 1.0 - smoothstep(8.0, 30.0, length(vViewPosition));      // up close: single leaf clusters
+        if (kNear > 0.0) kLeaf = mix(kLeaf, kLeaf * 0.7 + kN3(vLeaf * 8.3 + 29.0) * 0.3, kNear);
+        float kGap = smoothstep(0.22, 0.72, kLeaf);
+        diffuseColor.rgb *= (0.42 + 0.8 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        // each clump of leaves faces its own way, so light breaks up over the crown
+        normal = normalize(normal + 0.7 * (vec3(kN3(vLeaf * 0.8 + 3.0), kN3(vLeaf * 0.8 + 7.0), kN3(vLeaf * 0.8 + 11.0)) - 0.5));
+        ${cut ? `{ float kF = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+          if (kF < 0.55 && kLeaf < 0.66 - kF * 1.05) discard; }` : ''}`);
+  };
+  return mat;
+}
+const NOISE3_GLSL = `
+float kH3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float kN3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(kH3(i), kH3(i + vec3(1, 0, 0)), f.x), mix(kH3(i + vec3(0, 1, 0)), kH3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(kH3(i + vec3(0, 0, 1)), kH3(i + vec3(1, 0, 1)), f.x), mix(kH3(i + vec3(0, 1, 1)), kH3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
+
 export class Scene3D {
   constructor(canvas, settings) {
     this.settings = settings;
@@ -624,12 +672,12 @@ export class Scene3D {
     if (S.trees && S.trees.length) {
       const N = S.trees.length;
       const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.26, 3, 5), new THREE.MeshStandardMaterial({ color: 0x5a4632 }), N);
-      const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.6, 0), new THREE.MeshStandardMaterial({ color: 0x4a7436, roughness: 0.95, flatShading: true }), N);
+      const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), foliageMaterial({ cut: false, color: 0x4a7436 }), N);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
       S.trees.forEach((p, i) => {
         const k = p.k;
         m.compose(new THREE.Vector3(p.x, y0 + 1.5 * k, p.z), q, new THREE.Vector3(k, k, k)); trunk.setMatrixAt(i, m);
-        m.compose(new THREE.Vector3(p.x, y0 + 4.4 * k, p.z), q, new THREE.Vector3(k, k * 1.15, k)); crown.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(p.x, y0 + 4.4 * k, p.z), q, new THREE.Vector3(2.6 * k, 2.6 * k * 1.15, 2.6 * k)); crown.setMatrixAt(i, m);
         col.setHSL(0.27 + (k - 1) * 0.05, 0.45, 0.28 + (k - 0.7) * 0.08); crown.setColorAt(i, col);
       });
       this.L.add(trunk, crown);
@@ -650,7 +698,8 @@ export class Scene3D {
       crown: [crownGeometry(low ? 0 : 1, low ? 3 : 5), crownGeometry(0, 3)],
       trunk: [new THREE.CylinderGeometry(0.1, 0.17, 1, 6, 1, true).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.1, 0.17, 1, 4, 1, true).translate(0, 0.5, 0)],
     };
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: true });
+    // near crowns get the ragged rim; far ones don't need it (a pixel or two of edge at that range)
+    const crownMat = [foliageMaterial({ cut: !low }), foliageMaterial({ cut: false })];
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4e3d2c, roughness: 1 });
     const groups = new Map();
     for (const t of T) {
@@ -664,7 +713,7 @@ export class Scene3D {
     for (const { ring, list } of groups.values()) {
       const N = list.length;
       const trunk = new THREE.InstancedMesh(geoms.trunk[ring], trunkMat, N);
-      const crown = new THREE.InstancedMesh(geoms.crown[ring], crownMat, N);
+      const crown = new THREE.InstancedMesh(geoms.crown[ring], crownMat[ring], N);
       list.forEach((t, i) => {
         const h = treeHash(t.x, t.z), cr = t.r || 2.4, y = w.height(t.x, t.z), stem = 1.6 + cr * 0.55 + h[0] * 0.8;
         q.setFromAxisAngle(up, h[1] * Math.PI * 2);
@@ -1276,6 +1325,7 @@ export class Scene3D {
 
   render() { if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky(false, this.skyNow ? this.skyNow() : Date.now());     // skyNow: a fixed clock for tests
+    FOLIAGE_TIME.value = performance.now() / 1000;
     if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.shadowCache.prepare();
     if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }

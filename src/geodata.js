@@ -184,7 +184,7 @@ export const parkFeaturesQuery = (c) => `[out:json][timeout:20];(
 // level is built without it (the game falls back to vector-tile footprints) while the query finishes in
 // the background and lands in the cache for the next visit. Without a deadline: the original behaviour.
 export async function loadAround(c, radius, signal, progress = () => {}, opts = {}) {
-  if (!opts.deadline) return aroundSlow(c, radius, signal, progress);
+  if (!opts.deadline) { const r = await aroundSlow(c, radius, signal, progress); if (r.failed) r.partial = true; return r; }
   progress('Loading buildings and mapped features');
   const hedge = opts.hedge || 5000;
   const featP = overpass(parkFeaturesQuery(c), signal, 12000, { hedge: 2500 }).then((j) => j.elements, (e) => { if (signal && signal.aborted) throw e; return []; });
@@ -200,7 +200,9 @@ export async function loadAround(c, radius, signal, progress = () => {}, opts = 
   const out = new Map();
   for (const el of (big || []).concat(feat)) out.set(el.type + '/' + el.id, el);
   const res = [...out.values()];
-  res.partial = !big;
+  // partial: the neighbourhood didn't come (too slow, or every server said no). Callers fill the
+  // streets in from the vector tiles then.
+  res.partial = !big || !!big.failed;
   return res;
 }
 
@@ -230,7 +232,7 @@ async function aroundSlow(c, radius, signal, progress, opts = {}) {
       nwr["skatepark"](around:150,${c.lat},${c.lon});
       nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
     );out geom tags 3000;`;
-    try { around = (await overpass(q3, signal, 12000, opts)).elements; } catch (e2) { if (signal && signal.aborted) throw e2; }
+    try { around = (await overpass(q3, signal, 12000, opts)).elements; } catch (e2) { if (signal && signal.aborted) throw e2; around.failed = true; }
   }
   return around;
 }
