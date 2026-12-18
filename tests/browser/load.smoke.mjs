@@ -36,12 +36,13 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 //   load: loading screen -> level data ready (downloads, decoding, assembling the level)
 //   play: loading screen -> first frame of skating (includes the first frame's software-GL draw)
 //   setLevel: building the 3D scene; longest: the longest main-thread stall while loading
-// Dec 18 dev container: baked boot 2.8 / load 7.5 / play 15.6 / setLevel 2.3 / longest 2.6;
-// cold boot 2.9 / load 12.2 / play 20.6 / setLevel 2.4 / longest 2.6. Before the lazy sky bake and
-// warmPlace, baked load was 14 and longest 7.5 (a 1 s start-up stall the downloads waited behind).
+// Dec 18 dev container (after #108): baked boot 2.9 / load 5.7 / play 12.7 / setLevel 2.3 / longest 3.6;
+// cold boot 2.8 / load 10.3 / play 18.3 / setLevel 2.3 / longest 3.5. Before #106, baked load was 14
+// and longest 7.5 (a 1 s start-up stall the downloads waited behind). longest now includes the shader
+// compile in Scene3D.prepare (one block here: software GL has no parallel compile).
 export const BUDGET = {
-  baked: { boot: 5, load: 12, play: 26, setLevel: 4, longest: 4.5 },
-  cold: { boot: 5, load: 19, play: 34, setLevel: 4, longest: 4.5 },
+  baked: { boot: 5, load: 9, play: 20, setLevel: 4, longest: 5.5 },
+  cold: { boot: 5, load: 16, play: 28, setLevel: 4, longest: 5.5 },
 };
 export const OVERPASS_DELAY = 600;   // ms per Overpass answer in the cold run
 // a phone's connection: one shared 12 Mbit/s link with 60 ms round trips; tiles take the link one after
@@ -165,7 +166,7 @@ async function run(browser, which) {
       const be = S.bakeEnvironment.bind(S); lt.bakeAsks = [];
       S.bakeEnvironment = () => { lt.bakeAsks.push([Math.round(performance.now() - T0), (new Error().stack || '').split('\n').slice(2, 5).map((x) => x.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\//, '')).join(' < ')]); return be(); };
       S.setLevel = (...a) => { const t = performance.now(); mark('data'); const r = sl(...a); lt.setLevel = performance.now() - t; return r; };
-      S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level) mark('firstFrame'); return r; };
+      S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level && !lt.marks.firstFrame) { mark('firstFrame'); lt.treesAtFirst = (k.level.geo.trees || []).length; } return r; };
     }, 2);
     // watch the loading text from the moment the parser creates it (the game's module runs before
     // DOMContentLoaded, so waiting for that event misses the first steps)
@@ -178,6 +179,9 @@ async function run(browser, which) {
   if (process.env.LOAD_PROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
   await page.goto(`${origin}/#stoner`);
   await page.waitForFunction(() => window.__lt && window.__lt.marks.firstFrame, null, { timeout: 180000, polling: 50 });
+  const treesAtStart = await page.evaluate(() => window.__lt.treesAtFirst);
+  // the trees read from the photo follow the first frame (place.js treesAfter)
+  const treesLater = await page.waitForFunction((n) => (window.__kickline.level.geo.trees || []).length > n && window.__kickline.level.geo.trees.length, treesAtStart, { timeout: 30000, polling: 100 }).then((h) => h.jsonValue()).catch(() => treesAtStart);
   if (process.env.LOAD_PROF) { const { profile } = await cdp.send('Profiler.stop'); printProfile(profile, mode); (await import('node:fs')).writeFileSync(`/tmp/load-${mode}.cpuprofile`, JSON.stringify(profile)); }
   // calibration: a fixed JS workload (arrays, maths, objects: what a level build does) in the same page
   const unit = await page.evaluate(() => {
@@ -199,7 +203,7 @@ async function run(browser, which) {
   });
   await ctx.close();
   const m = r.marks;
-  return { mode, unit, seen: { ...seen }, errors, ...r, boot: m.loading, load: m.data - m.loading, play: m.firstFrame - m.loading };
+  return { mode, unit, treesAtStart, treesLater, seen: { ...seen }, errors, ...r, boot: m.loading, load: m.data - m.loading, play: m.firstFrame - m.loading };
 }
 
 function printProfile(profile, mode) {
@@ -242,6 +246,7 @@ try {
     // shaders compiled behind the loading screen: the first frame adds only shadow-depth (and post) ones
     assert.ok(res.prepared && res.prepared.ok, `${mode}: shaders prepared before the first frame (${JSON.stringify(res.prepared)})`);
     assert.ok(res.progs.length - res.prepared.programs <= 8, `${mode}: first frame compiled ${res.progs.length - res.prepared.programs} more programs`);
+    assert.ok(res.treesLater > res.treesAtStart, `${mode}: photo-read trees arrive after the first frame (${res.treesAtStart} -> ${res.treesLater})`);
     assert.equal(res.bakes, 1, `${mode}: one sky lighting bake before the first frame, none while starting up`);
     if (mode === 'baked') assert.equal(res.seen.overpass, 0, 'baked park: Overpass never asked');
     else assert.ok(res.seen.overpass >= 2, 'cold park: answered by Overpass');

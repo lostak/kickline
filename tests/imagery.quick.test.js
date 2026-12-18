@@ -90,6 +90,30 @@ test('loadPlace starts on the quick photo while the sharp tiles are still coming
   } finally { globalThis.fetch = real; dom.done(); }
 });
 
+test('treesAfter: with the sharp photo in time, the photo-read trees wait for the given moment (the first frame) and come in `later` with the same photo', async () => {
+  const LAT = 45.53, LON = -122.67, f0 = makeFrame(LAT, LON, 0), g = (x, z) => f0.toGeo(x, z);
+  const park = { type: 'way', id: 9292, tags: { leisure: 'skatepark' }, geometry: [g(-20, -12), g(20, -12), g(20, 12), g(-20, 12), g(-20, -12)] };
+  const tree = { type: 'node', id: 77, lat: g(30, 30).lat, lon: g(30, 30).lon, tags: { natural: 'tree' } };
+  const dom = fakeDom(() => 5);
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => (String(url).includes('/api/interpreter') ? json({ elements: decodeURIComponent(String(opts.body)).includes('out geom tags;') ? [park] : [tree] }) : new Response('', { status: 404 }));
+  try {
+    let go; const gate = new Promise((r) => { go = r; });
+    const lv = await loadPlace({ id: 'way/9292', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19, treesAfter: gate });
+    assert.ok(!lv.imagery.quick, 'the sharp photo made it in time');
+    assert.ok(lv.trees.every((t) => t.r === 2.4), 'only mapped trees before the first frame');
+    const pending = Symbol('pending');
+    assert.equal(await Promise.race([lv.later, sleep(30).then(() => pending)]), pending, 'photo trees wait for the gate');
+    go();
+    const L = await lv.later;
+    assert.equal(L.imagery, lv.imagery, 'same photo: nothing to swap');
+    assert.ok(Array.isArray(L.trees));
+    // without treesAfter they're read before the level is handed over, as before
+    const lv2 = await loadPlace({ id: 'way/9292', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19 });
+    assert.equal(lv2.later, null);
+  } finally { globalThis.fetch = real; dom.done(); }
+});
+
 test('the scene swaps the sharp picture into the very texture the ground and roofs use', async () => {
   const { Scene3D } = await import('../src/render.js');
   const oldC = { id: 'quick' }, newC = { id: 'sharp' }, tex = { image: oldC, needsUpdate: false };

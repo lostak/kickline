@@ -228,7 +228,7 @@ export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius =
   return n;
 }
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, quick = true } = opts;
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, quick = true, treesAfter = null } = opts;
   // the park lookup (or the bake download) takes a moment: start on the tiles the park is sure to need
   warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick });
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
@@ -320,8 +320,13 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   }
   const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 }));
   const sharp = imagery && !imagery.quick;
-  const trees = sharp ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
-  const later = imagery && imagery.quick ? imageryP.then((full) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
+  // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
+  // first frame drawn) they're read after it instead of before you can skate, and arrive in `later`
+  // with the same photo (nothing to swap)
+  const deferTrees = sharp && treesAfter;
+  const trees = sharp && !deferTrees ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
+  const later = deferTrees ? Promise.resolve(treesAfter).then(() => ({ imagery, trees: canopyTrees(lvl, imagery, radius) })).catch(() => null)
+    : imagery && imagery.quick ? imageryP.then((full) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
   return { ...lvl, trees, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
