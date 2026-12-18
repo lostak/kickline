@@ -38,6 +38,16 @@ async function cachePut(q, json) {
   try { if (!self.caches) return; const c = await caches.open(CACHE_NAME); await c.put(cacheKey(q), new Response(JSON.stringify(json), { headers: { 'Content-Type': 'application/json' } })); } catch { /* storage full or blocked */ }
 }
 
+// Raw response bytes (the LiDAR raster), keyed by request URL. USGS builds each raster on demand:
+// 5-10 s, often the last thing a park waits for. The same park asks the same URL every visit.
+const bytesKey = (url) => `https://cache.kickline.local/bytes/${url.length}?u=${encodeURIComponent(url)}`;
+export async function bytesGet(url) {
+  try { if (!self.caches) return null; const c = await caches.open(CACHE_NAME); const r = await c.match(bytesKey(url)); return r ? await r.arrayBuffer() : null; } catch { return null; }
+}
+export async function bytesPut(url, buf) {
+  try { if (!self.caches) return; const c = await caches.open(CACHE_NAME); await c.put(bytesKey(url), new Response(buf)); } catch { /* storage full or blocked */ }
+}
+
 let bestMirror = 0;
 // opts.hedge (ms): if the mirror being asked hasn't answered by then, ask the next one too and take
 // whichever answers first (the others are cancelled). Busy mirrors often sit on a request for 25 s before
@@ -307,23 +317,28 @@ export async function loadLidar(frame, box, signal) {
   const cell = 0.5;
   const W = Math.min(600, Math.max(16, Math.round(groundW / cell))), H = Math.min(600, Math.max(16, Math.round(groundH / cell)));
   const base = `${LIDAR_URL}?bbox=${xmin},${ymin},${xmax},${ymax}&bboxSR=3857&imageSR=3857&size=${W},${H}&pixelType=F32&noDataInterpretation=esriNoDataMatchAny&interpolation=RSP_BilinearInterpolation&f=image`;
-  let vals = null;
+  let vals = null, got = null;
   for (const fmt of ['bsq', 'tiff']) {
     try {
-      const t = timeoutSignal(signal, 12000);
-      const res = await fetch(`${base}&format=${fmt}`, { signal: t.signal });
-      if (!res.ok) { t.done(); continue; }
-      const buf = await res.arrayBuffer();
-      t.done();
+      const url = `${base}&format=${fmt}`;
+      let buf = await bytesGet(url), hit = !!buf;
+      if (!buf) {
+        const t = timeoutSignal(signal, 12000);
+        const res = await fetch(url, { signal: t.signal });
+        if (!res.ok) { t.done(); continue; }
+        buf = await res.arrayBuffer();
+        t.done();
+      }
       if (fmt === 'bsq' && buf.byteLength >= W * H * 4) vals = new Float32Array(buf.slice(0, W * H * 4));   // the server pads the end
       else if (fmt === 'tiff') vals = await readTiffFloat32(buf, W, H);
-      if (vals) break;
+      if (vals) { got = { url, buf, hit }; break; }
     } catch (e) { if (signal && signal.aborted) throw e; }
   }
   if (!vals) return null;
   let good = 0;
   for (let i = 0; i < vals.length; i++) { if (!Number.isFinite(vals[i]) || vals[i] < -500 || vals[i] > 9000) vals[i] = NaN; else good++; }
   if (good < vals.length * 0.6) return null;
+  if (!got.hit) bytesPut(got.url, got.buf);                // keep only rasters that were good
   // the image is north-up in mercator; resample onto the local (rotated) frame at 0.5 m
   const src = vals;
   const sample = (lat, lon) => {
