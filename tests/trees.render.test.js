@@ -1,7 +1,8 @@
 // Tree drawing budget (render.js buildTrees): every tree drawn once, cheap far crowns, shadows near only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Scene3D } from '../src/render.js';
+import { Scene3D, foliageMaterial, FOLIAGE_TIME } from '../src/render.js';
+import * as THREE from '../vendor/three.module.min.js';
 
 function build(trees, quality = 'high') {
   const ctx = { world: { height: () => 0 }, settings: { quality }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
@@ -14,7 +15,7 @@ test('every tree is drawn once, in slices; near crowns detailed with shadows, fa
   const trees = [];
   for (let i = 0; i < 600; i++) { const a = i * 2.39996, d = 10 + (i % 60) * 6; trees.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, r: 1.6 + (i % 7) * 0.5 }); }
   const kids = build(trees);
-  const crowns = kids.filter((m) => m.material.flatShading);
+  const crowns = kids.filter((m) => m.material.userData.foliage);
   assert.equal(crowns.reduce((s, m) => s + m.count, 0), 600);
   assert.ok(crowns.length >= 8 && crowns.length <= 16, `${crowns.length} crown groups`);
   let total = 0;
@@ -31,5 +32,39 @@ test('every tree is drawn once, in slices; near crowns detailed with shadows, fa
 
 test('low quality: cheap crowns, no tree shadows', () => {
   const kids = build([{ x: 5, z: 5, r: 3 }, { x: 300, z: 0, r: 2 }], 'low');
-  for (const m of kids) { assert.equal(m.castShadow, false); if (m.material.flatShading) assert.ok(tris(m.geometry) <= 60); }
+  for (const m of kids) { assert.equal(m.castShadow, false); if (m.material.userData.foliage) assert.ok(tris(m.geometry) <= 60); }
+});
+
+// The leafy crown shader is spliced into three's own standard shader: every splice must land (a missed
+// #include would silently give plain blobs again), near crowns get the ragged rim, far ones don't.
+test('foliage shader: rounded normals, leaf clumps, wind and (near only) a ragged rim all reach the shader', () => {
+  const compile = (mat) => {
+    const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    mat.onBeforeCompile(sh);
+    return sh;
+  };
+  const near = compile(foliageMaterial({ cut: true })), far = compile(foliageMaterial({ cut: false }));
+  for (const sh of [near, far]) {
+    assert.match(sh.vertexShader, /objectNormal = normalize\(mix\(objectNormal, normalize\(position/);
+    assert.match(sh.vertexShader, /transformed\.x \+= sin\(uFolT/);
+    assert.match(sh.vertexShader, /vLeaf = position/);
+    assert.match(sh.fragmentShader, /float kN3\(vec3 p\)/);
+    assert.match(sh.fragmentShader, /float kLeaf = kN3\(vLeaf\)/);
+    assert.equal(sh.uniforms.uFolT, FOLIAGE_TIME);
+    // splices come after the lines they depend on
+    assert.ok(sh.vertexShader.indexOf('objectNormal = normalize(mix') < sh.vertexShader.indexOf('#include <defaultnormal_vertex>'));
+    assert.ok(sh.fragmentShader.indexOf('kLeaf = kN3') < sh.fragmentShader.indexOf('#include <normal_fragment_begin>'));
+  }
+  assert.match(near.fragmentShader, /discard/);
+  assert.doesNotMatch(far.fragmentShader, /discard/);
+  // near and far compile to different programs (three caches by this key)
+  assert.notEqual(foliageMaterial({ cut: true }).customProgramCacheKey(), foliageMaterial({ cut: false }).customProgramCacheKey());
+});
+
+test('foliage: near crowns ragged on high, every crown smooth on low', () => {
+  const trees = [{ x: 5, z: 5, r: 3 }, { x: 300, z: 0, r: 2 }];
+  const crowns = (q) => build(trees, q).filter((m) => m.material.userData.foliage);
+  const hi = crowns('high');
+  assert.deepEqual(hi.map((m) => m.material.userData.foliage.cut).sort(), [false, true]);
+  assert.ok(crowns('low').every((m) => !m.material.userData.foliage.cut));
 });

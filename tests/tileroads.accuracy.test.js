@@ -77,7 +77,7 @@ function mvtLines(lines) {
   return new Uint8Array(ld(3, layer));
 }
 
-test('loadPlace: when the neighbourhood query misses its deadline, streets (and lamps, cars) come from the tiles', async () => {
+async function slowServerPlace({ fast = false } = {}) {
   const geo = (x, z) => frame.toGeo(x, z);
   const box = (x0, z0, x1, z1) => [geo(x0, z0), geo(x1, z0), geo(x1, z1), geo(x0, z1), geo(x0, z0)];
   const park = { type: 'way', id: 77, tags: { leisure: 'skatepark', name: 'Slow Server Plaza' }, geometry: box(-30, -18, 30, 18) };
@@ -87,7 +87,7 @@ test('loadPlace: when the neighbourhood query misses its deadline, streets (and 
     url = String(url);
     if (url.includes('/api/interpreter')) {
       const q = decodeURIComponent(String(opts.body).slice(5));
-      if (q.includes('way["building"]')) { await new Promise((r) => setTimeout(r, 400)); return new Response('', { status: 504 }); }
+      if (q.includes('way["building"]')) { if (!fast) await new Promise((r) => setTimeout(r, 400)); return new Response('', { status: 504 }); }
       if (q.includes('out geom tags 500;')) return json({ elements: [] });
       return json({ elements: [park] });
     }
@@ -106,7 +106,8 @@ test('loadPlace: when the neighbourhood query misses its deadline, streets (and 
     return new Response('', { status: 404 });
   };
   try {
-    const lv = await loadPlace({ id: null, name: 'x', lat: LAT, lon: LON }, { radius: 200, surroundR: 400, deadline: 150 });
+    // fast: every server says no straight away (an outage, not a slow day); the deadline never fires
+    const lv = await loadPlace({ id: null, name: 'x', lat: LAT, lon: LON }, { radius: 200, surroundR: 400, deadline: fast ? 60000 : 150 });
     assert.equal(lv.partial, true);
     const hw = lv.roads.map((r) => r.tags.highway).sort();
     assert.ok(hw.includes('residential') && hw.includes('tertiary'), `roads ${hw}`);
@@ -115,4 +116,9 @@ test('loadPlace: when the neighbourhood query misses its deadline, streets (and 
     assert.ok(lv.lamps.length > 0 && lv.cars.length > 0, `${lv.lamps.length} lamps, ${lv.cars.length} cars`);
     assert.ok(lv.streetCount.sidewalk > 0, 'sidewalks');
   } finally { globalThis.fetch = real; }
-});
+}
+
+test('loadPlace: when the neighbourhood query misses its deadline, streets (and lamps, cars) come from the tiles', () => slowServerPlace());
+// Seen live Dec 18: Overpass refused outright (502 / blocked), the slow query "succeeded" with nothing,
+// so the level wasn't marked partial and a first visit had no streets at all.
+test('loadPlace: when every map server refuses the neighbourhood at once, streets still come from the tiles', () => slowServerPlace({ fast: true }));

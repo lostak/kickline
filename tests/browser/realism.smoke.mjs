@@ -85,6 +85,29 @@ try {
     const ls = []; for (let i = 0; i < 60; i++) { const [r, g, b] = lawn(-86.2 + i * 0.04, -85.6); ls.push(0.299 * r + 0.587 * g + 0.114 * b); }
     let jag = 0; for (let i = 1; i < ls.length; i++) jag += Math.abs(ls[i] - ls[i - 1]);
     jag /= ls.length - 1;
+    // a crown up close (foliage shader): leaf clumps break the light up and the outline is ragged, not
+    // one smooth blob. Look across the crown at its middle height from 9 m and read a strip through it.
+    const t0 = trees.reduce((a, t) => (Math.abs(t.x) < Math.abs(a.x) ? t : a));
+    const cy = 2 + t0.r * 1.2;
+    sc.camera.position.set(t0.x, cy, t0.z - 9); sc.camera.lookAt(t0.x, cy, t0.z); sc.camera.updateMatrixWorld();
+    sc.render();
+    const crown = (() => {
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, n = Math.floor(w * 0.4), px = new Uint8Array(n * n * 4);
+      gl.readPixels(Math.floor((w - n) / 2), Math.floor((h - n) / 2), n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const leaf = (i) => px[i + 1] > px[i + 2] + 6 && px[i + 1] >= px[i];
+      const L = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      // fine grain: share of side-by-side crown pixels that differ (flat facets are mostly identical
+      // neighbours); edges: leaf/sky changes per row (a smooth blob crosses its outline twice)
+      let pairs = 0, grain = 0, cover = 0, flips = 0;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const i = (y * n + x) * 4; if (leaf(i)) cover++;
+        if (x === 0) continue;
+        const a = leaf(i - 4), b = leaf(i);
+        if (a !== b) flips++;
+        else if (a) { pairs++; if (Math.abs(L(i) - L(i - 4)) >= 2) grain++; }
+      }
+      return { leafy: cover / (n * n), grain: grain / pairs, edges: flips / n };
+    })();
     // the real sun (sun.js): the same street at noon and at night in Los Angeles, with the lamps lit
     sc.settings.realSun = true;
     sc.setLevel({ ...level, lat, lon, geo: { ...level.geo, lamps: lvl.lamps, rot: 0 } });
@@ -106,7 +129,7 @@ try {
     sc.skyNow = null;
     const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), sc.lampGlass ? sc.lampGlass.emissiveIntensity : null], lamps: lvl.lamps.length };
     return {
-      ...street, lawnJag: +jag.toFixed(2), sky, shots,
+      ...street, lawnJag: +jag.toFixed(2), sky, shots, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
@@ -122,13 +145,17 @@ try {
   assert.ok(out.lawnJag > 2, `grass detail up close (pixel-to-pixel change ${out.lawnJag})`);
   assert.equal(out.sky.noon[0], 'day'); assert.equal(out.sky.night[0], 'dusk');
   assert.ok(out.sky.night[1] < out.sky.noon[1] * 0.6, `night darker than noon ${JSON.stringify(out.sky)}`);
+  // foliage shader: the old flat-shaded blob measured grain 0.09 / edges 1.4 here, the leafy crown 0.56 / 2.3
+  assert.ok(out.crown.leafy > 0.4, `the crown fills the view (${out.crown.leafy})`);
+  assert.ok(out.crown.grain > 0.3, `leaf clumps break up the light (grain ${out.crown.grain})`);
+  assert.ok(out.crown.edges > 1.8, `ragged outline (${out.crown.edges} leaf/sky changes per row)`);
   if (out.sky.lamps) assert.ok(out.sky.night[2] > 2, 'street lamps lit at night');
   if (process.env.REALISM_SHOTS) {
     const fs = await import('node:fs');
     for (const [k, v] of Object.entries(out.shots)) fs.writeFileSync(`${process.env.REALISM_SHOTS}/${k}.jpg`, Buffer.from(v.split(',')[1], 'base64'));
   }
   assert.deepEqual(errors, []);
-  console.log('realism smoke ok', JSON.stringify({ trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
+  console.log('realism smoke ok', JSON.stringify({ crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
 } finally {
   await browser.close();
   srv.close();
