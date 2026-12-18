@@ -162,6 +162,8 @@ async function run(browser, which) {
       const k = window.__kickline; if (!k || !k.scene) return; clearInterval(iv);
       mark('game');
       const S = k.scene, sl = S.setLevel.bind(S), rd = S.render.bind(S);
+      const be = S.bakeEnvironment.bind(S); lt.bakeAsks = [];
+      S.bakeEnvironment = () => { lt.bakeAsks.push([Math.round(performance.now() - T0), (new Error().stack || '').split('\n').slice(2, 5).map((x) => x.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\//, '')).join(' < ')]); return be(); };
       S.setLevel = (...a) => { const t = performance.now(); mark('data'); const r = sl(...a); lt.setLevel = performance.now() - t; return r; };
       S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level) mark('firstFrame'); return r; };
     }, 2);
@@ -192,7 +194,8 @@ async function run(browser, which) {
     const from = lt.marks.loading || 0, to = lt.marks.firstFrame;
     // long tasks between the loading screen and the first frame; the first frame itself is GPU-bound here
     const longest = Math.max(0, ...lt.long.filter(([s, d]) => s >= from && s + d <= to).map(([, d]) => d));
-    return { bakes: k.scene.envBakes || 0, long: lt.long.map(([s, d]) => [Math.round(s), Math.round(d)]), steps: lt.steps.filter((x, i, a) => i === 0 || x[1].replace(/\d+%/, '') !== a[i - 1][1].replace(/\d+%/, '')), marks: lt.marks, setLevel: lt.setLevel, longest, view: k.g.view, buildings: (lv.geo.buildings || []).length, roads: (lv.geo.roads || []).length, features: lv.world ? lv.world.features.length : 0, zoom: lv.geo.imagery && lv.geo.imagery.zoom, name: lv.spot.name };
+    const progs = (k.scene.renderer.info.programs || []).map((pr) => (pr.name || '?') + ' :: ' + String(pr.cacheKey).slice(0, 70).replace(/\s+/g, ' '));
+    return { bakeAsks: lt.bakeAsks, prepared: k.scene.prepared, progs, bakes: k.scene.envBakes || 0, long: lt.long.map(([s, d]) => [Math.round(s), Math.round(d)]), steps: lt.steps.filter((x, i, a) => i === 0 || x[1].replace(/\d+%/, '') !== a[i - 1][1].replace(/\d+%/, '')), marks: lt.marks, setLevel: lt.setLevel, longest, view: k.g.view, buildings: (lv.geo.buildings || []).length, roads: (lv.geo.roads || []).length, features: lv.world ? lv.world.features.length : 0, zoom: lv.geo.imagery && lv.geo.imagery.zoom, name: lv.spot.name };
   });
   await ctx.close();
   const m = r.marks;
@@ -236,6 +239,9 @@ try {
     assert.ok(res.roads >= 8, `${mode}: streets are in (${res.roads})`);
     assert.ok(res.seen.imagery > 0 && res.seen.terrain > 0, `${mode}: photo and terrain were fetched`);
     assert.equal(res.seen.imagery, 46, `${mode}: every photo tile downloaded once (warmed tiles come from the cache)`);
+    // shaders compiled behind the loading screen: the first frame adds only shadow-depth (and post) ones
+    assert.ok(res.prepared && res.prepared.ok, `${mode}: shaders prepared before the first frame (${JSON.stringify(res.prepared)})`);
+    assert.ok(res.progs.length - res.prepared.programs <= 8, `${mode}: first frame compiled ${res.progs.length - res.prepared.programs} more programs`);
     assert.equal(res.bakes, 1, `${mode}: one sky lighting bake before the first frame, none while starting up`);
     if (mode === 'baked') assert.equal(res.seen.overpass, 0, 'baked park: Overpass never asked');
     else assert.ok(res.seen.overpass >= 2, 'cold park: answered by Overpass');

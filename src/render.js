@@ -499,6 +499,11 @@ export class Scene3D {
     return k;
   }
   applySky(k) {
+    // the same sky again (settings re-applied on entering a park, a forced refresh within the minute):
+    // nothing to do, and above all no second lighting bake + shadow refresh before the first frame
+    const sig = JSON.stringify(k, (key, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
+    if (sig === this.skySig) return;
+    this.skySig = sig;
     const u = this.sky.material.uniforms;
     u.top.value.set(k.top); u.mid.value.set(k.mid); u.hor.value.set(k.hor);
     u.sunDir.value.set(k.sunDir.x, k.sunDir.y, k.sunDir.z).normalize(); u.cloud.value = k.cloud;
@@ -519,6 +524,7 @@ export class Scene3D {
   }
 
   setMood(m) {
+    this.skySig = null;                              // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
     if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);
     if (m === 'day') {
@@ -553,6 +559,22 @@ export class Scene3D {
   // settings and the real sky of a park link (all before the first frame) cost one bake, not three,
   // and none at all while the game is still starting (the scene isn't drawn until you skate).
   bakeEnvironment() { this.envDue = true; }
+  // Compile the level's shaders before its first frame. With KHR_parallel_shader_compile (most phone
+  // browsers) the driver compiles them on its own threads while the loading screen stays live, instead
+  // of the first frame stalling on ~25 programs one after another. Capped, so a slow driver never holds
+  // the start back more than maxMs. The sky lighting is baked first: whether there's an environment map
+  // is part of every lit program's key, so compiling before it would compile everything twice.
+  prepare(maxMs = 1500) {
+    const t0 = performance.now();
+    this.bakeDue();
+    let p;
+    try { p = this.renderer.compileAsync(this.scene, this.camera); } catch { p = Promise.resolve(); }
+    const capped = new Promise((r) => setTimeout(() => r(false), maxMs));
+    return Promise.race([p.then(() => true, () => false), capped]).then((ok) => {
+      this.prepared = { ok, ms: performance.now() - t0, programs: (this.renderer.info.programs || []).length };
+      return ok;
+    });
+  }
   bakeDue() { if (this.envDue) { this.envDue = false; this.bakeEnvironmentNow(); } }
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
