@@ -485,7 +485,13 @@ function land(world, s, h, ev, bailing) {
   // land into a manual: K pressed in the last moments before touchdown and still held turns into a
   // manual on landing instead of a scrap of a grab (how manuals link lines together)
   const catchManual = !!(s.grab && s.grab.t < MANUAL_CATCH && s.grabHeld && n.y > 0.9);
-  endGrab(s);                       // (s.air is already cleared: a grab still held at touchdown scores nothing)
+  // a real grab still held at touchdown counts (you did grab it) but you let go late: sloppy landing
+  const lateGrab = !!(s.grab && !catchManual && a);
+  if (lateGrab) {
+    const last = a.grabs[a.grabs.length - 1];
+    if (last && last.name === s.grab.name) last.t += s.grab.t; else a.grabs.push({ ...s.grab });
+  }
+  endGrab(s);                       // (s.air is already cleared, so endGrab itself scores nothing here)
   if (s.flip) reason = s.flip.t / s.flip.dur < 0.6 ? 'Landed mid-flip' : null;
   if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
   let off = 0, save = false;
@@ -510,7 +516,7 @@ function land(world, s, h, ev, bailing) {
   // soak up the landing: deeper crouch for bigger drops, a little speed scrubbed off hard ones
   s.crouch = Math.min(1, 0.45 + impact / 14);
   if (impact > 9) s.vel = scale(s.vel, 1 - Math.min(0.25, (impact - 9) * 0.02));
-  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: save || off > LAND_TOLERANCE * 0.6, perfect: !save && off < LAND_TOLERANCE * 0.2 && impact < HARD_IMPACT * 0.6, impact });
+  ev.push({ type: 'land', air: a, height: a.maxY - a.startY, sloppy: save || lateGrab || off > LAND_TOLERANCE * 0.6, perfect: !save && !lateGrab && off < LAND_TOLERANCE * 0.2 && impact < HARD_IMPACT * 0.6, impact });
   if (catchManual && !save && Math.hypot(s.vel.x, s.vel.z) > 1.5) {
     const m = MANUALS[s.grabDir === 'u' ? 'u' : 'n'];
     s.manual = { name: m.name, pts: m.pts, t: 0, bal: 0, caught: true };
