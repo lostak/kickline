@@ -134,6 +134,9 @@ function treeHash(x, z) {
   return out;
 }
 
+// Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
+const ROAD_LIFT = 0.06;
+
 // Points along a polyline no more than `step` apart, so ribbons follow the terrain.
 function densify(pts, step) {
   const out = [pts[0]];
@@ -163,7 +166,7 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb) {
       const n0 = [nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t0, nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t0];
       const n1 = [nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t1, nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t1];
       const c0 = { x: a.x + (b.x - a.x) * t0, z: a.z + (b.z - a.z) * t0 }, c1 = { x: a.x + (b.x - a.x) * t1, z: a.z + (b.z - a.z) * t1 };
-      const v = (c, n, o) => { const x = c.x + n[0] * o, z = c.z + n[1] * o; return [x, yb(x, z) + 0.045, z]; };
+      const v = (c, n, o) => { const x = c.x + n[0] * o, z = c.z + n[1] * o; return [x, yb(x, z) + ROAD_LIFT + 0.012, z]; };
       const A = v(c0, n0, off - wd / 2), B = v(c0, n0, off + wd / 2), C = v(c1, n1, off + wd / 2), D = v(c1, n1, off - wd / 2);
       out.push(...A, ...C, ...B, ...A, ...D, ...C);
     }
@@ -527,7 +530,7 @@ export class Scene3D {
     const pos = [], uv = [], idx = [], mk = { yellow: [], white: [] };
     const US = geo.region === 'na';
     for (const rd of roads) {
-      const line = densify(rd.pts, 5);
+      const line = densify(rd.pts, 2.5);
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
       const nrm = line.map((p, i) => {
         const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
@@ -540,16 +543,20 @@ export class Scene3D {
         }
         return [nx * k, nz * k];
       });
-      const base = pos.length / 3;
+      // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
+      const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
       line.forEach((p, i) => {
         if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
-        for (const sd of [-1, 1]) {
+        for (const sd of ACROSS) {
           const x = p.x + nrm[i][0] * rd.hw * sd, z = p.z + nrm[i][1] * rd.hw * sd;
-          pos.push(x, yb(x, z) + 0.035, z); uv.push(sd * rd.hw, along);
+          pos.push(x, yb(x, z) + ROAD_LIFT, z); uv.push(sd * rd.hw, along);
         }
       });
-      for (let i = 0; i < line.length - 1; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      for (let i = 0; i < line.length - 1; i++) for (let c = 0; c < C - 1; c++) {
+        const a = base + i * C + c, b2 = a + C;
+        idx.push(a, b2, a + 1, a + 1, b2, b2 + 1);
+      }
       // markings: two-way roads get a centre line (yellow in North America, white elsewhere),
       // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
