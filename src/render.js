@@ -8,6 +8,7 @@ import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear } from './streetscape.js';
+import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
   lime: 0xc8ff2e, concrete: 0xc9c3b8, park: 0xd8d2c6, asphalt: 0x34323d, deck: 0x2a2c3a,
@@ -253,6 +254,7 @@ export class Scene3D {
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
     this.build();
     this.L = null;
+    this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     this.applySettings(settings);
   }
 
@@ -1076,13 +1078,19 @@ export class Scene3D {
     }
   }
 
+  // The shadow box follows the rider in whole-texel steps, so the cached level shadows stay put
+  // (see shadowcache.js) and their edges never crawl as you skate.
   followShadow(p) {
-    const o = this.sunOffset || new THREE.Vector3(-80, 40, -30);
-    this.sun.position.set(p.x + o.x, p.y + o.y, p.z + o.z);
-    this.sun.target.position.set(p.x, p.y, p.z);
+    const o = this.sunOffset || new THREE.Vector3(-80, 40, -30), sc = this.sun.shadow.camera;
+    const step = ((sc.right - sc.left) / (this.sun.shadow.mapSize.x || 2048)) * SNAP_TEXELS;
+    const q = snapShadow(p, o, step);
+    this.sun.position.set(q.x + o.x, q.y + o.y, q.z + o.z);
+    this.sun.target.position.set(q.x, q.y, q.z);
+    if (q.key !== this.shadowKey) { this.shadowKey = q.key; this.shadowCache.invalidate(); }
   }
 
   render() { if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    this.shadowCache.prepare();
     if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
     this.renderer.render(this.scene, this.camera);
   }
