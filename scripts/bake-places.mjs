@@ -7,7 +7,7 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { FEATURED, snapFeatured } from '../src/featured.js';
 import { parkQuery, aroundQuery, pickPark, parkPlace } from '../src/geodata.js';
-import { packPlace, unpackPlace, bakeQueue } from '../src/baked.js';
+import { packPlace, unpackPlace, bakeQueue, quadrantQueries, mergeAround } from '../src/baked.js';
 import { RADIUS } from '../src/place.js';
 
 const MIRRORS = [
@@ -16,8 +16,8 @@ const MIRRORS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function overpass(q) {
-  for (let attempt = 0; attempt < 4; attempt++) {
+async function overpass(q, tries = 4) {
+  for (let attempt = 0; attempt < tries; attempt++) {
     const url = MIRRORS[attempt % MIRRORS.length];
     try {
       const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'kickline-bake/1.0 (github.com/lostak/kickline)' }, signal: AbortSignal.timeout(90000) });
@@ -56,7 +56,16 @@ for (const id of queue) {
     const park = pickPark(j1.elements, f.lat, f.lon, f.osmId || null);
     const { center } = parkPlace(park, f.lat, f.lon);
     await sleep(3000);
-    const j2 = await overpass(aroundQuery(center, R));
+    const q2 = aroundQuery(center, R);
+    let elements;
+    try { elements = (await overpass(q2, 2)).elements; } catch {
+      // dense city: the same query in four smaller boxes, each with more server time
+      console.log('  big query failed: asking in quadrants');
+      const parts = [];
+      for (const q of quadrantQueries(q2, center, R)) { parts.push((await overpass(q)).elements); await sleep(4000); }
+      elements = mergeAround(parts, center, R);
+    }
+    const j2 = { elements };
     const out = packPlace({ key: f.id, lat: f.lat, lon: f.lon, radius: R, park, around: j2.elements, date });
     if (!unpackPlace(out)) throw new Error('round trip failed');
     const txt = JSON.stringify(out);

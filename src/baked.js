@@ -47,6 +47,29 @@ export function within(around, c, r) {
   });
 }
 
+// Dense cities (LA, NYC, London...): the one big neighbourhood query runs past the map server's
+// time limit (502/504, or an XML error page). The bake then asks for the same things in four
+// quadrant boxes with a longer server timeout, and mergeAround joins them: one copy of each element
+// (a street crossing quadrants comes back in two), only what reaches within the radius.
+export function quadrantQueries(query, c, radius, timeout = 120) {
+  const k = Math.cos((c.lat * Math.PI) / 180), dLat = radius / 111320, dLon = radius / (111320 * k);
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  const around = `(around:${radius},${c.lat},${c.lon})`;
+  if (!query.includes(around)) throw new Error('query is not around this centre and radius');
+  const out = [];
+  for (const [s, n] of [[c.lat - dLat, c.lat], [c.lat, c.lat + dLat]]) {
+    for (const [w, e] of [[c.lon - dLon, c.lon], [c.lon, c.lon + dLon]]) {
+      out.push(query.split(around).join(`(${r6(s)},${r6(w)},${r6(n)},${r6(e)})`).replace(/\[timeout:\d+\]/, `[timeout:${timeout}]`));
+    }
+  }
+  return out;
+}
+export function mergeAround(parts, c, radius) {
+  const seen = new Map();
+  for (const els of parts) for (const el of els) seen.set(el.type + '/' + el.id, el);
+  return within([...seen.values()], c, radius);
+}
+
 const KEY = /^[a-z0-9-]{1,40}$/;
 // One download per bake in flight: a link straight into a park starts it while the game is still
 // starting up (place.warmPlace), and loadPlace's own call joins it instead of asking again.

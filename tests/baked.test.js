@@ -117,3 +117,36 @@ test('bake queue: named ids always; else unbaked parks first, then the stalest, 
   assert.deepEqual(bakeQueue(ids, [], { a: 31, b: 25, c: 2, d: 40, e: 19.9 }), ['d', 'a', 'b'], 'monthly refresh: stalest first, under 20 days skipped');
   assert.deepEqual(bakeQueue(ids, [], { a: 0, b: 0, c: 0, d: 0, e: 0 }), [], 'all fresh: nothing to do');
 });
+
+test('dense cities: the neighbourhood query splits into 4 quadrant boxes that cover the circle, and the parts merge to one copy of each element within the radius', async () => {
+  const { quadrantQueries, mergeAround } = await import('../src/baked.js');
+  const { aroundQuery } = await import('../src/geodata.js');
+  const c = { lat: 34.03898, lon: -118.45399 }, R = 472;
+  const qs = quadrantQueries(aroundQuery(c, R), c, R);
+  assert.equal(qs.length, 4);
+  const boxes = qs.map((q) => {
+    assert.ok(!q.includes(`around:${R},`), 'no radius filter left');
+    assert.ok(q.includes('[timeout:120]'), 'more server time');
+    assert.ok(q.includes('(around:150,'), 'park features still asked around the park');
+    const m = [...q.matchAll(/\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)/g)].map((x) => x.slice(1).map(Number));
+    assert.ok(m.length >= 6 && m.every((b) => JSON.stringify(b) === JSON.stringify(m[0])), 'every radius filter became the same box');
+    return m[0];
+  });
+  // together the boxes cover the circle's square exactly once (shared edges only)
+  const k = Math.cos((c.lat * Math.PI) / 180), m = 111320;
+  for (let i = 0; i < 400; i++) {
+    const a = (i * 2.399) % (Math.PI * 2), d = R * Math.sqrt((i % 97) / 97);
+    const lat = c.lat + (Math.sin(a) * d) / m, lon = c.lon + (Math.cos(a) * d) / (m * k);
+    const n = boxes.filter(([s, w, nn, e]) => lat >= s - 1e-6 && lat <= nn + 1e-6 && lon >= w - 1e-6 && lon <= e + 1e-6).length;
+    assert.ok(n >= 1, `point ${i} covered`);
+  }
+  // merge: a street in two quadrants comes back twice -> once; a building outside the radius (a box corner) -> dropped
+  const at = (x, z) => ({ lat: c.lat + z / m, lon: c.lon + x / (m * k) });
+  const street = { type: 'way', id: 1, tags: { highway: 'residential' }, geometry: [at(-300, 10), at(300, 10)] };
+  const near = { type: 'way', id: 2, tags: { building: 'yes' }, geometry: [at(50, 50), at(60, 50), at(60, 60), at(50, 50)] };
+  const corner = { type: 'way', id: 3, tags: { building: 'yes' }, geometry: [at(440, 440), at(450, 440), at(450, 450), at(440, 440)] };
+  const tree = { type: 'node', id: 2, lat: at(-20, -20).lat, lon: at(-20, -20).lon, tags: { natural: 'tree' } };
+  const merged = mergeAround([[street, near], [street, corner], [tree], []], c, R);
+  assert.deepEqual(merged.map((e) => e.type + '/' + e.id).sort(), ['node/2', 'way/1', 'way/2']);
+  assert.throws(() => quadrantQueries('[out:json];node(1);out;', c, R), /not around/);
+});
