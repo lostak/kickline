@@ -35,6 +35,20 @@ export const HI_EVERY = 6000;
 // (a phone or a busy tab can stall for several seconds without having left)
 export const LEADER_GONE = 12000;
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+// Clock links: every message carries the sender's clock (ts). For each sender a member keeps the
+// smallest (my clock - ts) seen: their clock offset plus the quickest trip. A round time sent as
+// "ends in X ms" is then placed at ts + X + that offset, so a copy that sat in a busy tab or a slow
+// link lands where the quickest one would have. The smallest creeps up by SKEW_AGE ms a second
+// (0.3 s a minute), so one freak sample can't stick for ever; a fresh quick trip wins at once, and a
+// sample SKEW_STEP above it means the sender's clock was stepped back, so it starts over from there.
+export const SKEW_AGE = 0.005;
+export const SKEW_STEP = 10000;
+export function skewSample(cur, sample, now) {
+  if (!Number.isFinite(sample)) return cur;
+  if (!cur) return { min: sample, at: now };
+  const aged = cur.min + Math.max(0, now - cur.at) * SKEW_AGE;
+  return sample <= aged || sample > aged + SKEW_STEP ? { min: sample, at: now } : { min: aged, at: now };
+}
 
 export const partyRoom = (code) => `party-${code}`;
 // the park room a party skates in: one per place the leader picked (seq), so a member who wandered
@@ -98,6 +112,7 @@ export class Party {
     this.scores = new Map();         // id → { name, pts, best, n } for this.round
     this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 };
     this.at = null;                  // seq of the party place I'm at (null = not there)
+    this.skews = new Map();          // sender id → { min, at }: their clock + quickest trip (skewSample)
     this.timers = opts.timers !== false;
     this.full = false;
     this.seen = new Set();           // everyone who has been here, so "gone" means really gone
@@ -259,7 +274,7 @@ export class Party {
   // (force: the leader's own change, sent even when it hands the lead to someone else)
   broadcast(force = false) {
     if (!this.joined || !(force || this.isLeader)) return;
-    this.t.send({ type: 'state', st: { ...this.state, round: this.wireRound() } });
+    this.t.send({ type: 'state', st: { ...this.state, round: this.wireRound() }, ts: this.now() });
   }
   wireRound() {
     const r = this.round; if (!r) return null;
@@ -269,7 +284,7 @@ export class Party {
   sendHi() {
     if (!this.joined) return;
     this.lastHi = this.now();
-    this.t.send({ type: 'hi', at: this.at });
+    this.t.send({ type: 'hi', at: this.at, ts: this.now() });
     if (this.round && this.round.scored) this.sendScore();
   }
   sendScore() {
@@ -312,8 +327,10 @@ export class Party {
   // ---- receiving ----
   receive(m, from) {
     if (!m || !from || from === this.me.id) return;
-    this.lastFrom.set(from, this.now());
-    if (m.type === 'state' && m.st) return this.takeState(m.st, from);
+    const now = this.now();
+    this.lastFrom.set(from, now);
+    if (m.ts != null) { const k = skewSample(this.skews.get(from), now - Number(m.ts), now); if (k) this.skews.set(from, k); }
+    if (m.type === 'state' && m.st) return this.takeState(m.st, from, this.sentAt(m.ts, from, now));
     if (m.type === 'hi') {
       const p = this.peers.get(from);
       if (p) { const at = Number.isInteger(m.at) ? m.at : null; if (p.at !== at) { p.at = at; this.onChange('at'); } }
@@ -335,7 +352,14 @@ export class Party {
   }
   // a state from the leader. Newer versions win; the same version only from the earlier-joined leader
   // (two members who both stepped up at once settle on one)
-  takeState(st, from) {
+  // when a message was sent, on my clock: its ts moved by the sender's offset + quickest trip
+  // (never later than now; no ts or no offset yet: now, as before)
+  sentAt(ts, from, now = this.now()) {
+    const k = this.skews.get(from), t = Number(ts);
+    if (!k || ts == null || !Number.isFinite(t)) return now;
+    return Math.min(now, t + k.min);
+  }
+  takeState(st, from, sent) {
     const cur = this.state;
     // only the leader speaks for the party (or the old leader, handing over)
     if (st.leader !== from && !(cur && cur.leader === from)) return;
@@ -362,19 +386,19 @@ export class Party {
     this.heard = this.now();
     this.state = { v: Number(st.v) || 1, leader: st.leader, place: cleanPlace(st.place), opts: cleanOpts(st.opts), round: null, took: typeof st.took === 'string' ? st.took : null };
     if (placeMoved && this.at !== null && (!this.state.place || this.at !== this.state.place.seq)) this.at = null;
-    this.takeRound(st.round);
+    this.takeRound(st.round, sent);
     if (leaderChanged) this.onChange('leader');
     if (placeMoved) this.onChange('place');
     if (optsChanged) this.onChange('opts');
     if (fresh) this.onChange('state');
   }
-  takeRound(w) {
-    const now = this.now();
+  takeRound(w, sent) {
+    const now = this.now(), base = sent == null ? now : sent;   // base: when the leader sent it, on my clock
     if (!w) { if (this.round && !this.round.ended) { this.clearRound(); this.onChange('round'); } return; }
     const dur = Number(w.minutes) > 0 ? Number(w.minutes) * 60000 : null;
     if (!this.round || this.round.id !== w.id) {
-      const start = now + (Number(w.startIn) || 0);
-      this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : now + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0 });
+      const start = base + (Number(w.startIn) || 0);
+      this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : base + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0 });
       // joined after a round already finished: show it as over, without announcing a result
       if (this.round.end != null && now > this.round.end + GRACE) this.round.ended = true;
       this.onChange('round');
@@ -385,9 +409,9 @@ export class Party {
     // that came through quickest is the truest. Keep the earliest start and end seen, so a first
     // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
     const r = this.round;
-    if (w.startIn != null && now < r.start) { const st = now + Number(w.startIn); if (Number.isFinite(st) && st < r.start) r.start = st; }
+    if (w.startIn != null && now < r.start) { const st = base + Number(w.startIn); if (Number.isFinite(st) && st < r.start) r.start = st; }
     if (w.endIn != null) {
-      const end = now + Number(w.endIn);
+      const end = base + Number(w.endIn);
       if (!Number.isFinite(end)) return;
       if (r.end == null || end < r.end - 1000) { r.end = end; this.onChange('round'); }   // the leader stopped the clock
       else if (end < r.end) r.end = end;                                                   // a quicker copy: a few ms truer
