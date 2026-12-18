@@ -1487,7 +1487,8 @@ export function buildSkater(look = {}) {
       board.position.set(0, gp.dy, gp.dz);
     } else if (!s.flip) board.position.set(0, 0, 0);
     if (pk && !s.grind) {
-      const lead = s.switchStance ? -1 : 1, th = -POP_PITCH * pk * lead, zt = -0.4 * lead;
+      // the end that pops: the tail (forward or fakie: in a fakie ollie the tail leads and still pops), the nose for a nollie
+      const lead = s.air && s.air.nollie ? -1 : 1, th = -POP_PITCH * pk * lead, zt = -0.4 * lead;
       board.rotation.x += th;
       board.position.y += zt * Math.sin(th);
       board.position.z += zt - zt * Math.cos(th);

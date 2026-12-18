@@ -2,13 +2,14 @@
 // tricks, and the fakie backside 180 / 360 as the Half Cab / Full Cab. Fakie tricks score +10%.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreAir, spinSide, FAKIE_BONUS } from '../src/tricks.js';
+import { scoreAir, spinSide, FAKIE_BONUS, STANCE_BONUS } from '../src/tricks.js';
 import { trickMatches } from '../src/daily.js';
 import { createWorld } from '../src/world.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
 
 const air = (o) => ({ t: 0.7, spin: 0, flips: [], grabs: [], popped: true, vert: false, fakie: false, ...o });
 const PI = Math.PI;
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} ${a} vs ${b} (±${tol})`);
 
 test('spin side: chest leads = frontside; riding fakie the sides swap', () => {
   assert.equal(spinSide(PI), 'FS'); assert.equal(spinSide(-PI), 'BS');
@@ -61,4 +62,35 @@ test('goals: a Half Cab counts as a 180 and a Full Cab as a 360; names with FS/B
   assert.ok(trickMatches('Half Cab Kickflip', '180 Kickflip', 180), 'a half cab flip is a 180 kickflip');
   assert.ok(!trickMatches('Half Cab Heelflip', '180 Kickflip', 180));
   assert.ok(!trickMatches('Full Cab Kickflip', '180 Kickflip', 360));
+});
+
+test('nollie and switch: names and bonuses', () => {
+  const N = (o) => scoreAir(air(o), 1);
+  assert.equal(N({ nollie: true }).name, 'Nollie');
+  assert.equal(N({ nollie: true, flips: ['Kickflip'] }).name, 'Nollie Kickflip');
+  assert.equal(N({ nollie: true, spin: PI, flips: ['Heelflip'] }).name, 'Nollie FS 180 Heelflip');
+  assert.equal(N({ nollie: true, fakie: true }).name, 'Switch Ollie');
+  assert.equal(N({ nollie: true, fakie: true, spin: PI }).name, 'Switch BS 180', 'no Half Cab off the nose');
+  const base = N({ flips: ['Kickflip'] }).points;
+  assert.equal(N({ nollie: true, flips: ['Kickflip'] }).points, Math.round(base * STANCE_BONUS.Nollie));
+  assert.equal(N({ nollie: true, fakie: true, flips: ['Kickflip'] }).points, Math.round(base * STANCE_BONUS.Switch));
+  assert.equal(N({ nollie: true }).points, 100, 'a plain nollie is an ollie on points');
+});
+
+test('physics: S held through the pop is a nollie, and holding S while loading does not brake', () => {
+  const w = createWorld(), DT = 1 / 120;
+  const run = (brake) => {
+    const s = createSkater(w, { x: 0, z: 60, yaw: 0, speed: 0 });
+    s.vel = { x: 0, y: 0, z: 5 };
+    for (let i = 0; i < 40; i++) step(w, s, { ...emptyInput(), ollie: true, brake }, DT);
+    const sp = s.vel.z;
+    let land = null;
+    step(w, s, { ...emptyInput(), brake }, DT);
+    for (let i = 0; i < 200 && !land; i++) land = step(w, s, emptyInput(), DT).find((e) => e.type === 'land');
+    return { sp, land };
+  };
+  const a = run(false), b = run(true);
+  assert.equal(a.land.air.nollie, false); assert.equal(b.land.air.nollie, true);
+  near(b.sp, a.sp, 1e-9, 'same speed into the pop');
+  assert.equal(scoreAir(b.land.air, b.land.height).name, 'Nollie');
 });
