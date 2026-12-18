@@ -1,6 +1,6 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
-import { flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
+import { WALLRIDE, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
 
 export const G = 12.5;            // arcade gravity (m/s²)
 export const MOON = 0.38;         // moon gravity fun mode: a multiplier on G
@@ -90,6 +90,7 @@ export function step(world, s, inp, dt) {
   }
 
   if (s.lip) lipStep(world, s, inp, dt, ev);
+  else if (s.wallride) wallStep(world, s, inp, dt, ev);
   else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
@@ -286,6 +287,7 @@ function airMove(world, s, dt, ev, bailing) {
   if (s.pos.y > h) return;
   if (h - prev.y > 0.45) {                         // flew into the side of something
     s.pos.x = prev.x; s.pos.z = prev.z;
+    if (!bailing && tryWallride(world, s, prev, ev)) return;
     const e = 0.2, x = s.pos.x + s.vel.x * dt * 2, z = s.pos.z + s.vel.z * dt * 2;
     const gx = world.height(x + e, z) - world.height(x - e, z);
     const gz = world.height(x, z + e) - world.height(x, z - e);
@@ -302,6 +304,88 @@ function airMove(world, s, dt, ev, bailing) {
     return;
   }
   land(world, s, h, ev, bailing);
+}
+
+// ---------- wallrides ----------
+// Ollie into a wall at a shallow angle with some speed and the wheels catch it: you roll along the
+// face, the wheels' grip holding you up against part of gravity, until you wallie off (Space again),
+// run out of speed or wall, or slide down to the ground.
+export const WALL_MIN_SPEED = 3;      // m/s along the ground to stick
+export const WALL_MAX_INTO = 0.75;    // fraction of your speed heading into the wall (steeper bounces off)
+export const WALL_GRAV = 0.45;        // share of gravity you feel on the wall
+export const WALL_MAX_T = 1.4;        // s at most on one wall
+export const WALL_GAP = 0.25;         // m from the face to the rider's centre
+function wallNormalAt(world, x, z, vx, vz) {
+  const e = 0.2;
+  const gx = world.height(x + e, z) - world.height(x - e, z), gz = world.height(x, z + e) - world.height(x, z - e);
+  const gl = Math.hypot(gx, gz);
+  if (gl > 1e-6) return v3(-gx / gl, 0, -gz / gl);
+  const hv = Math.hypot(vx, vz);
+  return hv > 1e-6 ? v3(-vx / hv, 0, -vz / hv) : null;
+}
+function tryWallride(world, s, prev, ev) {
+  const a = s.air;
+  if (!a || !(a.popped || a.t > 0.25) || a.vert || s.flip) return false;
+  const hv = Math.hypot(s.vel.x, s.vel.z);
+  if (hv < WALL_MIN_SPEED) return false;
+  const w = wallNormalAt(world, s.pos.x + s.vel.x / 120 * 2, s.pos.z + s.vel.z / 120 * 2, s.vel.x, s.vel.z);
+  if (!w) return false;
+  const into = -dot(v3(s.vel.x, 0, s.vel.z), w);
+  if (into <= 0 || into / hv > WALL_MAX_INTO) return false;
+  // a real wall: it has to rise well above you (not a ledge you're about to land on)
+  const top = world.height(s.pos.x - w.x * 0.45, s.pos.z - w.z * 0.45);
+  if (top < s.pos.y + 0.7) return false;
+  const along = v3(s.vel.x + w.x * into, 0, s.vel.z + w.z * into);
+  endGrab(s);
+  s.wallride = { w, t: 0, name: WALLRIDE.name, pts: WALLRIDE.pts };
+  // the wheels are on the face, so your centre rides WALL_GAP out from it (and you leave the wall
+  // standing on clear ground, not wedged into its foot)
+  s.pos.x += w.x * WALL_GAP; s.pos.z += w.z * WALL_GAP;
+  s.vel = v3(along.x, Math.max(s.vel.y, -1) + 0.6, along.z);
+  alignYaw(s, along);
+  ev.push({ type: 'wallStart', name: WALLRIDE.name, air: a, height: a.maxY - a.startY });
+  s.air = null; s.flipQueue = null;
+  return true;
+}
+function alignYaw(s, dir) {
+  const l = Math.hypot(dir.x, dir.z); if (l < 1e-6) return;
+  const fwd = Math.atan2(dir.x / l, dir.z / l), back = wrapAngle(fwd + Math.PI);
+  s.yaw = Math.abs(wrapAngle(s.yaw - fwd)) <= Math.abs(wrapAngle(s.yaw - back)) ? fwd : back;
+}
+function wallStep(world, s, inp, dt, ev) {
+  const W = s.wallride, w = W.w;
+  W.t += dt;
+  s.vel.y -= G * (s.grav || 1) * WALL_GRAV * dt;
+  const k = Math.exp(-0.45 * dt); s.vel.x *= k; s.vel.z *= k;
+  s.pos = add(s.pos, scale(s.vel, dt));
+  alignYaw(s, s.vel);
+  const hv = Math.hypot(s.vel.x, s.vel.z);
+  // wallie: pop off the wall, away from it and up, board turned to the new line
+  if (s.prevOllie && !inp.ollie && s.charge > 0) {
+    const pop = 3.2 + 1.2 * s.charge;
+    s.vel = v3(s.vel.x + w.x * 3, Math.max(s.vel.y, 0) + pop, s.vel.z + w.z * 3);
+    s.charge = 0; s.crouch = 0;
+    alignYaw(s, s.vel);
+    leaveWall(s, ev, true); ev.push({ type: 'pop' });
+    return;
+  }
+  if (inp.ollie) s.charge = Math.min(1, s.charge + dt / 0.45);
+  const wallTop = world.height(s.pos.x - w.x * (WALL_GAP + 0.3), s.pos.z - w.z * (WALL_GAP + 0.3));
+  const ground = world.height(s.pos.x, s.pos.z);
+  if (wallTop < s.pos.y + 0.3 || W.t > WALL_MAX_T || hv < 1.5 || s.pos.y <= ground + 0.05) {
+    // out of wall, time or speed: ease off it (a little push away so you don't stick again)
+    s.vel = v3(s.vel.x + w.x * 0.9, s.vel.y, s.vel.z + w.z * 0.9);
+    s.pos.y = Math.max(s.pos.y, ground + 0.02);
+    leaveWall(s, ev, false);
+  }
+}
+function leaveWall(s, ev, popped) {
+  const W = s.wallride;
+  ev.push({ type: 'wallEnd', name: W.name, time: W.t, pts: W.pts });
+  s.wallride = null;
+  s.grounded = false;
+  s.air = newAir(s, popped, false);
+  s.railCooldown = 0.2;
 }
 
 function land(world, s, h, ev, bailing) {
@@ -364,7 +448,7 @@ function land(world, s, h, ev, bailing) {
 function startBail(s, ev, reason) {
   const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
-  s.bail = 1.5; s.grind = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
+  s.bail = 1.5; s.grind = null; s.wallride = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
@@ -519,7 +603,7 @@ export function placeSkater(world, s, at) {
   s.pos = v3(at.x, world.height(at.x, at.z), at.z);
   s.yaw = at.yaw || 0;
   s.vel = scale(forward(s.yaw), at.speed || 0);
-  s.grounded = true; s.air = null; s.grind = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
+  s.grounded = true; s.air = null; s.grind = null; s.wallride = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
   s.lastRail = -1; s.railCooldown = 0; s.flipBuf = null;
 }
 
