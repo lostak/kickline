@@ -1,5 +1,6 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { gearById } from './progress.js';
+import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { forward } from './physics.js';
@@ -652,6 +653,13 @@ export class Scene3D {
     this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.set(60, 50, 80); s.add(this.rim);
     this.skater = buildSkater();
     s.add(this.skater.root);
+    // grind sparks: one pooled Points draw, additive, never allocates while skating
+    this.sparks = new SparkPool();
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(this.sparks.pos, 3));
+    this.sparkPts = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffc46b, size: 0.055, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparkPts.frustumCulled = false; this.sparkPts.visible = false;
+    s.add(this.sparkPts);
     // forward arrow on the ground, so you always know which way you'll roll
     const sh = new THREE.Shape();
     sh.moveTo(0, 1.55); sh.lineTo(0.38, 0.95); sh.lineTo(0.14, 0.95); sh.lineTo(0.14, 0.6); sh.lineTo(-0.14, 0.6); sh.lineTo(-0.14, 0.95); sh.lineTo(-0.38, 0.95); sh.closePath();
@@ -920,6 +928,13 @@ export class Scene3D {
   // ---- per-frame ----
   updateSkater(s, dt) {
     this.skater.update(s, dt, this.world);
+    const g = s.grind, sp = this.sparks;
+    if (g && dt > 0) {
+      const v = Math.hypot(s.vel.x, s.vel.y, s.vel.z), hv = Math.hypot(s.vel.x, s.vel.z) || 1;
+      sp.emit(s.pos, s.vel.x / hv, s.vel.z / hv, v, g.rail.kind, dt);
+    }
+    if (sp.update(dt) || g) { this.sparkPts.visible = true; this.sparkPts.geometry.attributes.position.needsUpdate = true; }
+    else this.sparkPts.visible = false;
     const a = this.arrow;
     a.material.opacity += ((s.grounded && !s.bail ? this.headingA : 0) * 0.75 - a.material.opacity) * Math.min(1, dt * 6);
     a.visible = a.material.opacity > 0.02;
@@ -1070,7 +1085,7 @@ function popKick(s) {
 }
 
 // Slam board flight: thrown with you, bouncing off the ground (30% back up), then rolling out.
-export const SLAM_PITCH = 1.3, WHEEL_R = 0.032;
+export const SLAM_PITCH = 1.3, WHEEL_R = 0.032, TRUCK_MAX = 0.22;
 export function stepSlam(sl, dt, world, g = 12.5) {
   for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
     const h = Math.min(left, 1 / 120);
@@ -1103,16 +1118,18 @@ export function buildSkater(look = {}) {
   const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, grip, deckMat, deckMat, deckMat]);
   deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
-  const wheels = [];
+  const wheels = [], trucks = [];
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.4 });
   for (const z of [-0.27, 0.27]) {
     const bp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.08), metal); bp.position.set(0, 0.079, z); board.add(bp);
     const kp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8), metal); kp.position.set(0, 0.06, z); board.add(kp);
-    const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 8).rotateZ(Math.PI / 2), metal); hg.position.set(0, 0.034, z); board.add(hg);
-    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.028, 0.035), metal); hb.position.set(0, 0.044, z); hb.castShadow = true; board.add(hb);
+    // hanger + axle + wheels turn together about the kingpin when you carve
+    const truck = new THREE.Group(); truck.position.set(0, 0, z); board.add(truck); trucks.push(truck);
+    const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 8).rotateZ(Math.PI / 2), metal); hg.position.set(0, 0.034, 0); truck.add(hg);
+    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.028, 0.035), metal); hb.position.set(0, 0.044, 0); hb.castShadow = true; truck.add(hb);
     for (const x of [-0.09, 0.09]) {
       const wh = new THREE.Mesh(WHEEL_GEO, wheelMat);
-      wh.position.set(x * 1.05, 0.03, z); board.add(wh); wheels.push(wh);
+      wh.position.set(x * 1.05, 0.03, 0); truck.add(wh); wheels.push(wh);
     }
   }
   const body = new THREE.Group(); tilt.add(body);
@@ -1369,6 +1386,9 @@ export function buildSkater(look = {}) {
       else wheelW *= Math.exp(-(s.grind || s.powerslide ? 6 : 0.6) * dt);
       wheelA = (wheelA + wheelW * dt) % (Math.PI * 2);
       for (const wh of wheels) wh.rotation.x = wheelA;
+      // trucks steer: leaning the deck turns the front truck into the turn and the back one out
+      const ts = Math.max(-TRUCK_MAX, Math.min(TRUCK_MAX, leanA * 0.9));
+      trucks[0].rotation.y = -ts; trucks[1].rotation.y = ts;
     }
     // feet last, once the board and body are posed: on the deck over the bolts, following the board
     // (but not into a flip: they kick off and tuck), and the push foot on its stroke beside the board
@@ -1443,7 +1463,7 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
-  return { root, update, setGear, slamState: () => slam, parts: { tilt, board, body, torso, legs, arms, wheels }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, parts: { tilt, board, body, torso, legs, arms, wheels, trucks }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)
