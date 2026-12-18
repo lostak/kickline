@@ -10,12 +10,12 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildSkater } from './render.js';
 import { createSkater } from './physics.js';
-import { GEAR, SLOTS, ACHIEVEMENTS, gearById } from './progress.js';
+import { GEAR, SLOTS, ACHIEVEMENTS, gearById, PRESET_N } from './progress.js';
+import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, stampLayout, stampLines, photoName } from './photo.js';
 
 // ---------------- room + layout (pure) ----------------
-export const ROOM = { x: 7, z: 5, h: 4.2 };            // half sizes in x/z, ceiling height
-export const PLINTH = { x: 0, z: 0.4, r: 1.15, h: 0.3 };
-export const EYE = 1.6;
+import { ROOM, PLINTH, EYE } from './room.js';
+export { ROOM, PLINTH, EYE };
 // each wall: the direction its face points into the room, and the "along" axis seen from inside
 const WALLS = {
   back: { n: [0, 0, 1], at: (u, y) => [u, y, -ROOM.z + 0.06] },
@@ -309,6 +309,7 @@ export class Garage {
     if (!this.built) this.build();
     this.lay = this.lay || layout();
     this.refreshItems();
+    if (!this.light) this.setLight('shop');
     this.root.classList.remove('hide');
     this.station = station;
     const hint = this.root.querySelector('#gHint');
@@ -357,18 +358,20 @@ export class Garage {
     this.camera.rotation.order = 'YXZ';
 
     // light: cool sky fill, a warm key from the ceiling strips (shadowed), a spot on the turntable
-    S.add(new THREE.HemisphereLight('#a9b8ff', '#2a2016', 0.45));
+    const L = this.L = { washes: [] };
+    S.add(L.hemi = new THREE.HemisphereLight('#a9b8ff', '#2a2016', 0.45));
     // gallery track lights: one wash per wall so every station reads (no shadows, cheap)
     for (const [x, z, tx, tz] of [[0, -2.6, 0, -ROOM.z], [ROOM.x - 2.6, 0, ROOM.x, 0], [-ROOM.x + 2.6, 0, -ROOM.x, 0], [2.6, ROOM.z - 2.6, 3.3, ROOM.z]]) {
-      const w = new THREE.SpotLight('#fff3e2', 22, 11, 0.95, 0.75, 1.3); w.position.set(x, ROOM.h - 0.15, z); w.target.position.set(tx, 1.4, tz); S.add(w, w.target);
+      const w = new THREE.SpotLight('#fff3e2', 22, 11, 0.95, 0.75, 1.3); w.position.set(x, ROOM.h - 0.15, z); w.target.position.set(tx, 1.4, tz); S.add(w, w.target); L.washes.push(w);
     }
-    const key = this.key = new THREE.DirectionalLight('#fff1dc', 1.6);
+    const key = this.key = L.key = new THREE.DirectionalLight('#fff1dc', 1.6);
     key.position.set(2.5, 6, 4); key.target.position.set(0, 0, 0); S.add(key, key.target);
     key.castShadow = true; key.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
     Object.assign(key.shadow.camera, { left: -7.5, right: 7.5, top: 6, bottom: -6, near: 1, far: 16 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
     const spot = new THREE.SpotLight('#ffe7c2', 28, 9, 0.42, 0.55, 1.6); spot.position.set(PLINTH.x, ROOM.h - 0.1, PLINTH.z + 0.4); spot.target.position.set(PLINTH.x, 0.8, PLINTH.z); S.add(spot, spot.target);
     const rim = new THREE.PointLight('#c8ff2e', 3.5, 6, 2); rim.position.set(-3.3, 3.4, ROOM.z - 0.6); S.add(rim);
     const rim2 = new THREE.PointLight('#ff4fa8', 2.4, 6, 2); rim2.position.set(4.5, 2.6, -ROOM.z + 0.8); S.add(rim2);
+    Object.assign(L, { spot, rim, rim2 });
 
     // room shell
     const std = (o) => new THREE.MeshStandardMaterial(o);
@@ -538,6 +541,7 @@ export class Garage {
     const W = this.canvas.clientWidth || innerWidth, H = this.canvas.clientHeight || innerHeight;
     const cb = this.root.querySelector('#gStations')?.getBoundingClientRect();
     const top = cb && cb.height ? Math.min(H * 0.4, cb.bottom + 6) : 0;
+    if (this.photo) { const bar = this.root.querySelector('#gPhotoBar')?.getBoundingClientRect(); return { x: 0, y: 0, w: W, h: bar && bar.height ? Math.max(120, bar.top - 4) : H, W, H }; }
     const pn = this.root.querySelector('#gPanel'), b = pn && pn.getBoundingClientRect();
     if (!b || !b.width) return { x: 0, y: top, w: W, h: H - top, W, H };
     if (b.width > W * 0.8) return { x: 0, y: top, w: W, h: Math.max(120, b.top - 6 - top), W, H };      // bottom sheet
@@ -572,11 +576,22 @@ export class Garage {
   bind() {
     const c = this.canvas;
     let drag = null;
+    const pts = new Map();
+    c.addEventListener('wheel', (e) => { if (!this.photo) return; e.preventDefault(); this.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; return; }
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0, touch: e.pointerType !== 'mouse' };
     });
     c.addEventListener('pointermove', (e) => {
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && this.pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 0) { this.zoom(this.pinch / d); this.pinch = d; } return; }
+      if (drag && e.pointerId === drag.id && this.photo) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+        this.orbit = clampOrbit({ ...this.orbit, yaw: this.orbit.yaw - dx * 0.008, pitch: this.orbit.pitch + dy * 0.006 }, this.target);
+        return;
+      }
       if (drag && e.pointerId === drag.id) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
         drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -588,21 +603,39 @@ export class Garage {
       } else if (e.pointerType === 'mouse') this.hoverAt(e.clientX, e.clientY);
     });
     const up = (e) => {
+      pts.delete(e.pointerId); if (pts.size < 2) this.pinch = 0;
       if (!drag || e.pointerId !== drag.id) return;
+      if (this.photo) { drag = null; return; }
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, quick = performance.now() - drag.t < 450;
       if (drag.moved <= 6) this.tapAt(e.clientX, e.clientY);
       else if (drag.touch && this.station !== 'skater' && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
       else if (drag.touch && this.station === 'skater' && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);
       drag = null;
     };
-    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', () => { drag = null; });
-    addEventListener('keydown', (e) => { if (this.isOpen() && (e.code === 'PageDown' || e.code === 'PageUp')) { e.preventDefault(); this.step(e.code === 'PageDown' ? 1 : -1); return; } if (this.isOpen() && WALK_KEYS.has(e.code) && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) { this.keys.add(e.code); this.glide = null; e.preventDefault(); } });
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', (e) => { drag = null; pts.delete(e.pointerId); this.pinch = 0; });
+    // Escape in photo mode (or over a shot) steps back to the Locker instead of closing it
+    addEventListener('keydown', (e) => { if (this.isOpen() && e.key === 'Escape' && (this.photo || this.shotUrl)) { e.preventDefault(); e.stopImmediatePropagation(); if (this.shotUrl) this.closeShot(); else this.exitPhoto(); } }, true);
+    addEventListener('keydown', (e) => { if (this.photo) return; if (this.isOpen() && (e.code === 'PageDown' || e.code === 'PageUp')) { e.preventDefault(); this.step(e.code === 'PageDown' ? 1 : -1); return; } if (this.isOpen() && WALK_KEYS.has(e.code) && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) { this.keys.add(e.code); this.glide = null; e.preventDefault(); } });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     addEventListener('resize', () => { if (this.isOpen()) { this.resize(); } });
+    this.root.querySelector('#gPhoto')?.addEventListener('click', () => this.enterPhoto());
+    this.root.querySelector('#gPhotoBar')?.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-pose]'); if (p) { this.pose = p.dataset.pose; this.renderPhotoBar(); return; }   // the camera target eases to the new pose
+      const l = e.target.closest('[data-light]'); if (l) { this.setLight(l.dataset.light); this.renderPhotoBar(); return; }
+      if (e.target.closest('#gpSnap')) this.snap();
+      else if (e.target.closest('#gpExit')) this.exitPhoto();
+    });
+    this.root.querySelector('#gShot')?.addEventListener('click', (e) => {
+      if (e.target.closest('#gsShare')) this.shareShot();
+      else if (e.target.closest('#gsClose')) this.closeShot();
+    });
     this.root.querySelector('#gStations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { this.go(b.dataset.st); this.renderPanel(); } });
     this.root.querySelector('#gPanel').addEventListener('click', (e) => {
       const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
+      const w = e.target.closest('[data-wear]'); if (w) { this.wearPreset(+w.dataset.wear); return; }
+      const sv = e.target.closest('[data-psave]'); if (sv) { this.savePreset(+sv.dataset.psave); return; }
+      const cl = e.target.closest('[data-pclear]'); if (cl) { this.h.prog.clearPreset(+cl.dataset.pclear); this.h.onChange?.(); this.renderPanel(); return; }
       const s = e.target.closest('[data-go]'); if (s) { this.go(s.dataset.go); this.renderPanel(); }
     });
   }
@@ -657,6 +690,114 @@ export class Garage {
     this.sel = null; this.go(STATIONS[(i + k + n) % n].id); this.renderPanel();
   }
 
+  // ---- gear presets: saved fits, one tap to wear ----
+  presetsHTML() {
+    const p = this.h.prog, on = p.wearingPreset();
+    const cells = [];
+    for (let i = 0; i < PRESET_N; i++) {
+      const pr = p.preset(i);
+      if (!pr) { cells.push(`<div class="gpre empty"><button data-psave="${i}" type="button"><b>+ Save fit ${i + 1}</b><small>Keep what you're wearing</small></button></div>`); continue; }
+      const L = {}; for (const sl of SLOTS) L[sl] = gearById(pr.ids[sl]) || p.look()[sl];
+      const locked = SLOTS.filter((sl) => !p.unlocked(L[sl])).length;
+      cells.push(`<div class="gpre${on === i ? ' on' : ''}"><button data-wear="${i}" type="button"><span class="gsw">${SLOTS.map((sl) => `<i style="${swatch(L[sl], L)}"></i>`).join('')}</span><b>Fit ${i + 1}${on === i ? ' · on' : ''}</b><small>${esc(L.deck.name)}${locked ? ` · ${locked} locked` : ''}</small></button><span><button data-psave="${i}" type="button" title="Save what you're wearing as fit ${i + 1}" aria-label="Save over fit ${i + 1}">Save</button><button data-pclear="${i}" type="button" title="Clear fit ${i + 1}" aria-label="Clear fit ${i + 1}">✕</button></span></div>`);
+    }
+    return `<div class="gsec">Saved fits</div><div class="gpres">${cells.join('')}</div>`;
+  }
+  savePreset(i) { if (this.h.prog.savePreset(i)) { this.h.onChange?.(); this.renderPanel(); } }
+  wearPreset(i) {
+    const r = this.h.prog.wearPreset(i);
+    if (r.changed.length) { this.preview = null; this.h.onChange?.(); this.refreshItems(); this.kickflip(); }
+    this.renderPanel();
+    return r;
+  }
+
+  // ---- photo mode: pose, light, orbit, snap ----
+  enterPhoto() {
+    if (this.photo) return;
+    this.photo = true; this.preview = null; this.hop = null;
+    this.pose = this.pose || 'stand';
+    this.root.classList.add('photo');
+    this.sk.setGear(this.h.prog.look());
+    this.renderPhotoBar(); this.resize();
+    this.target = targetFor(poseById(this.pose));
+    const fr = this.freeRect();
+    this.orbit = clampOrbit({ yaw: 0.6, pitch: 0.16, dist: fitDist(shotFov(this.camera.fov, fr.h, fr.H), fr.w / fr.h) }, this.target);
+  }
+  exitPhoto() {
+    if (!this.photo) return;
+    this.photo = false; this.closeShot();
+    this.root.classList.remove('photo');
+    this.setLight('shop');
+    const s = this.s; s.grab = null; s.manual = null; s.powerslide = false; s.flip = null; s.grounded = true; s.pos.y = PLINTH.h;
+    this.resize(); this.go('skater', true); this.renderPanel();
+  }
+  zoom(k) { if (this.photo && this.orbit) this.orbit = clampOrbit({ ...this.orbit, dist: this.orbit.dist * k }, this.target); }
+  setLight(id) {
+    const P = lightById(id), L = this.L; this.light = P.id;
+    this.renderer.toneMappingExposure = P.exp;
+    L.hemi.color.set(P.hemi[0]); L.hemi.intensity = P.hemi[1];
+    for (const w of L.washes) w.intensity = 22 * P.wash;
+    L.key.color.set(P.key[0]); L.key.intensity = P.key[1]; L.key.position.set(...P.key[2]);
+    L.spot.color.set(P.spot[0]); L.spot.intensity = P.spot[1];
+    L.rim.color.set(P.rim[0]); L.rim.intensity = P.rim[1]; L.rim2.color.set(P.rim2[0]); L.rim2.intensity = P.rim2[1];
+    this.scene.background.set(P.bg); this.scene.fog.color.set(P.bg);
+  }
+  renderPhotoBar() {
+    const el = this.root.querySelector('#gPhotoBar'); if (!el) return;
+    el.innerHTML = `<div class="gp-row" role="toolbar" aria-label="Pose">${POSES.map((p) => `<button type="button" data-pose="${p.id}" class="${p.id === this.pose ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
+      <div class="gp-row" role="toolbar" aria-label="Light">${LIGHTS.map((l) => `<button type="button" data-light="${l.id}" class="${l.id === (this.light || 'shop') ? 'on' : ''}">${esc(l.name)}</button>`).join('')}</div>
+      <div class="gp-act"><button class="btn" id="gpExit" type="button">Back</button><span>${this.h.coarse ? 'Drag to orbit · pinch to zoom' : 'Drag to orbit · scroll to zoom'}</span><button class="btn go" id="gpSnap" type="button">Take photo</button></div>`;
+  }
+  applyPose(s) {
+    const P = poseById(this.pose);
+    s.grind = null; s.lip = null; s.bail = 0; s.wallride = null;
+    s.grab = P.grab ? { name: P.grab } : null;
+    s.manual = P.manual ? { name: P.manual, bal: 0 } : null;
+    s.powerslide = !!P.slide;
+    s.flip = P.flip != null ? { t: P.flip * 0.5, dur: 0.5, spec: { anim: P.anim || { roll: 1 } } } : null;
+    s.grounded = !P.air; s.pos.y = PLINTH.h + (P.air || 0);
+    s.crouch = P.crouch ?? 0.06;
+    s.yaw = -Math.PI / 2 + 0.35;
+  }
+  // render the shot at up to 2560 px on the long edge, stamp it, and offer it to share or save
+  snap() {
+    const r = this.renderer, cam = this.camera, fr = this.freeRect();
+    const sz = snapSize(fr.w, fr.h, 2560);
+    const shot = new THREE.PerspectiveCamera(shotFov(cam.fov, fr.h, fr.H), fr.w / fr.h, cam.near, cam.far);
+    shot.position.copy(cam.position); shot.quaternion.copy(cam.quaternion);
+    let url = null;
+    try {
+      r.setPixelRatio(1); r.setSize(sz.w, sz.h, false);
+      r.render(this.scene, shot);
+      const out = document.createElement('canvas'); out.width = sz.w; out.height = sz.h;
+      const g = out.getContext('2d'); g.drawImage(this.canvas, 0, 0);
+      const L = stampLayout(sz.w, sz.h), t = stampLines(this.h.who ? this.h.who() : null);
+      const grd = g.createLinearGradient(0, sz.h - L.big * 3.4, 0, sz.h); grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,.55)');
+      g.fillStyle = grd; g.fillRect(0, sz.h - L.big * 3.4, sz.w, L.big * 3.4);
+      g.textBaseline = 'alphabetic'; g.fillStyle = '#c8ff2e'; g.font = `italic 800 ${L.big}px "Chakra Petch", sans-serif`;
+      g.fillText(t.mark, L.x, L.y - (t.line ? L.small * 1.5 : 0));
+      if (t.line) { g.fillStyle = 'rgba(255,255,255,.9)'; g.font = `700 ${L.small}px Manrope, sans-serif`; g.fillText(t.line, L.x, L.y); }
+      url = out.toDataURL('image/jpeg', 0.92);
+    } catch (e) { console.warn('photo', e); }
+    r.setPixelRatio(this.pr); this.resize();
+    if (!url) return null;
+    this.shotUrl = url;
+    const box = this.root.querySelector('#gShot');
+    if (box) { box.querySelector('img').src = url; const a = box.querySelector('#gsSave'); a.href = url; a.download = photoName(); box.classList.remove('hide'); }
+    this.h.onPhoto?.();
+    return url;
+  }
+  async shareShot() {
+    if (!this.shotUrl) return;
+    try {
+      const blob = await (await fetch(this.shotUrl)).blob();
+      const file = new File([blob], photoName(), { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Kickline' }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    this.root.querySelector('#gsSave')?.click();
+  }
+  closeShot() { this.shotUrl = null; this.root.querySelector('#gShot')?.classList.add('hide'); }
+
   // ---- HUD ----
   renderStations() {
     const el = this.root.querySelector('#gStations'); if (!el) return;
@@ -669,7 +810,7 @@ export class Garage {
     let head = '', body = '';
     if (this.station === 'skater') {
       head = `<h3>Your skater</h3><p>${GEAR.filter((g) => p.unlocked(g)).length} of ${GEAR.length} gear unlocked · tap a wall to shop it</p>`;
-      body = `<div class="gfit">${SLOTS.map((sl) => { const g = look[sl]; return `<button data-go="${sl}"><i style="${swatch(g, look)}"></i><span>${SLOT_NAME[sl]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>`;
+      body = `<div class="gfit">${SLOTS.map((sl) => { const g = look[sl]; return `<button data-go="${sl}"><i style="${swatch(g, look)}"></i><span>${SLOT_NAME[sl]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
     } else if (this.station === 'trophy') {
       const a = this.sel && ACHIEVEMENTS.find((x) => x.id === this.sel);
       head = `<h3>Trophies · ${p.d.done.length} of ${ACHIEVEMENTS.length}</h3>` + (a ? infoAch(a, p) : '<p>Every achievement earns a trophy for the case.</p>');
@@ -686,7 +827,7 @@ export class Garage {
 
   // ---- loop ----
   frame = (now) => {
-    if (!this.isOpen()) { this.running = false; this.keys.clear(); if (this.preview) { this.preview = null; } return; }
+    if (!this.isOpen()) { this.running = false; this.keys.clear(); if (this.preview) { this.preview = null; } if (this.photo) this.exitPhoto(); return; }
     requestAnimationFrame(this.frame);
     if (document.hidden) return;
     const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;   // rAF time can trail the open() stamp: never step backwards
@@ -695,6 +836,19 @@ export class Garage {
   };
   update(dt) {
     const C = this.cam;
+    if (this.photo) {
+      const want = targetFor(poseById(this.pose)), T = this.target, k = Math.min(1, dt * 6);
+      for (let i = 0; i < 3; i++) T[i] += (want[i] - T[i]) * k;
+      this.orbit = clampOrbit(this.orbit, T);
+      const p = orbitPos(this.orbit, T);
+      this.camera.position.set(...p); this.camera.lookAt(...T);
+      C.pos.set(...p);
+      const s = this.s; s.time += dt; this.applyPose(s);
+      s.vel.x = s.vel.y = s.vel.z = 0;
+      this.sk.update(s, dt, FLAT);
+      if (this.fade !== 1 && this.skMats) { this.fade = 1; for (const m of this.skMats) { m.transparent = false; m.depthWrite = true; m.opacity = 1; m.needsUpdate = true; } this.sk.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
+      return;
+    }
     // walk
     const k = this.keys;
     let f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);

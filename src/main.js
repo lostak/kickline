@@ -19,7 +19,7 @@ import { ATTRIBUTION } from './geodata.js';
 import { route, submitFor } from './keys.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
-import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink } from './profilepage.js';
+import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -709,6 +709,8 @@ function renderLevelChip() {
 const garage = new Garage($('locker'), {
   prog, coarse,
   onEquip: (id) => { if (!prog.equip(id)) return false; scene.setGear(prog.look()); saveProgress(); syncProgress(); return true; },
+  onChange: () => { scene.setGear(prog.look()); saveProgress(); syncProgress(); },
+  who: () => { const b = crew.b, me = b && b.me ? b.me() : null, L = levelFor(prog.xp); return { name: me && !me.guest ? me.skater_name : '', level: L.level, title: titleFor(L.level) }; },
 });
 function openLocker(station) { closeAll(); garage.open(typeof station === 'string' ? station : 'skater'); }
 $('gProf').onclick = () => openProfile();
@@ -721,10 +723,11 @@ async function openProfile(name) {
   const mine = !name || (me && me.skater_name === name);
   $('pShare').classList.toggle('hide', !mine);
   $('pLocker').classList.toggle('hide', !mine);
+  $('pFollow').classList.add('hide'); g.profName = mine ? null : name;
   if (mine) {
     const card = cardFrom(prog.d);
     const m = profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(prog.look()) });
+    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(prog.look()), following: prog.following() });
   } else {
     $('profBody').innerHTML = '<p>Loading…</p>';
     open('profile');
@@ -733,11 +736,27 @@ async function openProfile(name) {
     if (!row) { $('profBody').innerHTML = `<h2>${esc(name)}</h2><p>${b && b.client ? 'No skater by that name yet.' : 'Public profiles need a connection. Try again online.'}</p>`; return; }
     const card = cardFrom(row.progress || {});
     const m = profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(m.look) });
+    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(m.look), compare: compareCards(cardFrom(prog.d), card, settings.units) });
+    renderFollow();
   }
   open('profile');
   $('profile').querySelector('.glass').scrollTop = 0;   // open() focuses the first button, at the bottom
 }
+function renderFollow() {
+  const n = g.profName, el = $('pFollow');
+  el.classList.toggle('hide', !n);
+  if (!n) return;
+  const on = prog.isFollowing(n);
+  el.textContent = on ? 'Following ✓' : 'Follow'; el.classList.toggle('go', !on); el.setAttribute('aria-pressed', on);
+}
+$('pFollow').onclick = () => {
+  const n = g.profName; if (!n) return;
+  const on = !prog.isFollowing(n);
+  if (prog.follow(n, on)) { saveProgress(); syncProgress(); toast(on ? `Following ${n}` : `Unfollowed ${n}`, on ? 'good' : ''); }
+  else if (on) toast('You follow as many skaters as you can (100)', '', 2200);
+  renderFollow();
+};
+$('profBody').addEventListener('click', (e) => { const b = e.target.closest('[data-skater]'); if (b) openProfile(b.dataset.skater); });
 $('pShare').onclick = async () => {
   const b = crew.b, me = b && b.me ? b.me() : null;
   if (!b || !b.signedIn || !me || me.guest) { toast('Sign in (your skater card on the globe) to get a public profile link', '', 2600); return; }

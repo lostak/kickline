@@ -87,6 +87,32 @@ export function profileModel(card, who = {}, units = 'kmh') {
   };
 }
 
+// You vs them, stat by stat (shown on someone else's profile). Higher wins on every row;
+// bails are not a contest. Returns rows plus a tally.
+export const COMPARE = [
+  ['Level', (c) => levelFor(c.xp).level, (v) => n0(v)],
+  ['XP', (c) => c.xp, (v) => n0(v)],
+  ['Best line', (c) => c.stats.bestCombo, (v) => n0(v)],
+  ['Biggest spin', (c) => c.stats.bestSpin, (v) => `${n0(v)}°`],
+  ['Biggest air', (c) => c.stats.bestHeight, (v, u) => fmtHeight(v, u)],
+  ['Distance', (c) => c.stats.distance, (v, u) => fmtDist(v, u)],
+  ['Parks skated', (c) => c.parks, (v) => n0(v)],
+  ['Park stars', (c) => c.stars, (v) => `${n0(v)} ★`],
+  ['Trophies', (c) => c.done.filter((id) => ACHIEVEMENTS.some((a) => a.id === id)).length, (v) => n0(v)],
+  ['Flip tricks', (c) => c.stats.flips, (v) => n0(v)],
+  ['Grinds', (c) => c.stats.grinds, (v) => n0(v)],
+  ['Lines banked', (c) => c.stats.combos, (v) => n0(v)],
+  ['Jams won', (c) => c.stats.jamsWon, (v) => n0(v)],
+];
+export function compareCards(me, them, units = 'kmh') {
+  const rows = COMPARE.map(([label, get, fmt]) => {
+    const a = +get(me) || 0, b = +get(them) || 0;
+    const max = Math.max(a, b);
+    return { label, a, b, fa: fmt(a, units), fb: fmt(b, units), win: a > b ? 'me' : b > a ? 'them' : 'tie', pa: max ? Math.round(100 * a / max) : 0, pb: max ? Math.round(100 * b / max) : 0 };
+  });
+  return { rows, me: rows.filter((r) => r.win === 'me').length, them: rows.filter((r) => r.win === 'them').length, ties: rows.filter((r) => r.win === 'tie').length };
+}
+
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SLOT_NAME = { deck: 'Deck', wheels: 'Wheels', hoodie: 'Hoodie', pants: 'Pants', hat: 'Hat', shoes: 'Shoes' };
 export function profileHTML(m, opts = {}) {
@@ -101,7 +127,17 @@ export function profileHTML(m, opts = {}) {
     <div class="pf-sec">Best lines</div>${m.top.length ? `<ol class="pf-list">${m.top.map((h) => `<li><b>${h.rank}</b><span>${esc(h.tricks)}<small>${esc([h.park, h.count ? `${h.count} tricks` : '', h.day].filter(Boolean).join(' · '))}</small></span><b>${h.value}</b></li>`).join('')}</ol>` : `<p class="pf-sub">Bank a line of 1,000 points or more and it shows up here.</p>`}
     <div class="pf-sec">Career</div><div class="pf-stats">${m.stats.map(([k, v]) => `<div><b>${esc(v)}</b><small>${esc(k)}</small></div>`).join('')}</div>
     <div class="pf-sec">Trophies · ${m.achDone} of ${m.achTotal}</div><div class="pf-ach">${m.achievements.map((a) => `<i class="${a.done ? 'done' : ''}" data-n="${esc(a.name)}" title="${esc(a.name)}: ${esc(a.desc)}${a.done ? ' (earned)' : ''}"></i>`).join('')}</div>
+    ${opts.compare ? compareHTML(opts.compare, m.name) : ''}
+    ${opts.following ? followingHTML(opts.following) : ''}
     <div class="pf-sec">The fit</div><div class="pf-fit">${SLOTS.map((s) => `<span><i style="${swatch(look[s])}"></i>${SLOT_NAME[s]}: ${esc(look[s].name)}</span>`).join('')}</div>`;
+}
+
+export function compareHTML(c, name) {
+  const verdict = c.me > c.them ? `You lead ${c.me}–${c.them}` : c.them > c.me ? `${esc(name)} leads ${c.them}–${c.me}` : `Dead even ${c.me}–${c.them}`;
+  return `<div class="pf-sec">You vs ${esc(name)} · ${verdict}</div><div class="pf-vs"><div class="hd"><b>You</b><span></span><small></small><span></span><b>${esc(name)}</b></div>${c.rows.map((r) => `<div class="${r.win}"><b>${esc(r.fa)}</b><span><i style="width:${r.pa}%"></i></span><small>${esc(r.label)}</small><span><i style="width:${r.pb}%"></i></span><b>${esc(r.fb)}</b></div>`).join('')}</div>`;
+}
+export function followingHTML(names) {
+  return `<div class="pf-sec">Following · ${names.length}</div>${names.length ? `<div class="pf-follow">${names.map((n) => `<button type="button" data-skater="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : '<p class="pf-sub">Follow skaters from their profile to keep them one tap away.</p>'}`;
 }
 
 // #skater/NAME links (names: 3 to 16 of A-Z a-z 0-9 _ -, as profiles allow)
