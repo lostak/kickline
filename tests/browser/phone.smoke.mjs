@@ -1,0 +1,367 @@
+// Phone parity (Bradley, Dec 18 2026: "The mobile versions of the projects should be lossless").
+// Everything a desktop player can reach must be reachable and usable on his phone, a Pixel 10:
+// 412x923 CSS px portrait on the globe and while playing, 923x412 landscape while playing, with
+// nothing under the status bar, the camera cutout or the gesture bar.
+// 1. Desktop (1280x800): boots the real game offline and inventories what a player can reach:
+//    the globe panel's buttons, every HUD tool button, every dialog and the controls inside it,
+//    and what each click does (which dialog opens, which screen shows, which toast, camera change).
+// 2. Pixel 10 (isMobile, touch, DPR 2.625, safe-area insets simulated through --sat/--sab/--sal/--sar):
+//    every one of those controls is visible, inside the viewport and the safe area and not covered
+//    (elementFromPoint at its centre is itself), and a real tap does the same as the desktop click.
+//    Every dialog fits inside the safe area (long content scrolls) and closes by tap; the touch
+//    controls show while playing and cover neither the tools nor the HUD; every desktop hotkey has a
+//    touch way (or is in ALLOW below, with the reason). No page errors.
+// Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+// ---- every desktop hotkey and its touch way ----
+// keys handled in src/main.js (keydown, readInput, TRICK_OF / DIR_OF) map to the control a phone
+// player uses instead; the test reads the keys from the source, so a new hotkey without a touch way fails.
+const TOUCH_FOR = {
+  KeyW: '#stick', KeyA: '#stick', KeyS: '#stick', KeyD: '#stick', ArrowUp: '#stick', ArrowDown: '#stick', ArrowLeft: '#stick', ArrowRight: '#stick',
+  Space: '#tbtns [data-k="ollie"]', KeyJ: '#tbtns [data-k="flip"]', KeyK: '#tbtns [data-k="grab"]', KeyL: '#tbtns [data-k="shove"]',
+  KeyI: '#tbtns [data-k="special"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
+  KeyH: '#tHelp', KeyT: '#tMoves', KeyG: '#tLocker', KeyY: '#tBoard', KeyN: '#tCrew', KeyM: '#tMap', KeyR: '#tRestart',
+  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto',
+};
+// keys with no button of their own, and why that loses nothing on a phone
+const ALLOW = {
+  Escape: 'closes a dialog (each dialog has its own close button, checked below) or leaves the park (the Globe tool, #tMap)',
+  F5: 'refreshes the open list in place (src/keys.js); on a phone the list refreshes each time it is reopened by tap',
+  'Ctrl+R': 'same as F5',
+  'Ctrl+F': 'focuses the park/city search; on a phone the search field (#q) is on the globe panel, checked below',
+  Enter: 'presses the button next to a text field; each of those buttons (Go, Save, Add) is tapped or checked directly',
+};
+
+const PHONE = {
+  isMobile: true, hasTouch: true, deviceScaleFactor: 2.625,
+  userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
+};
+// Pixel 10 system bars: status bar + camera cutout on top (sides in landscape), gesture bar at the bottom
+const VIEWS = {
+  desktop: { ctx: { viewport: { width: 1280, height: 800 } }, insets: { sat: 0, sab: 0, sal: 0, sar: 0 } },
+  portrait: { ctx: { ...PHONE, viewport: { width: 412, height: 923 } }, insets: { sat: 48, sab: 24, sal: 0, sar: 0 } },
+  landscape: { ctx: { ...PHONE, viewport: { width: 923, height: 412 } }, insets: { sat: 0, sab: 24, sal: 48, sar: 48 } },
+};
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+// in-page helpers: probe a control, snapshot what the screen shows, reset between taps
+function helpers(ins) {
+  const px = (v) => v + 'px';
+  for (const k of Object.keys(ins)) document.documentElement.style.setProperty('--' + k, px(ins[k]));
+  const shown = (el) => {
+    if (!el || !el.isConnected) return false;
+    const d = el.closest('details:not([open])');   // inside a closed region: only its summary shows
+    if (d && !(el.tagName === 'SUMMARY' && el.parentElement === d)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return false;
+    }
+    return true;
+  };
+  const name = (el) => el.id ? '#' + el.id : `${el.tagName.toLowerCase()}${el.dataset.k ? `[data-k="${el.dataset.k}"]` : el.dataset.id ? `[data-id="${el.dataset.id}"]` : ''} "${(el.textContent || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 30)}"`;
+  window.__shown = shown;
+  window.__name = name;
+  // reachability of one control: shown, inside the viewport and the safe area, and the top element at its centre
+  window.__probe = (el) => {
+    if (typeof el === 'string') el = document.querySelector(el);
+    if (!el) return ['missing'];
+    if (!shown(el)) return ['not shown'];
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (scrollX || scrollY) { const s = [scrollX, scrollY]; scrollTo(0, 0); return [`scrolled the page ${s}`]; }
+    const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight, bad = [];
+    const box = `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} in ${W}x${H}`;
+    if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push(`off screen (${box})`);
+    else if (r.left < ins.sal - 0.5 || r.top < ins.sat - 0.5 || r.right > W - ins.sar + 0.5 || r.bottom > H - ins.sab + 0.5) bad.push(`under a system bar (${box})`);
+    const cx = Math.min(W - 1, Math.max(0, r.left + r.width / 2)), cy = Math.min(H - 1, Math.max(0, r.top + r.height / 2));
+    const top = document.elementFromPoint(cx, cy);
+    if (top && !el.contains(top) && !(el.tagName === 'INPUT' && el.labels && [...el.labels].some((l) => l.contains(top)))) bad.push(`covered by ${name(top)}`);
+    return bad;
+  };
+  window.__overlap = (a, b) => {
+    const r = a.getBoundingClientRect(), s = b.getBoundingClientRect();
+    return r.left < s.right - 0.5 && s.left < r.right - 0.5 && r.top < s.bottom - 0.5 && s.top < r.bottom - 0.5;
+  };
+  window.__sig = () => {
+    const k = window.__kickline;
+    return {
+      modals: [...document.querySelectorAll('.modal:not(.hide)')].map((m) => m.id).sort().join(','),
+      view: k.g.view, cam: k.g.camMode,
+      loading: !document.getElementById('loading').classList.contains('hide'),
+      tut: !document.getElementById('tut').classList.contains('hide'),
+      toast: document.getElementById('toast').textContent,
+    };
+  };
+  window.__reset = () => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('toast').textContent = ''; };
+}
+
+async function boot(browser, view, hash, errors) {
+  const V = VIEWS[view];
+  const ctx = await browser.newContext(V.ctx);
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${view}: ${e.stack || e.message}`));
+  await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await page.addInitScript(() => {
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
+    globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
+    let a = 12345;
+    Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  });
+  await page.goto(`${origin}/${hash ? '#' + hash : ''}`);
+  await page.waitForFunction(() => window.__kickline, null, { timeout: 30000 });
+  await page.evaluate(helpers, V.insets);
+  return { page, ctx, ins: V.insets };
+}
+
+const sig = (page) => page.evaluate(() => window.__sig());
+const effect = (a, b) => ({ modals: b.modals, view: b.view, cam: b.cam !== a.cam, loading: b.loading, tut: b.tut, toast: b.toast });
+
+// a control's id, or a selector unique to it
+const idsOf = (page, sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => window.__shown(e)).map((e) => {
+  if (e.id) return '#' + e.id;
+  if (e.dataset.id) return `${sel.split(' ')[0]} [data-id="${e.dataset.id}"]`;
+  if (e.tagName === 'SUMMARY') return `details[data-r="${e.parentElement.dataset.r}"] > summary`;
+  return null;
+}).filter(Boolean), sel);
+
+// the controls inside a dialog, by text (they rarely have ids)
+const modalControls = (page, id) => page.evaluate((id) => [...document.getElementById(id).querySelectorAll('button,input,select,textarea,summary,a[href]')]
+  .filter((e) => window.__shown(e)).map((e) => window.__name(e)), id);
+
+async function press(page, sel, how) {
+  const loc = page.locator(sel).first();
+  if (how === 'tap') await loc.tap({ timeout: 4000 }); else await loc.click({ timeout: 4000 });
+}
+
+// does `sel` do the same thing here as on desktop?
+async function act(page, sel, how) {
+  await page.evaluate(() => window.__reset());
+  const a = await sig(page);
+  await press(page, sel, how);
+  await page.waitForTimeout(350);
+  return effect(a, await sig(page));
+}
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+const gaps = [];
+let checks = 0;
+const gap = (view, what, why) => gaps.push(`${view}: ${what}: ${why}`);
+const ok = (cond, view, what, why) => { checks++; if (!cond) gap(view, what, why); return cond; };
+
+// check a dialog that is open: fits inside the safe area, its content scrolls when long,
+// every control the desktop shows is there and reachable, and a tap closes it
+async function checkModal(page, view, ins, id, desk, how) {
+  const fit = await page.evaluate(([id, ins]) => {
+    const g = document.querySelector(`#${id} > .glass`), r = g.getBoundingClientRect(), cs = getComputedStyle(g);
+    return { r: [r.left, r.top, r.right, r.bottom].map(Math.round), W: innerWidth, H: innerHeight, over: g.scrollHeight > g.clientHeight + 1, scrolls: /auto|scroll/.test(cs.overflowY), ins };
+  }, [id, ins]);
+  ok(fit.r[0] >= ins.sal && fit.r[1] >= ins.sat && fit.r[2] <= fit.W - ins.sar && fit.r[3] <= fit.H - ins.sab, view, `#${id} dialog`, `box ${fit.r} not inside the safe area of ${fit.W}x${fit.H}`);
+  ok(!fit.over || fit.scrolls, view, `#${id} dialog`, 'content is taller than the dialog and does not scroll');
+  const here = await modalControls(page, id);
+  if (desk) ok(JSON.stringify(here) === JSON.stringify(desk), view, `#${id} controls`, `desktop ${JSON.stringify(desk)} vs ${JSON.stringify(here)}`);
+  const bad = await page.evaluate((id) => [...document.getElementById(id).querySelectorAll('button,input,select,textarea,summary,a[href]')]
+    .filter((e) => window.__shown(e)).map((e) => [window.__name(e), window.__probe(e)]).filter(([, b]) => b.length), id);
+  checks += here.length;
+  for (const [n, b] of bad) gap(view, `#${id} ${n}`, b.join('; '));
+  await page.evaluate((id) => { const g = document.querySelector(`#${id} > .glass`); g.scrollTop = 0; }, id);
+  // close it the way a player would
+  const closer = await page.evaluate((id) => { const m = document.getElementById(id); const c = m.querySelector('[data-close]') || m.querySelector('#rMap'); return c ? (c.id ? '#' + c.id : null) : null; }, id);
+  const sel = closer || `#${id} [data-close]`;
+  await page.locator(sel).first().scrollIntoViewIfNeeded();
+  await press(page, sel, how);
+  await page.waitForTimeout(150);
+  ok(await page.evaluate((id) => document.getElementById(id).classList.contains('hide'), id), view, `#${id} dialog`, `a ${how} on its close button leaves it open`);
+}
+
+try {
+  // ---------------- desktop: the inventory ----------------
+  const D = {};
+  {
+    const { page, ctx, ins } = await boot(browser, 'desktop', '', errors);
+    D.welcomeShown = await page.evaluate(() => !document.getElementById('welcome').classList.contains('hide'));
+    D.modals = {};
+    D.modals.welcome = await modalControls(page, 'welcome');
+    await checkModal(page, 'desktop', ins, 'welcome', null, 'click');
+    D.panel = await idsOf(page, '#panel button, #panel summary, #panel input');
+    D.panelFx = {};
+    for (const sel of ['#skBtn', '#lvlChip', '#mHelp', '#mMoves', '#mSet']) {
+      D.panelFx[sel] = await act(page, sel, 'click');
+      const m = D.panelFx[sel].modals;
+      if (m) { D.modals[m] = await modalControls(page, m); await checkModal(page, 'desktop', ins, m, null, 'click'); }
+    }
+    // the daily (its park ships with the game), then back to the globe
+    D.panelFx['#playDaily'] = await act(page, '#playDaily', 'click');
+    await press(page, '#tMap', 'click');
+    // the loading screen a park shows while it loads (shown by hand: offline loads are too quick to catch)
+    await page.evaluate(() => document.getElementById('loading').classList.remove('hide'));
+    D.loading = await modalControls(page, 'loading');
+    await press(page, '#lCancel', 'click');
+    // Kickline City: into the park
+    D.panelFx['#spotList [data-id="city"]'] = await act(page, '#spotList [data-id="city"]', 'click');
+    await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
+    D.tools = await idsOf(page, '#tools button');
+    D.toolFx = {};
+    for (const sel of D.tools.filter((t) => t !== '#tMap')) {
+      D.toolFx[sel] = await act(page, sel, 'click');
+      const m = D.toolFx[sel].modals;
+      if (m && !D.modals[m]) { D.modals[m] = await modalControls(page, m); await checkModal(page, 'desktop', ins, m, null, 'click'); }
+      await page.evaluate(() => window.__reset());
+      if (sel === '#tLink') await page.waitForTimeout(1700);   // the button says Copied for a moment
+    }
+    D.toolFx['#tMap'] = await act(page, '#tMap', 'click');
+    await ctx.close();
+    ok(D.welcomeShown, 'desktop', '#welcome', 'not shown on the first visit');
+    ok(D.tools.length >= 12, 'desktop', '#tools', `only ${D.tools.length} tool buttons: ${D.tools}`);
+    console.log(`desktop inventory: ${D.panel.length} panel controls, ${D.tools.length} tools (${D.tools.join(' ')}), dialogs ${Object.keys(D.modals).join(' ')}`);
+  }
+
+  // ---------------- hotkeys: each one has a touch way ----------------
+  const src = await readFile(ROOT + 'src/main.js', 'utf8');
+  const hot = new Set();
+  const KEY = /^(Key[A-Z]|Digit\d|Arrow\w+|Space|Shift\w*|Escape|Enter|Tab|Backspace|F\d+)$/;
+  for (const m of src.matchAll(/k === '(\w+)'/g)) if (KEY.test(m[1])) hot.add(m[1]);
+  for (const m of src.matchAll(/has\(([^)]*)\)/g)) for (const k of m[1].matchAll(/'(\w+)'/g)) hot.add(k[1]);
+  for (const m of src.matchAll(/const (?:DIR_OF|TRICK_OF) = \{([^}]*)\}/g)) for (const k of m[1].matchAll(/(\w+):/g)) hot.add(k[1]);
+  for (const k of hot) ok(TOUCH_FOR[k] || ALLOW[k], 'hotkeys', k, 'desktop hotkey with no touch control and no ALLOW reason');
+  ok(hot.size >= 25, 'hotkeys', 'parse', `found only ${hot.size} hotkeys in src/main.js`);
+
+  // ---------------- phone portrait: globe, panel, dialogs, then the park ----------------
+  for (const view of ['portrait', 'landscape']) {
+    const { page, ctx, ins } = await boot(browser, view, view === 'portrait' ? '' : 'city', errors);
+    ok(await page.evaluate(() => document.body.classList.contains('touch')), view, 'body.touch', 'touch layout is off');
+    if (view === 'portrait') {
+      ok(await page.evaluate(() => !document.getElementById('welcome').classList.contains('hide')), view, '#welcome', 'not shown on the first visit');
+      await checkModal(page, view, ins, 'welcome', D.modals.welcome, 'tap');
+      // every panel control the desktop shows: reachable (the bottom sheet scrolls)
+      for (const sel of D.panel) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, sel, b.join('; ')); }
+      // the bottom sheet scrolls instead of squeezing its cards: no card's text spills over the next one
+      const squeezed = await page.evaluate(() => [...document.querySelectorAll('#panel > *')].filter((e) => window.__shown(e) && e.scrollHeight > e.getBoundingClientRect().height + 1)
+        .map((e) => `${window.__name(e)} is ${Math.round(e.getBoundingClientRect().height)}px for ${e.scrollHeight}px of content`));
+      checks++; for (const q of squeezed) gap(view, '#panel', q);
+      // a closed region opens by tap and its parks are reachable
+      const reg = D.panel.find((p) => p.startsWith('details') && p !== D.panel.find((q) => q.startsWith('details')));
+      if (reg) {
+        await page.locator(reg).tap();
+        const first = await page.evaluate((r) => { const e = document.querySelector(r).parentElement.querySelector('.spot'); return e && window.__shown(e) ? window.__probe(e) : ['not shown after tapping its region']; }, reg);
+        ok(!first.length, view, `${reg} first park`, first.join('; '));
+      }
+      for (const [sel, fx] of Object.entries(D.panelFx)) {
+        if (sel === '#spotList [data-id="city"]' || sel === '#playDaily') continue;   // checked below
+        const got = await act(page, sel, 'tap');
+        ok(JSON.stringify(got) === JSON.stringify(fx), view, sel, `tap does ${JSON.stringify(got)}, desktop click ${JSON.stringify(fx)}`);
+        if (got.modals) await checkModal(page, view, ins, got.modals, D.modals[got.modals], 'tap');
+      }
+      // settings: each control reachable and a tap on a switch flips it
+      await page.locator('#mSet').tap();
+      for (const id of ['sBeacons', 'sSound', 'sAutoRes']) {
+        const before = await page.evaluate((id) => document.getElementById(id).checked, id);
+        await page.locator('#' + id).tap();
+        ok(await page.evaluate(([id, b]) => document.getElementById(id).checked !== b, [id, before]), view, '#' + id, 'a tap does not flip it');
+        await page.locator('#' + id).tap();
+      }
+      await page.evaluate(() => window.__reset());
+      // the daily, then back to the globe by tap
+      const fx = await act(page, '#playDaily', 'tap');
+      ok(JSON.stringify(fx) === JSON.stringify(D.panelFx['#playDaily']), view, '#playDaily', `tap does ${JSON.stringify(fx)}, desktop click ${JSON.stringify(D.panelFx['#playDaily'])}`);
+      await page.locator('#tMap').tap();
+      ok(await page.evaluate(() => window.__kickline.g.view === 'globe'), view, '#tMap', 'tap does not go back to the globe');
+      // the loading screen: Cancel by tap
+      await page.evaluate(() => document.getElementById('loading').classList.remove('hide'));
+      ok(JSON.stringify(await modalControls(page, 'loading')) === JSON.stringify(D.loading), view, '#loading', 'controls differ from desktop');
+      const lb = await page.evaluate(() => window.__probe('#lCancel')); ok(!lb.length, view, '#lCancel', lb.join('; '));
+      await page.locator('#lCancel').tap();
+      ok(await page.evaluate(() => document.getElementById('loading').classList.contains('hide')), view, '#lCancel', 'tap leaves the loading screen up');
+      const city = await act(page, '#spotList [data-id="city"]', 'tap');
+      ok(city.view === 'play', view, 'Kickline City', `tap does ${JSON.stringify(city)}`);
+    }
+    await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
+    await page.waitForTimeout(300);
+
+    // touch controls: shown, reachable, and clear of the tools and the HUD
+    ok(await page.evaluate(() => !document.getElementById('touch').classList.contains('hide')), view, '#touch', 'touch controls hidden while playing');
+    const pads = ['#stick', ...['flip', 'shove', 'special', 'grab', 'slide', 'ollie'].map((k) => `#tbtns [data-k="${k}"]`)];
+    for (const sel of pads) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, sel, b.join('; ')); }
+    for (const sel of new Set(Object.values(TOUCH_FOR))) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; ')); }
+    const clash = await page.evaluate(() => {
+      const out = [];
+      const tools = [...document.querySelectorAll('#tools button')].filter((e) => window.__shown(e));
+      const others = [document.getElementById('stick'), ...document.querySelectorAll('#tbtns button'), ...document.querySelectorAll('#hud .tl, #hud .tr, #hCenter')].filter((e) => window.__shown(e));
+      for (const t of tools) for (const o of others) if (window.__overlap(t, o)) out.push(`${window.__name(t)} overlaps ${window.__name(o)}`);
+      // and the thumb controls keep the HUD (spot, timer and goals, score) readable
+      const hud = [...document.querySelectorAll('#hud .tl, #hud .tr, #hCenter')].filter((e) => window.__shown(e));
+      for (const p of [document.getElementById('stick'), ...document.querySelectorAll('#tbtns button')]) for (const o of hud) if (window.__overlap(p, o)) out.push(`${window.__name(p)} overlaps ${window.__name(o)}`);
+      return out;
+    });
+    checks++; for (const c of clash) gap(view, 'layout', c);
+
+    // every HUD tool: shown, reachable, and a tap does what the desktop click does
+    const tools = await idsOf(page, '#tools button');
+    ok(JSON.stringify(tools) === JSON.stringify(D.tools), view, '#tools', `desktop ${D.tools} vs ${tools}`);
+    for (const sel of D.tools) {
+      const b = await page.evaluate((s) => window.__probe(s), sel);
+      if (!ok(!b.length, view, sel, b.join('; '))) continue;
+      if (sel === '#tMap') continue;
+      const got = await act(page, sel, 'tap');
+      ok(JSON.stringify(got) === JSON.stringify(D.toolFx[sel]), view, sel, `tap does ${JSON.stringify(got)}, desktop click ${JSON.stringify(D.toolFx[sel])}`);
+      if (got.modals) await checkModal(page, view, ins, got.modals, D.modals[got.modals], 'tap');
+      await page.evaluate(() => window.__reset());
+      if (sel === '#tLink') await page.waitForTimeout(1700);
+    }
+
+    // the tutorial (Help > Tutorial): its card and Skip button clear of everything
+    await page.evaluate(() => document.getElementById('help').classList.remove('hide'));   // Help itself is checked above
+    await page.locator('#hTut').tap();
+    await page.waitForTimeout(300);
+    for (const sel of ['#tut', '#tutSkip']) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (tutorial)`, b.join('; ')); }
+    const tclash = await page.evaluate(() => [...document.querySelectorAll('#tools button, #stick, #tbtns button')].filter((e) => window.__shown(e) && window.__overlap(e, document.getElementById('tut'))).map((e) => window.__name(e)));
+    ok(!tclash.length, view, '#tut', `overlaps ${tclash}`);
+    await page.locator('#tutSkip').tap();
+    ok(await page.evaluate(() => document.getElementById('tut').classList.contains('hide')), view, '#tutSkip', 'tap leaves the tutorial up');
+
+    // the daily's result card (the daily needs the network, so it is filled the way endDaily fills it)
+    await page.evaluate(() => {
+      document.getElementById('rTitle').textContent = 'Daily #42 done';
+      document.getElementById('rScore').textContent = '12,345';
+      document.getElementById('rBody').innerHTML = '<ul class="goals">' + Array.from({ length: 4 }, (_, i) => `<li class="${i % 2 ? 'ok' : ''}"><span>Goal number ${i + 1} with a longer label</span></li>`).join('') + '</ul>';
+      document.getElementById('rShare').textContent = 'Kickline Daily #42\n12,345 pts\n★★☆\nhttps://kickline.example/#daily';
+      document.getElementById('result').classList.remove('hide');
+    });
+    await checkModal(page, view, ins, 'result', null, 'tap');
+    ok(await page.evaluate(() => window.__kickline.g.view === 'globe'), view, '#rMap', 'tap does not go back to the globe');
+    await ctx.close();
+  }
+  for (const e of errors) gap('page', 'error', e);
+} finally {
+  await browser.close();
+  srv.close();
+}
+if (gaps.length) {
+  console.error(`phone parity: ${gaps.length} gap(s)\n  ` + gaps.join('\n  '));
+  process.exit(1);
+}
+console.log(`phone parity ok: ${checks} checks at 1280x800, 412x923 and 923x412`);

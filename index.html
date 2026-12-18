@@ -120,9 +120,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #tbtns button{height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(16,18,40,.5);font:700 12px "Chakra Petch";user-select:none;-webkit-user-select:none}
 #tbtns .ol{grid-column:1/4;grid-row:3;border-radius:32px;background:rgba(200,255,46,.85);color:#14160a;font-size:16px}
 #tbtns button.on{background:var(--lime);color:#14160a}
-body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:6px}
+body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:4px}
 body.touch #tools button{min-height:40px;min-width:58px;padding:0 6px;font-size:11px}
-body.touch #tools kbd,body.touch #tMark,body.touch #tLink{display:none}
+body.touch #tools kbd{display:none}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
 body.touch #stick{width:128px;height:128px;left:calc(16px + var(--sal))}
 body.touch #knob{width:52px;height:52px;margin:-26px}
@@ -131,8 +131,8 @@ body.touch #tbtns button{height:56px}
 body.touch #feed{display:none}
 body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 /* modals */
-.modal{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.55);z-index:20;padding:16px}
-.modal .glass{width:min(560px,100%);max-height:90vh;overflow:auto;padding:22px}
+.modal{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.55);z-index:20;padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal))}
+.modal .glass{width:min(560px,100%);max-height:calc(90vh - var(--sat) - var(--sab));overflow:auto;padding:22px}
 .modal h2{font-size:28px;margin-bottom:10px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
 .keys kbd{font:700 13px "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 8px;white-space:nowrap}
@@ -174,13 +174,27 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 @media(max-width:760px){
   #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:96vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #hNotes{display:none}
-  #panel{top:auto;left:calc(10px + var(--sal));right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:auto;max-height:46vh}
+  #panel{top:auto;left:calc(10px + var(--sal));right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:auto;max-height:46vh}#panel>*{flex-shrink:0}
   #brand{padding:10px 14px}#brand h1{font-size:26px}#brand p{display:none}
   #hint{display:none}
   #hud .tc{top:calc(70px + var(--sat));min-width:180px}
   #score{font-size:24px}
 }
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
+/* phones (Bradley, Dec 18 2026: "The mobile versions of the projects should be lossless"): every tool a desktop
+   player has stays on screen, clear of the thumb controls, the HUD and the system bars */
+@media(orientation:portrait) and (max-height:880px){body.touch #tools button{min-height:34px}}
+@media(orientation:landscape) and (max-height:500px){
+  body.touch #tools{display:grid;grid-template-columns:repeat(2,58px);top:calc(92px + var(--sat))}
+  body.touch #tbtns{right:calc(140px + var(--sar))}
+  body.touch #hud .tc{top:calc(14px + var(--sat));width:200px}
+  body.touch #meters{width:170px}
+  body.touch #tut{left:calc(156px + var(--sal));right:calc(340px + var(--sar));width:auto;top:auto;bottom:calc(26px + var(--sab));transform:none;padding:10px 12px}
+  body.touch #tut p{font-size:14px}
+  body.touch #unlock{right:auto;left:calc(8px + var(--sal));top:calc(124px + var(--sat));width:min(260px,40vw);padding:9px 12px;transform:translateX(-120%)}
+  body.touch #unlock.show{transform:none}
+  body.touch #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 /* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
 #spotList .spot{height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crew-list>div{height:44px;box-sizing:border-box;white-space:nowrap;overflow:hidden;flex:none}.crew-list>div .btn{min-height:0;height:30px;padding-top:0;padding-bottom:0}
