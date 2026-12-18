@@ -259,6 +259,8 @@ try {
   for (const view of ['portrait', 'landscape']) {
     const { page, ctx, ins } = await boot(browser, view, view === 'portrait' ? '' : 'city', errors);
     ok(await page.evaluate(() => document.body.classList.contains('touch')), view, 'body.touch', 'touch layout is off');
+    // battery: phones start with the 60 fps cap (90-120 Hz screens would draw twice as often)
+    ok(await page.evaluate(() => document.getElementById('sFps').value === '60'), view, '#sFps', 'phone frame cap is not 60 by default');
     if (view === 'portrait') {
       ok(await page.evaluate(() => !document.getElementById('welcome').classList.contains('hide')), view, '#welcome', 'not shown on the first visit');
       await checkModal(page, view, ins, 'welcome', D.modals.welcome, 'tap');

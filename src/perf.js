@@ -39,3 +39,21 @@ export const IDLE_FPS = 15;
 export function shouldDraw(now, lastDraw, idle, fps = IDLE_FPS) {
   return !idle || now - lastDraw >= 1000 / fps - 1;          // 1 ms slack: 60 Hz gives exactly 15
 }
+
+// Battery: a frame-rate cap. Phones with 90-120 Hz screens otherwise draw every refresh, doubling the
+// GPU's work (and heat) for motion the 120 Hz physics already blends smoothly at 60. Draws are paced
+// on a schedule, not 'every Nth refresh', so 90 and 144 Hz screens get the cap too, not 45 or 72.
+export const CAP_SLACK = 1.5;                                  // ms of vsync jitter tolerated
+export class FrameCap {
+  constructor() { this.due = -Infinity; }
+  ok(now, fps) {
+    if (!(fps > 0)) return true;
+    const step = 1000 / fps;
+    if (now < this.due - CAP_SLACK) return false;
+    this.due = now - this.due > step ? now + step : this.due + step;   // fell behind (stall, tab switch): resync
+    return true;
+  }
+}
+// A drawn frame's interval in 60 fps terms, for the res scaler: at a 30 fps cap a GPU that keeps up
+// shows 33 ms gaps, which mean 'on time', not 'slow'.
+export const capOf = (ms, fps) => (fps > 0 && fps < 60 ? (ms * fps) / 60 : ms);
