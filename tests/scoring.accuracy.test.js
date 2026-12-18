@@ -117,7 +117,7 @@ test('combo: base × number of tricks, repeats halve, banks after 1.6 s rolling'
   assert.equal(c.tick(0.5, false), null, 'leaving the ground resets the clock');
   assert.equal(c.tick(1.0, true), null);
   const res = c.tick(COMBO_WINDOW - 1.0, true);
-  assert.deepEqual(res, { label: '360 Kickflip + 50-50 Grind + Manual', base: 3664, mult: 3, value: 10992, count: 3 });
+  assert.deepEqual(res, { label: '360 Kickflip + 50-50 Grind + Manual', base: 3664, mult: 3, value: 10992, count: 3, names: ['360 Kickflip', '50-50 Grind', 'Manual'] });
   assert.equal(c.score, 10992);
   // repeats: 500, 250, 125, 62.5 → 63
   const d = new ComboTracker();

@@ -1,0 +1,359 @@
+// Parties: a group of friends that skates together from park to park.
+// One member is the leader. The leader picks the park (everyone follows) and the session options:
+// a game mode and a length (no time limit by default, or a timed round such as 2 minutes).
+// The party lives in its own room ("party-CODE"), separate from the park room where the riders'
+// ghosts travel, so it survives park changes and the globe. Pure logic: no DOM, injectable clock.
+//
+// Wire messages on the party room (all carry `from` via the transport):
+//   state  { st: { v, leader, place, opts, round } }   leader only; round times are RELATIVE
+//          (startIn / endIn ms from when it was sent), so device clocks never need to agree
+//   hi     { at, score? }                             everyone, on change and every beat
+//   score  { round, pts, best, n }                    cumulative totals for this round (idempotent)
+import { makeInvite } from './session.js';
+
+export const PARTY_MAX = 8;
+export const LENGTHS = [0, 1, 2, 3, 5, 10];          // minutes; 0 = no time limit
+export const MODES = {
+  free: { name: 'Free skate', short: 'Free skate', desc: 'Just skate together. Points are tallied for fun.', unit: 'pts' },
+  points: { name: 'Most points', short: 'Points', desc: 'Every banked combo adds up. Highest total wins.', unit: 'pts' },
+  line: { name: 'Best line', short: 'Best line', desc: 'Only your single best banked combo counts.', unit: 'pts' },
+  tricks: { name: 'Trick hunt', short: 'Trick hunt', desc: 'Most different tricks landed in banked combos.', unit: 'tricks' },
+};
+export const DEFAULT_OPTS = { mode: 'free', minutes: 0 };
+export const ROUND_LEAD = 5000;      // countdown before a round starts
+export const GRACE = 1500;           // late scores still count this long after the clock runs out
+export const JOIN_WAIT = 6000;       // nobody answers a code in this long: the earliest one here leads
+export const BEAT_MS = 2000;
+export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+
+export const partyRoom = (code) => `party-${code}`;
+// the park room a party skates in: one per place the leader picked (seq), so a member who wandered
+// off to another park never shows up as a ghost in the wrong place
+export const partyParkRoom = (code, seq) => `pt-${code}-${seq}`;
+export const lengthLabel = (m) => (m ? `${m} min` : 'No time limit');
+export const cleanOpts = (o = {}) => ({
+  mode: MODES[o.mode] ? o.mode : DEFAULT_OPTS.mode,
+  minutes: LENGTHS.includes(Number(o.minutes)) ? Number(o.minutes) : DEFAULT_OPTS.minutes,
+});
+// a free skate with no time limit needs no round: you just skate
+export const needsRound = (o) => o.mode !== 'free' || o.minutes > 0;
+
+// "#party/CODE" (also accepts lower case) → CODE, else null
+export function parsePartyHash(h) {
+  const m = /^party\/([A-Za-z2-9]{6})$/.exec(String(h || ''));
+  if (!m) return null;
+  const c = m[1].toUpperCase();
+  return CODE_RE.test(c) ? c : null;
+}
+export const newPartyCode = makeInvite;
+
+// what a place looks like on the wire: only what's needed to load it again, nothing else
+export function cleanPlace(p) {
+  if (!p) return null;
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const str = (v, n = 120) => (v == null ? undefined : String(v).slice(0, n));
+  return {
+    key: str(p.key, 200), name: str(p.name) || 'Skatepark', lat: num(p.lat), lon: num(p.lon),
+    id: str(p.id, 200), osm: !!p.osm, featuredId: str(p.featuredId, 80), city: str(p.city), spot: str(p.spot, 80),
+    improvised: !!p.improvised, seq: Math.max(0, Math.floor(num(p.seq))),
+  };
+}
+
+// standard competition ranking (1, 1, 3) on the mode's number; ties keep a stable name order
+export function rankRows(rows, mode) {
+  const val = (r) => (mode === 'line' ? r.best : mode === 'tricks' ? r.n : r.pts);
+  const out = rows.map((r) => ({ ...r, value: val(r) || 0 })).sort((a, b) => b.value - a.value || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
+  out.forEach((r, i) => { r.place = i && r.value === out[i - 1].value ? out[i - 1].place : i + 1; });
+  return out;
+}
+
+// who leads when the leader is gone (or nobody has said yet): the earliest to join, then lowest id
+export function successor(members) {
+  return [...members].sort((a, b) => (a.since || 0) - (b.since || 0) || String(a.id).localeCompare(String(b.id)))[0] || null;
+}
+
+export class Party {
+  constructor(transport, me, opts = {}) {
+    this.t = transport;
+    this.now = opts.now || (() => Date.now());
+    this.code = opts.code || newPartyCode();
+    this.me = { ...me, since: me.since || this.now() };
+    this.onChange = opts.onChange || (() => {});
+    this.creating = !!opts.create;
+    this.peers = new Map();          // id → { id, name, color, since, at }
+    this.state = null;               // { v, leader, place, opts, round }
+    this.round = null;               // local: { id, start, end|null, by, mode, minutes, ended }
+    this.scores = new Map();         // id → { name, pts, best, n } for this.round
+    this.mine = { pts: 0, best: 0, names: new Set() };
+    this.at = null;                  // seq of the party place I'm at (null = not there)
+    this.timers = opts.timers !== false;
+    this.full = false;
+    this.seen = new Set();           // everyone who has been here, so "gone" means really gone
+    this.heard = 0;                  // when the leader last spoke
+    transport.onMessage((m, from) => this.receive(m, from));
+    transport.onPeers((list) => this.syncPeers(list));
+  }
+
+  // ---- membership ----
+  async join() {
+    this.joinedAt = this.now();
+    await this.t.join(partyRoom(this.code), this.me);
+    this.joined = true;
+    if (this.creating) this.lead({ v: 1, leader: this.me.id, place: null, opts: { ...DEFAULT_OPTS }, round: null });
+    else this.sendHi();
+    if (this.timers) this.timer = setInterval(() => this.beat(), BEAT_MS / 2);
+    this.onChange('joined');
+  }
+  leave() {
+    if (this.timer) clearInterval(this.timer);
+    if (this.joined) this.t.leave();
+    this.joined = false; this.peers.clear();
+    this.onChange('left');
+  }
+  members() {
+    const list = [{ ...this.me, at: this.at, you: true }, ...[...this.peers.values()].map((p) => ({ ...p }))];
+    return list.sort((a, b) => (a.since || 0) - (b.since || 0) || String(a.id).localeCompare(String(b.id)));
+  }
+  get count() { return this.peers.size + 1; }
+  get leaderId() { return this.state ? this.state.leader : null; }
+  get isLeader() { return !!this.state && this.state.leader === this.me.id; }
+  get leader() { const id = this.leaderId; return id === this.me.id ? { ...this.me, you: true } : this.peers.get(id) || null; }
+  get place() { return this.state ? this.state.place : null; }
+  get opts() { return this.state ? this.state.opts : { ...DEFAULT_OPTS }; }
+
+  syncPeers(list) {
+    const ids = new Set(list.map((p) => p.id));
+    let changed = false;
+    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); changed = true; }
+    for (const p of list) {
+      if (!p || !p.id || p.id === this.me.id) continue;
+      const cur = this.peers.get(p.id);
+      this.seen.add(p.id);
+      if (!cur) { this.peers.set(p.id, { id: p.id, user: p.user, name: p.name, color: p.color, since: Number(p.since) || 0, at: null }); changed = true; }
+      else if (cur.name !== p.name || cur.color !== p.color) { Object.assign(cur, { name: p.name, color: p.color }); changed = true; }
+    }
+    // the 9th to arrive (by join time) is turned away
+    const rank = this.members().findIndex((m) => m.you);
+    if (rank >= PARTY_MAX && !this.isLeader) { this.full = true; this.onChange('full'); return; }
+    if (changed) {
+      this.checkLeader();
+      if (this.isLeader) this.broadcast();         // newcomers get the state right away
+      this.onChange('peers');
+    }
+  }
+
+  // the leader left: the earliest-joined member takes over, keeping the place, options and round
+  // (a leader we've never seen in the room yet may just be slow to show up: wait for `force`)
+  checkLeader(force = false) {
+    if (!this.state) return;
+    if (this.state.leader === this.me.id || this.peers.has(this.state.leader)) return;
+    if (!force && !this.seen.has(this.state.leader)) return;
+    const next = successor(this.members());
+    if (!next) return;
+    if (next.id === this.me.id) this.lead({ ...this.state, v: this.state.v + 1, leader: this.me.id }, true);
+    else { this.state = { ...this.state, leader: next.id }; this.onChange('leader'); }
+  }
+
+  // per second (timer) or by hand in tests
+  beat() {
+    if (!this.joined) return;
+    const now = this.now();
+    if (!this.state && now - this.joinedAt >= JOIN_WAIT) {
+      // nobody leads this code: the earliest one here starts it up
+      const next = successor(this.members());
+      if (next && next.id === this.me.id) this.lead({ v: 1, leader: this.me.id, place: null, opts: { ...DEFAULT_OPTS }, round: null });
+    }
+    // the leader went quiet and never showed up in the room: treat as gone
+    if (this.state && !this.isLeader && !this.peers.has(this.state.leader) && now - this.heard > 3 * BEAT_MS) this.checkLeader(true);
+    this.roundState();                               // fires 'roundEnd' when the clock runs out
+    if (now - (this.lastBeat || 0) >= BEAT_MS) {
+      this.lastBeat = now;
+      if (this.isLeader) this.broadcast();
+      this.sendHi();
+    }
+  }
+
+  // ---- leader actions ----
+  lead(st, announce = true) {
+    this.state = { ...st, opts: cleanOpts(st.opts) };
+    if (announce) this.broadcast(true);
+    this.onChange('state');
+  }
+  bump(patch) {
+    if (!this.isLeader) return false;
+    this.lead({ ...this.state, ...patch, v: this.state.v + 1 });
+    return true;
+  }
+  // the leader loaded a park: everyone follows (a round in progress is called off)
+  setPlace(place) {
+    if (!this.isLeader) return false;
+    const seq = ((this.state.place && this.state.place.seq) || 0) + 1;
+    this.at = seq;
+    this.clearRound();
+    return this.bump({ place: cleanPlace({ ...place, seq }), round: null });
+  }
+  setOpts(o) {
+    if (!this.isLeader) return false;
+    const next = cleanOpts({ ...this.state.opts, ...o });
+    const ph = this.roundState();
+    if (ph && (ph.phase === 'countdown' || ph.phase === 'live')) return false;   // not mid-round
+    return this.bump({ opts: next });
+  }
+  startRound() {
+    if (!this.isLeader || !this.state.place) return false;
+    const ph = this.roundState();
+    if (ph && ph.phase !== 'over') return false;
+    const o = this.state.opts, now = this.now();
+    const id = `${this.me.id.slice(0, 6)}-${now.toString(36)}`;
+    const start = now + ROUND_LEAD;
+    this.setRound({ id, start, end: o.minutes ? start + o.minutes * 60000 : null, by: this.me.name, mode: o.mode, minutes: o.minutes });
+    return this.bump({ round: this.wireRound() });
+  }
+  // stops the clock now (a no-limit round needs this; a timed one can be cut short)
+  endRound() {
+    if (!this.isLeader || !this.round || this.round.ended) return false;
+    const now = this.now();
+    if (now < this.round.start) { this.clearRound(); return this.bump({ round: null }); }   // called off in the countdown
+    this.round.end = Math.min(this.round.end || Infinity, now);
+    return this.bump({ round: this.wireRound() });
+  }
+  promote(id) {
+    if (!this.isLeader || !this.peers.has(id)) return false;
+    return this.bump({ leader: id });
+  }
+
+  // ---- what everyone sends ----
+  // (force: the leader's own change, sent even when it hands the lead to someone else)
+  broadcast(force = false) {
+    if (!this.joined || !(force || this.isLeader)) return;
+    this.t.send({ type: 'state', st: { ...this.state, round: this.wireRound() } });
+  }
+  wireRound() {
+    const r = this.round; if (!r) return null;
+    const now = this.now();
+    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, by: r.by, mode: r.mode, minutes: r.minutes };
+  }
+  sendHi() {
+    if (!this.joined) return;
+    this.t.send({ type: 'hi', at: this.at });
+    if (this.round && this.round.scored) this.sendScore();
+  }
+  sendScore() {
+    if (!this.joined || !this.round) return;
+    const s = this.scores.get(this.me.id); if (!s) return;
+    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n });
+  }
+  // I loaded the party's place (seq), or left it (null)
+  arrive(seq) { this.at = seq; this.sendHi(); this.onChange('at'); }
+
+  // a combo banked by me: counts only while the round is live
+  bank(res) {
+    const st = this.roundState();
+    if (!st || st.phase !== 'live' || !res) return false;
+    const m = this.mine;
+    m.pts += Math.max(0, Math.round(res.value || 0));
+    m.best = Math.max(m.best, Math.round(res.value || 0));
+    for (const n of res.names || []) m.names.add(n);
+    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size });
+    this.round.scored = true;
+    this.sendScore();
+    this.onChange('score');
+    return true;
+  }
+
+  // ---- receiving ----
+  receive(m, from) {
+    if (!m || !from || from === this.me.id) return;
+    if (m.type === 'state' && m.st) return this.takeState(m.st, from);
+    if (m.type === 'hi') {
+      const p = this.peers.get(from);
+      if (p) { const at = Number.isInteger(m.at) ? m.at : null; if (p.at !== at) { p.at = at; this.onChange('at'); } }
+      // someone new asked: the leader answers straight away
+      if (this.isLeader && (!p || !this.sentTo || !this.sentTo.has(from))) { (this.sentTo = this.sentTo || new Set()).add(from); this.broadcast(); }
+      return;
+    }
+    if (m.type === 'score') {
+      if (!this.round || m.round !== this.round.id) return;
+      const p = this.peers.get(from);
+      const num = (v) => Math.max(0, Math.min(1e8, Math.round(Number(v) || 0)));
+      const prev = this.scores.get(from);
+      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)) };
+      // totals only grow within a round: an older message arriving late can't undo a newer one
+      if (prev && prev.pts > row.pts) return;
+      this.scores.set(from, row);
+      this.onChange('score');
+    }
+  }
+  // a state from the leader. Newer versions win; the same version only from the earlier-joined leader
+  // (two members who both stepped up at once settle on one)
+  takeState(st, from) {
+    const cur = this.state;
+    // only the leader speaks for the party (or the old leader, handing over)
+    if (st.leader !== from && !(cur && cur.leader === from)) return;
+    const sinceOf = (id) => (id === this.me.id ? this.me.since : (this.peers.get(id) || {}).since);
+    if (cur) {
+      if (st.v < cur.v) return;
+      if (st.v === cur.v && cur.leader !== from) {
+        const a = sinceOf(from), b = sinceOf(cur.leader);
+        if (!(a < b || (a === b && from < cur.leader))) return;
+      }
+    }
+    const placeMoved = !cur || (cur.place && cur.place.seq) !== (st.place && st.place.seq);
+    const optsChanged = !cur || JSON.stringify(cur.opts) !== JSON.stringify(cleanOpts(st.opts));
+    const leaderChanged = !cur || cur.leader !== st.leader;
+    const fresh = !cur || st.v !== cur.v || leaderChanged;     // a heartbeat repeats the same version
+    this.heard = this.now();
+    this.state = { v: Number(st.v) || 1, leader: st.leader, place: cleanPlace(st.place), opts: cleanOpts(st.opts), round: null };
+    if (placeMoved && this.at !== null && (!this.state.place || this.at !== this.state.place.seq)) this.at = null;
+    this.takeRound(st.round);
+    if (leaderChanged) this.onChange('leader');
+    if (placeMoved) this.onChange('place');
+    if (optsChanged) this.onChange('opts');
+    if (fresh) this.onChange('state');
+  }
+  takeRound(w) {
+    const now = this.now();
+    if (!w) { if (this.round && !this.round.ended) { this.clearRound(); this.onChange('round'); } return; }
+    const dur = Number(w.minutes) > 0 ? Number(w.minutes) * 60000 : null;
+    if (!this.round || this.round.id !== w.id) {
+      const start = now + (Number(w.startIn) || 0);
+      this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : now + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0 });
+      // joined after a round already finished: show it as over, without announcing a result
+      if (this.round.end != null && now > this.round.end + GRACE) this.round.ended = true;
+      this.onChange('round');
+      return;
+    }
+    // same round: only take a clearly different end (the leader stopped the clock)
+    if (w.endIn != null) {
+      const end = now + Number(w.endIn);
+      if (this.round.end == null || end < this.round.end - 1000) { this.round.end = end; this.onChange('round'); }
+    }
+  }
+  setRound(r) {
+    this.round = { ...r, ended: false, scored: false };
+    this.scores = new Map();
+    this.mine = { pts: 0, best: 0, names: new Set() };
+  }
+  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set() }; }
+
+  // phase, time left and standings; fires 'roundEnd' once when the clock (plus grace) runs out
+  roundState() {
+    const r = this.round; if (!r) return null;
+    const now = this.now();
+    if (!r.ended && r.end != null && now > r.end + GRACE) { r.ended = true; this.onChange('roundEnd'); }
+    const phase = r.ended ? 'over' : now < r.start ? 'countdown' : r.end == null || now < r.end ? 'live' : 'scoring';
+    const left = phase === 'countdown' ? r.start - now : r.end == null ? null : Math.max(0, r.end - now);
+    const elapsed = Math.max(0, Math.min(now, r.end == null ? now : r.end) - r.start);
+    return { phase, left, elapsed, id: r.id, by: r.by, mode: r.mode, minutes: r.minutes, results: this.results(r.mode) };
+  }
+  results(mode = (this.round || {}).mode) {
+    const rows = [];
+    for (const m of this.members()) {
+      const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0 };
+      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, you: !!m.you });
+    }
+    // someone who scored then left still shows
+    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, you: false, gone: true });
+    return rankRows(rows, mode);
+  }
+}
