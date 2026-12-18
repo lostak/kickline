@@ -148,7 +148,7 @@ export function moveBook() {
   add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
   for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
   add('Reverts', 'L right after a vert landing', REVERT);
-  add('Powerslides', 'hold Shift while rolling', POWERSLIDE);
+  add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });
   rows.push({ group: 'Doubles', input: 'same flip input twice in one air', name: 'Double / Triple …', pts: 0 });
@@ -164,13 +164,17 @@ export class ComboTracker {
   get value() { return this.base * this.mult; }
   get label() { return this.tricks.map((t) => t.name).join(' + '); }
 
-  add(trick) {
+  // opts.ground: a trick done rolling on the ground (powerslide) links into the combo but doesn't
+  // restart the combo clock, so the line still banks COMBO_WINDOW after your last real trick
+  // A combo takes one of each ground trick: a second powerslide in the same line adds nothing.
+  add(trick, opts = {}) {
     if (!trick) return null;
+    if (opts.ground && this.tricks.some((t) => t.name === trick.name)) return null;
     // repeats inside one combo are worth less
     const reps = this.tricks.filter((t) => t.name === trick.name).length;
     const t = { ...trick, points: Math.round(trick.points * Math.pow(0.5, reps)) };
     this.tricks.push(t);
-    this.ground = 0;
+    if (!opts.ground) this.ground = 0;
     this.landed.push(trick);
     return t;
   }

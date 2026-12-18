@@ -10,8 +10,10 @@ const GRIND_FRICTION = 0.5;
 const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
 const SAVE_TOLERANCE = 1.3;       // up to here a crooked landing turns into a slide save instead of a bail
 const HARD_IMPACT = 24;           // m/s into the surface = bail
-const SLIDE_DECEL = 7.5;
-const PUMP = 3.4;                 // m/s² gained pumping down a transition          // powerslide braking (m/s²)
+const SLIDE_DECEL = 7.5;           // powerslide braking (m/s²)
+export const SLIDE_MIN_SPEED = 3.5;  // m/s (~13 km/h) to kick the board out into a powerslide
+export const SLIDE_COOLDOWN = 0.8;   // s after one ends before the next can start
+const PUMP = 3.4;                 // m/s² gained pumping down a transition
 
 const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -51,6 +53,12 @@ export function step(world, s, inp, dt) {
   s.time += dt;
   s.dir = inp.dir || 'n';
   if (s.railCooldown > 0) s.railCooldown -= dt;
+  // one powerslide per press of Shift: holding it (down a bowl wall, or pushing back up to speed)
+  // never starts another, so a held Shift can't chain slides into an endless combo
+  if (inp.slide && !s.prevSlide) s.slideArmed = true;
+  if (!inp.slide) s.slideArmed = false;
+  s.prevSlide = !!inp.slide;
+  if (s.slideCool > 0) s.slideCool -= dt;
 
   if (s.bail > 0) {
     s.bail -= dt;
@@ -137,13 +145,13 @@ function groundStep(world, s, inp, dt, ev) {
   if (inp.brake && !s.manual) sp *= Math.exp(-2.4 * dt);
   // powerslide: board kicked sideways, wheels scrubbing. Brakes hard; also how slide saves play out.
   const ps = s.powerslide;
-  if (ps || (inp.slide && Math.abs(sp) > 2.2 && !s.manual)) {
-    if (!ps) { s.powerslide = { time: 0, side: inp.steer < 0 ? -1 : 1 }; ev.push({ type: 'slideStart', name: 'Powerslide' }); }
+  if (ps || (inp.slide && s.slideArmed && !(s.slideCool > 0) && Math.abs(sp) > SLIDE_MIN_SPEED && !s.manual)) {
+    if (!ps) { s.slideArmed = false; s.powerslide = { time: 0, side: inp.steer < 0 ? -1 : 1 }; ev.push({ type: 'slideStart', name: 'Powerslide' }); }
     const p = s.powerslide;
     p.time += dt;
     sp -= Math.sign(sp) * Math.min(Math.abs(sp), (p.auto ? SLIDE_DECEL * 0.5 : SLIDE_DECEL) * dt);
     const over = p.auto ? p.time >= p.auto : !inp.slide || Math.abs(sp) < 0.8;
-    if (over) { s.powerslide = null; ev.push({ type: 'slideEnd', name: p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: p.save ? 100 : 150 }); }
+    if (over) { s.powerslide = null; s.slideCool = SLIDE_COOLDOWN; ev.push({ type: 'slideEnd', name: p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: p.save ? 100 : 150 }); }
   }
   sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + 0.004 * sp * sp) * dt);
   // stopped: pushing always goes the way the board points, so you're back to regular
