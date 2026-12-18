@@ -78,7 +78,25 @@ try {
   assert.equal(r.stillRedraws, 0, 'no level redraws while the box stays put');
   assert.equal(r.moveRedraws, 1, 'one level redraw when the box moves');
   assert.equal(r.enabledAfter, true);
+  // battery: with a menu open the paused scene is drawn at 15 fps, and full rate again once it closes
+  const draws = await page.evaluate(async () => {
+    // count draw requests without drawing, so software GL's frame rate doesn't hide the cap
+    const S = window.__kickline.scene, r0 = S.render; let n = 0;
+    S.render = function () { n++; };
+    const count = async (ms) => { n = 0; const t = performance.now(); await new Promise((r) => setTimeout(r, ms)); return n * 1000 / (performance.now() - t); };
+    const free = await count(1500);
+    const m = document.querySelector('.modal.hide'); m.classList.remove('hide');
+    const menu = await count(2000);
+    m.classList.add('hide');
+    const back = await count(1500);
+    S.render = r0;
+    return { free: +free.toFixed(1), menu: +menu.toFixed(1), back: +back.toFixed(1) };
+  });
+  assert.ok(draws.menu <= 16.5, `menu draws ${draws.menu}/s`);
+  assert.ok(draws.menu >= 5, `menu still redraws (${draws.menu}/s)`);
+  assert.ok(draws.free > 25 && draws.back > 25, `full rate while playing ${JSON.stringify(draws)}`);
   assert.deepEqual(errors, [], 'no page errors');
+  console.log('idle draws', JSON.stringify(draws));
   console.log('shadow smoke ok', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow }));
 } finally {
   await browser.close();

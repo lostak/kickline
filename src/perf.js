@@ -32,3 +32,10 @@ export class ResScaler {
   }
   reset() { this.scale = 1; this.slowT = this.fastT = 0; this.strikes = 0; this.ema = 16.7; this.sinceUp = 99; }
 }
+
+// Battery: behind a menu the world holds still (only clouds drift, and other skaters if there are
+// any), so the scene is drawn at IDLE_FPS instead of the screen's 60-165 Hz.
+export const IDLE_FPS = 15;
+export function shouldDraw(now, lastDraw, idle, fps = IDLE_FPS) {
+  return !idle || now - lastDraw >= 1000 / fps - 1;          // 1 ms slack: 60 Hz gives exactly 15
+}

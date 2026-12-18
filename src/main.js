@@ -1,5 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
-import { ResScaler } from './perf.js';
+import { ResScaler, shouldDraw } from './perf.js';
 import { rampSteer, thumpKick, thumpStep, chaseDistance, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -898,15 +898,17 @@ resize();
 
 const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
-let last = performance.now(), prevPose = null;
+let last = performance.now(), prevPose = null, lastDraw = 0;
 function frame(now) {
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000); last = now;
-  if (g.view === 'play' && settings.autoRes !== false && !document.hidden) { const k = res.sample(raw); if (k != null) scene.setResScale(k); }
+  const modal = g.view === 'play' && anyModal();
+  // menu frames are cheap on purpose (see below): they say nothing about the GPU
+  if (g.view === 'play' && settings.autoRes !== false && !document.hidden && !modal) { const k = res.sample(raw); if (k != null) scene.setResScale(k); }
   g.time += dt;
   if (g.view === 'play' && s && level) {
     let view = s;
-    if (!anyModal()) {
+    if (!modal) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       const inp = readInput(dt);
       const jx = s.pos.x, jz = s.pos.z;
@@ -940,7 +942,8 @@ function frame(now) {
     scene.updateSkater(view, dt);
     crew.tick(s, dt, level.world);
     scene.pulse(g.time);
-    scene.render();
+    const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
+    if (shouldDraw(now, lastDraw, modal && alone)) { scene.render(); lastDraw = now; }
   }
   requestAnimationFrame(frame);
 }
