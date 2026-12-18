@@ -376,3 +376,41 @@ export function signalPhase(tMs, s) {
   const k = s.axis ? (t + SIGNAL_CYCLE / 2) % SIGNAL_CYCLE : t;      // the crossing road runs half a cycle later
   return k < SIGNAL_GREEN ? 'green' : k < SIGNAL_GREEN + SIGNAL_YELLOW ? 'yellow' : 'red';
 }
+
+/**
+ * Corner furniture: a fire hydrant at the curb just past one crossing of each junction (North America),
+ * and trash cans at the back of the sidewalk at junctions with a major road. Kept off driveways
+ * (cuts) and wherever ok(x, z) says no. Returns { hydrants: [{ x, z }], bins: [{ x, z }] }.
+ */
+export function cornerFurniture(roads, js, { region = 'na', ok = () => true, cuts = null, max = 300 } = {}) {
+  const hydrants = [], bins = [];
+  const onCut = (ri, s, side) => cuts && cuts[ri] && cuts[ri].some(([c0, c1, sd]) => sd === side && c0 < s + 1 && c1 > s - 1);
+  const place = (j, a, along, off, sideHint) => {
+    const r = roads[a.ri], s = a.s + a.dir * along;
+    const room = a.dir > 0 ? a.total - a.s : a.s;
+    if (room < along + 1) return null;
+    const p = pointAlong(r, s);
+    // the side of this way the furniture stands on (+1 = right of the way's direction)
+    const side = sideHint;
+    const x = p.x - p.dz * side * off, z = p.z + p.dx * side * off;
+    if (onCut(a.ri, s, side) || !ok(x, z)) return null;
+    return { x, z };
+  };
+  for (const j of js) {
+    if (hydrants.length + bins.length >= max) break;
+    const h = H(`${Math.round(j.x)},${Math.round(j.z)}`);
+    const arms = j.arms.filter((a) => roads[a.ri].hw >= 2.5 && crossedWidth(roads, j, a) > 0);
+    if (!arms.length) continue;
+    if (region === 'na') {
+      const a = arms[h % arms.length], side = (h >>> 4) % 2 ? 1 : -1;
+      const q = place(j, a, crossingAt(roads, j, a) + CROSSWALK_W / 2 + 2, roads[a.ri].hw + 0.45, side);
+      if (q) hydrants.push(q);
+    }
+    if (j.major) {
+      const a = arms[(h >>> 8) % arms.length], side = (h >>> 12) % 2 ? 1 : -1;
+      const q = place(j, a, crossingAt(roads, j, a) + CROSSWALK_W / 2 + 3.5, roads[a.ri].hw + SIDEWALK_W - 0.45, side);
+      if (q) bins.push(q);
+    }
+  }
+  return { hydrants, bins };
+}
