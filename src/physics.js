@@ -315,6 +315,7 @@ export const WALL_MIN_SPEED = 3;      // m/s along the ground to stick
 export const WALL_MAX_INTO = 0.75;    // fraction of your speed heading into the wall (steeper bounces off)
 export const WALL_GRAV = 0.45;        // share of gravity you feel on the wall
 export const WALL_MAX_T = 1.4;        // s at most on one wall
+export const WALL_MIN_RUN = 0.9;      // m of wall ahead of you needed to stick
 export const WALL_GAP = 0.25;         // m from the face to the rider's centre
 function wallNormalAt(world, x, z, vx, vz) {
   const e = 0.2;
@@ -323,6 +324,14 @@ function wallNormalAt(world, x, z, vx, vz) {
   if (gl > 1e-6) return v3(-gx / gl, 0, -gz / gl);
   const hv = Math.hypot(vx, vz);
   return hv > 1e-6 ? v3(-vx / hv, 0, -vz / hv) : null;
+}
+// Is there WALL_MIN_RUN of face (rising 0.7 m above p) ahead along the ride direction?
+export function wallRunsAhead(world, p, w, along) {
+  const al = Math.hypot(along.x, along.z) || 1, ax = along.x / al, az = along.z / al;
+  for (const d of [0, WALL_MIN_RUN * 0.5, WALL_MIN_RUN]) {
+    if (world.height(p.x - w.x * 0.45 + ax * d, p.z - w.z * 0.45 + az * d) < p.y + 0.7) return false;
+  }
+  return true;
 }
 function tryWallride(world, s, prev, ev) {
   const a = s.air;
@@ -337,6 +346,9 @@ function tryWallride(world, s, prev, ev) {
   const top = world.height(s.pos.x - w.x * 0.45, s.pos.z - w.z * 0.45);
   if (top < s.pos.y + 0.7) return false;
   const along = v3(s.vel.x + w.x * into, 0, s.vel.z + w.z * into);
+  // and long enough to ride: the face carries on WALL_MIN_RUN ahead of you (a lamp post or sign pole
+  // is a bounce, not a wallride)
+  if (!wallRunsAhead(world, s.pos, w, along)) return false;
   endGrab(s);
   s.wallride = { w, t: 0, name: WALLRIDE.name, pts: WALLRIDE.pts };
   // the wheels are on the face, so your centre rides WALL_GAP out from it (and you leave the wall

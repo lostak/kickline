@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { createSkater, step, emptyInput, G, WALL_GRAV, WALL_MAX_T, WALL_GAP } from '../src/physics.js';
+import { createSkater, step, emptyInput, G, WALL_GRAV, WALL_MAX_T, WALL_GAP, wallRunsAhead } from '../src/physics.js';
 import { scoreHold, WALLRIDE, moveBook } from '../src/tricks.js';
 import { buildSkater, wallUp } from '../src/render.js';
 
@@ -91,4 +91,31 @@ test('on the model: the board stands up against the wall, wheels toward it', () 
   const bodyUp = new THREE.Vector3(0, 1, 0).transformDirection(sk.parts.body.matrixWorld);
   assert.ok(bodyUp.y > 0.65, `body up·sky ${bodyUp.y.toFixed(2)} (board ${up.y.toFixed(2)})`);
   assert.ok(bodyUp.x < -0.4, 'leaning out from the wall');
+});
+
+test('a 28 cm street pole is a bounce, not a wallride; a parked car (4.4 m) can be ridden', () => {
+  // a pole: 0.28 m square, 6 m tall, its face at x = 5 (z −0.14..0.14); a car: 1.8 × 4.4 m, 1.5 m tall
+  const pole = (x, z) => (x > 5 && x < 5.28 && Math.abs(z - 1.78) < 0.14 ? 6 : 0);
+  const car = (x, z) => (x > 5 && x < 6.8 && z > 0.5 && z < 4.9 ? 1.5 : 0);
+  for (const [H2, want] of [[pole, false], [car, true]]) {
+    const wd = { size: 1000, round: false, rails: [], height: H2, normal: () => ({ x: 0, y: 1, z: 0 }) };
+    const s = createSkater(wd, { x: 4.4, z: 0, yaw: Math.atan2(2, 6), speed: 0 });
+    s.vel = { x: 2, y: 0, z: 6 };
+    const evs = [];
+    for (let i = 0; i < 30; i++) evs.push(...step(wd, s, { ...emptyInput(), ollie: true }, DT));
+    for (let i = 0; i < 300; i++) evs.push(...step(wd, s, emptyInput(), DT));
+    assert.equal(evs.some((e) => e.type === 'wallStart'), want, want ? 'car side rides' : 'pole bounces');
+  }
+});
+
+test('the wall-length gate on its own: a pole face fails, a car side and a building pass', () => {
+  const pole = { height: (x, z) => (x > 5 && x < 5.28 && Math.abs(z) < 0.14 ? 6 : 0) };
+  const car = { height: (x, z) => (x > 5 && x < 6.8 && z > -0.5 && z < 4 ? 1.5 : 0) };
+  const wall = { height: (x) => (x > 5 ? 4 : 0) };
+  const p = { x: 4.75, y: 0.3, z: 0 }, w = { x: -1, y: 0, z: 0 }, along = { x: 0, y: 0, z: 6 };
+  assert.equal(wallRunsAhead(pole, p, w, along), false);
+  assert.equal(wallRunsAhead(car, p, w, along), true);
+  assert.equal(wallRunsAhead(wall, p, w, along), true);
+  assert.equal(wallRunsAhead(car, { ...p, y: 1 }, w, along), false, 'too high up the car side: it does not rise 0.7 m above you');
+  assert.equal(wallRunsAhead(car, { ...p, z: 3.5 }, w, along), false, 'at the end of the car: no run left');
 });
