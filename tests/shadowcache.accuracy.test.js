@@ -64,7 +64,8 @@ test('the snap key only changes when the rider crosses a grid line', () => {
 function fakeRenderer() {
   const log = [];
   const R = {
-    log, autoClear: true, rt: null, fail: false,
+    log, autoClear: true, rt: null, fail: false, glErrors: [],
+    getContext: () => ({ getError: () => (R.glErrors.length ? R.glErrors.shift() : 0) }),
     shadowMap: { enabled: true },
     getRenderTarget: () => R.rt,
     setRenderTarget: (t) => { R.rt = t; },
@@ -230,4 +231,24 @@ test('each skater gets its own patch, and a huge mover falls back to one full co
   cache.prepare(); cache.prepare();
   const last = R.log.filter((e) => e.pass === 'copy').at(-1);
   assert.equal(last.region, null, 'whole-map copy when patches would cover most of it');
+});
+
+test('a GPU whose depth copy fails (GL error) turns the cache off instead of leaving shadow trails', () => {
+  const { R, cache, sun } = rig();
+  cache.prepare();
+  R.glErrors = [0, 1282];                       // nothing stale, then INVALID_OPERATION after the copy
+  const warn = console.warn; console.warn = () => {};
+  try { assert.equal(cache.prepare(), false); } finally { console.warn = warn; }
+  assert.equal(cache.enabled, false); assert.equal(sun.shadow.autoUpdate, true, "three's own shadow pass takes over");
+});
+
+test('an old unrelated GL error is drained first, and checks stop after a few frames', () => {
+  const { R, cache } = rig();
+  R.glErrors = [1280];                          // left over from something else
+  assert.equal(cache.prepare(), true);
+  assert.equal(cache.enabled, true);
+  for (let i = 0; i < 6; i++) cache.prepare();
+  assert.equal(cache.checks, 0, 'no getError (a GPU sync) once the copies proved fine');
+  R.glErrors = [1282, 1282]; cache.prepare();
+  assert.equal(cache.enabled, true);
 });
