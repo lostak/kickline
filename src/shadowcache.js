@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 export const SNAP_TEXELS = 192;       // grid step in shadow texels (8.4 m with a 90 m, 2048 map)
+export const Z_STEPS = 4;             // along the light the grid is 4x coarser (34 m)
 export const DYN_LAYER = 5;           // layer the moving casters join for the overlay pass
 export const PROBE_LAYER = 6;         // nothing lives here: a main pass on it draws no objects
 
@@ -24,12 +25,13 @@ export function shadowAxes(offset) {
   return { x, y: cross(z, x), z };
 }
 
-// Snap the follow point p to multiples of `step` along the shadow camera's axes.
-export function snapShadow(p, offset, step) {
+// Snap the follow point p to multiples of `step` across the shadow image, and of `zStep` along
+// the light (that axis only shifts depth, and the camera's 260 m depth range has room to spare).
+export function snapShadow(p, offset, step, zStep = step * Z_STEPS) {
   const { x, y, z } = shadowAxes(offset), d = [p.x, p.y, p.z];
-  const a = Math.round(dot(d, x) / step), b = Math.round(dot(d, y) / step), c = Math.round(dot(d, z) / step);
-  const s = [0, 1, 2].map((i) => (x[i] * a + y[i] * b + z[i] * c) * step);
-  return { x: s[0], y: s[1], z: s[2], key: `${a},${b},${c}|${offset.x},${offset.y},${offset.z}|${step}` };
+  const a = Math.round(dot(d, x) / step), b = Math.round(dot(d, y) / step), c = Math.round(dot(d, z) / zStep);
+  const s = [0, 1, 2].map((i) => (x[i] * a + y[i] * b) * step + z[i] * c * zStep);
+  return { x: s[0], y: s[1], z: s[2], key: `${a},${b},${c}|${offset.x},${offset.y},${offset.z}|${step},${zStep}` };
 }
 
 export class ShadowCache {

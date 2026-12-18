@@ -1,0 +1,83 @@
+// Shadow cache check on real WebGL (headless Chromium, software GL): with the level's shadows cached
+// and only the rider redrawn each frame, every pixel matches three's own full shadow pass, the rider's
+// shadow is really there, and the level is redrawn only when the shadow box moves a grid step.
+// Run: npm run test:browser   (needs `playwright` + its Chromium; CI installs them, npm test does not)
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await page.addInitScript(() => {
+    // medium: sun shadows on (1024 map), no post pass; fixed resolution so frames compare
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', autoRes: false }));
+    const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
+    globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
+  });
+  await page.goto(`${origin}/#city`);
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline.scene.shadowCache.stats.frames > 5, null, { timeout: 20000 });
+  const r = await page.evaluate(() => {
+    const S = window.__kickline.scene, R = S.renderer, gl = R.getContext(), C = S.shadowCache;
+    const W = R.domElement.width, H = R.domElement.height;
+    const grab = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+    const diff = (X, Y) => { let n = 0, mx = 0; for (let i = 0; i < X.length; i += 4) { const d = Math.max(Math.abs(X[i] - Y[i]), Math.abs(X[i + 1] - Y[i + 1]), Math.abs(X[i + 2] - Y[i + 2])); if (d > 2) n++; if (d > mx) mx = d; } return { px: n, max: mx }; };
+    const out = { size: [W, H], shadows: R.shadowMap.enabled && S.sun.castShadow, enabled: C.enabled, steps: [] };
+    const root = S.skater.root, p0 = root.position.clone();
+    for (const dx of [0, 0.5, 1.1, 1.9]) {
+      root.position.set(p0.x + dx, p0.y, p0.z - dx * 0.4); root.updateMatrixWorld(true);
+      S.render(); const cached = grab();
+      C.enabled = false; S.render(); const full = grab(); C.enabled = true;
+      out.steps.push(diff(cached, full));
+    }
+    // the rider's shadow is really drawn by the overlay: turning it off changes the frame
+    const parts = []; root.traverse((o) => { if (o.isMesh && o.castShadow) parts.push(o); });
+    S.render(); const withRider = grab();
+    parts.forEach((o) => { o.castShadow = false; }); S.render(); const without = grab(); parts.forEach((o) => { o.castShadow = true; });
+    out.riderShadow = diff(withRider, without);
+    // standing still: no level redraws; moving the box a full grid step: exactly one
+    root.position.copy(p0); S.render();
+    const r0 = C.stats.refreshes; for (let i = 0; i < 10; i++) S.render();
+    out.stillRedraws = C.stats.refreshes - r0;
+    const step = (S.sun.shadow.camera.right - S.sun.shadow.camera.left) / S.sun.shadow.mapSize.x * 192;
+    S.followShadow({ x: p0.x + step * 1.6, y: p0.y, z: p0.z }); S.render(); S.render();
+    out.moveRedraws = C.stats.refreshes - r0;
+    out.enabledAfter = C.enabled;
+    return out;
+  });
+  assert.equal(r.shadows, true, 'medium quality has sun shadows');
+  assert.equal(r.enabled, true, 'shadow cache running');
+  for (const s of r.steps) assert.ok(s.px === 0, `cached frame differs from the full shadow pass: ${JSON.stringify(r.steps)}`);
+  assert.ok(r.riderShadow.px > 20, `rider shadow drawn (${r.riderShadow.px} px)`);
+  assert.equal(r.stillRedraws, 0, 'no level redraws while the box stays put');
+  assert.equal(r.moveRedraws, 1, 'one level redraw when the box moves');
+  assert.equal(r.enabledAfter, true);
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('shadow smoke ok', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow }));
+} finally {
+  await browser.close();
+  srv.close();
+}

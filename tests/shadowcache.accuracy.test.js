@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER } from '../src/shadowcache.js';
+import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, Z_STEPS } from '../src/shadowcache.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const OFFSETS = [new THREE.Vector3(-80, 40, -30), new THREE.Vector3(35, 75, -45)];   // dusk, day
@@ -31,8 +31,12 @@ test('snapped centres sit on a whole-texel grid and stay within half a step of t
         const t = dot(d, ax[k]) / texel;
         assert.ok(Math.abs(t - Math.round(t)) < 1e-6, 'whole texels along ' + k);
         const off = dot([p.x - q.x, p.y - q.y, p.z - q.z], ax[k]);
-        assert.ok(Math.abs(off) <= step / 2 + 1e-9, 'rider within half a step along ' + k);
+        const s = k === 'z' ? step * Z_STEPS : step;
+        assert.ok(Math.abs(off) <= s / 2 + 1e-9, 'rider within half a step along ' + k);
       }
+      // the rider is always well inside the 90 m box, so nothing near them loses its shadow
+      const across = Math.hypot(dot([p.x - q.x, p.y - q.y, p.z - q.z], ax.x), dot([p.x - q.x, p.y - q.y, p.z - q.z], ax.y));
+      assert.ok(across <= step / Math.SQRT2 + 1e-9 && 45 - across > 39, 'at least 39 m of shadow around the rider');
     }
   }
 });
@@ -47,8 +51,9 @@ test('the snap key only changes when the rider crosses a grid line', () => {
   }
   // the path's extent along the image axes bounds the number of grid lines it can cross
   const ax = shadowAxes(o), dir = [0.8, 0, 0.6];
-  const lines = ['x', 'y', 'z'].reduce((n, k) => n + Math.ceil(Math.abs(dot(dir, ax[k])) * 100 / step) + 1, 0);
+  const lines = ['x', 'y', 'z'].reduce((n, k) => n + Math.ceil(Math.abs(dot(dir, ax[k])) * 100 / (k === 'z' ? step * Z_STEPS : step)) + 1, 0);
   assert.ok(changes > 0 && changes <= lines, `${changes} refreshes for 100 m (max ${lines})`);
+  assert.ok(changes <= 20, `${changes} level redraws per 100 m skated, was one every frame`);
   assert.notEqual(snapShadow({ x: 0, y: 0, z: 0 }, OFFSETS[0], step).key, snapShadow({ x: 0, y: 0, z: 0 }, OFFSETS[1], step).key, 'a new sun means new shadows');
 });
 
