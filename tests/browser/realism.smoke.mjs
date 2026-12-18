@@ -125,11 +125,22 @@ try {
     const noon = sc.updateSky(true, clock), noonLum = meanLum(); snap('noon');
     clock = Date.parse('2026-06-22T03:15:00Z'); sc.updateSky(true, clock); snap('golden');
     clock = Date.parse('2026-06-22T07:00:00Z');
-    const night = sc.updateSky(true, clock), nightLum = meanLum(); snap('night');
+    const night = sc.updateSky(true, clock), nightLum = meanLum(), nightLamp = sc.lampGlass ? sc.lampGlass.emissiveIntensity : null; snap('night');
+    // facade glass: some windows of the 3-storey block across the street light up warm at night, none by day
+    const warm = () => {
+      sc.camera.position.set(45, 5, 38); sc.camera.lookAt(45, 5, 60); sc.camera.updateMatrixWorld(); sc.render();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 150 && px[i] > px[i + 2] + 50) n++;
+      return n / (w * h);
+    };
+    const windowsNight = warm();
+    clock = Date.parse('2026-06-21T19:55:00Z'); sc.updateSky(true, clock);
+    const windowsDay = warm();
     sc.skyNow = null;
-    const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), sc.lampGlass ? sc.lampGlass.emissiveIntensity : null], lamps: lvl.lamps.length };
+    const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), nightLamp], lamps: lvl.lamps.length };
     return {
-      ...street, lawnJag: +jag.toFixed(2), sky, shots, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
+      ...street, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
@@ -149,13 +160,16 @@ try {
   assert.ok(out.crown.leafy > 0.4, `the crown fills the view (${out.crown.leafy})`);
   assert.ok(out.crown.grain > 0.3, `leaf clumps break up the light (grain ${out.crown.grain})`);
   assert.ok(out.crown.edges > 1.8, `ragged outline (${out.crown.edges} leaf/sky changes per row)`);
+  // lit windows: 0.002 of the frame at night here (0 with the window glow off), none by day
+  assert.ok(out.windows.night > 0.0008, `windows lit at night (${out.windows.night})`);
+  assert.equal(out.windows.day, 0, 'no lit windows by day');
   if (out.sky.lamps) assert.ok(out.sky.night[2] > 2, 'street lamps lit at night');
   if (process.env.REALISM_SHOTS) {
     const fs = await import('node:fs');
     for (const [k, v] of Object.entries(out.shots)) fs.writeFileSync(`${process.env.REALISM_SHOTS}/${k}.jpg`, Buffer.from(v.split(',')[1], 'base64'));
   }
   assert.deepEqual(errors, []);
-  console.log('realism smoke ok', JSON.stringify({ crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
+  console.log('realism smoke ok', JSON.stringify({ windows: out.windows, crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
 } finally {
   await browser.close();
   srv.close();
