@@ -173,6 +173,31 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb) {
   }
 }
 
+// Up close the satellite photo is a blur (each pixel is 25-50 cm). Add fine world-space detail on top of
+// it, by what the photo shows there: grass blades and clumps where it is green, grit and cracks where it is
+// paved. Fades out with distance, so far ground keeps the photo as is. Shader only: no extra geometry.
+function groundDetail(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 c0 = diffuseColor.rgb;
+        float near = 1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition));
+        if (near > 0.0) {
+          float green = smoothstep(0.015, 0.06, c0.g - max(c0.r, c0.b) * 0.92);
+          vec2 p = vWp.xz;
+          float blade = kH(floor(p * 38.0)) * 0.6 + kH(floor(p * 17.0) + 5.0) * 0.4;
+          float clump = kN(p * 1.3) * 0.6 + kN(p * 4.1) * 0.4;
+          vec3 grass = c0 * (0.72 + 0.5 * blade) * (0.85 + 0.3 * clump);
+          grass = mix(grass, grass * vec3(1.08, 1.0, 0.72), smoothstep(0.65, 0.9, kN(p * 0.35 + 7.0)) * 0.6);
+          float grit = kH(floor(p * 60.0)); float crack = smoothstep(0.035, 0.0, abs(kN(p * 0.9) - 0.5)) * 0.25;
+          vec3 paved = c0 * (0.9 + 0.18 * grit) * (1.0 - crack) * (0.94 + 0.12 * kN(p * 2.3));
+          diffuseColor.rgb = mix(c0, mix(paved, grass, green), near * (1.0 - vConc));
+        } }`);
+  };
+  return mat;
+}
+
 // Asphalt in the shader (world space): aggregate grain, darker wheel tracks, patches and wear.
 function asphaltMaterial(mat) {
   mat.onBeforeCompile = (sh) => {
@@ -339,6 +364,7 @@ export class Scene3D {
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
     concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc');
+    if (tex) groundDetail(mat);
     const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
     const hb = (x, z) => w.height(x, z, true);
     const nat = (x, z) => w.natural(x, z);
@@ -1362,7 +1388,7 @@ const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const PALETTES = {
   house: ['#e8e0cf', '#d8c3a5', '#f0ebe0', '#c9b79c', '#b8c4c9', '#e3d3b8', '#a8705a', '#d9cbb0', '#c7a98a', '#eae4d6'],
-  apartments: ['#b8836a', '#a86f58', '#c9b39a', '#d6cbb8', '#9b6a55', '#cfc4b0', '#b9a48d'],
+  apartments: ['#b8836a', '#c9b39a', '#d6cbb8', '#e4dccb', '#cfc4b0', '#b9a48d', '#d9cfc0', '#9b6a55', '#c8c2b4'],
   shop: ['#e6e1d6', '#d4c8b2', '#c9c3b8', '#b7a48c', '#e9e2d0', '#a9b2b8'],
   office: ['#c9ccd0', '#b9bfc6', '#d5d2cb', '#aeb6bf'],
   civic: ['#b07a5c', '#c4a07e', '#d8cfbd', '#a86b52', '#cbbfa6'],
