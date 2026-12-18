@@ -44,6 +44,7 @@ export class ShadowCache {
     this.rects = [];                  // texel boxes the movers covered in the last overlay
     this.depth = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
     this.stats = { refreshes: 0, frames: 0 };
+    this.checks = 4;                  // frames whose depth copies are checked for GL errors
   }
 
   invalidate() { this.dirty = true; }
@@ -77,8 +78,12 @@ export class ShadowCache {
       const stale = this.dirty || !sh.map || sh.map !== this.map || sig !== this.sig || !this.cache
         || this.cache.width !== sh.map.width || this.cache.height !== sh.map.height;
       sh.autoUpdate = false;
+      const gl = this.checks > 0 && R.getContext ? R.getContext() : null;
+      if (gl) for (let i = 0; i < 8 && gl.getError() !== 0; i++);      // drain older errors
       if (stale) this.refresh(dyn, sig);
       else this.restore();
+      // a GPU that can't blit depth fails silently: the rider's old shadows would never be erased
+      if (gl) { this.checks--; const e = gl.getError(); if (e !== 0) throw new Error(`GL error ${e} copying shadow depth`); }
       this.overlay(dyn);
       this.rects = this.footprints(dyn);
       this.stats.frames++;
