@@ -94,6 +94,7 @@ export const LIPS = {
   l: { name: 'Disaster', pts: 500 }, r: { name: 'Blunt to Fakie', pts: 600 },
 };
 export const REVERT = { name: 'Revert', pts: 150 };
+export const WALLRIDE = { name: 'Wallride', pts: 400 };
 export const POWERSLIDE = { name: 'Powerslide', pts: 150 };
 export const SLIDE_SAVE = { name: 'Slide Save', pts: 100 };
 
@@ -204,6 +205,7 @@ export function moveBook() {
   add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
   for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
   add('Reverts', 'L right after a vert landing', REVERT);
+  add('Wallrides', 'ollie into a wall at a shallow angle; Space again to wallie off', WALLRIDE);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });

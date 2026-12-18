@@ -337,6 +337,10 @@ function handle(evs) {
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
         g.live = ev.name; sound.grind(true, ev.rail); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(ev.name, ev.time, ev.pts)); break;
+      case 'wallStart':
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
+        g.live = ev.name; sound.clack(); break;
+      case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
       case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'lipStart': g.live = ev.name; combo.hold = true; sound.stall(); break;
@@ -569,7 +573,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
-    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
+    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['M', 'Back to the globe'], ['H', 'This help']];
   $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
@@ -903,7 +907,7 @@ function frame(now) {
         if (checkGoals(daily, g.daily.done, null, combo.score).length) { renderGoals(); toast('Goal done', 'good'); }
         if (g.daily.t <= 0) endDaily();
       }
-      sound.roll(s.grounded && !s.grind && s.bail <= 0 ? Math.hypot(s.vel.x, s.vel.z) : 0);
+      sound.roll((s.grounded && !s.grind && s.bail <= 0) || s.wallride ? Math.hypot(s.vel.x, s.vel.z) : 0);
       // concrete joints go clack-clack under the wheels on flat ground (feel.js)
       if (s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);

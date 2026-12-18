@@ -1212,6 +1212,10 @@ export function stepSlam(sl, dt, world, g = 12.5) {
   return sl;
 }
 
+// Up direction of the board on a wallride: the wall's normal tipped back 20° toward the sky.
+export const WALL_TILT = 1.22;
+export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(WALL_TILT), z: w.z * Math.sin(WALL_TILT) }; }
+
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
@@ -1299,7 +1303,8 @@ export function buildSkater(look = {}) {
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
   // slams: the board shoots off on its own (thrown on, bouncing, spinning, rolling out) while the
   // rider goes down toward where they were heading; both come back together when you get up
-  let slam = null, slamB = 0, wheelA = 0, wheelW = 0;
+  let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
+  const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, slideA = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let leanA = 0, leanYaw = null, spinL = 0;
@@ -1342,7 +1347,8 @@ export function buildSkater(look = {}) {
   function update(s, dt, world) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
-    const n = s.grounded && !s.grind ? world.normal(s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
+    // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
+    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind ? world.normal(s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
     qn.setFromUnitVectors(up, new THREE.Vector3(n.x, n.y, n.z));
     // powerslide: swing the board across the travel line
     const ps = s.powerslide;
@@ -1355,7 +1361,7 @@ export function buildSkater(look = {}) {
     // its trucks and the body takes the rest.
     const lw = carveLean(s, dt, world);
     if (lw) { qz.setFromAxisAngle(FWD_Z, -lw * 0.3); target.multiply(qz); }
-    tilt.quaternion.slerp(target, Math.min(1, dt * (s.grounded ? 18 : 8)));
+    tilt.quaternion.slerp(target, Math.min(1, dt * (s.grounded || s.wallride ? 18 : 8)));
     // flips
     board.rotation.set(0, 0, 0);
     // the pop: the back foot snaps the tail down and the board pivots up off it, nose high, then
@@ -1486,7 +1492,7 @@ export function buildSkater(look = {}) {
     // wheels turn with the ground speed and keep spinning (slowing) in the air
     {
       const fwd = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
-      if (s.grounded && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
+      if ((s.grounded || s.wallride) && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
       else wheelW *= Math.exp(-(s.grind || s.powerslide ? 6 : 0.6) * dt);
       wheelA = (wheelA + wheelW * dt) % (Math.PI * 2);
       for (const wh of wheels) wh.rotation.x = wheelA;
@@ -1496,6 +1502,15 @@ export function buildSkater(look = {}) {
     }
     // feet last, once the board and body are posed: on the deck over the bolts, following the board
     // (but not into a flip: they kick off and tuck), and the push foot on its stroke beside the board
+    // wallride: the board stands on the wall but the rider stays much closer to upright, hips out
+    // over the board and knees bent, so the body is turned back 60% of the way toward the sky
+    wallW += ((s.wallride ? 1 : 0) - wallW) * Math.min(1, dt * 12);
+    if (wallW > 1e-3) {
+      vWall.set(0, 1, 0).applyQuaternion(qa.copy(tilt.quaternion).invert());
+      qWall.setFromUnitVectors(Y_AX, vWall); qa.identity().slerp(qWall, 0.6 * wallW);
+      body.quaternion.premultiply(qa);
+      body.position.y -= 0.12 * wallW;
+    }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
     const pushing = pw > 0.001;
     for (let i = 0; i < 2; i++) {
