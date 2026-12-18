@@ -966,16 +966,18 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
     const w = this.world, pos = [], col = [], conc = [];
-    const shade = { sidewalk: [0.74, 0.73, 0.7], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0;
     const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { col.push(...cl); conc.push(cc); } };
     for (const sb of geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
-      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' ? 1 : 0;      // poured concrete, with joints
-      const top = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + sb.h, p.z]);
+      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' ? 1 : 0;      // poured concrete, with joints
+      // curb ramps (and their warning pads) slope: a height per corner
+      const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
       for (let i = 1; i < n - 1; i++) { tri(top[0], top[i + 1], top[i], cl); tri(top[0], top[i], top[i + 1], cl); }
       const dark = cl.map((c) => c * 0.82);
+      if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);

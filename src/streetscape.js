@@ -118,6 +118,25 @@ export function junctions(roads) {
 
 const oneway = (t) => t.oneway === 'yes' || t.oneway === '1' || t.oneway === '-1' || t.junction === 'roundabout';
 
+// Widest street crossing this arm (its own other half doesn't count), and how far from the junction centre
+// the crossing (crosswalk, curb ramps) sits along the arm.
+export function crossedWidth(roads, j, a) {
+  return Math.max(...j.arms.filter((b) => b.ri !== a.ri && Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7).map((b) => roads[b.ri].hw), 0);
+}
+export function crossingAt(roads, j, a) { return crossedWidth(roads, j, a) + SIDEWALK_W * 0.5 + CROSSWALK_W / 2; }
+
+// Arc-length spans (per road) where a crossing meets the sidewalks: curb ramps go there, at every junction
+// corner (painted or not), like real streets.
+export function crossingSpans(roads, js) {
+  const spans = roads.map(() => []);
+  for (const j of js) for (const a of j.arms) {
+    if (!crossedWidth(roads, j, a)) continue;
+    const c = a.s + a.dir * crossingAt(roads, j, a);
+    spans[a.ri].push([c - CROSSWALK_W / 2, c + CROSSWALK_W / 2]);
+  }
+  return spans;
+}
+
 /**
  * Painted crossings at junctions. Junctions with a major road are painted, quiet residential ones are not
  * (as in most cities). North America: ladder bars across major roads, two lines across side streets, and a
@@ -134,8 +153,7 @@ export function crosswalks(roads, js, region = 'na', ok = () => true) {
       const r = roads[a.ri], t = r.tags || {};
       if (r.hw < 2.5) continue;
       // the street being crossed: arms not running the same line as this one (its own other half)
-      const others = Math.max(...j.arms.filter((b) => b.ri !== a.ri && Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.7).map((b) => roads[b.ri].hw), 0);
-      const d = others + SIDEWALK_W * 0.5 + CROSSWALK_W / 2;
+      const d = crossingAt(roads, j, a);
       const room = a.dir > 0 ? a.total - a.s : a.s;
       if (room < d + CROSSWALK_W) continue;
       const p = pointAlong(r, a.s + a.dir * d);
