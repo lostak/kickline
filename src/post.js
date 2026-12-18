@@ -32,6 +32,9 @@ export class Post {
     this.r = renderer;
     const opt = { type: THREE.HalfFloatType, depthBuffer: false };
     this.main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    // only the colour is read after the scene pass: resolving the MSAA depth too cost ~2.3 ms a
+    // frame on an Intel iGPU (measured with GPU timer queries) and changed no pixel
+    this.main.resolveDepthBuffer = false; this.main.resolveStencilBuffer = false;
     this.a1 = new THREE.WebGLRenderTarget(1, 1, opt); this.c1 = new THREE.WebGLRenderTarget(1, 1, opt);
     this.a2 = new THREE.WebGLRenderTarget(1, 1, opt); this.c2 = new THREE.WebGLRenderTarget(1, 1, opt);
     const mk = (fs, u, tm = false) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped: tm });
