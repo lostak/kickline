@@ -3,7 +3,7 @@ import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
-import { forward } from './physics.js';
+import { forward, rideNormal } from './physics.js';
 import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
@@ -1599,7 +1599,7 @@ export function buildSkater(look = {}) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
-    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind ? world.normal(s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
+    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
     // the board tips onto the surface through a follower with capped speed and acceleration: a ramp
     // is met in one smooth motion, and a one-frame kink in the ground (a ledge edge) barely shows
     const ns = followTilt(tiltSm, n, dt, s.grounded || s.wallride);

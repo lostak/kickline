@@ -128,8 +128,63 @@ function softEdge(world, s, dt, ev) {
   if (!s.edgeWarned) { s.edgeWarned = true; ev.push({ type: 'edge' }); }
 }
 
+// The surface you ride on, ignoring a wall or a ledge drop right beside you. The world's own normal
+// takes the height a few cm either side; at the foot of a wall (or a ledge's edge) one of those
+// lands on the wall top, and the "surface" comes out vertical: a rider skating along a building was
+// drawn lying on its side and launched up the wall (Bradley's phone video, Dec 18 2026). A sample
+// that jumps more than RIDE_DISC from the centre while its opposite doesn't is a wall or an edge,
+// not the surface: the plane on the other side is carried across it instead.
+export const RIDE_DISC = 0.15, RIDE_FLAT = 0.02;   // m over the 3 cm sample step (RIDE_FLAT ≈ 34°)
+export function rideNormal(world, x, z) {
+  const e = 0.03, h0 = world.height(x, z);
+  // only beside flat-ish ground (the other side within RIDE_FLAT): on a steep transition running
+  // up into vert, the steep sample is the ramp itself and stays
+  // (walls only, the sample jumping UP: a drop beside you, a ledge's edge or a quarter pipe's lip
+  // seen from the ramp, is real: it's what launches you)
+  let wall = false;
+  const side = (a, b) => {
+    if (a > RIDE_DISC && Math.abs(b) < RIDE_FLAT) { a = -b; wall = true; }
+    else if (b > RIDE_DISC && Math.abs(a) < RIDE_FLAT) { b = -a; wall = true; }
+    return a - b;
+  };
+  const hx = side(world.height(x + e, z) - h0, world.height(x - e, z) - h0);
+  const hz = side(world.height(x, z + e) - h0, world.height(x, z - e) - h0);
+  if (!wall) return world.normal(x, z);           // no wall beside you: the world's own normal
+  const l = Math.hypot(hx, 2 * e, hz);
+  return { x: -hx / l, y: 2 * e / l, z: -hz / l };
+}
+// Room round the rider on the ground: a wall (anything over STEP_UP above you) closer than
+// WALL_CLEAR pushes you out of it at up to WALL_PUSH_V, so you skate along a wall, never inside its foot.
+export const WALL_CLEAR = 0.18, WALL_PUSH_V = 2.4, WALL_SLAM = 7;
+function keepClear(world, s, dt, n) {
+  if (n.y < 0.9) return;                         // riding a transition: the steep bit ahead is the ramp
+  let px = 0, pz = 0, minGap = WALL_CLEAR;
+  for (const [dx, dz] of CLEAR_DIRS) {
+    if (world.height(s.pos.x + dx * WALL_CLEAR, s.pos.z + dz * WALL_CLEAR) - s.pos.y <= STEP_UP) continue;
+    // how close: halve in to find the wall's face
+    let lo = 0, hi = WALL_CLEAR;
+    for (let k = 0; k < 4; k++) { const m = (lo + hi) / 2; if (world.height(s.pos.x + dx * m, s.pos.z + dz * m) - s.pos.y > STEP_UP) hi = m; else lo = m; }
+    // a wall is a jump in height across its face, not a steep ramp rising out of the flat
+    if (world.height(s.pos.x + dx * (hi + 0.02), s.pos.z + dz * (hi + 0.02)) - world.height(s.pos.x + dx * Math.max(0, hi - 0.03), s.pos.z + dz * Math.max(0, hi - 0.03)) < RIDE_DISC) continue;
+    const need = WALL_CLEAR - hi;
+    px -= dx * need; pz -= dz * need; minGap = Math.min(minGap, hi);
+  }
+  const d = Math.hypot(px, pz);
+  if (d < 1e-4) return;
+  const k = Math.min(1, WALL_PUSH_V * dt / d);
+  const nx = s.pos.x + px * k, nz = s.pos.z + pz * k, h = world.height(nx, nz);
+  if (Math.abs(h - s.pos.y) > STEP_UP) return;                     // nowhere better to go
+  s.pos.x = nx; s.pos.z = nz; s.pos.y = h;
+  // and stop rolling into it: keep only the part of your speed along the wall
+  const ux = px / d, uz = pz / d, into = s.vel.x * ux + s.vel.z * uz;
+  // right up against it (half the clearance), stop rolling into it; harder than WALL_SLAM, wallHit slams you
+  if (into < 0 && -into <= WALL_SLAM && minGap < WALL_CLEAR / 2) { s.vel.x -= into * ux; s.vel.z -= into * uz; }
+}
+const CLEAR_DIRS = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.sin(i * Math.PI / 4), Math.cos(i * Math.PI / 4)]);
+
 function groundStep(world, s, inp, dt, ev) {
-  const n = world.normal(s.pos.x, s.pos.z);
+  keepClear(world, s, dt, rideNormal(world, s.pos.x, s.pos.z));
+  const n = rideNormal(world, s.pos.x, s.pos.z);
   const steerScale = Math.max(0.65, n.y);         // carve: you can still turn up on the wall
   const w = -inp.steer * turnRate(Math.hypot(s.vel.x, s.vel.y, s.vel.z), steerScale);
   s.yaw = wrapAngle(s.yaw + w * dt);
@@ -232,7 +287,7 @@ function moveGrounded(world, s, n, dt, ev) {
   }
   const bump = h - s.pos.y > 0.08 && h - predY > 0.1;
   s.pos = v3(nx, h, nz);
-  const n2 = world.normal(nx, nz);
+  const n2 = rideNormal(world, nx, nz);
   const speed = len(s.vel) * (bump ? 0.88 : 1);
   s.vel = scale(norm(tangent(s.vel, n2)), speed);
 }
@@ -245,7 +300,7 @@ function wallHit(world, s, nx, nz, ev) {
   const w = v3(-gx / gl, 0, -gz / gl);            // points away from the wall
   const into = dot(s.vel, w);
   if (into < 0) {
-    if (-into > 7) { startBail(s, ev, 'Slammed into a wall'); s.vel = scale(w, 1.5); return; }
+    if (-into > WALL_SLAM) { startBail(s, ev, 'Slammed into a wall'); s.vel = scale(w, 1.5); return; }
     s.vel = scale(add(s.vel, scale(w, -1.3 * into)), 0.7);
   }
   ev.push({ type: 'bump' });
@@ -412,7 +467,7 @@ function leaveWall(s, ev, popped) {
 }
 
 function land(world, s, h, ev, bailing) {
-  const n = world.normal(s.pos.x, s.pos.z);
+  const n = rideNormal(world, s.pos.x, s.pos.z);
   s.pos.y = h;
   const impact = -dot(s.vel, n);
   s.vel = tangent(s.vel, n);
@@ -484,7 +539,7 @@ function recover(world, s, ev) {
   s.pos.y = world.height(s.pos.x, s.pos.z);
   s.grounded = true;
   s.air = null;
-  const n = world.normal(s.pos.x, s.pos.z);
+  const n = rideNormal(world, s.pos.x, s.pos.z);
   if (n.y < 0.7) { // don't respawn on a wall: slide to the fall line's bottom direction
     s.yaw = Math.atan2(-n.x, -n.z);
   }
