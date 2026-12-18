@@ -48,16 +48,31 @@ export function within(around, c, r) {
 }
 
 const KEY = /^[a-z0-9-]{1,40}$/;
-export async function loadBaked(key, { signal, ms = 5000, base = new URL('../data/places/', import.meta.url) } = {}) {
-  if (!key || !KEY.test(key)) return null;
+// One download per bake in flight: a link straight into a park starts it while the game is still
+// starting up (place.warmPlace), and loadPlace's own call joins it instead of asking again.
+const inflight = new Map();
+async function fetchBaked(url, ms) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  const stop = () => c.abort(); if (signal) signal.addEventListener('abort', stop, { once: true });
   try {
-    const r = await fetch(new URL(key + '.json', base), { signal: c.signal });
+    const r = await fetch(url, { signal: c.signal });
     if (!r.ok) return null;
     return unpackPlace(await r.json());
-  } catch (e) { if (signal && signal.aborted) throw e; return null; }
-  finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', stop); }
+  } catch { return null; }
+  finally { clearTimeout(t); }
+}
+export function loadBaked(key, { signal, ms = 5000, base = new URL('../data/places/', import.meta.url) } = {}) {
+  if (!key || !KEY.test(key)) return Promise.resolve(null);
+  if (signal && signal.aborted) return Promise.reject(new Error('aborted'));
+  const url = String(new URL(key + '.json', base));
+  let p = inflight.get(url);
+  if (!p) { p = fetchBaked(url, ms); inflight.set(url, p); p.finally(() => inflight.delete(url)); }
+  if (!signal) return p;
+  // a cancelled load stops waiting at once (the shared download itself carries on for whoever joined)
+  return new Promise((ok, no) => {
+    const stop = () => no(new Error('aborted'));
+    signal.addEventListener('abort', stop, { once: true });
+    p.then((v) => { signal.removeEventListener('abort', stop); ok(v); });
+  });
 }
 
 // Which featured parks a bake run works on, in order: the named ones always; otherwise parks with no

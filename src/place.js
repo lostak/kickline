@@ -3,7 +3,7 @@ import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js'
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, prefetch } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch } from './geodata.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
@@ -211,19 +211,30 @@ export async function pickImagery(sharpP, quickP, grace = QUICK_GRACE) {
 }
 const sleepOr = (p, ms) => new Promise((r) => { const t = setTimeout(() => r(null), ms); p.then((v) => { clearTimeout(t); r(v); }, () => { clearTimeout(t); r(null); }); });
 const distM = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111320;
+// Start a park's downloads early: its baked map data, the photo tiles (coarse ones first, for the quick
+// photo) and the terrain tiles go into the browser's caches while other work happens, and the real
+// loaders then find them there. loadPlace does this first thing; a link straight into a park does it
+// at the very top of main.js, so the downloads overlap the game starting up (scene, shaders, menus).
+// A featured or indexed park is centred within ~half its size of its pin (PIN_SLACK); a clicked point
+// can be up to the search radius away.
+export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, bake = null, quick = true } = {}) {
+  if (bake) loadBaked(bake).catch(() => {});        // shared with loadPlace's own call while in flight
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 0;
+  const slack = id || bake ? PIN_SLACK : 150;
+  let n = 0;
+  if (quick) n += prefetch(quickTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'high');
+  n += prefetch(terrainTilesNear(lat, lon, radius + 20, slack), signal, 'high');
+  n += prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'low');
+  return n;
+}
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, quick = true } = opts;
+  // the park lookup (or the bake download) takes a moment: start on the tiles the park is sure to need
+  warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick });
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
   if (bake) progress('Finding the park in OpenStreetMap');
   const baked = bake ? await loadBaked(bake, { signal }) : null;
-  // the park lookup can take seconds when Overpass is busy: start on the photo tiles the park is sure
-  // to need meanwhile (the real load then finds them in the browser's cache). A park from the index is
-  // centred within ~half its size of its pin; a clicked point can be up to the search radius away.
   const pinned = !baked && Number.isFinite(lat) && Number.isFinite(lon), slack = id ? PIN_SLACK : 150, t0 = Date.now();
-  if (pinned) {
-    if (quick) prefetch(quickTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'high');
-    prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'low');
-  }
   // the neighbourhood query too: ask for it around the pin (a little wider, to cover wherever the park
   // turns out to be) at the same time as the lookup, instead of one after the other
   const earlyCtl = pinned ? new AbortController() : null;

@@ -112,17 +112,29 @@ test('loadPlace starts the photo tiles before the park lookup answers, and each 
   });
 });
 
-test('baked featured parks skip the early tiles (their outline is known at once, the real load starts straight away)', async () => {
+test('baked featured parks warm their tiles alongside the bake download: every warmed photo tile is one the real load needs, one bake request', async () => {
   const f0 = makeFrame(40.75, -73.99, 0), g = (x, z) => f0.toGeo(x, z);
-  const park = { type: 'way', id: 7171, tags: { leisure: 'skatepark' }, geometry: [g(-20, -12), g(20, -12), g(20, 12), g(-20, 12), g(-20, -12)] };
+  // the park's outline is centred 30 m off the pin and turned: the real load's range differs a little
+  const park = { type: 'way', id: 7171, tags: { leisure: 'skatepark' }, geometry: [g(10, -2), g(50, 8), g(46, 30), g(6, 20), g(10, -2)] };
   const bakedDoc = packPlace({ key: 'early-baked', lat: 40.75, lon: -73.99, radius: 1300, park, around: [], date: '2026-12-18' });
   await withFetch(async (url) => {
-    if (url.includes('data/places/')) return json(bakedDoc);
+    if (url.includes('data/places/')) { await sleep(20); return json(bakedDoc); }
     if (url.includes('/api/interpreter')) return json({ elements: [] });
     return new Response('', { status: 404 });
   }, async (calls) => {
-    const lv = await loadPlace({ id: null, name: 'Baked', lat: 40.75, lon: -73.99 }, { radius: 200, bake: 'early-baked' });
+    const lv = await loadPlace({ id: null, name: 'Baked', lat: 40.75, lon: -73.99 }, { radius: 200, bake: 'early-baked', quick: false });
     assert.equal(lv.osmId, 'way/7171', 'the baked park was used');
-    assert.equal(calls.filter((c) => c.url.includes('arcgisonline')).length, 0);
+    assert.equal(calls.filter((c) => c.url.includes('data/places/')).length, 1, 'one bake download');
+    const bakeAt = calls.findIndex((c) => c.url.includes('data/places/'));
+    const early = calls.filter((c) => c.url.includes('arcgisonline') && c.opts.priority === 'low');
+    assert.ok(early.length > 0, 'photo tiles warmed');
+    assert.ok(early[0].t < calls[bakeAt].t + 15, 'warmed while the bake was still downloading (it answers after 20 ms)');
+    const real = imageryTiles(lv.frame, 210, 19, 4096);
+    for (const c of early) {
+      const [z, y, x] = c.url.split('/tile/')[1].split('/').map(Number);
+      assert.ok(inRange({ z, x, y }, real), `warmed ${z}/${x}/${y} is one the real load needs`);
+    }
+    const terr = calls.filter((c) => c.url.includes('elevation-tiles-prod'));
+    assert.ok(terr.length >= 1 && terr[0].opts.priority === 'high', 'terrain tiles warmed at high priority');
   });
 });

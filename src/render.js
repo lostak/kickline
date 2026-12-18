@@ -549,7 +549,13 @@ export class Scene3D {
 
   // Image-based lighting from our own sky: rails, glass towers and glossy decks reflect the real sky
   // colours, and shadowed sides pick up soft sky light. Baked once per mood (a few ms), not per frame.
-  bakeEnvironment() {
+  // Asking only marks it due: the bake itself runs in the next render(), so the start-up mood, the
+  // settings and the real sky of a park link (all before the first frame) cost one bake, not three,
+  // and none at all while the game is still starting (the scene isn't drawn until you skate).
+  bakeEnvironment() { this.envDue = true; }
+  bakeDue() { if (this.envDue) { this.envDue = false; this.bakeEnvironmentNow(); } }
+  bakeEnvironmentNow() {
+    this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase;
     if (this.settings && this.settings.quality === 'low') { this.scene.environment = null; return; }
     try {
@@ -1435,6 +1441,7 @@ export class Scene3D {
 
   render() { if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky(false, this.skyNow ? this.skyNow() : Date.now());     // skyNow: a fixed clock for tests
+    this.bakeDue();
     FOLIAGE_TIME.value = performance.now() / 1000;
     if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.shadowCache.prepare();

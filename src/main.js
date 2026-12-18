@@ -16,7 +16,7 @@ import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
-import { loadPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
+import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { ATTRIBUTION } from './geodata.js';
 import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
@@ -44,6 +44,11 @@ const prog = new Progress(store.get('progress', null));   // XP, achievements, g
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
 $('loadbar').style.width = '35%';
+
+// a link straight into a featured park: start its downloads (bake, photo, terrain) now, before the
+// scene, shaders and menus are built (~1 s on a phone); skatePlace's load then finds them in the caches
+const placeOpts = () => { const lite = coarse || settings.quality === 'low'; return { imageryZoom: settings.quality === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
+{ const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
 
 const scene = new Scene3D($('c'), settings);
 
@@ -217,8 +222,7 @@ async function skatePlace(p, mode) {
   try {
     const lite = coarse || settings.quality === 'low';
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
-      signal: ctrl.signal, progress, imageryZoom: settings.quality === 'low' ? 18 : 19,
-      radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096, surroundR: lite ? 800 : 1300,
+      signal: ctrl.signal, progress, ...placeOpts(), surroundR: lite ? 800 : 1300,
       bake: p.featuredId || null,                    // featured parks load their baked map data, no Overpass
     });
     if (ctrl.signal.aborted) return;

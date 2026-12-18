@@ -261,12 +261,22 @@ function loadImage(url, signal, ms = 12000, priority = null) {
 const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 // Terrain heights (metres above sea level) on a grid around the frame origin.
-export async function loadTerrain(frame, R, signal) {
-  const z = 15;
+const TERRAIN_Z = 15;
+// the z15 Terrarium tiles a terrain of half-size R in `frame` reads
+export function terrainTileRange(frame, R) {
+  const z = TERRAIN_Z;
   const pts = [frame.toGeo(-R, -R), frame.toGeo(R, -R), frame.toGeo(-R, R), frame.toGeo(R, R)];
   const px = pts.map((p) => lonToPx(p.lon, z)), py = pts.map((p) => latToPx(p.lat, z));
-  const tx0 = Math.floor(Math.min(...px) / 256), tx1 = Math.floor(Math.max(...px) / 256);
-  const ty0 = Math.floor(Math.min(...py) / 256), ty1 = Math.floor(Math.max(...py) / 256);
+  return { z, tx0: Math.floor(Math.min(...px) / 256), tx1: Math.floor(Math.max(...px) / 256), ty0: Math.floor(Math.min(...py) / 256), ty1: Math.floor(Math.max(...py) / 256) };
+}
+// ...and their URLs for a park somewhere within `slack` metres of (lat, lon), to fetch ahead
+export function terrainTilesNear(lat, lon, R, slack = 0) {
+  const { z, tx0, tx1, ty0, ty1 } = terrainTileRange(makeFrame(lat, lon, 0), R + slack), out = [];
+  for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) out.push(tileUrl(TERRAIN_URL, z, tx, ty));
+  return out;
+}
+export async function loadTerrain(frame, R, signal) {
+  const { z, tx0, tx1, ty0, ty1 } = terrainTileRange(frame, R);
   const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
   // decode the PNG bytes ourselves: canvas reads can be noised by privacy browsers (Brave), and one
   // flipped bit is a 256 m spike. Canvas is only the fallback for browsers without DecompressionStream.
@@ -415,9 +425,19 @@ export function imageryTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150
 // Warm the browser's HTTP cache (Esri tiles are cacheable for a day) so the real load finds them.
 // priority: 'high' for the few tiles the quick photo needs, 'low' for the many sharp ones, so on a
 // phone link the quick photo isn't stuck behind a megabyte of sharp tiles.
+// Fetch into the HTTP cache ahead of the real loader. A URL already fetched ahead in the last
+// PREFETCH_TTL ms is skipped (a park link warms the same tiles loadPlace asks for again).
+export const PREFETCH_TTL = 120000;
+const prefetched = new Map();
 export function prefetch(urls, signal, priority = 'auto') {
-  for (const u of urls) fetch(u, { signal, mode: 'cors', credentials: 'same-origin', priority }).then((r) => r.arrayBuffer()).catch(() => {});
-  return urls.length;
+  const now = Date.now();
+  let n = 0;
+  for (const u of urls) {
+    if (now - (prefetched.get(u) || -Infinity) < PREFETCH_TTL) continue;
+    prefetched.set(u, now); n++;
+    fetch(u, { signal, mode: 'cors', credentials: 'same-origin', priority }).then((r) => r.arrayBuffer()).catch(() => { prefetched.delete(u); });
+  }
+  return n;
 }
 // The coarse tiles (drop zooms up) the quick photo of a park near (lat, lon) will use, before the
 // lookup says where exactly: they cover the square of half-size R + slack, a handful of tiles.
