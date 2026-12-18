@@ -11,6 +11,7 @@ import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSI
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
+import { startSW } from './swclient.js';
 import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
@@ -100,7 +101,9 @@ const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
 // ---------------- globe + panel ----------------
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
 const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { $('gStatus').textContent = t; }, lazy: !!location.hash.slice(1) });
-const globeUp = () => globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; });
+const globeUp = () => globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
+// instant repeat visits: the game's files and map tiles come from the service worker's cache
+const sw = startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
@@ -230,6 +233,7 @@ async function skatePlace(p, mode) {
     scene.setLevel(level);
     startSpot(level.spot, mode);
     crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
+    sw.check(6000);                                  // look for a game update once the park is up
     // the neighbourhood arrives after you've started skating
     if (lv.surroundP) {
       const mine = level;
@@ -246,6 +250,7 @@ async function skatePlace(p, mode) {
 $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').classList.add('hide'); if (g.view !== 'play') globeUp(); };
 
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
+  sw.check(6000);
   if (!city) city = { world: createWorld(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
   level = city;
   prog.visit('city:' + spotId);
