@@ -76,9 +76,17 @@ try {
       };
     };
     const at = shot([0.01, 30, 40], [0, 0, 40]);
+    const street = { asphalt: at(-6, 41.8), line: at(-6, 40), sidewalk: at(-6, 40 + 4.5 + 1.1) };
+    // up close on the flat-painted lawn: the ground shader adds grass detail, so pixels vary
+    const lawn = shot([-85, 2.5, -78], [-85, 0, -86]);
+    // neighbouring samples 4 cm apart: the photo alone barely changes over that, grass blades do
+    const ls = []; for (let i = 0; i < 60; i++) { const [r, g, b] = lawn(-86.2 + i * 0.04, -85.6); ls.push(0.299 * r + 0.587 * g + 0.114 * b); }
+    let jag = 0; for (let i = 1; i < ls.length; i++) jag += Math.abs(ls[i] - ls[i - 1]);
+    jag /= ls.length - 1;
     return {
+      ...street, lawnJag: +jag.toFixed(2),
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
-      asphalt: at(-6, 41.8), line: at(-6, 40), sidewalk: at(-6, 40 + 4.5 + 1.1), roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
+      roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
   });
   // trees: the crowns along z = 54 became trees there; nothing on the street, the lawn or the park
@@ -89,8 +97,9 @@ try {
   assert.ok(out.line[0] > 120 && out.line[1] > 80 && out.line[2] < out.line[0] * 0.6, `yellow centre line ${out.line}`);
   assert.ok(lum(out.sidewalk) > lum(out.asphalt) + 40, `sidewalk ${out.sidewalk} brighter than asphalt ${out.asphalt}`);
   assert.ok(out.sidewalks >= 2);
+  assert.ok(out.lawnJag > 2, `grass detail up close (pixel-to-pixel change ${out.lawnJag})`);
   assert.deepEqual(errors, []);
-  console.log('realism smoke ok', JSON.stringify({ trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk }));
+  console.log('realism smoke ok', JSON.stringify({ trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag }));
 } finally {
   await browser.close();
   srv.close();
