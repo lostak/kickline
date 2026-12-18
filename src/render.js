@@ -572,6 +572,22 @@ export class Scene3D {
     } catch (e) { this.scene.environment = null; }
   }
 
+  // The sharp photo arrived after the quick one (place.js loadImageryQuick): same extent and uv, so only
+  // the texture's picture changes, no geometry is rebuilt. Returns whether a texture used the old one.
+  sharpen(oldCanvas, canvas) {
+    const t = this.texCache && this.texCache.get(oldCanvas);
+    if (!t) return false;
+    t.image = canvas; t.needsUpdate = true;
+    this.texCache.delete(oldCanvas); this.texCache.set(canvas, t);
+    return true;
+  }
+  // more trees for the current level (the ones read from the sharp photo, after the start)
+  addTrees(trees) {
+    if (!this.L || !trees || !trees.length) return;
+    this.buildTrees({ trees });
+    if (this.shadowCache) this.shadowCache.invalidate();
+  }
+
   // One GPU texture per imagery canvas. Ground and roofs (and the far ring and its roofs) drape the same
   // aerial photo; each used to get its own CanvasTexture, i.e. a second upload of up to 4096² RGBA with
   // mipmaps (~85 MB of GPU memory, and a hitch while it uploads). Cleared with the level.

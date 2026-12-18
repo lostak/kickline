@@ -234,6 +234,17 @@ async function skatePlace(p, mode) {
     startSpot(level.spot, mode);
     crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
     sw.check(6000);                                  // look for a game update once the park is up
+    // started on the quick photo: the sharp one (and the trees read from it) swap in when they land
+    if (lv.later) {
+      const mine = level, quickCanvas = lv.imagery.canvas;
+      lv.later.then((L) => {
+        if (!L || level !== mine || ctrl.signal.aborted) return;
+        mine.geo.imagery = L.imagery;
+        scene.sharpen(quickCanvas, L.imagery.canvas);
+        scene.addTrees(L.trees);
+        mine.geo.trees = (mine.geo.trees || []).concat(L.trees);
+      });
+    }
     // the neighbourhood arrives after you've started skating
     if (lv.surroundP) {
       const mine = level;

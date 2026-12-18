@@ -90,7 +90,8 @@ test('loadPlace starts the photo tiles before the park lookup answers, and each 
   }, async (calls) => {
     const lv = await loadPlace({ id: null, name: 'Early', lat: LAT, lon: LON }, { radius: 200 });
     assert.equal(lv.osmId, 'way/6161');
-    const tiles = calls.filter((c) => c.url.includes('arcgisonline'));
+    // the sharp tiles (the quick photo's coarse ones go first, high priority: tests/imagery.quick.test.js)
+    const tiles = calls.filter((c) => c.url.includes('arcgisonline') && c.opts.priority === 'low');
     assert.ok(tiles.length >= 4, `photo tiles prefetched (${tiles.length})`);
     assert.ok(tiles.every((c) => c.t < q1Done), 'all of them before the park lookup answered');
     assert.equal(tiles[0].opts.mode, 'cors', 'same request mode as the game\'s <img crossOrigin> so the cache entry is reused');
@@ -102,7 +103,7 @@ test('loadPlace starts the photo tiles before the park lookup answers, and each 
     // a park picked from the index (id known) sits near its pin, so a wider circle starts early
     const before = calls.length;
     await loadPlace({ id: 'way/6161', name: 'Early', lat: LAT, lon: LON }, { radius: 200 });
-    const run = calls.slice(before), more = run.slice(0, run.findIndex((c) => !c.url.includes('arcgisonline')));   // the burst before the lookup
+    const run = calls.slice(before), more = run.slice(0, run.findIndex((c) => !c.url.includes('arcgisonline'))).filter((c) => c.opts.priority === 'low');   // the burst before the lookup
     assert.ok(more.length > tiles.length, `indexed park: ${more.length} early tiles vs ${tiles.length} for a clicked point`);
     for (const c of more) {
       const [z, y, x] = c.url.split('/tile/')[1].split('/').map(Number);

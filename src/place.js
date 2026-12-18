@@ -3,7 +3,7 @@ import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js'
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, imageryTilesNear, prefetch } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, prefetch } from './geodata.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
@@ -186,9 +186,20 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 // did when Overpass failed) and the query finishes in the background into the cache for the next visit.
 // It used to be one after another: up to ~75 s on a busy Overpass day in New York.
 export const AROUND_DEADLINE = 10000;
+export const QUICK_GRACE = 250;   // ms the sharp photo gets after the quick one before we start without it
+// which photo to start on: the sharp one if it's in (or lands within `grace` ms of the quick one),
+// else the quick one; whichever exists if the other failed
+export async function pickImagery(sharpP, quickP, grace = QUICK_GRACE) {
+  if (!quickP) return sharpP;
+  const [which, v] = await Promise.race([sharpP.then((x) => ['sharp', x]), quickP.then((x) => ['quick', x])]);
+  if (which === 'sharp') return v || quickP;
+  if (!v) return sharpP;
+  return (await sleepOr(sharpP, grace)) || v;
+}
+const sleepOr = (p, ms) => new Promise((r) => { const t = setTimeout(() => r(null), ms); p.then((v) => { clearTimeout(t); r(v); }, () => { clearTimeout(t); r(null); }); });
 const distM = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111320;
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null } = opts;
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, quick = true } = opts;
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
   if (bake) progress('Finding the park in OpenStreetMap');
   const baked = bake ? await loadBaked(bake, { signal }) : null;
@@ -196,7 +207,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // to need meanwhile (the real load then finds them in the browser's cache). A park from the index is
   // centred within ~half its size of its pin; a clicked point can be up to the search radius away.
   const pinned = !baked && Number.isFinite(lat) && Number.isFinite(lon), slack = id ? PIN_SLACK : 150, t0 = Date.now();
-  if (pinned) prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal);
+  if (pinned) {
+    if (quick) prefetch(quickTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'high');
+    prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'low');
+  }
   // the neighbourhood query too: ask for it around the pin (a little wider, to cover wherever the park
   // turns out to be) at the same time as the lookup, instead of one after the other
   const earlyCtl = pinned ? new AbortController() : null;
@@ -223,6 +237,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     : loadAround(c, radius * 1.15, signal, progress, { deadline, ...(useEarly ? { big: early.p.then((els) => (els && !els.failed ? within(els, c, radius * 1.15) : els)), since: t0 } : {}) });
   const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
   const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
+  const quickP = quick ? loadImageryQuick(frame, radius + 10, imageryZoom, signal, maxTexture).catch(keep) : null;
   const imageryP = loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
   const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
   const farP = surroundR > radius ? loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(keep) : null;
@@ -243,7 +258,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     }).catch(() => null);
   }
   progress('Satellite imagery');
-  const imagery = await imageryP;
+  // skate on the quick photo if the sharp one is still coming (QUICK_GRACE ms more is worth waiting
+  // for); the sharp photo and the trees read from it follow in `later`
+  const imagery = await pickImagery(imageryP, quickP, QUICK_GRACE);
+  if (signal && signal.aborted) throw new Error('aborted');
   let surround = null, tileBuildings = [];
   if (surroundP && !near) {
     progress('Building the neighbourhood');
@@ -276,8 +294,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) lvl = re;
     }
   }
-  const trees = imagery ? lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 })).concat(canopyTrees(lvl, imagery, radius)) : lvl.trees;
-  return { ...lvl, trees, imagery, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
+  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 }));
+  const sharp = imagery && !imagery.quick;
+  const trees = sharp ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
+  const later = imagery && imagery.quick ? imageryP.then((full) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
+  return { ...lvl, trees, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
