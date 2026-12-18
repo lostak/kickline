@@ -44,7 +44,7 @@ try {
   await page.goto(`${origin}/#city`);
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
   const st = await page.evaluate(() => { const k = window.__kickline; return { spot: k.level.spot.id, spots: k.world.spots.length, score: k.combo.score, grounded: k.s.grounded }; });
-  assert.deepEqual(st, { spot: 'harbor-plaza', spots: 7, score: 0, grounded: true });
+  assert.deepEqual(st, { spot: 'harbor-plaza', spots: 11, score: 0, grounded: true });
   // frames are running: the clock inside the game advances
   const t0 = await page.evaluate(() => window.__kickline.g.time);
   await page.waitForFunction((t) => window.__kickline.g.time > t + 0.3, t0, { timeout: 10000 });

@@ -18,8 +18,10 @@ export const MODES = {
   points: { name: 'Most points', short: 'Points', desc: 'Every banked combo adds up. Highest total wins.', unit: 'pts' },
   line: { name: 'Best line', short: 'Best line', desc: 'Only your single best banked combo counts.', unit: 'pts' },
   tricks: { name: 'Trick hunt', short: 'Trick hunt', desc: 'Most different tricks landed in banked combos.', unit: 'tricks' },
+  air: { name: 'Big air', short: 'Big air', desc: 'Your highest single air, in metres above where you took off.', unit: 'm' },
+  slam: { name: 'Slam contest', short: 'Slams', desc: 'Bail on purpose. The hardest slam (fastest when it went wrong) wins.', unit: 'km/h' },
 };
-export const DEFAULT_OPTS = { mode: 'free', minutes: 0 };
+export const DEFAULT_OPTS = { mode: 'free', minutes: 0, moon: false };
 export const ROUND_LEAD = 5000;      // countdown before a round starts
 export const GRACE = 1500;           // late scores still count this long after the clock runs out
 export const JOIN_WAIT = 6000;       // nobody answers a code in this long: the earliest one here leads
@@ -34,6 +36,7 @@ export const lengthLabel = (m) => (m ? `${m} min` : 'No time limit');
 export const cleanOpts = (o = {}) => ({
   mode: MODES[o.mode] ? o.mode : DEFAULT_OPTS.mode,
   minutes: LENGTHS.includes(Number(o.minutes)) ? Number(o.minutes) : DEFAULT_OPTS.minutes,
+  moon: o.moon === true,                              // everyone skates in moon gravity
 });
 // a free skate with no time limit needs no round: you just skate
 export const needsRound = (o) => o.mode !== 'free' || o.minutes > 0;
@@ -60,8 +63,9 @@ export function cleanPlace(p) {
 }
 
 // standard competition ranking (1, 1, 3) on the mode's number; ties keep a stable name order
+// (air is kept in centimetres and slams in km/h, both whole numbers)
 export function rankRows(rows, mode) {
-  const val = (r) => (mode === 'line' ? r.best : mode === 'tricks' ? r.n : r.pts);
+  const val = (r) => (mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : r.pts);
   const out = rows.map((r) => ({ ...r, value: val(r) || 0 })).sort((a, b) => b.value - a.value || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
   out.forEach((r, i) => { r.place = i && r.value === out[i - 1].value ? out[i - 1].place : i + 1; });
   return out;
@@ -84,7 +88,7 @@ export class Party {
     this.state = null;               // { v, leader, place, opts, round }
     this.round = null;               // local: { id, start, end|null, by, mode, minutes, ended }
     this.scores = new Map();         // id → { name, pts, best, n } for this.round
-    this.mine = { pts: 0, best: 0, names: new Set() };
+    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 };
     this.at = null;                  // seq of the party place I'm at (null = not there)
     this.timers = opts.timers !== false;
     this.full = false;
@@ -241,7 +245,7 @@ export class Party {
   sendScore() {
     if (!this.joined || !this.round) return;
     const s = this.scores.get(this.me.id); if (!s) return;
-    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n });
+    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0 });
   }
   // I loaded the party's place (seq), or left it (null)
   arrive(seq) { this.at = seq; this.sendHi(); this.onChange('at'); }
@@ -254,7 +258,21 @@ export class Party {
     m.pts += Math.max(0, Math.round(res.value || 0));
     m.best = Math.max(m.best, Math.round(res.value || 0));
     for (const n of res.names || []) m.names.add(n);
-    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size });
+    return this.mineChanged();
+  }
+  // a landed air (metres above take-off) or a bail (speed in m/s when it went wrong), while live
+  note(kind, value) {
+    const st = this.roundState();
+    if (!st || st.phase !== 'live' || !(value > 0)) return false;
+    const m = this.mine;
+    if (kind === 'air') m.air = Math.max(m.air, Math.min(10000, Math.round(value * 100)));
+    else if (kind === 'slam') m.slam = Math.max(m.slam, Math.min(1000, Math.round(value * 3.6)));
+    else return false;
+    return this.mineChanged();
+  }
+  mineChanged() {
+    const m = this.mine;
+    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size, air: m.air, slam: m.slam });
     this.round.scored = true;
     this.sendScore();
     this.onChange('score');
@@ -277,9 +295,9 @@ export class Party {
       const p = this.peers.get(from);
       const num = (v) => Math.max(0, Math.min(1e8, Math.round(Number(v) || 0)));
       const prev = this.scores.get(from);
-      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)) };
+      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)), air: Math.min(10000, num(m.air)), slam: Math.min(1000, num(m.slam)) };
       // totals only grow within a round: an older message arriving late can't undo a newer one
-      if (prev && prev.pts > row.pts) return;
+      if (prev && (prev.pts > row.pts || (prev.air || 0) > row.air || (prev.slam || 0) > row.slam)) return;
       this.scores.set(from, row);
       this.onChange('score');
     }
@@ -332,9 +350,9 @@ export class Party {
   setRound(r) {
     this.round = { ...r, ended: false, scored: false };
     this.scores = new Map();
-    this.mine = { pts: 0, best: 0, names: new Set() };
+    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 };
   }
-  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set() }; }
+  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 }; }
 
   // phase, time left and standings; fires 'roundEnd' once when the clock (plus grace) runs out
   roundState() {
@@ -349,11 +367,11 @@ export class Party {
   results(mode = (this.round || {}).mode) {
     const rows = [];
     for (const m of this.members()) {
-      const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0 };
-      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, you: !!m.you });
+      const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0, air: 0, slam: 0 };
+      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, you: !!m.you });
     }
     // someone who scored then left still shows
-    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, you: false, gone: true });
+    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, you: false, gone: true });
     return rankRows(rows, mode);
   }
 }

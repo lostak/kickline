@@ -14,7 +14,7 @@ test('every spot has a start on usable ground and unique ids', () => {
     const b = s.bounds;
     assert.ok(s.start.x >= b[0] && s.start.x <= b[1] && s.start.z >= b[2] && s.start.z <= b[3], `${s.id} start in bounds`);
   }
-  assert.equal(w.spots.length, 7);
+  assert.equal(w.spots.length, 11);
 });
 
 test('spot bounds do not overlap', () => {
