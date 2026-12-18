@@ -35,3 +35,70 @@ export function thumpStep(cam, dt) {
 export function chaseDistance(base, speed) {
   return base + Math.min(1.1, Math.max(0, speed - 3) * 0.13);
 }
+
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// ---- fixed timestep with render interpolation ----
+// Physics runs at a fixed 1/120 s. A screen refreshing at 144 Hz (or any rate that isn't a whole
+// multiple of 120) gets 0, 1 or 2 physics steps per frame, so drawing the raw state judders. The clock
+// says how many steps to run this frame and how far (alpha 0..1) the frame sits between the last two
+// states; the renderer draws the blend, which moves the skater evenly at any refresh rate.
+export class FixedClock {
+  constructor(step = 1 / 120, maxFrame = 0.05) { this.step = step; this.maxFrame = maxFrame; this.acc = 0; }
+  advance(dt) {
+    this.acc += Math.min(this.maxFrame, Math.max(0, dt));
+    const n = Math.floor(this.acc / this.step + 1e-9);
+    this.acc -= n * this.step;
+    if (this.acc < 0) this.acc = 0;
+    return n;
+  }
+  get alpha() { return Math.min(1, this.acc / this.step); }
+  reset() { this.acc = 0; }
+}
+
+// Trick presses (J/K/L/I, pad buttons, touch buttons) are queued and handed to physics steps one at
+// a time. A frame that runs no physics step (fast screens) must keep its press for the next frame:
+// taking it anyway dropped the trick.
+export class PressQueue {
+  constructor(max = 4) { this.q = []; this.max = max; }
+  push(k) { this.q.push(k); if (this.q.length > this.max) this.q.splice(0, this.q.length - this.max); }
+  // the press for one physics step (null when none is waiting)
+  take() { return this.q.length ? this.q.shift() : null; }
+  get size() { return this.q.length; }
+  clear() { this.q.length = 0; }
+}
+
+// Where to draw the skater: between the previous step's state and the current one. A jump of more
+// than `snap` metres (respawn, checkpoint, recover) is drawn at once, never slid across the park.
+export function blendPose(prev, cur, alpha, snap = 3) {
+  if (!prev) return { pos: { ...cur.pos }, yaw: cur.yaw };
+  const dx = cur.pos.x - prev.pos.x, dy = cur.pos.y - prev.pos.y, dz = cur.pos.z - prev.pos.z;
+  if (dx * dx + dy * dy + dz * dz > snap * snap) return { pos: { ...cur.pos }, yaw: cur.yaw };
+  const a = Math.max(0, Math.min(1, alpha));
+  return {
+    pos: { x: prev.pos.x + dx * a, y: prev.pos.y + dy * a, z: prev.pos.z + dz * a },
+    yaw: wrap(prev.yaw + wrap(cur.yaw - prev.yaw) * a),
+  };
+}
+
+// ---- concrete joints ----
+// Sidewalks and park slabs have expansion joints about every 1.5–2.5 m. Each one goes "clack-clack"
+// as the front then the back wheels roll over it (the second click one wheelbase later), the sound
+// everybody knows from skating down a street. Returns the clicks due this step, each with its delay.
+export const WHEELBASE = 0.54;
+export class JointTicker {
+  constructor(spacing = 1.8) { this.spacing = spacing; this.d = 0; }
+  // dist: metres rolled this step; speed in m/s; flat: on level, slab-like ground
+  roll(dist, speed, flat) {
+    if (!flat || speed < 0.8) { this.d = Math.min(this.d, this.spacing * 0.5); return []; }
+    this.d += dist;
+    const out = [];
+    while (this.d >= this.spacing) {
+      this.d -= this.spacing;
+      // a little irregularity so it never sounds like a metronome
+      this.spacing = 1.5 + ((this.spacing * 7.31) % 1) * 0.9;
+      out.push({ delay: 0, vol: Math.min(1, 0.35 + speed / 14) }, { delay: WHEELBASE / speed, vol: Math.min(1, 0.3 + speed / 16) });
+    }
+    return out;
+  }
+}
