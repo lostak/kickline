@@ -1,7 +1,7 @@
 // The crew layer: your skater profile, joining public or private sessions, the live feed and
 // ghost riders. Works today between tabs of one browser; goes online when net/config.js is set.
 import { backend, COLORS, NAME_RE } from './net/online.js';
-import { Session, MAX_PLAYERS, REACTIONS, JAM_MS } from './net/session.js';
+import { Session, MAX_PLAYERS, REACTIONS, QUICK, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { MeshTransport } from './net/mesh.js';
@@ -337,10 +337,42 @@ export class Crew {
     const tag = $('crewTag'); if (!tag) return;
     const on = !!(this.session || this.party) && this.inPark();
     tag.classList.toggle('hide', !on);
+    this.renderReactBar();
     if (!on) return;
     const n = this.net();
     const html = `<i class="nd ${n.tone}" title="${esc(n.title)}"></i>${esc(n.down ? n.text : this.tagText())}`;
     if (html !== this.tagHTML) { this.tagHTML = html; tag.innerHTML = html; }
+  }
+  // the react button on the HUD (while there's someone to react to): 6 reactions + quick phrases,
+  // the same on phones and desktop (desktop also has keys 1-6)
+  renderReactBar() {
+    const bar = $('reactBar'); if (!bar) return;
+    const on = !!(this.session && this.session.joined && this.session.peers.size) && this.inPark();
+    bar.classList.toggle('hide', !on);
+    if (!on) { if ($('rbList')) $('rbList').classList.add('hide'); return; }
+    if (bar.dataset.bound) return;
+    bar.dataset.bound = '1';
+    $('rbList').innerHTML = REACTIONS.map((e, i) => `<button class="rb-e" data-rb-react="${e}" aria-label="React ${e}" title="${e} (${i + 1})">${e}</button>`).join('')
+      + QUICK.map((q) => `<button class="rb-q" data-rb-say="${esc(q)}">${esc(q)}</button>`).join('');
+    $('rbOpen').onclick = () => $('rbList').classList.toggle('hide');
+    $('rbList').querySelectorAll('[data-rb-react]').forEach((bt) => { bt.onclick = () => { this.quickReact(REACTIONS.indexOf(bt.dataset.rbReact)); $('rbList').classList.add('hide'); }; });
+    $('rbList').querySelectorAll('[data-rb-say]').forEach((bt) => { bt.onclick = () => { this.quickSay(bt.dataset.rbSay); $('rbList').classList.add('hide'); }; });
+  }
+  // keys 1-6 / the react bar: a reaction, shown over your head for the others
+  quickReact(i) {
+    const e = REACTIONS[i]; if (!e || !this.session) return false;
+    const now = Date.now();
+    if (now - (this.lastReact || 0) < 400) return false;     // a held key doesn't spam the room
+    this.lastReact = now;
+    this.session.react(e);
+    this.toast(`You: ${e}`, 'good', 900);
+    return true;
+  }
+  quickSay(text) {
+    if (!this.session || !QUICK.includes(text)) return false;
+    this.session.chat(text);
+    this.toast(`You: ${text}`, 'good', 1200);
+    return true;
   }
   // the connection in one look: a dot colour, and while the relay is down, what still works
   net() {
