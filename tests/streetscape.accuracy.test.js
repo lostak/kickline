@@ -242,6 +242,43 @@ test('car and traffic meshes: round wheels at real size, one instance per car/po
   assert.equal(ctx.L.kids[0].count, 4);
 });
 
+// Round 9: a parked car is shaped like one (arches, lamps where they belong, glass) and stays cheap
+test('car shape: wheel arches cut into the body, red lamps at the back, white at the front, triangle budget', () => {
+  const hi = carGeometry(), lo = carGeometry(true);
+  const tris = (g) => g.attributes.position.count / 3;
+  assert.ok(tris(hi.body) + tris(hi.dark) <= 360, `high car ${tris(hi.body) + tris(hi.dark)} triangles`);
+  assert.ok(tris(lo.body) + tris(lo.dark) <= 120, `low car ${tris(lo.body) + tris(lo.dark)} triangles`);
+  // arches: no body triangle sits over the middle of a tyre (seen from the side)
+  const b = hi.body.attributes.position;
+  const covers = (g, z, y) => {                        // does any triangle, seen from the side, cover (z, y)?
+    const q = g.attributes.position;
+    for (let i = 0; i < q.count; i += 3) {
+      const P = [0, 1, 2].map((k) => [q.getZ(i + k), q.getY(i + k)]);
+      const d = (a, b) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (z - a[0]);
+      const s1 = d(P[0], P[1]), s2 = d(P[1], P[2]), s3 = d(P[2], P[0]);
+      if ((s1 > 1e-9 && s2 > 1e-9 && s3 > 1e-9) || (s1 < -1e-9 && s2 < -1e-9 && s3 < -1e-9)) return true;
+    }
+    return false;
+  };
+  for (const zc of [0.31, -0.31]) {
+    assert.ok(!covers(hi.body, zc, 0.33), `the arch is open above the wheel at z ${zc}`);
+    assert.ok(covers(lo.body, zc, 0.33), 'the old box covered it (the check can tell)');
+  }
+  // the body is a car profile, not a box: the hood and boot are lower than the roof, the nose is rounded off
+  let roof = 0, noseTop = 0;
+  for (let i = 0; i < b.count; i++) { roof = Math.max(roof, b.getY(i)); if (b.getZ(i) > 0.495) noseTop = Math.max(noseTop, b.getY(i)); }
+  assert.ok(roof > 0.95 && noseTop < 0.5, `roof ${roof}, nose ${noseTop}`);
+  // lamps: per-vertex colour in the one dark mesh
+  const p = hi.dark.attributes.position, c = hi.dark.attributes.color;
+  let red = 0, white = 0;
+  for (let i = 0; i < p.count; i++) {
+    const r = c.getX(i), g = c.getY(i), bl = c.getZ(i);
+    if (r > 0.3 && g < 0.05 && bl < 0.05) { red++; assert.ok(p.getZ(i) < -0.48, 'tail lamps at the back'); }
+    if (r > 0.75 && g > 0.75 && bl > 0.7) { white++; assert.ok(p.getZ(i) > 0.48, 'head lamps at the front'); }
+  }
+  assert.ok(red > 0 && white > 0, `${red} red, ${white} white lamp vertices`);
+});
+
 test('curb ramp meshes slope with the ramp; warning pads are yellow and paint-thin', () => {
   const ctx = { world: { size: 200, base: () => 0 }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
   const pts = [{ x: 0, z: 3.5 }, { x: 3, z: 3.5 }, { x: 3, z: 5.7 }, { x: 0, z: 5.7 }];
