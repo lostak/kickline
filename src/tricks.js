@@ -138,6 +138,7 @@ export function spinPoints(deg) { return deg <= 0 ? 0 : Math.round(300 * Math.po
 // Only for real tricks: a plain ollie or drop scores the same however it lands.
 export const LANDING = { perfect: 1.15, sloppy: 0.85 };
 export const FAKIE_BONUS = 1.1;     // tricks popped riding fakie are harder: +10%
+export const STANCE_BONUS = { Fakie: FAKIE_BONUS, Nollie: 1.1, Switch: 1.2 };
 // 'FS' or 'BS' for an air spin (rad, + = yaw decreasing = steering right). The rider's chest faces
 // the board's +x side, so riding forward a + spin turns the chest toward the way you roll (frontside);
 // riding fakie the way you roll is behind the board, so it's the other way round.
@@ -153,23 +154,23 @@ export function scoreAir(air, height, landing = '') {
   const grabName = grabs.map((g) => g.name).join(' + ');
   // stance and spin direction, named the way skaters say them: frontside when your chest turns toward
   // where you're rolling, backside when your back does; fakie backside 180 / 360 are the Half / Full Cab
-  const street = air.popped && !air.vert, fakie = !!air.fakie && street;
+  const street = air.popped && !air.vert, fakie = !!air.fakie && street, nollie = !!air.nollie && street;
+  // stance: rolling tail-first = Fakie, popping off the nose = Nollie, both = Switch
+  const stance = fakie && nollie ? 'Switch' : nollie ? 'Nollie' : fakie ? 'Fakie' : '';
   let spinName = '';
   if (deg) {
     if (air.vert) spinName = (flips ? '' : 'Air ') + deg;
     else {
       const side = spinSide(air.spin, fakie);
-      spinName = fakie && side === 'BS' && (deg === 180 || deg === 360) ? (deg === 180 ? 'Half Cab' : 'Full Cab') : `${side} ${deg}`;
+      spinName = stance === 'Fakie' && side === 'BS' && (deg === 180 || deg === 360) ? (deg === 180 ? 'Half Cab' : 'Full Cab') : `${side} ${deg}`;
     }
   }
-  if (fakie && !/Cab$/.test(spinName)) spinName = spinName ? 'Fakie ' + spinName : '';
   let name = [spinName, flips].filter(Boolean).join(' ');
-  if (fakie && !deg && flips) name = 'Fakie ' + name;
   if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : `${grabName} Grab`;
-  if (!name) name = air.vert ? 'Air' : air.popped ? (fakie ? 'Fakie Ollie' : 'Ollie') : 'Drop';
-  else if (fakie && !deg && !flips) name = 'Fakie ' + name;
+  if (!name) name = air.vert ? 'Air' : air.popped ? (stance === 'Nollie' ? 'Nollie' : stance ? stance + ' Ollie' : 'Ollie') : 'Drop';
+  else if (stance && !/Cab/.test(name)) name = stance + ' ' + name;
   const trick = !!(deg || flips || grabName);
-  if (fakie && trick) pts *= FAKIE_BONUS;
+  if (stance && trick) pts *= STANCE_BONUS[stance];
   if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
   // a plain ollie is worth at least 100 (a drop 60): the air-time bonus only ever adds to that,
   // so a bigger ollie never scores less than a small one
@@ -205,6 +206,7 @@ export function moveBook() {
   add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
   for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
   add('Reverts', 'L right after a vert landing', REVERT);
+  add('Stance', 'hold S as you pop', { name: 'Nollie (+10%; Switch riding fakie, +20%)', pts: 100 });
   add('Wallrides', 'ollie into a wall at a shallow angle; Space again to wallie off', WALLRIDE);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);

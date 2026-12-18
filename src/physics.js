@@ -172,7 +172,7 @@ function groundStep(world, s, inp, dt, ev) {
     sp += Math.sign(sp || 1) * PUMP * dt;
     if (!s.pumping) { s.pumping = true; ev.push({ type: 'pump' }); }
   } else if (n.y >= 0.985) s.pumping = false;
-  if (inp.brake && !s.manual) sp *= Math.exp(-2.4 * dt);
+  if (inp.brake && !s.manual && !inp.ollie) sp *= Math.exp(-2.4 * dt);   // (S while loading an ollie sets up a nollie, no braking)
   // powerslide: board kicked sideways, wheels scrubbing. Brakes hard; also how slide saves play out.
   const ps = s.powerslide;
   if (ps || (inp.slide && s.slideArmed && !(s.slideCool > 0) && Math.abs(sp) > SLIDE_MIN_SPEED && !s.manual)) {
@@ -197,6 +197,7 @@ function groundStep(world, s, inp, dt, ev) {
     s.charge = 0; s.crouch = 0;
     endManual(s, ev, true);
     takeoff(world, s, ev, true);
+    s.air.nollie = !!inp.brake;       // S held as you pop: off the nose
     fireBufferedFlip(s);
     s.pos.y += 0.02;
     return;
@@ -262,7 +263,7 @@ function airStep(world, s, inp, dt, ev) {
   if (!a.popped && !a.vert && a.t <= COYOTE && s.prevOllie && !inp.ollie && s.charge > 0) {
     s.vel.y += 4.4 + 1.9 * s.charge;
     s.charge = 0; s.crouch = 0;
-    a.popped = true; a.late = a.t;
+    a.popped = true; a.late = a.t; a.nollie = !!inp.brake;
     ev.push({ type: 'pop', late: a.t });
     fireBufferedFlip(s);
   }
