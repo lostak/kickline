@@ -1,5 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
-import { ResScaler, shouldDraw } from './perf.js';
+import { ResScaler, shouldDraw, FrameCap, capOf } from './perf.js';
 import { rampSteer, thumpKick, thumpStep, chaseDistance, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -32,6 +32,7 @@ const store = {
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
 if (settings.autoRes === undefined) settings.autoRes = true;
+if (settings.fpsCap === undefined) settings.fpsCap = coarse ? 60 : 0;   // phones: 60 fps saves battery on 90-120 Hz screens
 const res = new ResScaler();   // dynamic resolution while playing
 let tut = null;               // first-time tutorial (tutorial.js) while it runs
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
@@ -624,7 +625,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sMoon: 'moon' };
+  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
@@ -941,13 +942,12 @@ resize();
 
 const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
-let last = performance.now(), prevPose = null, lastDraw = 0;
+let last = performance.now(), prevPose = null, lastDraw = 0, steady = false;
+const cap = new FrameCap();
 function frame(now) {
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000); last = now;
   const modal = g.view === 'play' && anyModal();
-  // menu frames are cheap on purpose (see below): they say nothing about the GPU
-  if (g.view === 'play' && settings.autoRes !== false && !document.hidden && !modal) { const k = res.sample(raw); if (k != null) scene.setResScale(k); }
   g.time += dt;
   if (g.view === 'play' && s && level) {
     let view = s, skDt = dt;
@@ -990,7 +990,14 @@ function frame(now) {
     crew.tick(s, dt, level.world);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
-    if (shouldDraw(now, lastDraw, modal && alone)) { scene.render(); lastDraw = now; }
+    const idle = modal && alone;
+    const capFps = Number(settings.fpsCap) || 0;
+    if (idle ? shouldDraw(now, lastDraw, true) : cap.ok(now, capFps)) {
+      // the res scaler reads the time between two drawn play frames (menu frames are cheap on
+      // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
+      if (steady && !modal && settings.autoRes !== false && !document.hidden) { const k = res.sample(capOf(now - lastDraw, capFps)); if (k != null) scene.setResScale(k); }
+      scene.render(); lastDraw = now; steady = !modal;
+    }
   }
   requestAnimationFrame(frame);
 }

@@ -89,12 +89,20 @@ try {
     const menu = await count(2000);
     m.classList.add('hide');
     const back = await count(1500);
+    // the frame-rate cap setting, picked the way a player does
+    const sel = document.getElementById('sFps'), pick = (v) => { sel.value = v; sel.dispatchEvent(new Event('input')); };
+    const capDefault = sel.value;
+    pick('30'); const capped = await count(2000);
+    pick('0'); const uncapped = await count(1500);
     S.render = r0;
-    return { free: +free.toFixed(1), menu: +menu.toFixed(1), back: +back.toFixed(1) };
+    return { free: +free.toFixed(1), menu: +menu.toFixed(1), back: +back.toFixed(1), capDefault, capped: +capped.toFixed(1), uncapped: +uncapped.toFixed(1) };
   });
   assert.ok(draws.menu <= 16.5, `menu draws ${draws.menu}/s`);
   assert.ok(draws.menu >= 5, `menu still redraws (${draws.menu}/s)`);
   assert.ok(draws.free > 25 && draws.back > 25, `full rate while playing ${JSON.stringify(draws)}`);
+  assert.equal(draws.capDefault, '0', 'desktop: no frame cap by default');
+  assert.ok(draws.capped > 26 && draws.capped < 31.5, `30 fps cap draws ${draws.capped}/s`);
+  assert.ok(draws.uncapped > 50, `cap off: back to every refresh (${draws.uncapped}/s)`);
   assert.deepEqual(errors, [], 'no page errors');
   console.log('idle draws', JSON.stringify(draws));
   console.log('shadow smoke ok', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow }));
