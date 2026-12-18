@@ -8,6 +8,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { LIGHTS } from '../../src/photo.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -60,6 +61,50 @@ try {
     assert.ok(Number.isFinite(sk.yaw), `${name}: the turntable angle is a number`);
     assert.ok(sk.top > 1.3 && sk.top < 2.6, `${name}: the skater stands on the plinth (top ${sk.top.toFixed(2)} m)`);
     assert.ok(sk.sx > sk.fr.x && sk.sx < sk.fr.x + sk.fr.w && sk.sy > sk.fr.y && sk.sy < sk.fr.y + sk.fr.h, `${name}: the skater is in view (${sk.sx | 0},${sk.sy | 0})`);
+    // saved fits: save what you wear into slot 1, change the deck, wear slot 1 again
+    const fit = await page.evaluate(() => {
+      const G = window.__kickline.garage, p = G.h.prog, $ = (q) => document.querySelector(q);
+      $('#gPanel [data-psave="0"]').click();
+      const saved = p.preset(0) && p.preset(0).ids.deck;
+      const other = ['deck-lime', 'deck-sky', 'deck-hot'].find((id) => id !== saved && p.equip(id));
+      const before = p.look().deck.id;
+      G.renderPanel(); $('#gPanel [data-wear="0"]').click();
+      return { saved, other, before, after: p.look().deck.id, on: p.wearingPreset(), cells: document.querySelectorAll('#gPanel .gpre').length, onCell: !!$('#gPanel .gpre.on'), stored: JSON.parse(localStorage.getItem('kickline.progress') || 'null')?.presets?.length };
+    });
+    assert.equal(fit.cells, 4, `${name}: four fit slots`);
+    assert.ok(fit.saved && fit.other && fit.before === fit.other, `${name}: the deck changed after saving (${JSON.stringify(fit)})`);
+    assert.equal(fit.after, fit.saved, `${name}: wearing fit 1 puts its deck back on`);
+    assert.ok(fit.on === 0 && fit.onCell, `${name}: fit 1 shows as worn`);
+    // photo mode: the HUD gives way to the photo bar, poses and lights apply, a shot comes out sharp
+    const ph = await page.evaluate(async () => {
+      const G = window.__kickline.garage, $ = (q) => document.querySelector(q);
+      $('#gPhoto').click();
+      await new Promise((r) => setTimeout(r, 300));
+      const bar = $('#gPhotoBar').getBoundingClientRect(), panel = $('#gPanel').getBoundingClientRect();
+      $('#gPhotoBar [data-pose="indy"]').click(); $('#gPhotoBar [data-light="neon"]').click();
+      await new Promise((r) => setTimeout(r, 500));
+      const s = G.s, r = G.sk.root; r.updateMatrixWorld(true);
+      let bad = 0; r.traverse((o) => { if (o.isMesh && !Number.isFinite(o.matrixWorld.elements[13])) bad++; });
+      const cam = G.camera.position, inRoom = Math.abs(cam.x) < 7 && Math.abs(cam.z) < 5 && cam.y > 0 && cam.y < 4.2;
+      const url = G.snap();
+      const img = await new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = () => ok(null); i.src = url; });
+      const shot = !$('#gShot').classList.contains('hide');
+      const save = $('#gsSave').getAttribute('download');
+      return { photo: G.photo, barH: bar.height, barBottom: bar.bottom, panelHidden: panel.width === 0, grab: s.grab && s.grab.name, air: s.pos.y, bad, inRoom, exp: G.renderer.toneMappingExposure, img, shot, save, W: innerWidth, H: innerHeight };
+    });
+    assert.ok(ph.photo && ph.barH > 60 && ph.panelHidden, `${name}: photo bar replaces the panel`);
+    assert.ok(ph.barBottom <= ph.H, `${name}: photo bar is on screen`);
+    assert.equal(ph.grab, 'Indy'); assert.ok(ph.air > 0.8, `${name}: the Indy pose is in the air`);
+    assert.equal(ph.bad, 0, `${name}: posed skater has real positions`);
+    assert.ok(ph.inRoom, `${name}: the photo camera is inside the room`);
+    assert.equal(ph.exp, LIGHTS.find((l) => l.id === 'neon').exp, `${name}: the Neon rig is lit`);
+    assert.ok(ph.img && Math.max(...ph.img) === 2560, `${name}: the shot is 2560 px on its long edge (${ph.img})`);
+    assert.ok(ph.shot && /^kickline-\d{8}-\d{6}\.jpg$/.test(ph.save), `${name}: the shot is shown with a dated file name`);
+    // Escape backs out one step at a time: the shot, then photo mode; the Locker stays open
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const back = await page.evaluate(() => { const G = window.__kickline.garage; return { open: G.isOpen(), photo: G.photo, exp: G.renderer.toneMappingExposure, grab: G.s.grab }; });
+    assert.deepEqual(back, { open: true, photo: false, exp: 1.1, grab: null }, `${name}: back in the Locker with the shop light`);
     assert.deepEqual(errors, [], `${name}: no page errors`);
     console.log(`locker ${name} ok`, JSON.stringify({ meshes: sk.meshes, top: +sk.top.toFixed(2), at: [sk.sx | 0, sk.sy | 0] }));
     await page.close();

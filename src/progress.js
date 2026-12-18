@@ -126,7 +126,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, top: [], updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -142,6 +142,8 @@ export function mergeProgress(a, b) {
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
   out.look = { ...DEFAULT_LOOK, ...(newer.look || {}) };
   out.top = mergeTop(a.top, b.top);
+  out.presets = mergePresets(a.presets, b.presets);
+  out.follows = mergeFollows(a.follows, b.follows);
   out.updated = Math.max(a.updated || 0, b.updated || 0);
   return out;
 }
@@ -159,6 +161,42 @@ export function mergeTop(...lists) {
     all.push({ v: Math.round(h.v), l: clip(h.l, 120), p: clip(h.p, 48), n: h.n | 0, t: h.t || 0 });
   }
   return all.sort((x, y) => y.v - x.v || x.t - y.t).slice(0, TOP_N);
+}
+
+// Gear presets: PRESET_N saved fits you swap in one tap. Each slot is { ids: {slot: gearId}, t } or a
+// cleared slot { ids: null, t }; between devices the slot saved (or cleared) last wins.
+export const PRESET_N = 4;
+export function cleanFit(ids) {
+  if (!ids || typeof ids !== 'object') return null;
+  const out = {};
+  for (const slot of SLOTS) { const g = gearById(ids[slot]); if (g && g.slot === slot) out[slot] = g.id; }
+  return Object.keys(out).length ? out : null;
+}
+export function mergePresets(a, b) {
+  const out = [];
+  for (let i = 0; i < PRESET_N; i++) {
+    const x = (a || [])[i], y = (b || [])[i];
+    const w = !x ? y : !y ? x : (y.t || 0) > (x.t || 0) ? y : x;
+    out.push(w ? { ids: cleanFit(w.ids), t: w.t || 0 } : null);
+  }
+  while (out.length && !out[out.length - 1]) out.pop();     // no trailing empties: a fresh save stays []
+  return out;
+}
+
+// Skaters you follow (by name). Unfollowing keeps a dated marker so another device can't bring the
+// name back; newest wins per name. Private: the public card never includes it.
+export const FOLLOW_MAX = 100;
+const FOLLOW_RE = /^[A-Za-z0-9_-]{3,16}$/;
+export function mergeFollows(...lists) {
+  const by = new Map();
+  for (const L of lists) for (const f of L || []) {
+    if (!f || !FOLLOW_RE.test(f.n || '')) continue;
+    const k = f.n.toLowerCase(), cur = by.get(k);
+    if (!cur || (f.t || 0) > (cur.t || 0)) by.set(k, { n: f.n, t: f.t || 0, ...(f.off ? { off: 1 } : {}) });
+  }
+  const all = [...by.values()].sort((x, y) => y.t - x.t);
+  const on = all.filter((f) => !f.off).slice(0, FOLLOW_MAX), off = all.filter((f) => f.off).slice(0, FOLLOW_MAX);
+  return [...on, ...off];
 }
 
 export class Progress {
@@ -200,6 +238,43 @@ export class Progress {
     const g = gearById(id);
     if (!g || !this.unlocked(g)) return false;
     this.d.look[g.slot] = id; this.touch(); return true;
+  }
+
+  // presets
+  preset(i) { const p = this.d.presets[i]; return p && p.ids ? p : null; }
+  savePreset(i) {
+    if (!(i >= 0 && i < PRESET_N)) return false;
+    const L = this.look(), ids = {}; for (const slot of SLOTS) ids[slot] = L[slot].id;
+    this.d.presets[i] = { ids, t: this.now() }; this.touch(); return true;
+  }
+  clearPreset(i) { if (!this.preset(i)) return false; this.d.presets[i] = { ids: null, t: this.now() }; this.touch(); return true; }
+  // wear a saved fit: every piece you own goes on; returns { changed: [slots], locked: [gear] }
+  wearPreset(i) {
+    const p = this.preset(i), out = { changed: [], locked: [] };
+    if (!p) return out;
+    for (const slot of SLOTS) {
+      const g = gearById(p.ids[slot]); if (!g) continue;
+      if (!this.unlocked(g)) { out.locked.push(g); continue; }
+      if (this.d.look[slot] !== g.id || this.look()[slot].id !== g.id) { this.d.look[slot] = g.id; out.changed.push(slot); }
+    }
+    if (out.changed.length) this.touch();
+    return out;
+  }
+  // which preset (if any) is what you are wearing now
+  wearingPreset() {
+    const L = this.look();
+    for (let i = 0; i < PRESET_N; i++) { const p = this.preset(i); if (p && SLOTS.every((s) => !p.ids[s] || p.ids[s] === L[s].id)) return i; }
+    return -1;
+  }
+  // follows
+  following() { return this.d.follows.filter((f) => !f.off).map((f) => f.n); }
+  isFollowing(name) { const k = String(name || '').toLowerCase(); return this.d.follows.some((f) => !f.off && f.n.toLowerCase() === k); }
+  follow(name, on = true) {
+    if (!FOLLOW_RE.test(name || '')) return false;
+    if (on === this.isFollowing(name)) return false;
+    if (on && this.following().length >= FOLLOW_MAX) return false;
+    this.d.follows = mergeFollows(this.d.follows, [{ n: name, t: Math.max(this.now(), ...this.d.follows.map((f) => f.t + 1)), ...(on ? {} : { off: 1 }) }]);
+    this.touch(); return true;
   }
 
   touch() { this.d.updated = this.now(); this.dirty = true; }
