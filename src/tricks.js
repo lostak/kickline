@@ -136,6 +136,11 @@ export function spinPoints(deg) { return deg <= 0 ? 0 : Math.round(300 * Math.po
 // landing: 'perfect' (bolts, lined up) adds 15%, 'sloppy' (crooked or a slide save) takes 15% off.
 // Only for real tricks: a plain ollie or drop scores the same however it lands.
 export const LANDING = { perfect: 1.15, sloppy: 0.85 };
+export const FAKIE_BONUS = 1.1;     // tricks popped riding fakie are harder: +10%
+// 'FS' or 'BS' for an air spin (rad, + = yaw decreasing = steering right). The rider's chest faces
+// the board's +x side, so riding forward a + spin turns the chest toward the way you roll (frontside);
+// riding fakie the way you roll is behind the board, so it's the other way round.
+export function spinSide(spin, fakie = false) { return (spin >= 0) !== !!fakie ? 'FS' : 'BS'; }
 export function scoreAir(air, height, landing = '') {
   const deg = spinDegrees(air.spin);
   const flips = flipName(air.flips || []);
@@ -145,10 +150,25 @@ export function scoreAir(air, height, landing = '') {
   if (air.t > 0.6) pts += Math.round((air.t - 0.6) * 200);
   if (height > 2) pts += Math.round((height - 2) * 120);
   const grabName = grabs.map((g) => g.name).join(' + ');
-  let name = [deg ? (air.vert && !flips ? 'Air ' : '') + deg : '', flips].filter(Boolean).join(' ');
+  // stance and spin direction, named the way skaters say them: frontside when your chest turns toward
+  // where you're rolling, backside when your back does; fakie backside 180 / 360 are the Half / Full Cab
+  const street = air.popped && !air.vert, fakie = !!air.fakie && street;
+  let spinName = '';
+  if (deg) {
+    if (air.vert) spinName = (flips ? '' : 'Air ') + deg;
+    else {
+      const side = spinSide(air.spin, fakie);
+      spinName = fakie && side === 'BS' && (deg === 180 || deg === 360) ? (deg === 180 ? 'Half Cab' : 'Full Cab') : `${side} ${deg}`;
+    }
+  }
+  if (fakie && !/Cab$/.test(spinName)) spinName = spinName ? 'Fakie ' + spinName : '';
+  let name = [spinName, flips].filter(Boolean).join(' ');
+  if (fakie && !deg && flips) name = 'Fakie ' + name;
   if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : `${grabName} Grab`;
-  if (!name) name = air.vert ? 'Air' : air.popped ? 'Ollie' : 'Drop';
+  if (!name) name = air.vert ? 'Air' : air.popped ? (fakie ? 'Fakie Ollie' : 'Ollie') : 'Drop';
+  else if (fakie && !deg && !flips) name = 'Fakie ' + name;
   const trick = !!(deg || flips || grabName);
+  if (fakie && trick) pts *= FAKIE_BONUS;
   if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
   // a plain ollie is worth at least 100 (a drop 60): the air-time bonus only ever adds to that,
   // so a bigger ollie never scores less than a small one

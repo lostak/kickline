@@ -34,7 +34,7 @@ test('harder flips score more', () => {
 
 test('air naming and points', () => {
   assert.equal(scoreAir(air({}), 0.6).name, 'Ollie');
-  assert.equal(scoreAir(air({ spin: Math.PI * 2, flips: ['Kickflip'] }), 1).name, '360 Kickflip');
+  assert.equal(scoreAir(air({ spin: Math.PI * 2, flips: ['Kickflip'] }), 1).name, 'FS 360 Kickflip');
   assert.equal(scoreAir(air({ vert: true, popped: false, spin: Math.PI }), 2).name, 'Air 180');
   assert.equal(scoreAir(air({ grabs: indy(0.5) }), 1).name, 'Indy Grab');
   assert.equal(scoreAir(air({ flips: ['Kickflip'], grabs: indy(0.4) }), 1).name, 'Kickflip Indy');

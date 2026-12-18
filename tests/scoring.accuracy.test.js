@@ -47,7 +47,7 @@ test('flip names: quad and beyond', () => {
 test('scoreAir: exact points for a 360 kickflip', () => {
   // 500 (kickflip) + 909 (360) + (1.0 − 0.6)·200 air time = 1489; height 1 m adds nothing
   const a = air({ t: 1.0, spin: 2 * Math.PI, flips: ['Kickflip'] });
-  assert.deepEqual(scoreAir(a, 1), { name: '360 Kickflip', points: 1489, spin: 360, flips: ['Kickflip'], height: 1, landing: '' });
+  assert.deepEqual(scoreAir(a, 1), { name: 'FS 360 Kickflip', points: 1489, spin: 360, flips: ['Kickflip'], height: 1, landing: '' });
   assert.equal(scoreAir(a, 1, 'perfect').points, 1712);   // 1489 × 1.15 = 1712.35
   assert.equal(scoreAir(a, 1, 'sloppy').points, 1266);    // 1489 × 0.85 = 1265.65
   assert.equal(scoreAir(a, 1, 'bogus').landing, '');
