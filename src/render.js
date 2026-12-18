@@ -7,6 +7,7 @@ import { forward } from './physics.js';
 import { featureBox } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
+import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
@@ -311,6 +312,7 @@ export class Scene3D {
     if (q === 'high' && !this.post && !this.postAuto) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
     else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
     this.sun.castShadow = q !== 'low';
+    if (this.sky && this.realPlace !== undefined) this.updateSky(true);
     const ms = q === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -362,11 +364,46 @@ export class Scene3D {
     this.buildRails();
     this.buildGates();
     this.gateGroup.visible = this.settings.beacons;
+    // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
+    this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
     this.applySettings(this.settings);
+  }
+
+  // Sky, light and shadows from the real sun over the real place; refreshed once a minute while you play.
+  updateSky(force = false, now = Date.now()) {
+    const on = this.realPlace && this.settings && this.settings.realSun !== false;
+    if (!on) {
+      if (this.skyLive) { this.skyLive = null; this.setMood(this.realPlace ? 'day' : 'dusk'); }
+      return null;
+    }
+    if (!force && this.skyLive && now - this.skyLive.t < 60000) return null;
+    const k = realSky(new Date(now), this.realPlace.lat, this.realPlace.lon, this.realPlace.rot);
+    this.applySky(k);
+    this.skyLive = { t: now, elev: k.elev };
+    return k;
+  }
+  applySky(k) {
+    const u = this.sky.material.uniforms;
+    u.top.value.set(k.top); u.mid.value.set(k.mid); u.hor.value.set(k.hor);
+    u.sunDir.value.set(k.sunDir.x, k.sunDir.y, k.sunDir.z).normalize(); u.cloud.value = k.cloud;
+    if (u.cloudLit) u.cloudLit.value.set(k.cloudLit);
+    this.scene.fog.color.set(k.fog); this.scene.fog.near = k.near; this.scene.fog.far = k.far;
+    this.hemi.color.set(k.hemi); this.hemi.groundColor.set(k.ground); this.hemi.intensity = k.hemiI;
+    this.sun.color.set(k.sun); this.sun.intensity = k.sunI;
+    this.sunOffset = new THREE.Vector3(k.lightDir.x, k.lightDir.y, k.lightDir.z).multiplyScalar(95);
+    this.rim.intensity = 0.25 + 0.35 * k.lamps;
+    this.renderer.toneMappingExposure = k.exposure;
+    const changed = this.mood !== k.mood;
+    this.mood = k.mood; this.hemiBase = this.hemi.intensity;
+    if (this.post && changed) this.post.setMood(k.mood);
+    if (this.lampGlass) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * k.lamps;
+    this.bakeEnvironment();
+    if (this.shadowCache) this.shadowCache.invalidate();
   }
 
   setMood(m) {
     const u = this.sky.material.uniforms;
+    if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);
     if (m === 'day') {
       u.top.value.set(0x2f6fd6); u.mid.value.set(0x7fb0ec); u.hor.value.set(0xd9e6f2);
       u.sunDir.value.set(0.35, 0.75, -0.45).normalize(); u.cloud.value = 0.9;
@@ -863,9 +900,9 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; varying vec3 vP;
+      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; varying vec3 vP;
         float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
         float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
@@ -877,7 +914,7 @@ export class Scene3D {
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
             float d = fbm(uv) ; float k = smoothstep(0.55 - cloud * 0.18, 0.85, d) * smoothstep(0.0, 0.12, vP.y);
-            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), pow(sd, 3.0));
+            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), pow(sd, 3.0)) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
             vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
             c = mix(c, shade, k * 0.85);
           }
@@ -1238,6 +1275,7 @@ export class Scene3D {
   }
 
   render() { if (this.signalTick) this.signalTick(Date.now());
+    if (this.skyLive) this.updateSky(false, this.skyNow ? this.skyNow() : Date.now());     // skyNow: a fixed clock for tests
     if (this.sky) { this.sky.material.uniforms.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.shadowCache.prepare();
     if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }

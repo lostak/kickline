@@ -36,6 +36,8 @@ try {
     localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'high', autoRes: false }));
     globalThis.requestAnimationFrame = () => 0;      // the game loop stays still: this test draws frames itself
   });
+  // REALISM_SHOTS=<dir>: also save noon / golden hour / night pictures there
+  if (process.env.REALISM_SHOTS) await page.addInitScript(() => { window.__shots = true; });
   await page.goto(`${origin}/`);
   await page.waitForFunction(() => window.__kickline && window.__kickline.scene, null, { timeout: 30000 });
   const out = await page.evaluate(async () => {
@@ -83,8 +85,28 @@ try {
     const ls = []; for (let i = 0; i < 60; i++) { const [r, g, b] = lawn(-86.2 + i * 0.04, -85.6); ls.push(0.299 * r + 0.587 * g + 0.114 * b); }
     let jag = 0; for (let i = 1; i < ls.length; i++) jag += Math.abs(ls[i] - ls[i - 1]);
     jag /= ls.length - 1;
+    // the real sun (sun.js): the same street at noon and at night in Los Angeles, with the lamps lit
+    sc.settings.realSun = true;
+    sc.setLevel({ ...level, lat, lon, geo: { ...level.geo, lamps: lvl.lamps, rot: 0 } });
+    const shots = {};
+    const snap = (name) => { if (window.__shots) { sc.render(); shots[name] = sc.renderer.domElement.toDataURL('image/jpeg', 0.85); } };
+    const meanLum = () => {
+      sc.render();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let t = 0; for (let i = 0; i < px.length; i += 16) t += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      return t / (px.length / 16);
+    };
+    sc.camera.position.set(0, 6, 70); sc.camera.lookAt(0, 3, 30); sc.camera.updateMatrixWorld();
+    let clock = Date.parse('2026-06-21T19:55:00Z'); sc.skyNow = () => clock;
+    const noon = sc.updateSky(true, clock), noonLum = meanLum(); snap('noon');
+    clock = Date.parse('2026-06-22T03:15:00Z'); sc.updateSky(true, clock); snap('golden');
+    clock = Date.parse('2026-06-22T07:00:00Z');
+    const night = sc.updateSky(true, clock), nightLum = meanLum(); snap('night');
+    sc.skyNow = null;
+    const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), sc.lampGlass ? sc.lampGlass.emissiveIntensity : null], lamps: lvl.lamps.length };
     return {
-      ...street, lawnJag: +jag.toFixed(2),
+      ...street, lawnJag: +jag.toFixed(2), sky, shots,
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
@@ -98,8 +120,15 @@ try {
   assert.ok(lum(out.sidewalk) > lum(out.asphalt) + 40, `sidewalk ${out.sidewalk} brighter than asphalt ${out.asphalt}`);
   assert.ok(out.sidewalks >= 2);
   assert.ok(out.lawnJag > 2, `grass detail up close (pixel-to-pixel change ${out.lawnJag})`);
+  assert.equal(out.sky.noon[0], 'day'); assert.equal(out.sky.night[0], 'dusk');
+  assert.ok(out.sky.night[1] < out.sky.noon[1] * 0.6, `night darker than noon ${JSON.stringify(out.sky)}`);
+  if (out.sky.lamps) assert.ok(out.sky.night[2] > 2, 'street lamps lit at night');
+  if (process.env.REALISM_SHOTS) {
+    const fs = await import('node:fs');
+    for (const [k, v] of Object.entries(out.shots)) fs.writeFileSync(`${process.env.REALISM_SHOTS}/${k}.jpg`, Buffer.from(v.split(',')[1], 'base64'));
+  }
   assert.deepEqual(errors, []);
-  console.log('realism smoke ok', JSON.stringify({ trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag }));
+  console.log('realism smoke ok', JSON.stringify({ trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
 } finally {
   await browser.close();
   srv.close();
