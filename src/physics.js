@@ -316,6 +316,7 @@ export const WALL_MAX_INTO = 0.75;    // fraction of your speed heading into the
 export const WALL_GRAV = 0.45;        // share of gravity you feel on the wall
 export const WALL_MAX_T = 1.4;        // s at most on one wall
 export const WALL_MIN_RUN = 0.9;      // m of wall ahead of you needed to stick
+export const WALL_EASE_V = 2.5;       // m/s the rider eases out to WALL_GAP from the face
 export const WALL_GAP = 0.25;         // m from the face to the rider's centre
 function wallNormalAt(world, x, z, vx, vz) {
   const e = 0.2;
@@ -350,10 +351,10 @@ function tryWallride(world, s, prev, ev) {
   // is a bounce, not a wallride)
   if (!wallRunsAhead(world, s.pos, w, along)) return false;
   endGrab(s);
-  s.wallride = { w, t: 0, name: WALLRIDE.name, pts: WALLRIDE.pts };
   // the wheels are on the face, so your centre rides WALL_GAP out from it (and you leave the wall
-  // standing on clear ground, not wedged into its foot)
-  s.pos.x += w.x * WALL_GAP; s.pos.z += w.z * WALL_GAP;
+  // standing on clear ground, not wedged into its foot). Eased out over the first moments of the
+  // ride (WALL_EASE_V), never jumped: a jump is a sideways snap on screen.
+  s.wallride = { w, t: 0, name: WALLRIDE.name, pts: WALLRIDE.pts, ease: WALL_GAP };
   s.vel = v3(along.x, Math.max(s.vel.y, -1) + 0.6, along.z);
   alignYaw(s, along);
   ev.push({ type: 'wallStart', name: WALLRIDE.name, air: a, height: a.maxY - a.startY });
@@ -371,6 +372,7 @@ function wallStep(world, s, inp, dt, ev) {
   s.vel.y -= G * (s.grav || 1) * WALL_GRAV * dt;
   const k = Math.exp(-0.45 * dt); s.vel.x *= k; s.vel.z *= k;
   s.pos = add(s.pos, scale(s.vel, dt));
+  if (W.ease > 0) { const m = Math.min(W.ease, WALL_EASE_V * dt); s.pos.x += w.x * m; s.pos.z += w.z * m; W.ease -= m; }
   alignYaw(s, s.vel);
   const hv = Math.hypot(s.vel.x, s.vel.z);
   // wallie: pop off the wall, away from it and up, board turned to the new line
@@ -394,6 +396,7 @@ function wallStep(world, s, inp, dt, ev) {
 }
 function leaveWall(s, ev, popped) {
   const W = s.wallride;
+  if (W.ease > 0) { s.pos.x += W.w.x * W.ease; s.pos.z += W.w.z * W.ease; W.ease = 0; }   // off within 0.1 s: clear of the foot
   ev.push({ type: 'wallEnd', name: W.name, time: W.t, pts: W.pts });
   s.wallride = null;
   s.grounded = false;

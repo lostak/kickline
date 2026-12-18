@@ -1,6 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler, shouldDraw, FrameCap, capOf } from './perf.js';
-import { rampSteer, thumpKick, thumpStep, chaseDistance, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
+import { ChaseCam } from './camera.js';
+import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
@@ -57,7 +58,7 @@ const crew = new Crew({
     if (!s || !level) return;
     const yaw = g2.yaw || 0;
     placeSkater(level.world, s, { x: g2.pos.x - Math.sin(yaw) * 2.5, z: g2.pos.z - Math.cos(yaw) * 2.5, yaw, speed: 0 });
-    g.camPos = null; combo.bail();
+    chase.reset(); combo.bail();
   },
   // parties: a member follows the leader's park; the leader goes to the globe to pick one
   onFollow: (pl) => followParty(pl),
@@ -81,7 +82,7 @@ let city = null;                // the fictional city, built on demand
 const combo = new ComboTracker();
 let s = null;
 const g = {
-  view: 'globe', mode: 'free', camMode: 0, camDir: { x: 0, z: 1 }, camPos: null, thump: { y: 0, v: 0 },
+  view: 'globe', mode: 'free', camMode: 0,
   line: { next: 0, t: 0, running: false, done: false }, sessionT: 0, check: null,
   daily: null, live: null, time: 0, loadCtrl: null,
 };
@@ -253,7 +254,7 @@ function startSpot(sp, mode) {
   g.mode = mode;
   if (!s) s = createSkater(level.world, sp.start);
   placeSkater(level.world, s, sp.start);
-  g.camDir = { x: Math.sin(sp.start.yaw), z: Math.cos(sp.start.yaw) };
+  chase.reset(sp.start.yaw);
   combo.reset();
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
   g.sessionT = 0; g.check = null; g.live = null;
@@ -277,7 +278,7 @@ function startSpot(sp, mode) {
   g.view = 'play';
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
   $('touch').classList.toggle('hide', !isTouch);
-  g.camPos = null; edges.clear(); stepClock.reset(); prevPose = null;
+  chase.reset(); edges.clear(); stepClock.reset(); prevPose = null;
   sound.wake(settings.sound);
   setHash(mode === 'daily' ? 'daily' : level.key === 'city' ? sp.id : featured(level.key) ? level.key : '');
   toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
@@ -336,7 +337,7 @@ function handle(evs) {
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); thumpKick(g.thump, ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
+      case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
       case 'grindStart':
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
         g.live = ev.name; sound.grind(true, ev.rail); sound.clack(); break;
@@ -357,7 +358,7 @@ function handle(evs) {
       case 'edge': sound.edge(); toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
       case 'bail': {
         crew.note('slam', ev.speed);
-        sound.bail(); thumpKick(g.thump, ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
+        sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
         if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ }
@@ -425,6 +426,7 @@ function updateLine(dt) {
 const keys = new Set();
 const edges = new PressQueue();
 const replays = new ReplayBuffer(), film = new FilmCam();   // instant replay (replay.js)
+const chase = new ChaseCam(), poseSm = new PoseSmoother();
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const TRICK_OF = { KeyJ: 'flip', KeyK: 'grab', KeyL: 'shove', KeyI: 'special' };
@@ -546,7 +548,7 @@ function readInput(dt = 0) {
 function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the ground', 'bad'); g.check = { x: s.pos.x, z: s.pos.z, yaw: s.yaw, speed: 0 }; toast('Checkpoint marked', 'good'); }
 function goBack() {
   const at = g.check || level.spot.start;
-  combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); g.camPos = null;
+  combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset();
 }
 function cycleCam() {
   if (g.replay) { film.mode = (film.mode + 1) % 2; film.reset(); return toast(['Filmer', 'Orbit'][film.mode] + ' shot'); }
@@ -843,65 +845,15 @@ function updateHUD() {
 }
 
 // ---------------- camera ----------------
+// camera.js: every move eased, speed and acceleration capped, so the view never jerks
 function updatePlayCamera(dt, s) {
-  const world = level.world, cam = scene.camera;
-  const hv = Math.hypot(s.vel.x, s.vel.z);
-  // Aim where the board points (honouring fakie), leaning toward the travel line only once
-  // there's real speed. Turn at a capped rate, so starting from a stop never whips the view.
-  const f = forward(s.yaw), d = s.switchStance ? -1 : 1;
-  let aim = Math.atan2(f.x * d, f.z * d);
-  if (hv > 1.5 && !(s.air && s.air.vert) && !s.lip) {
-    const vel = Math.atan2(s.vel.x, s.vel.z), w = Math.min(1, (hv - 1.5) / 3);
-    aim += wrapAngle(vel - aim) * w;
-  }
-  if ((s.air && s.air.vert) || s.lip || s.bail > 0) aim = Math.atan2(g.camDir.x, g.camDir.z);
-  const cur = Math.atan2(g.camDir.x, g.camDir.z);
-  const diff = wrapAngle(aim - cur);
-  const maxTurn = (s.grounded ? 3.2 : 1.6) * dt;
-  const turn = Math.sign(diff) * Math.min(Math.abs(diff) * Math.min(1, dt * 4), maxTurn);
-  g.camDir.x = Math.sin(cur + turn); g.camDir.z = Math.cos(cur + turn);
-  scene.setHeading && scene.setHeading(isTouch || hv < 2.5 ? Math.max(0, 1 - hv / 6) : 0);
-  const mode = g.camMode;
-  const dist = mode < 2 ? chaseDistance([4.6, 9][mode], hv) : [4.6, 9, 3.2, 0][mode], hgt = [2.1, 4.2, 0.55, 1.55][mode];
-  const want = mode === 3
-    ? { x: s.pos.x + g.camDir.x * 0.2, y: s.pos.y + hgt, z: s.pos.z + g.camDir.z * 0.2 }
-    : mode === 2
-      ? { x: s.pos.x - g.camDir.x * dist + g.camDir.z * 2.2, y: s.pos.y + hgt, z: s.pos.z - g.camDir.z * dist - g.camDir.x * 2.2 }
-      : { x: s.pos.x - g.camDir.x * dist, y: s.pos.y + hgt, z: s.pos.z - g.camDir.z * dist };
-  const hc = world.height(want.x, want.z);
-  if (mode !== 3) want.y = Math.max(want.y, hc + (hc > s.pos.y + 0.5 ? 2.2 : 0.4));
-  // keep a clear line of sight: if a wall, ledge or building sits between you and the camera,
-  // pull the camera in front of it (and a touch higher) instead of looking through it
-  if (mode !== 3) {
-    const ex = s.pos.x, ey = s.pos.y + 1.0, ez = s.pos.z;
-    for (let i = 1; i <= 8; i++) {
-      const t = i / 8, x = ex + (want.x - ex) * t, z = ez + (want.z - ez) * t, y = ey + (want.y - ey) * t;
-      if (world.height(x, z) > y - 0.15) {
-        const k = Math.max(0.15, t - 0.14);
-        want.x = ex + (want.x - ex) * k; want.z = ez + (want.z - ez) * k;
-        want.y = Math.max(ey + (want.y - ey) * k, world.height(want.x, want.z) + 0.4) + 0.5;
-        break;
-      }
-    }
-  }
-  if (!g.camPos) g.camPos = { ...want };
-  // pool cam: on a vert air or lip trick the camera holds its spot down in the bowl and looks
-  // up at you, instead of chasing you up the wall and ending up overhead
-  const vertCam = mode !== 3 && ((s.air && s.air.vert) || s.lip);
-  if (vertCam) { want.x = g.camPos.x; want.z = g.camPos.z; want.y = Math.min(g.camPos.y, s.pos.y + 0.6); }
-  const c = Math.min(1, dt * (mode === 3 ? 30 : 8));
-  g.camPos.x += (want.x - g.camPos.x) * c; g.camPos.y += (want.y - g.camPos.y) * Math.min(1, dt * (vertCam ? 2 : 5)); g.camPos.z += (want.z - g.camPos.z) * c;
-  if (mode !== 3) g.camPos.y = Math.max(g.camPos.y, world.height(g.camPos.x, g.camPos.z) + 0.3);   // never dip under a surface while easing
-  // landing thump (feel.js): a spring offset on top of the eased position, never below the surface
-  const th = mode === 3 ? 0 : thumpStep(g.thump, dt);
-  cam.position.set(g.camPos.x, Math.max(g.camPos.y + th, world.height(g.camPos.x, g.camPos.z) + 0.2), g.camPos.z);
-  // a little speed kick in the field of view
-  const fov = settings.fov + Math.min(12, hv * 0.45);
-  if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
-  if (mode === 3) cam.lookAt(s.pos.x + g.camDir.x * 6, s.pos.y + 1.1, s.pos.z + g.camDir.z * 6);
-  else if (vertCam) cam.lookAt(s.pos.x, s.pos.y + 0.8, s.pos.z);
-  else cam.lookAt(s.pos.x + g.camDir.x * 1.5, s.pos.y + 0.9, s.pos.z + g.camDir.z * 1.5);
-  scene.skater.root.visible = mode !== 3;
+  const cam = scene.camera;
+  const c = chase.update(dt, s, level.world, { mode: g.camMode, fov: settings.fov, touch: isTouch });
+  cam.position.set(c.pos.x, c.pos.y, c.pos.z);
+  if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
+  cam.lookAt(c.look.x, c.look.y, c.look.z);
+  scene.setHeading && scene.setHeading(c.heading);
+  scene.skater.root.visible = c.rider;
   scene.followShadow(s.pos);
 }
 
@@ -965,7 +917,8 @@ function frame(now) {
         handle(step(level.world, s, inp, DT));
       }
       const bp = blendPose(prevPose, s, stepClock.alpha);
-      view = Object.assign(Object.create(s), { pos: bp.pos, yaw: bp.yaw });
+      // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
+      view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
       replays.push(snapRide(view, g.time));            // the last few seconds, for an instant replay (Z)
       banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
       updateLine(dt);
