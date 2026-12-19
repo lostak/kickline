@@ -22,6 +22,7 @@ import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
+import { isApp, offlineGroups } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,13 @@ const store = {
   set(k, v) { try { localStorage.setItem('kickline.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
 
+// Kickline Offline (the Android app): Kickline City only, no globe (appmode.js)
+const APP = isApp();
+if (APP) {
+  document.body.classList.add('appmode'); document.title = 'Kickline Offline';
+  $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
+  const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
+}
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
 if (settings.realSun === undefined) settings.realSun = true;      // real sun over real places (Dec 2026)
@@ -105,10 +113,10 @@ const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
 
 // ---------------- globe + panel ----------------
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
-const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { $('gStatus').textContent = t; }, lazy: !!location.hash.slice(1) });
-const globeUp = () => globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
+const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, lazy: APP || !!location.hash.slice(1) });
+const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
 // instant repeat visits: the game's files and map tiles come from the service worker's cache
-const sw = startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
+const sw = APP ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
@@ -136,10 +144,15 @@ function renderPanel() {
   }).join('');
   // special maps and the rest of Kickline City: hand-built, original, work offline
   const cityList = buildSpots();
-  $('specialList').innerHTML = cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map((c) => {
+  const cityBtn = (c) => {
     const best = stats.best[c.id];
     return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(c.blurb)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
-  }).join('');
+  };
+  if (APP) {
+    // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
+    const gr = offlineGroups(cityList);
+    $('specialList').innerHTML = `<div class="sec">Skateparks</div>${gr.parks.map(cityBtn).join('')}<div class="sec">Fun maps</div>${gr.fun.map(cityBtn).join('')}`;
+  } else $('specialList').innerHTML = cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('');
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot[data-id]').forEach((b) => {

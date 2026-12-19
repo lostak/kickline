@@ -8,7 +8,8 @@
 <meta name="theme-color" content="#0f1433">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<script>if (!location.hash.slice(1)) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'vendor/maplibre-gl.js'; document.head.appendChild(l); }</script>
+<script>if (!location.hash.slice(1) && !/[?&]app=android\b/.test(location.search) && !/KicklineAndroid/.test(navigator.userAgent)) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'vendor/maplibre-gl.js'; document.head.appendChild(l); }</script>
+<link href="vendor/fonts/fonts.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a skate video at golden hour, a little sci-fi: confident, playful, terse.
@@ -305,6 +306,11 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 .pf-ach i.done::after{color:#ffe9a0}
 .pf-fit{display:flex;flex-wrap:wrap;gap:6px}.pf-fit span{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.06);font-size:12px}.pf-fit i{width:12px;height:12px;border-radius:50%}
 @media (max-width:520px){.pf-hero{grid-template-columns:96px 1fr}.pf-hero img,.pf-hero .pf-ph{width:96px;height:122px}.pf-hero h2{font-size:24px}}
+
+/* Kickline Offline (Android app, src/appmode.js): Kickline City only */
+#brand .app{display:none}.appmode #brand .app{display:block}.appmode #brand .web{display:none}
+.appmode #globe,.appmode #search,.appmode #dailyCard,.appmode #secCity,.appmode #secFeatured,.appmode #spotList,.appmode #hint,.appmode #liveCard,.appmode #partyCard,.appmode #attrib,.appmode #tCrew,.appmode #tLink,.appmode #tBoard,.appmode #reactBar{display:none!important}
+@media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
 </style>
 </head>
 <body>
@@ -316,7 +322,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 <div id="globe"></div>
 <div id="attrib"></div>
 <div id="map" class="hide">
-  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p>Skate any skatepark on Earth. Spin the globe, pick a park, drop in.</p></div>
+  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p class="web">Skate any skatepark on Earth. Spin the globe, pick a park, drop in.</p><p class="app">Offline. Pick a park or a fun map and drop in, no signal needed.</p></div>
   <div id="panel" class="glass">
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
@@ -326,9 +332,9 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
     <div id="liveCard"></div>
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
-    <div class="sec">Special maps · Kickline City</div>
+    <div class="sec" id="secCity">Special maps · Kickline City</div>
     <div id="specialList" style="display:grid;gap:8px"></div>
-    <div class="sec">Featured parks</div>
+    <div class="sec" id="secFeatured">Featured parks</div>
     <div id="spotList" style="display:grid;gap:8px"></div>
     <div class="row" style="margin-top:4px"><button class="btn" id="mHelp">Controls</button><button class="btn" id="mMoves">Trick list</button><button class="btn" id="mProf">Profile</button><button class="btn" id="mSet">Settings</button></div>
   </div>

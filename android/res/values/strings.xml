@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_url">https://github.com/lostak/kickline/releases/download/android/version.json</string>
+</resources>
