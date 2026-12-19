@@ -1,7 +1,7 @@
 name: Kickline Offline (Android)
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
     paths: ['index.html', 'src/**', 'vendor/**', 'android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 concurrency:
