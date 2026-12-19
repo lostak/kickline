@@ -1,0 +1,31 @@
+// Kickline Offline (Android app): app-mode detection and the offline menu groups
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isApp, isFun, offlineGroups } from '../src/appmode.js';
+import { buildSpots } from '../src/world.js';
+
+test('app mode comes from ?app=android or the app WebView user agent only', () => {
+  assert.equal(isApp({ search: '?app=android' }, { userAgent: 'Mozilla/5.0' }), true);
+  assert.equal(isApp({ search: '?x=1&app=android' }, { userAgent: '' }), true);
+  assert.equal(isApp({ search: '' }, { userAgent: 'Mozilla/5.0 (Linux; Android 16) KicklineAndroid/3' }), true);
+  assert.equal(isApp({ search: '' }, { userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/140' }), false);
+  assert.equal(isApp({ search: '?app=androidx' }, { userAgent: '' }), false);
+  assert.equal(isApp(undefined, undefined), false);
+});
+
+test('offline menu: every Kickline City spot appears exactly once, normal parks then fun maps', () => {
+  const spots = buildSpots();
+  const { parks, fun } = offlineGroups(spots);
+  assert.equal(parks.length + fun.length, spots.length);
+  assert.deepEqual(new Set([...parks, ...fun].map((s) => s.id)).size, spots.length);
+  assert.deepEqual(parks.map((s) => s.id), ['harbor-plaza', 'moon-bowl', 'mini-ramp', 'spillway', 'vert-yard']);
+  // the big specials lead, then the rest of the fun maps in world order
+  assert.deepEqual(fun.map((s) => s.id), ['titan-mega', 'superpipe', 'rooftops', 'kicker-canyon', 'mega-ramp', 'skyway-bomb']);
+  assert.ok(fun.some((s) => s.kind === 'Mega ramp'));
+  for (const s of parks) assert.equal(isFun(s), false, s.id);
+  for (const s of fun) assert.equal(isFun(s), true, s.id);
+});
+
+test('offline spots are built without any network data', () => {
+  for (const s of buildSpots()) { assert.equal(s.lat, undefined, s.id); assert.ok(s.name && s.blurb, s.id); }
+});

@@ -1,0 +1,35 @@
+name: Kickline Offline publish
+# The signed APK is committed to android/dist (the release key never enters this public repo or CI);
+# this copies it to the "android" release that the app's updater and the download link read.
+on:
+  push:
+    branches: [main]
+    paths: ['android/dist/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the signed APK matches version.json
+        run: |
+          want=$(jq -r .sha256 android/dist/version.json); have=$(sha256sum android/dist/Kickline.apk | cut -d' ' -f1)
+          [ "$want" = "$have" ] || { echo "sha mismatch $want vs $have"; exit 1; }
+          "$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner" verify --print-certs android/dist/Kickline.apk | head -3
+      - name: Upload to the android release (APK first, then version.json)
+        run: |
+          V=$(jq -r .versionName android/dist/version.json)
+          gh release view android >/dev/null 2>&1 || gh release create android --title "Kickline Offline for Android" --notes "Kickline Offline $V"
+          gh release upload android android/dist/Kickline.apk --clobber
+          gh release upload android android/dist/version.json --clobber
+          gh release edit android --notes "Kickline Offline $V. Install: open Kickline.apk on your phone. The app keeps itself up to date."
+      - name: Download route check (what the phone and the updater fetch)
+        run: |
+          sleep 5
+          curl -sfL -o /tmp/dl.apk https://github.com/lostak/kickline/releases/download/android/Kickline.apk
+          curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/v.json
+          [ "$(sha256sum /tmp/dl.apk | cut -d' ' -f1)" = "$(jq -r .sha256 /tmp/v.json)" ] && echo "DOWNLOAD ROUTE OK"

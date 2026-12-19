@@ -1,0 +1,246 @@
+package com.lostak.kickline;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Kickline Offline: the Kickline web game run from files inside the APK (assets/www), served to a
+ * WebView on https://appassets.androidplatform.net so ES modules and fetch work with no network.
+ * Full screen (system bars hidden, swipe to peek); the root pads itself by the display cutout and
+ * any bars that are showing, so nothing is drawn under the notch, status bar or navigation bar.
+ */
+public class MainActivity extends Activity {
+    static final String TAG = "Kickline";
+    static final String HOST = "appassets.androidplatform.net";
+    static final String START = "https://" + HOST + "/index.html?app=android";
+
+    WebView web;
+    FrameLayout root;
+    TextView banner;
+    Updater updater;
+    boolean selfTest;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF0B0E24);
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        banner = new TextView(this);
+        banner.setBackgroundColor(0xF0141833);
+        banner.setTextColor(Color.WHITE);
+        banner.setTextSize(15);
+        banner.setPadding(dp(16), dp(12), dp(16), dp(12));
+        banner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        root.addView(banner, bl);
+        setContentView(root);
+        padForInsets();
+        immersive();
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setUserAgentString(s.getUserAgentString() + " KicklineAndroid/" + versionCode());
+        web.setBackgroundColor(0xFF0B0E24);
+        web.addJavascriptInterface(new Bridge(), "KicklineApp");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) {
+                Log.i("KicklineWeb", m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                return true;
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return serve(r.getUrl().getHost(), r.getUrl().getPath());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String h = r.getUrl().getHost();
+                if (HOST.equals(h)) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) { /* no browser */ }
+                return true;
+            }
+            @Override public void onPageFinished(WebView v, String url) { if (selfTest) runSelfTest(); }
+        });
+
+        updater = new Updater(this);
+        Intent in = getIntent();
+        selfTest = in != null && in.getBooleanExtra("selftest", false);
+        String spot = in != null ? in.getStringExtra("spot") : null;
+        if (saved != null) web.restoreState(saved);
+        else web.loadUrl(START + (spot != null ? "#" + spot : ""));
+    }
+
+    // ---------- files from the APK ----------
+    static final Map<String, String> TYPES = new HashMap<>();
+    static {
+        TYPES.put("html", "text/html"); TYPES.put("js", "text/javascript"); TYPES.put("mjs", "text/javascript");
+        TYPES.put("css", "text/css"); TYPES.put("json", "application/json"); TYPES.put("png", "image/png");
+        TYPES.put("jpg", "image/jpeg"); TYPES.put("svg", "image/svg+xml"); TYPES.put("woff2", "font/woff2");
+        TYPES.put("wasm", "application/wasm"); TYPES.put("webp", "image/webp"); TYPES.put("txt", "text/plain");
+    }
+
+    WebResourceResponse serve(String host, String path) {
+        if ("fonts.googleapis.com".equals(host)) {
+            // the page also links Google Fonts; the same fonts ship in vendor/fonts, so answer at once, offline or not
+            return respond(200, "text/css", new ByteArrayInputStream(new byte[0]));
+        }
+        if (!HOST.equals(host)) return null;           // anything else (maps, multiplayer) goes to the network as usual
+        if (path == null || path.equals("/")) path = "/index.html";
+        String rel = path.startsWith("/") ? path.substring(1) : path;
+        if (rel.contains("..")) return respond(404, "text/plain", new ByteArrayInputStream(new byte[0]));
+        int dot = rel.lastIndexOf('.');
+        String type = TYPES.get(dot >= 0 ? rel.substring(dot + 1).toLowerCase() : "");
+        if (type == null) type = "application/octet-stream";
+        try {
+            InputStream in = getAssets().open("www/" + rel);
+            return respond(200, type, in);
+        } catch (IOException e) {
+            return respond(404, "text/plain", new ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    static WebResourceResponse respond(int code, String type, InputStream in) {
+        Map<String, String> h = new HashMap<>();
+        h.put("Access-Control-Allow-Origin", "*");
+        h.put("Cache-Control", "no-cache");
+        String charset = type.startsWith("text/") || type.equals("application/json") ? "utf-8" : null;
+        return new WebResourceResponse(type, charset, code, code == 200 ? "OK" : "Not Found", h, in);
+    }
+
+    // ---------- full screen, clear of the notch and bars ----------
+    void immersive() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    void padForInsets() {
+        root.setOnApplyWindowInsetsListener((v, wi) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets i = wi.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = i.left; t = i.top; r = i.right; b = i.bottom;
+            } else {
+                l = wi.getSystemWindowInsetLeft(); t = wi.getSystemWindowInsetTop(); r = wi.getSystemWindowInsetRight(); b = wi.getSystemWindowInsetBottom();
+                if (Build.VERSION.SDK_INT >= 28 && wi.getDisplayCutout() != null) {
+                    android.view.DisplayCutout dc = wi.getDisplayCutout();
+                    l = Math.max(l, dc.getSafeInsetLeft()); t = Math.max(t, dc.getSafeInsetTop());
+                    r = Math.max(r, dc.getSafeInsetRight()); b = Math.max(b, dc.getSafeInsetBottom());
+                }
+            }
+            v.setPadding(l, t, r, b);
+            Log.i(TAG, "insets l=" + l + " t=" + t + " r=" + r + " b=" + b);
+            return wi;
+        });
+    }
+
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) immersive(); }
+
+    // ---------- lifecycle ----------
+    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); updater.onForeground(); }
+    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onStop() { super.onStop(); updater.onBackground(); }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+
+    @Override public void onBackPressed() {
+        // in a park: back to the spot list; on the list: leave the app (keeps it in memory)
+        web.evaluateJavascript("(function(){var k=window.__kickline;if(k&&k.g&&k.g.view==='play'){document.getElementById('tMap').click();return 'menu'}"
+            + "var m=document.querySelector('.modal:not(.hide)');if(m){m.classList.add('hide');return 'modal'}return 'list'})()", (r) -> {
+            if (r == null || r.contains("list")) moveTaskToBack(true);
+        });
+    }
+
+    // ---------- small helpers ----------
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    long versionCode() {
+        try {
+            PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+        } catch (Exception e) { return 0; }
+    }
+
+    String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+    }
+
+    void showBanner(String text, View.OnClickListener tap) {
+        runOnUiThread(() -> {
+            if (text == null) { banner.setVisibility(View.GONE); return; }
+            banner.setText(text);
+            banner.setOnClickListener(tap);
+            banner.setVisibility(View.VISIBLE);
+        });
+    }
+
+    // selftest (CI emulator check): after the page loads, report where the game is
+    void runSelfTest() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> web.evaluateJavascript(
+            "(function(){var k=window.__kickline;return JSON.stringify({app:document.body.classList.contains('appmode'),"
+            + "view:k&&k.g&&k.g.view,spot:k&&k.level&&k.level.spot&&k.level.spot.id,"
+            + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,"
+            + "w:innerWidth,h:innerHeight})})()",
+            (r) -> Log.i("KicklineCheck", "state " + r)), 12000);
+    }
+
+    /** window.KicklineApp in the page: version and update state for the menu */
+    class Bridge {
+        @JavascriptInterface public String version() { return versionName(); }
+        @JavascriptInterface public String update() { return updater.state; }
+        @JavascriptInterface public void checkNow() { updater.check(true); }
+    }
+}
