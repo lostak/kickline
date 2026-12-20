@@ -61,3 +61,56 @@ test('contact shadow under the rider widens and fades with height, never vanishe
   assert.ok(air.size > g.size && air.opacity < g.opacity);
   assert.ok(huge.opacity >= 0.12 && huge.size <= 2.1);
 });
+
+test('city buildings: same seeded layout, never on a spot, real footprints and roof clutter', async () => {
+  const { cityBlocks, rooftops, withBuildings } = await import('../src/citylayout.js');
+  const w = createWorld();
+  const a = cityBlocks(w), b = cityBlocks(w);
+  assert.deepEqual(a.near.map((x) => [x.x, x.z, x.h]), b.near.map((x) => [x.x, x.z, x.h]), 'stable between runs');
+  assert.ok(a.near.length > 20, `near ${a.near.length}`);
+  assert.equal(a.ring.length, 70);
+  for (const k of a.near) {
+    assert.ok(k.h >= 6 && k.h <= 51 && k.sx >= 10 && k.sx <= 18, `size ${k.sx} h ${k.h}`);
+    assert.equal(k.pts.length, 4);
+    const area = Math.abs(k.pts.reduce((s, p, i) => { const q = k.pts[(i + 1) % 4]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
+    assert.ok(Math.abs(area - k.sx * k.sz) < 1e-6, 'footprint matches its size');
+    for (const sp of w.spots) {
+      const [x0, x1, z0, z1] = sp.bounds;
+      const apart = k.x + k.sx / 2 < x0 || k.x - k.sx / 2 > x1 || k.z + k.sz / 2 < z0 || k.z - k.sz / 2 > z1;
+      assert.ok(apart, `building ${k.id} overlaps ${sp.id}`);
+    }
+  }
+  for (const k of a.ring) assert.ok(Math.hypot(k.x, k.z) > w.size + 20, 'skyline stays outside the world');
+  // heights the light bake marches over: the roof inside a footprint, the ground just outside it
+  const k = a.near[0], H = withBuildings(() => 0, a.near);
+  assert.equal(H(k.x, k.z), k.h);
+  assert.equal(H(k.x + k.sx / 2 + 0.5, k.z), a.near.some((o) => o !== k && Math.abs(k.x + k.sx / 2 + 0.5 - o.x) <= o.sx / 2 && Math.abs(k.z - o.z) <= o.sz / 2) ? H(k.x + k.sx / 2 + 0.5, k.z) : 0);
+  const R = rooftops([...a.near, ...a.ring]);
+  for (const [x, y, z, sx, sy, sz] of R.ac) {
+    const owner = a.near.find((o) => Math.abs(x - o.x) <= o.sx / 2 && Math.abs(z - o.z) <= o.sz / 2);
+    assert.ok(owner, 'AC unit sits on a roof');
+    assert.ok(Math.abs(y - sy / 2 - owner.h) < 1e-9, 'on the roof, not floating or sunk');
+    assert.ok(Math.abs(x - owner.x) + sx / 2 <= owner.sx / 2 && Math.abs(z - owner.z) + sz / 2 <= owner.sz / 2, 'inside the parapet');
+  }
+  assert.ok(R.tanks.length > 3 && R.crowns.length > 3, `tanks ${R.tanks.length} crowns ${R.crowns.length}`);
+  for (const c of R.crowns) assert.ok(a.ring.concat(a.near).some((o) => o.h >= 70 && Math.abs(o.x - c[0]) < 1e-9), 'crowns only on tall towers');
+});
+
+test('the city bake shades the streets with the buildings: a street cell north of a tower is in shade at golden hour', async () => {
+  const { cityBlocks, withBuildings } = await import('../src/citylayout.js');
+  const w = createWorld(), { near } = cityBlocks(w);
+  const sun = { x: 72, y: 24, z: -60 };
+  const plain = bakeWorldLight(w, sun), lit = bakeWorldLight(w, sun, { height: withBuildings((x, z) => w.height(x, z), near) });
+  const tall = near.filter((k) => k.h > 20).sort((p, q) => q.h - p.h)[0];
+  // a cell just beyond the tower, away from the sun (sun is toward +x, -z)
+  const l = Math.hypot(sun.x, sun.z), dx = -sun.x / l, dz = -sun.z / l;
+  const px = tall.x + dx * (Math.max(tall.sx, tall.sz) / 2 + 3), pz = tall.z + dz * (Math.max(tall.sx, tall.sz) / 2 + 3);
+  const G = (b, x, z) => b.data[(Math.floor((z + b.half) / b.cell) * b.n + Math.floor((x + b.half) / b.cell)) * 2 + 1] / 255;
+  if (w.height(px, pz) < 0.1) {
+    assert.ok(G(lit, px, pz) < 0.2, `shaded behind the tower: ${G(lit, px, pz)}`);
+    assert.ok(G(plain, px, pz) > G(lit, px, pz), 'the buildings made the difference');
+  }
+  let shadedPlain = 0, shadedLit = 0;
+  for (let k = 1; k < lit.data.length; k += 2) { if (plain.data[k] < 128) shadedPlain++; if (lit.data[k] < 128) shadedLit++; }
+  assert.ok(shadedLit > shadedPlain * 1.5, `${shadedLit} vs ${shadedPlain} shaded cells`);
+});

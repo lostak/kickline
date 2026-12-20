@@ -135,9 +135,10 @@ export function sunShadow(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
 }
 
 // AO (R) and baked sun (G) packed for one RG texture
-export function bakeWorldLight(world, sun, { cell = 0.5, strength = 0.75, shadows = true } = {}) {
+// height: what to march over instead of world.height (Kickline City adds its buildings: citylayout.js)
+export function bakeWorldLight(world, sun, { cell = 0.5, strength = 0.75, shadows = true, height = null } = {}) {
   const half = world.size;
-  const g = heightGrid((x, z) => world.height(x, z), half, cell);
+  const g = heightGrid(height || ((x, z) => world.height(x, z)), half, cell);
   const ao = blur(aoFromGrid(g, { strength }), g.n);
   const sh = shadows && sun ? blur(sunShadow(g, sun), g.n) : null;
   const data = new Uint8Array(ao.length * 2);

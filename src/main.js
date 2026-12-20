@@ -1004,7 +1004,9 @@ if (navigator.getBattery) navigator.getBattery().then((b) => { const f = () => {
 if (globalThis.PressureObserver) try { new PressureObserver((recs) => { const st = recs[recs.length - 1].state; strained = st === 'serious' || st === 'critical' ? 'heat' : false; }).observe('cpu'); } catch { /* not allowed here */ }
 function frame(now) {
   const raw = now - last;
-  const dt = Math.min(0.05, raw / 1000); last = now;
+  // rAF's timestamp is the frame's start, which can be a little BEFORE the performance.now() taken at
+  // load: never feed a negative step to the camera (it turned its position into NaN for good)
+  const dt = Math.max(0, Math.min(0.05, raw / 1000)); last = Math.max(last, now);
   const modal = g.view === 'play' && anyModal();
   g.time += dt;
   if (g.view === 'play' && s && level) {

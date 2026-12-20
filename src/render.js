@@ -3,6 +3,7 @@ import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
+import { cityBlocks, rooftops, withBuildings } from './citylayout.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
@@ -75,17 +76,6 @@ function asphaltTex() {
     g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 3; g.strokeRect(0, 0, s, s);
   });
 }
-function windowTex() {
-  return canvasTex(256, (g, s) => {
-    g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
-    const r = rng(11);
-    for (let y = 8; y < s; y += 16) for (let x = 6; x < s; x += 12) {
-      if (r() < 0.38) { g.fillStyle = r() < 0.15 ? '#c8ff2e' : r() < 0.5 ? '#ffd7a0' : '#9fb4ff'; g.globalAlpha = 0.5 + r() * 0.5; g.fillRect(x, y, 6, 8); }
-    }
-    g.globalAlpha = 1;
-  });
-}
-
 // Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
 // specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
 const NOISE_GLSL = `
@@ -663,7 +653,7 @@ export class Scene3D {
     this.mood = m; this.hemiBase = this.hemi.intensity;
     if (this.isCity && this._ao && this.world === this._ao.world) this.cityAO(this.world);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = { day: 0.05, golden: 0.8 }[m] ?? 2.2;
-    WINDOW_GLOW.value = { day: 0, golden: 0.55, night: 1.8 }[m] ?? 1.4;
+    WINDOW_GLOW.value = { day: 0, golden: 0.12, night: 1.8 }[m] ?? 1.4;
     if (this.cityMat) this.cityMat.emissiveIntensity = { day: 0.15, golden: 0.55, night: 1.6 }[m] ?? 1.1;
     if (this.post) this.post.setMood(m);
     this.bakeEnvironment();
@@ -1239,7 +1229,9 @@ export class Scene3D {
     const sig = `${sun.x},${sun.y},${sun.z}`;
     if (this._ao && this._ao.world === world) { if (this._ao.sig !== sig) this.reshadow(sun, sig); return this._ao; }
     if (this._ao) this._ao.tex.dispose();
-    const b = bakeWorldLight(world, sun);
+    // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
+    this.blocks = cityBlocks(world);
+    const b = bakeWorldLight(world, sun, { height: withBuildings((x, z) => world.height(x, z), this.blocks.near) });
     const tex = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     this._ao = { world, tex, half: b.half, grid: b.grid, data: b.data, sig };
@@ -1476,32 +1468,56 @@ export class Scene3D {
   }
 
   buildCity() {
-    const r = rng(2026), w = this.world, blocks = [];
+    const w = this.world;
     const clear = (x, z, pad) => w.spots.every((sp) => { const b = sp.bounds; return x < b[0] - pad || x > b[1] + pad || z < b[2] - pad || z > b[3] + pad; });
-    for (let x = -w.size + 10; x < w.size; x += 26) for (let z = -w.size + 10; z < w.size; z += 26) {
-      if (Math.abs(x) % 78 < 14 || Math.abs(z) % 78 < 14) continue;      // leave streets
-      if (!clear(x, z, 40) || r() < 0.45) continue;
-      blocks.push([x + (r() - 0.5) * 4, z + (r() - 0.5) * 4, 10 + r() * 8, 10 + r() * 8, 6 + Math.pow(r(), 3) * 45]);
-    }
-    for (let i = 0; i < 70; i++) {                                         // skyline ring
-      const a = (i / 70) * Math.PI * 2, d = w.size + 30 + r() * 120;
-      blocks.push([Math.cos(a) * d, Math.sin(a) * d, 20 + r() * 25, 20 + r() * 25, 30 + Math.pow(r(), 1.5) * 140]);
-    }
-    const tex = windowTex();
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2a3a, roughness: 0.6, metalness: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: { day: 0.15, golden: 0.55, night: 1.6 }[this.mood] ?? 1.1 });
-    this.cityMat = mat;
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const uv = geo.attributes.uv;                                            // stretch windows per face
-    const mesh = new THREE.InstancedMesh(geo, mat, blocks.length);
     const m = new THREE.Matrix4();
-    blocks.forEach(([x, z, sx, sz, h], i) => { m.compose(new THREE.Vector3(x, h / 2, z), new THREE.Quaternion(), new THREE.Vector3(sx, h, sz)); mesh.setMatrixAt(i, m); });
-    tex.repeat.set(1, 1);
-    mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_EMISSIVEMAP\n vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));\n vec2 rep = abs(normal.y) > .5 ? vec2(0.) : vec2(abs(normal.x) > .5 ? sc.z : sc.x, sc.y) / 40.;\n vEmissiveMapUv = uv * rep;\n#endif');
-    };
-    mesh.castShadow = false; mesh.receiveShadow = true;
-    this.L.add(mesh);
-    void uv;
+    // Real facades (the same walls, windows, shop fronts and night lights as real places), not boxes
+    const blocks = this.blocks || cityBlocks(w);
+    this.cityMat = null;
+    this.buildBuildings({ buildings: [...blocks.near, ...blocks.ring], climate: 'mixed', imagery: null });
+    // parapets: a coping wall round every flat roof
+    const all = [...blocks.near, ...blocks.ring];
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const coping = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), all.length * 4);
+    const col = new THREE.Color();
+    let n = 0;
+    for (const b of all) {
+      const ph = b.far ? 1.6 : 1.0, t = 0.35, y = b.h + ph / 2;
+      col.set(b.h >= 45 ? 0xb9c2cc : 0xcfc8bb);
+      for (const [x, z, sx, sz] of [[b.x, b.z - b.sz / 2, b.sx, t], [b.x, b.z + b.sz / 2, b.sx, t], [b.x - b.sx / 2, b.z, t, b.sz], [b.x + b.sx / 2, b.z, t, b.sz]]) {
+        m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx + t, ph, sz + t)); coping.setMatrixAt(n, m); coping.setColorAt(n++, col);
+      }
+    }
+    coping.castShadow = true; coping.receiveShadow = true; this.L.add(coping);
+    // rooftop clutter: AC units, wooden water tanks on legs, setback crowns on the tall towers
+    const R = rooftops(all);
+    const acMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.4 }), Math.max(1, R.ac.length));
+    R.ac.forEach(([x, y, z, sx, sy, sz], i) => { m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz)); acMesh.setMatrixAt(i, m); });
+    acMesh.count = R.ac.length; acMesh.castShadow = true; this.L.add(acMesh);
+    const crownMat = facadeMaterial('tower');
+    for (const [x, y, z, sx, h, sz] of R.crowns) {
+      const g = new THREE.BoxGeometry(sx, h, sz), uv = g.attributes.uv, nor = g.attributes.normal;
+      const c = new THREE.Color('#c4d2df'), cols = [];
+      for (let i = 0; i < uv.count; i++) {
+        const side = Math.abs(nor.getX(i)) > 0.5 ? sz : sx;
+        uv.setXY(i, uv.getX(i) * side / (BAY * 2), uv.getY(i) * h / (BAY * 2)); cols.push(c.r, c.g, c.b);
+      }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      const cm = new THREE.Mesh(g, crownMat); cm.position.set(x, y, z); cm.castShadow = true; this.L.add(cm);
+    }
+    if (R.tanks.length) {
+      const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9 }), metal = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.6, metalness: 0.5 });
+      const barrel = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), wood, R.tanks.length);
+      const cap = new THREE.InstancedMesh(new THREE.ConeGeometry(1.08, 1, 14), metal, R.tanks.length);
+      const legs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.08, 1, 5), metal, R.tanks.length * 4);
+      R.tanks.forEach(([x, y, z, rad, th], i) => {
+        const lift = 1.8, y0 = y - 2.2 + lift;
+        m.compose(new THREE.Vector3(x, y0 + th / 2, z), new THREE.Quaternion(), new THREE.Vector3(rad, th, rad)); barrel.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(x, y0 + th + 0.45, z), new THREE.Quaternion(), new THREE.Vector3(rad, 0.9, rad)); cap.setMatrixAt(i, m);
+        [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, c], k) => { m.compose(new THREE.Vector3(x + a * rad * 0.7, y0 - lift / 2, z + c * rad * 0.7), new THREE.Quaternion(), new THREE.Vector3(1, lift, 1)); legs.setMatrixAt(i * 4 + k, m); });
+      });
+      barrel.castShadow = cap.castShadow = true; this.L.add(barrel, cap, legs);
+    }
     // street lamps along the main avenues
     const lampGeo = new THREE.CylinderGeometry(0.08, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.3, 10, 8);
     const lampMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22 }), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
