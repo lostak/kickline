@@ -28,6 +28,8 @@ const origin = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 const k = (page, fn, arg) => page.evaluate(fn, arg);
+// a background tab gets no animation frames, and Playwright's click waits for two: bring it to the front first
+const tapOn = async (page, sel, opts) => { await page.bringToFront(); return page.click(sel, opts); };
 async function open(ctx, hash, name) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
@@ -59,8 +61,8 @@ try {
   // Ana skates Harbor Plaza and joins its open session
   const A = await open(ctx, '#city', 'Ana');
   await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b, null, { timeout: 60000 });
-  await A.click('#tCrew');
-  await A.click('#joinOpen');
+  await tapOn(A, '#tCrew');
+  await tapOn(A, '#joinOpen');
   await A.waitForFunction(() => window.__kickline.crew.session && window.__kickline.crew.session.joined, null, { timeout: 20000 });
   const room = await k(A, () => window.__kickline.crew.session.room);
   assert.equal(room, 'pub-city_harbor_plaza');
@@ -76,7 +78,7 @@ try {
   assert.ok(box.vis && box.h >= 40, `tappable row ${JSON.stringify(box)}`);
   if (process.env.SHOTS) await B.locator('#panel').screenshot({ path: process.env.SHOTS + '/lobby-panel.png' });
   // one tap: Bo lands in the same park and the same room, and they see each other
-  await B.click('#liveCard [data-live]');
+  await tapOn(B, '#liveCard [data-live]');
   await B.waitForFunction(() => { const k2 = window.__kickline; return k2.g.view === 'play' && k2.crew.session && k2.crew.session.joined; }, null, { timeout: 60000 });
   assert.equal(await k(B, () => window.__kickline.crew.session.room), room);
   assert.equal(await k(B, () => window.__kickline.level.spot.id), 'harbor-plaza');
@@ -89,11 +91,11 @@ try {
   await A.keyboard.press('Digit1');
   await B.waitForFunction(() => { const g = window.__kickline.scene.ghosts; const gh = g && [...g.values()][0]; return gh && gh.bubble && gh.bubble.userData.text === '🔥'; }, null, { timeout: 20000 });
   await k(B, () => document.getElementById('crew').classList.add('hide'));
-  await B.click('#rbOpen');
-  await B.click('#rbList [data-rb-say="Nice!"]');
+  await tapOn(B, '#rbOpen');
+  await tapOn(B, '#rbList [data-rb-say="Nice!"]');
   assert.equal(await k(B, () => document.getElementById('rbList').classList.contains('hide')), true, 'the list closes after a pick');
   await A.waitForFunction(() => { const g = window.__kickline.scene.ghosts; const gh = g && [...g.values()][0]; return gh && gh.bubble && gh.bubble.userData.text === 'Nice!'; }, null, { timeout: 20000 });
-  if (process.env.SHOTS) { await B.click('#rbOpen'); await B.waitForTimeout(800); await B.screenshot({ path: process.env.SHOTS + '/reactbar.png' }); await B.click('#rbOpen'); }
+  if (process.env.SHOTS) { await tapOn(B, '#rbOpen'); await B.waitForTimeout(800); await B.screenshot({ path: process.env.SHOTS + '/reactbar.png' }); await tapOn(B, '#rbOpen'); }
   // Ana's list now says 2 skating, and that she's there
   await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 20000 });
   if (process.env.SHOTS) { await k(A, () => window.__kickline.crew.open()); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links.png' }); await A.setViewportSize({ width: 412, height: 923 }); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links-phone.png' }); }
@@ -102,7 +104,7 @@ try {
   const camToMe = () => k(B, () => { const k2 = window.__kickline, c = k2.scene.camera.position, p = k2.s.pos; return Math.hypot(c.x - p.x, c.z - p.z); });
   await k(B, () => window.__kickline.crew.open());
   await B.waitForSelector('#crew [data-watch]', { timeout: 20000 });
-  await B.click('#crew [data-watch]');
+  await tapOn(B, '#crew [data-watch]');
   await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
   await B.waitForFunction(() => document.getElementById('wbName').textContent === 'Ana', null, { timeout: 5000 });
   await B.waitForTimeout(1500);
@@ -126,9 +128,9 @@ try {
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/edge-marker.png' });
   assert.match(mk.t, /Ana\s*\d+ m/, `marker text ${mk.t}`);
   assert.ok(mk.l >= 0 && mk.r <= mk.w && mk.b <= mk.vh && mk.top > mk.clock && mk.top > mk.vh / 2 && mk.h >= 44, `marker on the lower part of the screen, below the clock, thumb-sized ${JSON.stringify(mk)}`);
-  await B.click('#edgeRiders .er:not(.hide)');
+  await tapOn(B, '#edgeRiders .er:not(.hide)');
   await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide') && document.getElementById('rpName').textContent === 'Ana', null, { timeout: 5000 });
-  await B.click('#rpGo');
+  await tapOn(B, '#rpGo');
   await B.waitForTimeout(600);
   const back = await k(B, () => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0]; return Math.hypot(gh.s.pos.x - k2.s.pos.x, gh.s.pos.z - k2.s.pos.z); });
   assert.ok(back < 5, `Skate to from the card: ${back.toFixed(1)} m from Ana`);
@@ -143,15 +145,15 @@ try {
   const pop = await k(B, () => { const r = document.getElementById('riderPop').getBoundingClientRect(), b = document.getElementById('rpWatch').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, bh: b.height }; });
   assert.ok(pop.l >= 0 && pop.t >= 0 && pop.r <= pop.w && pop.b <= pop.h && pop.bh >= 44, `rider card on screen, thumb-sized buttons ${JSON.stringify(pop)}`);
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/rider-pop.png' });
-  await B.click('#rpWatch');
+  await tapOn(B, '#rpWatch');
   await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide') && document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 5000 });
   assert.equal(await k(B, () => document.getElementById('wbName').textContent), 'Ana');
   // watching, the Ride button hands it back (the phone way)
-  await B.click('#wbRide');
+  await tapOn(B, '#wbRide');
   await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
   // and once more: Ana leaving ends it by itself (after a short wait for her to come back)
   await k(B, () => window.__kickline.crew.open());
-  await B.click('#crew [data-watch]');
+  await tapOn(B, '#crew [data-watch]');
   await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
 
   // Ana leaves the session: Bo's lobby count drops at once
