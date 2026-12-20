@@ -7,6 +7,7 @@ import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, load
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { buildBridges, bridgeKind } from './bridges.js';
+import { railLines } from './rails.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture } from './streetscape.js';
 
@@ -159,6 +160,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
   const bridges = buildBridges({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), base: base || (() => 0), roads: streets.roads, poly, buildings, radius: RAD });
   for (const q of bridges.solids) extra.push(polyFeature(q.pts, q.h, q.kind));
+  // railways and tram tracks (rails.js): drawn only, nothing solid
+  const rails = railLines({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), radius: RAD });
   const underBridge = bridges.solids.length ? makeBlocker({ polys: bridges.solids.map((q) => q.pts) }) : () => false;
 
   // street lamps along the sidewalks (the map rarely has them; real streets always do). Each pole is solid.
@@ -195,7 +198,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
   if (bridges.decks.length) world.ceiling = bridges.ceiling;
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, junctions: js, lamps, cars, traffic, furniture, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, cars, traffic, furniture, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
