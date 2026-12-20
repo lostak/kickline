@@ -1,0 +1,37 @@
+name: Portal build (CrazyGames)
+# Builds the game-portal version (node build.mjs --portal), checks it against the portal's limits and
+# plays it in a browser with a fake SDK, then puts the upload-ready zip on the "portal" release:
+# https://github.com/lostak/kickline/releases/download/portal/kickline-crazygames.zip
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'index.html', 'vendor/**', 'data/places/**', 'data/imagery/**', 'build.mjs', '.github/workflows/portal.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: portal, cancel-in-progress: true }
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Limits (250 MB, 1,500 files, relative paths, first download)
+        run: node --test tests/portal.accuracy.test.js tests/bakedphoto.accuracy.test.js
+      - name: Plays offline with a fake SDK (phone)
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+          node tests/browser/portal.smoke.mjs
+      - name: Build + zip
+        run: |
+          node build.mjs --portal
+          (cd dist-portal && zip -qr ../kickline-crazygames.zip .)
+          ls -l kickline-crazygames.zip; unzip -l kickline-crazygames.zip | tail -1
+      - name: Upload to the portal release
+        run: |
+          gh release view portal >/dev/null 2>&1 || gh release create portal --prerelease --title "Kickline for game portals" --notes "Upload-ready CrazyGames build (zip of dist-portal). Rebuilt on every game change."
+          gh release upload portal kickline-crazygames.zip --clobber
+          gh release edit portal --notes "Upload-ready CrazyGames build of $(git rev-parse --short HEAD) ($(date -u +%Y-%m-%d)). Zip of dist-portal: index.html at the top, relative paths only."
