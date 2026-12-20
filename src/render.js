@@ -1681,7 +1681,7 @@ export class Scene3D {
         const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
         sk.root.add(tag); tag.position.set(0, 2.3, 0);
         this.scene.add(sk.root);
-        gh = { sk, tag, name: g.name };
+        gh = { sk, tag, name: g.name, color: g.color || '#58c4ff' };
         this.ghosts.set(g.id, gh);
       }
       // a rider we've heard nothing from for a while (STALE_MS): the tag fades and says so, so a
@@ -1723,6 +1723,17 @@ export class Scene3D {
 
   // The shadow box follows the rider in whole-texel steps, so the cached level shadows stay put
   // (see shadowcache.js) and their edges never crawl as you skate.
+  // where a world point lands on screen (CSS px), for tapping a rider; on = in front of the camera
+  screenOf(p) {
+    const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
+    const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight;
+    return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, on: v.z > -1 && v.z < 1, n: { x: v.x, y: v.y, z: v.z } };
+  }
+  // the riders drawn right now: id and the middle of their body (for tapping them)
+  ghostSpots() {
+    if (!this.ghosts) return [];
+    return [...this.ghosts.entries()].filter(([, gh]) => gh.sk.root.visible !== false).map(([id, gh]) => { const p = gh.sk.root.position; return { id, name: gh.name, color: gh.color, pos: { x: p.x, y: p.y + 1.0, z: p.z }, tag: { x: p.x, y: p.y + 2.3, z: p.z } }; });
+  }
   followShadow(p) {
     const o = this.sunOffset || new THREE.Vector3(-80, 40, -30), sc = this.sun.shadow.camera;
     const step = ((sc.right - sc.left) / (this.sun.shadow.mapSize.x || 2048)) * SNAP_TEXELS;
@@ -2520,23 +2531,43 @@ function facadeTexture(style = 'mid') {
 // light some windows at night.
 const glassTex = {};
 export const WINDOW_GLOW = { value: 0 };
+// Lit windows far away: below FACADE_FAR_PX pixels per window the per-window on/off pick fades into the
+// street average (36% of windows on, mean brightness 0.775), so the total light stays the same.
+export const FACADE_FAR_PX = 2;
+export const FACADE_AVG_BRIGHT = 0.775;
+export const FACADE_AVG_ON = 0.36 * FACADE_AVG_BRIGHT;
+// glass rectangles [x, y, w, h] on a 128 px facade tile (same layout as facadeTexture)
+export function glassRects(style = 'mid') {
+  const out = [];
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const ox = i * 64, oy = j * 64;
+    if (style === 'shopfront') { if (j === 0) out.push([ox + 4, 60, 56, 61]); }
+    else if (style === 'tower') { out.push([ox + 2, oy, 29, 56], [ox + 33, oy, 31, 56]); }
+    else if (style === 'industrial') { if (j === 0) for (let k = 6; k < 64; k += 20) out.push([ox + k, oy + 10, 12, 7]); }
+    else if (style === 'house') out.push([ox + 21, oy + 20, 10, 12], [ox + 33, oy + 20, 10, 12], [ox + 21, oy + 34, 10, 12], [ox + 33, oy + 34, 10, 12]);
+    else out.push([ox + 16, oy + 14, 15, 36], [ox + 33, oy + 14, 15, 36]);
+  }
+  return out;
+}
+// glass covers this share of the tile; glass texels read 0x12 (roughness 0.07), so 0.93 of each counts
+export function glassShare(style = 'mid') {
+  let a = 0; for (const r of glassRects(style)) a += r[2] * r[3];
+  return (a / (128 * 128)) * (1 - 0x12 / 255);
+}
 function facadeGlass(style = 'mid') {
   if (glassTex[style]) return glassTex[style];
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const x = c.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
   x.fillStyle = '#121212';
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-    const ox = i * 64, oy = j * 64;
-    if (style === 'shopfront') { if (j === 0) x.fillRect(ox + 4, 60, 56, 61); }
-    else if (style === 'tower') { x.fillRect(ox + 2, oy, 29, 56); x.fillRect(ox + 33, oy, 31, 56); }
-    else if (style === 'industrial') { if (j === 0) for (let k = 6; k < 64; k += 20) x.fillRect(ox + k, oy + 10, 12, 7); }
-    else if (style === 'house') { x.fillRect(ox + 21, oy + 20, 10, 12); x.fillRect(ox + 33, oy + 20, 10, 12); x.fillRect(ox + 21, oy + 34, 10, 12); x.fillRect(ox + 33, oy + 34, 10, 12); }
-    else { x.fillRect(ox + 16, oy + 14, 15, 36); x.fillRect(ox + 33, oy + 14, 15, 36); }
-  }
+  const rects = glassRects(style);
+  for (const r of rects) x.fillRect(...r);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 4;
+  // share of the tile that is glass (from the rectangles: canvas pixels can be noised, as in Brave):
+  // far windows glow by this average, not by a sampled texel that aliases
+  t.userData.glassShare = glassShare(style);
   glassTex[style] = t;
   return t;
 }
@@ -2545,9 +2576,11 @@ export function facadeMaterial(style, doubleSide = false) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(style), roughnessMap: facadeGlass(style), roughness: tower ? 0.35 : 0.85, metalness: tower ? 0.25 : 0, side: doubleSide ? THREE.DoubleSide : THREE.FrontSide });
   mat.userData.glass = true;
   mat.customProgramCacheKey = () => 'facade';
+  const share = { value: mat.roughnessMap.userData.glassShare ?? 0.25 };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = WINDOW_GLOW;
-    sh.fragmentShader = 'uniform float uGlow;\n' + sh.fragmentShader
+    sh.uniforms.uGlassShare = share;
+    sh.fragmentShader = 'uniform float uGlow;\nuniform float uGlassShare;\n' + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float kGlass = 1.0 - texelRoughness.g;
@@ -2555,9 +2588,15 @@ export function facadeMaterial(style, doubleSide = false) {
         // glass isn't painted the wall colour; darker, so the reflection carries it
         diffuseColor.rgb = mix(diffuseColor.rgb, sampledDiffuseColor.rgb * 0.5, kGlass);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        // evenings: about a third of the windows lit, warm, each window on or off as a whole
-        if (uGlow > 0.0) { float kOn = step(0.64, kH(floor(vMapUv * 2.0) + 17.0));
-          totalEmissiveRadiance += kGlass * kOn * uGlow * vec3(1.0, 0.72, 0.42) * (0.55 + 0.45 * kH(floor(vMapUv * 2.0)));
+        // evenings: about a third of the windows lit, warm, each window on or off as a whole. Once a
+        // window is only a few pixels wide its on/off pick turns to the average of the street (36% on),
+        // or far facades shimmer as a random black-and-white checkerboard (FACADE_FAR_PX).
+        if (uGlow > 0.0) {
+          vec2 kWin = floor(vMapUv * 2.0);
+          float kPx = 0.5 / max(length(fwidth(vMapUv)), 1e-5);              // window width in pixels
+          float kNear = smoothstep(${FACADE_FAR_PX.toFixed(1)}, ${(FACADE_FAR_PX * 2.5).toFixed(1)}, kPx);
+          float kLit = mix(uGlassShare * ${FACADE_AVG_ON.toFixed(3)}, kGlass * step(0.64, kH(kWin + 17.0)) * (0.55 + 0.45 * kH(kWin)), kNear);
+          totalEmissiveRadiance += kLit * uGlow * vec3(1.0, 0.72, 0.42);
         }`);
   };
   return mat;

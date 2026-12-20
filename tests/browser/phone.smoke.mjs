@@ -325,6 +325,42 @@ try {
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
+    // in a session: the session pill (a long party-round line) and the react button stay clear of
+    // the place card, run clock, score, tools and thumb controls (the pill sat across the clock on phones)
+    const sclash = await page.evaluate(() => {
+      const tag = document.getElementById('crewTag'), rb = document.getElementById('reactBar'), was = [tag.className, tag.innerHTML, rb.className];
+      tag.classList.remove('hide'); tag.innerHTML = '<i class="nd good"></i>Points 1:23 · you 1st · 12,500'; rb.classList.remove('hide');
+      const out = [], mine = [tag, rb];
+      const others = [...document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools button, #stick, #tbtns button')].filter((e) => window.__shown(e));
+      for (const m of mine) for (const o of others) if (window.__overlap(m, o)) out.push(`${window.__name(m)} overlaps ${window.__name(o)}`);
+      if (window.__overlap(tag, rb)) out.push('#crewTag overlaps #reactBar');
+      // the open react list (6 reactions + quick phrases) stays clear of the tools and thumb controls
+      const list = document.getElementById('rbList'), lw = list && list.className, lh = list && list.innerHTML;
+      if (list) {
+        list.classList.remove('hide');
+        if (!list.children.length) list.innerHTML = '<button class="rb-e">🔥</button>'.repeat(6) + ['Nice!', 'Again!', 'Follow me', 'Watch this', 'Race you', 'gg'].map((q) => `<button class="rb-q">${q}</button>`).join('');
+        for (const o of [...document.querySelectorAll('#tools button, #stick, #tbtns button')].filter((e) => window.__shown(e))) if (window.__overlap(list, o)) out.push(`#rbList overlaps ${window.__name(o)} ${JSON.stringify([list.getBoundingClientRect(), o.getBoundingClientRect()].map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round)))}`);
+        const lr = list.getBoundingClientRect(); if (lr.right > innerWidth) out.push('#rbList off screen');
+        list.className = lw; list.innerHTML = lh;
+      }
+      const r = tag.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) out.push('#crewTag off screen');
+      tag.className = was[0]; tag.innerHTML = was[1]; rb.className = was[2];
+      return out;
+    });
+    checks++; for (const c of sclash) gap(view, 'session pill', c);
+    // the Link tool on a phone opens the share sheet with this spot's link (desktop copies it)
+    const shared = await page.evaluate(async () => {
+      const had = Object.getOwnPropertyDescriptor(navigator, 'share'); let got = null;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { got = d; } });
+      document.getElementById('tLink').click();
+      await new Promise((r) => setTimeout(r, 50));
+      if (had) Object.defineProperty(navigator, 'share', had); else delete navigator.share;
+      return { got, label: document.getElementById('tLink').textContent, hash: location.hash };
+    });
+    checks++;
+    if (!shared.got || !/^https?:.*#\S+/.test(shared.got.url || '') || !/with me on Kickline/.test(shared.got.text || '')) gap(view, '#tLink', `share sheet got ${JSON.stringify(shared.got)}`);
+    else if (!/Sent/.test(shared.label)) gap(view, '#tLink', `button says ${shared.label}`);
+    await page.waitForTimeout(1700);
 
     // every HUD tool: shown, reachable, and a tap does what the desktop click does
     const tools = await idsOf(page, '#tools button');

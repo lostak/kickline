@@ -10,7 +10,9 @@
 # usage: update-check.sh chain <dir with A.apk B.apk C.apk + their build.json>
 #        update-check.sh real <old.apk> <expected versionCode>
 set -uo pipefail
-trap 'android/ci/stop-emulator.sh' EXIT   # never leave a hung emulator holding the step
+# never leave anything running that holds the step open: the chain's version server (it kept the step
+# alive 18 min after PASSED, Dec 20) and the emulator
+trap 'pkill -f "http.server 8765" || true; android/ci/stop-emulator.sh' EXIT
 PKG=com.lostak.kickline; S=android/build/shots; mkdir -p "$S"; MODE="$1"
 vc() { timeout 10 adb shell dumpsys package $PKG | grep -o 'versionCode=[0-9]*' | head -1 | cut -d= -f2; }
 installer() { timeout 10 adb shell dumpsys package $PKG | grep -o 'installerPackageName=[^ ]*' | head -1 | cut -d= -f2; }
@@ -48,7 +50,7 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 ok=1
 if [ "$MODE" = chain ]; then
   D="$2"; mkdir -p /tmp/srv; cp "$D"/*.apk /tmp/srv/
-  (cd /tmp/srv && python3 -m http.server 8765 >/tmp/srv.log 2>&1 &)
+  (cd /tmp/srv && exec python3 -m http.server 8765 </dev/null >/tmp/srv.log 2>&1 &)
   pub() { sha=$(sha256sum /tmp/srv/$1.apk | cut -d' ' -f1); v=$(jq .versionCode "$D/$1.json"); n=$(jq -r .versionName "$D/$1.json")
           echo "{\"versionCode\":$v,\"versionName\":\"$n\",\"url\":\"http://10.0.2.2:8765/$1.apk\",\"sha256\":\"$sha\"}" > /tmp/srv/version.json; echo "published $1 = $v"; }
   A=$(jq .versionCode "$D/A.json"); B=$(jq .versionCode "$D/B.json"); C=$(jq .versionCode "$D/C.json")

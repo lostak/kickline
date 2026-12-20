@@ -95,12 +95,12 @@ test('facade glass: every wall style gets the glass map and the shader splices l
     m.onBeforeCompile(sh);
     assert.equal(sh.uniforms.uGlow, WINDOW_GLOW);
     assert.match(sh.fragmentShader, /float kGlass = 1\.0 - texelRoughness\.g;/);
-    assert.match(sh.fragmentShader, /totalEmissiveRadiance \+= kGlass \* kOn \* uGlow/);
+    assert.match(sh.fragmentShader, /totalEmissiveRadiance \+= kLit \* uGlow/);
     assert.match(sh.fragmentShader, /float kH\(vec2 p\)/);
     // the glass mix comes after the wall colour is applied (else the tint would come back)
     const f = sh.fragmentShader;
     assert.ok(f.indexOf('#include <color_fragment>') < f.indexOf('kGlass = 1.0'), 'after the wall colour');
-    assert.ok(f.indexOf('vec3 totalEmissiveRadiance') < f.indexOf('totalEmissiveRadiance += kGlass'), 'after emissive starts');
+    assert.ok(f.indexOf('vec3 totalEmissiveRadiance') < f.indexOf('totalEmissiveRadiance += kLit'), 'after emissive starts');
   }
 });
 
