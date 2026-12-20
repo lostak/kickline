@@ -68,7 +68,8 @@ test('pop curve: nose snaps up in 0.06 s, back level by 0.32 s', () => {
 });
 
 function deckEnds(sk) {
-  const deck = sk.parts.board.children.find((m) => m.geometry && m.geometry.type === 'BoxGeometry' && m.position.y === 0.1);
+  let deck = null;
+  sk.parts.board.traverse((m) => { if (!deck && m.geometry && m.geometry.type === 'BoxGeometry' && m.position.y === 0.1) deck = m; });
   const nose = deck.localToWorld(new THREE.Vector3(0, -0.011, 0.4)), tail = deck.localToWorld(new THREE.Vector3(0, -0.011, -0.4));
   return { nose, tail };
 }

@@ -3,10 +3,14 @@ import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
+import { cityBlocks, rooftops, withBuildings } from './citylayout.js';
+import { STRIDE as WALK_STRIDE } from './walk.js';
+import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
-import { featureBox } from './world.js';
+import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
+import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
@@ -74,17 +78,6 @@ function asphaltTex() {
     g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 3; g.strokeRect(0, 0, s, s);
   });
 }
-function windowTex() {
-  return canvasTex(256, (g, s) => {
-    g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
-    const r = rng(11);
-    for (let y = 8; y < s; y += 16) for (let x = 6; x < s; x += 12) {
-      if (r() < 0.38) { g.fillStyle = r() < 0.15 ? '#c8ff2e' : r() < 0.5 ? '#ffd7a0' : '#9fb4ff'; g.globalAlpha = 0.5 + r() * 0.5; g.fillRect(x, y, 6, 8); }
-    }
-    g.globalAlpha = 1;
-  });
-}
-
 // Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
 // specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
 const NOISE_GLSL = `
@@ -101,13 +94,97 @@ vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 f = abs(fract(p / 4.0) - 0.5);
   float j = abs(wn.y) > 0.6 ? smoothstep(0.488, 0.497, max(f.x, f.y)) : 0.0;
   return c * (1.0 - j * 0.35);
-}`;
+}
+// Skatelite / ramp ply: 4x8 ft sheets (1.22 x 2.44 m) with dark seams, screw rows along the seams,
+// a slight tint per sheet, fine grain and lighter wheel wear in the middle of the run.
+vec3 kSkatelite(vec3 wp, vec3 wn) {
+  vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
+  vec2 sz = vec2(1.22, 2.44);
+  vec2 cell = floor(p / sz), f = fract(p / sz);
+  vec3 c = vec3(0.215, 0.18, 0.15) * (0.9 + kH(cell) * 0.22);
+  c *= 0.9 + 0.16 * kN(p * vec2(1.5, 14.0) + cell * 3.1);
+  c += vec3(0.05, 0.045, 0.04) * smoothstep(0.45, 0.85, kN(p * 0.55 + 4.0));
+  vec2 e = min(f, 1.0 - f) * sz;
+  float seam = 1.0 - smoothstep(0.003, 0.011, min(e.x, e.y));
+  c *= 1.0 - seam * 0.65;
+  float along = e.x < e.y ? p.y : p.x;
+  float screw = (1.0 - smoothstep(0.03, 0.045, min(e.x, e.y))) * (1.0 - smoothstep(0.008, 0.016, abs(fract(along / 0.3) - 0.5) * 0.3));
+  c += screw * 0.18;
+  return c;
+}
+`;
 function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
+  mat.userData.kBase = base;
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
   };
   return mat;
+}
+
+// Baked ambient occlusion (ao.js) sampled in world space: darkens ground at ramp bottoms, beside
+// ledges and inside bowls. Chains any onBeforeCompile already on the material (concrete). Only
+// upward-facing surfaces take it (walls would sample the cell they stand on).
+// contact-shadow size/opacity for a rider `up` metres above the ground (tested)
+export function blobSize(up) {
+  const u = Math.max(0, up);
+  return { size: 0.9 + Math.min(1.2, u * 0.25), opacity: Math.max(0.12, 0.6 - u * 0.09) };
+}
+
+// 1 while real shadow maps are off (Low): the baked sun shadows stand in for them
+const BAKED_SUN = { value: 0 };
+function withAO(mat, ao, k = 1) {
+  if (!ao) return mat;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uKAO = { value: ao.tex };
+    sh.uniforms.uKAOr = { value: new THREE.Vector3(ao.half, 1 / (ao.half * 2), k) };
+    sh.uniforms.uKSun = BAKED_SUN;
+    if (!sh.vertexShader.includes('varying vec3 vWp;')) {
+      sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader;
+    }
+    sh.fragmentShader = 'uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform float uKSun;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+{ vec2 kl = texture2D(uKAO, (vWp.xz + uKAOr.x) * uKAOr.y).rg;
+  float up = smoothstep(0.15, 0.6, vWn.y);
+  diffuseColor.rgb *= mix(1.0, kl.r, uKAOr.z * up);
+  diffuseColor.rgb *= mix(1.0, mix(0.55, 1.0, kl.g), uKSun * up); }`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat), tag = 'kao|' + (prev ? prev.toString() : '') + '|' + JSON.stringify(mat.userData.kBase || null);
+  mat.customProgramCacheKey = () => key() + tag;
+  return mat;
+}
+
+// Ramp decks and wooden transitions: skatelite in the shader (kSkatelite), world-space like concrete.
+function skateliteMaterial(mat) {
+  mat.userData.kBase = 'skatelite';
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = kSkatelite(vWp, vWn);');
+  };
+  return mat;
+}
+
+// The park's sculpted surface (ramps, bowls, banks): poured concrete, or skatelite where the vertex
+// attribute `wood` is 1 (mega ramps, minis, halfpipes, vert ramps).
+function parkMaterial(mat, base) {
+  mat.userData.kBase = ['park', ...base];
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute float wood;\nvarying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
+diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite(vWp, vWn), vWood);`);
+  };
+  return mat;
+}
+
+// kinds of Kickline City spot whose ramps are wood, not concrete (bowls, pools and ditches stay concrete)
+export const WOOD_KINDS = new Set(['Mega ramp', 'Mini ramp', 'Halfpipe', 'Vert']);
+export function isWoodAt(world, x, z) {
+  const sp = world.spotAt(x, z);
+  if (!sp || !WOOD_KINDS.has(sp.kind)) return false;
+  for (const f of world.cellAt(x, z).neg) if (featureHeight(f, x, z) !== null) return false;   // a pool dug in
+  return true;
 }
 
 // A lumpy broadleaf crown: a few overlapping blobs with jittered corners, about 1 m in radius.
@@ -418,12 +495,14 @@ export class Scene3D {
   }
 
   applySettings(st) {
+    if (this.isCity && st.cityMood && this.mood !== st.cityMood) { this.settings = st; this.setMood(st.cityMood); }
     const q = st.quality;
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
     this.renderer.setPixelRatio(pr * (this.resScale || 1));
     this.renderer.shadowMap.enabled = shadows;
+    BAKED_SUN.value = shadows ? 0 : 1;
     const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
     if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
@@ -457,10 +536,11 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world;
-    this.skyline = null; this.farRing = null;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
-    this.setMood(level.geo ? 'day' : 'dusk');
+    this.isCity = !level.geo;
+    this.setMood(level.geo ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
       this.buildGeoGround(level.geo);
       this.buildBuildings(level.geo);
@@ -475,6 +555,7 @@ export class Scene3D {
       this.buildFootprint(level.geo);
       this.buildEdge();
     } else {
+      this.ao = this.cityAO(level.world);
       this.buildGround();
       this.buildCity();
       this.buildSpotMarks();
@@ -539,6 +620,28 @@ export class Scene3D {
       this.sunOffset = new THREE.Vector3(35, 75, -45);
       this.rim.intensity = 0.25;
       this.renderer.toneMappingExposure = 0.88;
+    } else if (m === 'golden') {
+      // low warm sun across the park: long shadows, orange rim on every edge, blue sky fill in the shade
+      u.top.value.set(0x1d4f9a); u.mid.value.set(0x6d94cf); u.hor.value.set(0xffb27a);
+      u.sunDir.value.set(0.72, 0.16, -0.6).normalize(); u.cloud.value = 0.55;
+      if (u.cloudLit) u.cloudLit.value.setRGB(1, 0.78, 0.58);
+      this.scene.fog.color.set(0xe6b48e); this.scene.fog.near = 140; this.scene.fog.far = 760;
+      this.hemi.color.set(0xa8c6ff); this.hemi.groundColor.set(0x5c4535); this.hemi.intensity = 1.2;
+      this.sun.color.set(0xffb878); this.sun.intensity = 3.4;
+      this.sunOffset = new THREE.Vector3(72, 24, -60);
+      this.rim.intensity = 0.5;
+      this.renderer.toneMappingExposure = 0.95;
+    } else if (m === 'night') {
+      // moonlit city: cool dim key, lamps and windows doing the work
+      u.top.value.set(0x03050f); u.mid.value.set(0x0b1430); u.hor.value.set(0x24305a);
+      u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.25;
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.35, 0.4, 0.55);
+      this.scene.fog.color.set(0x141c36); this.scene.fog.near = 70; this.scene.fog.far = 420;
+      this.hemi.color.set(0x5a6fb8); this.hemi.groundColor.set(0x1c1820); this.hemi.intensity = 0.9;
+      this.sun.color.set(0xb8c8ff); this.sun.intensity = 1.1;
+      this.sunOffset = new THREE.Vector3(-30, 70, 40);
+      this.rim.intensity = 0.7;
+      this.renderer.toneMappingExposure = 1.15;
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
@@ -550,8 +653,10 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.05;
     }
     this.mood = m; this.hemiBase = this.hemi.intensity;
-    if (this.lampGlass) this.lampGlass.emissiveIntensity = m === 'day' ? 0.05 : 2.2;
-    WINDOW_GLOW.value = m === 'day' ? 0 : 1.4;
+    if (this.isCity && this._ao && this.world === this._ao.world) this.cityAO(this.world);
+    if (this.lampGlass) this.lampGlass.emissiveIntensity = { day: 0.05, golden: 0.8 }[m] ?? 2.2;
+    WINDOW_GLOW.value = { day: 0, golden: 0.12, night: 1.8 }[m] ?? 1.4;
+    if (this.cityMat) this.cityMat.emissiveIntensity = { day: 0.15, golden: 0.55, night: 1.6 }[m] ?? 1.1;
     if (this.post) this.post.setMood(m);
     this.bakeEnvironment();
   }
@@ -1119,12 +1224,34 @@ export class Scene3D {
     this.headingA = 0;
   }
 
+  // Kickline City's baked light (ao.js): R = ambient occlusion, G = sun visibility for the current sun.
+  // Made once per world (AO) and re-shadowed when the sun moves (a mood change); kept across spots.
+  cityAO(world) {
+    const sun = this.sunOffset || new THREE.Vector3(-80, 40, -30);
+    const sig = `${sun.x},${sun.y},${sun.z}`;
+    if (this._ao && this._ao.world === world) { if (this._ao.sig !== sig) this.reshadow(sun, sig); return this._ao; }
+    if (this._ao) this._ao.tex.dispose();
+    // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
+    this.blocks = cityBlocks(world);
+    const b = bakeWorldLight(world, sun, { height: withBuildings((x, z) => world.height(x, z), this.blocks.near) });
+    const tex = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    this._ao = { world, tex, half: b.half, grid: b.grid, data: b.data, sig };
+    return this._ao;
+  }
+
+  reshadow(sun, sig) {
+    const A = this._ao, sh = blur(sunShadow(A.grid, sun), A.grid.n);
+    for (let k = 0; k < sh.length; k++) A.data[k * 2 + 1] = Math.max(0, Math.min(255, Math.round(sh[k] * 255)));
+    A.tex.needsUpdate = true; A.sig = sig;
+  }
+
   buildGround() {
     const w = this.world, T = 10, N = Math.ceil(w.size / T), res = 0.25;
-    const concrete = new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff });
-    const park = new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.6, color: COLORS.park });
-    const asphalt = new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 });
-    const flatA = [], flatC = [], detail = { pos: [], nor: [], uv: [], idx: [] };
+    const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
+    const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
+    const asphalt = withAO(new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
+    const flatA = [], flatC = [], detail = { pos: [], nor: [], uv: [], idx: [], wood: [] };
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
@@ -1138,6 +1265,7 @@ export class Scene3D {
         const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz);
         detail.nor.push(nx / l, 2 * e / l, nz / l);
         detail.uv.push(x / 4, z / 4);
+        detail.wood.push(isWoodAt(w, x, z) ? 1 : 0);
       }
       for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
         const p = base + a * n + b;
@@ -1164,6 +1292,7 @@ export class Scene3D {
     g.setAttribute('position', new THREE.Float32BufferAttribute(detail.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(detail.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(detail.uv, 2));
+    g.setAttribute('wood', new THREE.Float32BufferAttribute(detail.wood, 1));
     g.setIndex(detail.idx);
     const dm = add(g, park); dm.castShadow = true;
     // far ground beyond the city so the horizon isn't a cliff
@@ -1173,9 +1302,9 @@ export class Scene3D {
 
   buildBoxes() {
     const mats = {
-      concrete: concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]),
-      step: concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]),
-      deck: new THREE.MeshStandardMaterial({ color: 0x6a7090, roughness: 0.5, metalness: 0.35 }),
+      concrete: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]), this.ao),
+      step: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]), this.ao),
+      deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
     };
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
@@ -1341,31 +1470,56 @@ export class Scene3D {
   }
 
   buildCity() {
-    const r = rng(2026), w = this.world, blocks = [];
+    const w = this.world;
     const clear = (x, z, pad) => w.spots.every((sp) => { const b = sp.bounds; return x < b[0] - pad || x > b[1] + pad || z < b[2] - pad || z > b[3] + pad; });
-    for (let x = -w.size + 10; x < w.size; x += 26) for (let z = -w.size + 10; z < w.size; z += 26) {
-      if (Math.abs(x) % 78 < 14 || Math.abs(z) % 78 < 14) continue;      // leave streets
-      if (!clear(x, z, 40) || r() < 0.45) continue;
-      blocks.push([x + (r() - 0.5) * 4, z + (r() - 0.5) * 4, 10 + r() * 8, 10 + r() * 8, 6 + Math.pow(r(), 3) * 45]);
-    }
-    for (let i = 0; i < 70; i++) {                                         // skyline ring
-      const a = (i / 70) * Math.PI * 2, d = w.size + 30 + r() * 120;
-      blocks.push([Math.cos(a) * d, Math.sin(a) * d, 20 + r() * 25, 20 + r() * 25, 30 + Math.pow(r(), 1.5) * 140]);
-    }
-    const tex = windowTex();
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2a3a, roughness: 0.6, metalness: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.1 });
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const uv = geo.attributes.uv;                                            // stretch windows per face
-    const mesh = new THREE.InstancedMesh(geo, mat, blocks.length);
     const m = new THREE.Matrix4();
-    blocks.forEach(([x, z, sx, sz, h], i) => { m.compose(new THREE.Vector3(x, h / 2, z), new THREE.Quaternion(), new THREE.Vector3(sx, h, sz)); mesh.setMatrixAt(i, m); });
-    tex.repeat.set(1, 1);
-    mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_EMISSIVEMAP\n vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));\n vec2 rep = abs(normal.y) > .5 ? vec2(0.) : vec2(abs(normal.x) > .5 ? sc.z : sc.x, sc.y) / 40.;\n vEmissiveMapUv = uv * rep;\n#endif');
-    };
-    mesh.castShadow = false; mesh.receiveShadow = true;
-    this.L.add(mesh);
-    void uv;
+    // Real facades (the same walls, windows, shop fronts and night lights as real places), not boxes
+    const blocks = this.blocks || cityBlocks(w);
+    this.cityMat = null;
+    this.buildBuildings({ buildings: [...blocks.near, ...blocks.ring], climate: 'mixed', imagery: null });
+    // parapets: a coping wall round every flat roof
+    const all = [...blocks.near, ...blocks.ring];
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const coping = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), all.length * 4);
+    const col = new THREE.Color();
+    let n = 0;
+    for (const b of all) {
+      const ph = b.far ? 1.6 : 1.0, t = 0.35, y = b.h + ph / 2;
+      col.set(b.h >= 45 ? 0xb9c2cc : 0xcfc8bb);
+      for (const [x, z, sx, sz] of [[b.x, b.z - b.sz / 2, b.sx, t], [b.x, b.z + b.sz / 2, b.sx, t], [b.x - b.sx / 2, b.z, t, b.sz], [b.x + b.sx / 2, b.z, t, b.sz]]) {
+        m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx + t, ph, sz + t)); coping.setMatrixAt(n, m); coping.setColorAt(n++, col);
+      }
+    }
+    coping.castShadow = true; coping.receiveShadow = true; this.L.add(coping);
+    // rooftop clutter: AC units, wooden water tanks on legs, setback crowns on the tall towers
+    const R = rooftops(all);
+    const acMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.4 }), Math.max(1, R.ac.length));
+    R.ac.forEach(([x, y, z, sx, sy, sz], i) => { m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz)); acMesh.setMatrixAt(i, m); });
+    acMesh.count = R.ac.length; acMesh.castShadow = true; this.L.add(acMesh);
+    const crownMat = facadeMaterial('tower');
+    for (const [x, y, z, sx, h, sz] of R.crowns) {
+      const g = new THREE.BoxGeometry(sx, h, sz), uv = g.attributes.uv, nor = g.attributes.normal;
+      const c = new THREE.Color('#c4d2df'), cols = [];
+      for (let i = 0; i < uv.count; i++) {
+        const side = Math.abs(nor.getX(i)) > 0.5 ? sz : sx;
+        uv.setXY(i, uv.getX(i) * side / (BAY * 2), uv.getY(i) * h / (BAY * 2)); cols.push(c.r, c.g, c.b);
+      }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      const cm = new THREE.Mesh(g, crownMat); cm.position.set(x, y, z); cm.castShadow = true; this.L.add(cm);
+    }
+    if (R.tanks.length) {
+      const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9 }), metal = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.6, metalness: 0.5 });
+      const barrel = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), wood, R.tanks.length);
+      const cap = new THREE.InstancedMesh(new THREE.ConeGeometry(1.08, 1, 14), metal, R.tanks.length);
+      const legs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.08, 1, 5), metal, R.tanks.length * 4);
+      R.tanks.forEach(([x, y, z, rad, th], i) => {
+        const lift = 1.8, y0 = y - 2.2 + lift;
+        m.compose(new THREE.Vector3(x, y0 + th / 2, z), new THREE.Quaternion(), new THREE.Vector3(rad, th, rad)); barrel.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(x, y0 + th + 0.45, z), new THREE.Quaternion(), new THREE.Vector3(rad, 0.9, rad)); cap.setMatrixAt(i, m);
+        [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, c], k) => { m.compose(new THREE.Vector3(x + a * rad * 0.7, y0 - lift / 2, z + c * rad * 0.7), new THREE.Quaternion(), new THREE.Vector3(1, lift, 1)); legs.setMatrixAt(i * 4 + k, m); });
+      });
+      barrel.castShadow = cap.castShadow = true; this.L.add(barrel, cap, legs);
+    }
     // street lamps along the main avenues
     const lampGeo = new THREE.CylinderGeometry(0.08, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.3, 10, 8);
     const lampMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22 }), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
@@ -1378,8 +1532,32 @@ export class Scene3D {
   }
 
   // ---- per-frame ----
+  // A soft contact shadow under the rider while real shadow maps are off (Low): fades and widens
+  // with height above the ground, so airs still read.
+  updateBlob(s) {
+    if (!this.blob) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+      gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false }));
+      this.blob.renderOrder = 2; this.scene.add(this.blob);
+    }
+    const on = !this.renderer.shadowMap.enabled && this.world && s;
+    this.blob.visible = !!on;
+    if (!on) return;
+    const gy = this.world.height(s.pos.x, s.pos.z), up = Math.max(0, s.pos.y - gy);
+    const k = blobSize(up);
+    this.blob.position.set(s.pos.x, gy + 0.02, s.pos.z);
+    this.blob.scale.set(k.size, 1, k.size * 1.3);
+    this.blob.rotation.y = s.yaw || 0;
+    this.blob.material.opacity = k.opacity;
+  }
+
   updateSkater(s, dt) {
     this.skater.update(s, dt, this.world);
+    this.updateBlob(s);
     const g = s.grind, sp = this.sparks;
     if (g && dt > 0) {
       const v = Math.hypot(s.vel.x, s.vel.y, s.vel.z), hv = Math.hypot(s.vel.x, s.vel.z) || 1;
@@ -1584,6 +1762,7 @@ export function popCurve(t) {
 // up to FLIP_LIFT toward the tucked feet at half flip.
 export const FLIP_PIVOT = 0.07, FLIP_LIFT = 0.28;
 // Flip board rotation progress for flip time progress p: whipped out fast, slowing into the catch.
+export const FLIP_FINISH = 0.09;   // s for the board to turn the rest of the way when a flip is landed early
 export function flipEase(p) { const q = Math.max(0, Math.min(1, p)); return 1 - Math.pow(1 - q, 1.8); }
 // How far the feet are back on the board (0 tucked .. 1 caught): from 72% to 95% of the flip.
 export function catchWeight(p) { const u = Math.max(0, Math.min(1, (p - 0.72) / 0.23)); return u * u * (3 - 2 * u); }
@@ -1693,6 +1872,11 @@ export function buildSkater(look = {}) {
       wh.position.set(x * 1.05, 0.03, 0); truck.add(wh); wheels.push(wh);
     }
   }
+  // the deck's own half-turns: a varial or a 180 shove leaves it nose-for-tail, and it stays that way
+  // (it used to snap back the moment the flip ended). Feet and poses use `board`; only this spins.
+  const spinG = new THREE.Group();
+  while (board.children.length) spinG.add(board.children[0]);
+  board.add(spinG);
   const body = new THREE.Group(); tilt.add(body);
   const hoodie = new THREE.MeshStandardMaterial({ color: look.hoodie || COLORS.hoodie, roughness: 0.8 });
   const pants = new THREE.MeshStandardMaterial({ color: COLORS.pants, roughness: 0.9 });
@@ -1760,6 +1944,9 @@ export function buildSkater(look = {}) {
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
+  let walkW = 0, walkPh = 0, climbW = 0;                     // on foot (walk.js): blend, gait phase
+  const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.5, 0.02);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
   // heading smoothing (yawSmooth): physics may set the yaw outright (landing square to the travel line,
   // locking onto a rail, a wallride, a respawn); the drawn rider turns there fast but smooth
@@ -1771,7 +1958,7 @@ export function buildSkater(look = {}) {
     let dy = s.yaw - leanYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
     leanYaw = s.yaw;
     if (isSnap(dy, dt)) dy = 0;                    // a snap (landing square, onto a rail) is not turning
-    const riding = s.grounded && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
+    const riding = s.grounded && !s.walk && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
     // signed speed along the board: rolling fakie the turn's inside is the board's other side
     const fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
     const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z) * (fw < 0 ? -1 : 1), dy / dt) : 0;
@@ -1810,7 +1997,7 @@ export function buildSkater(look = {}) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
-    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
+    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind && !s.walk ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
     // the board tips onto the surface through a follower with capped speed and acceleration: a ramp
     // is met in one smooth motion, and a one-frame kink in the ground (a ledge edge) barely shows
     const ns = followTilt(tiltSm, n, dt, s.grounded || s.wallride);
@@ -1833,11 +2020,28 @@ export function buildSkater(look = {}) {
     // the pop: the back foot snaps the tail down and the board pivots up off it, nose high, then
     // the front foot drags it level. Pivoting about the tail keeps the tail on the ground, not through it.
     const pk = popKick(s);
+    // A flip ends one of three ways: it finishes in the air (p reaches 1), you land it a bit early
+    // (physics counts it from 60%), or you bail. Landed early, the board turns the rest of the way under
+    // your feet in FLIP_FINISH s instead of snapping there; finished, its half-turns stay on the deck.
+    if (s.flip) {
+      const pr = flipEase(Math.min(1, s.flip.t / s.flip.dur)), nm = s.flip.spec.name;
+      if (fin && (fin.name !== nm || pr < fin.p - 0.3)) deckYaw = (deckYaw + (fin.anim.yaw || 0) * Math.PI * 2) % (Math.PI * 2);   // a new flip right after
+      fin = { anim: s.flip.spec.anim, p: pr, name: nm };
+    } else if (fin) {
+      if (s.bail > 0) fin = null;
+      else {
+        if (!fin.rate) fin.rate = Math.max(1e-3, 1 - fin.p) / FLIP_FINISH;    // whatever is left takes FLIP_FINISH
+        fin.p = Math.min(1, fin.p + dt * fin.rate);
+        if (fin.p >= 1) { deckYaw = (deckYaw + (fin.anim.yaw || 0) * Math.PI * 2) % (Math.PI * 2); fin = null; }
+      }
+    }
+    spinG.rotation.y = deckYaw;
+    if (fin && !s.flip) { const fa = flipAngles(fin.anim, fin.p); board.rotation.set(fa.pitch, fa.yaw, fa.roll, 'YXZ'); }
     if (s.flip) {
       // flicked hard, slowing as the feet come back down to catch it
       const p = flipEase(Math.min(1, s.flip.t / s.flip.dur));
-      const an = s.flip.spec.anim;
-      board.rotation.set((an.pitch || 0) * p * Math.PI * 2, (an.yaw || 0) * p * Math.PI * 2, (an.roll || 0) * p * Math.PI * 2, 'YXZ');
+      const fa = flipAngles(s.flip.spec.anim, p);
+      board.rotation.set(fa.pitch, fa.yaw, fa.roll, 'YXZ');
       // the board turns about its own middle (the deck, 0.07 m up), not the wheels' contact point, and
       // rises to meet the tucked feet; it used to swing 0.2 m below them when upside down
       board.position.set(0, Math.sin(Math.min(1, s.flip.t / s.flip.dur) * Math.PI) * FLIP_LIFT, 0);
@@ -1889,6 +2093,20 @@ export function buildSkater(look = {}) {
     torso.rotation.x = 0.18 * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
+    // on foot: turn to face the way you walk, stand on the ground (not the deck), bob with each step
+    walkW += ((s.walk ? 1 : 0) - walkW) * Math.min(1, dt * 9);
+    const hvW = Math.hypot(s.vel.x, s.vel.z);
+    const fwdW = s.walk ? Math.sign(s.walk.v === undefined ? 1 : s.walk.v || 1) : 1;
+    if (s.walk && !s.walk.air) walkPh = (walkPh + fwdW * hvW * dt / WALK_STRIDE) % 1;
+    climbW += (((s.walk && s.walk.climb) ? 1 : 0) - climbW) * Math.min(1, dt * 8);
+    const th = walkPh * Math.PI * 2, runK = Math.min(1, hvW / 4.6);
+    if (walkW > 1e-3) {
+      body.rotation.y += (-Math.PI / 2 - body.rotation.y) * walkW;
+      body.position.y += (-DECK + Math.abs(Math.sin(th)) * 0.035 * Math.min(1, hvW) - 0.06 * runK - body.position.y) * walkW;
+      body.position.z *= 1 - walkW;
+      torso.rotation.x *= 1 - walkW; torso.rotation.y = torso.rotation.y * (1 - walkW) + Math.sin(th) * 0.12 * Math.min(1, hvW) * walkW;
+      torso.rotation.z += (-0.06 - 0.22 * runK - 0.35 * climbW - torso.rotation.z) * walkW;
+    }
     // ---- arms: pick a target pose, then let the springs carry them there ----
     if (lastYaw === null) lastYaw = s.yaw;
     let dy = s.yaw - lastYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
@@ -1929,6 +2147,13 @@ export function buildSkater(look = {}) {
       else { T[0] = [0.3, 0, -1.65, 0.15]; T[1] = [-0.6, 0, 1.0, 0.5]; }            // Melon and friends
     }
     if (bailT > 0) { const fl = Math.sin(s.time * 9) * 0.5; T[0] = [1.4 + fl, 0, 1.2, 0.3]; T[1] = [-1.4 - fl, 0, 1.0, 0.3]; }
+    if (s.walk) {
+      // arms swing against the legs; one hand carries the board by its truck; both reach up to climb
+      const sw = Math.sin(th) * (0.35 + 0.55 * runK) * Math.min(1, hvW / 1.2);
+      T[0] = [0.1, 0, sw, 0.35 + 0.9 * runK]; T[1] = [-0.22, 0, 0, 0.2];
+      if (climbW > 0.5 || s.walk.climb) { T[0] = [0.15, 0, 2.5, 0.3]; T[1] = [-0.15, 0, 2.5, 0.3]; }
+      else if (s.walk.air) { T[0] = [0.6, 0, 0.6, 0.5]; }
+    }
     const h = Math.min(dt, 1 / 30);
     for (let i = 0; i < 2; i++) {
       const P = armP[i], V = armV[i];
@@ -1960,7 +2185,7 @@ export function buildSkater(look = {}) {
     // wheels turn with the ground speed and keep spinning (slowing) in the air
     {
       const fwd = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
-      if ((s.grounded || s.wallride) && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
+      if ((s.grounded || s.wallride) && !s.walk && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
       else wheelW *= Math.exp(-(s.grind || s.powerslide ? 6 : 0.6) * dt);
       wheelA = (wheelA + wheelW * dt) % (Math.PI * 2);
       for (const wh of wheels) wh.rotation.x = wheelA;
@@ -1978,6 +2203,12 @@ export function buildSkater(look = {}) {
       qWall.setFromUnitVectors(Y_AX, vWall); qa.identity().slerp(qWall, 0.6 * wallW);
       body.quaternion.premultiply(qa);
       body.position.y -= 0.12 * wallW;
+    }
+    if (walkW > 1e-3) {
+      // the board under your arm: on its side by your hip, grip toward you, wheels out
+      board.position.lerp(vCarry, walkW);
+      board.quaternion.slerp(qCarry, walkW);
+      if (climbW > 0.01) board.position.y += 0.35 * climbW;
     }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
     const pushing = pw > 0.001;
@@ -2007,7 +2238,18 @@ export function buildSkater(look = {}) {
     boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
     const boneLeg = 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
-    const onBoard = !s.flip && bailT < 0.01;
+    if (walkW > 1e-3) {
+      // gait: each foot swings forward lifted and pushes back planted, half a cycle apart; feet
+      // shoulder-width apart across the way you face. Climbing: knees come up high, one after the other.
+      const amp = Math.min(0.36, 0.1 + hvW * 0.11) * Math.min(1, hvW / 0.3);
+      for (let i = 0; i < 2; i++) {
+        const a = th + i * Math.PI;
+        const lift = Math.max(0, Math.cos(a)) * (0.07 + 0.1 * runK) * Math.min(1, hvW / 0.3) + climbW * Math.max(0, Math.cos(a)) * 0.45;
+        tmp.set(-Math.sign(legs[i].z || (i ? 1 : -1)) * 0.11, ANKLE + lift + (s.walk && s.walk.air ? 0.12 : 0), amp * Math.sin(a) * fwdW + climbW * 0.15);
+        footT[i].lerp(tmp, walkW);
+      }
+    }
+    const onBoard = !s.flip && bailT < 0.01 && walkW < 0.5;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;
@@ -2016,7 +2258,7 @@ export function buildSkater(look = {}) {
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
       // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings
       const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
-      L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)), 0, 'YXZ');
+      L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)) * (1 - walkW), 0, 'YXZ');
       qa.setFromEuler(L.foot.rotation);
       if (onBoard && !(back && pushing) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       L.foot.quaternion.copy(qa);

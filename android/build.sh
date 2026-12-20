@@ -14,8 +14,14 @@ cp -r src vendor "$W/assets/www/"
 mkdir -p "$W/assets/www/data" && echo '[]' > "$W/assets/www/data/parks.json" && echo '[]' > "$W/assets/www/data/cities.json"
 echo "{\"versionCode\":$VC,\"versionName\":\"$VN\",\"commit\":\"$(git rev-parse --short HEAD 2>/dev/null || echo dev)\"}" > "$W/assets/www/app-version.json"
 
-"$BT/aapt2" compile --dir android/res -o "$W/res/res.zip"
-"$BT/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest android/AndroidManifest.xml -A "$W/assets" \
+# tests only: UPDATE_URL=http://10.0.2.2:8765/version.json points the updater at a local server
+cp -r android/res "$W/resin"; cp android/AndroidManifest.xml "$W/AndroidManifest.xml"
+if [ -n "${UPDATE_URL:-}" ]; then
+  sed -i "s#<string name=\"update_url\">[^<]*#<string name=\"update_url\">$UPDATE_URL#" "$W/resin/values/strings.xml"
+  sed -i 's#<application#<application android:usesCleartextTraffic="true"#' "$W/AndroidManifest.xml"
+fi
+"$BT/aapt2" compile --dir "$W/resin" -o "$W/res/res.zip"
+"$BT/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest "$W/AndroidManifest.xml" -A "$W/assets" \
   --java "$W/gen" --min-sdk-version 26 --target-sdk-version 35 --version-code "$VC" --version-name "$VN" "$W/res/res.zip"
 javac -nowarn -source 11 -target 11 -encoding UTF-8 -cp "$JAR" -d "$W/classes" $(find "$W/gen" android/src -name '*.java')
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output "$W" $(find "$W/classes" -name '*.class')

@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <script>if (!location.hash.slice(1) && !/[?&]app=android\b/.test(location.search) && !/KicklineAndroid/.test(navigator.userAgent)) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'vendor/maplibre-gl.js'; document.head.appendChild(l); }</script>
 <link href="vendor/fonts/fonts.css" rel="stylesheet">
+<script>try { if (window.KicklineApp && KicklineApp.insets) { const i = JSON.parse(KicklineApp.insets()), st = document.documentElement.style; window.__klInsets = i; for (const k of ["t", "r", "b", "l"]) st.setProperty("--nat-" + k, i[k] + "px"); } } catch (e) { /* not the app */ }</script>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a skate video at golden hour, a little sci-fi: confident, playful, terse.
@@ -18,7 +19,7 @@
    COLOUR and TYPE: dusk indigo ground, warm sunset horizon, one lime accent (grip tape and rails); Chakra Petch for display, Manrope for text.
    LAYOUT: map = full-bleed scene + spot rail on the right (bottom sheet on phones); game = HUD in corners, controls at the thumbs. */
 :root{color-scheme:dark;--ink:#f3f1ec;--dim:#b7b3c9;--glass:rgba(16,18,40,.72);--line:rgba(255,255,255,.12);--lime:#c8ff2e;--hot:#ff5a36;--bg:#0f1433;
-  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+  --sat:max(env(safe-area-inset-top,0px),var(--nat-t,0px));--sab:max(env(safe-area-inset-bottom,0px),var(--nat-b,0px));--sal:max(env(safe-area-inset-left,0px),var(--nat-l,0px));--sar:max(env(safe-area-inset-right,0px),var(--nat-r,0px))}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -148,11 +149,14 @@ body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
 body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:4px}
 body.touch #tools button{min-height:40px;min-width:58px;padding:0 6px;font-size:11px}
 body.touch #tools kbd{display:none}
+body.touch .keyonly{display:none}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
 body.touch #stick{width:128px;height:128px;left:calc(16px + var(--sal))}
 body.touch #knob{width:52px;height:52px;margin:-26px}
 body.touch #tbtns{grid-template-columns:repeat(3,56px);gap:8px;right:calc(14px + var(--sar))}
 body.touch #tbtns button{height:56px}
+.onfoot #tbtns [data-k=flip],.onfoot #tbtns [data-k=shove],.onfoot #tbtns [data-k=special],.onfoot #tbtns [data-k=grab]{opacity:.25;pointer-events:none}
+#tbtns [data-k=walk]{font-size:11px}
 body.touch #feed{display:none}
 body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 /* modals */
@@ -383,7 +387,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
   <div id="stick"><div id="knob"></div></div>
   <div id="tbtns">
     <button data-k="flip">FLIP</button><button data-k="shove">SHOVE</button><button data-k="special">SPECIAL</button>
-    <button data-k="grab">GRAB</button><button data-k="slide">SLIDE</button><button data-k="ollie" class="ol">OLLIE</button>
+    <button data-k="grab">GRAB</button><button data-k="slide" data-ride="SLIDE" data-walk="RUN">SLIDE</button><button data-k="walk" data-ride="WALK" data-walk="RIDE" title="Get off your board and walk (E)">WALK</button><button data-k="ollie" class="ol" data-ride="OLLIE" data-walk="HOP">OLLIE</button>
   </div>
 </div>
 
@@ -396,8 +400,8 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 <div class="modal hide" id="help"><div class="glass">
   <h2>Controls</h2>
   <div class="keys" id="keyList"></div>
-  <p style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
-  <p style="color:var(--dim);font-size:14px">Touch: the left pad steers, pushes and picks the direction; hold OLLIE and release to pop; FLIP, SHOVE and SPECIAL in the air; hold GRAB. Gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
+  <p class="keyonly" style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Press E to step off your board and walk (W walk, Shift run, Space hop; you can climb out of pools and up ledges), E again to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
+  <p style="color:var(--dim);font-size:14px">Touch: the left pad steers, pushes and picks the direction; hold OLLIE and release to pop; FLIP, SHOVE and SPECIAL in the air; hold GRAB; WALK steps off the board (RUN, HOP, climb out of pools) and RIDE gets back on. Gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
   <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" id="hTut" type="button">Tutorial</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
 </div></div>
 
@@ -445,6 +449,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 <div class="modal hide" id="settings"><div class="glass">
   <h2>Settings</h2>
   <div class="set">
+    <label for="sCity">Kickline City light<small>Time of day at the hand-built parks and fun maps.</small></label><select id="sCity"><option value="golden">Golden hour</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select>
     <label for="sUnits">Speed units</label><select id="sUnits"><option value="kmh">km/h</option><option value="mph">mph</option></select>
     <label for="sQuality">Graphics<small>Lower it if the game stutters. Applies to the next park you load.</small></label><select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
     <label for="sAutoRes">Auto resolution<small>Lowers the render resolution a little when frames drop, so phones stay smooth.</small></label><input type="checkbox" id="sAutoRes">
