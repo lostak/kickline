@@ -63,6 +63,9 @@ if [ "$MODE" = chain ]; then
   launch; sleep 12; adb shell input keyevent KEYCODE_HOME
   wait_vc "$B" 45 && echo "B installed: $(vc), installer $(installer)" || { echo "FAIL: B not installed ($(vc))"; ok=0; }
   [ "$(installer)" = "$PKG" ] || { echo "FAIL: Kickline is not its own installer ($(installer))"; ok=0; }
+  # Android throttles silent updates of one app by one installer to one per ~30 s (SilentUpdatePolicy);
+  # real releases are hours apart, so space B and C like that rather than test the throttle
+  sleep 40
   pub C
   launch; sleep 12; shot c-before; adb shell input keyevent KEYCODE_HOME
   if wait_vc "$C" 45; then echo "C installed silently: $(vc)"; else echo "FAIL: C not installed silently ($(vc))"; ok=0; dump; grep -o 'text="[^"]*"' /tmp/ui.xml | head -20; fi
