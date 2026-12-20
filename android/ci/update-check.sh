@@ -23,7 +23,17 @@ tap() {   # tap the first of the given texts that shows up within ~40 s
   echo "never saw: $*"; return 1
 }
 wait_vc() { for i in $(seq 1 "$2"); do [ "$(vc)" = "$1" ] && return 0; sleep 2; done; return 1; }
-launch() { timeout 30 adb shell am start -W -n $PKG/.MainActivity >/dev/null; }
+# open the app like a person; right after an update Android may still hold the package for a moment,
+# so wait until a fresh activity has really drawn (it logs its insets) and try again if not
+launch() {
+  for i in 1 2 3; do
+    n0=$(timeout 5 adb logcat -d -s Kickline:I 2>/dev/null | grep -c "insets")
+    timeout 30 adb shell am start -W -n $PKG/.MainActivity | grep -E "Status|Error|Warning" | tr '\n' ' '; echo
+    for k in $(seq 1 10); do [ "$(timeout 5 adb logcat -d -s Kickline:I 2>/dev/null | grep -c insets)" -gt "$n0" ] && return 0; sleep 1; done
+    echo "the app did not open (try $i)"; sleep 4
+  done
+  return 1
+}
 allow_and_update() {   # banner -> settings toggle -> back -> Android's Update dialog
   tap "automatic updates" "new Kickline is ready" || return 1
   sleep 2; shot settings
