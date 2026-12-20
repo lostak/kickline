@@ -4,7 +4,7 @@
 // piers only on clear ground, ceilings where a deck is high enough to ride under.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN } from '../src/bridges.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { Scene3D } from '../src/render.js';
@@ -363,4 +363,22 @@ test('an ollie under a low deck: your head meets it and you come back down; a hi
   assert.ok(low.top <= 2.9 - HEAD_ROOM + 1e-9, `head stays under a 2.9 m deck: feet at ${low.top}`);
   assert.ok(low.land, 'and you land');
   assert.ok(low.land.air.t < free.land.air.t, 'sooner than without the deck');
+});
+
+test('every baked featured park assembles and draws its bridges (no throw, finite geometry, ceilings sane)', () => {
+  const dir = new URL('../data/places/', import.meta.url);
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+  assert.ok(files.length >= 40, `${files.length} baked parks`);
+  let decks = 0;
+  for (const f of files) {
+    const d = unpackPlace(JSON.parse(readFileSync(new URL(f, dir))));
+    if (!d.park) continue;                          // (a spot baked without a park outline)
+    const lv = assembleLevel({ id: `way/${d.park.id}`, name: f, lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: d.radius });
+    const ctx = { world: lv.world, settings: { quality: 'low' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+    Scene3D.prototype.buildBridges.call(ctx, { bridges: lv.bridges });
+    for (const m of ctx.L.kids) if (!m.isInstancedMesh) assert.ok(m.geometry.attributes.position.array.every(Number.isFinite), `${f}: finite deck geometry`);
+    for (const q of lv.bridges.decks) { decks++; assert.ok(q.top.every((t) => Number.isFinite(t) && t > -50 && t < 120), `${f}: deck heights ${q.top.slice(0, 4)}`); }
+    if (lv.world.ceiling) for (const [x, z] of [[0, 0], [20, 0], [0, 20], [-20, -20]]) { const c = lv.world.ceiling(x, z); assert.ok(c === Infinity || (c > lv.world.height(x, z) + 2 && c < 200), `${f}: ceiling ${c} at ${x},${z}`); }
+  }
+  assert.ok(decks > 0, 'some baked parks have bridges');
 });
