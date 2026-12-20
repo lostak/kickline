@@ -151,6 +151,8 @@ body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(-
 body.touch #tools button{min-height:40px;min-width:58px;padding:0 6px;font-size:11px}
 body.touch #tools kbd{display:none}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
+/* portrait phones: the session pill sits under the place card, left of the tool column, and the run clock steps down to make room (it used to sit across the clock) */
+@media (orientation:portrait){body.touch #crewTag{top:calc(82px + var(--sat));max-width:calc(100vw - 92px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.touch #hud:has(#crewTag:not(.hide)) .tc{top:calc(112px + var(--sat))}body.touch #reactBar{top:calc(112px + var(--sat))}}
 body.touch #stick{width:128px;height:128px;left:calc(16px + var(--sal))}
 body.touch #knob{width:52px;height:52px;margin:-26px}
 body.touch #tbtns{grid-template-columns:repeat(3,56px);gap:8px;right:calc(14px + var(--sar))}

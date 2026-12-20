@@ -325,6 +325,20 @@ try {
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
+    // in a session: the session pill (a long party-round line) and the react button stay clear of
+    // the place card, run clock, score, tools and thumb controls (the pill sat across the clock on phones)
+    const sclash = await page.evaluate(() => {
+      const tag = document.getElementById('crewTag'), rb = document.getElementById('reactBar'), was = [tag.className, tag.innerHTML, rb.className];
+      tag.classList.remove('hide'); tag.innerHTML = '<i class="nd good"></i>Points 1:23 · you 1st · 12,500'; rb.classList.remove('hide');
+      const out = [], mine = [tag, rb];
+      const others = [...document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools button, #stick, #tbtns button')].filter((e) => window.__shown(e));
+      for (const m of mine) for (const o of others) if (window.__overlap(m, o)) out.push(`${window.__name(m)} overlaps ${window.__name(o)}`);
+      if (window.__overlap(tag, rb)) out.push('#crewTag overlaps #reactBar');
+      const r = tag.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) out.push('#crewTag off screen');
+      tag.className = was[0]; tag.innerHTML = was[1]; rb.className = was[2];
+      return out;
+    });
+    checks++; for (const c of sclash) gap(view, 'session pill', c);
 
     // every HUD tool: shown, reachable, and a tap does what the desktop click does
     const tools = await idsOf(page, '#tools button');

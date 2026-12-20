@@ -52,7 +52,9 @@ async function setup(ctx, name) {
 }
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // LOBBY_PHONE=1: the same run on a phone (portrait, touch), taps instead of clicks
+  const PHONE = !!process.env.LOBBY_PHONE;
+  const ctx = await browser.newContext(PHONE ? { viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { viewport: { width: 1280, height: 800 } });
   await setup(ctx, 'Ana');
   // Ana skates Harbor Plaza and joins its open session
   const A = await open(ctx, '#city', 'Ana');
@@ -120,7 +122,7 @@ try {
   await B.waitForTimeout(1200);
   const at = await k(B, () => { const k2 = window.__kickline, sp = k2.scene.ghostSpots()[0]; return sp && k2.scene.screenOf(sp.pos); });
   assert.ok(at && at.on, `Ana on Bo's screen ${JSON.stringify(at)}`);
-  await B.mouse.click(at.x, at.y);
+  if (PHONE) await B.touchscreen.tap(at.x, at.y); else await B.mouse.click(at.x, at.y);
   await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 5000 });
   assert.equal(await k(B, () => document.getElementById('rpName').textContent), 'Ana');
   const pop = await k(B, () => { const r = document.getElementById('riderPop').getBoundingClientRect(), b = document.getElementById('rpWatch').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, bh: b.height }; });
