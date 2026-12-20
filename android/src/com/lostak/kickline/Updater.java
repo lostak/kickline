@@ -67,9 +67,38 @@ public class Updater {
         } catch (Exception e) { return false; }
     }
 
+    // every time the app comes to the front: finish a pending one-time setup, offer it on first launch,
+    // and look for a newer build (forced on launch, then at most every 30 min)
+    boolean launched;
     void onForeground() {
+        boolean first = !launched; launched = true;
+        if (setupPending && canInstall()) { setupPending = false; selfInstall(); return; }
         if (ready != null && !ownInstaller()) { install(); return; }
-        check(false);
+        if (!ownInstaller() && !prefs.getBoolean("setupDone", false)) offerSetup();
+        check(first);
+    }
+
+    boolean canInstall() { return Build.VERSION.SDK_INT < 26 || a.getPackageManager().canRequestPackageInstalls(); }
+
+    // One time, the first launch: Android lets an app update itself silently only once it installed
+    // itself. So Kickline reinstalls its own APK (or a newer one, if found) through PackageInstaller:
+    // Android asks "allow from this source" once and "Update" once; from then on updates are silent.
+    volatile boolean setupPending;
+    void offerSetup() {
+        a.showBanner("Turn on automatic updates (one time): tap here. Android asks twice, then Kickline updates itself silently.", (v) -> {
+            if (canInstall()) { selfInstall(); return; }
+            setupPending = true;
+            try {
+                a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
+            } catch (Exception e) { Log.w(TAG, "settings: " + e); }
+        });
+    }
+
+    void selfInstall() {
+        prefs.edit().putBoolean("setupDone", true).apply();
+        if (ready == null) ready = new File(a.getPackageCodePath());     // this very APK: same version, now installed by Kickline
+        state = "turning on automatic updates";
+        install();
     }
 
     void onBackground() {
@@ -109,6 +138,7 @@ public class Updater {
         if (f == null) return;
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
             a.showBanner("A new Kickline is ready. Tap here, turn on \"Allow from this source\", then come back.", (v) -> {
+                setupPending = true;
                 try {
                     a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
                 } catch (Exception e) { Log.w(TAG, "settings: " + e); }
@@ -133,6 +163,7 @@ public class Updater {
                 s.commit(PendingIntent.getBroadcast(a, id, done, flags).getIntentSender());
             }
             ready = null;
+            prefs.edit().putBoolean("setupDone", true).apply();
             state = "installing";
         } catch (Exception e) {
             Log.w(TAG, "install failed: " + e);
