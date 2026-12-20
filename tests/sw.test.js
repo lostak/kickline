@@ -103,6 +103,7 @@ test('update check: if any file fails to come back, nothing is swapped (no half-
   const W2 = createWorker({ caches: C, fetch: async (req) => { if (req.url.endsWith('a.js')) throw new TypeError('offline'); return real(req); }, scope: SCOPE, now: () => 1e9 });
   const r = await W2.check([], { force: true });
   assert.deepEqual(r.changed, []);
+  assert.equal(r.failed, true); assert.deepEqual(r.why, [SCOPE + 'src/a.js offline'], 'says which file and why');
   assert.equal(await text(W2.handle(get(SCOPE + 'src/main.js'))), 'm1', 'old main.js kept with the old a.js');
 });
 

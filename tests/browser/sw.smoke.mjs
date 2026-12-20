@@ -62,8 +62,11 @@ try {
   state.down = false;
   state.patch = { file: 'src/tutorial.js', add: '\n// deploy 2\n' };
   await page.evaluate(() => { window.__updated = null; navigator.serviceWorker.addEventListener('message', (e) => { if (e.data.type === 'updated') window.__updated = e.data.changed; }); });
-  const second = await ask(true);
-  assert.deepEqual(second.changed.map((u) => u.replace(origin, '')), ['/src/tutorial.js']);
+  // (a check where any file didn't come back keeps the old snapshot whole, by design; the next check
+  // gets the update. CI's busy runner once had one fetch fail: allow that one retry, and say which)
+  let second = await ask(true);
+  if (second.failed) { console.log('sw check kept the old snapshot, retrying:', JSON.stringify(second.why)); second = await ask(true); }
+  assert.deepEqual(second.changed.map((u) => u.replace(origin, '')), ['/src/tutorial.js'], JSON.stringify(second));
   await page.waitForFunction(() => window.__updated, null, { timeout: 5000 });
   const body = await page.evaluate(async () => (await (await caches.open('kickline-app-v1')).match(location.origin + '/src/tutorial.js')).text());
   assert.ok(body.endsWith('// deploy 2\n'), 'the new version is what the next visit gets');
