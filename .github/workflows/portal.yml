@@ -7,6 +7,11 @@ on:
     branches: [main]
     paths: ['src/**', 'index.html', 'vendor/**', 'data/places/**', 'data/imagery/**', 'build.mjs', '.github/workflows/portal.yml']
   workflow_dispatch:
+  # bake commits are pushed with the workflow token, which starts no push workflows: rebuild after them
+  workflow_run:
+    workflows: ['Bake park photos (portal builds)', 'Bake featured parks']
+    types: [completed]
+    branches: [main]
 permissions:
   contents: write
 concurrency: { group: portal, cancel-in-progress: true }
