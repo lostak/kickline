@@ -6,6 +6,7 @@
 # alive, and the app process is still running.
 # usage: emulator-check.sh <apk> <name> [quality] [spot] [urlextra]
 set -uo pipefail
+trap 'android/ci/stop-emulator.sh' EXIT   # never leave a hung emulator holding the step
 APK="$1"; NAME="${2:-default}"; Q="${3:-}"; SPOT="${4:-}"; EXTRA="${5:-}"
 S=android/build/shots; mkdir -p "$S"
 timeout 120 adb install -r "$APK" || exit 1

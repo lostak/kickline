@@ -10,6 +10,7 @@
 # usage: update-check.sh chain <dir with A.apk B.apk C.apk + their build.json>
 #        update-check.sh real <old.apk> <expected versionCode>
 set -uo pipefail
+trap 'android/ci/stop-emulator.sh' EXIT   # never leave a hung emulator holding the step
 PKG=com.lostak.kickline; S=android/build/shots; mkdir -p "$S"; MODE="$1"
 vc() { timeout 10 adb shell dumpsys package $PKG | grep -o 'versionCode=[0-9]*' | head -1 | cut -d= -f2; }
 installer() { timeout 10 adb shell dumpsys package $PKG | grep -o 'installerPackageName=[^ ]*' | head -1 | cut -d= -f2; }
