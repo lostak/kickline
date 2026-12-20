@@ -14,7 +14,7 @@ import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
-import { railGeometry, crossingTest, bedPixels } from './rails.js';
+import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
@@ -1015,7 +1015,7 @@ export class Scene3D {
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
   // two draw calls for every line near the park.
   buildRailways(geo) {
-    const lines = geo.rails || [];
+    const lines = (geo.rails || []).concat(deckRails(geo.bridges && geo.bridges.decks));
     if (!lines.length) return;
     const w = this.world, R = w.size + 60, ground = (x, z) => (w.base ? w.base(x, z) : 0);
     const onRoad = crossingTest(geo.roads || []);

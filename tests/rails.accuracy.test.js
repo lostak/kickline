@@ -164,3 +164,26 @@ test('assembled level: a railway beside the park and a tram up the street come t
   assert.ok(lv.world.height(m.x, m.z) < 0.2, `rolling across: ${lv.world.height(m.x, m.z)}`);
   assert.ok(tram);
 });
+
+test('a railway bridge carries its ballast and rails on the deck, at the deck top, never flattened as a crossing', async () => {
+  const { buildBridges } = await import('../src/bridges.js');
+  const B = buildBridges({ around: [way(1, { railway: 'rail', bridge: 'yes', layer: '1', tracks: '2' }, [[-100, 0], [100, 0]])], local, roads: [{ pts: [{ x: 0, z: -150 }, { x: 0, z: 150 }], hw: 4.5, tags: { highway: 'tertiary' } }], radius: 300 });
+  const { deckRails } = await import('../src/rails.js');
+  const lines = deckRails(B.decks);
+  assert.ok(lines.length >= 1);
+  const main = lines[B.decks.filter((q) => q.kind === 'rail').findIndex((q) => !q.ramp)];
+  assert.equal(main.tracks, 2);
+  const d = B.decks.find((q) => q.kind === 'rail' && !q.ramp);
+  // over the street (x = 0, a road there!) the rails are on the deck, not dropped to the road
+  const g = railGeometry(main, flat, crossingTest([{ pts: [{ x: 0, z: -150 }, { x: 0, z: 150 }], hw: 4.5 }]));
+  const top0 = d.at(100).top;                       // the deck's middle is over x = 0
+  let seen = 0;
+  for (let i = 0; i < g.steel.pos.length; i += 3) if (Math.abs(g.steel.pos[i]) < 1 && g.steel.nrm[i + 1] === 1) { near(g.steel.pos[i + 1], top0 + BED_H + RAIL_H, 0.05, 'rail head on the deck'); seen++; }
+  assert.ok(seen > 0);
+  // the bed stays inside the deck (between the parapets)
+  for (let i = 2; i < g.bed.pos.length; i += 3) assert.ok(Math.abs(g.bed.pos[i]) <= d.hw + 1e-6, `bed ${g.bed.pos[i]} within ${d.hw}`);
+  // and render: the bridge's rails are drawn with the others
+  const ctx = { world: { size: 300, base: () => 0 }, settings: { quality: 'low' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  Scene3D.prototype.buildRailways.call(ctx, { rails: [], roads: [], bridges: B });
+  assert.equal(ctx.L.kids.length, 2);
+});

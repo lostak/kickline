@@ -105,6 +105,7 @@ export const trackOffsets = (n) => Array.from({ length: n }, (_, i) => (i - (n -
 //   steel: { pos, nrm }
 // Triangles wind counter-clockwise seen from above / outside.
 export function railGeometry(line, ground, onRoad = () => false, { step = 2.5 } = {}) {
+  if (line.deck) onRoad = () => false;               // (a road under a bridge is no level crossing)
   const L = resample(line.pts, step);
   const bed = { pos: [], uv: [] }, steel = { pos: [], nrm: [] };
   if (L.length < 2) return { bed, steel };
@@ -113,6 +114,7 @@ export function railGeometry(line, ground, onRoad = () => false, { step = 2.5 } 
   const road = L.map((p) => onRoad(p.x, p.z));
   // the bed top's height at each point: raised, except flat on the road at a level crossing
   const lift = (i) => (tram ? TRAM_LIFT : road[i] ? TRAM_LIFT : BED_H);
+  if (line.ground) ground = line.ground;              // on a bridge deck: its top
   if (!tram) {
     const half = (offs.length - 1) / 2 * TRACK_GAP + TRACK_GAP / 2 - 0.35;   // sleepers' outer ends + a little gravel
     // across: shoulder foot, top edge, top edge, shoulder foot
@@ -153,6 +155,28 @@ export function railGeometry(line, ground, onRoad = () => false, { step = 2.5 } 
     }
   }
   return { bed, steel };
+}
+
+// Railway bridges (bridges.js decks of kind 'rail', approach ramps too) carry the same ballast and rails
+// on their deck: each comes with its own ground = the deck's top under that point.
+export function deckRails(decks = []) {
+  const out = [];
+  for (const d of decks) {
+    if (d.kind !== 'rail' || !d.line || d.line.length < 2 || !d.at) continue;
+    const L = d.line;
+    const top = (x, z) => {
+      let best = Infinity, bs = 0;
+      for (let i = 1; i < L.length; i++) {
+        const a = L[i - 1], b = L[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+        const e = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+        if (e < best) { best = e; bs = d.s[i - 1] + t * (d.s[i] - d.s[i - 1]); }
+      }
+      return d.at(bs).top;
+    };
+    out.push({ kind: 'rail', tracks: Math.max(1, Math.min(6, Math.round(d.hw / 2.4))), pts: L, ground: top, deck: true });
+  }
+  return out;
 }
 
 // the bed's texture: gravel with a sleeper across the middle of each track (wood in North America,
