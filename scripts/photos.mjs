@@ -35,8 +35,12 @@ export function spotsFor(ids = [], { root = ROOT, featured = FEATURED } = {}) {
   });
 }
 // which baked photos to keep: a valid sidecar, fine enough, and the image next to it
+// COARSE: sources too blurry for skate-park ground (a photo any of them filled is upsampled, whatever its mpp says)
+export const COARSE = ['sentinel-2'];
 export function keepPhoto(meta, hasJpg) {
-  return !!meta && meta.v === 1 && meta.crs === 'EPSG:3857' && Number.isFinite(meta.mpp) && meta.mpp <= MAX_MPP && !!meta.attribution && hasJpg;
+  const used = String(meta?.source || '').split(/;\s*/);
+  return !!meta && meta.v === 1 && meta.crs === 'EPSG:3857' && Number.isFinite(meta.mpp) && meta.mpp <= MAX_MPP && !!meta.attribution && hasJpg
+    && !used.some((s) => COARSE.includes(s));
 }
 export function prune(dir) {
   const kept = [], dropped = [];

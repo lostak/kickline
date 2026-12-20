@@ -41,6 +41,9 @@ test('keep only fine, complete photos; drop Sentinel-2 10 m ones and the index',
   assert.equal(keepPhoto({ ...ok, mpp: MAX_MPP }, true), true);
   assert.equal(keepPhoto({ ...ok, attribution: '' }, true), false);
   assert.equal(keepPhoto(null, true), false);
+  // Vancouver/Montreal: inside the NAIP box but NAIP had nothing, Sentinel filled it and the sidecar still said 0.6 m
+  assert.equal(keepPhoto({ ...ok, source: 'sentinel-2', mpp: 0.6 }, true), false, 'upsampled Sentinel-2');
+  assert.equal(keepPhoto({ ...ok, source: 'usgs-naip-plus; sentinel-2', mpp: 0.6 }, true), false, 'partly Sentinel-2');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-photos-'));
   const put = (id, meta, jpg = true) => { fs.writeFileSync(path.join(dir, id + '.json'), JSON.stringify(meta)); if (jpg) fs.writeFileSync(path.join(dir, id + '.jpg'), 'x'); };
   put('fdr', ok); put('taghazout', { ...ok, mpp: 10, source: 'sentinel-2' }); put('macba', ok, false);
