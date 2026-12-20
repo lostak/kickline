@@ -348,6 +348,19 @@ try {
       return out;
     });
     checks++; for (const c of sclash) gap(view, 'session pill', c);
+    // the Link tool on a phone opens the share sheet with this spot's link (desktop copies it)
+    const shared = await page.evaluate(async () => {
+      const had = Object.getOwnPropertyDescriptor(navigator, 'share'); let got = null;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { got = d; } });
+      document.getElementById('tLink').click();
+      await new Promise((r) => setTimeout(r, 50));
+      if (had) Object.defineProperty(navigator, 'share', had); else delete navigator.share;
+      return { got, label: document.getElementById('tLink').textContent, hash: location.hash };
+    });
+    checks++;
+    if (!shared.got || !/^https?:.*#\S+/.test(shared.got.url || '') || !/with me on Kickline/.test(shared.got.text || '')) gap(view, '#tLink', `share sheet got ${JSON.stringify(shared.got)}`);
+    else if (!/Sent/.test(shared.label)) gap(view, '#tLink', `button says ${shared.label}`);
+    await page.waitForTimeout(1700);
 
     // every HUD tool: shown, reachable, and a tap does what the desktop click does
     const tools = await idsOf(page, '#tools button');

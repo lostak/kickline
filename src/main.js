@@ -1,6 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
 import { ChaseCam } from './camera.js';
+import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
@@ -691,9 +692,12 @@ function replayFrame(dt) {
   return out;
 }
 function photo() { try { $('photoImg').src = scene.snapshot(); open('photo'); } catch { toast('Photo failed', 'bad'); } }
-async function copy(text, btn) {
-  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
-  catch { btn.textContent = 'Copy blocked'; }
+// share (phone share sheet) or copy (desktop), and say so on the button for a moment
+async function copy(text, btn, data = null) {
+  const r = await shareOrCopy(data || { copy: text, text }, { touch: isTouch });
+  const lb = shareLabel(r);
+  if (!lb) return;
+  btn.textContent = lb;
   setTimeout(() => { btn.textContent = btn.dataset.label || 'Copy'; }, 1600);
 }
 function placeLink() {
@@ -705,9 +709,11 @@ function placeLink() {
 $('tCrew').onclick = () => crew.open();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
-$('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; copy(placeLink(), b); };
+$('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; const url = placeLink(); copy(url, b, { title: 'Kickline', text: `Skate ${level.spot.name || 'this spot'} with me on Kickline`, url }); };
 $('mHelp').onclick = () => open('help'); $('mSet').onclick = () => open('settings'); $('mMoves').onclick = () => open('moves');
-$('rCopy').onclick = (e) => { e.currentTarget.dataset.label = 'Copy result'; copy($('rShare').textContent, e.currentTarget); };
+const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
+$('rCopy').textContent = RLABEL;
+$('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
 $('rAgain').onclick = () => { closeAll(); startSpot(level.spot, 'daily'); };
 $('rMap').onclick = () => { closeAll(); showGlobe(); };
 
@@ -909,7 +915,8 @@ $('pShare').onclick = async () => {
   const b = crew.b, me = b && b.me ? b.me() : null;
   if (!b || !b.signedIn || !me || me.guest) { toast('Sign in (your skater card on the globe) to get a public profile link', '', 2600); return; }
   const url = skaterLink(location.href, me.skater_name);
-  try { await navigator.clipboard.writeText(url); toast('Profile link copied', 'good'); } catch { toast(url, '', 6000); }
+  const r = await shareOrCopy({ title: 'Kickline', text: `${me.skater_name} on Kickline`, url }, { touch: isTouch });
+  if (r === 'copied') toast('Profile link copied', 'good'); else if (r === 'failed') toast(url, '', 6000);
 };
 $('tLocker').onclick = openLocker;
 renderLevelChip();

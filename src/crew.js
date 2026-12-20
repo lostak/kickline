@@ -454,7 +454,7 @@ export class Crew {
       <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-watch="${esc(p.id)}" title="Watch ${esc(p.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
       <div id="jamBox"></div>` : ''}
       <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
-      ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
+      ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}" aria-label="Invite link"><button class="btn" id="invCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="invShare">Share</button>' : ''}</div>` : ''}
       <div class="sec">Feed</div>
       <div class="crew-list" style="max-height:180px;overflow:auto">${this.session.feed.slice(0, 12).map((f) => `<div><b>${esc(f.name)}</b> ${esc(f.text)}${f.pts ? ` <span style="margin-left:auto;color:var(--lime)">+${f.pts.toLocaleString()}</span>` : ''}</div>`).join('') || '<p style="font-size:13px;color:var(--dim)">Land something.</p>'}</div>
       <div class="invite"><input id="chatIn" maxlength="140" placeholder="Say something"><button class="btn" id="chatGo">Send</button></div>
@@ -467,6 +467,7 @@ export class Crew {
     body.querySelectorAll('[data-goto]').forEach((bt) => { bt.onclick = () => this.goTo(bt.dataset.goto); });
     body.querySelectorAll('[data-watch]').forEach((bt) => { bt.onclick = () => this.watch(bt.dataset.watch); });
     $('chatGo').onclick = () => { const v = $('chatIn').value.trim(); if (v) { this.session.chat(v); $('chatIn').value = ''; } };
+    if ($('invShare')) $('invShare').onclick = () => navigator.share({ title: 'Kickline', text: this.info.place.name ? `Skate ${this.info.place.name} with me on Kickline` : 'Skate with me on Kickline', url: this.inviteLink() }).catch(() => {});
     if ($('invCopy')) $('invCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.inviteLink()); e.target.textContent = 'Copied'; } catch { $('invIn').select(); } };
   }
   watch(id) {
