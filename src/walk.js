@@ -12,7 +12,7 @@ export const WALK_TURN = 3.0;   // rad/s turning on the spot or on the move
 export const STEP_UP = 2.1;     // m: a wall up to here is climbed (hands on the coping, pull up, knee over)
 export const CLIMB_V = 1.6;     // m/s you rise while climbing a ledge or scrambling up a steep wall
 export const HOP_V = 3.6;       // m/s up off the ground for a hop (~0.5 m)
-export const STRIDE = 1.45;     // m per full gait cycle (two steps)
+export const STRIDE = 1.1;      // m per full gait cycle (two steps), for the rider's 0.83 m legs
 export const SLOPE_MIN = 0.35;  // speed kept on the steepest walls you can scramble up (share of normal)
 const PROBE = 0.35;             // m ahead that the feet feel for what's coming
 
@@ -109,3 +109,30 @@ export function walkStep(world, s, inp, dt) {
 
 // gait phase 0..1 from distance walked (the renderer keeps its own from speed, for other riders)
 export const gaitPhase = (dist) => (dist / STRIDE) % 1;
+
+// One foot's place in the walk cycle (render.js), relative to the hip, along the way you face.
+// Stance: the foot is planted and moves back at exactly your speed (no skating feet: over a stance
+// the foot travels stance * STRIDE while you cover the same distance). Swing: it lifts, the knee
+// bends, and it comes forward to plant ahead. Running: shorter stance, higher swing.
+// phase: gait cycle 0..1 (distance / STRIDE); i: 0 or 1 (half a cycle apart); runK 0 walk .. 1 run.
+export function stanceOf(runK) { return 0.6 - 0.24 * runK; }
+// running covers more ground per cycle (longer flight), so the cadence doesn't double
+export function strideOf(runK = 0) { return STRIDE + 0.9 * runK; }
+export function gaitFoot(phase, i, runK = 0) {
+  const st = stanceOf(runK), amp = (st * strideOf(runK)) / 2;
+  const ph = (((phase + i * 0.5) % 1) + 1) % 1;
+  if (ph < st) {
+    const u = ph / st;
+    return { z: amp * (1 - 2 * u), lift: 0, planted: true, u };
+  }
+  const u = (ph - st) / (1 - st), e = u * u * (3 - 2 * u);
+  return { z: -amp + 2 * amp * e, lift: Math.sin(Math.PI * u) * (0.11 + 0.1 * runK), planted: false, u };
+}
+// Hip height above the ground while walking (render.js): highest mid-stance, lowest at double support
+// (both feet down, a step apart), so the planted leg is never stretched past its length and never
+// squats. k: 0 standing .. 1 moving; running sits lower.
+export const HIP_HIGH = 0.8, HIP_LOW = 0.748;
+export function walkHip(phase, runK = 0, k = 1) {
+  const mid = (HIP_HIGH + HIP_LOW) / 2, a = (HIP_HIGH - HIP_LOW) / 2;
+  return mid - a * k * Math.cos(4 * Math.PI * (phase - 0.05)) - 0.025 * runK + (1 - k) * a * 0.5;
+}

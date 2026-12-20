@@ -183,7 +183,19 @@ function keepClear(world, s, dt, n) {
 }
 const CLEAR_DIRS = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.sin(i * Math.PI / 4), Math.cos(i * Math.PI / 4)]);
 
+// Which way a powerslide swings the board: the way you're turning (Bradley Dec 20: "slide always goes
+// the same direction, it should go in the direction of the momentum"). The stick now, else the turn
+// you were just carving (steerMem, ~0.6 s memory: on a phone the thumb often comes off the stick to
+// hit SLIDE), else frontside (+1). The board is drawn at yaw + side * 1.2 (render.js) and steering
+// turns the yaw at -steer * rate, so side = -sign(steer): the swing carries on the way you turn.
+export const SLIDE_MEM_TAU = 0.6;
+export function slideSide(s, inp) {
+  if (Math.abs(inp.steer) > 0.15) return -Math.sign(inp.steer);
+  if (Math.abs(s.steerMem || 0) > 0.06) return -Math.sign(s.steerMem);
+  return 1;
+}
 function groundStep(world, s, inp, dt, ev) {
+  s.steerMem = (s.steerMem || 0) + (inp.steer - (s.steerMem || 0)) * (1 - Math.exp(-dt / SLIDE_MEM_TAU));
   keepClear(world, s, dt, rideNormal(world, s.pos.x, s.pos.z));
   const n = rideNormal(world, s.pos.x, s.pos.z);
   const steerScale = Math.max(0.65, n.y);         // carve: you can still turn up on the wall
@@ -232,7 +244,7 @@ function groundStep(world, s, inp, dt, ev) {
   // powerslide: board kicked sideways, wheels scrubbing. Brakes hard; also how slide saves play out.
   const ps = s.powerslide;
   if (ps || (inp.slide && s.slideArmed && !(s.slideCool > 0) && Math.abs(sp) > SLIDE_MIN_SPEED && !s.manual)) {
-    if (!ps) { s.slideArmed = false; s.powerslide = { time: 0, side: inp.steer < 0 ? -1 : 1 }; ev.push({ type: 'slideStart', name: 'Powerslide' }); }
+    if (!ps) { s.slideArmed = false; s.powerslide = { time: 0, side: slideSide(s, inp) }; ev.push({ type: 'slideStart', name: 'Powerslide' }); }
     const p = s.powerslide;
     p.time += dt;
     sp -= Math.sign(sp) * Math.min(Math.abs(sp), (p.auto ? SLIDE_DECEL * 0.5 : SLIDE_DECEL) * dt);

@@ -4,7 +4,7 @@ import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { cityBlocks, rooftops, withBuildings } from './citylayout.js';
-import { STRIDE as WALK_STRIDE } from './walk.js';
+import { strideOf, gaitFoot, walkHip } from './walk.js';
 import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
@@ -2047,7 +2047,7 @@ export function buildSkater(look = {}) {
   let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let walkW = 0, walkPh = 0, climbW = 0;                     // on foot (walk.js): blend, gait phase
-  const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.5, 0.02);
+  const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.68, 0.04);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
   // heading smoothing (yawSmooth): physics may set the yaw outright (landing square to the travel line,
   // locking onto a rail, a wallride, a respawn); the drawn rider turns there fast but smooth
@@ -2198,15 +2198,17 @@ export function buildSkater(look = {}) {
     walkW += ((s.walk ? 1 : 0) - walkW) * Math.min(1, dt * 9);
     const hvW = Math.hypot(s.vel.x, s.vel.z);
     const fwdW = s.walk ? Math.sign(s.walk.v === undefined ? 1 : s.walk.v || 1) : 1;
-    if (s.walk && !s.walk.air) walkPh = (walkPh + fwdW * hvW * dt / WALK_STRIDE) % 1;
+    if (s.walk && !s.walk.air) walkPh = (((walkPh + fwdW * hvW * dt / strideOf(Math.min(1, hvW / 4.6))) % 1) + 1) % 1;
     climbW += (((s.walk && s.walk.climb) ? 1 : 0) - climbW) * Math.min(1, dt * 8);
     const th = walkPh * Math.PI * 2, runK = Math.min(1, hvW / 4.6);
     if (walkW > 1e-3) {
       body.rotation.y += (-Math.PI / 2 - body.rotation.y) * walkW;
-      body.position.y += (-DECK + Math.abs(Math.sin(th)) * 0.035 * Math.min(1, hvW) - 0.06 * runK - body.position.y) * walkW;
+      // hips (0.86 up the body) ride high over each planted foot (leg almost straight, 0.80 m) and dip at
+      // double support (0.75 m), when both feet are down a step apart: walkHip in walk.js
+      body.position.y += (walkHip(walkPh, runK, Math.min(1, hvW / 0.3)) - 0.86 - body.position.y) * walkW;
       body.position.z *= 1 - walkW;
       torso.rotation.x *= 1 - walkW; torso.rotation.y = torso.rotation.y * (1 - walkW) + Math.sin(th) * 0.12 * Math.min(1, hvW) * walkW;
-      torso.rotation.z += (-0.06 - 0.22 * runK - 0.35 * climbW - torso.rotation.z) * walkW;
+      torso.rotation.z += (-0.04 - 0.12 * runK - 0.35 * climbW - torso.rotation.z) * walkW;
     }
     // ---- arms: pick a target pose, then let the springs carry them there ----
     if (lastYaw === null) lastYaw = s.yaw;
@@ -2340,13 +2342,13 @@ export function buildSkater(look = {}) {
     const boneLeg = 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
     if (walkW > 1e-3) {
-      // gait: each foot swings forward lifted and pushes back planted, half a cycle apart; feet
-      // shoulder-width apart across the way you face. Climbing: knees come up high, one after the other.
-      const amp = Math.min(0.36, 0.1 + hvW * 0.11) * Math.min(1, hvW / 0.3);
+      // gait (walk.js gaitFoot): planted feet move back at your speed, swinging feet lift with the knee
+      // bent and plant ahead; feet a little under the hips. Climbing: knees come up high in turn.
+      const k = Math.min(1, hvW / 0.3);
       for (let i = 0; i < 2; i++) {
-        const a = th + i * Math.PI;
-        const lift = Math.max(0, Math.cos(a)) * (0.07 + 0.1 * runK) * Math.min(1, hvW / 0.3) + climbW * Math.max(0, Math.cos(a)) * 0.45;
-        tmp.set(-Math.sign(legs[i].z || (i ? 1 : -1)) * 0.11, ANKLE + lift + (s.walk && s.walk.air ? 0.12 : 0), amp * Math.sin(a) * fwdW + climbW * 0.15);
+        const gf = gaitFoot(walkPh, i, runK);
+        const climbLift = climbW * Math.max(0, Math.sin((walkPh + i * 0.5) * Math.PI * 2)) * 0.45;
+        tmp.set(-Math.sign(legs[i].z || (i ? 1 : -1)) * 0.1, ANKLE + gf.lift * k + climbLift + (s.walk && s.walk.air ? 0.12 : 0), gf.z * k * fwdW + climbW * 0.15);
         footT[i].lerp(tmp, walkW);
       }
     }
@@ -2355,6 +2357,7 @@ export function buildSkater(look = {}) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;
       pole.copy(POLE_SIDE).lerp(poleF, pw * (back ? 1 : 0.6));
+      if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, -fwdW), walkW);           // on foot the knees bend forward
       solveLeg(L, footT[i], pole);
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
       // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings

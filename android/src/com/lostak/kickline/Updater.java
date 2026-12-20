@@ -41,6 +41,8 @@ public class Updater {
     final MainActivity a;
     final SharedPreferences prefs;
     volatile String state = "up to date";
+    volatile String latest = "";          // newest versionName seen on the release (home screen button)
+    volatile boolean checking;            // a check is running (the button shows "Checking...")
     volatile File ready;          // a downloaded, verified newer APK
     volatile boolean busy;
 
@@ -109,13 +111,15 @@ public class Updater {
         long now = System.currentTimeMillis();
         if (busy) return;
         if (!force && now - prefs.getLong("lastCheck", 0) < CHECK_EVERY_MS && ready == null) return;
-        busy = true;
+        busy = true; checking = true;
+        if (force) state = "checking";
         new Thread(() -> {
             try {
                 JSONObject v = new JSONObject(new String(get(updateUrl(), 64 * 1024), "UTF-8"));
                 prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply();
                 long code = v.getLong("versionCode");
-                if (code <= a.versionCode()) { state = "up to date"; return; }
+                latest = v.optString("versionName");
+                if (code <= a.versionCode()) { state = "up to date"; ready = null; return; }
                 state = "downloading " + v.optString("versionName");
                 File f = new File(a.getCacheDir(), "update-" + code + ".apk");
                 if (!f.exists() || !sha256(f).equalsIgnoreCase(v.optString("sha256"))) download(v.getString("url"), f);
@@ -128,8 +132,22 @@ public class Updater {
             } catch (Exception e) {
                 state = "offline, will check later";
                 Log.i(TAG, "check failed: " + e);
-            } finally { busy = false; }
+            } finally { busy = false; checking = false; }
         }).start();
+    }
+
+    // The home screen's "Check for updates" (Bradley Dec 20: he dismissed Android's prompt by mistake
+    // and had no way back). Checks now; a found update installs straight away with Android's prompt if
+    // Kickline isn't its own installer yet, else the button turns into "Install" (installNow).
+    void checkFromButton() { check(true); }
+    void installNow() { a.runOnUiThread(() -> { if (ready != null) install(); else check(true); }); }
+    String infoJson() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("state", state); o.put("version", a.versionName()); o.put("latest", latest);
+            o.put("ready", ready != null); o.put("checking", checking); o.put("own", ownInstaller()); o.put("canInstall", canInstall());
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
     }
 
     // Android asks once for permission to let Kickline install its own updates

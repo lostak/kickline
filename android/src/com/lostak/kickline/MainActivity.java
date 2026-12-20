@@ -298,7 +298,9 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface public String version() { return versionName(); }
         @JavascriptInterface public String update() { return updater.state; }
-        @JavascriptInterface public void checkNow() { updater.check(true); }
+        @JavascriptInterface public void checkNow() { updater.checkFromButton(); }
+        @JavascriptInterface public void installNow() { updater.installNow(); }
+        @JavascriptInterface public String updateInfo() { return updater.infoJson(); }
         @JavascriptInterface public String insets() { return insetsJson(); }
     }
 }
