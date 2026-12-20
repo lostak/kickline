@@ -164,6 +164,31 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
       const da = dist[k].get(w.a), db = dist[k].get(w.b);
       return Math.min(da === undefined ? Infinity : da + w.s[i], db === undefined ? Infinity : db + w.len - w.s[i]);
     }));
+    // where an approach embankment L long runs from free end f: along the street that carries on from
+    // it when there is one (a street shorter than the slope carries on straight past its end), else straight on
+    const embPath = (f, L) => {
+      const w = f.ways[0], atA = w.a === f;
+      const inner = atA ? w.line[Math.min(1, w.line.length - 1)] : w.line[Math.max(0, w.line.length - 2)];
+      let path = null;
+      for (const g of ground) {
+        const s = Math.hypot(g[0].x - f.x, g[0].z - f.z) < 3 ? g : Math.hypot(g[g.length - 1].x - f.x, g[g.length - 1].z - f.z) < 3 ? [...g].reverse() : null;
+        if (s && (s[1].x - f.x) * (f.x - inner.x) + (s[1].z - f.z) * (f.z - inner.z) > 0) { path = s; break; }
+      }
+      if (!path) {
+        const dx = f.x - inner.x, dz = f.z - inner.z, l = Math.hypot(dx, dz) || 1;
+        path = [{ x: f.x, z: f.z }, { x: f.x + (dx / l) * L, z: f.z + (dz / l) * L }];
+      }
+      // a street shorter than the slope carries on straight past its end
+      if (path.length > 1) {
+        let pl = 0;
+        for (let i = 1; i < path.length; i++) pl += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
+        if (pl < L) {
+          const a = path[path.length - 2], b = path[path.length - 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          path = path.concat([{ x: b.x + ((b.x - a.x) / l) * (L - pl + 1), z: b.z + ((b.z - a.z) / l) * (L - pl + 1) }]);
+        }
+      }
+      return path;
+    };
     const endH = free.map((f) => base(f.x, f.z));
     // the abutment step: an end at the level of what the bridge passes over lands ABUT up (on the
     // embankment it rises from); an end already up on high ground (a bank, a street above a pit, like
@@ -173,7 +198,9 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
     // ... and an end in the park (a stair or ramp down from a bridge above it, like Štvanice's off
     // Hlávkův most) is where the walkway reaches the park's floor: at grade, with no embankment wall
     // built across the park
-    const inPark = (f) => !!poly && (inPoly(f.x, f.z, poly) || edgeDist(f.x, f.z, poly) < PARK_EDGE);
+    // (an end whose embankment would run into the park counts too: the wall would cut across the park)
+    const inParkPt = (p) => inPoly(p.x, p.z, poly) || edgeDist(p.x, p.z, poly) < PARK_EDGE;
+    const inPark = (f) => !!poly && (inParkPt(f) || densify(embPath(f, ABUT / EMB_GRADE), STEP).some((p, i) => i && Math.hypot(p.x - f.x, p.z - f.z) <= ABUT / EMB_GRADE + 1e-6 && inParkPt(p)));
     const abut = free.map((f, k) => inPark(f) ? 0 : Math.max(0, Math.min(ABUT, ABUT - (endH[k] - lowNear[k]))));
     // 5. deck top at every vertex: the free ends' heights blended by distance (the banks), and for an
     //    overpass at least its clearance over the ground right under it, rising from the nearest end
@@ -208,25 +235,7 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
       const rise = top - base(f.x, f.z);
       if (rise < 0.3) continue;
       const L = rise / EMB_GRADE;
-      const inner = atA ? w.line[Math.min(1, w.line.length - 1)] : w.line[Math.max(0, w.line.length - 2)];
-      let path = null;
-      for (const g of ground) {
-        const s = Math.hypot(g[0].x - f.x, g[0].z - f.z) < 3 ? g : Math.hypot(g[g.length - 1].x - f.x, g[g.length - 1].z - f.z) < 3 ? [...g].reverse() : null;
-        if (s && (s[1].x - f.x) * (f.x - inner.x) + (s[1].z - f.z) * (f.z - inner.z) > 0) { path = s; break; }
-      }
-      if (!path) {
-        const dx = f.x - inner.x, dz = f.z - inner.z, l = Math.hypot(dx, dz) || 1;
-        path = [{ x: f.x, z: f.z }, { x: f.x + (dx / l) * L, z: f.z + (dz / l) * L }];
-      }
-      // a street shorter than the slope carries on straight past its end
-      if (path.length > 1) {
-        let pl = 0;
-        for (let i = 1; i < path.length; i++) pl += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
-        if (pl < L) {
-          const a = path[path.length - 2], b = path[path.length - 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-          path = path.concat([{ x: b.x + ((b.x - a.x) / l) * (L - pl + 1), z: b.z + ((b.z - a.z) / l) * (L - pl + 1) }]);
-        }
-      }
+      const path = embPath(f, L);
       const line = [{ x: f.x, z: f.z }], tp = [top];
       let s = 0;
       for (const p of densify(path, STEP).slice(1)) {
@@ -320,6 +329,9 @@ function ceilingOf(decks) {
   const grid = new Map();
   for (const d of decks) d.girders = girderOffsets(d).length > 0;
   for (const d of decks) for (let i = 1; i < d.line.length; i++) {
+    // too low to pass under: a solid wall the rider stands on (step 8), not a roof (a "ceiling" under
+    // the rider's feet would pull the camera into the ground)
+    if (d.over && Math.min(d.under[i - 1], d.under[i]) < CLEAR_MIN) continue;
     const a = d.line[i - 1], b = d.line[i], pad = d.hw;
     const seg = { a, b, d, i };
     for (let gx = Math.floor((Math.min(a.x, b.x) - pad) / CELL); gx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL); gx++)

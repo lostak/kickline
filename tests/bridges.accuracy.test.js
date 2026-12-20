@@ -65,6 +65,8 @@ test('an overpass: ends land ABUT up, the deck rises at GRADE and its underside 
   near(B.ceiling(-60, 3), d.at(40).top - DECK_T.road - GIRDER_D, 0.05, 'ceiling 40 m in');
   assert.equal(B.ceiling(0, d.hw + 1), Infinity);
   assert.equal(B.ceiling(220, 0), Infinity);
+  // near a free end the deck is too low to pass under: a solid wall you ride onto, never a roof under your feet
+  assert.ok(d.at(2).under < CLEAR_MIN); assert.equal(B.ceiling(-98, 0), Infinity, 'no ceiling over the low end');
 });
 
 test('approach embankments: straight on past each free end, down at EMB_GRADE to the ground, solid', () => {
