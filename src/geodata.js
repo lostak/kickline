@@ -224,6 +224,9 @@ export const aroundQuery = (c, radius) => `[out:json][timeout:30];(
     relation["building"](around:${radius},${c.lat},${c.lon});
     way["highway"~"^(steps|primary|secondary|tertiary|residential|unclassified|living_street|trunk)$"](around:${radius},${c.lat},${c.lon});
     way["barrier"~"^(wall|retaining_wall|handrail|guard_rail)$"](around:${radius},${c.lat},${c.lon});
+    way["highway"~"^(motorway|motorway_link|trunk_link|primary_link|secondary_link)$"](around:${radius},${c.lat},${c.lon});
+    way["bridge"]["bridge"!="no"](around:${radius},${c.lat},${c.lon});
+    way["railway"~"^(rail|light_rail|tram)$"]["tunnel"!="yes"](around:${radius},${c.lat},${c.lon});
     node["amenity"="bench"](around:${radius},${c.lat},${c.lon});
     nwr["skatepark"](around:150,${c.lat},${c.lon});
     nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});

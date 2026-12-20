@@ -2,6 +2,7 @@
 // Pure module: step() mutates the skater state and returns gameplay events.
 import { WALLRIDE, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
 
+export const HEAD_ROOM = 1.8;       // m from your feet to the top of your head (what meets a deck overhead)
 export const G = 12.5;            // arcade gravity (m/s²)
 export const MOON = 0.38;         // moon gravity fun mode: a multiplier on G
 const PUSH_ACCEL = 7, PUSH_MAX = 8.5;
@@ -341,6 +342,11 @@ function airMove(world, s, dt, ev, bailing) {
   const prev = { ...s.pos };
   s.vel.y -= G * (s.grav || 1) * dt;            // s.grav: 1 on Earth, MOON on the moon (fun mode)
   s.pos = add(s.pos, scale(s.vel, dt));
+  // a bridge deck overhead (world.ceiling, bridges.js): your head meets it and you drop back down
+  if (world.ceiling && s.vel.y > 0) {
+    const c = world.ceiling(s.pos.x, s.pos.z);
+    if (s.pos.y + HEAD_ROOM > c && prev.y + HEAD_ROOM <= c + 0.05) { s.pos.y = c - HEAD_ROOM; s.vel.y = -s.vel.y * 0.2; }
+  }
   if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
   // rolling off a lip (no ollie) drops in; it doesn't lock onto the coping you just rolled over
   const meant = s.air && (s.air.popped || s.air.vert || s.air.t > 0.25);

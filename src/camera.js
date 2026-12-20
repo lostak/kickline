@@ -17,6 +17,7 @@ export const Y_K = 5, Y_ACC = 30, Y_V = 14;
 export const LOOK_K = 10, LOOK_ACC = 40, LOOK_V = 20;
 export const AT_K = 14, AT_ACC = 70;    // the rider point the camera frames
 export const CAM_R = 0.5;            // m of room the camera keeps round itself
+export const CEIL_GAP = 0.6;         // m it keeps under a bridge deck
 export const THUMP_SPREAD = 0.06;    // s a landing's thump is pushed in over (a shove, not a step)
 
 // Move v (scalar) toward target: velocity heads for min(maxV, k·d, √(2·acc·d)) (the √ term is the
@@ -149,6 +150,12 @@ export class ChaseCam {
       floor = Math.max(floor, world.height(px + (s.pos.x - px) * t * 0.6, pz + (s.pos.z - pz) * t * 0.6) - 0.25 * t);
     }
     if (mode !== 3) want.y = Math.max(want.y, floor + 0.35);
+    // under a bridge (world.ceiling: the deck's underside, bridges.js) it stays below the deck, or it
+    // would rise through it and show the road on top instead of you
+    if (mode !== 3 && world.ceiling) {
+      const c = Math.min(world.ceiling(px, pz), world.ceiling(s.pos.x, s.pos.z));
+      if (c < Infinity && s.pos.y < c) want.y = Math.min(want.y, Math.max(s.pos.y + 0.9, c - CEIL_GAP));
+    }
     const yk = mode === 3 ? 30 : Y_K * (vw > 0.5 ? 0.5 : 1);
     followScalar(this.y, want.y, dt, yk, mode === 3 ? 400 : Y_ACC, mode === 3 ? 40 : Y_V);
     this.prev = { x: px, z: pz };
