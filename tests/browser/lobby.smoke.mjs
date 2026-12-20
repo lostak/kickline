@@ -95,8 +95,40 @@ try {
   // Ana's list now says 2 skating, and that she's there
   await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 20000 });
   if (process.env.SHOTS) { await k(A, () => window.__kickline.crew.open()); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links.png' }); await A.setViewportSize({ width: 412, height: 923 }); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links-phone.png' }); }
+  // Bo watches Ana (crew panel -> Watch): his camera goes to her, the bar says so; riding takes it back
+  const camToGhost = () => k(B, () => { const k2 = window.__kickline, gh = [...k2.scene.ghosts.values()][0], c = k2.scene.camera.position, p = gh.sk.root.position; return Math.hypot(c.x - p.x, c.z - p.z); });
+  const camToMe = () => k(B, () => { const k2 = window.__kickline, c = k2.scene.camera.position, p = k2.s.pos; return Math.hypot(c.x - p.x, c.z - p.z); });
+  await k(B, () => window.__kickline.crew.open());
+  await B.waitForSelector('#crew [data-watch]', { timeout: 20000 });
+  await B.click('#crew [data-watch]');
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  await B.waitForFunction(() => document.getElementById('wbName').textContent === 'Ana', null, { timeout: 5000 });
+  await B.waitForTimeout(1500);
+  const dW = await camToGhost();
+  assert.ok(dW < 8, `watching: camera ${dW.toFixed(1)} m from Ana`);
+  const bar = await k(B, () => { const r = document.getElementById('watchBar').getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height, w: innerWidth }; });
+  assert.ok(bar.l >= 0 && bar.r <= bar.w && bar.h >= 44, `bar on screen ${JSON.stringify(bar)}`);
+  if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/watch.png' });
+  await B.bringToFront();
+  await B.keyboard.down('KeyW'); await B.waitForTimeout(600); await B.keyboard.up('KeyW');
+  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  await B.waitForTimeout(800);
+  const dM = await camToMe();
+  assert.ok(dM < 12, `back to riding: camera ${dM.toFixed(1)} m from Bo`);
+  // watching again, the Ride button hands it back too (the phone way)
+  await k(B, () => window.__kickline.crew.open());
+  await B.click('#crew [data-watch]');
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  await B.click('#wbRide');
+  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  // and once more: Ana leaving ends it by itself (after a short wait for her to come back)
+  await k(B, () => window.__kickline.crew.open());
+  await B.click('#crew [data-watch]');
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+
   // Ana leaves the session: Bo's lobby count drops at once
   await k(A, () => window.__kickline.crew.leave());
+  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 15000 });
   await B.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 1; }, null, { timeout: 4000 });
   assert.deepEqual(errors, [], 'no page errors');
   console.log('lobby smoke ok', room);

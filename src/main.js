@@ -1,6 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
 import { ChaseCam } from './camera.js';
+import { Spectator } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -111,6 +112,7 @@ const crew = new Crew({
     while (f.children.length > 4) f.lastChild.remove();
   },
   // skate over to a friend: drop in a couple of metres behind them, facing the same way
+  onWatch: (id) => startWatch(id),
   onGoto: (g2) => {
     if (!s || !level) return;
     const yaw = g2.yaw || 0;
@@ -352,6 +354,7 @@ function startSpot(sp, mode) {
   if (!s) s = createSkater(level.world, sp.start);
   placeSkater(level.world, s, sp.start);
   chase.reset(sp.start.yaw);
+  if (watch.on) endWatch();                         // a new spot: back to riding
   combo.reset();
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
   g.sessionT = 0; g.check = null; g.live = null;
@@ -944,8 +947,25 @@ function updateHUD() {
 
 // ---------------- camera ----------------
 // camera.js: every move eased, speed and acceleration capped, so the view never jerks
-function updatePlayCamera(dt, s) {
+function updatePlayCamera(dt, s, inp = null) {
   const cam = scene.camera;
+  // watching a friend (spectate.js): the same chase camera, on their ghost; riding takes it back
+  if (watch.on) {
+    const r = watch.update(dt, crew.liveGhosts(level.world), level.world, inp, { fov: settings.fov, touch: isTouch });
+    if (r && r.cam) {
+      const c = r.cam;
+      cam.position.set(c.pos.x, c.pos.y, c.pos.z);
+      if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
+      cam.lookAt(c.look.x, c.look.y, c.look.z);
+      scene.setHeading && scene.setHeading(c.heading);
+      scene.skater.root.visible = true;
+      scene.followShadow(r.ghost.s.pos);            // the sun's shadows cover where they are
+      watchBar(r);
+      return;
+    }
+    if (r && r.hold) return;                      // a missed update or two: hold the view
+    endWatch(r && r.stopped);
+  }
   const c = chase.update(dt, s, level.world, { mode: g.camMode, fov: settings.fov, touch: isTouch });
   cam.position.set(c.pos.x, c.pos.y, c.pos.z);
   if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
@@ -954,6 +974,43 @@ function updatePlayCamera(dt, s) {
   scene.skater.root.visible = c.rider;
   scene.followShadow(s.pos);
 }
+
+// the bar while you watch someone: who, what they're doing, previous / next rider, back to riding
+const watch = new Spectator();
+function startWatch(id) {
+  if (!watch.start(id, crew.liveGhosts(level && level.world))) return toast('They haven\'t moved yet', 'bad');
+  $('watchBar').classList.remove('hide');
+  document.body.classList.add('watching');
+  placeWatchBar();
+  watchShown = '';
+}
+// the bar takes the run clock's place at the top (hidden while you watch): clear of the side
+// panels, the tool buttons and the thumb controls on every screen
+function placeWatchBar() {
+  const b = $('watchBar'), r = $('hCenter').getBoundingClientRect();
+  if (!r.width) { b.style.left = b.style.top = b.style.width = b.style.transform = ''; return; }
+  const w = Math.min(Math.max(r.width, 260), innerWidth - 24), x = Math.max(12, Math.min(innerWidth - 12 - w, r.left + r.width / 2 - w / 2));
+  Object.assign(b.style, { left: x + 'px', top: r.top + 'px', width: w + 'px', transform: 'none' });
+}
+addEventListener('resize', () => { if (watch.on) placeWatchBar(); });
+let watchShown = '';
+function watchBar(r) {
+  const key = r.name + '|' + r.doing;
+  if (key === watchShown) return;                 // only touch the DOM when it changes
+  watchShown = key;
+  $('wbName').textContent = r.name;
+  $('wbDoing').textContent = r.doing;
+}
+function endWatch(why) {
+  watch.stop();
+  $('watchBar').classList.add('hide');
+  document.body.classList.remove('watching');
+  chase.reset();                                   // a clean cut back to you
+  if (why === 'gone') toast('They left the session', '', 1800);
+}
+$('wbPrev').onclick = () => { if (watch.on) { watch.cycle(crew.liveGhosts(level && level.world), -1); watchShown = ''; } };
+$('wbNext').onclick = () => { if (watch.on) { watch.cycle(crew.liveGhosts(level && level.world), 1); watchShown = ''; } };
+$('wbRide').onclick = () => { if (watch.on) endWatch('ride'); };
 
 // ---------------- hash ----------------
 // in a party the page link is the party's, so a reload (or a copied address) brings you back to it
@@ -1038,7 +1095,7 @@ function frame(now) {
       if (s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
-      updatePlayCamera(dt, view);
+      updatePlayCamera(dt, view, inp);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
       if (s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
@@ -1074,4 +1131,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage };
+window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

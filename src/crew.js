@@ -21,10 +21,10 @@ const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', '
 export const LOBBY_PARK_MS = 120000;
 
 export class Crew {
-  constructor({ getPlace, onFeed, toast, scene, onGoto, onFollow, onPick, onParty, inPark, onJoinOpen }) {
+  constructor({ getPlace, onFeed, toast, scene, onGoto, onWatch, onFollow, onPick, onParty, inPark, onJoinOpen }) {
     this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
-    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onEvent = () => {};
+    this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {};
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
     this.onPick = onPick || (() => {});       // the leader wants to pick a park: show the globe
     this.onParty = onParty || (() => {});     // joined or left a party (the page link changes)
@@ -451,7 +451,7 @@ export class Crew {
     const board = new Map(this.session.standings().map((r) => [r.id, r]));
     return `${full ? '' : `<div class="netline" id="netLine">${this.netLineHTML()}</div>`}${full ? `<div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
       <div class="netline" id="netLine">${this.netLineHTML()}</div>
-      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
+      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-watch="${esc(p.id)}" title="Watch ${esc(p.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
       <div id="jamBox"></div>` : ''}
       <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
       ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}"><button class="btn" id="invCopy" data-label="Copy">Copy</button></div>` : ''}
@@ -465,8 +465,23 @@ export class Crew {
     this.renderJam();
     body.querySelectorAll('[data-react]').forEach((bt) => { bt.onclick = () => { this.session.react(bt.dataset.react); this.render(); }; });
     body.querySelectorAll('[data-goto]').forEach((bt) => { bt.onclick = () => this.goTo(bt.dataset.goto); });
+    body.querySelectorAll('[data-watch]').forEach((bt) => { bt.onclick = () => this.watch(bt.dataset.watch); });
     $('chatGo').onclick = () => { const v = $('chatIn').value.trim(); if (v) { this.session.chat(v); $('chatIn').value = ''; } };
     if ($('invCopy')) $('invCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.inviteLink()); e.target.textContent = 'Copied'; } catch { $('invIn').select(); } };
+  }
+  watch(id) {
+    if (!this.liveGhosts().some((x) => x.id === id)) return this.toast('They haven\'t moved yet', 'bad');
+    this.onWatch(id); $('crew').classList.add('hide');
+  }
+  // the session's riders posed for this frame: worked out once a frame (the camera watching a
+  // friend and the ghost meshes read the same poses, and each read moves the interpolation on)
+  liveGhosts(world = this.lastWorld) {
+    if (!this.session) return [];
+    const t = performance.now();
+    if (this.gc && t - this.gc.t < 4) return this.gc.list;
+    const list = this.session.ghosts(undefined, world && world.height ? (x, z) => world.height(x, z) : null);
+    this.gc = { t, list };
+    return list;
   }
   goTo(id) {
     const gh = this.session && this.session.ghosts().find((x) => x.id === id);
@@ -494,7 +509,7 @@ export class Crew {
     return `<div class="party">
       <div class="phead"><b>Party ${esc(p.code)}</b><span>${p.count} of ${PARTY_MAX}${p.state ? '' : ' · connecting…'}</span></div>
       <div class="invite"><input id="ptyLink" readonly value="${esc(this.partyLink())}" aria-label="Party link"><button class="btn" id="ptyCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="ptyShare">Share</button>' : ''}</div>
-      <div class="crew-list">${members.map((m) => `<div><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
+      <div class="crew-list">${members.map((m) => `<div><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-watch="${esc(m.id)}" title="Watch ${esc(m.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
       <div class="pwhere">${pl ? `Skating <b>${esc(pl.name)}</b>` : p.state ? (L ? 'Pick a park on the globe and the party follows you.' : `${esc(ld ? ld.name : 'The leader')} is picking a park.`) : 'Finding the party…'}</div>
       ${L ? `<div class="row"><button class="btn" id="ptyPick">${pl ? 'Move the party' : 'Pick a park'}</button></div>` : ''}
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
@@ -634,7 +649,8 @@ export class Crew {
       if (open && this.party && this.party.round) this.renderRound();
     }
     // (a rider coasting through a gap in their updates is kept on top of the ground)
-    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.session.ghosts(undefined, world && world.height ? (x, z) => world.height(x, z) : null), dt, world);
+    this.lastWorld = world;
+    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.liveGhosts(world), dt, world);
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a banked combo: to the park feed, and to the party round if one is live
