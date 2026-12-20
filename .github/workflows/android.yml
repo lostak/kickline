@@ -81,12 +81,12 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - name: SDK pieces
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
-      - name: Test builds A < B < C pointing at a local update server (chain) / the released 1.0.1 (real)
+      - name: Test builds A < B < C < D pointing at a local update server (chain) / the released 1.0.1 (real)
         run: |
           keytool -genkeypair -keystore /tmp/test.ks -storepass testtest -keypass testtest -alias kickline -keyalg RSA -keysize 2048 -validity 30 -dname CN=test
           mkdir -p /tmp/upd
           if [ "${{ matrix.mode }}" = chain ]; then
-            for x in A:9001 B:9002 C:9003; do n=${x%%:*}; v=${x##*:}
+            for x in A:9001 B:9002 C:9003 D:9004; do n=${x%%:*}; v=${x##*:}
               UPDATE_URL=http://10.0.2.2:8765/version.json KS=/tmp/test.ks KS_PASS=testtest android/build.sh $v "9.0.$v-$n" /tmp/out-$n >/dev/null
               cp /tmp/out-$n/Kickline.apk /tmp/upd/$n.apk; cp /tmp/out-$n/build.json /tmp/upd/$n.json; done
           else

@@ -26,6 +26,7 @@ import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
+import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
@@ -48,7 +49,27 @@ function appInfo() {
   const when = lost ? new Date(lost.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   const el = document.querySelector('#brand .app');
   if (el) el.innerHTML = 'Offline. Pick a park or a fun map and drop in, no signal needed.' + (v || lost ? `<br><small style="opacity:.7">${v}${lost ? ` · graphics reset ${when}, now on ${lost.to}` : ''}</small>` : '');
+  drawUpdate();
 }
+// home screen: "Check for updates" / "Install x" (appupdate.js); polls the app while something runs
+let updTimer = 0;
+function drawUpdate() {
+  const box = $('appUpd'), info = readUpdate();
+  if (!box || !info) return;
+  const u = updateView(info);
+  const html = `<small>${esc(u.line)}</small>` + (u.button ? ` <button class="btn${u.button.id === 'install' ? ' go' : ''}" data-upd="${u.button.id}">${esc(u.button.label)}</button>` : '');
+  if (box.dataset.html === html) { if (u.busy) pollUpdate(); return; }   // unchanged: keep the button (a rebuilt one can eat the tap)
+  box.innerHTML = html; box.dataset.html = html;
+  const b = box.querySelector('[data-upd]');
+  if (b) b.onclick = () => {
+    try { if (b.dataset.upd === 'install') window.KicklineApp.installNow(); else window.KicklineApp.checkNow(); } catch { /* no bridge */ }
+    pollUpdate();
+  };
+  if (u.busy) pollUpdate();
+}
+function pollUpdate() { clearTimeout(updTimer); updTimer = setTimeout(drawUpdate, 700); }
+// the app checks by itself on every open: show what it found while the menu is up
+if (APP) setInterval(() => { if (g.view !== 'play') drawUpdate(); }, 3000);
 if (APP) {
   document.body.classList.add('appmode'); document.title = 'Kickline Offline';
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
@@ -750,7 +771,7 @@ function renderKeys() {
   $('keyList').innerHTML = (isTouch ? TOUCH_ROWS : rows).map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
-  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
+  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(isTouch ? touchInput(gr) : gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
 }
 
 function bindSettings() {

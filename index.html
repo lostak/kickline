@@ -234,7 +234,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
   body.touch #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 /* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
-#spotList .spot,#specialList .spot{height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p,#specialList .spot h3,#specialList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#spotList .spot,#specialList .spot{min-height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p,#specialList .spot h3,#specialList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crew-list>div{height:44px;box-sizing:border-box;white-space:nowrap;overflow:hidden;flex:none}.crew-list>div .btn{min-height:0;height:30px;padding-top:0;padding-bottom:0}
 #boardBody li{height:40px;box-sizing:border-box;white-space:nowrap;overflow:hidden}
 #moveList table{table-layout:fixed}#moveList td{height:32px;padding-top:0;padding-bottom:0;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#moveList td:nth-child(2){width:128px}#moveList td.pts{width:64px}
@@ -319,6 +319,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 @media (max-width:520px){.pf-hero{grid-template-columns:96px 1fr}.pf-hero img,.pf-hero .pf-ph{width:96px;height:122px}.pf-hero h2{font-size:24px}}
 
 /* Kickline Offline (Android app, src/appmode.js): Kickline City only */
+.appupd{display:none}.appmode .appupd{margin:8px 0 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.appupd .btn{padding:0 14px;font-size:14px}
 #brand .app{display:none}.appmode #brand .app{display:block}.appmode #brand .web{display:none}
 .appmode #globe,.appmode #search,.appmode #dailyCard,.appmode #secCity,.appmode #secFeatured,.appmode #spotList,.appmode #hint,.appmode #liveCard,.appmode #partyCard,.appmode #attrib,.appmode #tCrew,.appmode #tLink,.appmode #tBoard,.appmode #reactBar,.appmode #watchBar,.appmode #riderPop,.appmode #edgeRiders{display:none!important}
 @media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
@@ -337,6 +338,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
   <div id="panel" class="glass">
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
+    <div id="appUpd" class="appupd"></div>
     <div id="recapCard" class="hide"></div>
     <div id="skaterCard"></div>
     <div id="partyCard"></div>

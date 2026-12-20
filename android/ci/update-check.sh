@@ -26,6 +26,10 @@ tap() {   # tap the first of the given texts that shows up within ~40 s
   echo "never saw: $*"; return 1
 }
 wait_vc() { for i in $(seq 1 "$2"); do [ "$(vc)" = "$1" ] && return 0; sleep 2; done; return 1; }
+# real mode: a newer release may go live while the test runs (seen Dec 20: wanted 123, live became 131)
+wait_vc_min() { for i in $(seq 1 "$2"); do v=$(vc); [ -n "$v" ] && [ "$v" -ge "$1" ] && return 0; sleep 2; done; return 1; }
+# the banner only shows once the update is downloaded: wait for the updater's "ready" line first
+wait_ready() { for i in $(seq 1 "$1"); do timeout 5 adb logcat -d -s KicklineUpdate:I 2>/dev/null | grep -q " ready " && return 0; sleep 2; done; return 1; }
 # open the app like a person; right after an update Android may still hold the package for a moment,
 # so wait until a fresh activity has really drawn (it logs its insets) and try again if not
 launch() {
@@ -72,6 +76,16 @@ if [ "$MODE" = chain ]; then
   pub C
   launch; sleep 12; shot c-before; adb shell input keyevent KEYCODE_HOME
   if wait_vc "$C" 45; then echo "C installed silently: $(vc)"; else echo "FAIL: C not installed silently ($(vc))"; ok=0; dump; grep -o 'text="[^"]*"' /tmp/ui.xml | head -20; fi
+  # the home screen's button (Bradley Dec 20: dismissed Android's prompt by mistake, no way back):
+  # with D published, open Kickline, tap "Check for updates", then "Install 9.0.9004-D": D installs
+  if [ -f "$D/D.apk" ]; then
+    Dv=$(jq .versionCode "$D/D.json"); sleep 40; pub D
+    launch; sleep 4; shot d-menu
+    # Kickline also checks by itself on open, so the button may already say "Install"
+    tap "Check for updates" "Install 9.0" || { echo "FAIL: no update button on the home screen"; ok=0; dump; grep -o 'text="[^"]*"' /tmp/ui.xml | head -30; }
+    sleep 3; wait_vc "$Dv" 2 || tap "Install 9.0" || { echo "FAIL: the button never offered the install"; ok=0; }
+    if wait_vc "$Dv" 45; then echo "D installed from the button: $(vc)"; else echo "FAIL: D not installed from the button ($(vc))"; ok=0; fi
+  fi
 else
   OLD="$2"; WANT="$3"
   timeout 120 adb install -r "$OLD" || exit 1
@@ -80,9 +94,9 @@ else
   echo "network: $(timeout 5 adb shell ping -c1 -W2 github.com >/dev/null 2>&1 && echo up || echo DOWN)"
   adb logcat -c
   echo "old: $(vc)"
-  launch; sleep 20; shot real-first
+  launch; wait_ready 60 || echo "no update downloaded in 120 s"; sleep 3; shot real-first
   allow_and_update || ok=0
-  wait_vc "$WANT" 60 && echo "updated from GitHub to $(vc), installer $(installer)" || { echo "FAIL: still $(vc), wanted $WANT"; ok=0; }
+  wait_vc_min "$WANT" 60 && echo "updated from GitHub to $(vc), installer $(installer)" || { echo "FAIL: still $(vc), wanted $WANT or newer"; ok=0; }
 fi
 timeout 10 adb logcat -d -s KicklineUpdate:I Kickline:I | tail -30
 [ $ok = 1 ] && echo "UPDATE CHECK PASSED ($MODE)" || { echo "UPDATE CHECK FAILED ($MODE)"; exit 1; }

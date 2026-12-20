@@ -27,6 +27,8 @@ test('every message, in phone mode, names buttons (app and web); on a keyboard i
 
 test('the trick list and the controls list on a phone: stick and buttons only', () => {
   for (const r of moveBook()) keyFree(touchInput(r.input), `move "${r.name}" (${r.input})`);
+  for (const g of new Set(moveBook().map((r) => r.group))) keyFree(touchInput(g), `move book heading "${g}"`);   // "Rail specials (press I while grinding)" was missed (Bradley Dec 20)
+  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /<h3>\$\{esc\(isTouch \? touchInput\(gr\) : gr\)\}<\/h3>/, 'move book headings are said for the phone too');
   assert.equal(touchInput('S + J'), 'stick down + FLIP');
   assert.equal(touchInput('W+A + L'), 'stick up-left + SHOVE');
   assert.equal(touchInput('hold K'), 'hold GRAB');
