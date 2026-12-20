@@ -236,8 +236,9 @@ try {
     const over = (x) => Object.keys(BUDGET[mode]).some((k) => x[k] / x.unit > BUDGET[mode][k]);
     if (over(res)) {
       console.log(`${mode}: over budget once, measuring again`);
-      const again = await run(browser, mode), best = { ...again };
-      for (const k of Object.keys(BUDGET[mode])) best[k] = Math.min(res[k] / res.unit, again[k] / again.unit) * again.unit;
+      // (only the timings are taken from the second run: every other check stays on the first)
+      const again = await run(browser, mode), best = { ...res };
+      for (const k of Object.keys(BUDGET[mode])) best[k] = Math.min(res[k] / res.unit, again[k] / again.unit) * res.unit;
       res = best;
     }
     results.push(res);
