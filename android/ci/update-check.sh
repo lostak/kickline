@@ -29,7 +29,8 @@ allow_and_update() {   # banner -> settings toggle -> back -> Android's Update d
   sleep 2; shot settings
   tap "Allow from this source" || { echo "toggle not found, using appops"; adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow; }
   sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 3; shot back
-  tap "Update" "Install" || return 1
+  # Android 14 may install it straight away once the permission is on (the version check below decides)
+  tap "Update" "Install" || echo "no Update dialog: Android went ahead without one"
 }
 # the one-time "Viewing full screen" card is a window of its own: uiautomator dumped IT, not the banner
 adb shell settings put secure immersive_mode_confirmations confirmed
