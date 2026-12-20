@@ -4,3 +4,4 @@ dist/
 out/
 supabase/.temp/
 dist-portal/
+data/imagery/

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Featured parks' baked photos for portal builds (src/bakedphoto.js). The imagery itself comes from
+// Featured parks' baked photos for portal builds (src/bakedphoto.js), published as the "photos"
+// release by .github/workflows/photos.yml (not committed) and unpacked into data/imagery for a build. The imagery itself comes from
 // Dirtline's shared bake (lostak/dirtline scripts/bake-imagery.mjs + scripts/imagery/sources.json:
 // commercially clean sources only); this script says what to bake and keeps only photos Kickline can use.
 //   node scripts/photos.mjs spots [id ...] > spots.json   jobs for bake-imagery.mjs --spots
