@@ -15,10 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: tutorial, q: '', spot: '', extra: '' }
-          - { name: med-no-shadows, q: medium, spot: '', extra: '&ns=1' }
-          - { name: med-no-reflections, q: medium, spot: '', extra: '&ne=1' }
-          - { name: med-res-1x, q: medium, spot: '', extra: '&pr=1' }
+          - { name: tutorial, q: '', spot: '', extra: '', gpu: swiftshader_indirect, feat: '' }
+          - { name: guest-gpu, q: '', spot: '', extra: '', gpu: guest, feat: '' }
+          - { name: no-vulkan, q: '', spot: '', extra: '', gpu: swiftshader_indirect, feat: '-feature -Vulkan' }
+          - { name: no-vulkan-medium, q: medium, spot: '', extra: '', gpu: swiftshader_indirect, feat: '-feature -Vulkan' }
+          - { name: swangle-medium, q: medium, spot: '', extra: '', gpu: swangle_indirect, feat: '' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -47,7 +48,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} ${{ matrix.feat }} -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: android/ci/emulator-check.sh android/build/out/Kickline.apk ${{ matrix.name }} '${{ matrix.q }}' '${{ matrix.spot }}' '${{ matrix.extra }}'
       - name: Unsigned build + screens (signed for release outside CI)
         if: always() && matrix.name == 'tutorial'
