@@ -6,6 +6,8 @@ import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
+import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
+import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
@@ -139,6 +141,7 @@ const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
 const daily = dailyChallenge(today, DAILY_POOL);
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
+const CTL = { touch: isTouch, app: APP };            // how hints name controls (controls.js)
 $('attrib').textContent = ATTRIBUTION;
 
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
@@ -188,7 +191,7 @@ function renderPanel() {
   const cityList = buildSpots();
   const cityBtn = (c) => {
     const best = stats.best[c.id];
-    return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(c.blurb)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+    return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
   };
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
@@ -369,7 +372,7 @@ function startSpot(sp, mode) {
   const q = level.quality;
   $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : level.key === 'city' ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = level.key === 'city' ? sp.name : level.spot.name;
-  $('hNotes').textContent = level.key === 'city' ? sp.blurb : (level.notes || []).join(' · ');
+  $('hNotes').textContent = level.key === 'city' ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
   renderGoals();
   $('feed').innerHTML = '';
@@ -453,7 +456,7 @@ function handle(evs) {
       case 'slideEnd': g.live = null; sound.scrape(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts), { ground: true }); break;
       case 'pump': sound.pump(); break;
       case 'push': sound.push(); break;
-      case 'edge': sound.edge(); toast('Edge of the map. Turn back toward the park, or press V to return.'); break;
+      case 'edge': sound.edge(); toast(msg('edge', CTL)); break;
       case 'bail': {
         crew.note('slam', ev.speed);
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
@@ -537,6 +540,21 @@ function refreshData() {
   else if (g.view === 'globe') { renderPanel(); passport(); }
   toast('Refreshed');
 }
+// ---------------- off the board (walk.js) ----------------
+// E (or WALK on touch): step off and walk with the board under your arm, E again to ride from there
+let walkUI = false;
+function toggleWalk() {
+  if (g.view !== 'play' || !s || !level || g.replay || anyModal()) return;
+  if (s.walk) { if (endWalk(level.world, s)) { chase.kick(0.6); } return; }
+  if (!canStepOff(s)) { toast(s.grounded ? 'Finish the trick first' : 'Land first, then step off'); return; }
+  startWalk(level.world, s);
+  if (!store.get('walkHint', false)) { store.set('walkHint', true); toast(msg('walkHint', CTL), 'good', 3500); }
+}
+function setWalkUI(on) {
+  walkUI = on;
+  document.body.classList.toggle('onfoot', on);
+  for (const b of document.querySelectorAll('#tbtns [data-walk]')) b.textContent = on ? b.dataset.walk : b.dataset.ride;
+}
 function focusSearch() {
   closeAll();
   const q = $('q'); q.focus(); q.select();
@@ -568,6 +586,7 @@ addEventListener('keydown', (e) => {
       if (k === 'KeyV') goBack();
       if (k === 'KeyC') cycleCam();
       if (k === 'KeyP') photo();
+      if (k === 'KeyE') toggleWalk();
     } else if (k === 'Escape') closeAll();
   }
   if (g.view === 'play' && (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k))) e.preventDefault();
@@ -636,7 +655,7 @@ function readInput(dt = 0) {
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   document.querySelectorAll('#tbtns button').forEach((b) => {
     const k = b.dataset.k;
-    const on = (e) => { e.preventDefault(); b.classList.add('on'); if (k === 'ollie') tState.ollie = true; else if (k === 'slide') tState.slide = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
+    const on = (e) => { e.preventDefault(); if (k === 'walk') { toggleWalk(); sound.wake(settings.sound); return; } b.classList.add('on'); if (k === 'ollie') tState.ollie = true; else if (k === 'slide') tState.slide = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
     const off = () => { b.classList.remove('on'); if (k === 'ollie') tState.ollie = false; if (k === 'slide') tState.slide = false; if (k === 'grab') tState.grab = false; if (k === 'special') tState.special = false; };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
     b.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -716,13 +735,11 @@ function anyModal() { return [...document.querySelectorAll('.modal')].some((m) =
 document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.hasAttribute('data-close')) { m.classList.add('hide'); if (m.id === 'result') showGlobe(); } }));
 
 function renderKeys() {
-  const rows = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
-    ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
-    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['Space, then K', 'Boneless: while loading the ollie press and hold K to plant your front foot, let go of Space to jump off it (higher, +200)'], ['S + Space', 'Nollie: hold S as you pop to pop off the nose (+10%; riding fakie it is a Switch trick, +20%)'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['Z', 'Instant replay of your last line from a filmer\'s spot, trick airs in slow motion (Z or Esc skips, C changes the shot)'], ['1 – 6', 'React in a session (🔥 🤙 👏 😮 💀 🙌): shows over your head for the others. On a phone: the 😀 button'], ['M', 'Back to the globe'], ['H', 'This help']];
-  $('keyList').innerHTML = rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
+  const rows = KEY_ROWS;
+  $('keyList').innerHTML = (isTouch ? TOUCH_ROWS : rows).map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
   const book = moveBook();
   const groups = [...new Set(book.map((r) => r.group))];
-  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr><td>${esc(r.name)}</td><td><kbd>${esc(r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
+  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
 }
 
 function bindSettings() {
@@ -768,7 +785,7 @@ function tutDone() {
     tut = null; renderTut();
     store.set('tutorial', { v: true });
     prog.best('tutorial', 1);
-    toast('Tutorial done. Press M for the globe and skate any park on Earth.', 'good');
+    toast(msg('tutorialDone', CTL), 'good');
     return;
   }
   toast('Nice', 'good');
@@ -837,7 +854,7 @@ function showUnlock() {
   const el = $('unlock');
   const [tag, title, sub] = n.kind === 'level' ? ['Level up', `Level ${n.level}`, 'New gear may be waiting in your Locker']
     : n.kind === 'ach' ? ['Achievement', n.ach.name, `${n.ach.desc} · +${n.ach.xp} XP`]
-    : ['Gear unlocked', n.gear.name, `New ${n.gear.slot} · equip it in your Locker (G)`];
+    : ['Gear unlocked', n.gear.name, msg('gearEquip', CTL, n.gear.slot)];
   el.innerHTML = `<small>${esc(tag)}</small><b>${esc(title)}</b><span>${esc(sub)}</span>`;
   el.className = 'show ' + n.kind;
   if (n.kind !== 'gear') sound.goal();
@@ -1022,7 +1039,7 @@ function frame(now) {
       for (let n = stepClock.advance(dt); n > 0; n--) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
         inp.press = edges.take();
-        handle(step(level.world, s, inp, DT));
+        handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
       }
       const bp = blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
@@ -1036,15 +1053,16 @@ function frame(now) {
         if (checkGoals(daily, g.daily.done, null, combo.score).length) { renderGoals(); toast('Goal done', 'good'); }
         if (g.daily.t <= 0) endDaily();
       }
-      sound.roll((s.grounded && !s.grind && s.bail <= 0) || s.wallride ? Math.hypot(s.vel.x, s.vel.z) : 0);
+      sound.roll(!s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);
       // concrete joints go clack-clack under the wheels on flat ground (feel.js)
-      if (s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
+      if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
       updatePlayCamera(dt, view);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
-      if (s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
+      if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
+      if (!!s.walk !== walkUI) setWalkUI(!!s.walk);
       progTick(dt);
     } else stepClock.reset();
     scene.updateSkater(view, skDt);

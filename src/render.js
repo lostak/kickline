@@ -4,6 +4,7 @@ import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { cityBlocks, rooftops, withBuildings } from './citylayout.js';
+import { STRIDE as WALK_STRIDE } from './walk.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
@@ -1936,6 +1937,8 @@ export function buildSkater(look = {}) {
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let walkW = 0, walkPh = 0, climbW = 0;                     // on foot (walk.js): blend, gait phase
+  const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.5, 0.02);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
   // heading smoothing (yawSmooth): physics may set the yaw outright (landing square to the travel line,
   // locking onto a rail, a wallride, a respawn); the drawn rider turns there fast but smooth
@@ -1947,7 +1950,7 @@ export function buildSkater(look = {}) {
     let dy = s.yaw - leanYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
     leanYaw = s.yaw;
     if (isSnap(dy, dt)) dy = 0;                    // a snap (landing square, onto a rail) is not turning
-    const riding = s.grounded && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
+    const riding = s.grounded && !s.walk && !s.grind && !s.manual && !s.powerslide && !(s.bail > 0) && dt > 0;
     // signed speed along the board: rolling fakie the turn's inside is the board's other side
     const fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
     const want = riding ? leanFor(Math.hypot(s.vel.x, s.vel.z) * (fw < 0 ? -1 : 1), dy / dt) : 0;
@@ -1986,7 +1989,7 @@ export function buildSkater(look = {}) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
-    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
+    const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind && !s.walk ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
     // the board tips onto the surface through a follower with capped speed and acceleration: a ramp
     // is met in one smooth motion, and a one-frame kink in the ground (a ledge edge) barely shows
     const ns = followTilt(tiltSm, n, dt, s.grounded || s.wallride);
@@ -2065,6 +2068,20 @@ export function buildSkater(look = {}) {
     torso.rotation.x = 0.18 * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
+    // on foot: turn to face the way you walk, stand on the ground (not the deck), bob with each step
+    walkW += ((s.walk ? 1 : 0) - walkW) * Math.min(1, dt * 9);
+    const hvW = Math.hypot(s.vel.x, s.vel.z);
+    const fwdW = s.walk ? Math.sign(s.walk.v === undefined ? 1 : s.walk.v || 1) : 1;
+    if (s.walk && !s.walk.air) walkPh = (walkPh + fwdW * hvW * dt / WALK_STRIDE) % 1;
+    climbW += (((s.walk && s.walk.climb) ? 1 : 0) - climbW) * Math.min(1, dt * 8);
+    const th = walkPh * Math.PI * 2, runK = Math.min(1, hvW / 4.6);
+    if (walkW > 1e-3) {
+      body.rotation.y += (-Math.PI / 2 - body.rotation.y) * walkW;
+      body.position.y += (-DECK + Math.abs(Math.sin(th)) * 0.035 * Math.min(1, hvW) - 0.06 * runK - body.position.y) * walkW;
+      body.position.z *= 1 - walkW;
+      torso.rotation.x *= 1 - walkW; torso.rotation.y = torso.rotation.y * (1 - walkW) + Math.sin(th) * 0.12 * Math.min(1, hvW) * walkW;
+      torso.rotation.z += (-0.06 - 0.22 * runK - 0.35 * climbW - torso.rotation.z) * walkW;
+    }
     // ---- arms: pick a target pose, then let the springs carry them there ----
     if (lastYaw === null) lastYaw = s.yaw;
     let dy = s.yaw - lastYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
@@ -2105,6 +2122,13 @@ export function buildSkater(look = {}) {
       else { T[0] = [0.3, 0, -1.65, 0.15]; T[1] = [-0.6, 0, 1.0, 0.5]; }            // Melon and friends
     }
     if (bailT > 0) { const fl = Math.sin(s.time * 9) * 0.5; T[0] = [1.4 + fl, 0, 1.2, 0.3]; T[1] = [-1.4 - fl, 0, 1.0, 0.3]; }
+    if (s.walk) {
+      // arms swing against the legs; one hand carries the board by its truck; both reach up to climb
+      const sw = Math.sin(th) * (0.35 + 0.55 * runK) * Math.min(1, hvW / 1.2);
+      T[0] = [0.1, 0, sw, 0.35 + 0.9 * runK]; T[1] = [-0.22, 0, 0, 0.2];
+      if (climbW > 0.5 || s.walk.climb) { T[0] = [0.15, 0, 2.5, 0.3]; T[1] = [-0.15, 0, 2.5, 0.3]; }
+      else if (s.walk.air) { T[0] = [0.6, 0, 0.6, 0.5]; }
+    }
     const h = Math.min(dt, 1 / 30);
     for (let i = 0; i < 2; i++) {
       const P = armP[i], V = armV[i];
@@ -2136,7 +2160,7 @@ export function buildSkater(look = {}) {
     // wheels turn with the ground speed and keep spinning (slowing) in the air
     {
       const fwd = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
-      if ((s.grounded || s.wallride) && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
+      if ((s.grounded || s.wallride) && !s.walk && !s.grind && !(s.bail > 0) && !s.powerslide) wheelW = fwd / WHEEL_R;
       else wheelW *= Math.exp(-(s.grind || s.powerslide ? 6 : 0.6) * dt);
       wheelA = (wheelA + wheelW * dt) % (Math.PI * 2);
       for (const wh of wheels) wh.rotation.x = wheelA;
@@ -2154,6 +2178,12 @@ export function buildSkater(look = {}) {
       qWall.setFromUnitVectors(Y_AX, vWall); qa.identity().slerp(qWall, 0.6 * wallW);
       body.quaternion.premultiply(qa);
       body.position.y -= 0.12 * wallW;
+    }
+    if (walkW > 1e-3) {
+      // the board under your arm: on its side by your hip, grip toward you, wheels out
+      board.position.lerp(vCarry, walkW);
+      board.quaternion.slerp(qCarry, walkW);
+      if (climbW > 0.01) board.position.y += 0.35 * climbW;
     }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
     const pushing = pw > 0.001;
@@ -2183,7 +2213,18 @@ export function buildSkater(look = {}) {
     boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
     const boneLeg = 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
-    const onBoard = !s.flip && bailT < 0.01;
+    if (walkW > 1e-3) {
+      // gait: each foot swings forward lifted and pushes back planted, half a cycle apart; feet
+      // shoulder-width apart across the way you face. Climbing: knees come up high, one after the other.
+      const amp = Math.min(0.36, 0.1 + hvW * 0.11) * Math.min(1, hvW / 0.3);
+      for (let i = 0; i < 2; i++) {
+        const a = th + i * Math.PI;
+        const lift = Math.max(0, Math.cos(a)) * (0.07 + 0.1 * runK) * Math.min(1, hvW / 0.3) + climbW * Math.max(0, Math.cos(a)) * 0.45;
+        tmp.set(-Math.sign(legs[i].z || (i ? 1 : -1)) * 0.11, ANKLE + lift + (s.walk && s.walk.air ? 0.12 : 0), amp * Math.sin(a) * fwdW + climbW * 0.15);
+        footT[i].lerp(tmp, walkW);
+      }
+    }
+    const onBoard = !s.flip && bailT < 0.01 && walkW < 0.5;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;
@@ -2192,7 +2233,7 @@ export function buildSkater(look = {}) {
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
       // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings
       const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
-      L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)), 0, 'YXZ');
+      L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)) * (1 - walkW), 0, 'YXZ');
       qa.setFromEuler(L.foot.rotation);
       if (onBoard && !(back && pushing) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       L.foot.quaternion.copy(qa);

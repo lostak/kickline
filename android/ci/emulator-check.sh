@@ -54,4 +54,10 @@ echo "$LAST" | grep -q '"lost":false' || { echo "FAIL: GL context lost"; ok=0; }
 echo "$LAST" | grep -qE '"t":(6[0-9]|7[0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
 echo "$LAST" | grep -qE '"frames":[1-9]' || { echo "FAIL: no frames drawn"; ok=0; }
 grep -q "renderer gone" "$L" && { echo "FAIL: renderer crashed"; ok=0; }
+# the HUD sits just below the notch: not under it, and not a whole notch lower (insets counted twice)
+echo "$LAST" | python3 -c '
+import json,sys
+d=json.loads(sys.stdin.read() or "{}"); n=(d.get("nat") or {}).get("t"); h=d.get("hudTop")
+print("insets", d.get("nat"), "hud top", h)
+sys.exit(0 if n is None or h is None or (n <= h <= n + 30) else 1)' || { echo "FAIL: HUD not right under the notch"; ok=0; }
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

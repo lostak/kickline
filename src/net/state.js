@@ -9,7 +9,7 @@ export function encodeState(s, t) {
   const f = s.flip ? [r2(s.flip.spec.anim.roll || 0), r2(s.flip.spec.anim.yaw || 0), r2(s.flip.spec.anim.pitch || 0), r3(Math.min(1, s.flip.t / s.flip.dur))] : 0;
   return [
     Math.round(t), r2(s.pos.x), r3(s.pos.y), r2(s.pos.z), r2(s.vel.x), r2(s.vel.y), r2(s.vel.z), r3(s.yaw),
-    (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0),
+    (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0) | (s.walk ? 16 : 0),
     r2(s.crouch || 0), r2(s.pushPhase || 0), f,
     s.grind ? [s.grind.name, s.grind.kind === 'slide' ? 1 : 0, r2(s.grind.bal || 0)] : 0,
     s.manual ? [s.manual.name, r2(s.manual.bal || 0)] : 0,
@@ -32,7 +32,7 @@ export function decodeState(a) {
   const dur = num(fdur) > 0 ? fdur : 0.5;
   return {
     t: num(t), pos: { x: num(x), y: num(y), z: num(z) }, vel: { x: num(vx), y: num(vy), z: num(vz) }, yaw: num(yaw),
-    grounded: !!(fl & 1), bail: fl & 2 ? 1 : 0, switchStance: !!(fl & 4),
+    grounded: !!(fl & 1), bail: fl & 2 ? 1 : 0, switchStance: !!(fl & 4), walk: fl & 16 ? {} : null,
     grab: str(grab) ? { name: str(grab) } : fl & 8 && !lipName ? {} : null,
     lip: lipName ? { name: lipName } : null,
     crouch: num(crouch), pushPhase: num(push),
@@ -50,12 +50,12 @@ export function decodeState(a) {
 export function poseKey(s) {
   return [s.grounded ? 1 : 0, s.bail > 0 ? 1 : 0, s.switchStance ? 1 : 0, s.flip ? s.flip.spec.name || 'f' : '',
     s.grind ? s.grind.name : '', s.manual ? s.manual.name : '', s.grab ? s.grab.name || 'g' : '', s.lip ? s.lip.name || 'l' : '',
-    s.powerslide ? 'p' : ''].join('|');
+    s.powerslide ? 'p' : '', s.walk ? 'w' : ''].join('|');
 }
 // is this rider doing anything worth sending at full rate?
 export function isActive(s) {
   return !s.grounded || s.bail > 0 || !!(s.flip || s.grind || s.manual || s.grab || s.lip || s.powerslide)
-    || (s.pushPhase || 0) > 0 || Math.hypot(s.vel.x, s.vel.y, s.vel.z) > 0.15;
+    || !!s.walk && (s.walk.air || Math.abs(s.walk.v || 0) > 0.1) || (s.pushPhase || 0) > 0 || Math.hypot(s.vel.x, s.vel.y, s.vel.z) > 0.15;
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
