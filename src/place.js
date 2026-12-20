@@ -3,7 +3,8 @@ import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js'
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch, imageryUrl } from './geodata.js';
+import { loadPhoto, photoMeta } from './bakedphoto.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { buildBridges, bridgeKind } from './bridges.js';
@@ -230,6 +231,8 @@ const distM = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.
 // can be up to the search radius away.
 export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, bake = null, quick = true } = {}) {
   if (bake) loadBaked(bake).catch(() => {});        // shared with loadPlace's own call while in flight
+  // portal builds: the park's baked photo instead of tiles (the image goes into the HTTP cache)
+  if (bake && !imageryUrl()) photoMeta(bake).then((m) => { if (m) prefetch([String(new URL('../data/imagery/' + bake + '.jpg', import.meta.url))], signal, 'high'); });
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 0;
   const slack = id || bake ? PIN_SLACK : 150;
   let n = 0;
@@ -272,8 +275,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     : loadAround(c, radius * 1.15, signal, progress, { deadline, ...(useEarly ? { big: early.p.then((els) => (els && !els.failed ? within(els, c, radius * 1.15) : els)), since: t0 } : {}) });
   const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
   const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
-  const quickP = quick ? loadImageryQuick(frame, radius + 10, imageryZoom, signal, maxTexture).catch(keep) : null;
-  const imageryP = loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
+  // no tile photo in this build (portal builds: no Esri): the park's baked, commercially clean photo, if it has one
+  const photoP = bake && !imageryUrl() ? loadPhoto(bake, frame, radius + 10, { maxPx: maxTexture, signal }).catch(keep) : null;
+  const quickP = quick && !photoP ? loadImageryQuick(frame, radius + 10, imageryZoom, signal, maxTexture).catch(keep) : null;
+  const imageryP = photoP || loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
   const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
   const farP = surroundR > radius ? loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(keep) : null;
   const [around, terrain, lidar] = await Promise.all([aroundP, terrainP, lidarP]);

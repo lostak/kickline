@@ -7,7 +7,8 @@
 // Run: node tests/browser/portal.smoke.mjs  (PORTAL_DESKTOP=1 for a 1280x720 mouse screen)
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync, crc32 } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import assert from 'node:assert/strict';
@@ -19,6 +20,21 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
 
 const ROOT = buildPortal(mkdtempSync(join(tmpdir(), 'kl-portal-smoke-'))) + '/';
+// a baked photo for FDR in the shared sidecar format (a 256 px test card: four coloured quarters)
+function png(w, h, px) {
+  const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(crc32(Buffer.concat([Buffer.from(t, 'latin1'), d])), 8 + d.length); return b; };
+  const raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) { raw[y * (1 + w * 3)] = 0; for (let x = 0; x < w; x++) raw.set(px(x, y), y * (1 + w * 3) + 1 + x * 3); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+{
+  const lat = 39.89873, lon = -75.18008, half = 600, k = 1 / Math.cos((lat * Math.PI) / 180), R = 6378137;
+  const cx = R * lon * Math.PI / 180, cy = R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)), hm = half * k;
+  mkdirSync(join(ROOT, 'data/imagery'), { recursive: true });
+  writeFileSync(join(ROOT, 'data/imagery/fdr.jpg'), png(256, 256, (x, y) => (y < 128 ? (x < 128 ? [200, 40, 40] : [40, 200, 40]) : (x < 128 ? [40, 40, 200] : [220, 220, 40]))));
+  writeFileSync(join(ROOT, 'data/imagery/fdr.json'), JSON.stringify({ v: 1, id: 'fdr', source: 'test', licence: 'Public domain', attribution: 'Test card (public domain)', crs: 'EPSG:3857', bbox: [cx - hm, cy - hm, cx + hm, cy + hm], w: 256, h: 256, mpp: (2 * half) / 256, date: '2026-12-20' }));
+}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png' };
 const srv = createServer(async (q, r) => {
   let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
@@ -100,8 +116,17 @@ try {
   await page.evaluate(() => { const d = document.querySelector('#spotList .spot[data-id="fdr"]').closest('details'); d.open = true; document.querySelector('#spotList .spot[data-id="fdr"]').click(); });
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 60000 });
   await page.waitForFunction(() => window.__cg.includes('start'), null, { timeout: 30000 });
-  const lv = await page.evaluate(() => { const k = window.__kickline; return { key: k.level.key, imagery: k.level.geo.imagery, buildings: k.level.geo.buildings.length, roads: k.level.geo.roads.length, spot: k.level.spot.name }; });
-  assert.equal(lv.key, 'fdr'); assert.equal(lv.imagery, null, 'no photo without a clean source');
+  const lv = await page.evaluate(() => {
+    const k = window.__kickline, im = k.level.geo.imagery;
+    // the park centre's pixel on the photo: the test card's quarters meet at the pin, the park sits near it
+    const [u, v] = im ? im.uv(0, 0) : [NaN, NaN];
+    return { key: k.level.key, baked: im && im.baked, w: im && im.canvas.width, u, v, roads: k.level.geo.roads.length, attrib: document.getElementById('attrib').textContent };
+  });
+  assert.equal(lv.key, 'fdr');
+  assert.deepEqual(lv.baked, { source: 'test', attribution: 'Test card (public domain)', licence: 'Public domain', date: '2026-12-20' }, 'the baked photo, not tiles');
+  assert.equal(lv.w, 256);
+  assert.ok(lv.u > 0.3 && lv.u < 0.7 && lv.v > 0.3 && lv.v < 0.7, `park centre near the photo centre: ${lv.u}, ${lv.v}`);
+  assert.match(lv.attrib, /Imagery: Test card \(public domain\)/); assert.doesNotMatch(lv.attrib, /Esri/);
   assert.ok(lv.roads > 0, 'streets from the baked data');
   log = await page.evaluate(() => window.__cg.slice());
   const iStart = log.indexOf('start');
@@ -126,9 +151,11 @@ try {
   assert.ok(after.cloud['kickline.stats'] && JSON.parse(after.cloud['kickline.stats']).visited.fdr, 'the visit went up to the cloud save');
   assert.ok(JSON.parse(after.cloud['kl.keys']).includes('kickline.stats'));
   assert.equal(after.cloud['kickline.settings'], undefined, 'device settings stay on the device');
-  // a second leave right away: no second ad (3 minute gap)
-  await page.evaluate(() => document.querySelector('#spotList .spot[data-id="fdr"]').click());
-  await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 60000 });
+  // a second park, with no baked photo: drawn ground; then a second leave right away: no second ad (3 minute gap)
+  await page.evaluate(() => { const b = document.querySelector('#spotList .spot[data-id="taghazout"]'); b.closest('details').open = true; b.click(); });
+  await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'taghazout', null, { timeout: 60000 });
+  assert.equal(await page.evaluate(() => window.__kickline.level.geo.imagery), null, 'no photo without a clean source');
+  assert.doesNotMatch(await page.evaluate(() => document.getElementById('attrib').textContent), /Imagery/);
   await page.evaluate(() => { window.__kickline.g.recap.t0 -= 61000; document.getElementById('tMap').click(); });
   await page.waitForTimeout(400);
   assert.equal((await page.evaluate(() => window.__cg.filter((x) => x === 'ad:midgame').length)), 1);
@@ -136,7 +163,7 @@ try {
   const bad = external.filter((u) => FORBIDDEN.test(u));
   assert.deepEqual(bad, [], 'a portal build never asks these');
   assert.deepEqual(errors, []);
-  console.log(`ok portal smoke (${desktop ? 'desktop' : 'phone'}): park list, fdr from its bake with no photo, SDK events ${log.length}, cloud save both ways, 1 ad; outside requests refused: ${[...new Set(external.map((u) => new URL(u).host))].join(', ') || 'none'}`);
+  console.log(`ok portal smoke (${desktop ? 'desktop' : 'phone'}): park list, fdr from its bake with its baked photo, taghazout with none, SDK events ${log.length}, cloud save both ways, 1 ad; outside requests refused: ${[...new Set(external.map((u) => new URL(u).host))].join(', ') || 'none'}`);
 } finally {
   await browser.close();
   srv.close();

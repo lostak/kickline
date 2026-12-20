@@ -349,6 +349,8 @@ async function skatePlace(p, mode) {
     prog.visit(key);
     level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
+    // a baked photo names its own source (USGS NAIP, a national mapping agency...)
+    $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · Imagery: ' + esc(lv.imagery.baked.attribution) : '');
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
