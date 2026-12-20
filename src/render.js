@@ -630,7 +630,7 @@ export class Scene3D {
       u.sunDir.value.set(0.72, 0.16, -0.6).normalize(); u.cloud.value = 0.55;
       if (u.cloudLit) u.cloudLit.value.setRGB(1, 0.78, 0.58);
       this.scene.fog.color.set(0xe6b48e); this.scene.fog.near = 140; this.scene.fog.far = 760;
-      this.hemi.color.set(0xa8c6ff); this.hemi.groundColor.set(0x5c4535); this.hemi.intensity = 1.2;
+      this.hemi.color.set(0xa8c6ff); this.hemi.groundColor.set(0x8a6a50); this.hemi.intensity = 1.6;
       this.sun.color.set(0xffb878); this.sun.intensity = 3.4;
       this.sunOffset = new THREE.Vector3(72, 24, -60);
       this.rim.intensity = 0.5;
