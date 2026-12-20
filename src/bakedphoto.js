@@ -7,6 +7,9 @@
 //   centre latitude), date }. Row 0 of the image is the bbox's north edge.
 import { mercX, mercY } from './geo.js';
 
+// the credit line for a baked photo: Dirtline's bake already starts each attribution with "Imagery: " (joined
+// with "; " for mixed photos), older or hand-made sidecars may not
+export const photoCredit = (att) => { const t = String(att || '').trim(); return !t ? '' : /^Imagery:/i.test(t) ? t : 'Imagery: ' + t; };
 export const PHOTO_VERSION = 1;
 const KEY = /^[a-z0-9-]{1,40}$/;
 
