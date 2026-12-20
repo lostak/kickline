@@ -65,6 +65,8 @@ test('an overpass: ends land ABUT up, the deck rises at GRADE and its underside 
   near(B.ceiling(-60, 3), d.at(40).top - DECK_T.road - GIRDER_D, 0.05, 'ceiling 40 m in');
   assert.equal(B.ceiling(0, d.hw + 1), Infinity);
   assert.equal(B.ceiling(220, 0), Infinity);
+  // near a free end the deck is too low to pass under: a solid wall you ride onto, never a roof under your feet
+  assert.ok(d.at(2).under < CLEAR_MIN); assert.equal(B.ceiling(-98, 0), Infinity, 'no ceiling over the low end');
 });
 
 test('approach embankments: straight on past each free end, down at EMB_GRADE to the ground, solid', () => {
@@ -112,6 +114,25 @@ test('an embankment follows the street the bridge becomes', () => {
   const sr = S.decks.find((q) => q.ramp && q.line[0].x > 0);
   near(sr.len, ABUT / EMB_GRADE, 0.5, 'full length');
   near(sr.top[sr.top.length - 1], 0, 1e-6, 'lands on the ground');
+});
+
+test('a footbridge that comes down into the park lands at grade there: no abutment step, no embankment across the park', () => {
+  // the park x 0..60; a footway bridge from the street at x = -40 (over it) down to x = 30, inside the park
+  const park = [{ x: 0, z: -30 }, { x: 60, z: -30 }, { x: 60, z: 30 }, { x: 0, z: 30 }];
+  const B = buildBridges({
+    around: [way(7, { highway: 'footway', bridge: 'yes' }, [[-80, 0], [30, 0]])],
+    local, roads: [street([[-40, -150], [-40, 150]])], poly: park, radius: 300,
+  });
+  const d = B.decks.find((q) => !q.ramp);
+  assert.ok(d && d.over, 'an overpass (it crosses the street)');
+  near(d.top[d.top.length - 1], 0, 1e-6, 'the end in the park is on the park floor');
+  near(d.top[0], ABUT, 1e-6, 'the end out in the street still lands ABUT up');
+  assert.ok(d.at(40).under >= CLEAR(1) - 1e-6, 'still clears the street');
+  for (const r of B.decks.filter((q) => q.ramp)) assert.ok(r.line.every((p) => p.x < 0), 'no approach embankment into the park');
+  for (const sd of B.solids.filter((o) => o.kind === 'embankment')) assert.ok(sd.pts.every((p) => p.x < 30 + 1e-6), 'walls only where the deck is too low to pass under, short of the far end');
+  // the same bridge ending just outside the park's edge (within PARK_EDGE) also lands at grade
+  const E = buildBridges({ around: [way(8, { highway: 'footway', bridge: 'yes' }, [[-80, 0], [-2, 0]])], local, roads: [street([[-40, -150], [-40, 150]])], poly: park, radius: 300 });
+  near(E.decks.find((q) => !q.ramp).top.at(-1), 0, 1e-6, 'at the park edge');
 });
 
 test('piers: about every SPAN metres where the deck stands high, never on a street or its sidewalks, nor in the park', () => {

@@ -2,7 +2,7 @@
 // the photo, and whether a photo covers the roamable square however the park is turned.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validPhoto, photoUV, covers, photoSize, zoomFor, PHOTO_VERSION } from '../src/bakedphoto.js';
+import { validPhoto, photoUV, covers, photoSize, zoomFor, PHOTO_VERSION, photoCredit } from '../src/bakedphoto.js';
 import { makeFrame, mercX, mercY, metersPerPx } from '../src/geo.js';
 
 // a sidecar the way Dirtline's bake-imagery.mjs writes it: half-size in ground metres, mpp at the centre
@@ -62,4 +62,11 @@ test('size caps and the equivalent tile zoom', () => {
   assert.ok(Math.abs(zoomFor(metersPerPx(0, 18), 0) - 18) < 1e-9);
   assert.ok(Math.abs(zoomFor(metersPerPx(45, 17), 45) - 17) < 1e-9);
   assert.ok(Math.abs(zoomFor(0.6, 39.9) - 17.6) < 0.1);
+});
+
+test('photo credit: one "Imagery:" prefix, whether or not the sidecar already has it', () => {
+  assert.equal(photoCredit('Imagery: PNOA cedido por © Instituto Geográfico Nacional'), 'Imagery: PNOA cedido por © Instituto Geográfico Nacional');
+  assert.equal(photoCredit('Imagery: USGS The National Map, USDA NAIP; Imagery: contains modified Copernicus Sentinel data'), 'Imagery: USGS The National Map, USDA NAIP; Imagery: contains modified Copernicus Sentinel data');
+  assert.equal(photoCredit('Test card (public domain)'), 'Imagery: Test card (public domain)');
+  assert.equal(photoCredit(''), ''); assert.equal(photoCredit(undefined), '');
 });

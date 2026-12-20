@@ -33,7 +33,7 @@ function png(w, h, px) {
   const cx = R * lon * Math.PI / 180, cy = R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)), hm = half * k;
   mkdirSync(join(ROOT, 'data/imagery'), { recursive: true });
   writeFileSync(join(ROOT, 'data/imagery/fdr.jpg'), png(256, 256, (x, y) => (y < 128 ? (x < 128 ? [200, 40, 40] : [40, 200, 40]) : (x < 128 ? [40, 40, 200] : [220, 220, 40]))));
-  writeFileSync(join(ROOT, 'data/imagery/fdr.json'), JSON.stringify({ v: 1, id: 'fdr', source: 'test', licence: 'Public domain', attribution: 'Test card (public domain)', crs: 'EPSG:3857', bbox: [cx - hm, cy - hm, cx + hm, cy + hm], w: 256, h: 256, mpp: (2 * half) / 256, date: '2026-12-20' }));
+  writeFileSync(join(ROOT, 'data/imagery/fdr.json'), JSON.stringify({ v: 1, id: 'fdr', source: 'test', licence: 'Public domain', attribution: 'Imagery: Test card (public domain)', crs: 'EPSG:3857', bbox: [cx - hm, cy - hm, cx + hm, cy + hm], w: 256, h: 256, mpp: (2 * half) / 256, date: '2026-12-20' }));
 }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png' };
 const srv = createServer(async (q, r) => {
@@ -123,10 +123,10 @@ try {
     return { key: k.level.key, baked: im && im.baked, w: im && im.canvas.width, u, v, roads: k.level.geo.roads.length, attrib: document.getElementById('attrib').textContent };
   });
   assert.equal(lv.key, 'fdr');
-  assert.deepEqual(lv.baked, { source: 'test', attribution: 'Test card (public domain)', licence: 'Public domain', date: '2026-12-20' }, 'the baked photo, not tiles');
+  assert.deepEqual(lv.baked, { source: 'test', attribution: 'Imagery: Test card (public domain)', licence: 'Public domain', date: '2026-12-20' }, 'the baked photo, not tiles');
   assert.equal(lv.w, 256);
   assert.ok(lv.u > 0.3 && lv.u < 0.7 && lv.v > 0.3 && lv.v < 0.7, `park centre near the photo centre: ${lv.u}, ${lv.v}`);
-  assert.match(lv.attrib, /Imagery: Test card \(public domain\)/); assert.doesNotMatch(lv.attrib, /Esri/);
+  assert.match(lv.attrib, /Imagery: Test card \(public domain\)/); assert.doesNotMatch(lv.attrib, /Imagery:.*Imagery:/, 'one Imagery: prefix'); assert.doesNotMatch(lv.attrib, /Esri/);
   assert.ok(lv.roads > 0, 'streets from the baked data');
   log = await page.evaluate(() => window.__cg.slice());
   const iStart = log.indexOf('start');
