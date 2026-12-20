@@ -68,3 +68,34 @@ export class Spectator {
     return { cam: c, ghost: g, doing: doingOf(g.s), name: g.name || 'Skater' };
   }
 }
+
+// ---- tap a rider ----
+// On a phone the crew panel is three taps away; tapping a friend's skater on the screen is one.
+// TAP_R is a fingertip (48 css px, the size Android and iOS ask touch targets to be), measured from
+// the rider's chest on screen. The nearest rider inside it wins; riders behind the camera never do.
+export const TAP_R = 48;
+export function pickRider(spots, screenOf, x, y, r = TAP_R) {
+  let best = null, bd = r;
+  for (const sp of spots || []) {
+    for (const p of [sp.pos, sp.tag]) {             // their body or their name tag
+      const q = p && screenOf(p);
+      if (!q || !q.on) continue;
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d <= bd) { bd = d; best = sp.id; }
+    }
+  }
+  return best;
+}
+// a tap, not a drag or a long press: quick (<= 350 ms) and still (<= 12 px)
+export function isTap(down, up, maxMs = 350, maxPx = 12) {
+  return !!down && !!up && up.t - down.t >= 0 && up.t - down.t <= maxMs && Math.hypot(up.x - down.x, up.y - down.y) <= maxPx;
+}
+// where the little rider card goes: above the rider, centred, kept on screen (margin m), and
+// flipped below them when there's no room above
+export function popAt(q, w, h, vw, vh, m = 8) {
+  let x = q.x - w / 2, y = q.y - h - 14;
+  if (y < m) y = q.y + 24;
+  x = Math.max(m, Math.min(vw - m - w, x));
+  y = Math.max(m, Math.min(vh - m - h, y));
+  return { x, y };
+}

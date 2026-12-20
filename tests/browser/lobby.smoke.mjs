@@ -115,10 +115,21 @@ try {
   await B.waitForTimeout(800);
   const dM = await camToMe();
   assert.ok(dM < 12, `back to riding: camera ${dM.toFixed(1)} m from Bo`);
-  // watching again, the Ride button hands it back too (the phone way)
-  await k(B, () => window.__kickline.crew.open());
-  await B.click('#crew [data-watch]');
-  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  // the phone way in: skate over to Ana, tap her skater, a card says who it is with Watch / Skate to
+  await k(B, () => { const k2 = window.__kickline; k2.crew.goTo([...k2.crew.session.peers.keys()][0]); });
+  await B.waitForTimeout(1200);
+  const at = await k(B, () => { const k2 = window.__kickline, sp = k2.scene.ghostSpots()[0]; return sp && k2.scene.screenOf(sp.pos); });
+  assert.ok(at && at.on, `Ana on Bo's screen ${JSON.stringify(at)}`);
+  await B.mouse.click(at.x, at.y);
+  await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 5000 });
+  assert.equal(await k(B, () => document.getElementById('rpName').textContent), 'Ana');
+  const pop = await k(B, () => { const r = document.getElementById('riderPop').getBoundingClientRect(), b = document.getElementById('rpWatch').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, bh: b.height }; });
+  assert.ok(pop.l >= 0 && pop.t >= 0 && pop.r <= pop.w && pop.b <= pop.h && pop.bh >= 44, `rider card on screen, thumb-sized buttons ${JSON.stringify(pop)}`);
+  if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/rider-pop.png' });
+  await B.click('#rpWatch');
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide') && document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 5000 });
+  assert.equal(await k(B, () => document.getElementById('wbName').textContent), 'Ana');
+  // watching, the Ride button hands it back (the phone way)
   await B.click('#wbRide');
   await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
   // and once more: Ana leaving ends it by itself (after a short wait for her to come back)

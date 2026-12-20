@@ -1,7 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
 import { ChaseCam } from './camera.js';
-import { Spectator } from './spectate.js';
+import { Spectator, pickRider, isTap, popAt } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -204,7 +204,7 @@ function renderPanel() {
 }
 
 function showGlobe() {
-  stopReplay(); replays.clear();
+  stopReplay(); replays.clear(); hideRiderPop();
   if (g.view === 'play') { recap(); saveBest(); }
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
@@ -355,6 +355,7 @@ function startSpot(sp, mode) {
   placeSkater(level.world, s, sp.start);
   chase.reset(sp.start.yaw);
   if (watch.on) endWatch();                         // a new spot: back to riding
+  hideRiderPop();
   combo.reset();
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
   g.sessionT = 0; g.check = null; g.live = null;
@@ -1011,6 +1012,39 @@ function endWatch(why) {
 $('wbPrev').onclick = () => { if (watch.on) { watch.cycle(crew.liveGhosts(level && level.world), -1); watchShown = ''; } };
 $('wbNext').onclick = () => { if (watch.on) { watch.cycle(crew.liveGhosts(level && level.world), 1); watchShown = ''; } };
 $('wbRide').onclick = () => { if (watch.on) endWatch('ride'); };
+
+// tap a friend's skater (phone) or click them (desktop): a little card with Watch / Skate to.
+// While you watch, a tap on another rider just switches to them.
+let tapDown = null, popTimer = 0, popId = null;
+function hideRiderPop() { clearTimeout(popTimer); popId = null; $('riderPop').classList.add('hide'); }
+function riderAt(x, y) {
+  if (g.view !== 'play' || g.replay || !crew.session || anyModal()) return null;
+  crew.liveGhosts(level && level.world);
+  return pickRider(scene.ghostSpots(), (p) => scene.screenOf(p), x, y);
+}
+function showRiderPop(id, x, y) {
+  const sp = scene.ghostSpots().find((r) => r.id === id);
+  if (!sp) return;
+  const pop = $('riderPop');
+  $('rpName').textContent = sp.name || 'Skater';
+  popId = id;
+  pop.classList.remove('hide');
+  const q = scene.screenOf(sp.pos), at = popAt(q.on ? q : { x, y }, pop.offsetWidth, pop.offsetHeight, innerWidth, innerHeight, 12);
+  pop.style.left = Math.round(at.x) + 'px'; pop.style.top = Math.round(at.y) + 'px';
+  clearTimeout(popTimer); popTimer = setTimeout(hideRiderPop, 5000);
+}
+$('c').addEventListener('pointerdown', (e) => { tapDown = { x: e.clientX, y: e.clientY, t: performance.now() }; if (popId) hideRiderPop(); });
+$('c').addEventListener('pointerup', (e) => {
+  const up = { x: e.clientX, y: e.clientY, t: performance.now() };
+  if (!isTap(tapDown, up)) return;
+  tapDown = null;
+  const id = riderAt(up.x, up.y);
+  if (!id) return;
+  if (watch.on) { if (watch.id !== id) { watch.start(id, crew.liveGhosts(level && level.world)); watchShown = ''; } return; }
+  showRiderPop(id, up.x, up.y);
+});
+$('rpWatch').onclick = () => { const id = popId; hideRiderPop(); if (id) startWatch(id); };
+$('rpGo').onclick = () => { const id = popId; hideRiderPop(); if (id) crew.goTo(id); };
 
 // ---------------- hash ----------------
 // in a party the page link is the party's, so a reload (or a copied address) brings you back to it
