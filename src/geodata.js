@@ -11,7 +11,12 @@ const OVERPASS = [
 export const IMAGERY_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const LIDAR_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
-export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors, tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP';
+export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors (ODbL), tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP';
+// OSM's licence asks that the credit make clear the data is under the Open Database License, normally by
+// linking openstreetmap.org/copyright (legal review crew, oss.osm_license_link). Same words, with links.
+export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
+export const OSM_CREDIT_HTML = `© <a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">OpenStreetMap</a> contributors`;
+export const ATTRIBUTION_HTML = `Imagery © Esri, Maxar, Earthstar Geographics · Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>), tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP`;
 
 const cache = new Map();
 
