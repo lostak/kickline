@@ -5,7 +5,8 @@
 #         tap the banner, turn on "Allow from this source", come back, tap Android's Update -> B is
 #         installed BY KICKLINE. Then C is published: open the app, press Home -> C installs with no
 #         dialog at all.
-#  real:  the released 1.0.1 APK finds the live GitHub release by itself and updates to it.
+#  real:  an older released APK (signed with the real key) finds the live GitHub release by itself
+#         and updates to it, with the same taps a person makes.
 # usage: update-check.sh chain <dir with A.apk B.apk C.apk + their build.json>
 #        update-check.sh real <old.apk> <expected versionCode>
 set -uo pipefail
@@ -55,6 +56,9 @@ if [ "$MODE" = chain ]; then
 else
   OLD="$2"; WANT="$3"
   timeout 120 adb install -r "$OLD" || exit 1
+  # a just-booted emulator has no DNS for a while; a phone opening the app has signal
+  for i in $(seq 1 45); do timeout 5 adb shell ping -c1 -W2 github.com >/dev/null 2>&1 && break; sleep 2; done
+  echo "network: $(timeout 5 adb shell ping -c1 -W2 github.com >/dev/null 2>&1 && echo up || echo DOWN)"
   adb logcat -c
   echo "old: $(vc)"
   launch; sleep 20; shot real-first

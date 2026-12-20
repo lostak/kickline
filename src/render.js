@@ -4,9 +4,10 @@ import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { forward, rideNormal } from './physics.js';
-import { featureBox } from './world.js';
+import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
+import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
@@ -101,13 +102,97 @@ vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 f = abs(fract(p / 4.0) - 0.5);
   float j = abs(wn.y) > 0.6 ? smoothstep(0.488, 0.497, max(f.x, f.y)) : 0.0;
   return c * (1.0 - j * 0.35);
-}`;
+}
+// Skatelite / ramp ply: 4x8 ft sheets (1.22 x 2.44 m) with dark seams, screw rows along the seams,
+// a slight tint per sheet, fine grain and lighter wheel wear in the middle of the run.
+vec3 kSkatelite(vec3 wp, vec3 wn) {
+  vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
+  vec2 sz = vec2(1.22, 2.44);
+  vec2 cell = floor(p / sz), f = fract(p / sz);
+  vec3 c = vec3(0.215, 0.18, 0.15) * (0.9 + kH(cell) * 0.22);
+  c *= 0.9 + 0.16 * kN(p * vec2(1.5, 14.0) + cell * 3.1);
+  c += vec3(0.05, 0.045, 0.04) * smoothstep(0.45, 0.85, kN(p * 0.55 + 4.0));
+  vec2 e = min(f, 1.0 - f) * sz;
+  float seam = 1.0 - smoothstep(0.003, 0.011, min(e.x, e.y));
+  c *= 1.0 - seam * 0.65;
+  float along = e.x < e.y ? p.y : p.x;
+  float screw = (1.0 - smoothstep(0.03, 0.045, min(e.x, e.y))) * (1.0 - smoothstep(0.008, 0.016, abs(fract(along / 0.3) - 0.5) * 0.3));
+  c += screw * 0.18;
+  return c;
+}
+`;
 function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
+  mat.userData.kBase = base;
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
   };
   return mat;
+}
+
+// Baked ambient occlusion (ao.js) sampled in world space: darkens ground at ramp bottoms, beside
+// ledges and inside bowls. Chains any onBeforeCompile already on the material (concrete). Only
+// upward-facing surfaces take it (walls would sample the cell they stand on).
+// contact-shadow size/opacity for a rider `up` metres above the ground (tested)
+export function blobSize(up) {
+  const u = Math.max(0, up);
+  return { size: 0.9 + Math.min(1.2, u * 0.25), opacity: Math.max(0.12, 0.6 - u * 0.09) };
+}
+
+// 1 while real shadow maps are off (Low): the baked sun shadows stand in for them
+const BAKED_SUN = { value: 0 };
+function withAO(mat, ao, k = 1) {
+  if (!ao) return mat;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uKAO = { value: ao.tex };
+    sh.uniforms.uKAOr = { value: new THREE.Vector3(ao.half, 1 / (ao.half * 2), k) };
+    sh.uniforms.uKSun = BAKED_SUN;
+    if (!sh.vertexShader.includes('varying vec3 vWp;')) {
+      sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader;
+    }
+    sh.fragmentShader = 'uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform float uKSun;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+{ vec2 kl = texture2D(uKAO, (vWp.xz + uKAOr.x) * uKAOr.y).rg;
+  float up = smoothstep(0.15, 0.6, vWn.y);
+  diffuseColor.rgb *= mix(1.0, kl.r, uKAOr.z * up);
+  diffuseColor.rgb *= mix(1.0, mix(0.55, 1.0, kl.g), uKSun * up); }`);
+  };
+  const key = mat.customProgramCacheKey.bind(mat), tag = 'kao|' + (prev ? prev.toString() : '') + '|' + JSON.stringify(mat.userData.kBase || null);
+  mat.customProgramCacheKey = () => key() + tag;
+  return mat;
+}
+
+// Ramp decks and wooden transitions: skatelite in the shader (kSkatelite), world-space like concrete.
+function skateliteMaterial(mat) {
+  mat.userData.kBase = 'skatelite';
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = kSkatelite(vWp, vWn);');
+  };
+  return mat;
+}
+
+// The park's sculpted surface (ramps, bowls, banks): poured concrete, or skatelite where the vertex
+// attribute `wood` is 1 (mega ramps, minis, halfpipes, vert ramps).
+function parkMaterial(mat, base) {
+  mat.userData.kBase = ['park', ...base];
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute float wood;\nvarying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
+diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite(vWp, vWn), vWood);`);
+  };
+  return mat;
+}
+
+// kinds of Kickline City spot whose ramps are wood, not concrete (bowls, pools and ditches stay concrete)
+export const WOOD_KINDS = new Set(['Mega ramp', 'Mini ramp', 'Halfpipe', 'Vert']);
+export function isWoodAt(world, x, z) {
+  const sp = world.spotAt(x, z);
+  if (!sp || !WOOD_KINDS.has(sp.kind)) return false;
+  for (const f of world.cellAt(x, z).neg) if (featureHeight(f, x, z) !== null) return false;   // a pool dug in
+  return true;
 }
 
 // A lumpy broadleaf crown: a few overlapping blobs with jittered corners, about 1 m in radius.
@@ -418,12 +503,14 @@ export class Scene3D {
   }
 
   applySettings(st) {
+    if (this.isCity && st.cityMood && this.mood !== st.cityMood) { this.settings = st; this.setMood(st.cityMood); }
     const q = st.quality;
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
     this.renderer.setPixelRatio(pr * (this.resScale || 1));
     this.renderer.shadowMap.enabled = shadows;
+    BAKED_SUN.value = shadows ? 0 : 1;
     const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
     if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
@@ -457,10 +544,11 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world;
-    this.skyline = null; this.farRing = null;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
-    this.setMood(level.geo ? 'day' : 'dusk');
+    this.isCity = !level.geo;
+    this.setMood(level.geo ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
       this.buildGeoGround(level.geo);
       this.buildBuildings(level.geo);
@@ -475,6 +563,7 @@ export class Scene3D {
       this.buildFootprint(level.geo);
       this.buildEdge();
     } else {
+      this.ao = this.cityAO(level.world);
       this.buildGround();
       this.buildCity();
       this.buildSpotMarks();
@@ -539,6 +628,28 @@ export class Scene3D {
       this.sunOffset = new THREE.Vector3(35, 75, -45);
       this.rim.intensity = 0.25;
       this.renderer.toneMappingExposure = 0.88;
+    } else if (m === 'golden') {
+      // low warm sun across the park: long shadows, orange rim on every edge, blue sky fill in the shade
+      u.top.value.set(0x1d4f9a); u.mid.value.set(0x6d94cf); u.hor.value.set(0xffb27a);
+      u.sunDir.value.set(0.72, 0.16, -0.6).normalize(); u.cloud.value = 0.55;
+      if (u.cloudLit) u.cloudLit.value.setRGB(1, 0.78, 0.58);
+      this.scene.fog.color.set(0xe6b48e); this.scene.fog.near = 140; this.scene.fog.far = 760;
+      this.hemi.color.set(0xa8c6ff); this.hemi.groundColor.set(0x5c4535); this.hemi.intensity = 1.2;
+      this.sun.color.set(0xffb878); this.sun.intensity = 3.4;
+      this.sunOffset = new THREE.Vector3(72, 24, -60);
+      this.rim.intensity = 0.5;
+      this.renderer.toneMappingExposure = 0.95;
+    } else if (m === 'night') {
+      // moonlit city: cool dim key, lamps and windows doing the work
+      u.top.value.set(0x03050f); u.mid.value.set(0x0b1430); u.hor.value.set(0x24305a);
+      u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.25;
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.35, 0.4, 0.55);
+      this.scene.fog.color.set(0x141c36); this.scene.fog.near = 70; this.scene.fog.far = 420;
+      this.hemi.color.set(0x5a6fb8); this.hemi.groundColor.set(0x1c1820); this.hemi.intensity = 0.9;
+      this.sun.color.set(0xb8c8ff); this.sun.intensity = 1.1;
+      this.sunOffset = new THREE.Vector3(-30, 70, 40);
+      this.rim.intensity = 0.7;
+      this.renderer.toneMappingExposure = 1.15;
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
@@ -550,8 +661,10 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.05;
     }
     this.mood = m; this.hemiBase = this.hemi.intensity;
-    if (this.lampGlass) this.lampGlass.emissiveIntensity = m === 'day' ? 0.05 : 2.2;
-    WINDOW_GLOW.value = m === 'day' ? 0 : 1.4;
+    if (this.isCity && this._ao && this.world === this._ao.world) this.cityAO(this.world);
+    if (this.lampGlass) this.lampGlass.emissiveIntensity = { day: 0.05, golden: 0.8 }[m] ?? 2.2;
+    WINDOW_GLOW.value = { day: 0, golden: 0.55, night: 1.8 }[m] ?? 1.4;
+    if (this.cityMat) this.cityMat.emissiveIntensity = { day: 0.15, golden: 0.55, night: 1.6 }[m] ?? 1.1;
     if (this.post) this.post.setMood(m);
     this.bakeEnvironment();
   }
@@ -1119,12 +1232,32 @@ export class Scene3D {
     this.headingA = 0;
   }
 
+  // Kickline City's baked light (ao.js): R = ambient occlusion, G = sun visibility for the current sun.
+  // Made once per world (AO) and re-shadowed when the sun moves (a mood change); kept across spots.
+  cityAO(world) {
+    const sun = this.sunOffset || new THREE.Vector3(-80, 40, -30);
+    const sig = `${sun.x},${sun.y},${sun.z}`;
+    if (this._ao && this._ao.world === world) { if (this._ao.sig !== sig) this.reshadow(sun, sig); return this._ao; }
+    if (this._ao) this._ao.tex.dispose();
+    const b = bakeWorldLight(world, sun);
+    const tex = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    this._ao = { world, tex, half: b.half, grid: b.grid, data: b.data, sig };
+    return this._ao;
+  }
+
+  reshadow(sun, sig) {
+    const A = this._ao, sh = blur(sunShadow(A.grid, sun), A.grid.n);
+    for (let k = 0; k < sh.length; k++) A.data[k * 2 + 1] = Math.max(0, Math.min(255, Math.round(sh[k] * 255)));
+    A.tex.needsUpdate = true; A.sig = sig;
+  }
+
   buildGround() {
     const w = this.world, T = 10, N = Math.ceil(w.size / T), res = 0.25;
-    const concrete = new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff });
-    const park = new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.6, color: COLORS.park });
-    const asphalt = new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 });
-    const flatA = [], flatC = [], detail = { pos: [], nor: [], uv: [], idx: [] };
+    const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
+    const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
+    const asphalt = withAO(new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
+    const flatA = [], flatC = [], detail = { pos: [], nor: [], uv: [], idx: [], wood: [] };
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
@@ -1138,6 +1271,7 @@ export class Scene3D {
         const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz);
         detail.nor.push(nx / l, 2 * e / l, nz / l);
         detail.uv.push(x / 4, z / 4);
+        detail.wood.push(isWoodAt(w, x, z) ? 1 : 0);
       }
       for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
         const p = base + a * n + b;
@@ -1164,6 +1298,7 @@ export class Scene3D {
     g.setAttribute('position', new THREE.Float32BufferAttribute(detail.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(detail.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(detail.uv, 2));
+    g.setAttribute('wood', new THREE.Float32BufferAttribute(detail.wood, 1));
     g.setIndex(detail.idx);
     const dm = add(g, park); dm.castShadow = true;
     // far ground beyond the city so the horizon isn't a cliff
@@ -1173,9 +1308,9 @@ export class Scene3D {
 
   buildBoxes() {
     const mats = {
-      concrete: concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]),
-      step: concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]),
-      deck: new THREE.MeshStandardMaterial({ color: 0x6a7090, roughness: 0.5, metalness: 0.35 }),
+      concrete: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]), this.ao),
+      step: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]), this.ao),
+      deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
     };
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
@@ -1353,7 +1488,8 @@ export class Scene3D {
       blocks.push([Math.cos(a) * d, Math.sin(a) * d, 20 + r() * 25, 20 + r() * 25, 30 + Math.pow(r(), 1.5) * 140]);
     }
     const tex = windowTex();
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2a3a, roughness: 0.6, metalness: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.1 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2a3a, roughness: 0.6, metalness: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: { day: 0.15, golden: 0.55, night: 1.6 }[this.mood] ?? 1.1 });
+    this.cityMat = mat;
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const uv = geo.attributes.uv;                                            // stretch windows per face
     const mesh = new THREE.InstancedMesh(geo, mat, blocks.length);
@@ -1378,8 +1514,32 @@ export class Scene3D {
   }
 
   // ---- per-frame ----
+  // A soft contact shadow under the rider while real shadow maps are off (Low): fades and widens
+  // with height above the ground, so airs still read.
+  updateBlob(s) {
+    if (!this.blob) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+      gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false }));
+      this.blob.renderOrder = 2; this.scene.add(this.blob);
+    }
+    const on = !this.renderer.shadowMap.enabled && this.world && s;
+    this.blob.visible = !!on;
+    if (!on) return;
+    const gy = this.world.height(s.pos.x, s.pos.z), up = Math.max(0, s.pos.y - gy);
+    const k = blobSize(up);
+    this.blob.position.set(s.pos.x, gy + 0.02, s.pos.z);
+    this.blob.scale.set(k.size, 1, k.size * 1.3);
+    this.blob.rotation.y = s.yaw || 0;
+    this.blob.material.opacity = k.opacity;
+  }
+
   updateSkater(s, dt) {
     this.skater.update(s, dt, this.world);
+    this.updateBlob(s);
     const g = s.grind, sp = this.sparks;
     if (g && dt > 0) {
       const v = Math.hypot(s.vel.x, s.vel.y, s.vel.z), hv = Math.hypot(s.vel.x, s.vel.z) || 1;

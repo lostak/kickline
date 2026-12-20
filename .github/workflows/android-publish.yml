@@ -33,3 +33,35 @@ jobs:
           curl -sfL -o /tmp/dl.apk https://github.com/lostak/kickline/releases/download/android/Kickline.apk
           curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/v.json
           [ "$(sha256sum /tmp/dl.apk | cut -d' ' -f1)" = "$(jq -r .sha256 /tmp/v.json)" ] && echo "DOWNLOAD ROUTE OK"
+  # The phone in his pocket runs the PREVIOUS release. Prove that build finds this one by itself and
+  # installs it with a person's taps (first self-update) on an emulator, against the live release.
+  previous-updates:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Previous released APK + the live version
+        run: |
+          mkdir -p /tmp/upd
+          prev=$(git log --format=%H -n2 -- android/release/Kickline.apk | tail -1)
+          git show $prev:android/release/Kickline.apk > /tmp/upd/old.apk
+          curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/upd/live.json
+          [ "$(jq .versionCode /tmp/upd/live.json)" = "$(jq .versionCode android/release/version.json)" ] || { echo "live release is not this build yet"; exit 1; }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Previous release updates itself to the live one
+        timeout-minutes: 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          script: android/ci/update-check.sh real /tmp/upd/old.apk $(jq .versionCode /tmp/upd/live.json)

@@ -84,7 +84,10 @@ jobs:
               UPDATE_URL=http://10.0.2.2:8765/version.json KS=/tmp/test.ks KS_PASS=testtest android/build.sh $v "9.0.$v-$n" /tmp/out-$n >/dev/null
               cp /tmp/out-$n/Kickline.apk /tmp/upd/$n.apk; cp /tmp/out-$n/build.json /tmp/upd/$n.json; done
           else
-            git show 85d1c29:android/release/Kickline.apk > /tmp/upd/old-1.0.1.apk
+            # the release before the live one (on a branch: before main's latest release commit)
+            prev=$(git log origin/main --format=%H -n2 -- android/release/Kickline.apk | tail -1)
+            git show $prev:android/release/Kickline.apk > /tmp/upd/old.apk
+            git show $prev:android/release/version.json 2>/dev/null || echo "(1.0.1 had no version.json in android/release)"
             curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/upd/live.json
           fi
           ls -la /tmp/upd
@@ -103,7 +106,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: if [ "${{ matrix.mode }}" = chain ]; then android/ci/update-check.sh chain /tmp/upd; else android/ci/update-check.sh real /tmp/upd/old-1.0.1.apk $(jq .versionCode /tmp/upd/live.json); fi
+          script: if [ "${{ matrix.mode }}" = chain ]; then android/ci/update-check.sh chain /tmp/upd; else android/ci/update-check.sh real /tmp/upd/old.apk $(jq .versionCode /tmp/upd/live.json); fi
       - name: Screens
         if: always()
         env: { GH_TOKEN: '${{ github.token }}' }

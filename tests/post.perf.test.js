@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { Post } from '../src/post.js';
+import { Post, canPost } from '../src/post.js';
+const GPU = { extensions: { has: (n) => n === 'EXT_color_buffer_float' } };
 
 test('the scene target keeps 4x MSAA and HDR colour but never resolves depth or stencil', () => {
-  const p = new Post({});
+  const p = new Post(GPU);
   assert.equal(p.main.samples, 4, 'anti-aliasing stays');
   assert.equal(p.main.texture.type, THREE.HalfFloatType, 'HDR for the bloom threshold');
   assert.equal(p.main.resolveDepthBuffer, false);
@@ -25,7 +26,7 @@ test('nothing reads the scene depth after the scene pass', () => {
 });
 
 test('one frame: scene into the MSAA target, then five quarter/eighth-res passes and the composite', () => {
-  const p = new Post({}), calls = [];
+  const p = new Post(GPU), calls = [];
   p.r = {
     getDrawingBufferSize: (v) => v.set(1024, 768),
     setRenderTarget: (t) => calls.push(t === null ? 'screen' : t === p.main ? 'main' : `${t.width}x${t.height}`),
@@ -35,4 +36,11 @@ test('one frame: scene into the MSAA target, then five quarter/eighth-res passes
   assert.deepEqual(calls, ['main', '256x192', '256x192', '256x192', '128x96', '128x96', 'screen']);
   assert.deepEqual([p.main.width, p.main.height], [1024, 768]);
   p.dispose();
+});
+
+test('no float colour-buffer extension: no post pass (else the picture is black, Android WebView)', () => {
+  assert.equal(canPost({ extensions: { has: () => false } }), false);
+  assert.equal(canPost({ extensions: { has: (n) => n === 'EXT_color_buffer_half_float' } }), true);
+  assert.equal(canPost({}), false);
+  assert.throws(() => new Post({ extensions: { has: () => false } }), /float colour buffers/);
 });

@@ -65,7 +65,8 @@ if (APP && urlQuality()) {
   settings.quality = urlQuality();
   if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality
 }
-if (settings.realSun === undefined) settings.realSun = true;      // real sun over real places (Dec 2026)
+if (settings.realSun === undefined) settings.realSun = true;
+if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
 // battery is low / the device is hot (perf.AutoCap). v2 replaced the fixed 60 phones got briefly.
@@ -366,7 +367,7 @@ function startSpot(sp, mode) {
   }
   scene.setGates(sp.id, mode === 'free' ? 0 : 999);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : level.key === 'city' ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = level.key === 'city' ? sp.name : level.spot.name;
   $('hNotes').textContent = level.key === 'city' ? sp.blurb : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
@@ -725,7 +726,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];

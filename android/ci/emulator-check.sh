@@ -17,8 +17,24 @@ ARGS="--ez selftest true"
 [ -n "$Q" ] && ARGS="$ARGS --es quality $Q"
 [ -n "$SPOT" ] && ARGS="$ARGS --es spot $SPOT"
 [ -n "$EXTRA" ] && ARGS="$ARGS --es urlextra $EXTRA"
-timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS
+# let a freshly booted emulator settle (launcher ANRs under CPU pressure starved the WebView once)
+for i in $(seq 1 30); do
+  l=$(timeout 5 adb shell cat /proc/loadavg | cut -d' ' -f1); echo "load $l"
+  awk -v l="${l:-9}" 'BEGIN{exit !(l < 3)}' && break; sleep 4
+done
 L="$S/$NAME.log"
+start() { timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS; }
+start
+# a page that never reported once in 40 s (nothing loaded, no crash) gets ONE fresh start; a page
+# that reported and then died is never retried: that's the crash class this test exists for
+sleep 40
+timeout 10 adb logcat -d -s KicklineWeb:I > "$L.early" 2>/dev/null
+if ! grep -q KLSTATE "$L.early"; then
+  echo "WARN: page never reported in 40 s; restarting the app once"
+  timeout 20 adb exec-out screencap -p > "$S/$NAME-stuck.png" || true
+  adb shell am force-stop com.lostak.kickline; sleep 3; adb logcat -c; start
+fi
+rm -f "$L.early"
 for i in $(seq 1 16); do
   sleep 5
   timeout 10 adb logcat -d -s KicklineWeb:I Kickline:I KicklineUpdate:I AndroidRuntime:E chromium:E cr_AwContents:E ActivityManager:I > "$L.tmp" 2>/dev/null && mv "$L.tmp" "$L" || echo "adb did not answer at $((i*5)) s"
