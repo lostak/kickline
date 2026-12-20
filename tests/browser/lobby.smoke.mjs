@@ -114,8 +114,10 @@ try {
   assert.ok(bar.l >= 0 && bar.r <= bar.w && bar.h >= 44, `bar on screen ${JSON.stringify(bar)}`);
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/watch.png' });
   await B.bringToFront();
-  await B.keyboard.down('KeyW'); await B.waitForTimeout(600); await B.keyboard.up('KeyW');
-  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  // hold W until a frame has read it (CI's software GL can go over 600 ms a frame with three tabs)
+  await B.keyboard.down('KeyW');
+  try { await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 10000 }); }
+  finally { await B.keyboard.up('KeyW'); }
   await B.waitForTimeout(800);
   const dM = await camToMe();
   assert.ok(dM < 12, `back to riding: camera ${dM.toFixed(1)} m from Bo`);
