@@ -8,13 +8,23 @@
 export const DIRS = ['n', 'u', 'd', 'l', 'r'];
 export const DIR_KEYS = { n: '', u: 'W', d: 'S', l: 'A', r: 'D' };
 
-// roll = flips around the board's long axis, yaw = board spins (half turns), pitch = end-over-end wraps
+// roll = flips around the board's long axis, yaw = board spins (half turns), pitch = end-over-end wraps,
+// all in whole turns of the board. arc: turns the board goes OUT and comes BACK by the catch (peaks mid-
+// air): a hardflip stands up vertical between the legs, a hospital flip half-flips and is flipped back.
+// Every trick must finish right side up (tests/flipcatch.accuracy.test.js): roll whole turns, pitch
+// whole turns, any yaw (a half-turn yaw leaves the deck nose-for-tail, which render.js keeps).
 const T = (name, pts, dur, anim) => ({ name, pts, dur, anim });
+// the board's rotation (radians, applied 'YXZ' like render.js) at flip progress p (0..1, eased)
+export function flipAngles(anim, p) {
+  const a = anim.arc || {}, out = Math.sin(Math.PI * Math.max(0, Math.min(1, p)));
+  const t = (k) => ((anim[k] || 0) * p + (a[k] || 0) * out) * Math.PI * 2;
+  return { pitch: t('pitch'), yaw: t('yaw'), roll: t('roll') };
+}
 export const FLIPS = {
   flip: {
     n: T('Kickflip', 500, 0.42, { roll: 1 }),
     u: T('Heelflip', 500, 0.42, { roll: -1 }),
-    d: T('Hardflip', 900, 0.48, { roll: 1, pitch: 0.5 }),
+    d: T('Hardflip', 900, 0.48, { roll: 1, yaw: -0.5, arc: { pitch: 0.22 } }),
     l: T('Varial Kickflip', 750, 0.46, { roll: 1, yaw: 0.5 }),
     r: T('Varial Heelflip', 750, 0.46, { roll: -1, yaw: -0.5 }),
   },
@@ -29,8 +39,8 @@ export const FLIPS = {
     n: T('Impossible', 1000, 0.5, { pitch: 1 }),
     u: T('Inward Heelflip', 1050, 0.5, { roll: -1, yaw: 0.5 }),
     d: T('Nightmare Flip', 1400, 0.56, { roll: 2, yaw: 0.5 }),
-    l: T('Ghetto Bird', 1350, 0.56, { roll: -1, pitch: 0.5, yaw: 0.5 }),
-    r: T('Hospital Flip', 1200, 0.54, { roll: 0.5, yaw: 1 }),
+    l: T('Ghetto Bird', 1350, 0.56, { roll: -1, yaw: 0.5, arc: { pitch: 0.22 } }),
+    r: T('Hospital Flip', 1200, 0.54, { yaw: 1, arc: { roll: 0.5 } }),
   },
 };
 
@@ -39,9 +49,9 @@ export const DIAGS = ['ul', 'ur', 'dl', 'dr'];
 export const DIAG_KEYS = { ul: 'W+A', ur: 'W+D', dl: 'S+A', dr: 'S+D' };
 export const FLIPS_DIAG = {
   flip: {
-    ul: T('Casper Flip', 1150, 0.52, { roll: 0.5, pitch: 0.5 }),
+    ul: T('Casper Flip', 1150, 0.52, { yaw: 0.5, arc: { roll: 0.5, pitch: 0.12 } }),
     ur: T('Dolphin Flip', 1250, 0.52, { pitch: -1 }),
-    dl: T('360 Hardflip', 1600, 0.58, { roll: 1, pitch: 0.5, yaw: 1 }),
+    dl: T('360 Hardflip', 1600, 0.58, { roll: 1, yaw: -1, arc: { pitch: 0.22 } }),
     dr: T('Gazelle Flip', 1750, 0.6, { roll: 1, yaw: 1.5 }),
   },
   shove: {

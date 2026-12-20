@@ -31,6 +31,8 @@ allow_and_update() {   # banner -> settings toggle -> back -> Android's Update d
   sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 3; shot back
   tap "Update" "Install" || return 1
 }
+# the one-time "Viewing full screen" card is a window of its own: uiautomator dumped IT, not the banner
+adb shell settings put secure immersive_mode_confirmations confirmed
 ok=1
 if [ "$MODE" = chain ]; then
   D="$2"; mkdir -p /tmp/srv; cp "$D"/*.apk /tmp/srv/

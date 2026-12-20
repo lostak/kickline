@@ -6,7 +6,9 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 const G = 12.5;                      // physics.js gravity (kept here so the net layer stays pure)
 
 export function encodeState(s, t) {
-  const f = s.flip ? [r2(s.flip.spec.anim.roll || 0), r2(s.flip.spec.anim.yaw || 0), r2(s.flip.spec.anim.pitch || 0), r3(Math.min(1, s.flip.t / s.flip.dur))] : 0;
+  const an = s.flip ? s.flip.spec.anim : null, arc = (an && an.arc) || {};
+  // v3: the arc (out-and-back turns) rides at the end of the flip array, where old builds ignore it
+  const f = s.flip ? [r2(an.roll || 0), r2(an.yaw || 0), r2(an.pitch || 0), r3(Math.min(1, s.flip.t / s.flip.dur)), r2(arc.roll || 0), r2(arc.pitch || 0), String(s.flip.spec.name || '').slice(0, 24)] : 0;
   return [
     Math.round(t), r2(s.pos.x), r3(s.pos.y), r2(s.pos.z), r2(s.vel.x), r2(s.vel.y), r2(s.vel.z), r3(s.yaw),
     (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0) | (s.walk ? 16 : 0),
@@ -37,7 +39,7 @@ export function decodeState(a) {
     lip: lipName ? { name: lipName } : null,
     crouch: num(crouch), pushPhase: num(push),
     // flip progress travels as a fraction; t/dur gives it back in the renderer's units
-    flip: Array.isArray(f) ? { t: num(f[3]) * dur, dur, spec: { anim: { roll: num(f[0]), yaw: num(f[1]), pitch: num(f[2]) } } } : null,
+    flip: Array.isArray(f) ? { t: num(f[3]) * dur, dur, spec: { name: str(f[6]) || undefined, anim: { roll: num(f[0]), yaw: num(f[1]), pitch: num(f[2]), arc: { roll: num(f[4]), pitch: num(f[5]) } } } } : null,
     grind: Array.isArray(gr) ? { name: String(gr[0]), kind: gr[1] ? 'slide' : 'straight', bal: num(gr[2]) } : null,
     manual: Array.isArray(man) ? { name: String(man[0]), bal: num(man[1]) } : null,
     powerslide: Array.isArray(ps) ? { side: num(ps[0], 1), save: !!ps[1], time: num(ps[2]), auto: ps[3] || undefined } : null,

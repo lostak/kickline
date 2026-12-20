@@ -9,6 +9,8 @@ set -uo pipefail
 APK="$1"; NAME="${2:-default}"; Q="${3:-}"; SPOT="${4:-}"; EXTRA="${5:-}"
 S=android/build/shots; mkdir -p "$S"
 timeout 120 adb install -r "$APK" || exit 1
+# the one-time "Viewing full screen" card would sit over the game for the whole run
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global airplane_mode_on 1; adb shell svc wifi disable; adb shell svc data disable
 adb shell cmd connectivity airplane-mode enable 2>/dev/null || true
 sleep 2
@@ -51,7 +53,7 @@ ok=1
 [ -n "$PID" ] || { echo "FAIL: app process gone"; ok=0; }
 echo "$LAST" | grep -q '"view":"play"' || { echo "FAIL: not in play"; ok=0; }
 echo "$LAST" | grep -q '"lost":false' || { echo "FAIL: GL context lost"; ok=0; }
-echo "$LAST" | grep -qE '"t":(6[0-9]|7[0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
+echo "$LAST" | grep -qE '"t":([6-9][0-9]|[1-9][0-9][0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
 echo "$LAST" | grep -qE '"frames":[1-9]' || { echo "FAIL: no frames drawn"; ok=0; }
 grep -q "renderer gone" "$L" && { echo "FAIL: renderer crashed"; ok=0; }
 # the HUD sits just below the notch: not under it, and not a whole notch lower (insets counted twice)

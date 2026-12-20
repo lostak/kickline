@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { cityBlocks, rooftops, withBuildings } from './citylayout.js';
 import { STRIDE as WALK_STRIDE } from './walk.js';
+import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
@@ -1761,6 +1762,7 @@ export function popCurve(t) {
 // up to FLIP_LIFT toward the tucked feet at half flip.
 export const FLIP_PIVOT = 0.07, FLIP_LIFT = 0.28;
 // Flip board rotation progress for flip time progress p: whipped out fast, slowing into the catch.
+export const FLIP_FINISH = 0.09;   // s for the board to turn the rest of the way when a flip is landed early
 export function flipEase(p) { const q = Math.max(0, Math.min(1, p)); return 1 - Math.pow(1 - q, 1.8); }
 // How far the feet are back on the board (0 tucked .. 1 caught): from 72% to 95% of the flip.
 export function catchWeight(p) { const u = Math.max(0, Math.min(1, (p - 0.72) / 0.23)); return u * u * (3 - 2 * u); }
@@ -1870,6 +1872,11 @@ export function buildSkater(look = {}) {
       wh.position.set(x * 1.05, 0.03, 0); truck.add(wh); wheels.push(wh);
     }
   }
+  // the deck's own half-turns: a varial or a 180 shove leaves it nose-for-tail, and it stays that way
+  // (it used to snap back the moment the flip ended). Feet and poses use `board`; only this spins.
+  const spinG = new THREE.Group();
+  while (board.children.length) spinG.add(board.children[0]);
+  board.add(spinG);
   const body = new THREE.Group(); tilt.add(body);
   const hoodie = new THREE.MeshStandardMaterial({ color: look.hoodie || COLORS.hoodie, roughness: 0.8 });
   const pants = new THREE.MeshStandardMaterial({ color: COLORS.pants, roughness: 0.9 });
@@ -1937,6 +1944,7 @@ export function buildSkater(look = {}) {
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let walkW = 0, walkPh = 0, climbW = 0;                     // on foot (walk.js): blend, gait phase
   const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.5, 0.02);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
@@ -2012,11 +2020,28 @@ export function buildSkater(look = {}) {
     // the pop: the back foot snaps the tail down and the board pivots up off it, nose high, then
     // the front foot drags it level. Pivoting about the tail keeps the tail on the ground, not through it.
     const pk = popKick(s);
+    // A flip ends one of three ways: it finishes in the air (p reaches 1), you land it a bit early
+    // (physics counts it from 60%), or you bail. Landed early, the board turns the rest of the way under
+    // your feet in FLIP_FINISH s instead of snapping there; finished, its half-turns stay on the deck.
+    if (s.flip) {
+      const pr = flipEase(Math.min(1, s.flip.t / s.flip.dur)), nm = s.flip.spec.name;
+      if (fin && (fin.name !== nm || pr < fin.p - 0.3)) deckYaw = (deckYaw + (fin.anim.yaw || 0) * Math.PI * 2) % (Math.PI * 2);   // a new flip right after
+      fin = { anim: s.flip.spec.anim, p: pr, name: nm };
+    } else if (fin) {
+      if (s.bail > 0) fin = null;
+      else {
+        if (!fin.rate) fin.rate = Math.max(1e-3, 1 - fin.p) / FLIP_FINISH;    // whatever is left takes FLIP_FINISH
+        fin.p = Math.min(1, fin.p + dt * fin.rate);
+        if (fin.p >= 1) { deckYaw = (deckYaw + (fin.anim.yaw || 0) * Math.PI * 2) % (Math.PI * 2); fin = null; }
+      }
+    }
+    spinG.rotation.y = deckYaw;
+    if (fin && !s.flip) { const fa = flipAngles(fin.anim, fin.p); board.rotation.set(fa.pitch, fa.yaw, fa.roll, 'YXZ'); }
     if (s.flip) {
       // flicked hard, slowing as the feet come back down to catch it
       const p = flipEase(Math.min(1, s.flip.t / s.flip.dur));
-      const an = s.flip.spec.anim;
-      board.rotation.set((an.pitch || 0) * p * Math.PI * 2, (an.yaw || 0) * p * Math.PI * 2, (an.roll || 0) * p * Math.PI * 2, 'YXZ');
+      const fa = flipAngles(s.flip.spec.anim, p);
+      board.rotation.set(fa.pitch, fa.yaw, fa.roll, 'YXZ');
       // the board turns about its own middle (the deck, 0.07 m up), not the wheels' contact point, and
       // rises to meet the tucked feet; it used to swing 0.2 m below them when upside down
       board.position.set(0, Math.sin(Math.min(1, s.flip.t / s.flip.dur) * Math.PI) * FLIP_LIFT, 0);
