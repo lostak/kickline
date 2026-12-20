@@ -11,6 +11,14 @@ permissions:
   contents: write
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tutorial, q: '', spot: '', extra: '' }
+          - { name: titan-high, q: high, spot: titan-mega, extra: '' }
+          - { name: tutorial-low, q: low, spot: '', extra: '' }
+          - { name: old-shadow-cache, q: '', spot: '', extra: '&sc=1' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -30,8 +38,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Emulator check (offline launch, fun map loads, insets)
-        timeout-minutes: 14
-        continue-on-error: true
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -41,12 +48,16 @@ jobs:
           disable-animations: true
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: android/ci/emulator-check.sh android/build/out/Kickline.apk
+          script: android/ci/emulator-check.sh android/build/out/Kickline.apk ${{ matrix.name }} '${{ matrix.q }}' '${{ matrix.spot }}' '${{ matrix.extra }}'
       - name: Unsigned build + screens (signed for release outside CI)
-        if: always()
+        if: always() && matrix.name == 'tutorial'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release view android-ci >/dev/null 2>&1 || gh release create android-ci --prerelease --title "Kickline Offline CI builds" --notes "Unsigned APK + emulator screenshots from the latest Android build check. Not for installing: the signed build is in the android release."
           cp android/build/out/build.json android/build/shots/ 2>/dev/null || true
           gh release upload android-ci android/build/out/Kickline-unsigned.apk android/build/out/build.json --clobber
           ls android/build/shots/* >/dev/null 2>&1 && gh release upload android-ci android/build/shots/* --clobber || true
+      - name: Screens for every variant
+        if: always() && matrix.name != 'tutorial'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: ls android/build/shots/* >/dev/null 2>&1 && gh release upload android-ci android/build/shots/* --clobber || true

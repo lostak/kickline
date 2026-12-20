@@ -23,3 +23,14 @@ export function offlineGroups(spots) {
   fun.sort((a, b) => (b.special ? 1 : 0) - (a.special ? 1 : 0));
   return { parks, fun };
 }
+
+// GPU safety for the app: if the phone's GPU drops the WebGL context (a GPU reset or out of graphics
+// memory), the page reloads into the same spot one quality step lower, and remembers that, instead
+// of leaving a frozen white screen. stepDown: high -> medium -> low (low stays low).
+export function stepDown(q) { return q === 'high' ? 'medium' : 'low'; }
+
+// ?q=low|medium|high in the app URL (the emulator check uses it to try each quality)
+export function urlQuality(loc = globalThis.location) {
+  const m = /[?&]q=(low|medium|high)\b/.exec((loc && loc.search) || '');
+  return m ? m[1] : null;
+}

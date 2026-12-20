@@ -22,7 +22,7 @@ import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
-import { isApp, offlineGroups } from './appmode.js';
+import { isApp, offlineGroups, stepDown, urlQuality } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,6 +41,12 @@ if (APP) {
 }
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
+// the app (WebView on phone GPUs): no shadow-depth cache blits (render.js), unless a test asks (&sc=1)
+if (APP) settings.noShadowCache = !/[?&]sc=1\b/.test(location.search);
+if (APP && urlQuality()) {
+  settings.quality = urlQuality();
+  if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality
+}
 if (settings.realSun === undefined) settings.realSun = true;      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
@@ -59,6 +65,15 @@ const placeOpts = () => { const lite = coarse || settings.quality === 'low'; ret
 { const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
 
 const scene = new Scene3D($('c'), settings);
+// the app: a lost GPU context reloads into the same spot one quality step lower (appmode.stepDown)
+if (APP) $('c').addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  const from = settings.quality, to = stepDown(from);
+  settings.quality = to; store.set('settings', settings);
+  try { localStorage.setItem('kickline.gpuLost', JSON.stringify({ at: Date.now(), from, to, spot: level && level.spot ? level.spot.id : null })); } catch { /* storage off */ }
+  console.error('Kickline: WebGL context lost at quality ' + from + ', reloading at ' + to);
+  setTimeout(() => location.reload(), 300);
+});
 
 // crew: profile, live sessions and ghost riders
 const crew = new Crew({

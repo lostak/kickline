@@ -412,6 +412,8 @@ export class Scene3D {
     this.build();
     this.L = null;
     this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
+    // depth-texture copies (the cache's blits) crash some phone GPU drivers: the Android app turns it off
+    if (settings && settings.noShadowCache) this.shadowCache.enabled = false;
     this.applySettings(settings);
   }
 

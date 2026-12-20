@@ -18,6 +18,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -79,6 +80,33 @@ public class MainActivity extends Activity {
         padForInsets();
         immersive();
 
+        setupWebView();
+        updater = new Updater(this);
+        Intent in = getIntent();
+        selfTest = in != null && in.getBooleanExtra("selftest", false);
+        String spot = in != null ? in.getStringExtra("spot") : null;
+        String q = in != null ? in.getStringExtra("quality") : null;
+        String extra = in != null ? in.getStringExtra("urlextra") : null;   // tests only, e.g. &sc=1
+        if (saved != null) web.restoreState(saved);
+        else web.loadUrl(START + (q != null ? "&q=" + q : "") + (extra != null && extra.matches("(&[a-z]+=[a-z0-9]+)+") ? extra : "") + (spot != null ? "#" + spot : ""));
+    }
+
+    int rebuilds;
+    void rebuildWebView(WebView dead) {
+        String url = dead.getUrl();
+        root.removeView(dead);
+        dead.destroy();
+        web = new WebView(this);
+        root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setupWebView();
+        rebuilds++;
+        // drop a quality step for the next load (the page reads ?q=); after 3 rebuilds stay on low
+        String q = rebuilds >= 2 ? "low" : "medium";
+        String hash = url != null && url.contains("#") ? url.substring(url.indexOf('#')) : "";
+        web.loadUrl(START + "&q=" + q + "&recovered=" + rebuilds + hash);
+    }
+
+    void setupWebView() {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -88,6 +116,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setUserAgentString(s.getUserAgentString() + " KicklineAndroid/" + versionCode());
         web.setBackgroundColor(0xFF0B0E24);
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.addJavascriptInterface(new Bridge(), "KicklineApp");
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage m) {
@@ -106,14 +135,15 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView v, String url) { if (selfTest) runSelfTest(); }
+            // the page's renderer died (crash or killed for memory): never take the app down with it;
+            // build a fresh WebView and reopen at the same spot, one quality step lower
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                Log.e(TAG, "renderer gone, crashed=" + d.didCrash() + " priority=" + d.rendererPriorityAtExit());
+                rebuildWebView(v);
+                return true;
+            }
         });
 
-        updater = new Updater(this);
-        Intent in = getIntent();
-        selfTest = in != null && in.getBooleanExtra("selftest", false);
-        String spot = in != null ? in.getStringExtra("spot") : null;
-        if (saved != null) web.restoreState(saved);
-        else web.loadUrl(START + (spot != null ? "#" + spot : ""));
     }
 
     // ---------- files from the APK ----------
@@ -227,14 +257,23 @@ public class MainActivity extends Activity {
         });
     }
 
-    // selftest (CI emulator check): after the page loads, report where the game is
+    // selftest (CI emulator check): actually play. Starts the tutorial when the welcome card is up,
+    // holds push + steer (left, then right) like a thumb on the pad, ollies now and then, and reports
+    // every 10 s: view, spot, tutorial step, frames drawn since the last report, GL context state.
     void runSelfTest() {
         new Handler(Looper.getMainLooper()).postDelayed(() -> web.evaluateJavascript(
-            "(function(){var k=window.__kickline;return JSON.stringify({app:document.body.classList.contains('appmode'),"
-            + "view:k&&k.g&&k.g.view,spot:k&&k.level&&k.level.spot&&k.level.spot.id,"
-            + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,"
-            + "w:innerWidth,h:innerHeight})})()",
-            (r) -> Log.i("KicklineCheck", "state " + r)), 12000);
+            "(function(){if(window.__klTest)return;window.__klTest=1;var k=window.__kickline,frames=0,t0=Date.now();"
+            + "(function f(){frames++;requestAnimationFrame(f)})();"
+            + "var key=function(c,down){window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code:c,key:c,bubbles:true}))};"
+            + "var tut=document.getElementById('wTut');if(tut&&tut.offsetParent){tut.click()}"
+            + "var step=0;setInterval(function(){step++;var s=step%8;key('KeyW',true);key('KeyA',s<4);key('KeyD',s>=4);if(step%5==0){key('Space',true);setTimeout(function(){key('Space',false)},150)}},500);"
+            + "var rep=function(){var gl=k&&k.scene&&k.scene.renderer&&k.scene.renderer.getContext();var tt=document.getElementById('tut');"
+            + "console.log('KLSTATE '+JSON.stringify({t:Math.round((Date.now()-t0)/1000),app:document.body.classList.contains('appmode'),view:k&&k.g&&k.g.view,"
+            + "spot:k&&k.level&&k.level.spot&&k.level.spot.id,tut:tt&&!tt.classList.contains('hide')?(tt.textContent||'').slice(0,40):null,frames:frames,"
+            + "lost:gl?gl.isContextLost():null,q:JSON.parse(localStorage.getItem('kickline.settings')||'{}').quality||null,"
+            + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,w:innerWidth,h:innerHeight,"
+            + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null}));frames=0};"
+            + "rep();setInterval(rep,10000)})()", null), 4000);
     }
 
     /** window.KicklineApp in the page: version and update state for the menu */

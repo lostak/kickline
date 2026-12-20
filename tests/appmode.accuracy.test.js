@@ -29,3 +29,14 @@ test('offline menu: every Kickline City spot appears exactly once, normal parks 
 test('offline spots are built without any network data', () => {
   for (const s of buildSpots()) { assert.equal(s.lat, undefined, s.id); assert.ok(s.name && s.blurb, s.id); }
 });
+
+test('GPU safety: a lost context steps quality down one level and stops at low; ?q= is read only for real values', async () => {
+  const { stepDown, urlQuality } = await import('../src/appmode.js');
+  assert.equal(stepDown('high'), 'medium');
+  assert.equal(stepDown('medium'), 'low');
+  assert.equal(stepDown('low'), 'low');
+  assert.equal(urlQuality({ search: '?app=android&q=low' }), 'low');
+  assert.equal(urlQuality({ search: '?app=android&q=medium&recovered=1' }), 'medium');
+  assert.equal(urlQuality({ search: '?app=android&q=ultra' }), null);
+  assert.equal(urlQuality({ search: '?app=android' }), null);
+});
