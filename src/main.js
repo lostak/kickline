@@ -22,7 +22,7 @@ import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
-import { isApp, offlineGroups } from './appmode.js';
+import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,6 +34,17 @@ const store = {
 
 // Kickline Offline (the Android app): Kickline City only, no globe (appmode.js)
 const APP = isApp();
+const keptGL = APP ? keepPrograms() : null;     // Pixel 10 GPU driver workaround (appmode.keepPrograms)
+if (APP) window.__klKept = keptGL;
+// the app's menu shows its version and the last graphics reset, if any (so a crash report is one glance)
+function appInfo() {
+  if (!APP) return;
+  let v = ''; try { v = window.KicklineApp ? 'Version ' + window.KicklineApp.version() : ''; } catch { /* no bridge */ }
+  let lost = null; try { lost = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
+  const when = lost ? new Date(lost.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const el = document.querySelector('#brand .app');
+  if (el) el.innerHTML = 'Offline. Pick a park or a fun map and drop in, no signal needed.' + (v || lost ? `<br><small style="opacity:.7">${v}${lost ? ` · graphics reset ${when}, now on ${lost.to}` : ''}</small>` : '');
+}
 if (APP) {
   document.body.classList.add('appmode'); document.title = 'Kickline Offline';
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
@@ -41,6 +52,19 @@ if (APP) {
 }
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
+// the app (WebView on phone GPUs): no shadow-depth cache blits (render.js), unless a test asks (&sc=1)
+if (APP) {
+  settings.noShadowCache = !/[?&]sc=1\b/.test(location.search);
+  // GPU checks on the emulator phone switch single effects off: &ns=1 shadows, &ne=1 reflections, &pr=1 resolution 1x
+  settings.noShadows = /[?&]ns=1\b/.test(location.search); settings.noEnv = /[?&]ne=1\b/.test(location.search);
+  settings.prMax = /[?&]pr=1\b/.test(location.search) ? 1 : 0;
+  // 1.0.2: phones' GPUs dropped out on Medium/High within seconds (emulator check), so the app starts on Low
+  if (settings.appQ !== 2) { settings.appQ = 2; settings.quality = 'low'; store.set('settings', settings); }
+}
+if (APP && urlQuality()) {
+  settings.quality = urlQuality();
+  if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality
+}
 if (settings.realSun === undefined) settings.realSun = true;      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
@@ -59,6 +83,22 @@ const placeOpts = () => { const lite = coarse || settings.quality === 'low'; ret
 { const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
 
 const scene = new Scene3D($('c'), settings);
+// the app: a lost GPU context reloads into the same spot one quality step lower (appmode.stepDown)
+if (APP) $('c').addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  const from = settings.quality, to = stepDown(from);
+  settings.quality = to; store.set('settings', settings);
+  let prev = []; try { prev = JSON.parse(localStorage.getItem('kickline.gpuLosses') || '[]'); } catch { /* fresh */ }
+  const L = lossLog(prev);
+  try {
+    localStorage.setItem('kickline.gpuLosses', JSON.stringify(L.list));
+    localStorage.setItem('kickline.gpuLost', JSON.stringify({ at: Date.now(), from, to, spot: level && level.spot ? level.spot.id : null, kept: keptGL }));
+  } catch { /* storage off */ }
+  console.error('Kickline: WebGL context lost at quality ' + from + ', reloading at ' + to);
+  if (L.giveUp) { toast('The phone\'s graphics keep resetting. Close Kickline and open it again.', 'bad', 60000); return; }
+  toast('Graphics reset, reopening this spot…', '', 3000);
+  setTimeout(() => location.reload(), 600);
+});
 
 // crew: profile, live sessions and ghost riders
 const crew = new Crew({
@@ -121,6 +161,7 @@ const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
 function renderPanel() {
+  appInfo();
   crew.renderCard();
   const st = streak(stats.daily, today);
   const prev = stats.daily[today];

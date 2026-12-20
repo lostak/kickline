@@ -412,22 +412,25 @@ export class Scene3D {
     this.build();
     this.L = null;
     this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
+    // depth-texture copies (the cache's blits) crash some phone GPU drivers: the Android app turns it off
+    if (settings && settings.noShadowCache) this.shadowCache.enabled = false;
     this.applySettings(settings);
   }
 
   applySettings(st) {
     const q = st.quality;
-    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1);
+    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
+    const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
     this.renderer.setPixelRatio(pr * (this.resScale || 1));
-    this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.shadowMap.enabled = shadows;
     const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
-    if (this.sky && (q === 'low') !== !this.scene.environment) this.bakeEnvironment();
+    if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
     if (q !== 'high') this.postAuto = false;
     if (q === 'high' && !this.post && !this.postAuto) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
     else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
-    this.sun.castShadow = q !== 'low';
+    this.sun.castShadow = shadows;
     if (this.sky && this.realPlace !== undefined) this.updateSky(true);
     const ms = q === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -579,7 +582,7 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase;
-    if (this.settings && this.settings.quality === 'low') { this.scene.environment = null; return; }
+    if (this.settings && (this.settings.quality === 'low' || this.settings.noEnv)) { this.scene.environment = null; return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
       const es = new THREE.Scene();

@@ -29,3 +29,38 @@ test('offline menu: every Kickline City spot appears exactly once, normal parks 
 test('offline spots are built without any network data', () => {
   for (const s of buildSpots()) { assert.equal(s.lat, undefined, s.id); assert.ok(s.name && s.blurb, s.id); }
 });
+
+test('GPU safety: a lost context steps quality down one level and stops at low; ?q= is read only for real values', async () => {
+  const { stepDown, urlQuality } = await import('../src/appmode.js');
+  assert.equal(stepDown('high'), 'medium');
+  assert.equal(stepDown('medium'), 'low');
+  assert.equal(stepDown('low'), 'low');
+  assert.equal(urlQuality({ search: '?app=android&q=low' }), 'low');
+  assert.equal(urlQuality({ search: '?app=android&q=medium&recovered=1' }), 'medium');
+  assert.equal(urlQuality({ search: '?app=android&q=ultra' }), null);
+  assert.equal(urlQuality({ search: '?app=android' }), null);
+});
+
+test('Pixel 10 workaround: deleteProgram/deleteShader are swallowed and counted, once per prototype', async () => {
+  const { keepPrograms } = await import('../src/appmode.js');
+  let real = 0;
+  class GL { deleteProgram() { real++; } deleteShader() { real++; } }
+  const kept = keepPrograms([GL, undefined]);
+  const gl = new GL();
+  gl.deleteProgram({}); gl.deleteProgram({}); gl.deleteShader({});
+  assert.equal(real, 0);
+  assert.deepEqual(kept, { programs: 2, shaders: 1 });
+  const again = keepPrograms([GL]);           // already patched: left alone
+  gl.deleteProgram({});
+  assert.equal(kept.programs, 3); assert.deepEqual(again, { programs: 0, shaders: 0 });
+});
+
+test('GPU losses: the third within 3 minutes gives up instead of reloading forever', async () => {
+  const { lossLog } = await import('../src/appmode.js');
+  const t = 1_000_000;
+  assert.equal(lossLog([], t).giveUp, false);
+  assert.equal(lossLog([t - 60000], t).giveUp, false);
+  assert.equal(lossLog([t - 120000, t - 60000], t).giveUp, true);
+  const old = lossLog([t - 400000, t - 200000], t);          // older than 3 min: forgotten
+  assert.equal(old.giveUp, false); assert.deepEqual(old.list, [t]);
+});
