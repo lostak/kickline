@@ -34,12 +34,14 @@ export function makeInvite(rng = Math.random) {
 // Public rooms are per park; private rooms are per invite code. Same park + same code = same room.
 export const roomFor = ({ parkKey, invite }) => (invite ? `p-${invite}` : `pub-${String(parkKey).replace(/[^a-zA-Z0-9]/g, '_')}`);
 
+export const GONE_MS = 10000;      // a rider who left: their late states are ignored this long
 export class Session {
   constructor(transport, me, opts = {}) {
     this.t = transport; this.me = me;
     this.parkKey = opts.parkKey; this.invite = opts.invite || null;
     this.room = opts.room || roomFor({ parkKey: this.parkKey, invite: this.invite });   // parties pass their own park room
     this.peers = new Map();          // id → { id, name, color, interp, last }
+    this.gone = new Map();           // id → when they left the list (late states from them are dropped)
     this.feed = [];                  // { name, text, pts, at }
     this.board = new Map();          // id → { name, best, total } for this session
     this.jam = null;                 // { start, end, by, scores: Map id → { name, pts }, over }
@@ -78,8 +80,9 @@ export class Session {
   syncPeers(list) {
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
-    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); changed = true; }
+    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.gone.set(id, this.clock()); changed = true; }
     for (const p of list) {
+      this.gone.delete(p.id);
       const cur = this.peers.get(p.id);
       if (!cur) { this.peers.set(p.id, { ...p, interp: new Interp() }); changed = true; }
       else if (cur.name !== p.name || cur.color !== p.color || cur.look !== p.look) { Object.assign(cur, { name: p.name, color: p.color, look: p.look }); changed = true; }
@@ -91,7 +94,13 @@ export class Session {
     if (m.type === 's') {
       if (!Array.isArray(m.d)) return;
       let p = this.peers.get(from);
-      if (!p) { p = { id: from, name: '…', interp: new Interp() }; this.peers.set(from, p); }
+      if (!p) {
+        // a rider who just left: a state that was still on its way must not bring back a frozen,
+        // nameless ghost (it stood there until it went stale); they come back with their hello
+        const g = this.gone.get(from);
+        if (g != null && this.clock() - g < GONE_MS) return;
+        p = { id: from, name: '…', interp: new Interp() }; this.peers.set(from, p);
+      }
       p.interp.push(decodeState(m.d), this.clock());
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);

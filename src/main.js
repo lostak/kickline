@@ -1,6 +1,8 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
 import { ChaseCam } from './camera.js';
+import { shareOrCopy, shareLabel, canShare } from './share.js';
+import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -114,6 +116,7 @@ const crew = new Crew({
     while (f.children.length > 4) f.lastChild.remove();
   },
   // skate over to a friend: drop in a couple of metres behind them, facing the same way
+  onWatch: (id) => startWatch(id),
   onGoto: (g2) => {
     if (!s || !level) return;
     const yaw = g2.yaw || 0;
@@ -206,7 +209,7 @@ function renderPanel() {
 }
 
 function showGlobe() {
-  stopReplay(); replays.clear();
+  stopReplay(); replays.clear(); hideRiderPop();
   if (g.view === 'play') { recap(); saveBest(); }
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
@@ -357,6 +360,8 @@ function startSpot(sp, mode) {
   if (!s) s = createSkater(level.world, sp.start);
   placeSkater(level.world, s, sp.start);
   chase.reset(sp.start.yaw);
+  if (watch.on) endWatch();                         // a new spot: back to riding
+  hideRiderPop();
   combo.reset();
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
   g.sessionT = 0; g.check = null; g.live = null;
@@ -708,9 +713,12 @@ function replayFrame(dt) {
   return out;
 }
 function photo() { try { $('photoImg').src = scene.snapshot(); open('photo'); } catch { toast('Photo failed', 'bad'); } }
-async function copy(text, btn) {
-  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
-  catch { btn.textContent = 'Copy blocked'; }
+// share (phone share sheet) or copy (desktop), and say so on the button for a moment
+async function copy(text, btn, data = null) {
+  const r = await shareOrCopy(data || { copy: text, text }, { touch: isTouch });
+  const lb = shareLabel(r);
+  if (!lb) return;
+  btn.textContent = lb;
   setTimeout(() => { btn.textContent = btn.dataset.label || 'Copy'; }, 1600);
 }
 function placeLink() {
@@ -722,9 +730,11 @@ function placeLink() {
 $('tCrew').onclick = () => crew.open();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
-$('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; copy(placeLink(), b); };
+$('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; const url = placeLink(); copy(url, b, { title: 'Kickline', text: `Skate ${level.spot.name || 'this spot'} with me on Kickline`, url }); };
 $('mHelp').onclick = () => open('help'); $('mSet').onclick = () => open('settings'); $('mMoves').onclick = () => open('moves');
-$('rCopy').onclick = (e) => { e.currentTarget.dataset.label = 'Copy result'; copy($('rShare').textContent, e.currentTarget); };
+const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
+$('rCopy').textContent = RLABEL;
+$('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
 $('rAgain').onclick = () => { closeAll(); startSpot(level.spot, 'daily'); };
 $('rMap').onclick = () => { closeAll(); showGlobe(); };
 
@@ -924,7 +934,8 @@ $('pShare').onclick = async () => {
   const b = crew.b, me = b && b.me ? b.me() : null;
   if (!b || !b.signedIn || !me || me.guest) { toast('Sign in (your skater card on the globe) to get a public profile link', '', 2600); return; }
   const url = skaterLink(location.href, me.skater_name);
-  try { await navigator.clipboard.writeText(url); toast('Profile link copied', 'good'); } catch { toast(url, '', 6000); }
+  const r = await shareOrCopy({ title: 'Kickline', text: `${me.skater_name} on Kickline`, url }, { touch: isTouch });
+  if (r === 'copied') toast('Profile link copied', 'good'); else if (r === 'failed') toast(url, '', 6000);
 };
 $('tLocker').onclick = openLocker;
 renderLevelChip();
@@ -963,8 +974,25 @@ function updateHUD() {
 
 // ---------------- camera ----------------
 // camera.js: every move eased, speed and acceleration capped, so the view never jerks
-function updatePlayCamera(dt, s) {
+function updatePlayCamera(dt, s, inp = null) {
   const cam = scene.camera;
+  // watching a friend (spectate.js): the same chase camera, on their ghost; riding takes it back
+  if (watch.on) {
+    const r = watch.update(dt, crew.liveGhosts(level.world), level.world, inp, { fov: settings.fov, touch: isTouch });
+    if (r && r.cam) {
+      const c = r.cam;
+      cam.position.set(c.pos.x, c.pos.y, c.pos.z);
+      if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
+      cam.lookAt(c.look.x, c.look.y, c.look.z);
+      scene.setHeading && scene.setHeading(c.heading);
+      scene.skater.root.visible = true;
+      scene.followShadow(r.ghost.s.pos);            // the sun's shadows cover where they are
+      watchBar(r);
+      return;
+    }
+    if (r && r.hold) return;                      // a missed update or two: hold the view
+    endWatch(r && r.stopped);
+  }
   const c = chase.update(dt, s, level.world, { mode: g.camMode, fov: settings.fov, touch: isTouch });
   cam.position.set(c.pos.x, c.pos.y, c.pos.z);
   if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
@@ -973,6 +1001,125 @@ function updatePlayCamera(dt, s) {
   scene.skater.root.visible = c.rider;
   scene.followShadow(s.pos);
 }
+
+// the bar while you watch someone: who, what they're doing, previous / next rider, back to riding
+const watch = new Spectator();
+function startWatch(id) {
+  if (!watch.start(id, crew.liveGhosts(level && level.world))) return toast('They haven\'t moved yet', 'bad');
+  $('watchBar').classList.remove('hide');
+  document.body.classList.add('watching');
+  placeWatchBar();
+  watchShown = '';
+}
+// the bar takes the run clock's place at the top (hidden while you watch): clear of the side
+// panels, the tool buttons and the thumb controls on every screen
+function placeWatchBar() {
+  const b = $('watchBar'), r = $('hCenter').getBoundingClientRect();
+  if (!r.width) { b.style.left = b.style.top = b.style.width = b.style.transform = ''; return; }
+  const w = Math.min(Math.max(r.width, 260), innerWidth - 24), x = Math.max(12, Math.min(innerWidth - 12 - w, r.left + r.width / 2 - w / 2));
+  Object.assign(b.style, { left: x + 'px', top: r.top + 'px', width: w + 'px', transform: 'none' });
+}
+addEventListener('resize', () => { if (watch.on) placeWatchBar(); });
+let watchShown = '';
+function watchBar(r) {
+  const key = r.name + '|' + r.doing;
+  if (key === watchShown) return;                 // only touch the DOM when it changes
+  watchShown = key;
+  $('wbName').textContent = r.name;
+  $('wbDoing').textContent = r.doing;
+}
+function endWatch(why) {
+  watch.stop();
+  $('watchBar').classList.add('hide');
+  document.body.classList.remove('watching');
+  chase.reset();                                   // a clean cut back to you
+  if (why === 'gone') toast('They left the session', '', 1800);
+}
+$('wbPrev').onclick = () => { if (watch.on) { watch.cycle(crew.liveGhosts(level && level.world), -1); watchShown = ''; } };
+$('wbNext').onclick = () => { if (watch.on) { watch.cycle(crew.liveGhosts(level && level.world), 1); watchShown = ''; } };
+$('wbRide').onclick = () => { if (watch.on) endWatch('ride'); };
+
+// tap a friend's skater (phone) or click them (desktop): a little card with Watch / Skate to.
+// While you watch, a tap on another rider just switches to them.
+let tapDown = null, popTimer = 0, popId = null;
+function hideRiderPop() { clearTimeout(popTimer); popId = null; $('riderPop').classList.add('hide'); }
+function riderAt(x, y) {
+  if (g.view !== 'play' || g.replay || !crew.session || anyModal()) return null;
+  crew.liveGhosts(level && level.world);
+  return pickRider(scene.ghostSpots(), (p) => scene.screenOf(p), x, y);
+}
+function showRiderPop(id, x, y) {
+  const sp = scene.ghostSpots().find((r) => r.id === id);
+  if (!sp) return;
+  const pop = $('riderPop');
+  $('rpName').textContent = sp.name || 'Skater';
+  popId = id;
+  pop.classList.remove('hide');
+  const q = scene.screenOf(sp.pos), at = popAt(q.on ? q : { x, y }, pop.offsetWidth, pop.offsetHeight, innerWidth, innerHeight, 12);
+  pop.style.left = Math.round(at.x) + 'px'; pop.style.top = Math.round(at.y) + 'px';
+  clearTimeout(popTimer); popTimer = setTimeout(hideRiderPop, 5000);
+}
+$('c').addEventListener('pointerdown', (e) => { tapDown = { x: e.clientX, y: e.clientY, t: performance.now() }; if (popId) hideRiderPop(); });
+$('c').addEventListener('pointerup', (e) => {
+  const up = { x: e.clientX, y: e.clientY, t: performance.now() };
+  if (!isTap(tapDown, up)) return;
+  tapDown = null;
+  const id = riderAt(up.x, up.y);
+  if (!id) return;
+  if (watch.on) { if (watch.id !== id) { watch.start(id, crew.liveGhosts(level && level.world)); watchShown = ''; } return; }
+  showRiderPop(id, up.x, up.y);
+});
+// friends off screen: a marker on the edge of the open part of the screen points the way (name,
+// how far); tap it for the same card. The open part = clear of the HUD cards and thumb controls.
+let edgeBox = null, edgeBoxAt = 0, edgeAt = 0;
+const edgeEls = new Map();
+function openBox() {
+  const vw = innerWidth, vh = innerHeight, box = { l: 8, t: 8, r: vw - 8, b: vh - 8 };
+  for (const el of document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools, #stick, #tbtns')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+    if (r.height > vh * 0.4 && r.left > vw * 0.6) box.r = Math.min(box.r, r.left - 8);          // a side column of tools
+    else if (r.top < vh * 0.35 && r.bottom < vh * 0.6) box.t = Math.max(box.t, r.bottom + 8);   // cards along the top
+    else if (r.top > vh * 0.45) box.b = Math.min(box.b, r.top - 8);                              // thumb controls / tool row
+  }
+  if (box.b - box.t < 80) { box.t = vh * 0.3; box.b = vh * 0.7; }
+  return box;
+}
+function hideEdges() { for (const el of edgeEls.values()) el.classList.add('hide'); }
+function riderEdges(now) {
+  const show = g.view === 'play' && !g.replay && !watch.on && crew.session && crew.session.peers && crew.session.peers.size && !anyModal();
+  if (!show) { if (edgeEls.size) hideEdges(); return; }
+  if (now - edgeAt < 66) return;                   // 15 times a second is plenty for a pointer
+  edgeAt = now;
+  if (!edgeBox || now - edgeBoxAt > 1000) { edgeBox = openBox(); edgeBoxAt = now; }
+  const vw = innerWidth, vh = innerHeight, mw = 62, mh = 24;   // half a marker: it sits inside the box
+  const inner = { l: edgeBox.l + mw, t: edgeBox.t + mh, r: Math.max(edgeBox.l + mw, edgeBox.r - mw), b: Math.max(edgeBox.t + mh, edgeBox.b - mh) };
+  const seen = new Set(), spots = scene.ghostSpots();
+  for (const sp of spots) {
+    const q = scene.screenOf(sp.pos), e = q && edgeSpot(q.n, vw, vh, inner);
+    let el = edgeEls.get(sp.id);
+    if (!e) { if (el) el.classList.add('hide'); continue; }
+    seen.add(sp.id);
+    if (!el) {
+      el = document.createElement('button');
+      el.type = 'button'; el.className = 'er hide';
+      el.innerHTML = '<i aria-hidden="true"><svg viewBox="0 0 12 12" width="13" height="13"><path d="M2 1.5 11 6 2 10.5 4.6 6z" fill="currentColor"/></svg></i><b></b><span></span>';
+      el.onclick = () => { const r = el.getBoundingClientRect(); showRiderPop(sp.id, r.left + r.width / 2, r.top); };
+      $('edgeRiders').appendChild(el); edgeEls.set(sp.id, el);
+    }
+    const d = Math.hypot(sp.pos.x - s.pos.x, sp.pos.z - s.pos.z), far = farText(d < 100 ? Math.round(d) : Math.round(d / 10) * 10);
+    const name = sp.name || 'Skater';
+    if (el.dataset.k !== name + far) { el.dataset.k = name + far; el.children[1].textContent = name; el.children[2].textContent = far; el.setAttribute('aria-label', `${name}, ${far} away`); }
+    el.style.setProperty('--c', sp.color || '#58c4ff');
+    el.style.transform = `translate(${Math.round(e.x)}px,${Math.round(e.y)}px) translate(-50%,-50%)`;
+    el.children[0].style.transform = `rotate(${e.angle.toFixed(2)}rad)`;
+    el.classList.remove('hide');
+  }
+  for (const [id, el] of edgeEls) if (!seen.has(id)) { if (!spots.some((x) => x.id === id)) { el.remove(); edgeEls.delete(id); } else el.classList.add('hide'); }
+}
+addEventListener('resize', () => { edgeBox = null; });
+$('rpWatch').onclick = () => { const id = popId; hideRiderPop(); if (id) startWatch(id); };
+$('rpGo').onclick = () => { const id = popId; hideRiderPop(); if (id) crew.goTo(id); };
 
 // ---------------- hash ----------------
 // in a party the page link is the party's, so a reload (or a copied address) brings you back to it
@@ -1059,7 +1206,7 @@ function frame(now) {
       if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
-      updatePlayCamera(dt, view);
+      updatePlayCamera(dt, view, inp);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
@@ -1068,6 +1215,7 @@ function frame(now) {
     } else stepClock.reset();
     scene.updateSkater(view, skDt);
     crew.tick(s, dt, level.world);
+    riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;
@@ -1096,4 +1244,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage };
+window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

@@ -1643,7 +1643,7 @@ export class Scene3D {
         const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
         sk.root.add(tag); tag.position.set(0, 2.3, 0);
         this.scene.add(sk.root);
-        gh = { sk, tag, name: g.name };
+        gh = { sk, tag, name: g.name, color: g.color || '#58c4ff' };
         this.ghosts.set(g.id, gh);
       }
       // a rider we've heard nothing from for a while (STALE_MS): the tag fades and says so, so a
@@ -1685,6 +1685,17 @@ export class Scene3D {
 
   // The shadow box follows the rider in whole-texel steps, so the cached level shadows stay put
   // (see shadowcache.js) and their edges never crawl as you skate.
+  // where a world point lands on screen (CSS px), for tapping a rider; on = in front of the camera
+  screenOf(p) {
+    const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
+    const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight;
+    return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, on: v.z > -1 && v.z < 1, n: { x: v.x, y: v.y, z: v.z } };
+  }
+  // the riders drawn right now: id and the middle of their body (for tapping them)
+  ghostSpots() {
+    if (!this.ghosts) return [];
+    return [...this.ghosts.entries()].filter(([, gh]) => gh.sk.root.visible !== false).map(([id, gh]) => { const p = gh.sk.root.position; return { id, name: gh.name, color: gh.color, pos: { x: p.x, y: p.y + 1.0, z: p.z }, tag: { x: p.x, y: p.y + 2.3, z: p.z } }; });
+  }
   followShadow(p) {
     const o = this.sunOffset || new THREE.Vector3(-80, 40, -30), sc = this.sun.shadow.camera;
     const step = ((sc.right - sc.left) / (this.sun.shadow.mapSize.x || 2048)) * SNAP_TEXELS;
