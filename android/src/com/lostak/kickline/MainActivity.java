@@ -270,7 +270,7 @@ public class MainActivity extends Activity {
             + "var rep=function(){var gl=k&&k.scene&&k.scene.renderer&&k.scene.renderer.getContext();var tt=document.getElementById('tut');"
             + "console.log('KLSTATE '+JSON.stringify({t:Math.round((Date.now()-t0)/1000),app:document.body.classList.contains('appmode'),view:k&&k.g&&k.g.view,"
             + "spot:k&&k.level&&k.level.spot&&k.level.spot.id,tut:tt&&!tt.classList.contains('hide')?(tt.textContent||'').slice(0,40):null,frames:frames,"
-            + "lost:gl?gl.isContextLost():null,q:JSON.parse(localStorage.getItem('kickline.settings')||'{}').quality||null,"
+            + "lost:gl?gl.isContextLost():null,kept:window.__klKept||null,q:JSON.parse(localStorage.getItem('kickline.settings')||'{}').quality||null,"
             + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,w:innerWidth,h:innerHeight,"
             + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null}));frames=0};"
             + "rep();setInterval(rep,10000)})()", null), 4000);

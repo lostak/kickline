@@ -34,3 +34,24 @@ export function urlQuality(loc = globalThis.location) {
   const m = /[?&]q=(low|medium|high)\b/.exec((loc && loc.search) || '');
   return m ? m[1] : null;
 }
+
+// Pixel 10's PowerVR GPU driver is known to crash while destroying Vulkan pipelines, which is what
+// ANGLE (WebGL under the Android WebView) does when a WebGL program is deleted. The app keeps every
+// program and shader it ever compiled instead (a few dozen, a few MB at most): deleteProgram and
+// deleteShader become no-ops. Returns how many deletions it has swallowed, for the diagnostics line.
+export function keepPrograms(protos = [globalThis.WebGL2RenderingContext, globalThis.WebGLRenderingContext]) {
+  const kept = { programs: 0, shaders: 0 };
+  for (const C of protos) {
+    if (!C || !C.prototype || C.prototype.__klKeep) continue;
+    C.prototype.deleteProgram = function () { kept.programs++; };
+    C.prototype.deleteShader = function () { kept.shaders++; };
+    C.prototype.__klKeep = true;
+  }
+  return kept;
+}
+
+// GPU losses in a row: the third within 3 minutes stops the reload loop (the page shows a note)
+export function lossLog(prev, now = Date.now()) {
+  const list = (Array.isArray(prev) ? prev : []).filter((t) => now - t < 180000).concat(now);
+  return { list, giveUp: list.length >= 3 };
+}

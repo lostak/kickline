@@ -15,11 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: tutorial, q: '', spot: '', extra: '', gpu: swiftshader_indirect, feat: '' }
-          - { name: guest-gpu, q: '', spot: '', extra: '', gpu: guest, feat: '' }
-          - { name: no-vulkan, q: '', spot: '', extra: '', gpu: swiftshader_indirect, feat: '-feature -Vulkan' }
-          - { name: no-vulkan-medium, q: medium, spot: '', extra: '', gpu: swiftshader_indirect, feat: '-feature -Vulkan' }
-          - { name: swangle-medium, q: medium, spot: '', extra: '', gpu: swangle_indirect, feat: '' }
+          - { name: tutorial, q: '', spot: '', extra: '', gpu: swangle_indirect, feat: '' }
+          - { name: tutorial-medium, q: medium, spot: '', extra: '', gpu: swangle_indirect, feat: '' }
+          - { name: titan-high, q: high, spot: titan-mega, extra: '', gpu: swangle_indirect, feat: '' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
