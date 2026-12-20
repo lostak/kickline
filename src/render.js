@@ -14,6 +14,7 @@ import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
+import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
@@ -547,6 +548,7 @@ export class Scene3D {
       this.buildBuildings(level.geo);
       this.buildRoads(level.geo);
       this.buildBridges(level.geo);
+      this.buildRailways(level.geo);
       this.buildTrees(level.geo);
       this.buildLamps(level.geo);
       this.buildCars(level.geo);
@@ -1007,6 +1009,42 @@ export class Scene3D {
       B.computeBoundingSphere(); D.computeBoundingSphere();
       B.castShadow = D.castShadow = !low; B.receiveShadow = true;
       this.L.add(B, D);
+    }
+  }
+
+  // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
+  // two draw calls for every line near the park.
+  buildRailways(geo) {
+    const lines = (geo.rails || []).concat(deckRails(geo.bridges && geo.bridges.decks));
+    if (!lines.length) return;
+    const w = this.world, R = w.size + 60, ground = (x, z) => (w.base ? w.base(x, z) : 0);
+    const onRoad = crossingTest(geo.roads || []);
+    const bp = [], bu = [], sp = [], sn = [];
+    const append = (a, b) => { for (let i = 0; i < b.length; i++) a.push(b[i]); };
+    for (const ln of lines) {
+      if (ln.pts.every((p) => Math.hypot(p.x, p.z) > R)) continue;
+      const g = railGeometry(ln, ground, onRoad);
+      append(bp, g.bed.pos); append(bu, g.bed.uv); append(sp, g.steel.pos); append(sn, g.steel.nrm);
+    }
+    if (bp.length) {
+      const { px, W, H } = bedPixels(geo.region);
+      const tex = new THREE.DataTexture(px, W, H, THREE.RGBAFormat);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 8; tex.needsUpdate = true;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(bu, 2));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }));
+      m.receiveShadow = true; m.name = 'railBed';
+      this.L.add(m);
+    }
+    if (sp.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3));
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x9a958e, metalness: 0.85, roughness: 0.32 }));
+      m.receiveShadow = true; m.name = 'railSteel';
+      this.L.add(m);
     }
   }
 
