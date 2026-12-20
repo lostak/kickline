@@ -65,6 +65,15 @@ function segHit(a, b, c, d) {
   const t = ((c.x - a.x) * d2z - (c.z - a.z) * d2x) / den, u = ((c.x - a.x) * d1z - (c.z - a.z) * d1x) / den;
   return t > 0 && t < 1 && u > 0 && u < 1;
 }
+const PARK_EDGE = 3;                 // a free end this close to the park's outline counts as in it
+function edgeDist(x, z, p) {
+  let best = Infinity;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const a = p[j], b = p[i], abx = b.x - a.x, abz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
+    best = Math.min(best, Math.hypot(x - a.x - abx * t, z - a.z - abz * t));
+  }
+  return best;
+}
 function inPoly(x, z, p) {
   let ins = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
@@ -161,7 +170,11 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
     // Burnside's) needs none
     const lowNear = free.map(() => Infinity);
     for (const w of net) w.line.forEach((p, i) => w.dk[i].forEach((d, k) => { if (d < 80) lowNear[k] = Math.min(lowNear[k], base(p.x, p.z)); }));
-    const abut = free.map((f, k) => Math.max(0, Math.min(ABUT, ABUT - (endH[k] - lowNear[k]))));
+    // ... and an end in the park (a stair or ramp down from a bridge above it, like Štvanice's off
+    // Hlávkův most) is where the walkway reaches the park's floor: at grade, with no embankment wall
+    // built across the park
+    const inPark = (f) => !!poly && (inPoly(f.x, f.z, poly) || edgeDist(f.x, f.z, poly) < PARK_EDGE);
+    const abut = free.map((f, k) => inPark(f) ? 0 : Math.max(0, Math.min(ABUT, ABUT - (endH[k] - lowNear[k]))));
     // 5. deck top at every vertex: the free ends' heights blended by distance (the banks), and for an
     //    overpass at least its clearance over the ground right under it, rising from the nearest end
     for (const w of net) {
