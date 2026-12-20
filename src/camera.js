@@ -26,6 +26,7 @@ export function followScalar(st, target, dt, k, acc, maxV, angle = false) {
   const d = angle ? wrap(target - st.x) : target - st.x;
   const ad = Math.abs(d);
   const want = Math.sign(d) * Math.min(maxV, k * ad, Math.sqrt(2 * acc * ad));
+  if (!(dt > 0)) return st.x;                 // no time passed (or a bogus negative step): stay put
   const dv = clamp(want - st.v, -acc * dt, acc * dt);
   st.v += dv;
   st.x += st.v * dt;
@@ -37,14 +38,15 @@ export function followScalar(st, target, dt, k, acc, maxV, angle = false) {
 export function followVec(st, t, dt, k, acc, maxV, tv = null) {
   // with a fed-forward velocity, the gap is to where the target was a frame ago (this frame's own
   // move is the feed-forward), else the follower ends a frame ahead of it
+  if (!(dt > 0)) return st;
   const lx = tv ? tv.x * dt : 0, ly = tv ? tv.y * dt : 0, lz = tv ? tv.z * dt : 0;
   const dx = t.x - lx - st.x, dy = t.y - ly - st.y, dz = t.z - lz - st.z, d = Math.hypot(dx, dy, dz);
   const sp = Math.min(maxV, k * d, Math.sqrt(2 * acc * d));
   let wx = d > 1e-9 ? (dx / d) * sp : 0, wy = d > 1e-9 ? (dy / d) * sp : 0, wz = d > 1e-9 ? (dz / d) * sp : 0;
   if (tv) { wx += tv.x; wy += tv.y; wz += tv.z; }
   let ax = wx - st.vx, ay = wy - st.vy, az = wz - st.vz;
-  const a = Math.hypot(ax, ay, az), lim = acc * dt;
-  if (a > lim) { ax *= lim / a; ay *= lim / a; az *= lim / a; }
+  const a = Math.hypot(ax, ay, az), lim = acc * Math.max(0, dt);
+  if (a > lim && a > 0) { ax *= lim / a; ay *= lim / a; az *= lim / a; }
   st.vx += ax; st.vy += ay; st.vz += az;
   st.x += st.vx * dt; st.y += st.vy * dt; st.z += st.vz * dt;
   return st;
