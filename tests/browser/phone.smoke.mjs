@@ -30,7 +30,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 const TOUCH_FOR = {
   KeyW: '#stick', KeyA: '#stick', KeyS: '#stick', KeyD: '#stick', ArrowUp: '#stick', ArrowDown: '#stick', ArrowLeft: '#stick', ArrowRight: '#stick',
   Space: '#tbtns [data-k="ollie"]', KeyJ: '#tbtns [data-k="flip"]', KeyK: '#tbtns [data-k="grab"]', KeyL: '#tbtns [data-k="shove"]',
-  KeyI: '#tbtns [data-k="special"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
+  KeyI: '#tbtns [data-k="special"]', KeyE: '#tbtns [data-k="walk"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
   KeyH: '#tHelp', KeyT: '#tMoves', KeyG: '#tLocker', KeyY: '#tBoard', KeyN: '#tCrew', KeyM: '#tMap', KeyR: '#tRestart',
   KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay',
 };
@@ -311,7 +311,7 @@ try {
 
     // touch controls: shown, reachable, and clear of the tools and the HUD
     ok(await page.evaluate(() => !document.getElementById('touch').classList.contains('hide')), view, '#touch', 'touch controls hidden while playing');
-    const pads = ['#stick', ...['flip', 'shove', 'special', 'grab', 'slide', 'ollie'].map((k) => `#tbtns [data-k="${k}"]`)];
+    const pads = ['#stick', ...['flip', 'shove', 'special', 'grab', 'slide', 'walk', 'ollie'].map((k) => `#tbtns [data-k="${k}"]`)];
     for (const sel of pads) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, sel, b.join('; ')); }
     for (const sel of new Set(Object.values(TOUCH_FOR))) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; ')); }
     const clash = await page.evaluate(() => {

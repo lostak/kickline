@@ -1,0 +1,55 @@
+// What the game tells you to press, said the way your device works: keys on a keyboard, the on-screen
+// buttons and stick on a phone. Bradley, Dec 20 2026, on his phone: "There is no keyboard on mobile
+// silly" (the edge-of-map hint said "press V"). Every hint, toast and help line that names a control
+// comes from here; tests/controls.accuracy.test.js renders all of them in phone mode and fails on
+// any keyboard key name, and scans the sources for key hints written anywhere else.
+
+// on-screen name of each key's control on a phone
+export const TOUCH_NAME = {
+  W: 'stick up', S: 'stick down', A: 'stick left', D: 'stick right',
+  Space: 'OLLIE', J: 'FLIP', L: 'SHOVE', I: 'SPECIAL', K: 'GRAB', Shift: 'SLIDE', E: 'WALK',
+  V: 'Return', M: 'Menu', R: 'Restart', B: 'Mark', G: 'Locker', T: 'Tricks', C: 'Cam', P: 'Photo', Z: 'Replay', H: 'Help', N: 'Party', Y: 'Top',
+};
+const TOKENS = /\b(W\+A|W\+D|S\+A|S\+D|Space|Shift|[WASDJLIKEVMRBGTCPZHNY])\b/g;
+const DIAG = { 'W+A': 'stick up-left', 'W+D': 'stick up-right', 'S+A': 'stick down-left', 'S+D': 'stick down-right' };
+
+// A move-book input ("S + J", "hold K", "W+A + L", "press Shift while rolling") in phone words.
+export function touchInput(input) {
+  return String(input).replace(TOKENS, (t) => DIAG[t] || TOUCH_NAME[t] || t);
+}
+
+// The help dialog's control list on a keyboard...
+export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
+    ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
+    ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['Space, then K', 'Boneless: while loading the ollie press and hold K to plant your front foot, let go of Space to jump off it (higher, +200)'], ['S + Space', 'Nollie: hold S as you pop to pop off the nose (+10%; riding fakie it is a Switch trick, +20%)'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['Z', 'Instant replay of your last line from a filmer\'s spot, trick airs in slow motion (Z or Esc skips, C changes the shot)'], ['1 – 6', 'React in a session (🔥 🤙 👏 😮 💀 🙌): shows over your head for the others. On a phone: the 😀 button'], ['M', 'Back to the globe'], ['H', 'This help'],
+  ['E', 'Step off your board and walk (W walk, Shift run, Space hop, climb out of pools); E again to ride'],
+];
+
+// ...and on a phone.
+export const TOUCH_ROWS = [
+  ['Left stick up', 'Push'], ['Left stick down', 'Brake'], ['Left stick left / right', 'Steer on the ground, spin in the air, balance on rails'],
+  ['OLLIE', 'Hold to crouch, let go to ollie (also pops off rails)'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
+  ['Stick to a corner + FLIP / SHOVE / SPECIAL', 'Big flips'], ['SPECIAL', 'Special flip, or a lip trick at the coping'], ['GRAB', 'Hold in the air to grab; hold on the ground for a manual'],
+  ['SLIDE', 'Powerslide: one per tap, needs speed, once per combo'], ['Stick up in a bowl', 'Pump: hold it on the way down a wall for speed'],
+  ['WALK', 'Step off your board and walk (RUN to run, HOP to hop, climb out of pools); RIDE to get back on'],
+  ['Return', 'Back to your checkpoint (Mark sets it)'], ['Menu', 'Back to the parks'],
+];
+
+// One message, said for the device. ctx: { touch, app }
+const M = {
+  edge: (c) => c.touch ? 'Edge of the map. Turn back toward the park, or tap Return.' : 'Edge of the map. Turn back toward the park, or press V to return.',
+  tutorialDone: (c) => c.app
+    ? (c.touch ? 'Tutorial done. Tap Menu for every park and fun map.' : 'Tutorial done. Press M for every park and fun map.')
+    : (c.touch ? 'Tutorial done. Tap Globe and skate any park on Earth.' : 'Tutorial done. Press M for the globe and skate any park on Earth.'),
+  gearEquip: (c, slot) => c.touch ? `New ${slot} · equip it in your Locker` : `New ${slot} · equip it in your Locker (G)`,
+  walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, Shift to run, Space to hop, E to ride again',
+  pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
+};
+export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }
+export const MESSAGES = Object.keys(M);
+
+// park blurbs are written for the keyboard; said for a phone where they name a key
+export function blurbFor(text, ctx = {}) {
+  if (!ctx.touch) return text;
+  return String(text).replace(/hold W on the way down/g, msg('pumpBlurb', ctx));
+}

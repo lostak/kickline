@@ -82,7 +82,7 @@ try {
   await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 60000 });
   // (on a slow machine Ana's tab can stall long enough for Bo to step up; she takes the lead back
   // as soon as she wakes, so wait for the party to agree)
-  await B.waitForFunction(() => window.__kickline.crew.party.leaderId && !window.__kickline.crew.party.isLeader, null, { timeout: 15000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.leaderId && !window.__kickline.crew.party.isLeader, null, { timeout: 30000 });
   const bState = await k(B, () => { const c = window.__kickline.crew; return { spot: window.__kickline.level.spot.id, room: c.session.room, leader: c.party.isLeader, count: c.party.count }; });
   assert.deepEqual(bState, { spot: 'harbor-plaza', room: `pt-${code}-1`, leader: false, count: 2 });
   await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 15000 });
@@ -109,7 +109,7 @@ try {
 
   // the two tabs link peer to peer (real WebRTC, BroadcastChannel as the relay): the party list
   // shows each rider's link, the HUD tag carries the connection dot
-  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 30000 });
+  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 60000 });   // two starved software-GL tabs: WebRTC can take a while
   await B.click('#tCrew');
   await B.waitForFunction(() => [...document.querySelectorAll('#crewBody .lk')].some((e) => /^Direct/.test(e.textContent)), null, { timeout: 20000 });
   assert.ok(await k(B, () => !!document.querySelector('#crewTag .nd')), 'connection dot on the HUD tag');
@@ -176,7 +176,10 @@ try {
   // the newest of three software-GL tabs on two cores can wait a long time for a frame: put it in
   // front (as a real phone would be) before tapping, and give the tap time to find it stable
   await C.bringToFront();
-  await C.click('#tCrew', { timeout: 60000 });
+  // (an in-page tap: Playwright's click waits on the starved tab's frames, which CI ran out of; the
+  // check below still proves every party control is visible and tappable at phone size)
+  await k(C, () => document.getElementById('tCrew').click());
+  await C.waitForFunction(() => !document.getElementById('crew').classList.contains('hide'), null, { timeout: 20000 });
   const bad = await k(C, () => {
     const out = [];
     for (const el of document.querySelectorAll('#crewBody button, #crewBody input, #crewBody select')) {
@@ -189,7 +192,8 @@ try {
     return out;
   });
   assert.deepEqual(bad, [], 'every party control is visible and tappable on the phone');
-  assert.equal(await k(C, () => window.__kickline.crew.party.count), 3);
+  // presence from the two background tabs can lag on a starved runner (CI saw 2 for a moment): wait for it
+  await C.waitForFunction(() => window.__kickline.crew.party.count === 3, null, { timeout: 20000 });
 
   // leaving: the others carry on
   await k(A, () => window.__kickline.crew.leaveParty());

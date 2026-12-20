@@ -6,9 +6,12 @@
 # alive, and the app process is still running.
 # usage: emulator-check.sh <apk> <name> [quality] [spot] [urlextra]
 set -uo pipefail
+trap 'android/ci/stop-emulator.sh' EXIT   # never leave a hung emulator holding the step
 APK="$1"; NAME="${2:-default}"; Q="${3:-}"; SPOT="${4:-}"; EXTRA="${5:-}"
 S=android/build/shots; mkdir -p "$S"
 timeout 120 adb install -r "$APK" || exit 1
+# the one-time "Viewing full screen" card would sit over the game for the whole run
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global airplane_mode_on 1; adb shell svc wifi disable; adb shell svc data disable
 adb shell cmd connectivity airplane-mode enable 2>/dev/null || true
 sleep 2
@@ -17,8 +20,24 @@ ARGS="--ez selftest true"
 [ -n "$Q" ] && ARGS="$ARGS --es quality $Q"
 [ -n "$SPOT" ] && ARGS="$ARGS --es spot $SPOT"
 [ -n "$EXTRA" ] && ARGS="$ARGS --es urlextra $EXTRA"
-timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS
+# let a freshly booted emulator settle (launcher ANRs under CPU pressure starved the WebView once)
+for i in $(seq 1 30); do
+  l=$(timeout 5 adb shell cat /proc/loadavg | cut -d' ' -f1); echo "load $l"
+  awk -v l="${l:-9}" 'BEGIN{exit !(l < 3)}' && break; sleep 4
+done
 L="$S/$NAME.log"
+start() { timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS; }
+start
+# a page that never reported once in 40 s (nothing loaded, no crash) gets ONE fresh start; a page
+# that reported and then died is never retried: that's the crash class this test exists for
+sleep 40
+timeout 10 adb logcat -d -s KicklineWeb:I > "$L.early" 2>/dev/null
+if ! grep -q KLSTATE "$L.early"; then
+  echo "WARN: page never reported in 40 s; restarting the app once"
+  timeout 20 adb exec-out screencap -p > "$S/$NAME-stuck.png" || true
+  adb shell am force-stop com.lostak.kickline; sleep 3; adb logcat -c; start
+fi
+rm -f "$L.early"
 for i in $(seq 1 16); do
   sleep 5
   timeout 10 adb logcat -d -s KicklineWeb:I Kickline:I KicklineUpdate:I AndroidRuntime:E chromium:E cr_AwContents:E ActivityManager:I > "$L.tmp" 2>/dev/null && mv "$L.tmp" "$L" || echo "adb did not answer at $((i*5)) s"
@@ -35,7 +54,13 @@ ok=1
 [ -n "$PID" ] || { echo "FAIL: app process gone"; ok=0; }
 echo "$LAST" | grep -q '"view":"play"' || { echo "FAIL: not in play"; ok=0; }
 echo "$LAST" | grep -q '"lost":false' || { echo "FAIL: GL context lost"; ok=0; }
-echo "$LAST" | grep -qE '"t":(6[0-9]|7[0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
+echo "$LAST" | grep -qE '"t":([6-9][0-9]|[1-9][0-9][0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
 echo "$LAST" | grep -qE '"frames":[1-9]' || { echo "FAIL: no frames drawn"; ok=0; }
 grep -q "renderer gone" "$L" && { echo "FAIL: renderer crashed"; ok=0; }
+# the HUD sits just below the notch: not under it, and not a whole notch lower (insets counted twice)
+echo "$LAST" | python3 -c '
+import json,sys
+d=json.loads(sys.stdin.read() or "{}"); n=(d.get("nat") or {}).get("t"); h=d.get("hudTop")
+print("insets", d.get("nat"), "hud top", h)
+sys.exit(0 if n is None or h is None or (n <= h <= n + 30) else 1)' || { echo "FAIL: HUD not right under the notch"; ok=0; }
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

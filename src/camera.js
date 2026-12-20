@@ -17,6 +17,7 @@ export const Y_K = 5, Y_ACC = 30, Y_V = 14;
 export const LOOK_K = 10, LOOK_ACC = 40, LOOK_V = 20;
 export const AT_K = 14, AT_ACC = 70;    // the rider point the camera frames
 export const CAM_R = 0.5;            // m of room the camera keeps round itself
+export const CEIL_GAP = 0.6;         // m it keeps under a bridge deck
 export const THUMP_SPREAD = 0.06;    // s a landing's thump is pushed in over (a shove, not a step)
 
 // Move v (scalar) toward target: velocity heads for min(maxV, k·d, √(2·acc·d)) (the √ term is the
@@ -25,6 +26,7 @@ export function followScalar(st, target, dt, k, acc, maxV, angle = false) {
   const d = angle ? wrap(target - st.x) : target - st.x;
   const ad = Math.abs(d);
   const want = Math.sign(d) * Math.min(maxV, k * ad, Math.sqrt(2 * acc * ad));
+  if (!(dt > 0)) return st.x;                 // no time passed (or a bogus negative step): stay put
   const dv = clamp(want - st.v, -acc * dt, acc * dt);
   st.v += dv;
   st.x += st.v * dt;
@@ -36,14 +38,15 @@ export function followScalar(st, target, dt, k, acc, maxV, angle = false) {
 export function followVec(st, t, dt, k, acc, maxV, tv = null) {
   // with a fed-forward velocity, the gap is to where the target was a frame ago (this frame's own
   // move is the feed-forward), else the follower ends a frame ahead of it
+  if (!(dt > 0)) return st;
   const lx = tv ? tv.x * dt : 0, ly = tv ? tv.y * dt : 0, lz = tv ? tv.z * dt : 0;
   const dx = t.x - lx - st.x, dy = t.y - ly - st.y, dz = t.z - lz - st.z, d = Math.hypot(dx, dy, dz);
   const sp = Math.min(maxV, k * d, Math.sqrt(2 * acc * d));
   let wx = d > 1e-9 ? (dx / d) * sp : 0, wy = d > 1e-9 ? (dy / d) * sp : 0, wz = d > 1e-9 ? (dz / d) * sp : 0;
   if (tv) { wx += tv.x; wy += tv.y; wz += tv.z; }
   let ax = wx - st.vx, ay = wy - st.vy, az = wz - st.vz;
-  const a = Math.hypot(ax, ay, az), lim = acc * dt;
-  if (a > lim) { ax *= lim / a; ay *= lim / a; az *= lim / a; }
+  const a = Math.hypot(ax, ay, az), lim = acc * Math.max(0, dt);
+  if (a > lim && a > 0) { ax *= lim / a; ay *= lim / a; az *= lim / a; }
   st.vx += ax; st.vy += ay; st.vz += az;
   st.x += st.vx * dt; st.y += st.vy * dt; st.z += st.vz * dt;
   return st;
@@ -147,6 +150,12 @@ export class ChaseCam {
       floor = Math.max(floor, world.height(px + (s.pos.x - px) * t * 0.6, pz + (s.pos.z - pz) * t * 0.6) - 0.25 * t);
     }
     if (mode !== 3) want.y = Math.max(want.y, floor + 0.35);
+    // under a bridge (world.ceiling: the deck's underside, bridges.js) it stays below the deck, or it
+    // would rise through it and show the road on top instead of you
+    if (mode !== 3 && world.ceiling) {
+      const c = Math.min(world.ceiling(px, pz), world.ceiling(s.pos.x, s.pos.z));
+      if (c < Infinity && s.pos.y < c) want.y = Math.min(want.y, Math.max(s.pos.y + 0.9, c - CEIL_GAP));
+    }
     const yk = mode === 3 ? 30 : Y_K * (vw > 0.5 ? 0.5 : 1);
     followScalar(this.y, want.y, dt, yk, mode === 3 ? 400 : Y_ACC, mode === 3 ? 40 : Y_V);
     this.prev = { x: px, z: pz };

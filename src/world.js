@@ -422,7 +422,7 @@ function moonBowl() {
   // the backyard: a kidney, a clover and a deathbox pool side by side
   const k = poolShape('kidney', -112, 30, 7), c = poolShape('clover', -112, 6, 6, 1), d = poolShape('deathbox', -112, 54, 7);
   return {
-    id: 'moon-bowl', name: 'Moon Pools', kind: 'Pools', blurb: 'A kidney, a clover and a deathbox. Pump the walls (hold W on the way down), carve, air over the coping.',
+    id: 'moon-bowl', name: 'Moon Pools', kind: 'Pools', blurb: 'A kidney, a clover and a deathbox. Pump the walls on the way down, carve, air over the coping.',
     center: [-112, 30], bounds: [-128, -94, -6, 66], start: { x: -101, z: 30, yaw: -Math.PI / 2, speed: 3 },
     gates: [], par: 0, target: 7000,
     features: [k, c, d], rails: [poolCoping(k), poolCoping(c), poolCoping(d)],

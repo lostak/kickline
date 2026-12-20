@@ -1,5 +1,6 @@
 // The crew layer: your skater profile, joining public or private sessions, the live feed and
 // ghost riders. Works today between tabs of one browser; goes online when net/config.js is set.
+import { isApp } from './appmode.js';
 import { backend, COLORS, NAME_RE } from './net/online.js';
 import { Session, MAX_PLAYERS, REACTIONS, QUICK, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
@@ -40,7 +41,7 @@ export class Crew {
   renderCard() {
     const el = $('skaterCard'); if (!el || !this.b) return;
     const p = this.b.me();
-    const tag = this.b.signedIn ? 'Signed in' : this.b.kind === 'online' ? 'Guest · sign in for friends' : 'Guest';
+    const tag = this.b.signedIn ? 'Signed in' : this.b.kind === 'online' && !isApp() ? 'Guest · sign in for friends' : isApp() ? 'Saved on this phone' : 'Guest';
     el.innerHTML = `<button class="sk" id="skBtn"><i style="background:${esc(p.board_color)}"></i><b>${esc(p.skater_name)}</b><span>${tag}</span></button>`;
     $('skBtn').onclick = () => this.openSkater();
     this.renderPartyCard();
@@ -60,7 +61,7 @@ export class Crew {
   }
 
   openSkater() {
-    const p = this.b.me(), online = this.b.kind === 'online';
+    const p = this.b.me(), app = isApp(), online = this.b.kind === 'online' && !app;
     $('skaterBody').innerHTML = `
       <label for="nameIn" style="font-size:14px;color:var(--dim)">Skater name</label>
       <div class="invite"><input id="nameIn" maxlength="16" value="${esc(p.skater_name)}" autocomplete="off"><button class="btn" id="nameSave">Save</button></div>
@@ -70,6 +71,7 @@ export class Crew {
       ${online ? (this.b.signedIn
         ? `<div class="row"><button class="btn" id="signOut">Sign out</button></div><div class="sec">Friends</div><div id="friendList" class="crew-list"></div><div class="invite"><input id="friendIn" placeholder="Add a friend by skater name"><button class="btn" id="friendAdd">Add</button></div>`
         : `<div class="sec">Create an account to add friends and keep your name, gear and achievements on every device</div>${GOOGLE_AUTH ? `<div class="row"><button class="btn go gbtn" id="googleGo"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button></div><div class="sec" style="margin-top:10px">Or use email</div>` : ''}<div class="invite"><input id="emailIn" type="email" placeholder="you@example.com"><button class="btn" id="emailGo">Email me a link</button></div>`)
+        : app ? `<p style="font-size:13px;color:var(--dim)">Kickline Offline keeps your name, gear and progress on this phone. Accounts, friends and skating together are in Kickline on the web.</p>`
         : `<p style="font-size:13px;color:var(--dim)">Accounts and friends switch on when online play launches. Your name and colour are saved on this device until then.</p>`}`;
     const msg = (t) => { $('nameMsg').textContent = t; };
     $('nameSave').onclick = async () => {

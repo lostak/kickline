@@ -1,6 +1,6 @@
 // First-time tutorial: a short list of steps, each finished by something the player actually does.
 // Pure logic (no DOM) so it can be tested; main.js feeds it skater state and game events.
-const STEPS = [
+export const STEPS = [
   { id: 'push', pads: ['stick'], key: 'Hold <kbd>W</kbd> to push and roll.', touch: 'Push the left pad <b>up</b> to roll.', goal: 'Get rolling' },
   { id: 'turn', pads: ['stick'], key: 'Carve with <kbd>A</kbd> and <kbd>D</kbd>. Make a big turn.', touch: 'Steer with the left pad, <b>left and right</b>. Make a big turn.', goal: 'Turn around' },
   { id: 'ollie', pads: ['ollie'], key: 'Hold <kbd>Space</kbd> to crouch, let go to ollie. Longer hold, higher pop.', touch: 'Hold <b>OLLIE</b> to crouch, let go to pop.', goal: 'Ollie' },

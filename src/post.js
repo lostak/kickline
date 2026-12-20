@@ -27,9 +27,28 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// can this GPU render into half-float targets? (WebGL2 needs EXT_color_buffer_float or _half_float)
+export function canPost(renderer) {
+  const e = renderer && renderer.extensions;
+  if (!e || !e.has) return false;
+  return !!(e.has('EXT_color_buffer_float') || e.has('EXT_color_buffer_half_float'));
+}
+
+// bloom threshold / strength / saturation per mood (golden: the low sun and warm highlights bloom)
+export const POST_MOODS = {
+  day: { th: 4.5, strength: 0.16, sat: 1.08 },
+  golden: { th: 2.2, strength: 0.3, sat: 1.14 },
+  dusk: { th: 1.1, strength: 0.45, sat: 1.12 },
+  night: { th: 0.9, strength: 0.55, sat: 1.1 },
+};
+
 export class Post {
   constructor(renderer) {
     this.r = renderer;
+    // half-float targets can only be drawn into with a float colour-buffer extension; without one the
+    // framebuffer is incomplete and the whole picture comes out black (seen on Android WebView/ANGLE).
+    // Throwing here leaves the scene without bloom instead (render.js catches it).
+    if (!canPost(renderer)) throw new Error('no float colour buffers');
     const opt = { type: THREE.HalfFloatType, depthBuffer: false };
     this.main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     // only the colour is read after the scene pass: resolving the MSAA depth too cost ~2.3 ms a
@@ -49,9 +68,10 @@ export class Post {
   }
   setMood(m) {
     // day: only the sun and hot highlights bloom; dusk: windows and glowing gear do too
-    this.bright.uniforms.th.value = m === 'day' ? 4.5 : 1.1;
-    this.comp.uniforms.strength.value = m === 'day' ? 0.16 : 0.45;
-    this.comp.uniforms.sat.value = m === 'day' ? 1.08 : 1.12;
+    const k = POST_MOODS[m] || POST_MOODS.dusk;
+    this.bright.uniforms.th.value = k.th;
+    this.comp.uniforms.strength.value = k.strength;
+    this.comp.uniforms.sat.value = k.sat;
   }
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
   render(scene, camera) {

@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     WebView web;
     FrameLayout root;
     TextView banner;
+    int inL, inT, inR, inB;      // notch + bar insets (device px), handed to the page as CSS variables
     Updater updater;
     boolean selfTest;
 
@@ -134,7 +135,7 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) { /* no browser */ }
                 return true;
             }
-            @Override public void onPageFinished(WebView v, String url) { if (selfTest) runSelfTest(); }
+            @Override public void onPageFinished(WebView v, String url) { pushInsets(); if (selfTest) runSelfTest(); }
             // the page's renderer died (crash or killed for memory): never take the app down with it;
             // build a fresh WebView and reopen at the same spot, one quality step lower
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
@@ -211,7 +212,13 @@ public class MainActivity extends Activity {
                     r = Math.max(r, dc.getSafeInsetRight()); b = Math.max(b, dc.getSafeInsetBottom());
                 }
             }
-            v.setPadding(l, t, r, b);
+            // The game draws edge to edge (behind the camera hole too); the PAGE keeps its HUD clear of
+            // the notch and bars through CSS (--sat etc. = max(env(), these)). Padding the view here as well
+            // counted the notch twice: a ~170 px empty band over the HUD on the Pixel 10 (Dec 20 2026).
+            inL = l; inT = t; inR = r; inB = b;
+            FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) banner.getLayoutParams();
+            bl.setMargins(l, 0, r, b); banner.setLayoutParams(bl);
+            pushInsets();
             Log.i(TAG, "insets l=" + l + " t=" + t + " r=" + r + " b=" + b);
             return wi;
         });
@@ -257,6 +264,16 @@ public class MainActivity extends Activity {
         });
     }
 
+    String insetsJson() {
+        float d = getResources().getDisplayMetrics().density;
+        return "{\"t\":" + Math.round(inT / d) + ",\"r\":" + Math.round(inR / d) + ",\"b\":" + Math.round(inB / d) + ",\"l\":" + Math.round(inL / d) + "}";
+    }
+    void pushInsets() {
+        if (web == null) return;
+        web.evaluateJavascript("(function(i){window.__klInsets=i;var s=document.documentElement.style;"
+            + "s.setProperty('--nat-t',i.t+'px');s.setProperty('--nat-r',i.r+'px');s.setProperty('--nat-b',i.b+'px');s.setProperty('--nat-l',i.l+'px')})(" + insetsJson() + ")", null);
+    }
+
     // selftest (CI emulator check): actually play. Starts the tutorial when the welcome card is up,
     // holds push + steer (left, then right) like a thumb on the pad, ollies now and then, and reports
     // every 10 s: view, spot, tutorial step, frames drawn since the last report, GL context state.
@@ -272,6 +289,7 @@ public class MainActivity extends Activity {
             + "spot:k&&k.level&&k.level.spot&&k.level.spot.id,tut:tt&&!tt.classList.contains('hide')?(tt.textContent||'').slice(0,40):null,frames:frames,"
             + "lost:gl?gl.isContextLost():null,kept:window.__klKept||null,q:JSON.parse(localStorage.getItem('kickline.settings')||'{}').quality||null,"
             + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,w:innerWidth,h:innerHeight,"
+            + "nat:window.__klInsets||null,hudTop:(function(e){return e&&e.offsetParent?Math.round(e.getBoundingClientRect().top):null})(document.querySelector('#hud .tl')),"
             + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null}));frames=0};"
             + "rep();setInterval(rep,10000)})()", null), 4000);
     }
@@ -281,5 +299,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String version() { return versionName(); }
         @JavascriptInterface public String update() { return updater.state; }
         @JavascriptInterface public void checkNow() { updater.check(true); }
+        @JavascriptInterface public String insets() { return insetsJson(); }
     }
 }
