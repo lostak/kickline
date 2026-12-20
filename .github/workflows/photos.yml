@@ -1,0 +1,52 @@
+name: Bake park photos (portal builds)
+# Commercially clean aerial photos for the featured parks (data/imagery/<id>.jpg + .json), made with
+# Dirtline's shared imagery bake (lostak/dirtline scripts/bake-imagery.mjs + scripts/imagery/sources.json:
+# USGS NAIP, national orthophotos; never Esri). Only portal builds use them (src/bakedphoto.js).
+# Photos change rarely (NAIP is reflown every 2-3 years): run by hand, not on a schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: 'Only these featured ids (space separated); empty = all'
+        required: false
+        default: ''
+      dirtline_ref:
+        description: 'lostak/dirtline branch or tag with the imagery bake'
+        required: false
+        default: 'main'
+permissions:
+  contents: write
+concurrency: { group: photos, cancel-in-progress: false }
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: lostak/dirtline, ref: '${{ inputs.dirtline_ref }}', path: dirtline }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Jobs
+        env: { IDS: '${{ inputs.ids }}' }
+        run: |
+          case "$IDS" in *[!a-z0-9\ -]*) echo "bad ids"; exit 1;; esac
+          node scripts/photos.mjs spots $IDS > /tmp/spots.json
+          echo "$(grep -c '"id"' /tmp/spots.json) parks"
+      - name: Bake (shared sources, in registry order)
+        working-directory: dirtline
+        run: |
+          npm i --no-save --no-audit --no-fund sharp@0.34 geotiff@2
+          node scripts/bake-imagery.mjs --out ../data/imagery --spots /tmp/spots.json
+      - name: Keep the fine ones (drop Sentinel-2 10 m)
+        run: node scripts/photos.mjs keep data/imagery && ls -l data/imagery | tail -n +2 | awk '{s+=$5} END {print s/1048576 " MB"}'
+      - name: Check
+        run: node --test tests/photos.accuracy.test.js tests/bakedphoto.accuracy.test.js tests/portal.accuracy.test.js
+      - name: Commit
+        run: |
+          git config user.name "kickline-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/imagery
+          git diff --cached --quiet && exit 0
+          git commit -m "Bake featured parks' photos for portal builds"
+          for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 5; done; exit 1

@@ -106,18 +106,18 @@ export function createWorker({ caches, fetch, scope, now = () => Date.now(), not
       const keys = new Set((await c.keys()).map((r) => r.url));
       for (const u of pageUrls) if (isOwn(u, scope)) keys.add(appKey(u, scope));
       const fresh = [];
-      let failed = false;
+      const failed = [];
       await Promise.all([...keys].map(async (k) => {
         try {
           const r = await fetch(new Request(k, { cache: 'no-cache', credentials: 'same-origin' }));
           const old = await c.match(k);
-          if (!cacheable(r)) { if (old && r.status !== 404) failed = true; return; }   // a 404 is a file that's gone
+          if (!cacheable(r)) { if (old && r.status !== 404) failed.push(k + ' ' + r.status); return; }   // a 404 is a file that's gone
           if (old && (await same(old, r))) return;
           fresh.push([k, r, !!old]);
-        } catch { failed = true; }
+        } catch (e) { failed.push(k + ' ' + ((e && e.message) || 'error')); }
       }));
       // a file that didn't come back (offline, server error): keep the whole old snapshot
-      if (failed) return { changed: [], added: [], failed: true };
+      if (failed.length) return { changed: [], added: [], failed: true, why: failed.slice(0, 5) };
       // puts only after every file came back: the snapshot changes in one go
       for (const [k, r] of fresh) await c.put(k, r);
       const changed = fresh.filter((f) => f[2]).map((f) => f[0]).sort();

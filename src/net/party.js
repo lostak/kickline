@@ -41,7 +41,12 @@ export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
 // link lands where the quickest one would have. The smallest creeps up by SKEW_AGE ms a second
 // (0.3 s a minute), so one freak sample can't stick for ever; a fresh quick trip wins at once, and a
 // sample SKEW_STEP above it means the sender's clock was stepped back, so it starts over from there.
+// Two-way (Dec 20): each member also sends the smallest offsets it holds for the others (`sk`). With
+// both directions, half the difference is the clock offset alone (NTP's trick), so a link that is slow
+// both ways (a starved tab, a phone on a bad network) no longer makes every time land that much late.
+// An answer older than BACK_FRESH is not used (one-way, as before).
 export const SKEW_AGE = 0.005;
+export const BACK_FRESH = 60000;
 export const SKEW_STEP = 10000;
 export function skewSample(cur, sample, now) {
   if (!Number.isFinite(sample)) return cur;
@@ -113,6 +118,7 @@ export class Party {
     this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 };
     this.at = null;                  // seq of the party place I'm at (null = not there)
     this.skews = new Map();          // sender id → { min, at }: their clock + quickest trip (skewSample)
+    this.backs = new Map();          // sender id → { min, at }: the same, as they measure MY clock (their sk)
     this.timers = opts.timers !== false;
     this.full = false;
     this.seen = new Set();           // everyone who has been here, so "gone" means really gone
@@ -274,7 +280,7 @@ export class Party {
   // (force: the leader's own change, sent even when it hands the lead to someone else)
   broadcast(force = false) {
     if (!this.joined || !(force || this.isLeader)) return;
-    this.t.send({ type: 'state', st: { ...this.state, round: this.wireRound() }, ts: this.now() });
+    this.t.send({ type: 'state', st: { ...this.state, round: this.wireRound() }, ts: this.now(), sk: this.skewTable() });
   }
   wireRound() {
     const r = this.round; if (!r) return null;
@@ -284,8 +290,15 @@ export class Party {
   sendHi() {
     if (!this.joined) return;
     this.lastHi = this.now();
-    this.t.send({ type: 'hi', at: this.at, ts: this.now() });
+    this.t.send({ type: 'hi', at: this.at, ts: this.now(), sk: this.skewTable() });
     if (this.round && this.round.scored) this.sendScore();
+  }
+  // what I measure of each sender's clock (whole ms), so they can measure the other direction; only
+  // links I've heard on lately (an old, aged-up value would skew their estimate)
+  skewTable(now = this.now()) {
+    const out = {};
+    for (const [id, k] of this.skews) if (now - k.at <= BACK_FRESH) out[id] = Math.round(k.min);
+    return out;
   }
   sendScore() {
     if (!this.joined || !this.round) return;
@@ -330,6 +343,7 @@ export class Party {
     const now = this.now();
     this.lastFrom.set(from, now);
     if (m.ts != null) { const k = skewSample(this.skews.get(from), now - Number(m.ts), now); if (k) this.skews.set(from, k); }
+    if (m.sk && typeof m.sk === 'object') { const v = Number(m.sk[this.me.id]); if (Number.isFinite(v)) this.backs.set(from, { min: v, at: now }); }
     if (m.type === 'state' && m.st) return this.takeState(m.st, from, this.sentAt(m.ts, from, now));
     if (m.type === 'hi') {
       const p = this.peers.get(from);
@@ -357,7 +371,15 @@ export class Party {
   sentAt(ts, from, now = this.now()) {
     const k = this.skews.get(from), t = Number(ts);
     if (!k || ts == null || !Number.isFinite(t)) return now;
-    return Math.min(now, t + k.min);
+    return Math.min(now, t + this.offset(from, now));
+  }
+  // their clock -> mine: one-way it's the smallest (mine - theirs), which still holds the quickest trip;
+  // with their answer for the other direction, half the difference (each trip kept >= 0)
+  offset(from, now = this.now()) {
+    const k = this.skews.get(from); if (!k) return 0;
+    const b = this.backs.get(from);
+    if (!b || now - b.at > BACK_FRESH || -b.min > k.min) return k.min;   // none, old, or impossible (trips < 0)
+    return Math.max(-b.min, Math.min(k.min, (k.min - b.min) / 2));
   }
   takeState(st, from, sent) {
     const cur = this.state;

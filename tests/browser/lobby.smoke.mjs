@@ -114,8 +114,10 @@ try {
   assert.ok(bar.l >= 0 && bar.r <= bar.w && bar.h >= 44, `bar on screen ${JSON.stringify(bar)}`);
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/watch.png' });
   await B.bringToFront();
-  await B.keyboard.down('KeyW'); await B.waitForTimeout(600); await B.keyboard.up('KeyW');
-  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 5000 });
+  // hold W until a frame has read it (CI's software GL can go over 600 ms a frame with three tabs)
+  await B.keyboard.down('KeyW');
+  try { await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 10000 }); }
+  finally { await B.keyboard.up('KeyW'); }
   await B.waitForTimeout(800);
   const dM = await camToMe();
   assert.ok(dM < 12, `back to riding: camera ${dM.toFixed(1)} m from Bo`);
@@ -128,9 +130,14 @@ try {
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/edge-marker.png' });
   assert.match(mk.t, /Ana\s*\d+ m/, `marker text ${mk.t}`);
   assert.ok(mk.l >= 0 && mk.r <= mk.w && mk.b <= mk.vh && mk.top > mk.clock && mk.top > mk.vh / 2 && mk.h >= 44, `marker on the lower part of the screen, below the clock, thumb-sized ${JSON.stringify(mk)}`);
-  await tapOn(B, '#edgeRiders .er:not(.hide)');
+  // in-page taps from here: Playwright's click waits for two steady animation frames, which a starved
+  // CI tab can take longer to draw than the card stays up (5 s); the checks above and phone.smoke
+  // already prove the marker and the card are on screen and tappable
+  await k(B, () => document.querySelector('#edgeRiders .er:not(.hide)').click());
   await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide') && document.getElementById('rpName').textContent === 'Ana', null, { timeout: 5000 });
-  await tapOn(B, '#rpGo');
+  const goBtn = await k(B, () => { const r = document.getElementById('rpGo').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, top: document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === document.getElementById('rpGo') }; });
+  assert.ok(goBtn.l >= 0 && goBtn.t >= 0 && goBtn.r <= goBtn.w && goBtn.b <= goBtn.h && goBtn.top, `Skate to on screen and on top ${JSON.stringify(goBtn)}`);
+  await k(B, () => document.getElementById('rpGo').click());
   await B.waitForTimeout(600);
   const back = await k(B, () => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0]; return Math.hypot(gh.s.pos.x - k2.s.pos.x, gh.s.pos.z - k2.s.pos.z); });
   assert.ok(back < 5, `Skate to from the card: ${back.toFixed(1)} m from Ana`);
@@ -145,7 +152,7 @@ try {
   const pop = await k(B, () => { const r = document.getElementById('riderPop').getBoundingClientRect(), b = document.getElementById('rpWatch').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, bh: b.height }; });
   assert.ok(pop.l >= 0 && pop.t >= 0 && pop.r <= pop.w && pop.b <= pop.h && pop.bh >= 44, `rider card on screen, thumb-sized buttons ${JSON.stringify(pop)}`);
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/rider-pop.png' });
-  await tapOn(B, '#rpWatch');
+  await k(B, () => document.getElementById('rpWatch').click());   // in-page: the card hides after 5 s (see Skate to above)
   await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide') && document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 5000 });
   assert.equal(await k(B, () => document.getElementById('wbName').textContent), 'Ana');
   // watching, the Ride button hands it back (the phone way)

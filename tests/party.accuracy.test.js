@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Party, rankRows, successor, parsePartyHash, cleanOpts, cleanPlace, needsRound, lengthLabel, partyRoom, partyParkRoom,
-  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS, SKEW_AGE, SKEW_STEP, skewSample,
+  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS, SKEW_AGE, SKEW_STEP, BACK_FRESH, skewSample,
 } from '../src/net/party.js';
 
 // An in-memory room hub: presence lists and broadcast, delivered synchronously, per room.
@@ -443,10 +443,11 @@ test('round clock: a copy that sat in a busy tab lands where a quick one would; 
   const lag = (p) => (p.round.end - (p === b ? -42000 : 0)) - a.round.end;   // on the one wall clock
   a.startRound();
   c.tick(700); flush();                                   // the first copy took 0.7 s
-  assert.equal(lag(b), 700 * SKEW_AGE, 'placed at when Ana sent it: no 0.7 s lag (just the 3.5 ms creep)');
-  assert.equal(b.round.start + 42000 - a.round.start, 700 * SKEW_AGE);
+  // (both directions known: the 3.5 ms creep of Bo's one-way link counts half)
+  assert.equal(lag(b), (700 * SKEW_AGE) / 2, 'placed at when Ana sent it: no 0.7 s lag (just half the 3.5 ms creep)');
+  assert.equal(b.round.start + 42000 - a.round.start, (700 * SKEW_AGE) / 2);
   c.tick(BEAT_MS); a.broadcast(); c.tick(1200); flush();  // a slow repeat
-  assert.equal(lag(b), 700 * SKEW_AGE, 'a late copy never pushes it back');
+  assert.equal(lag(b), (700 * SKEW_AGE) / 2, 'a late copy never pushes it back');
   // the leader stopping the clock still goes through, and is announced
   c.tick(BEAT_MS);                                        // live now
   b.events.length = 0;
@@ -465,7 +466,7 @@ test('round clock: a copy that sat in a busy tab lands where a quick one would; 
   const held2 = []; const send2 = x.t.send; x.t.send = (m) => held2.push(JSON.parse(JSON.stringify(m)));
   x.startRound();
   c2.tick(700); while (held2.length) send2(held2.shift());
-  assert.equal(y.round.end - x.round.end, 700, 'first word at all: 0.7 s behind');
+  assert.equal(y.round.end - x.round.end, 350, 'first word from Ana: half the 0.7 s (her answer for the other direction says the trip was the rest)');
   c2.tick(BEAT_MS); x.broadcast(); while (held2.length) send2(held2.shift());
   assert.equal(y.round.end, x.round.end, 'corrected to the exact end');
   assert.equal(y.round.start, x.round.start, 'and the exact start');
@@ -488,4 +489,46 @@ test('clock links: the quickest trip wins, a freak one ages out, a clock stepped
   p.receive({ type: 'hi', at: null, ts: c.t - 50 }, 'a');
   assert.equal(p.sentAt(c.t - 1000, 'a'), c.t - 950, 'sent 1 s ago on its clock, plus the 50 ms quickest trip');
   assert.equal(p.sentAt(c.t + 5000, 'a'), c.t, 'never later than now');
+});
+
+test('two-way clock links: a link slow both ways (a starved tab, a bad phone network) no longer puts the round late', async () => {
+  // every message takes `d` ms each way; Bo's clock is 42 s behind. One-way, Bo would place Ana's
+  // round end d ms late; with both directions he places it exactly (half an asymmetry at worst)
+  for (const [ab, ba] of [[859, 859], [900, 100], [40, 40]]) {
+    const h = hub(), c = clocks();
+    const a = await party(h, c, 'a', 'Ana', { create: true });
+    const b = await party(h, c, 'b', 'Bo', { code: a.code, off: -42000 });
+    // delay each direction: hold sends and deliver after the trip
+    const delay = (p, ms) => { const send = p.t.send; p.t.send = (m) => { const copy = JSON.parse(JSON.stringify(m)); c.tick(ms); send(copy); c.tick(-ms); }; };
+    // (the hub delivers synchronously: ticking the shared clock around the send models the trip)
+    delay(a, ab); delay(b, ba);
+    b.skews.clear(); a.skews.clear(); b.backs.clear(); a.backs.clear();
+    a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 });
+    b.sendHi(); a.sendHi(); b.sendHi(); a.broadcast();          // a few quick messages both ways
+    assert.equal(Math.round(b.skews.get('a').min), -42000 + ab, 'one-way: offset + the whole trip');
+    assert.ok(b.backs.get('a'), 'Ana told Bo what she measures of his clock');
+    const want = -42000, got = b.offset('a');
+    assert.ok(Math.abs(got - want) <= Math.abs(ab - ba) / 2 + 1, `offset ${got} vs ${want} (trips ${ab}/${ba})`);
+    a.startRound();
+    const lag = b.round.end + 42000 - a.round.end;
+    assert.ok(Math.abs(lag) <= Math.abs(ab - ba) / 2 + 1, `round ends ${lag} ms apart on one wall clock (trips ${ab}/${ba})`);
+  }
+});
+
+test('two-way clock links: a stale answer is not used, and junk in sk is ignored', () => {
+  const c = clocks();
+  const p = new Party({ send() {}, onMessage() {}, onPeers() {}, join: async () => {}, leave() {} }, { id: 'b', name: 'Bo' }, { timers: false, now: c.at() });
+  p.receive({ type: 'hi', at: null, ts: c.t - 900, sk: { b: 900 } }, 'a');        // 900 ms each way, same clock
+  assert.equal(p.offset('a'), 0, 'half the difference: the trips cancel');
+  assert.equal(p.sentAt(c.t - 900, 'a'), c.t - 900, 'placed at when it was really sent');
+  c.tick(BACK_FRESH + 1);
+  assert.equal(p.offset('a'), 900, 'old answer: one-way again');
+  p.receive({ type: 'hi', at: null, ts: c.t - 900, sk: { b: 'x', other: 5 } }, 'a');
+  assert.equal(p.offset('a'), 900);
+  p.receive({ type: 'hi', at: null, ts: c.t - 900, sk: { b: -5000 } }, 'a');      // impossible: their trip < 0
+  assert.equal(p.offset('a'), 900, 'each trip stays >= 0: clamped to the one-way value');
+  // my table holds only links heard lately, unaged
+  assert.deepEqual(p.skewTable(), { a: 900 });
+  c.tick(BACK_FRESH + 1);
+  assert.deepEqual(p.skewTable(), {});
 });

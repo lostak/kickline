@@ -21,7 +21,9 @@ import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
-import { ATTRIBUTION_HTML } from './geodata.js';
+import { setNetPolicy, attributionHTML } from './geodata.js';
+import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
+import { CrazySDK } from './crazysdk.js';
 import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
@@ -36,6 +38,26 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('kickline.' + k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('kickline.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
+
+// Game portals (portal.js): a portal build reaches no public map servers and no Esri imagery, shows
+// the featured parks and Kickline City without the globe, and talks to the portal's SDK (crazysdk.js).
+const PORTAL = portalName();
+const NET = setNetPolicy(policyFor(PORTAL));
+const cg = new CrazySDK();
+let adMute = false;                                  // a portal ad is playing: sound off
+if (PORTAL) {
+  document.body.classList.add('portal');
+  $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the park list';
+  const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
+  const wp = document.querySelector('#welcome p'); if (wp) wp.textContent = 'Skate real skateparks from around the world, rebuilt from open maps, or the hand-built spots of Kickline City. New here? A two-minute tutorial teaches pushing, ollies, flips, grabs and grinds.';
+  await cg.init();
+  try { cg.mirror(localStorage); } catch { /* storage off */ }   // the portal's cloud save first, before any save is read
+  setLinkMaker((h) => cg.inviteLinkSync({ kl: h }));
+  const ih = inviteHash(cg.inviteParams());            // opened from a friend's invite: that party / session / park
+  if (ih && !location.hash) try { history.replaceState(null, '', '#' + ih); } catch { /* sandboxed */ }
+  cg.onJoin((p) => { const h = inviteHash(p); if (h) location.hash = h; });
+  cg.setLoading(true);
+}
 
 // Kickline Offline (the Android app): Kickline City only, no globe (appmode.js)
 const APP = isApp();
@@ -163,13 +185,44 @@ crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
 const sound = new Sound().bindPage();
+if (PORTAL) {
+  // the portal's mute (its settings, or an ad playing) wins over our own sound switch
+  const wake = sound.wake.bind(sound), en = sound.enabled.bind(sound), quiet = () => cg.muteAudio || adMute;
+  sound.wake = (v) => wake(v && !quiet()); sound.enabled = (v) => en(v && !quiet());
+  cg.onSettings(() => {
+    sound.enabled(settings.sound);
+    if (crew.portal) { crew.portal.chatOff = cg.disableChat; const bar = $('reactBar'); if (bar) delete bar.dataset.bound; crew.renderReactBar(); }
+  });
+  // featured parks (baked map data) and Kickline City are all a portal build can load
+  crew.spotOk = (key) => !!key && (key.startsWith('city:') || !!featured(key));
+  crew.portal = { user: null, chatOff: cg.disableChat };
+  const named = () => cg.username().then(async (u) => {
+    const n = portalSkaterName(u), b = await crew.ready;
+    crew.portal.user = n;
+    if (n && b.me().skater_name !== n) await b.saveProfile({ skater_name: n }).catch(() => {});
+    crew.renderCard();
+  });
+  crew.ready.then(named);
+  cg.onAuth(named);
+}
+// a natural break (a result card, leaving a park): the portal may show an ad, game muted meanwhile
+function portalBreak() {
+  if (!PORTAL) return Promise.resolve('skipped');
+  return cg.midgame({ pause: () => { adMute = true; sound.enabled(settings.sound); }, resume: () => { adMute = false; sound.enabled(settings.sound); } });
+}
+// the portal hears "playing" only while a park is really being skated: drawn, no menu or card open
+function portalTick() {
+  const loading = !$('loading').classList.contains('hide');
+  cg.setLoading(loading);
+  cg.setPlaying(g.view === 'play' && !loading && !g.onDrawn && !adMute && !anyModal());
+}
 const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
 const daily = dailyChallenge(today, DAILY_POOL);
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
 const CTL = { touch: isTouch, app: APP };            // how hints name controls (controls.js)
-$('attrib').innerHTML = ATTRIBUTION_HTML; // constant markup (credit links), no user text
+$('attrib').innerHTML = attributionHTML(); // constant markup (credit links), no user text
 
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
 let city = null;                // the fictional city, built on demand
@@ -184,10 +237,10 @@ const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
 
 // ---------------- globe + panel ----------------
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
-const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, lazy: APP || !!location.hash.slice(1) });
-const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
+const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP && NET.globe) $('gStatus').textContent = t; }, lazy: APP || !NET.globe || !!location.hash.slice(1) });
+const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : !NET.globe ? Promise.resolve($('gStatus').textContent = 'Real skateparks from around the world, and Kickline City.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
 // instant repeat visits: the game's files and map tiles come from the service worker's cache
-const sw = APP ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
+const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
@@ -234,6 +287,7 @@ function renderPanel() {
 
 function showGlobe() {
   stopReplay(); replays.clear(); hideRiderPop();
+  const played = g.view === 'play' && g.recap && performance.now() - g.recap.t0 > 60000;
   if (g.view === 'play') { recap(); saveBest(); }
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
@@ -243,6 +297,7 @@ function showGlobe() {
   renderPanel();
   setHash('');
   sound.idle();
+  if (played) portalBreak();
   const back = level;
   globeUp().then(() => {
     if (g.view !== 'globe') return;
@@ -318,6 +373,8 @@ async function skatePlace(p, mode) {
     prog.visit(key);
     level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
+    // a baked photo names its own source (USGS NAIP, a national mapping agency...)
+    $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · Imagery: ' + esc(lv.imagery.baked.attribution) : '');
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
@@ -437,6 +494,7 @@ function parkGoal(ev) {
     if (!prog.star(P.key, id)) continue;
     const n = prog.starsAt(P.key).length;
     toast(n === 3 ? 'All three park stars ★★★' : `Park star ${'★'.repeat(n)}`, 'good'); sound.goal();
+    if (n === 3) cg.happytime();
     renderGoals(); saveProgress(); syncProgress();
   }
 }
@@ -456,8 +514,9 @@ function endDaily() {
   $('rScore').textContent = fmt(combo.score);
   $('rBody').innerHTML = `<ul class="goals">${daily.goals.map((gl) => `<li class="${d.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('')}</ul>
     <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>`;
-  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st }) + '\nlostak.github.io/kickline';
+  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
   open('result');
+  portalBreak();
 }
 
 // ---------------- events → score ----------------
@@ -746,9 +805,8 @@ async function copy(text, btn, data = null) {
   setTimeout(() => { btn.textContent = btn.dataset.label || 'Copy'; }, 1600);
 }
 function placeLink() {
-  const base = location.href.split('#')[0];
-  if (level.key === 'city') return base + '#' + level.spot.id;
-  if (featured(level.key)) return base + '#' + level.key;
+  if (level.key === 'city') return linkFor(level.spot.id);
+  if (featured(level.key)) return linkFor(level.key);
   return `https://www.openstreetmap.org/?mlat=${level.lat.toFixed(5)}&mlon=${level.lon.toFixed(5)}#map=19/${level.lat.toFixed(5)}/${level.lon.toFixed(5)}`;
 }
 $('tCrew').onclick = () => crew.open();
@@ -893,6 +951,7 @@ function showUnlock() {
   el.innerHTML = `<small>${esc(tag)}</small><b>${esc(title)}</b><span>${esc(sub)}</span>`;
   el.className = 'show ' + n.kind;
   if (n.kind !== 'gear') sound.goal();
+  if (n.kind === 'level') cg.happytime();
   unlockBusy = true;
   setTimeout(() => { el.className = n.kind; setTimeout(() => { unlockBusy = false; showUnlock(); }, 350); }, 2600);
   renderLevelChip();
@@ -1192,6 +1251,7 @@ let autoFps = 0, strained = false;
 if (navigator.getBattery) navigator.getBattery().then((b) => { const f = () => { strained = strained === 'heat' ? strained : !b.charging && b.level <= 0.2; }; f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
 if (globalThis.PressureObserver) try { new PressureObserver((recs) => { const st = recs[recs.length - 1].state; strained = st === 'serious' || st === 'critical' ? 'heat' : false; }).observe('cpu'); } catch { /* not allowed here */ }
 function frame(now) {
+  if (PORTAL) portalTick();
   const raw = now - last;
   // rAF's timestamp is the frame's start, which can be a little BEFORE the performance.now() taken at
   // load: never feed a negative step to the camera (it turned its position into NaN for good)

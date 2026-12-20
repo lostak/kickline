@@ -1,9 +1,66 @@
-// Bundles the game into dist/ (one tree-shaken, minified script). Needs: npm i -D esbuild
-import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+// node build.mjs            bundles the game into dist/ (one tree-shaken, minified script). Needs: npm i -D esbuild
+// node build.mjs --portal   the game-portal build (CrazyGames) in dist-portal/: see buildPortal below
+import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execSync } from 'node:child_process';
 
-mkdirSync('dist', { recursive: true });
-await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2020', outfile: 'dist/app.js' });
-const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="src/main.js"></script>', '<script type="module" src="app.js"></script>');
-writeFileSync('dist/index.html', html);
-console.log('built dist/index.html + dist/app.js');
+const ROOT = dirname(fileURLToPath(import.meta.url));
+export const SDK_TAG = '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>';
+
+// index.html for a portal: no Google Fonts (self-hosted copies in vendor/fonts), no globe library, the
+// portal flag (src/portal.js) and the portal's SDK script in <head>, as its docs ask.
+export function portalHtml(html, portal = 'crazygames') {
+  const cut = (re, what) => { if (!re.test(html)) throw new Error('portal build: could not find ' + what + ' in index.html'); html = html.replace(re, ''); };
+  cut(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\s*/, 'the Google Fonts preconnect');
+  cut(/<link href="https:\/\/fonts\.googleapis\.com\/css2[^>]*>\s*/, 'the Google Fonts stylesheet');
+  cut(/<link rel="stylesheet" href="vendor\/maplibre-gl\.css">\s*/, 'the globe stylesheet');
+  cut(/<script>if \(!location\.hash[^\n]*maplibre-gl\.js[^\n]*<\/script>\s*/, 'the globe preload');
+  const flag = `<script>window.KL_PORTAL = ${JSON.stringify(portal)};</script>\n${SDK_TAG}\n`;
+  if (!html.includes('<link href="vendor/fonts/fonts.css" rel="stylesheet">')) throw new Error('portal build: fonts.css link missing');
+  return html.replace('<link href="vendor/fonts/fonts.css" rel="stylesheet">', '<link href="vendor/fonts/fonts.css" rel="stylesheet">\n' + flag);
+}
+
+// The portal build: the same ES modules GitHub Pages serves (relative paths throughout), the vendored
+// libraries the game uses (three, supabase, fonts; not the globe's MapLibre), and the featured parks'
+// baked map data (data/places) plus their baked photos (data/imagery) when there are any. No service
+// worker, no world park index (the globe's). CrazyGames: <= 250 MB, <= 1,500 files, relative paths.
+export function buildPortal(out = join(ROOT, 'dist-portal'), { portal = 'crazygames', root = ROOT } = {}) {
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'index.html'), portalHtml(readFileSync(join(root, 'index.html'), 'utf8'), portal));
+  cpSync(join(root, 'src'), join(out, 'src'), { recursive: true });
+  mkdirSync(join(out, 'vendor'), { recursive: true });
+  for (const f of ['three.module.min.js', 'supabase.js', 'supabase.LICENSE', 'fonts']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
+  for (const d of ['places', 'imagery']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });
+  mkdirSync(join(out, 'data'), { recursive: true });
+  writeFileSync(join(out, 'data', 'parks.json'), '[]'); writeFileSync(join(out, 'data', 'cities.json'), '[]');
+  let commit = 'dev'; try { commit = execSync('git rev-parse --short HEAD', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* not a checkout */ }
+  writeFileSync(join(out, 'build.json'), JSON.stringify({ portal, commit, built: new Date().toISOString() }) + '\n');
+  return out;
+}
+
+// every file under dir: [{ path (relative, / separated), size }]
+export function listFiles(dir, base = dir) {
+  const out = [];
+  for (const n of readdirSync(dir)) {
+    const p = join(dir, n), st = statSync(p);
+    if (st.isDirectory()) out.push(...listFiles(p, base)); else out.push({ path: p.slice(base.length + 1).split('\\').join('/'), size: st.size });
+  }
+  return out;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--portal')) {
+    const out = buildPortal();
+    const files = listFiles(out), mb = files.reduce((n, f) => n + f.size, 0) / 1048576;
+    console.log(`built ${out}: ${files.length} files, ${mb.toFixed(1)} MB (zip the folder's contents for the upload)`);
+  } else {
+    const { build } = await import('esbuild');
+    mkdirSync('dist', { recursive: true });
+    await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2022', outfile: 'dist/app.js' });
+    const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="src/main.js"></script>', '<script type="module" src="app.js"></script>');
+    writeFileSync('dist/index.html', html);
+    console.log('built dist/index.html + dist/app.js');
+  }
+}
