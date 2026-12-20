@@ -27,7 +27,7 @@ import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
-import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog } from './appmode.js';
+import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -83,8 +83,11 @@ if (APP) {
   // GPU checks on the emulator phone switch single effects off: &ns=1 shadows, &ne=1 reflections, &pr=1 resolution 1x
   settings.noShadows = /[?&]ns=1\b/.test(location.search); settings.noEnv = /[?&]ne=1\b/.test(location.search);
   settings.prMax = /[?&]pr=1\b/.test(location.search) ? 1 : 0;
-  // 1.0.2: phones' GPUs dropped out on Medium/High within seconds (emulator check), so the app starts on Low
-  if (settings.appQ !== 2) { settings.appQ = 2; settings.quality = 'low'; store.set('settings', settings); }
+  // the app starts on Medium once (appmode.appStartQuality); a graphics reset steps it down for good
+  if ((settings.appQ || 0) < APP_Q) {
+    let lostQ = null; try { lostQ = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
+    Object.assign(settings, appStartQuality(settings, lostQ)); store.set('settings', settings);
+  }
 }
 if (APP && urlQuality()) {
   settings.quality = urlQuality();

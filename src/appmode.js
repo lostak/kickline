@@ -55,3 +55,18 @@ export function lossLog(prev, now = Date.now()) {
   const list = (Array.isArray(prev) ? prev : []).filter((t) => now - t < 180000).concat(now);
   return { list, giveUp: list.length >= 3 };
 }
+
+// The app's starting quality. 1.0.2 forced Low on every phone because the emulator "crashed" on
+// Medium/High; that turned out to be the emulator's own GPU mode (CI now uses swangle_indirect and
+// plays Medium and High), and Bradley's Pixel 10 crash was the driver bug keepPrograms() works around.
+// So from appQ 3 the app starts on Medium (real shadows and sky reflections), once: a phone that
+// already lost its graphics (gpuLost) or a quality the player picked is left alone, and a later
+// graphics reset still steps down (stepDown) and stays down.
+export const APP_Q = 3;
+export function appStartQuality(settings, lost) {
+  const s = settings || {};
+  if ((s.appQ || 0) >= APP_Q) return { quality: s.quality, appQ: s.appQ };
+  if (lost) return { quality: s.quality || 'low', appQ: APP_Q };
+  if (!s.appQ || (s.appQ === 2 && s.quality === 'low')) return { quality: 'medium', appQ: APP_Q };
+  return { quality: s.quality, appQ: APP_Q };
+}
