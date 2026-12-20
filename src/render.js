@@ -9,6 +9,7 @@ import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
 import { realSky } from './sun.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
+import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
@@ -465,6 +466,7 @@ export class Scene3D {
       this.buildGeoGround(level.geo);
       this.buildBuildings(level.geo);
       this.buildRoads(level.geo);
+      this.buildBridges(level.geo);
       this.buildTrees(level.geo);
       this.buildLamps(level.geo);
       this.buildCars(level.geo);
@@ -975,6 +977,54 @@ export class Scene3D {
         m.compose(new THREE.Vector3(s.x + s.fx * 0.07, w.height(s.x, s.z, true) + 2.2, s.z + s.fz * 0.07), q, one); plate.setMatrixAt(i, m);
       });
       plate.computeBoundingSphere(); plate.castShadow = true; this.L.add(plate);
+    }
+  }
+
+  // Bridges and overpasses (bridges.js): asphalt (or ballast, or paving) on top, a concrete shell
+  // (parapets, fascia, soffit, retaining walls on the approaches) and the piers, instanced. Four draw
+  // calls whatever the number of bridges; the decks cast the shade you skate in under them.
+  buildBridges(geo) {
+    const B = geo.bridges;
+    if (!B || !B.decks || !B.decks.length) return;
+    const w = this.world, low = this.settings && this.settings.quality === 'low';
+    const ground = (x, z) => (w.base ? w.base(x, z) : 0);
+    const R = w.size + 60;
+    const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [];
+    for (const d of B.decks) {
+      if (d.line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
+      const g = bridgeDeckGeometry(d, ground), t = d.kind === 'road' ? tp.road : tp.other;
+      t.pos.push(...g.top.pos); t.uv.push(...g.top.uv); sp.push(...g.shell.pos); sn.push(...g.shell.nrm);
+    }
+    const mesh = (pos, uv, nrm, mat) => {
+      if (!pos.length) return null;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      if (nrm) g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); else g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = !low; m.receiveShadow = true;
+      this.L.add(m);
+      return m;
+    };
+    mesh(tp.road.pos, tp.road.uv, null, asphaltMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96 })));
+    mesh(tp.other.pos, tp.other.uv, null, concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), [0.52, 0.5, 0.47]));
+    mesh(sp, null, sn, concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.66, 0.64, 0.6]));
+    // piers: round columns from the ground to the deck, a cap beam across a two-column bent
+    const P = (B.piers || []).filter((p) => Math.hypot(p.x, p.z) < R);
+    const pierMat = concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.62, 0.6, 0.57]);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    if (P.length) {
+      const I = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).translate(0, 0.5, 0), pierMat, P.length);
+      P.forEach((p, i) => { const y0 = ground(p.x, p.z) - 0.3; m4.compose(new THREE.Vector3(p.x, y0, p.z), q.identity(), new THREE.Vector3(p.r, Math.max(0.1, p.top - y0), p.r)); I.setMatrixAt(i, m4); });
+      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
+      this.L.add(I);
+    }
+    const caps = B.decks.flatMap((d) => (d.caps || []).map((c) => ({ ...c, t: DECK_T[d.kind] }))).filter((c) => Math.hypot(c.x, c.z) < R);
+    if (caps.length) {
+      const I = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), pierMat, caps.length);
+      caps.forEach((c, i) => { q.setFromAxisAngle(up, c.yaw); m4.compose(new THREE.Vector3(c.x, c.top, c.z), q, new THREE.Vector3(c.w, 1.1, 1.7)); I.setMatrixAt(i, m4); });
+      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
+      this.L.add(I);
     }
   }
 
