@@ -42,7 +42,14 @@ if (APP) {
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
 // the app (WebView on phone GPUs): no shadow-depth cache blits (render.js), unless a test asks (&sc=1)
-if (APP) settings.noShadowCache = !/[?&]sc=1\b/.test(location.search);
+if (APP) {
+  settings.noShadowCache = !/[?&]sc=1\b/.test(location.search);
+  // GPU checks on the emulator phone switch single effects off: &ns=1 shadows, &ne=1 reflections, &pr=1 resolution 1x
+  settings.noShadows = /[?&]ns=1\b/.test(location.search); settings.noEnv = /[?&]ne=1\b/.test(location.search);
+  settings.prMax = /[?&]pr=1\b/.test(location.search) ? 1 : 0;
+  // 1.0.2: phones' GPUs dropped out on Medium/High within seconds (emulator check), so the app starts on Low
+  if (settings.appQ !== 2) { settings.appQ = 2; settings.quality = 'low'; store.set('settings', settings); }
+}
 if (APP && urlQuality()) {
   settings.quality = urlQuality();
   if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality

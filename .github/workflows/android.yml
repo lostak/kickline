@@ -16,9 +16,9 @@ jobs:
       matrix:
         include:
           - { name: tutorial, q: '', spot: '', extra: '' }
-          - { name: titan-high, q: high, spot: titan-mega, extra: '' }
-          - { name: tutorial-low, q: low, spot: '', extra: '' }
-          - { name: old-shadow-cache, q: '', spot: '', extra: '&sc=1' }
+          - { name: med-no-shadows, q: medium, spot: '', extra: '&ns=1' }
+          - { name: med-no-reflections, q: medium, spot: '', extra: '&ne=1' }
+          - { name: med-res-1x, q: medium, spot: '', extra: '&pr=1' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
