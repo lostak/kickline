@@ -322,6 +322,10 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 #brand .app{display:none}.appmode #brand .app{display:block}.appmode #brand .web{display:none}
 .appmode #globe,.appmode #search,.appmode #dailyCard,.appmode #secCity,.appmode #secFeatured,.appmode #spotList,.appmode #hint,.appmode #liveCard,.appmode #partyCard,.appmode #attrib,.appmode #tCrew,.appmode #tLink,.appmode #tBoard,.appmode #reactBar,.appmode #watchBar,.appmode #riderPop,.appmode #edgeRiders{display:none!important}
 @media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
+/* game portal builds (src/portal.js): featured parks + Kickline City, no globe or place search; no text selection or callouts on phones (CrazyGames mobile rule) */
+#brand .portal{display:none}.portal #brand .portal{display:block}.portal #brand .web{display:none}
+.portal #globe,.portal #search,.portal #hint{display:none!important}
+body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}body.portal input{-webkit-user-select:text;user-select:text}
 </style>
 </head>
 <body>
@@ -333,7 +337,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 <div id="globe"></div>
 <div id="attrib"></div>
 <div id="map" class="hide">
-  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p class="web">Skate any skatepark on Earth. Spin the globe, pick a park, drop in.</p><p class="app">Offline. Pick a park or a fun map and drop in, no signal needed.</p></div>
+  <div id="brand" class="glass"><h1>Kick<b>line</b></h1><p class="web">Skate any skatepark on Earth. Spin the globe, pick a park, drop in.</p><p class="portal">Real skateparks from around the world, rebuilt from open maps, plus Kickline City. Pick one and drop in.</p><p class="app">Offline. Pick a park or a fun map and drop in, no signal needed.</p></div>
   <div id="panel" class="glass">
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>

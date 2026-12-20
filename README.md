@@ -35,6 +35,16 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - LiDAR: USGS 3DEP (public domain)
 - three.js and MapLibre GL JS are vendored in `vendor/` (MIT / BSD-3)
 
+## Game portal build (CrazyGames)
+
+`npm run build:portal` writes `dist-portal/` (zip its contents for the upload). It is the same game with a different network policy (`src/portal.js`):
+
+- no public Overpass or Nominatim servers: the featured parks (their OpenStreetMap data is baked into `data/places/`) and Kickline City, no globe, no place search
+- no Esri imagery (its commercial terms are unclear): a park's photo comes only from a commercially clean, baked source; without one the ground is drawn
+- no Google or email sign-in: the CrazyGames account, its username and its cloud save (`src/crazysdk.js` mirrors our save keys into the SDK's Data module)
+- the CrazyGames SDK v3: gameplay start/stop, loading events, a midgame ad only at a natural break (a result card, leaving a long session) at most every 3 minutes, happytime on all three park stars and level-ups, muteAudio and disableChat honoured, invite links carry our `#hash` (`kl` param)
+- relative paths only, no service worker; `tests/portal.accuracy.test.js` holds it to 250 MB / 1,500 files and a first download under 6 MB; `tests/browser/portal.smoke.mjs` plays a park offline with a fake SDK
+
 ## Code
 
 - `src/geo.js` mercator math, local frame, polygon tools · `src/geodata.js` network loaders · `src/tiff.js` float GeoTIFF reader

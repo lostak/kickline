@@ -16,7 +16,20 @@ export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map
 // linking openstreetmap.org/copyright (legal review crew, oss.osm_license_link). Same words, with links.
 export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 export const OSM_CREDIT_HTML = `© <a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">OpenStreetMap</a> contributors`;
-export const ATTRIBUTION_HTML = `Imagery © Esri, Maxar, Earthstar Geographics · Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>), tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP`;
+export const ATTRIBUTION_HTML = attributionHTML({ esri: true, lidar: true });   // the web game's credit
+
+// What this build may reach (portal.js WEB_POLICY / PORTAL_POLICY). Portal builds never ask the
+// public Overpass or Nominatim servers, and never load Esri imagery: no photo means the ground is drawn.
+let NET = { overpass: true, nominatim: true, esri: true, lidar: true };
+export function setNetPolicy(p) { NET = { ...NET, ...(p || {}) }; return NET; }
+export const netPolicy = () => NET;
+export class OffInThisBuild extends Error { constructor(what) { super(what + ' is not used in this version of Kickline'); this.name = 'OffInThisBuild'; } }
+// the satellite photo's tile URL, or null when this build has no photo source for it
+export const imageryUrl = () => (NET.esri ? IMAGERY_URL : null);
+// the credit line for what this build shows (no Esri credit without Esri imagery)
+export function attributionHTML(net = NET) {
+  return (net.esri ? 'Imagery © Esri, Maxar, Earthstar Geographics · ' : '') + `Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>), tiles OpenFreeMap · Terrain: Mapzen/AWS` + (net.lidar ? ', USGS 3DEP' : '');
+}
 
 const cache = new Map();
 
@@ -58,6 +71,7 @@ let bestMirror = 0;
 // whichever answers first (the others are cancelled). Busy mirrors often sit on a request for 25 s before
 // failing; hedging turns that wait into a couple of seconds. Without hedge: one mirror after another.
 export async function overpass(query, signal, ms = 15000, opts = {}) {
+  if (!NET.overpass) throw new OffInThisBuild('The live map server');
   if (cache.has(query)) return cache.get(query);
   const stored = await cacheGet(query);
   if (stored) { cache.set(query, stored); return stored; }
@@ -336,6 +350,7 @@ export async function loadTerrain(frame, R, signal) {
 
 // USGS 3DEP bare-earth DEM (best available resolution, 1 m where flown) for a local box. US only; null elsewhere.
 export async function loadLidar(frame, box, signal) {
+  if (!NET.lidar) return null;
   const corners = [frame.toGeo(box.x0, box.z0), frame.toGeo(box.x1, box.z0), frame.toGeo(box.x0, box.z1), frame.toGeo(box.x1, box.z1)];
   const lats = corners.map((c) => c.lat), lons = corners.map((c) => c.lon);
   const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2;
@@ -417,14 +432,14 @@ export function prefetchZoom(lat, lon, R, maxZoom, maxPx = 4096, agree = 0.75) {
 }
 export function imageryTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150, agree = 0.75) {
   const z = prefetchZoom(lat, lon, R, maxZoom, maxPx, agree);
-  if (z == null || R - slack < 50) return [];
+  if (z == null || R - slack < 50 || !imageryUrl()) return [];
   const r = R - slack, cx = lonToPx(lon, z), cy = latToPx(lat, z);
   const mpp = metersPerPx(lat, z), rp = r / mpp, out = [];
   for (let tx = Math.floor((cx - rp) / 256); tx <= Math.floor((cx + rp) / 256); tx++) {
     for (let ty = Math.floor((cy - rp) / 256); ty <= Math.floor((cy + rp) / 256); ty++) {
       // the tile's nearest point to the centre must be inside the circle
       const nx = Math.max(tx * 256, Math.min(cx, tx * 256 + 256)), ny = Math.max(ty * 256, Math.min(cy, ty * 256 + 256));
-      if (Math.hypot(nx - cx, ny - cy) <= rp) out.push({ z, x: tx, y: ty, url: tileUrl(IMAGERY_URL, z, tx, ty) });
+      if (Math.hypot(nx - cx, ny - cy) <= rp) out.push({ z, x: tx, y: ty, url: tileUrl(imageryUrl(), z, tx, ty) });
     }
   }
   return out;
@@ -451,14 +466,15 @@ export function prefetch(urls, signal, priority = 'auto') {
 // lookup says where exactly: they cover the square of half-size R + slack, a handful of tiles.
 export function quickTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150, drop = 2) {
   const z = prefetchZoom(lat, lon, R, maxZoom, maxPx, 0.5);
-  if (z == null) return [];
+  if (z == null || !imageryUrl()) return [];
   const zl = z - drop, h = R * Math.SQRT2 + slack, mpp = metersPerPx(lat, zl);
   const cx = lonToPx(lon, zl), cy = latToPx(lat, zl), d = h / mpp, out = [];
-  for (let x = Math.floor((cx - d) / 256); x <= Math.floor((cx + d) / 256); x++) for (let y = Math.floor((cy - d) / 256); y <= Math.floor((cy + d) / 256); y++) out.push({ z: zl, x, y, url: tileUrl(IMAGERY_URL, zl, x, y) });
+  for (let x = Math.floor((cx - d) / 256); x <= Math.floor((cx + d) / 256); x++) for (let y = Math.floor((cy - d) / 256); y <= Math.floor((cy + d) / 256); y++) out.push({ z: zl, x, y, url: tileUrl(imageryUrl(), zl, x, y) });
   return out;
 }
 
 export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}, maxPx = 4096) {
+  const url = imageryUrl(); if (!url) return null;
   const { z, tx0, tx1, ty0, ty1 } = imageryTiles(frame, R, maxZoom, maxPx);
   const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -468,7 +484,7 @@ export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}
   let done = 0, ok = 0;
   const jobs = [];
   for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
-    jobs.push(loadImage(tileUrl(IMAGERY_URL, z, tx, ty), signal)
+    jobs.push(loadImage(tileUrl(url, z, tx, ty), signal)
       .then((img) => { g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256); ok++; })
       .catch(() => {})
       .finally(() => { done++; progress(`Satellite imagery ${Math.round((done / total) * 100)}%`); }));
@@ -489,6 +505,7 @@ function imageryUV(frame, z, tx0, ty0, W, H) {
 // up (1/16 of the downloads for drop 2), covering exactly the same extent, so it has the very same
 // uv and the sharp photo can later replace it in the same texture (Scene3D.sharpen) with no rebuild.
 export async function loadImageryQuick(frame, R, maxZoom, signal, maxPx = 4096, drop = 2) {
+  const url = imageryUrl(); if (!url) return null;
   const { z, tx0, tx1, ty0, ty1 } = imageryTiles(frame, R, maxZoom, maxPx);
   const zl = Math.max(0, z - drop), k = 1 << (z - zl);
   const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
@@ -499,7 +516,7 @@ export async function loadImageryQuick(frame, R, maxZoom, signal, maxPx = 4096, 
   let ok = 0;
   const jobs = [];
   for (const [lx, ly] of quickTiles(tx0, tx1, ty0, ty1, k)) {
-    jobs.push(loadImage(tileUrl(IMAGERY_URL, zl, lx, ly), signal, 12000, 'high').then((img) => { g.drawImage(img, lx * 256 - X0, ly * 256 - Y0); ok++; }).catch(() => {}));
+    jobs.push(loadImage(tileUrl(url, zl, lx, ly), signal, 12000, 'high').then((img) => { g.drawImage(img, lx * 256 - X0, ly * 256 - Y0); ok++; }).catch(() => {}));
   }
   await Promise.all(jobs);
   if (!ok) return null;
@@ -515,6 +532,7 @@ export function quickTiles(tx0, tx1, ty0, ty1, k) {
 // Place search (OpenStreetMap Nominatim). Called only on submit, at most once a second.
 let lastSearch = 0;
 export async function searchPlace(q, signal) {
+  if (!NET.nominatim) throw new OffInThisBuild('Place search');
   const wait = 1100 - (Date.now() - lastSearch);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastSearch = Date.now();

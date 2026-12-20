@@ -1,6 +1,7 @@
 // The crew layer: your skater profile, joining public or private sessions, the live feed and
 // ghost riders. Works today between tabs of one browser; goes online when net/config.js is set.
 import { isApp } from './appmode.js';
+import { linkFor } from './portal.js';
 import { backend, COLORS, NAME_RE } from './net/online.js';
 import { Session, MAX_PLAYERS, REACTIONS, QUICK, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
@@ -31,6 +32,8 @@ export class Crew {
     this.onParty = onParty || (() => {});     // joined or left a party (the page link changes)
     this.inPark = inPark || (() => true);
     this.session = null; this.info = null; this.party = null; this.here = null;
+    this.portal = null;           // on a game portal: { user: name|null, chatOff } (main.js, crazysdk.js)
+    this.spotOk = () => true;     // can this build load that park key? (portal builds: featured parks + Kickline City)
     this.ready = backend().then((b) => { this.b = b; b.onAuth = () => { this.renderCard(); this.listenInbox(); }; this.renderCard(); this.listenInbox(); this.wantLobby(); return b; });
   }
 
@@ -41,7 +44,7 @@ export class Crew {
   renderCard() {
     const el = $('skaterCard'); if (!el || !this.b) return;
     const p = this.b.me();
-    const tag = this.b.signedIn ? 'Signed in' : this.b.kind === 'online' && !isApp() ? 'Guest · sign in for friends' : isApp() ? 'Saved on this phone' : 'Guest';
+    const P = this.portal, tag = P ? (P.user ? 'CrazyGames account' : 'Guest · saved by CrazyGames') : this.b.signedIn ? 'Signed in' : this.b.kind === 'online' && !isApp() ? 'Guest · sign in for friends' : isApp() ? 'Saved on this phone' : 'Guest';
     el.innerHTML = `<button class="sk" id="skBtn"><i style="background:${esc(p.board_color)}"></i><b>${esc(p.skater_name)}</b><span>${tag}</span></button>`;
     $('skBtn').onclick = () => this.openSkater();
     this.renderPartyCard();
@@ -61,20 +64,21 @@ export class Crew {
   }
 
   openSkater() {
-    const p = this.b.me(), app = isApp(), online = this.b.kind === 'online' && !app;
+    const p = this.b.me(), app = isApp(), P = this.portal, online = this.b.kind === 'online' && !app && !P;
     $('skaterBody').innerHTML = `
       <label for="nameIn" style="font-size:14px;color:var(--dim)">Skater name</label>
-      <div class="invite"><input id="nameIn" maxlength="16" value="${esc(p.skater_name)}" autocomplete="off"><button class="btn" id="nameSave">Save</button></div>
+      ${P ? `<p style="margin:2px 0 6px"><b>${esc(p.skater_name)}</b></p>` : `<div class="invite"><input id="nameIn" maxlength="16" value="${esc(p.skater_name)}" autocomplete="off"><button class="btn" id="nameSave">Save</button></div>`}
       <p id="nameMsg" style="font-size:13px;color:var(--dim);min-height:1.2em;margin:4px 0"></p>
       <div style="font-size:14px;color:var(--dim)">Crew colour <span style="font-size:12px">(your name tag for friends; board and outfit are in the Locker)</span></div>
       <div class="swatches">${COLORS.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === p.board_color ? 'on' : ''}" aria-label="Colour ${c}"></button>`).join('')}</div>
       ${online ? (this.b.signedIn
         ? `<div class="row"><button class="btn" id="signOut">Sign out</button></div><div class="sec">Friends</div><div id="friendList" class="crew-list"></div><div class="invite"><input id="friendIn" placeholder="Add a friend by skater name"><button class="btn" id="friendAdd">Add</button></div>`
         : `<div class="sec">Create an account to add friends and keep your name, gear and achievements on every device</div>${GOOGLE_AUTH ? `<div class="row"><button class="btn go gbtn" id="googleGo"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button></div><div class="sec" style="margin-top:10px">Or use email</div>` : ''}<div class="invite"><input id="emailIn" type="email" placeholder="you@example.com"><button class="btn" id="emailGo">Email me a link</button></div>`)
+        : P ? `<p style="font-size:13px;color:var(--dim)">${P.user ? 'Your name comes from your CrazyGames account, and your progress is saved to it.' : 'Log in to CrazyGames to skate under your own name and keep your progress on every device. As a guest, it is saved in this browser.'}</p>`
         : app ? `<p style="font-size:13px;color:var(--dim)">Kickline Offline keeps your name, gear and progress on this phone. Accounts, friends and skating together are in Kickline on the web.</p>`
         : `<p style="font-size:13px;color:var(--dim)">Accounts and friends switch on when online play launches. Your name and colour are saved on this device until then.</p>`}`;
     const msg = (t) => { $('nameMsg').textContent = t; };
-    $('nameSave').onclick = async () => {
+    if ($('nameSave')) $('nameSave').onclick = async () => {
       const v = $('nameIn').value.trim();
       if (!NAME_RE.test(v)) return msg('3 to 16 letters, numbers, - or _');
       try { await this.b.saveProfile({ skater_name: v }); msg('Saved'); this.renderCard(); } catch (e) { msg(e.message); }
@@ -136,7 +140,7 @@ export class Crew {
   }
   renderLive() {
     const el = $('liveCard'); if (!el || !this.lobby) return;
-    const rooms = this.lobby.rooms();
+    const rooms = this.lobby.rooms().filter((r) => r.here || this.spotOk(r.key));
     const html = rooms.length ? `<div class="sec">Skating now</div><div class="live-list">${rooms.map((r) => `<button class="live${r.here ? ' here' : ''}" data-live="${esc(r.room)}" title="${r.here ? 'You\'re skating here' : `Skate ${esc(r.name)} with them`}"><i class="ldot"></i><b>${esc(r.name)}</b><span>${esc(ridersLine(r))}</span><em>${r.here ? 'You\'re here' : `${r.count} · Join`}</em></button>`).join('')}</div>` : '';
     if (html !== this.liveCardHTML) {
       this.liveCardHTML = html; el.innerHTML = html;
@@ -222,7 +226,7 @@ export class Crew {
     this.onParty(null);
     this.render(); this.renderPartyCard();
   }
-  partyLink() { return this.party ? `${location.href.split('#')[0]}#party/${this.party.code}` : ''; }
+  partyLink() { return this.party ? linkFor(`party/${this.party.code}`) : ''; }
 
   // a park finished loading here (mode 'free' or 'daily'). The leader takes the party along;
   // a member who loaded the party's park is "there" and joins its park room.
@@ -305,7 +309,7 @@ export class Crew {
   inviteLink() {
     if (!this.info || !this.info.invite) return '';
     const p = this.info.place;
-    return `${location.href.split('#')[0]}#join/${this.info.invite}/${p.lat.toFixed(5)},${p.lon.toFixed(5)}/${encodeURIComponent(p.key)}`;
+    return linkFor(`join/${this.info.invite}/${p.lat.toFixed(5)},${p.lon.toFixed(5)}/${encodeURIComponent(p.key)}`);
   }
 
   changed(what) {
@@ -355,7 +359,7 @@ export class Crew {
     if (bar.dataset.bound) return;
     bar.dataset.bound = '1';
     $('rbList').innerHTML = REACTIONS.map((e, i) => `<button class="rb-e" data-rb-react="${e}" aria-label="React ${e}" title="${e} (${i + 1})">${e}</button>`).join('')
-      + QUICK.map((q) => `<button class="rb-q" data-rb-say="${esc(q)}">${esc(q)}</button>`).join('');
+      + (this.portal && this.portal.chatOff ? '' : QUICK.map((q) => `<button class="rb-q" data-rb-say="${esc(q)}">${esc(q)}</button>`).join(''));
     $('rbOpen').onclick = () => $('rbList').classList.toggle('hide');
     $('rbList').querySelectorAll('[data-rb-react]').forEach((bt) => { bt.onclick = () => { this.quickReact(REACTIONS.indexOf(bt.dataset.rbReact)); $('rbList').classList.add('hide'); }; });
     $('rbList').querySelectorAll('[data-rb-say]').forEach((bt) => { bt.onclick = () => { this.quickSay(bt.dataset.rbSay); $('rbList').classList.add('hide'); }; });
