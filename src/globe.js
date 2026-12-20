@@ -1,5 +1,5 @@
 // The world picker: a 3D satellite globe (MapLibre) with skatepark pins, search and "skate here".
-import { IMAGERY_URL, TERRAIN_URL, parksInBBox, searchPlace } from './geodata.js';
+import { IMAGERY_URL, TERRAIN_URL, OSM_CREDIT_HTML, parksInBBox, searchPlace } from './geodata.js';
 import { FEATURED, snapFeatured } from './featured.js';
 
 const INDEX_URL = 'data/parks.json', CITIES_URL = 'data/cities.json';
@@ -49,8 +49,8 @@ export class Globe {
           sources: {
             sat: { type: 'raster', tiles: [IMAGERY_URL], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
             dem: { type: 'raster-dem', tiles: [TERRAIN_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen, AWS Open Data' },
-            parks: { type: 'geojson', data: EMPTY, attribution: '© OpenStreetMap contributors' },
-            world: { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 38, clusterMaxZoom: 10, attribution: '© OpenStreetMap contributors' },
+            parks: { type: 'geojson', data: EMPTY, attribution: OSM_CREDIT_HTML },
+            world: { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 38, clusterMaxZoom: 10, attribution: OSM_CREDIT_HTML },
             cities: { type: 'geojson', data: EMPTY, attribution: 'Cities: GeoNames' },
           },
           sky: { 'sky-color': '#5d8fd6', 'horizon-color': '#cfe0f2', 'fog-color': '#cfe0f2', 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.6, 12, 0] },

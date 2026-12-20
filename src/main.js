@@ -17,7 +17,7 @@ import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
-import { ATTRIBUTION } from './geodata.js';
+import { ATTRIBUTION_HTML } from './geodata.js';
 import { route, submitFor } from './keys.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
@@ -138,7 +138,7 @@ const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
 const daily = dailyChallenge(today, DAILY_POOL);
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
-$('attrib').textContent = ATTRIBUTION;
+$('attrib').innerHTML = ATTRIBUTION_HTML; // constant markup (credit links), no user text
 
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
 let city = null;                // the fictional city, built on demand
