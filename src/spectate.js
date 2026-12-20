@@ -31,13 +31,16 @@ export function wantsRide(inp) {
   return !!(inp && (inp.push || inp.brake || inp.ollie || inp.slide || inp.grab || inp.special || inp.press || Math.abs(inp.steer || 0) > 0.05 || (inp.dir && inp.dir !== 'n')));
 }
 
+export const GONE_WAIT = 1.5;   // s of real time a vanished rider is waited for (a dropped packet or two)
 export class Spectator {
-  constructor() { this.id = null; this.cam = new ChaseCam(); this.missing = 0; }
+  // clock: wall time in ms. The wait for a rider who vanished is real time: game steps are capped
+  // (0.05 s), so on a slow phone 1.5 s of game time was several seconds of a frozen camera
+  constructor(clock = () => performance.now()) { this.id = null; this.cam = new ChaseCam(); this.missing = 0; this.missAt = null; this.clock = clock; }
   get on() { return this.id !== null; }
   start(id, ghosts) {
     const g = ghosts.find((x) => x.id === id);
     if (!g) return false;
-    this.id = id; this.missing = 0;
+    this.id = id; this.missing = 0; this.missAt = null;
     this.cam.reset(g.s.yaw || 0);
     return true;
   }
@@ -58,11 +61,13 @@ export class Spectator {
     if (wantsRide(inp)) { this.stop(); return { stopped: 'ride' }; }
     const g = ghosts.find((x) => x.id === this.id);
     if (!g) {
-      this.missing += dt;
-      if (this.missing > 1.5) { this.stop(); return { stopped: 'gone' }; }
+      const now = this.clock();
+      if (this.missAt == null) this.missAt = now;
+      this.missing = (now - this.missAt) / 1000;
+      if (this.missing > GONE_WAIT) { this.stop(); return { stopped: 'gone' }; }
       return { hold: true };
     }
-    this.missing = 0;
+    this.missing = 0; this.missAt = null;
     const s = riderOf(g.s);
     const c = this.cam.update(dt, s, world, { mode: 0, fov: opts.fov || 70, touch: !!opts.touch });
     return { cam: c, ghost: g, doing: doingOf(g.s), name: g.name || 'Skater' };

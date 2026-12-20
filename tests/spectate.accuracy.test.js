@@ -77,19 +77,25 @@ test('cycling riders goes by name and wraps both ways', () => {
 
 test('riding hands the camera back at once; a rider who left is waited for 1.5 s, then given up', () => {
   const g = ghost('a', 'Sam');
-  const w = new Spectator(); w.start('a', [g]);
+  let wall = 0;
+  const w = new Spectator(() => wall); w.start('a', [g]);
   assert.deepEqual(w.update(1 / 60, [g], flat, { ...emptyInput(), push: true }), { stopped: 'ride' });
   assert.equal(w.on, false);
   assert.equal(w.update(1 / 60, [g], flat, emptyInput()), null, 'not watching: nothing');
   w.start('a', [g]);
   let r;
-  for (let i = 0; i < 14; i++) { r = w.update(0.1, [], flat, emptyInput()); assert.deepEqual(r, { hold: true }); }   // 1.4 s
+  for (let i = 0; i < 15; i++) { r = w.update(0.1, [], flat, emptyInput()); assert.deepEqual(r, { hold: true }); wall += 100; }   // 1.4 s
   assert.ok(w.update(1 / 60, [g], flat, emptyInput()).cam, 'they came back in time: still watching');
   let n = 0;
-  do { r = w.update(0.1, [], flat, emptyInput()); n++; } while (r && r.hold && n < 50);
+  do { r = w.update(0.1, [], flat, emptyInput()); n++; wall += 100; } while (r && r.hold && n < 50);
   assert.deepEqual(r, { stopped: 'gone' });
-  assert.ok(n >= 15 && n <= 16, `given up after ${n / 10} s`);
+  assert.ok(n >= 16 && n <= 17, `given up after ${(n - 1) / 10} s`);
   assert.equal(w.on, false);
+  // the wait is wall time: a slow phone (capped 0.05 s game steps, 4 frames a second) still gives up in 1.5 s
+  w.start('a', [g]); n = 0;
+  do { r = w.update(0.05, [], flat, emptyInput()); n++; wall += 250; } while (r && r.hold && n < 50);
+  assert.deepEqual(r, { stopped: 'gone' });
+  assert.ok((n - 1) * 0.25 >= 1.5 && (n - 1) * 0.25 <= 1.75, `slow phone: given up after ${(n - 1) * 0.25} s`);
 });
 
 test('crew.liveGhosts: the riders are posed once a frame, however many readers', () => {
