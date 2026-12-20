@@ -222,6 +222,17 @@ test('render: decks, shell and piers in a handful of draw calls, all casting sha
   assert.equal(ctx.L.kids.length, 0);
 });
 
+test('render: a long viaduct (thousands of segments) builds without running out of stack', () => {
+  // Coleman on a phone failed to load: the deck arrays were appended with push(...big)
+  const pts = []; for (let x = -1800; x <= 1800; x += 1.5) pts.push([x, 25 * Math.sin(x / 300)]);
+  const B = buildBridges({ around: [way(9, { highway: 'motorway', bridge: 'viaduct', layer: '2' }, pts)], local, roads: [street([[0, -150], [0, 150]])], radius: 2000 });
+  const ctx = { world: { size: 2000, base: () => 0 }, settings: { quality: 'low' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
+  Scene3D.prototype.buildBridges.call(ctx, { bridges: B });
+  const floats = ctx.L.kids.filter((m) => !m.isInstancedMesh).reduce((n, m) => n + m.geometry.attributes.position.array.length, 0);
+  assert.ok(floats > 300000, `a big deck (${floats} floats)`);
+  for (const m of ctx.L.kids) if (!m.isInstancedMesh) assert.ok(m.geometry.attributes.position.array.every(Number.isFinite));
+});
+
 // a real assembled level: park at the origin, an overpass to its north crossing a street
 function levelWithBridge() {
   const lat = 45.5, lon = -122.6, f = makeFrame(lat, lon, 0);

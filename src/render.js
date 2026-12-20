@@ -989,11 +989,13 @@ export class Scene3D {
     const w = this.world, low = this.settings && this.settings.quality === 'low';
     const ground = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 60;
+    const append = (a, b) => { for (let i = 0; i < b.length; i++) a.push(b[i]); };
     const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [];
     for (const d of B.decks) {
       if (d.line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
       const g = bridgeDeckGeometry(d, ground), t = d.kind === 'road' ? tp.road : tp.other;
-      t.pos.push(...g.top.pos); t.uv.push(...g.top.uv); sp.push(...g.shell.pos); sn.push(...g.shell.nrm);
+      // (append in a loop: push(...big) runs out of stack on a long bridge, Coleman on a phone did)
+      append(t.pos, g.top.pos); append(t.uv, g.top.uv); append(sp, g.shell.pos); append(sn, g.shell.nrm);
     }
     const mesh = (pos, uv, nrm, mat) => {
       if (!pos.length) return null;

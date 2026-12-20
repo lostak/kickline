@@ -316,6 +316,7 @@ async function skatePlace(p, mode) {
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
+    console.error('Kickline: could not load', p && p.name, e && e.stack || e);
     $('lStep').textContent = 'Could not load this place (' + (e.message || 'network') + '). Try again, or pick another park.';
     globeUp();
     return;
