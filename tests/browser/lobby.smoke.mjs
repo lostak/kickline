@@ -117,6 +117,21 @@ try {
   await B.waitForTimeout(800);
   const dM = await camToMe();
   assert.ok(dM < 12, `back to riding: camera ${dM.toFixed(1)} m from Bo`);
+  // Ana off screen: Bo turns his back on her and rolls away; a marker on the lower edge says "Ana",
+  // how far, and a tap on it gives the same card; Skate to brings him back next to her
+  await k(B, () => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0], s = k2.s, c = k2.scene.camera.position, fx = s.pos.x - c.x, fz = s.pos.z - c.z, f = Math.hypot(fx, fz) || 1; s.pos.x = gh.s.pos.x + fx / f * 16; s.pos.z = gh.s.pos.z + fz / f * 16; s.vel.x = s.vel.z = 0; });   // 16 m on along the way the camera looks
+  await B.waitForFunction(() => { const e = document.querySelector('#edgeRiders .er:not(.hide)'); return e && /Ana/.test(e.textContent); }, null, { timeout: 8000 });
+  await B.waitForTimeout(2500);                   // the camera swings round smoothly first
+  const mk = await k(B, () => { const e = document.querySelector('#edgeRiders .er:not(.hide)'), r = e.getBoundingClientRect(), c = document.getElementById('hCenter').getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, top: r.top, b: r.bottom, h: r.height, w: innerWidth, vh: innerHeight, clock: c.bottom }; });
+  if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/edge-marker.png' });
+  assert.match(mk.t, /Ana\s*\d+ m/, `marker text ${mk.t}`);
+  assert.ok(mk.l >= 0 && mk.r <= mk.w && mk.b <= mk.vh && mk.top > mk.clock && mk.top > mk.vh / 2 && mk.h >= 44, `marker on the lower part of the screen, below the clock, thumb-sized ${JSON.stringify(mk)}`);
+  await B.click('#edgeRiders .er:not(.hide)');
+  await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide') && document.getElementById('rpName').textContent === 'Ana', null, { timeout: 5000 });
+  await B.click('#rpGo');
+  await B.waitForTimeout(600);
+  const back = await k(B, () => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0]; return Math.hypot(gh.s.pos.x - k2.s.pos.x, gh.s.pos.z - k2.s.pos.z); });
+  assert.ok(back < 5, `Skate to from the card: ${back.toFixed(1)} m from Ana`);
   // the phone way in: skate over to Ana, tap her skater, a card says who it is with Watch / Skate to
   await k(B, () => { const k2 = window.__kickline; k2.crew.goTo([...k2.crew.session.peers.keys()][0]); });
   await B.waitForTimeout(1200);

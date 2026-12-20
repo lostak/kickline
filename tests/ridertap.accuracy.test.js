@@ -78,8 +78,60 @@ test('popAt: the card sits centred above the rider, stays on screen and flips be
 });
 
 test('ghostSpots: each shown ghost at chest height and at its name tag; hidden ghosts are left out', () => {
-  const mk = (x, vis = true) => ({ sk: { root: { position: { x, y: 1, z: 3 }, visible: vis } }, name: 'N' + x });
+  const mk = (x, vis = true) => ({ sk: { root: { position: { x, y: 1, z: 3 }, visible: vis } }, name: 'N' + x, color: '#f0a' });
   const sc = { ghosts: new Map([['a', mk(1)], ['b', mk(2, false)]]) };
-  assert.deepEqual(Scene3D.prototype.ghostSpots.call(sc), [{ id: 'a', name: 'N1', pos: { x: 1, y: 2, z: 3 }, tag: { x: 1, y: 3.3, z: 3 } }]);
+  assert.deepEqual(Scene3D.prototype.ghostSpots.call(sc), [{ id: 'a', name: 'N1', color: '#f0a', pos: { x: 1, y: 2, z: 3 }, tag: { x: 1, y: 3.3, z: 3 } }]);
   assert.deepEqual(Scene3D.prototype.ghostSpots.call({}), []);
+});
+
+const { edgeSpot, farText } = await import('../src/spectate.js');
+
+test('edgeSpot: no marker while a rider is on screen; off to the side it sits on that edge of the open box, pointing at them', () => {
+  const W = 412, H = 915, box = { l: 70, t: 280, r: 280, b: 680 };
+  assert.equal(edgeSpot({ x: 0.2, y: -0.3, z: 0.98 }, W, H, box), null, 'on screen');
+  assert.equal(edgeSpot(null, W, H, box), null);
+  assert.equal(edgeSpot({ x: NaN, y: 0, z: 0.5 }, W, H, box), null);
+  const cx = 175, cy = 480;
+  // far off to the right at the box's middle height: right edge, pointing right
+  const yMid = 1 - 2 * cy / H;
+  const r = edgeSpot({ x: 3, y: yMid, z: 0.99 }, W, H, box);
+  assert.ok(Math.abs(r.x - box.r) < 1e-6 && Math.abs(r.y - cy) < 1e-6 && Math.abs(r.angle) < 1e-6, JSON.stringify(r));
+  // up and left: on the box's outline, in the same direction as the rider from the box centre
+  const n = { x: -2, y: 2.5, z: 0.99 }, e = edgeSpot(n, W, H, box);
+  const tx = n.x * W / 2 + W / 2 - cx, ty = -n.y * H / 2 + H / 2 - cy;
+  assert.ok(Math.abs(Math.atan2(e.y - cy, e.x - cx) - Math.atan2(ty, tx)) < 1e-9, 'same direction');
+  const onEdge = Math.abs(e.x - box.l) < 1e-6 || Math.abs(e.x - box.r) < 1e-6 || Math.abs(e.y - box.t) < 1e-6 || Math.abs(e.y - box.b) < 1e-6;
+  assert.ok(onEdge && e.x >= box.l - 1e-6 && e.x <= box.r + 1e-6 && e.y >= box.t - 1e-6 && e.y <= box.b + 1e-6, JSON.stringify(e));
+});
+
+test('edgeSpot: a rider behind the camera shows on the lower edge, on the side they really are', () => {
+  const W = 412, H = 915, box = { l: 70, t: 280, r: 280, b: 680 };
+  // behind and to the LEFT of the camera projects (flipped) to the right in NDC with z > 1
+  const { screenOf } = view(W, H);
+  const q = screenOf({ x: -6, y: 2, z: 10 });
+  assert.ok(q.n.z > 1, 'behind the camera');
+  const e = edgeSpot(q.n, W, H, box);
+  assert.ok(e && e.behind, JSON.stringify(e));
+  assert.ok(e.x < (box.l + box.r) / 2, `left side (${e.x})`);
+  assert.equal(e.y, box.b, 'on the bottom edge');
+  assert.ok(e.angle > Math.PI / 2 && e.angle <= Math.PI, `arrow down and to the left (${e.angle})`);
+  // dead behind: bottom middle
+  const d = edgeSpot(screenOf({ x: 0, y: 2, z: 10 }).n, W, H, box);
+  assert.ok(Math.abs(d.y - box.b) < 1e-6 && Math.abs(d.x - 175) < 1e-6 && Math.abs(d.angle - Math.PI / 2) < 1e-6, JSON.stringify(d));
+  // every marker stays inside the box, whatever the direction
+  for (let a = 0; a < 360; a += 15) {
+    const p = { x: 40 * Math.cos(a * Math.PI / 180), y: 2, z: 40 * Math.sin(a * Math.PI / 180) };
+    const m = edgeSpot(screenOf(p).n, W, H, box);
+    if (m) assert.ok(m.x >= box.l - 1e-6 && m.x <= box.r + 1e-6 && m.y >= box.t - 1e-6 && m.y <= box.b + 1e-6, `${a}: ${JSON.stringify(m)}`);
+  }
+});
+
+test('farText: metres under a kilometre, then km with one decimal, none for nonsense', () => {
+  assert.equal(farText(0), '0 m');
+  assert.equal(farText(12.4), '12 m');
+  assert.equal(farText(999.4), '999 m');
+  assert.equal(farText(1234), '1.2 km');
+  assert.equal(farText(15400), '15 km');
+  assert.equal(farText(-1), '');
+  assert.equal(farText(NaN), '');
 });

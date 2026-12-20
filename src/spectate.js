@@ -99,3 +99,34 @@ export function popAt(q, w, h, vw, vh, m = 8) {
   y = Math.max(m, Math.min(vh - m - h, y));
   return { x, y };
 }
+
+// ---- friends off screen ----
+// In a real-map park your friend is often round a corner or behind you. A small marker on the edge of
+// the open part of the screen (box: clear of the HUD cards and the thumb controls) points the way,
+// with their name and how far. n = the rider's NDC from the camera (x, y in -1..1 on screen, z > 1
+// behind the camera), vw/vh the viewport. Returns null while they're on screen (their tag shows).
+export function edgeSpot(n, vw, vh, box) {
+  if (!n || !Number.isFinite(n.x) || !Number.isFinite(n.y)) return null;
+  const behind = n.z > 1;
+  if (!behind && Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1) return null;
+  const cx = (box.l + box.r) / 2, cy = (box.t + box.b) / 2;
+  // someone behind you: on the bottom edge ("turn round"), to the side they're on (behind the camera
+  // the projection comes out mirrored, so -x is their real side), the arrow leaning that way
+  if (behind) {
+    const sx = Math.max(-1, Math.min(1, -n.x));
+    return { x: cx + sx * (box.r - box.l) / 2, y: box.b, angle: Math.atan2(1, sx), behind };
+  }
+  const x = n.x, y = n.y;
+  // the way to them, in screen pixels from the box's centre
+  const dx = x * vw / 2 + vw / 2 - cx, dy = -y * vh / 2 + vh / 2 - cy;
+  const hw = Math.max(1, (box.r - box.l) / 2), hh = Math.max(1, (box.b - box.t) / 2);
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (ax < 1e-6 && ay < 1e-6) return { x: cx, y: box.b, angle: Math.PI / 2, behind };
+  const t = Math.min(ax > 1e-6 ? hw / ax : Infinity, ay > 1e-6 ? hh / ay : Infinity);
+  return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx), behind };
+}
+// "12 m", "140 m", "1.2 km"
+export function farText(m) {
+  if (!(m >= 0)) return '';
+  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+}

@@ -334,6 +334,15 @@ try {
       const others = [...document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools button, #stick, #tbtns button')].filter((e) => window.__shown(e));
       for (const m of mine) for (const o of others) if (window.__overlap(m, o)) out.push(`${window.__name(m)} overlaps ${window.__name(o)}`);
       if (window.__overlap(tag, rb)) out.push('#crewTag overlaps #reactBar');
+      // the open react list (6 reactions + quick phrases) stays clear of the tools and thumb controls
+      const list = document.getElementById('rbList'), lw = list && list.className, lh = list && list.innerHTML;
+      if (list) {
+        list.classList.remove('hide');
+        if (!list.children.length) list.innerHTML = '<button class="rb-e">🔥</button>'.repeat(6) + ['Nice!', 'Again!', 'Follow me', 'Watch this', 'Race you', 'gg'].map((q) => `<button class="rb-q">${q}</button>`).join('');
+        for (const o of [...document.querySelectorAll('#tools button, #stick, #tbtns button')].filter((e) => window.__shown(e))) if (window.__overlap(list, o)) out.push(`#rbList overlaps ${window.__name(o)} ${JSON.stringify([list.getBoundingClientRect(), o.getBoundingClientRect()].map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round)))}`);
+        const lr = list.getBoundingClientRect(); if (lr.right > innerWidth) out.push('#rbList off screen');
+        list.className = lw; list.innerHTML = lh;
+      }
       const r = tag.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) out.push('#crewTag off screen');
       tag.className = was[0]; tag.innerHTML = was[1]; rb.className = was[2];
       return out;

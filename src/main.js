@@ -1,7 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
 import { ChaseCam } from './camera.js';
-import { Spectator, pickRider, isTap, popAt } from './spectate.js';
+import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -1043,6 +1043,55 @@ $('c').addEventListener('pointerup', (e) => {
   if (watch.on) { if (watch.id !== id) { watch.start(id, crew.liveGhosts(level && level.world)); watchShown = ''; } return; }
   showRiderPop(id, up.x, up.y);
 });
+// friends off screen: a marker on the edge of the open part of the screen points the way (name,
+// how far); tap it for the same card. The open part = clear of the HUD cards and thumb controls.
+let edgeBox = null, edgeBoxAt = 0, edgeAt = 0;
+const edgeEls = new Map();
+function openBox() {
+  const vw = innerWidth, vh = innerHeight, box = { l: 8, t: 8, r: vw - 8, b: vh - 8 };
+  for (const el of document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools, #stick, #tbtns')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+    if (r.height > vh * 0.4 && r.left > vw * 0.6) box.r = Math.min(box.r, r.left - 8);          // a side column of tools
+    else if (r.top < vh * 0.35 && r.bottom < vh * 0.6) box.t = Math.max(box.t, r.bottom + 8);   // cards along the top
+    else if (r.top > vh * 0.45) box.b = Math.min(box.b, r.top - 8);                              // thumb controls / tool row
+  }
+  if (box.b - box.t < 80) { box.t = vh * 0.3; box.b = vh * 0.7; }
+  return box;
+}
+function hideEdges() { for (const el of edgeEls.values()) el.classList.add('hide'); }
+function riderEdges(now) {
+  const show = g.view === 'play' && !g.replay && !watch.on && crew.session && crew.session.peers && crew.session.peers.size && !anyModal();
+  if (!show) { if (edgeEls.size) hideEdges(); return; }
+  if (now - edgeAt < 66) return;                   // 15 times a second is plenty for a pointer
+  edgeAt = now;
+  if (!edgeBox || now - edgeBoxAt > 1000) { edgeBox = openBox(); edgeBoxAt = now; }
+  const vw = innerWidth, vh = innerHeight, mw = 62, mh = 24;   // half a marker: it sits inside the box
+  const inner = { l: edgeBox.l + mw, t: edgeBox.t + mh, r: Math.max(edgeBox.l + mw, edgeBox.r - mw), b: Math.max(edgeBox.t + mh, edgeBox.b - mh) };
+  const seen = new Set(), spots = scene.ghostSpots();
+  for (const sp of spots) {
+    const q = scene.screenOf(sp.pos), e = q && edgeSpot(q.n, vw, vh, inner);
+    let el = edgeEls.get(sp.id);
+    if (!e) { if (el) el.classList.add('hide'); continue; }
+    seen.add(sp.id);
+    if (!el) {
+      el = document.createElement('button');
+      el.type = 'button'; el.className = 'er hide';
+      el.innerHTML = '<i aria-hidden="true"><svg viewBox="0 0 12 12" width="13" height="13"><path d="M2 1.5 11 6 2 10.5 4.6 6z" fill="currentColor"/></svg></i><b></b><span></span>';
+      el.onclick = () => { const r = el.getBoundingClientRect(); showRiderPop(sp.id, r.left + r.width / 2, r.top); };
+      $('edgeRiders').appendChild(el); edgeEls.set(sp.id, el);
+    }
+    const d = Math.hypot(sp.pos.x - s.pos.x, sp.pos.z - s.pos.z), far = farText(d < 100 ? Math.round(d) : Math.round(d / 10) * 10);
+    const name = sp.name || 'Skater';
+    if (el.dataset.k !== name + far) { el.dataset.k = name + far; el.children[1].textContent = name; el.children[2].textContent = far; el.setAttribute('aria-label', `${name}, ${far} away`); }
+    el.style.setProperty('--c', sp.color || '#58c4ff');
+    el.style.transform = `translate(${Math.round(e.x)}px,${Math.round(e.y)}px) translate(-50%,-50%)`;
+    el.children[0].style.transform = `rotate(${e.angle.toFixed(2)}rad)`;
+    el.classList.remove('hide');
+  }
+  for (const [id, el] of edgeEls) if (!seen.has(id)) { if (!spots.some((x) => x.id === id)) { el.remove(); edgeEls.delete(id); } else el.classList.add('hide'); }
+}
+addEventListener('resize', () => { edgeBox = null; });
 $('rpWatch').onclick = () => { const id = popId; hideRiderPop(); if (id) startWatch(id); };
 $('rpGo').onclick = () => { const id = popId; hideRiderPop(); if (id) crew.goTo(id); };
 
@@ -1137,6 +1186,7 @@ function frame(now) {
     } else stepClock.reset();
     scene.updateSkater(view, skDt);
     crew.tick(s, dt, level.world);
+    riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;
