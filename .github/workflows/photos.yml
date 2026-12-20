@@ -2,7 +2,8 @@ name: Bake park photos (portal builds)
 # Commercially clean aerial photos for the featured parks (data/imagery/<id>.jpg + .json), made with
 # Dirtline's shared imagery bake (lostak/dirtline scripts/bake-imagery.mjs + scripts/imagery/sources.json:
 # USGS NAIP, national orthophotos; never Esri). Only portal builds use them (src/bakedphoto.js).
-# Photos change rarely (NAIP is reflown every 2-3 years): run by hand, not on a schedule.
+# Photos change rarely (NAIP is reflown every 2-3 years): run by hand, not on a schedule. They are
+# published as the "photos" release (not committed): the portal workflow downloads them for its build.
 on:
   workflow_dispatch:
     inputs:
@@ -42,11 +43,15 @@ jobs:
         run: node scripts/photos.mjs keep data/imagery && ls -l data/imagery | tail -n +2 | awk '{s+=$5} END {print s/1048576 " MB"}'
       - name: Check
         run: node --test tests/photos.accuracy.test.js tests/bakedphoto.accuracy.test.js tests/portal.accuracy.test.js
-      - name: Commit
+      - name: Publish (release "photos"; portal builds download it, the repo and Pages stay small)
+        env: { GH_TOKEN: '${{ github.token }}', IDS: '${{ inputs.ids }}', REF: '${{ inputs.dirtline_ref }}' }
         run: |
-          git config user.name "kickline-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/imagery
-          git diff --cached --quiet && exit 0
-          git commit -m "Bake featured parks' photos for portal builds"
-          for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 5; done; exit 1
+          # a partial run (ids given) adds to / replaces in the published set instead of replacing it
+          if [ -n "$IDS" ] && curl -sfL -o /tmp/prev.tar.gz https://github.com/lostak/kickline/releases/download/photos/kickline-photos.tar.gz; then
+            mkdir -p /tmp/prev && tar xzf /tmp/prev.tar.gz -C /tmp/prev && cp -n /tmp/prev/* data/imagery/ 2>/dev/null || true
+          fi
+          tar czf kickline-photos.tar.gz -C data/imagery .
+          ls -l kickline-photos.tar.gz; ls data/imagery | grep -c json
+          gh release view photos >/dev/null 2>&1 || gh release create photos --prerelease --title "Kickline park photos (portal builds)" --notes "Commercially clean aerial photos of the featured parks (data/imagery), made by .github/workflows/photos.yml."
+          gh release upload photos kickline-photos.tar.gz --clobber
+          gh release edit photos --notes "$(ls data/imagery | grep -c json) park photos, baked $(date -u +%Y-%m-%d) with lostak/dirtline@$REF. Sources and licences are in each <id>.json."
