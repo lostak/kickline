@@ -252,14 +252,14 @@ export class Traffic {
     // whoever is in the way: the car in front, or somebody on a board
     const cand = [];
     for (const o of this.cars) if (o !== c && (o.x - c.x) * c.dx + (o.z - c.z) * c.dz > -3 && Math.abs(o.x - c.x) < look && Math.abs(o.z - c.z) < look) cand.push({ x: o.x, z: o.z, r: 1.45, back: half + o.len / 2 + HEAD, v: Math.max(0, o.v * (o.dx * c.dx + o.dz * c.dz)), o });
-    for (const p of riders) if (!p.towed) for (const q of [0, 0.5]) { const x = p.x + (p.vx || 0) * q, z = p.z + (p.vz || 0) * q; if (Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: GAP, back: half + 1.8, v: 0, rider: true }); }
+    for (const p of riders) if (!p.towed) for (const q of [0, 0.5]) { const x = p.x + (p.vx || 0) * q, z = p.z + (p.vz || 0) * q; if (Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: GAP, back: half + 1.8, v: 0, rider: true, walking: p.walking }); }
     if (cand.length) for (let d = 0.5; d < look; d += 1.2) {
       const p = this.along(c, c.s + d); let any = false;
       for (let i = cand.length - 1; i >= 0; i--) {
         const q = cand[i], ex = q.x - p.x, ez = q.z - p.z, a = ex * p.dx + ez * p.dz;
         if (Math.abs(-ex * p.dz + ez * p.dx) > q.r || a < -0.6 || a > 0.6) { any = true; continue; }
         const gap = d + a - q.back;
-        if (q.rider) { if (gap < 2) hard = true; if (gap < 6) c.blocked = 'rider'; stopIn(gap, gap < 8 ? HARD * 0.8 : SOFT); if (Math.sqrt(Math.max(0, 2 * HARD * 0.8 * gap)) < c.v) hard = true; } else if (!(c.ghost > 0)) { want = Math.min(want, gap > 0 ? Math.sqrt(q.v * q.v + 2 * SOFT * gap) : q.v * 0.6); if (gap < 0.3 && q.v < 0.3) want = 0; if (c.v > q.v + 1 && c.v * c.v - q.v * q.v > 2 * SOFT * 1.5 * gap) hard = true; if (gap < 3 && c.v < 0.5 && !c.blocked) c.blocked = 'car'; }
+        if (q.rider) { if (gap < 2) hard = true; if (gap < 6) c.blocked = q.walking ? 'walker' : 'rider'; stopIn(gap, gap < 8 ? HARD * 0.8 : SOFT); if (Math.sqrt(Math.max(0, 2 * HARD * 0.8 * gap)) < c.v) hard = true; } else if (!(c.ghost > 0)) { want = Math.min(want, gap > 0 ? Math.sqrt(q.v * q.v + 2 * SOFT * gap) : q.v * 0.6); if (gap < 0.3 && q.v < 0.3) want = 0; if (c.v > q.v + 1 && c.v * c.v - q.v * q.v > 2 * SOFT * 1.5 * gap) hard = true; if (gap < 3 && c.v < 0.5 && !c.blocked) c.blocked = 'car'; }
         cand.splice(i, 1);
       }
       if (!any && !cand.length) break;
@@ -267,7 +267,7 @@ export class Traffic {
     const v0 = c.v; c.v = Math.max(0, c.v + Math.max(-(hard ? HARD : SOFT * 1.7) * dt, Math.min(ACC * dt, want - c.v)));
     c.brake = c.v < v0 - 0.4 * dt || c.v < 0.3;
     // gridlock never lasts: after a while the oldest one squeezes past
-    c.stuck = c.v < 0.2 && c.blocked !== 'rider' ? c.stuck + dt : 0; if (c.stuck > 40) { c.ghost = 4; c.stuck = 0; } if (c.ghost > 0) c.ghost -= dt;
+    c.stuck = c.v < 0.2 && c.blocked !== 'rider' && c.blocked !== 'walker' ? c.stuck + dt : 0; if (c.stuck > 40) { c.ghost = 4; c.stuck = 0; } if (c.ghost > 0) c.ghost -= dt;
     c.s += (c.v + v0) / 2 * dt;
     while (c.s >= c.segs[0].tr.len) {
       const done = c.segs.length === 1; if (done) { c.s = c.segs[0].tr.len; c.done = true; this.free(c); break; }

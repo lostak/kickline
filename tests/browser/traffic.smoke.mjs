@@ -1,6 +1,6 @@
 // Traffic smoke test: a real park's streets on a phone, offline from its baked map. Cars start after the
 // park is up, move, and are on the screen; one stops for a rider standing in its lane; one that can't
-// knocks them down; holding GRAB behind a bumper gives a tow that scores; the setting takes them away.
+// knocks them down; people walk the sidewalks and jump back from a skater; holding GRAB behind a bumper gives a tow that scores; the setting takes them away.
 // Run: npm run test:browser
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -42,6 +42,18 @@ try {
   const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.length, n: t.body.count, cars: window.__kickline.cars.cars.length }; });
   assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw));
 
+  // and people walk the sidewalks, everybody in two draw calls
+  await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 30000 });
+  const ps = await k(() => window.__kickline.folk.folk.map((w) => [w.x, w.z, w.phase]));
+  await page.waitForFunction((was) => window.__kickline.folk.folk.filter((w, i) => Math.hypot(w.x - was[i][0], w.z - was[i][1]) > 1 && w.phase !== was[i][2]).length >= 4, ps, { timeout: 30000 });
+  const crowd = await k(() => { const v = window.__kickline.scene.people; return { meshes: v.root.children.length, n: v.mesh.count, folk: window.__kickline.folk.folk.length }; });
+  assert.ok(crowd.meshes === 2 && crowd.n === crowd.folk && crowd.folk <= 12, JSON.stringify(crowd));
+  // roll right into one: they shout and jump back, you lose your speed but stay on the board
+  await k(() => { const K = window.__kickline, w = K.folk.folk.find((q) => !q.hop) || K.folk.folk[0], s = K.s, x = w.x - w.dx * 0.3, z = w.z - w.dz * 0.3; document.getElementById('toast').textContent = ''; s.pos = { x, y: K.level.world.height(x, z), z }; s.yaw = Math.atan2(w.dx, w.dz); s.vel = { x: w.dx * 5, y: 0, z: w.dz * 5 }; s.bail = 0; s.grounded = true; s.air = null; s.grind = null; s.manual = null; window.__who = w; });
+  await page.waitForFunction(() => /Watch it|Hey|Sorry/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+  const met = await k(() => ({ alarm: window.__who.alarm, bail: window.__kickline.s.bail, v: Math.hypot(window.__kickline.s.vel.x, window.__kickline.s.vel.z) }));
+  assert.ok(met.alarm > 0.2 && met.bail <= 0 && met.v < 3.5, JSON.stringify(met));
+
   // stand in a lane well ahead of a moving car: it stops short and waits
   const pick = (gap) => k((g2) => {
     const K = window.__kickline, T = K.cars, w = K.level.world;
@@ -82,7 +94,7 @@ try {
 
   // the switch in Settings
   await k(() => { const e = document.getElementById('sCars'); e.checked = false; e.dispatchEvent(new Event('input')); });
-  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic, null, { timeout: 10000 });
+  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 10000 });
   assert.deepEqual(errors, []);
-  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1) }));
+  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1) }));
 } finally { await browser.close(); srv.close(); }

@@ -23,6 +23,8 @@ import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
+import { footNet, People, bump } from './people.js';
+import { makeBlocker } from './canopy.js';
 import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML } from './geodata.js';
@@ -766,26 +768,33 @@ function readInput(dt = 0) {
 
 // ---------------- traffic (drive.js) ----------------
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
-let cars = null, tow = null, horn = 0, carHint = false;
-const CARS = { low: 12, medium: 18, high: 28 };
+let cars = null, folk = null, tow = null, horn = 0, carHint = false, sorry = 0;
+const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
 function driveCars(dt, inp) {
   const L = level, geo = L.geo, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
-  if (cars && (cars.level !== L || !want)) { cars = null; tow = null; scene.setTraffic(0); sound.cars(0); }
+  if (cars && (cars.level !== L || !want)) { cars = null; folk = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
     cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos }); cars.level = L;
     scene.setTraffic(cars.cars.length);
+    return;                                          // (people a frame or two later: never both in one frame)
   }
+  if (!folk) startFolk(L, geo);
   const riders = [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
   for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
-  cars.step(dt, { t: Date.now(), riders, focus: s.pos });
+  const now = Date.now();
+  folk.step(dt, { t: now, riders: tow ? riders.slice(1) : riders, cars: cars.cars, focus: s.pos });
+  // cars give way to whoever is on the crossing
+  cars.step(dt, { t: now, riders: riders.concat(folk.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true }))), focus: s.pos });
+  scene.drawPeople(folk.folk);
   scene.drawTraffic(cars.cars);
   sound.cars(loudness(cars.cars, s.pos));
   horn -= dt;
   if (horn <= 0 && cars.cars.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
   if (s.bail > 0 || g.view !== 'play') return;
+  bumpFolk(dt);
   if (!tow) {
     const b = s.grounded && !s.walk && !s.grind && bumper(cars.cars, s.pos, forward(s.yaw));
     if (b && !carHint) { carHint = true; toast(msg('skitch', CTL)); }
@@ -805,6 +814,18 @@ function driveCars(dt, inp) {
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
   handle(knock(s, c.v > 2 ? 'Hit by a car' : 'Ran into a car', { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+}
+function startFolk(L, geo) {
+  const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
+  const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
+  folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos });
+  scene.setPeople(folk.folk.length);
+}
+// Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)
+function bumpFolk(dt) {
+  sorry -= dt;
+  const w = !s.walk && s.grounded && folk && bump(folk.folk, s.pos); if (!w || sorry > 0) return;
+  sorry = 1.5; w.alarm = 1; s.vel.x *= 0.35; s.vel.z *= 0.35; sound.stall(); toast(['Watch it!', 'Hey!', 'Sorry!'][Math.floor(Math.random() * 3)], '');
 }
 function letGo() {
   const t = tow.t; tow = null; g.live = null; combo.hold = false;
@@ -1418,4 +1439,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

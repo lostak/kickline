@@ -1,5 +1,6 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { TrafficView } from './trafficview.js';
+import { PeopleView } from './peopleview.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -599,7 +600,7 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.carParts = null;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1172,6 +1173,14 @@ export class Scene3D {
     this.traffic = new TrafficView({ ...this.carKit(), max }); lampAll(this.traffic.root);
     this.L.add(this.traffic.root);
   }
+  // People on the sidewalks (people.js, peopleview.js)
+  setPeople(max) {
+    if (this.people) { this.L.remove(this.people.root); this.people = null; }
+    if (!max) return;
+    this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); lampAll(this.people.root);
+    this.L.add(this.people.root);
+  }
+  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = (x, z) => this.world.height(x, z))); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); }
 
   carKit() {
