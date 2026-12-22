@@ -406,9 +406,10 @@ async function skatePlace(p, mode) {
       });
     }
     // the neighbourhood arrives after you've started skating
+    if (!lv.surroundP) level.geo.settled = true;
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); } });
+      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -781,7 +782,8 @@ function driveCars(dt, inp) {
     scene.setTraffic(CARS.high);
     return;                                          // (people a frame or two later: never both in one frame)
   }
-  if (!folk) startFolk(L, geo);
+  // (people wait for the footpaths, which come with the neighbourhood)
+  if (!folk || (folk.early && (geo.settled || g.sessionT > 12))) startFolk(L, geo);
   const riders = [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
   for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
   const now = Date.now(), ses = crew.session && crew.session.joined ? crew.session : null, tick = performance.now();
@@ -832,8 +834,9 @@ function meetStreet(dt, inp, C, F) {
   handle(knock(s, c.v > 2 ? 'Hit by a car' : 'Ran into a car', { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 function startFolk(L, geo) {
+  if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high); return; }
   const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
-  const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
+  const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
   folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos });
   scene.setPeople(FOLK.high);
 }

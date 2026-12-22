@@ -10,6 +10,7 @@ import { buildStreets, SIDEWALK_W } from './streets.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railLines } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
+import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
@@ -302,7 +303,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     surroundP = Promise.all([tilesP, farP]).then(([tiles, far]) => {
       const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000 }) : null;
       const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
-      return sb || far || water ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water } : null;
+      const paths = tiles ? placePaths(lvl, tiles, { radius, water }) : [];
+      return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths } : null;
     }).catch(() => null);
   }
   progress('Satellite imagery');
@@ -366,6 +368,11 @@ export function placeWater(lvl, tiles, { R, radius }) {
       dry: { polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + SIDEWALK_W + 0.6 }))) },
     });
   } catch (e) { console.error('water', e.stack || e); return null; }
+}
+
+// Footpaths and promenades around the park (paths.js)
+export function placePaths(lvl, tiles, { radius, water = null }) {
+  try { return footpaths(tiles, lvl.frame, { R: radius - 6, poly: lvl.poly, buildings: lvl.buildings, roads: lvl.roads, depth: water ? water.depth : undefined }); } catch (e) { console.error('paths', e.stack || e); return []; }
 }
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).

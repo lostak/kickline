@@ -9,6 +9,7 @@
 import { makeBlocker } from './canopy.js';
 import { offset, track, at } from './drive.js';
 import { SIDEWALK_W } from './streets.js';
+import { pathPieces } from './paths.js';
 import { signalPhase } from './streetscape.js';
 
 export const LANE = SIDEWALK_W * 0.52;       // how far from the curb people walk, metres
@@ -18,7 +19,7 @@ const STEP = 1.5, MIN = 7, NEAR = 42, KEEP = 125;
 // Sidewalk paths: the line LANE metres behind each curb, cut where another street crosses or something is
 // in the way; ends are joined round the corner, and across the street.
 // `paved(x, z)`: is there really sidewalk here? Paths go only where there is, over gaps of a step or two.
-export function footNet(roads, { R = 200, blocked = () => false, paved = () => true, signals = [] } = {}) {
+export function footNet(roads, { R = 200, blocked = () => false, paved = () => true, signals = [], trails = [] } = {}) {
   const street = makeBlocker({ segs: (roads || []).flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.35 }))) });
   const paths = [];
   for (const r of roads || []) {
@@ -31,6 +32,8 @@ export function footNet(roads, { R = 200, blocked = () => false, paved = () => t
       flush();
     }
   }
+  // footpaths: the whole width is theirs
+  for (const w of pathPieces(trails)) { const p = track(w.pts); if (p.len > 2.5 && w.pts.every((q) => Math.hypot(q.x, q.z) < R)) paths.push({ tr: p, hw: w.hw, trail: true, ends: [[], []] }); }
   const ends = paths.flatMap((p) => [0, 1].map((e) => { const q = p.tr.pts[e ? p.tr.pts.length - 1 : 0]; return { p, e, x: q.x, z: q.z }; }));
   for (const a of ends) for (const b of ends) {
     if (a.p === b.p && a.e === b.e) continue;

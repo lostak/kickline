@@ -19,9 +19,9 @@ export function personGeometry(low = false) {
     add(limb(x * 0.92, 0, HIP - 0.01, HIP - THIGH - 0.02, 0.092, 0.066), LEGS, THIGH_L + s);
     add(limb(x, 0, HIP - THIGH + 0.02, 0.07, 0.066, 0.05), LEGS, SHIN_L + s);
     add(new THREE.BoxGeometry(0.095, 0.085, 0.26).translate(x, 0.043, 0.055), SHOE, SHIN_L + s);
-    add(new THREE.SphereGeometry(0.066, n, low ? 2 : 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(ax * 0.96, SHOULDER - 0.012, 0), TOP, ARM_L + s);
-    add(limb(ax * 0.96, 0, SHOULDER - 0.01, 1.0, 0.066, 0.046), TOP, ARM_L + s);
-    add(limb(ax, 0.01, 1.01, 0.8, 0.034, 0.03), SKIN, ARM_L + s);
+    add(new THREE.SphereGeometry(0.058, n, low ? 2 : 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(ax * 0.92, SHOULDER - 0.012, 0), TOP, ARM_L + s);
+    add(limb(ax * 0.92, 0, SHOULDER - 0.01, 1.0, 0.058, 0.044), TOP, ARM_L + s);
+    add(limb(ax * 0.92, 0.01, 1.01, 0.8, 0.034, 0.03), SKIN, ARM_L + s);
   }
   add(new THREE.CylinderGeometry(1, 0.86, 0.2, low ? 6 : 10).scale(0.158, 1, 0.113).translate(0, 0.9, 0), LEGS, BODY);
   const torso = [[0.875, 0.182, 0.13], [1.06, 0.15, 0.105], [1.26, 0.19, 0.12], [1.42, 0.2, 0.11], [1.49, 0.07, 0.065]], T = low ? 6 : 10;

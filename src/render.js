@@ -1,6 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
+import { pathMesh } from './paths.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -619,6 +620,7 @@ export class Scene3D {
       this.buildTraffic(level.geo);
       this.buildFurniture(level.geo);
       this.buildStreetBits(level.geo);
+      if (level.geo.surround) this.buildPaths(level.geo.surround.paths);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
       this.buildEdge();
@@ -896,6 +898,7 @@ export class Scene3D {
       far.position.y = y; this.L.add(far); this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
     }
     this.buildSurround(S);
+    this.buildPaths(S.paths);
     lampAll(this.L);
     this.applySettings(this.settings);
   }
@@ -1455,6 +1458,21 @@ export class Scene3D {
       mm.receiveShadow = true; mm.renderOrder = 2;
       this.L.add(mm);
     }
+  }
+
+  // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
+  buildPaths(paths) {
+    if (!paths || !paths.length) return;
+    const w = this.world, { pos, col, idx } = pathMesh(paths, (x, z) => (w.base ? w.base(x, z) : 0));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kH(floor(p * 60.0)) - 0.5) * 0.1; }`);
+    };
+    mat.customProgramCacheKey = () => 'paths';
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'paths'; this.L.add(m);
   }
 
   buildFootprint(geo) {
