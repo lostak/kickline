@@ -174,6 +174,11 @@ async function act(page, sel, how) {
   const a = await sig(page);
   await press(page, sel, how);
   await page.waitForTimeout(350);
+  // a button that opens a park: what it does is what you see once the park is up, however slow the machine
+  if (await page.evaluate(() => !document.getElementById('loading').classList.contains('hide'))) {
+    await page.waitForFunction(() => document.getElementById('loading').classList.contains('hide'), null, { timeout: 45000 }).catch(() => {});
+    await page.waitForTimeout(200);
+  }
   return effect(a, await sig(page));
 }
 
