@@ -44,8 +44,10 @@ try {
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
   await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 });
   // the first check learns every file the page used and keeps them
+  // (the game asks for a check of its own a few seconds into play, and its answer, 'skipped, checked just
+  // now', can come in ahead of ours: a forced check never skips, so that one isn't the answer to wait for)
   const ask = (force) => page.evaluate((force) => new Promise((ok) => {
-    navigator.serviceWorker.addEventListener('message', function f(e) { if (e.data.type === 'checked') { navigator.serviceWorker.removeEventListener('message', f); ok(e.data); } });
+    navigator.serviceWorker.addEventListener('message', function f(e) { if (e.data.type === 'checked' && !(force && e.data.skipped)) { navigator.serviceWorker.removeEventListener('message', f); ok(e.data); } });
     const urls = [location.href.split('#')[0], ...performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin))];
     navigator.serviceWorker.controller.postMessage({ type: 'check', urls, force });
   }), force);
