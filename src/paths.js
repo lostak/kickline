@@ -60,3 +60,26 @@ export function pathMesh(paths, y) {
   }
   return { pos, col, idx };
 }
+
+// Where a tree (or anything standing) goes when the paving runs through it: out to the path's edge, on the
+// side it's on. The map has the trees right; how wide a path is, is a guess. (x, z) → { x, z } or null (fine).
+export function besidePaths(paths, gap = 0.45) {
+  const cell = 6, grid = new Map(), K = (x, z) => Math.floor(x / cell) * 65536 + Math.floor(z / cell);
+  for (const w of paths || []) for (let i = 1; i < w.pts.length; i++) {
+    const a = w.pts[i - 1], b = w.pts[i], pad = w.hw + gap, seen = new Set();
+    for (let x = Math.min(a.x, b.x) - pad; x < Math.max(a.x, b.x) + pad + cell; x += cell) for (let z = Math.min(a.z, b.z) - pad; z < Math.max(a.z, b.z) + pad + cell; z += cell) { const k = K(x, z); if (!seen.has(k)) { seen.add(k); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ a, b, pad }); } }
+  }
+  const worst = (x, z) => {
+    let best = null;
+    for (const { a, b, pad } of grid.get(K(x, z)) || []) {
+      const ex = b.x - a.x, ez = b.z - a.z, l = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l)), nx = x - a.x - ex * t, nz = z - a.z - ez * t, d = Math.hypot(nx, nz), over = pad - d;
+      if (over > 1e-6 && (!best || over > best.over)) best = d > 0.02 ? { over, x: nx / d, z: nz / d } : { over, x: -ez / Math.sqrt(l), z: ex / Math.sqrt(l) };
+    }
+    return best;
+  };
+  return (x, z) => {
+    let p = { x, z }, moved = false;
+    for (let i = 0; i < 6; i++) { const o = worst(p.x, p.z); if (!o) return moved ? p : null; p = { x: p.x + o.x * o.over, z: p.z + o.z * o.over }; moved = true; }
+    return p;
+  };
+}

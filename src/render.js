@@ -1,7 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
-import { pathMesh } from './paths.js';
+import { pathMesh, besidePaths } from './paths.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -601,7 +601,7 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -898,7 +898,7 @@ export class Scene3D {
       far.position.y = y; this.L.add(far); this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
     }
     this.buildSurround(S);
-    this.buildPaths(S.paths);
+    if (S.paths && S.paths.length) { this.buildPaths(S.paths); this.parkTrees(S.paths); }
     lampAll(this.L);
     this.applySettings(this.settings);
   }
@@ -1080,10 +1080,13 @@ export class Scene3D {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
     const groups = new Map(), stems = new Map();         // crowns by kind, trunks (all kinds alike) by slice: fewer draws
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
-    for (const t of T) {
+    const S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
+    for (let t of T) {
+      this.planted.push(t);
       // nothing grows in the river: dark water in a photo can pass for a tree top
       if (w.water && w.water(t.x, t.z) > -0.5) continue;
-      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
+      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && aside(t.x, t.z); if (to) t = { ...t, ...to };
+      const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
       const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring * SECT + slice(t, SECT);
       if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
@@ -1113,6 +1116,24 @@ export class Scene3D {
     }).receiveShadow = ring === 0;
   }
   // the water came after the trees: take out the ones standing in it
+  // the paths arrived after the trees: the ones standing on the paving step to its edge, crown and all
+  parkTrees(paths) {
+    const aside = (this.aside = besidePaths(paths)), cell = 4, moves = new Map(), K = (x, z) => Math.floor(x / cell) * 65536 + Math.floor(z / cell); let n = 0;
+    for (const t of this.planted) { const p = aside(t.x, t.z); if (!p) continue; n++; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = K(t.x + i * cell, t.z + j * cell); if (!moves.has(k)) moves.set(k, []); moves.get(k).push({ t, dx: p.x - t.x, dz: p.z - t.z }); } }
+    if (!n) return 0;
+    const m = new THREE.Matrix4();
+    for (const o of this.L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) {
+      let hit = false; const reach = o.name === 'trunks' ? 0.05 : 1.2;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m); const e = m.elements; if (!e[5]) continue; let best = null, d = reach;
+        for (const q of moves.get(K(e[12], e[14])) || []) { const r = Math.hypot(q.t.x - e[12], q.t.z - e[14]); if (r <= d) { d = r; best = q; } }
+        if (best) { e[12] += best.dx; e[14] += best.dz; o.setMatrixAt(i, m); hit = true; }
+      }
+      if (hit) o.instanceMatrix.needsUpdate = true;
+    }
+    if (this.shadowCache) this.shadowCache.invalidate();
+    return n;
+  }
   drownTrees(depth) {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(); let n = 0;
     for (const o of this.L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) {

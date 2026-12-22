@@ -1,7 +1,7 @@
 // Footpaths from the map tiles (src/paths.js): which ones, where, how they're drawn, and people using them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footpaths, pathKind, pathMesh, pathPieces, PATH_LIFT } from '../src/paths.js';
+import { footpaths, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
 import { footNet, People } from '../src/people.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
@@ -46,4 +46,10 @@ test('people walk them, turn off where they meet, and keep to the paving', () =>
   const P = new People(net, { count: 8, seed: 4 }), on = new Map(); assert.ok(P.folk.length >= 6);
   for (let i = 0; i < 60 * 120; i++) { P.step(1 / 60, {}); for (const w of P.folk) { const d = Math.min(Math.abs(w.x) <= 81 ? Math.abs(w.z - 30) : 99, w.z >= 29 && w.z <= 111 ? Math.abs(w.x) : 99); assert.ok(d < 2, `${d.toFixed(1)} m off the path`); if (!on.has(w.id)) on.set(w.id, new Set()); on.get(w.id).add(net.paths.indexOf(w.path)); } }
   assert.ok([...on.values()].filter((s) => s.size > 1).length >= 3, 'some turned off');
+});
+
+test('a tree on the paving steps to the edge on its own side; the others stay', () => {
+  const w = { pts: [{ x: 0, z: 0 }, { x: 30, z: 0 }], hw: 1.1 }, f = besidePaths([w]);
+  assert.equal(f(10, 3), null); assert.equal(f(10, -1.6), null); const a = f(10, 0.4), b = f(10, -0.4); near(a.z, 1.55, 1e-9); near(b.z, -1.55, 1e-9); near(a.x, 10, 1e-9); near(Math.abs(f(20, 0).z), 1.55, 1e-9, 'dead centre');
+  const X = besidePaths([w, { pts: [{ x: 15, z: -20 }, { x: 15, z: 20 }], hw: 2 }]), p = X(15.5, 0.5); assert.ok(Math.abs(p.z) >= 1.549 && Math.abs(p.x - 15) >= 2.449, JSON.stringify(p)); assert.equal(besidePaths([])(1, 1), null);
 });
