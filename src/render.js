@@ -1082,7 +1082,7 @@ export class Scene3D {
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
     const S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
     for (let t of T) {
-      this.planted.push(t);
+      (this.planted ||= []).push(t);
       // nothing grows in the river: dark water in a photo can pass for a tree top
       if (w.water && w.water(t.x, t.z) > -0.5) continue;
       const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && aside(t.x, t.z); if (to) t = { ...t, ...to };
