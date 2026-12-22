@@ -17,16 +17,17 @@ const STEP = 1.5, MIN = 7, NEAR = 42, KEEP = 125;
 
 // Sidewalk paths: the line LANE metres behind each curb, cut where another street crosses or something is
 // in the way; ends are joined round the corner, and across the street.
-export function footNet(roads, { R = 200, blocked = () => false, signals = [] } = {}) {
+// `paved(x, z)`: is there really sidewalk here? Paths go only where there is, over gaps of a step or two.
+export function footNet(roads, { R = 200, blocked = () => false, paved = () => true, signals = [] } = {}) {
   const street = makeBlocker({ segs: (roads || []).flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.35 }))) });
   const paths = [];
   for (const r of roads || []) {
     if (!r.walk) continue;
     for (const side of [-1, 1]) {
       if (!(side > 0 ? r.walk.right : r.walk.left)) continue;
-      const tr = track(offset(r.pts, side * (r.hw + LANE))); let run = [];
-      const flush = () => { if (run.length * STEP >= MIN) { const p = track(run); paths.push({ tr: p, hw: r.hw, ends: [[], []] }); } run = []; };
-      for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && ![0, 0.55, -0.55].some((o) => blocked(p.x - p.dz * o, p.z + p.dx * o))) run.push({ x: p.x, z: p.z }); else flush(); }
+      const tr = track(offset(r.pts, side * (r.hw + LANE))); let run = [], bare = 0, good = 0;
+      const flush = () => { while (bare-- > 0) run.pop(); bare = 0; if (run.length * STEP >= MIN && good > run.length * 0.75) { const p = track(run); paths.push({ tr: p, hw: r.hw, ends: [[], []] }); } run = []; good = 0; };
+      for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && ![0, 0.55, -0.55].some((o) => blocked(p.x - p.dz * o, p.z + p.dx * o))) { if (paved(p.x, p.z)) { bare = 0; good++; } else if (!run.length) continue; else bare++; run.push({ x: p.x, z: p.z }); if (bare > 2) flush(); } else flush(); }
       flush();
     }
   }
@@ -36,7 +37,7 @@ export function footNet(roads, { R = 200, blocked = () => false, signals = [] } 
     const d = Math.hypot(a.x - b.x, a.z - b.z); if (d > 17 || (a.p === b.p && d < 3)) continue;
     let wet = 0, stop = false; const n = Math.ceil(d / 0.5); for (let i = 1; i < n; i++) { const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n; if (street(x, z)) wet++; if (blocked(x, z)) stop = true; }
     if (stop) continue;
-    if (d < 5.5 && !wet) a.p.ends[a.e].push({ to: b, d, cross: false });
+    if (d < 7.5 && !wet) a.p.ends[a.e].push({ to: b, d, cross: false });
     else if (wet && d > 4.5) {
       // straight over the road only (a corner cut diagonally isn't a crossing)
       const h = at(a.p.tr, a.e ? a.p.tr.len - 0.01 : 0.01), along = Math.abs(((b.x - a.x) * h.dx + (b.z - a.z) * h.dz) / d); if (along < 0.93 && along > 0.37) continue;
@@ -74,6 +75,9 @@ export function personLook(seed, i) {
   const r = rng((seed ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0), one = (a) => a[Math.floor(r() * a.length)];
   return { id: i, pace: 1.15 + r() * 0.4, scale: 0.9 + r() * 0.17, look: { skin: one(LOOKS.skin), hair: one(LOOKS.hair), top: one(LOOKS.top), legs: one(LOOKS.legs) } };
 }
+// What people walk on, from the level: its sidewalks, curb ramps and driveways
+export const pavement = (streets) => makeBlocker({ polys: (streets || []).filter((q) => q.kind === 'sidewalk' || q.kind === 'ramp' || q.kind === 'driveway').map((q) => q.pts) });
+
 export class People {
   constructor(net, { count = 24, seed = 1, focus = { x: 0, z: 0 } } = {}) {
     this.net = net; this.seed = seed >>> 0; this.rand = rng(seed); this.focus = focus; this.folk = [];

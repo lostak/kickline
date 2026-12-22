@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { footNet, People, bump, footAt, LANE, STRIDE, THIGH, SHIN, LOOKS } from '../src/people.js';
+import { footNet, pavement, People, bump, footAt, LANE, STRIDE, THIGH, SHIN, LOOKS } from '../src/people.js';
 import { PeopleView, personGeometry, HEAD } from '../src/peopleview.js';
 import { roadNet, Traffic, drivesLeft, hitCar } from '../src/drive.js';
 import { signalPhase, SIGNAL_CYCLE } from '../src/streetscape.js';
@@ -44,18 +44,19 @@ for (const id of ['coleman', 'macba', 'soma', 'bondi']) test(`${id}: ninety seco
   const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url))));
   const L = assembleLevel({ id: `way/${d.park.id}`, name: id, lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: d.radius });
   const solid = makeBlocker({ polys: [L.poly, ...L.buildings.map((b) => b.pts)] }), street = makeBlocker({ segs: L.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw - 0.3 }))) });
-  const P = new People(footNet(L.roads, { R: 210, signals: L.traffic.signals, blocked: solid }), { count: 22, seed: 5 });
+  const P = new People(footNet(L.roads, { R: 210, signals: L.traffic.signals, blocked: solid, paved: pavement(L.streets) }), { count: 22, seed: 5 }), flat = pavement(L.streets); let off = 0, strolls = 0;
   const T = new Traffic(roadNet(L.roads, { R: L.world.size - 8, left: drivesLeft(d.lat, d.lon), signals: L.traffic.signals, signs: L.traffic.signs }), { count: 18, seed: 6 });
-  assert.ok(P.folk.length >= 15, `${P.folk.length} people`); let road = 0, wall = 0, n = 0, through = 0, over = 0, walking = 0;
+  assert.ok(P.folk.length >= 12, `${P.folk.length} people`); let road = 0, wall = 0, n = 0, through = 0, over = 0, walking = 0;
   for (let i = 0; i < 60 * 90; i++) {
     const t = (i * 1000) / 60, was = P.folk.map((w) => [w.x, w.z]); P.step(1 / 60, { t, cars: T.cars }); T.step(1 / 60, { t, riders: P.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true })) });
     P.folk.forEach((w, k) => {
       const m = Math.hypot(w.x - was[k][0], w.z - was[k][1]); assert.ok(m < 0.12 || m > 15, `jumped ${m}`); n++; if (w.v > 0.5) walking++;
-      const on = w.hop && w.hop.cross && w.hop.go; if (on) over++; else if (street(w.x, w.z)) road++; if (solid(w.x, w.z)) wall++;
+      const on = w.hop && w.hop.cross && w.hop.go; if (on) over++; else if (street(w.x, w.z)) road++; if (!w.hop && w.alarm === 0) { strolls++; if (!flat(w.x, w.z)) off++; } if (solid(w.x, w.z)) wall++;
       const c = hitCar(T.cars, w, 0, () => 0, 0); assert.ok(!c, `${id}: somebody inside a car`);
       if (i % 30 === 0) for (let j = 0; j < k; j++) if (Math.hypot(P.folk[j].x - w.x, P.folk[j].z - w.z) < 0.25) through++;
     });
   }
+  assert.ok(off / strolls < 0.06, `${(100 * off / strolls).toFixed(1)}% of the walk on bare ground`);
   assert.ok(road / n < 0.003, `${(100 * road / n).toFixed(2)}% in the road`); assert.ok(wall / n < 0.002, `${(100 * wall / n).toFixed(2)}% in a wall`); assert.ok(over > 0 && walking / n > 0.7); assert.ok(through / (n / 30) < 0.01, `${through} through each other`);
 });
 
@@ -96,7 +97,7 @@ test('the shader moves the foot where the sums say: forward is forward, knees be
 });
 
 test('drawn in two calls, person-sized, each in their own clothes', () => {
-  for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.06); assert.ok(g.attributes.position.count / 3 < (low ? 300 : 700), `${g.attributes.position.count / 3} triangles`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
+  for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.08); assert.ok(g.attributes.position.count / 3 < (low ? 360 : 800), `${g.attributes.position.count / 3} triangles`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
   const P = new People(footNet(cross(), { R: 190 }), { count: 10, seed: 2 }), V = new PeopleView({ max: 10 }); V.update(P.folk, () => 1.5);
   assert.equal(V.root.children.length, 2); assert.equal(V.mesh.count, P.folk.length); const m = V.mesh.instanceMatrix.array, w = P.folk[3]; near(m[3 * 16 + 12], w.x, 1e-4); near(m[3 * 16 + 14], w.z, 1e-4); near(m[3 * 16 + 13], 1.5, 0.05); near(m[3 * 16 + 5], w.scale, 1e-5);
   // facing the way they walk: the model looks down +z

@@ -16,20 +16,21 @@ export function personGeometry(low = false) {
   const limb = (x, z, y0, y1, r0, r1) => new THREE.CylinderGeometry(r0, r1, y0 - y1, n, 1, low).translate(x, (y0 + y1) / 2, z);
   for (const s of [0, 1]) {
     const x = s ? -0.095 : 0.095, ax = s ? -0.225 : 0.225;
-    add(limb(x, 0, HIP + 0.04, HIP - THIGH - 0.02, 0.1, 0.066), LEGS, THIGH_L + s);
+    add(limb(x * 0.92, 0, HIP - 0.01, HIP - THIGH - 0.02, 0.092, 0.066), LEGS, THIGH_L + s);
     add(limb(x, 0, HIP - THIGH + 0.02, 0.07, 0.066, 0.05), LEGS, SHIN_L + s);
     add(new THREE.BoxGeometry(0.095, 0.085, 0.26).translate(x, 0.043, 0.055), SHOE, SHIN_L + s);
-    add(limb(ax, 0, SHOULDER + 0.02, 1.0, 0.058, 0.046), TOP, ARM_L + s);
+    add(new THREE.SphereGeometry(0.066, n, low ? 2 : 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(ax * 0.96, SHOULDER - 0.012, 0), TOP, ARM_L + s);
+    add(limb(ax * 0.96, 0, SHOULDER - 0.01, 1.0, 0.066, 0.046), TOP, ARM_L + s);
     add(limb(ax, 0.01, 1.01, 0.8, 0.034, 0.03), SKIN, ARM_L + s);
   }
   add(new THREE.CylinderGeometry(1, 0.86, 0.2, low ? 6 : 10).scale(0.158, 1, 0.113).translate(0, 0.9, 0), LEGS, BODY);
-  const torso = [[0.93, 0.166, 0.121], [1.06, 0.15, 0.105], [1.26, 0.19, 0.12], [1.42, 0.2, 0.11], [1.49, 0.07, 0.065]], T = low ? 6 : 10;
+  const torso = [[0.875, 0.182, 0.13], [1.06, 0.15, 0.105], [1.26, 0.19, 0.12], [1.42, 0.2, 0.11], [1.49, 0.07, 0.065]], T = low ? 6 : 10;
   const tg = new THREE.CylinderGeometry(1, 1, 1, T, torso.length - 1, true), p = tg.attributes.position;
   for (let i = 0; i < p.count; i++) { const r = torso[torso.length - 1 - Math.floor(i / (T + 1))]; p.setXYZ(i, p.getX(i) * r[1], r[0], p.getZ(i) * r[2]); }
   tg.computeVertexNormals(); add(tg, TOP, BODY);
   add(limb(0, 0, 1.56, 1.45, 0.05, 0.055), SKIN, BODY);
   add(new THREE.SphereGeometry(0.105, low ? 6 : 10, low ? 5 : 8).scale(0.92, 1.18, 1).translate(0, 1.645, 0.012), SKIN, BODY);
-  add(new THREE.SphereGeometry(0.115, low ? 6 : 10, low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.95, 1.12, 1.04).rotateX(-0.42).translate(0, 1.66, -0.012), HAIR, BODY);
+  add(new THREE.SphereGeometry(0.12, low ? 6 : 10, low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.95, 1.12, 1.04).rotateX(-0.42).translate(0, 1.662, -0.014), HAIR, BODY);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('aSlot', new THREE.Float32BufferAttribute(slot, 1)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
