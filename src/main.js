@@ -768,35 +768,51 @@ function readInput(dt = 0) {
 
 // ---------------- traffic (drive.js) ----------------
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
-let cars = null, folk = null, tow = null, horn = 0, carHint = false, sorry = 0;
+let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
 const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
 function driveCars(dt, inp) {
   const L = level, geo = L.geo, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
-  if (cars && (cars.level !== L || !want)) { cars = null; folk = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
+  if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
     cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos }); cars.level = L;
-    scene.setTraffic(cars.cars.length);
+    scene.setTraffic(CARS.high);
     return;                                          // (people a frame or two later: never both in one frame)
   }
   if (!folk) startFolk(L, geo);
   const riders = [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
   for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
-  const now = Date.now();
+  const now = Date.now(), ses = crew.session && crew.session.joined ? crew.session : null, tick = performance.now();
+  // in a session everybody sees one street: somebody's game runs it, and it may not be this one
+  if (!live || tick - live.at > 2000) { if (tow) letGo(); live = { since: tick, at: tick, from: null }; }
+  live.at = tick;
+  const boss = ses ? ses.street.lead(tick, live.since) : null;
+  if (boss !== live.from) {
+    // taking over: carry on from where everything was
+    if (boss == null && live.st) { if (live.st.cars.length) { cars.adopt(live.st.cars, live.st.seeds[0]); folk.adopt(live.st.folk, live.st.seeds[1]); } live.since = tick; live.st = null; }
+    if (tow) letGo();
+    live.from = boss;
+  }
+  if (boss != null) { live.st = ses.street; ses.street.step(dt, tick); return meetStreet(dt, inp, ses.street.cars, ses.street.folk); }
   folk.step(dt, { t: now, riders: tow ? riders.slice(1) : riders, cars: cars.cars, focus: s.pos });
   // cars give way to whoever is on the crossing
   cars.step(dt, { t: now, riders: riders.concat(folk.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true }))), focus: s.pos });
-  scene.drawPeople(folk.folk);
-  scene.drawTraffic(cars.cars);
-  sound.cars(loudness(cars.cars, s.pos));
+  if (ses) ses.shareStreet(cars.cars, folk.folk, [cars.seed, folk.seed], live.since, tick);
+  meetStreet(dt, inp, cars.cars, folk.folk);
+}
+// Draw the street, and what happens between it and you
+function meetStreet(dt, inp, C, F) {
+  scene.drawPeople(F);
+  scene.drawTraffic(C);
+  sound.cars(loudness(C, s.pos));
   horn -= dt;
-  if (horn <= 0 && cars.cars.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
+  if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
   if (s.bail > 0 || g.view !== 'play') return;
-  bumpFolk(dt);
+  bumpFolk(dt, F);
   if (!tow) {
-    const b = s.grounded && !s.walk && !s.grind && bumper(cars.cars, s.pos, forward(s.yaw));
+    const b = s.grounded && !s.walk && !s.grind && bumper(C, s.pos, forward(s.yaw));
     if (b && !carHint) { carHint = true; toast(msg('skitch', CTL)); }
     if (b && inp.grab && !inp.ollie) {
       s.manual = null; s.grab = null; s.charge = 0; s.slide = null; tow = { car: b.car, lat: 0, t: 0 };
@@ -805,7 +821,7 @@ function driveCars(dt, inp) {
     }
   }
   if (tow) return;
-  const h = hitCar(cars.cars, s.pos, s.pos.y, (c) => c.y ?? 0);
+  const h = hitCar(C, s.pos, s.pos.y, (c) => c.y ?? 0);
   if (!h) return;
   // out of the car's way, on the side you're on; thrown the way it was going
   const c = h.car, sx = h.lx >= 0 ? 1 : -1, out = c.wid / 2 + 0.32 - Math.abs(h.lx), end = c.len / 2 + 0.32 - Math.abs(h.lz), nose = end < out, k = nose ? (h.lz >= 0 ? 1 : -1) * end : sx * out;
@@ -819,12 +835,12 @@ function startFolk(L, geo) {
   const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
   const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
   folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos });
-  scene.setPeople(folk.folk.length);
+  scene.setPeople(FOLK.high);
 }
 // Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)
-function bumpFolk(dt) {
+function bumpFolk(dt, F) {
   sorry -= dt;
-  const w = !s.walk && s.grounded && folk && bump(folk.folk, s.pos); if (!w || sorry > 0) return;
+  const w = !s.walk && s.grounded && bump(F, s.pos); if (!w || sorry > 0) return;
   sorry = 1.5; w.alarm = 1; s.vel.x *= 0.35; s.vel.z *= 0.35; sound.stall(); toast(['Watch it!', 'Hey!', 'Sorry!'][Math.floor(Math.random() * 3)], '');
 }
 function letGo() {
@@ -1439,4 +1455,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

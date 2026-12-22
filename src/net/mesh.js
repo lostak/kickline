@@ -166,7 +166,7 @@ export class MeshTransport {
     this.base.send(out);
   }
   sendLink(l, m) {
-    const ch = m.type === 's' || m.type === '_p' || m.type === '_q' ? l.u : l.r;
+    const ch = m.type === 's' || m.type === 'st' || m.type === '_p' || m.type === '_q' ? l.u : l.r;
     try { if (ch && ch.readyState === 'open') ch.send(JSON.stringify(m)); } catch { /* closing: the next pump notices */ }
   }
 

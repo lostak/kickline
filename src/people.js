@@ -69,16 +69,32 @@ function around(w, cars, px, pz, go) {
   }
 }
 
+// who person number i of a seed is (the same in everybody's game)
+export function personLook(seed, i) {
+  const r = rng((seed ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0), one = (a) => a[Math.floor(r() * a.length)];
+  return { id: i, pace: 1.15 + r() * 0.4, scale: 0.9 + r() * 0.17, look: { skin: one(LOOKS.skin), hair: one(LOOKS.hair), top: one(LOOKS.top), legs: one(LOOKS.legs) } };
+}
 export class People {
   constructor(net, { count = 24, seed = 1, focus = { x: 0, z: 0 } } = {}) {
-    this.net = net; this.rand = rng(seed); this.focus = focus; this.folk = [];
+    this.net = net; this.seed = seed >>> 0; this.rand = rng(seed); this.focus = focus; this.folk = [];
     let near = 0; for (const p of net.paths) for (let s = 3; s < p.tr.len; s += 6) { const q = at(p.tr, s); if (Math.hypot(q.x - focus.x, q.z - focus.z) < KEEP) near += 6; }
     const n = Math.min(count, Math.floor(near / 22));
-    for (let i = 0; i < n; i++) { const w = this.make(); if (this.place(w, 6)) this.folk.push(w); }
+    for (let i = 0; i < n; i++) { const w = this.make(this.folk.length); if (this.place(w, 6)) this.folk.push(w); }
   }
-  make() {
-    const r = this.rand, one = (a) => a[Math.floor(r() * a.length)];
-    return { x: 0, z: 0, dx: 0, dz: 1, v: 0, pace: 1.15 + r() * 0.4, phase: r() * 6.28, amp: 0, alarm: 0, scale: 0.9 + r() * 0.17, lat: 0, home: (r() - 0.5) * 0.7, side: 0, hop: null, wait: 0, look: { skin: one(LOOKS.skin), hair: one(LOOKS.hair), top: one(LOOKS.top), legs: one(LOOKS.legs) } };
+  make(i) {
+    const r = this.rand; return { ...personLook(this.seed, i), x: 0, z: 0, dx: 0, dz: 1, v: 0, phase: r() * 6.28, amp: 0, alarm: 0, lat: 0, home: (r() - 0.5) * 0.7, side: 0, hop: null, wait: 0 };
+  }
+  // carry on with somebody else's people (net/street.js) from where they are
+  adopt(folk, seed) {
+    this.seed = seed; this.folk = [];
+    folk.forEach((q) => {
+      const w = this.make(q.id); let best = null, bd = 1.8;
+      for (const p of this.net.paths) { const a = p.tr.pts[0], b = p.tr.pts[p.tr.pts.length - 1]; if (Math.min(Math.hypot(a.x - q.x, a.z - q.z), Math.hypot(b.x - q.x, b.z - q.z)) > p.tr.len) continue; for (let s = 0.5; s < p.tr.len; s++) { const c = at(p.tr, s), d = Math.hypot(c.x - q.x, c.z - q.z); if (d < bd) { bd = d; best = { p, s, c }; } } }
+      // half way over a street: find the crossing they're on
+      let hop = null; if (!best) for (const p of this.net.paths) for (const e of [0, 1]) for (const o of p.ends[e]) if (o.cross && !hop) { const a = p.tr.pts[e ? p.tr.pts.length - 1 : 0], ux = (o.to.x - a.x) / o.d, uz = (o.to.z - a.z) / o.d, s = (q.x - a.x) * ux + (q.z - a.z) * uz; if (s > 0 && s < o.d && Math.abs(-(q.x - a.x) * uz + (q.z - a.z) * ux) < 1.5 && ux * q.dx + uz * q.dz > 0.5) hop = { path: p, x: a.x, z: a.z, to: o.to, d: o.d, s, cross: true, signal: o.signal, go: true }; }
+      if (best) { w.path = best.p; w.s = best.s; w.dir = best.c.dx * q.dx + best.c.dz * q.dz < 0 ? -1 : 1; } else if (hop) { w.path = hop.path; w.hop = hop; w.dir = 1; w.s = 0; } else { if (this.place(w, NEAR)) this.folk.push(w); return; }
+      w.lat = w.home; w.x = q.x; w.z = q.z; w.dx = q.dx; w.dz = q.dz; w.v = Math.min(w.pace, q.v || 0); w.phase = q.phase; w.amp = q.amp; w.alarm = q.alarm; this.folk.push(w);
+    });
   }
   place(w, clear) {
     const f = this.focus, r = this.rand;

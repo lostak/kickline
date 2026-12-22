@@ -29,7 +29,7 @@ test('sidewalk paths: behind the curb on the sides that have one, stopping short
 
 test('crossing: with the walk light only, or when no car is coming', () => {
   const signals = [{ jx: 0, jz: 0, axis: 0 }], net = footNet(cross(), { R: 190, signals }), P = new People(net, { count: 20, seed: 9 }); let n = 0;
-  for (let i = 0; i < 60 * SIGNAL_CYCLE * 5; i++) {
+  for (let i = 0; i < 60 * SIGNAL_CYCLE * 12; i++) {
     const t = (i * 1000) / 60, was = new Set(P.crossing()); P.step(1 / 60, { t });
     for (const w of P.crossing()) if (!was.has(w)) { n++; assert.equal(signalPhase(t, w.hop.signal), 'green'); assert.equal(signalPhase(t, { ...w.hop.signal, axis: 1 - w.hop.signal.axis }), 'red', 'the street they cross is stopped'); assert.equal(w.hop.signal.axis, Math.abs(w.hop.to.x - w.hop.x) > Math.abs(w.hop.to.z - w.hop.z) ? 0 : 1); }
   }

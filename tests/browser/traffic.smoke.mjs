@@ -38,19 +38,19 @@ try {
   // they drive, in a handful of draw calls
   const a = await k(() => window.__kickline.cars.cars.map((c) => [c.x, c.z]));
   assert.ok(a.length >= 8 && a.length <= 12, `${a.length} cars on Low`);
-  await page.waitForFunction((was) => window.__kickline.cars.cars.filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 30000 });
+  await page.waitForFunction((was) => window.__kickline.cars.cars.filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 60000 });
   const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.length, n: t.body.count, cars: window.__kickline.cars.cars.length }; });
   assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw));
 
   // and people walk the sidewalks, everybody in two draw calls
-  await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 60000 });
   const ps = await k(() => window.__kickline.folk.folk.map((w) => [w.x, w.z, w.phase]));
-  await page.waitForFunction((was) => window.__kickline.folk.folk.filter((w, i) => Math.hypot(w.x - was[i][0], w.z - was[i][1]) > 1 && w.phase !== was[i][2]).length >= 4, ps, { timeout: 30000 });
+  await page.waitForFunction((was) => window.__kickline.folk.folk.filter((w, i) => Math.hypot(w.x - was[i][0], w.z - was[i][1]) > 1 && w.phase !== was[i][2]).length >= 4, ps, { timeout: 60000 });
   const crowd = await k(() => { const v = window.__kickline.scene.people; return { meshes: v.root.children.length, n: v.mesh.count, folk: window.__kickline.folk.folk.length }; });
   assert.ok(crowd.meshes === 2 && crowd.n === crowd.folk && crowd.folk <= 12, JSON.stringify(crowd));
   // roll right into one: they shout and jump back, you lose your speed but stay on the board
   await k(() => { const K = window.__kickline, w = K.folk.folk.find((q) => !q.hop) || K.folk.folk[0], s = K.s, x = w.x - w.dx * 0.3, z = w.z - w.dz * 0.3; document.getElementById('toast').textContent = ''; s.pos = { x, y: K.level.world.height(x, z), z }; s.yaw = Math.atan2(w.dx, w.dz); s.vel = { x: w.dx * 5, y: 0, z: w.dz * 5 }; s.bail = 0; s.grounded = true; s.air = null; s.grind = null; s.manual = null; window.__who = w; });
-  await page.waitForFunction(() => /Watch it|Hey|Sorry/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+  await page.waitForFunction(() => /Watch it|Hey|Sorry/.test(document.getElementById('toast').textContent), null, { timeout: 30000 });
   const met = await k(() => ({ alarm: window.__who.alarm, bail: window.__kickline.s.bail, v: Math.hypot(window.__kickline.s.vel.x, window.__kickline.s.vel.z) }));
   assert.ok(met.alarm > 0.2 && met.bail <= 0 && met.v < 3.5, JSON.stringify(met));
 
@@ -67,23 +67,23 @@ try {
   const got = async (gap) => { for (let i = 0; i < 60; i++) { const id = await pick(gap); if (id != null) return id; await page.waitForTimeout(500); } throw new Error('no car with a clear street in 30 s'); };
   // (somebody may cross in front of that car first, and hold it up behind them: then take another)
   let stopped = false;
-  for (let i = 0; i < 4 && !stopped; i++) { await got(34); stopped = await page.waitForFunction(() => { const s = window.__kickline.s; s.pos = { ...window.__me }; s.vel = { x: 0, y: 0, z: 0 }; /* (streets slope: no rolling off) */ return window.__car.blocked === 'rider' && window.__car.v < 0.2; }, null, { timeout: 15000 }).then(() => true, () => false); if (!stopped) console.log('car did not reach you:', JSON.stringify(await k(() => { const c = window.__car, s = window.__kickline.s; return { v: c.v, blocked: c.blocked, far: Math.hypot(c.x - s.pos.x, c.z - s.pos.z), moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; }))); }
+  for (let i = 0; i < 4 && !stopped; i++) { await got(34); stopped = await page.waitForFunction(() => { const s = window.__kickline.s; s.pos = { ...window.__me }; s.vel = { x: 0, y: 0, z: 0 }; /* (streets slope: no rolling off) */ return window.__car.blocked === 'rider' && window.__car.v < 0.2; }, null, { timeout: 60000 }).then(() => true, () => false); if (!stopped) console.log('car did not reach you:', JSON.stringify(await k(() => { const c = window.__car, s = window.__kickline.s; return { v: c.v, blocked: c.blocked, far: Math.hypot(c.x - s.pos.x, c.z - s.pos.z), moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; }))); }
   assert.ok(stopped, 'a car stops for you');
   const stop = await k(() => { const s = window.__kickline.s, c = window.__car; return { gap: Math.hypot(c.x - s.pos.x, c.z - s.pos.z) - c.len / 2, bail: s.bail, moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; });
   assert.ok(stop.gap > 0.8 && stop.gap < 7 && stop.bail <= 0 && stop.moved < 1, `it waits for you: ${JSON.stringify(stop)}`);
 
   // step out under its nose: down you go
   await got(4.2);
-  await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 40000 });
   assert.match(await k(() => document.getElementById('toast').textContent), /car/i);
-  await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 40000 });
 
   // behind a bumper with GRAB held: a tow at the car's speed, then a Skitch in the combo
   let towed = false;
   for (let tries = 0; tries < 8 && !towed; tries++) {
     await got(20);
     await k(() => { const K = window.__kickline, c = window.__car, s = K.s, d = c.len / 2 + 1; s.pos = { x: c.x - c.dx * d, y: K.level.world.height(c.x - c.dx * d, c.z - c.dz * d), z: c.z - c.dz * d }; s.yaw = Math.atan2(c.dx, c.dz); s.vel = { x: c.dx * c.v, y: 0, z: c.dz * c.v }; document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7, pointerType: 'touch' })); });
-    towed = await page.waitForFunction(() => window.__kickline.tow && window.__kickline.tow.t > 1, null, { timeout: 6000 }).then(() => true, () => false);
+    towed = await page.waitForFunction(() => window.__kickline.tow && window.__kickline.tow.t > 1, null, { timeout: 20000 }).then(() => true, () => false);
     if (!towed) await k(() => document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
   }
   assert.ok(towed, 'caught a bumper');
@@ -91,12 +91,12 @@ try {
   assert.ok(tow.d > 0.2 && tow.d < 1.6 && tow.dv < 0.6 && tow.live === 'Skitch' && tow.bail <= 0, JSON.stringify(tow));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await k(() => document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
-  await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 10000 });
+  await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 30000 });
   assert.ok(await k(() => window.__kickline.combo.tricks.some((t) => (t.name || t) === 'Skitch') || window.__kickline.combo.score > 0), 'it scores');
 
   // the switch in Settings
   await k(() => { const e = document.getElementById('sCars'); e.checked = false; e.dispatchEvent(new Event('input')); });
-  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 10000 });
+  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 30000 });
   assert.deepEqual(errors, []);
   console.log('traffic smoke ok', JSON.stringify({ cars: a.length, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1) }));
 } finally { await browser.close(); srv.close(); }

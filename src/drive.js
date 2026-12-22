@@ -156,17 +156,31 @@ export const KEEP = 250, NEAR = 130;         // cars live within KEEP of you, an
 const GAP = 1.6, ACC = 1.9, SOFT = 2.6, HARD = 8, HEAD = 1.5;
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
+// what car number i of a seed looks like (the same in everybody's game)
+export function carLook(seed, i) {
+  const r = rng((seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0), suv = r() < 0.33;
+  return { id: i, len: lerp(CAR.len[0], CAR.len[1], r()), wid: CAR.wid, h: suv ? CAR.h[1] : CAR.h[0], suv, colour: CAR_COLOURS[Math.floor(r() * CAR_COLOURS.length)], temper: 0.9 + r() * 0.22 };
+}
 export class Traffic {
   constructor(net, { count = 18, seed = 1, focus = { x: 0, z: 0 } } = {}) {
-    this.net = net; this.rand = rng(seed); this.cars = []; this.t = 0; this.focus = focus;
+    this.net = net; this.seed = seed >>> 0; this.rand = rng(seed); this.cars = []; this.t = 0; this.focus = focus;
     let total = 0;                                       // metres of lane near the park
     for (const a of net.arcs) for (let d = 5; d < a.lane.len; d += 10) { const p = at(a.lane, d); if (Math.hypot(p.x - focus.x, p.z - focus.z) < KEEP) total += 10; }
     const n = Math.min(count, Math.floor(total / 110));
     for (let i = 0; i < n; i++) { const c = this.make(i); if (this.place(c, 22)) { c.grow = 1; this.cars.push(c); } }
   }
   make(i) {
-    const r = this.rand, suv = r() < 0.33;
-    return { id: i, x: 0, z: 0, dx: 0, dz: 1, v: 0, len: lerp(CAR.len[0], CAR.len[1], r()), wid: CAR.wid, h: suv ? CAR.h[1] : CAR.h[0], suv, colour: CAR_COLOURS[Math.floor(r() * CAR_COLOURS.length)], temper: 0.9 + r() * 0.22, brake: false, grow: 1, segs: [], s: 0, prev: null, held: [], stuck: 0, waited: 0, blocked: null };
+    return { ...carLook(this.seed, i), x: 0, z: 0, dx: 0, dz: 1, v: 0, brake: false, grow: 1, segs: [], s: 0, prev: null, held: [], stuck: 0, waited: 0, blocked: null };
+  }
+  // carry on with somebody else's cars (net/street.js) from where they are
+  adopt(cars, seed) {
+    for (const c of this.cars) this.free(c); this.cars = []; this.seed = seed;
+    cars.forEach((q) => {
+      const c = this.make(q.id); let best = null, bd = 5;
+      for (const a of this.net.arcs) { const p0 = a.lane.pts[0], p1 = a.lane.pts[a.lane.pts.length - 1]; if (Math.hypot(p0.x - q.x, p0.z - q.z) > a.lane.len + 8 && Math.hypot(p1.x - q.x, p1.z - q.z) > a.lane.len + 8) continue; for (let s = 1; s < a.lane.len - 1; s += 2) { const p = at(a.lane, s), d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd && p.dx * q.dx + p.dz * q.dz > 0.6) { bd = d; best = { a, s }; } } }
+      if (best && !this.cars.some((o) => o.segs[0].arc === best.a && Math.abs(o.s - best.s) < (o.len + c.len) / 2 + 0.5)) { c.segs = [{ tr: best.a.lane, arc: best.a }]; c.s = best.s; c.v = q.v; this.plan(c); this.pose(c); this.cars.push(c); }
+      else if (this.place(c, NEAR)) this.cars.push(c);
+    });
   }
   // put a car on a street: likelier on busy ones and near the park, never on top of somebody
   place(c, clear) {
