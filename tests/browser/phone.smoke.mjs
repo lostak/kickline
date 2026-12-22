@@ -156,7 +156,13 @@ const idsOf = (page, sel) => page.evaluate((sel) => [...document.querySelectorAl
 const modalControls = (page, id) => page.evaluate((id) => [...document.getElementById(id).querySelectorAll('button,input,select,textarea,summary,a[href]')]
   .filter((e) => window.__shown(e)).map((e) => window.__name(e)), id);
 
+// phones keep three quick tools on screen; the rest sit in the More sheet (src/phonehud.js), so open it first
+async function reach(page, sel) {
+  const need = await page.evaluate((s) => { const e = document.querySelector(s); return !!(e && e.closest('#toolMore') && document.body.classList.contains('touch') && !document.getElementById('tools').classList.contains('more')); }, sel);
+  if (need) { await page.locator('#tMore').tap({ timeout: 20000 }); await page.waitForFunction(() => getComputedStyle(document.getElementById('toolMore')).opacity === '1', null, { timeout: 20000 }); }
+}
 async function press(page, sel, how) {
+  if (how === 'tap') await reach(page, sel);
   const loc = page.locator(sel).first();
   // CI runners render with slow software GL: a busy frame can hold the click for seconds, so allow 20 s
   if (how === 'tap') await loc.tap({ timeout: 20000 }); else await loc.click({ timeout: 20000 });
@@ -295,7 +301,7 @@ try {
       // the daily, then back to the globe by tap
       const fx = await act(page, '#playDaily', 'tap');
       ok(JSON.stringify(fx) === JSON.stringify(D.panelFx['#playDaily']), view, '#playDaily', `tap does ${JSON.stringify(fx)}, desktop click ${JSON.stringify(D.panelFx['#playDaily'])}`);
-      await page.locator('#tMap').tap();
+      await press(page, '#tMap', 'tap');
       ok(await page.evaluate(() => window.__kickline.g.view === 'globe'), view, '#tMap', 'tap does not go back to the globe');
       // the loading screen: Cancel by tap
       await page.evaluate(() => document.getElementById('loading').classList.remove('hide'));
@@ -313,7 +319,37 @@ try {
     ok(await page.evaluate(() => !document.getElementById('touch').classList.contains('hide')), view, '#touch', 'touch controls hidden while playing');
     const pads = ['#stick', ...['flip', 'shove', 'special', 'grab', 'slide', 'walk', 'ollie'].map((k) => `#tbtns [data-k="${k}"]`)];
     for (const sel of pads) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, sel, b.join('; ')); }
-    for (const sel of new Set(Object.values(TOUCH_FOR))) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; ')); }
+    for (const sel of new Set(Object.values(TOUCH_FOR))) { await reach(page, sel); const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; ')); }
+    // the More sheet: four columns or fewer rows than the screen, every button inside the safe area,
+    // clear of the thumb controls and the place and score cards; a tap elsewhere folds it
+    const sheet = await page.evaluate((ins) => {
+      const b = [...document.querySelectorAll('#toolMore button')], out = [];
+      if (!document.getElementById('tools').classList.contains('more')) out.push('More does not open it');
+      const r = document.getElementById('toolMore').getBoundingClientRect();
+      if (r.left < ins.sal || r.top < ins.sat || r.right > innerWidth - ins.sar || r.bottom > innerHeight - ins.sab) out.push(`outside the safe area: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+      for (const e of b) { const q = e.getBoundingClientRect(); if (q.width < 44 || q.height < 44) out.push(`${window.__name(e)} is ${Math.round(q.width)}x${Math.round(q.height)}, under 44 px`); if (e.scrollWidth > e.clientWidth + 1) out.push(`${window.__name(e)} label is cut off`); }
+      for (const o of [document.getElementById('stick'), ...document.querySelectorAll('#tbtns button'), ...document.querySelectorAll('#hud .tl, #hud .tr')]) if (window.__overlap(document.getElementById('toolMore'), o)) out.push(`overlaps ${window.__name(o)}`);
+      return out;
+    }, ins);
+    checks++; for (const c of sheet) gap(view, '#toolMore', c);
+    await page.touchscreen.tap(view === 'portrait' ? 150 : 300, view === 'portrait' ? 560 : 330);
+    ok(await page.evaluate(() => !document.getElementById('tools').classList.contains('more')), view, '#toolMore', 'a tap on the park leaves it open');
+    // what is left on screen while you skate: More + three quick tools, and the goals card folded to a pill
+    // (it folds by itself after READ_MS; this page's Date is frozen but performance.now is not)
+    await page.waitForFunction(() => document.getElementById('hCenter').classList.contains('mini'), null, { timeout: 20000 }).catch(() => gap(view, '#hCenter', 'the goals card never folds away'));
+    const free = await page.evaluate(() => {
+      const t = [...document.querySelectorAll('#tools button')].filter((e) => window.__shown(e)).map((e) => e.id);
+      const boxes = [...document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools > button')].filter((e) => window.__shown(e)).map((e) => e.getBoundingClientRect());
+      const cut = [...document.querySelectorAll('#tools > button, #tbtns button')].filter((e) => window.__shown(e) && e.scrollWidth > e.clientWidth + 1).map((e) => window.__name(e));
+      return { t, share: boxes.reduce((a, r) => a + r.width * r.height, 0) / (innerWidth * innerHeight), mini: document.getElementById('hMini').textContent, cut };
+    });
+    ok(free.t.join() === 'tMore,tRestart,tMark,tBack', view, '#tools', `on screen while skating: ${free.t}`);
+    ok(free.share < 0.16, view, 'HUD', `covers ${(free.share * 100).toFixed(1)}% of the view above the thumb controls`);
+    ok(/^[★☆]{3}$/.test(free.mini), view, '#hMini', `says "${free.mini}"`);
+    ok(!free.cut.length, view, 'buttons', `label cut off on ${free.cut}`);
+    await page.locator('#hCenter').tap();
+    await page.waitForTimeout(400);
+    ok(await page.evaluate(() => window.__shown(document.getElementById('dgoals'))), view, '#hCenter', 'a tap on the pill does not open the goals');
     const clash = await page.evaluate(() => {
       const out = [];
       const tools = [...document.querySelectorAll('#tools button')].filter((e) => window.__shown(e));
@@ -363,9 +399,11 @@ try {
     await page.waitForTimeout(1700);
 
     // every HUD tool: shown, reachable, and a tap does what the desktop click does
-    const tools = await idsOf(page, '#tools button');
+    await reach(page, '#tMap');
+    const tools = (await idsOf(page, '#tools button')).filter((t) => t !== '#tMore');
     ok(JSON.stringify(tools) === JSON.stringify(D.tools), view, '#tools', `desktop ${D.tools} vs ${tools}`);
     for (const sel of D.tools) {
+      await reach(page, sel);
       const b = await page.evaluate((s) => window.__probe(s), sel);
       if (!ok(!b.length, view, sel, b.join('; '))) continue;
       if (sel === '#tMap') continue;

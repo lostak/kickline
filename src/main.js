@@ -9,6 +9,7 @@ import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
+import { GoalCard, goalLine, KEEP_OPEN } from './phonehud.js';
 import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
@@ -462,7 +463,9 @@ function startSpot(sp, mode) {
   $('hSpot').textContent = level.key === 'city' ? sp.name : level.spot.name;
   $('hNotes').textContent = level.key === 'city' ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
+  goalCard.start(performance.now());
   renderGoals();
+  toolSheet(false);
   $('feed').innerHTML = '';
   g.view = 'play';
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
@@ -482,7 +485,11 @@ function saveBest() {
   if (combo.score > (stats.best[id] || 0)) { stats.best[id] = combo.score; store.set('stats', stats); }
 }
 
+const goalCard = new GoalCard();
 function renderGoals() {
+  goalCard.show(performance.now());
+  $('hMini').innerHTML = (g.daily ? goalLine({ kind: 'daily', done: Object.keys(g.daily.done).length, total: daily.goals.length })
+    : g.park ? goalLine({ kind: 'stars', done: Object.keys(g.park.done).length, total: 3 }) : '').replace(/★+/, '<i>$&</i>');
   if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
   if (!g.park) return;
   const n = Object.keys(g.park.done).length;
@@ -810,6 +817,12 @@ function placeLink() {
   if (featured(level.key)) return linkFor(level.key);
   return `https://www.openstreetmap.org/?mlat=${level.lat.toFixed(5)}&mlon=${level.lon.toFixed(5)}#map=19/${level.lat.toFixed(5)}/${level.lon.toFixed(5)}`;
 }
+// phones: the More sheet and the folding goals card (phonehud.js)
+function toolSheet(on) { $('tools').classList.toggle('more', on); $('tMore').setAttribute('aria-expanded', String(on)); }
+$('tMore').onclick = () => toolSheet(!$('tools').classList.contains('more'));
+$('toolMore').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !KEEP_OPEN.includes(b.id)) toolSheet(false); });
+addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('#tools')) toolSheet(false); }, true);
+$('hCenter').addEventListener('click', () => { if (isTouch) goalCard.tap(performance.now()); });
 $('tCrew').onclick = () => crew.open();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
@@ -1043,6 +1056,8 @@ function updateHUD() {
   else if (sp.gates.length && g.line.done) { timer = clock(g.line.t); prog = 1; }
   else { timer = clock(g.sessionT); prog = 0; }
   $('timer').textContent = timer;
+  const mini = isTouch && !goalCard.open(performance.now());
+  if (mini !== $('hCenter').classList.contains('mini')) $('hCenter').classList.toggle('mini', mini);
   $('prog').style.width = (prog * 100).toFixed(1) + '%';
   let lbl = combo.label, val = combo.tricks.length ? `${fmt(combo.base)} × ${combo.mult}` : '';
   if (g.live) { lbl = (lbl ? lbl + ' + ' : '') + g.live; val = val || ' '; }
