@@ -91,7 +91,7 @@ test('session options: modes and lengths, only the leader sets them, bad values 
   const h = hub(), c = clocks();
   const a = await party(h, c, 'a', 'Ana', { create: true });
   const b = await party(h, c, 'b', 'Bo', { code: a.code });
-  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks', 'air', 'slam']);
+  assert.deepEqual(Object.keys(MODES), ['free', 'points', 'line', 'tricks', 'air', 'skate', 'slam']);
   assert.deepEqual(LENGTHS, [0, 1, 2, 3, 5, 10]);
   assert.equal(lengthLabel(0), 'No time limit'); assert.equal(lengthLabel(2), '2 min');
   assert.equal(b.setOpts({ mode: 'points' }), false);

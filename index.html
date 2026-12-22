@@ -228,6 +228,12 @@ body.touch #tMore[aria-expanded=true]{border-color:var(--lime);color:var(--lime)
 body.touch #toolMore{display:none;position:absolute;top:0;right:60px;z-index:3;grid-template-columns:repeat(4,64px);gap:6px;padding:8px;border-radius:18px;background:rgba(12,14,32,.9);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 14px 40px rgba(0,0,0,.45)}
 body.touch #tools.more #toolMore{display:grid;animation:rpIn .14s ease-out}
 body.touch #toolMore button{width:64px;min-height:58px;font-size:11px;background:rgba(255,255,255,.07);backdrop-filter:none;-webkit-backdrop-filter:none}
+#skBar{display:none}#hCenter.skgame>*{display:none!important}#hCenter.skgame>#skBar{display:block!important}
+#hud #hCenter.skgame,body.touch #hud #hCenter.skgame{display:block!important;width:min(264px,calc(100vw - 150px))!important;min-width:0;padding:8px 12px!important;border-radius:16px!important;background:rgba(16,18,40,.72)!important;text-align:left}
+.sk-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:700 16px/1.2 "Chakra Petch",sans-serif}.sk-h b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sk-h.go b{color:var(--lime)}.sk-h span{font-variant-numeric:tabular-nums}.sk-h .low{color:#ff8a7a}
+.sk-t{font:700 19px/1.2 "Chakra Petch",sans-serif;margin:2px 0;overflow-wrap:anywhere}.sk-n{font-size:12px;color:var(--dim)}
+.sk-p{margin-top:6px;display:grid;gap:3px}.sk-p>div{display:flex;align-items:center;gap:6px;font-size:12px}.sk-p em{font-style:normal;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sk-p .set em{color:var(--lime)}.sk-p .out{opacity:.45}.sk-p i{display:inline-block;width:15px;text-align:center;font:700 13px "Chakra Petch",sans-serif;color:rgba(255,255,255,.28);font-style:normal}.sk-p i.on{color:#ff8a7a}.sk-p u{text-decoration:none;width:12px;font-weight:700;color:var(--lime)}.sk-p u.miss{color:#ff8a7a}
+@media (max-height:500px){#hud #hCenter.skgame,body.touch #hud #hCenter.skgame{display:block;left:calc(300px + var(--sal));right:calc(150px + var(--sar));transform:none;width:auto!important;max-width:400px}#hCenter.skgame>#skBar{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:14px}.sk-h,.sk-t,.sk-n{grid-column:1}.sk-p{grid-column:2;grid-row:1/span 3;margin:0;align-content:start}.sk-p>div:nth-child(n+4){display:none}}
 body.touch #hCenter{pointer-events:auto;cursor:pointer}
 body.touch #hud #hCenter.mini{width:auto;min-width:0;display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 14px;border-radius:999px;background:rgba(16,18,40,.55)}
 body.touch #hCenter.mini #timer{font-size:17px}body.touch #hCenter.mini .prog,body.touch #hCenter.mini #dgoals{display:none}
@@ -381,7 +387,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div id="rBars" aria-hidden="true"><i></i><i></i></div>
   <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint">Z or Esc to skip · C to change the shot</small></div>
   <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div></div>
-  <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><span id="hMini" aria-hidden="true"></span><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul></div>
+  <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><span id="hMini" aria-hidden="true"></span><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul><div id="skBar" role="status" aria-live="polite"></div></div>
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
   <div id="combo"><div class="lbl" id="cLbl"></div><div class="val num" id="cVal"></div><div id="landTag" aria-hidden="true"></div></div>
   <div id="toast"></div>

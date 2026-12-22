@@ -521,7 +521,7 @@ function land(world, s, h, ev, bailing) {
   }
   if (s.flip && !reason) { a.flips.push(s.flip.spec.name); s.flip = null; }
   s.flipQueue = null;
-  if (reason) { startBail(s, ev, reason); s.flip = null; return; }
+  if (reason) { startBail(s, ev, reason, a); s.flip = null; return; }
   // clean: snap the board to the travel line (forward or fakie)
   const yawLanded = s.yaw;
   if (len(travel) > 0.2) {
@@ -551,14 +551,16 @@ function land(world, s, h, ev, bailing) {
   }
 }
 
-function startBail(s, ev, reason) {
+function startBail(s, ev, reason, air = s.air) {
   const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
+  // going for something (a flip, grab, spin, grind), or just a trip over a kerb?
+  const a = air, tried = !!(s.grind || s.flip || s.grab || s.lip || s.wallride || (a && ((a.flips || []).length || (a.grabs || []).length || Math.abs(a.spin || 0) > 1.2)));
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
   s.bail = 1.5; s.grind = null; s.wallride = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
-  ev.push({ type: 'bail', reason, speed: speedAt });
+  ev.push({ type: 'bail', reason, speed: speedAt, tried });
 }
 
 function recover(world, s, ev) {

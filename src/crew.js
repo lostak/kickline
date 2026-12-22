@@ -9,6 +9,7 @@ import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { MeshTransport } from './net/mesh.js';
 import { Lobby, ridersLine } from './net/lobby.js';
 import { roomFor } from './net/session.js';
+import { describe, trickKey, counts, letters, WORD, MIN_PLAYERS } from './net/skate.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,7 +18,7 @@ const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(
 const fmtUp = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export const LOBBY_PARK_MS = 120000;
@@ -222,6 +223,7 @@ export class Crew {
     this.party = null; this.following = null;
     p.leave();
     if (this.info && this.info.party) this.leave(true);
+    this.renderSkate();
     if (!quiet) this.toast('Left the party');
     this.onParty(null);
     this.render(); this.renderPartyCard();
@@ -286,6 +288,7 @@ export class Crew {
       if (r && r.phase === 'countdown') this.toast(`${r.by} started ${MODES[r.mode].name}${r.minutes ? ` · ${r.minutes} min` : ''}. Go in ${Math.ceil(r.left / 1000)}`, 'good');
       else if (!r && this.partyKnown) this.toast('Round called off');
     }
+    if (w === 'skate') { this.skateSaid(); this.renderSkate(); if (!$('crew').classList.contains('hide')) this.renderRound(); this.updateTag(); return; }
     if (w === 'roundEnd') this.roundEnded();
     if (first && p.isLeader && !p.place && this.here) this.arrived(this.here);    // nobody led the code: start it here
     if (w === 'peers' || w === 'state' || w === 'leader' || w === 'at' || w === 'opts' || w === 'place') this.renderPartyCard();
@@ -293,7 +296,47 @@ export class Crew {
     else this.render();
     this.updateTag();
   }
+  // ---- Game of S.K.A.T.E. ----
+  // a trick landed or a slam while skating (main.js): my go, if it's my turn. approach: the flip into a
+  // grind, which can match a flip but never counts against you; tried: the slam was in a trick, not a trip.
+  skate(kind, name, { approach = false, tried = true } = {}) {
+    const p = this.party, g = p && p.game; if (!g) return false;
+    // a trick already under way when the set came through isn't your go
+    const fresh = g.phase === 'match' && this.skateAt && performance.now() - this.skateAt < 2000;
+    if (kind === 'miss') return tried && !fresh && (g.phase === 'match' || g.phase === 'set') && p.skateGo('miss');
+    if (!counts(name)) return false;
+    if (g.phase === 'set') {
+      if (approach) return false;
+      if (g.used.includes(trickKey(name)) && describe(g, p.me.id).go) { this.toast(`${name} is used up. Set something new.`, 'bad'); return false; }
+      return p.skateGo('land', name);
+    }
+    if (g.phase !== 'match') return false;
+    const same = trickKey(name) === trickKey(g.trick);
+    return same ? p.skateGo('land', name) : approach || fresh ? false : p.skateGo('miss');
+  }
+  // the moments worth a shout
+  skateSaid() {
+    const p = this.party, g = p && p.game; if (!g || this.skateN === `${p.round.id}:${g.n}`) return;
+    this.skateN = `${p.round.id}:${g.n}`; this.skateAt = performance.now();
+    const d = describe(g, p.me.id), mine = g.msg && g.msg.miss && g.msg.miss.includes(p.me.id);
+    if (g.phase === 'match') { this.toast(d.go ? `Match it: ${g.trick}` : `${g.trick} is set`, d.go ? 'good' : ''); this.onEvent('skateSet'); }
+    else if (g.phase === 'show') { const me = g.players.find((q) => q.id === p.me.id); this.toast(mine && me ? `${letters(me.l)} · ${g.msg.trick}` : d.head, mine ? 'bad' : g.msg && g.msg.hit && g.msg.hit.includes(p.me.id) ? 'good' : ''); }
+    else if (g.phase === 'set' && d.go) this.toast('Your set: land any trick', 'good');
+    if (this.session && g.phase === 'show' && g.msg && g.msg.kind === 'match') this.session.addFeed({ name: 'S.K.A.T.E.', text: `${g.msg.trick}: ${describe(g, null).head}` });
+  }
+  // the game on the HUD, where the goals usually are: what to do, the clock, everybody's letters
+  renderSkate() {
+    const box = $('hCenter'), el = $('skBar'); if (!box || !el) return;
+    const p = this.party, r = p && this.inPark() ? p.roundState() : null, on = !!(r && r.game && (r.phase === 'live' || r.phase === 'scoring'));
+    if (box.classList.contains('skgame') !== on) box.classList.toggle('skgame', on);
+    if (!on) return;
+    const g = r.game, d = describe(g, p.me.id), rows = g.players.slice().sort((a, b) => (b.id === p.me.id) - (a.id === p.me.id));
+    const html = `<div class="sk-h${d.go ? ' go' : ''}"><b>${esc(d.head)}</b>${r.due != null && g.phase !== 'show' ? `<span class="${r.due < 10000 ? 'low' : ''}">${fmtClock(r.due)}</span>` : ''}</div>${d.trick ? `<div class="sk-t">${esc(d.trick)}</div>` : ''}<div class="sk-n">${esc(d.note)}</div>
+      <div class="sk-p">${rows.map((q) => `<div class="${q.out ? 'out' : ''}${g.players[g.turn] === q ? ' set' : ''}"><em>${q.id === p.me.id ? 'You' : esc(q.name)}</em><span aria-label="${q.l} letters">${[...WORD].map((c, i) => `<i class="${i < q.l ? 'on' : ''}">${c}</i>`).join('')}</span>${g.res[q.id] ? `<u class="${g.res[q.id]}">${g.res[q.id] === 'land' ? '✓' : '✕'}</u>` : ''}</div>`).join('')}</div>`;
+    if (html !== this.skHTML) { this.skHTML = html; el.innerHTML = html; }
+  }
   roundEnded() {
+    this.renderSkate();
     const p = this.party, r = p && p.roundState(); if (!r) return;
     const res = r.results, me = res.find((x) => x.you), top = res[0];
     const scored = r.mode !== 'free' && top && top.value > 0;
@@ -522,10 +565,10 @@ export class Crew {
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
       <div class="sec">Session</div>
       ${L ? `<div class="popts"><label>Mode<select id="ptyMode"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${Object.entries(MODES).map(([k, m]) => `<option value="${k}"${o.mode === k ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-        <label>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label>
+        <label${o.mode === 'skate' ? ' class="hide"' : ''}>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label>
         <label class="pmoon"><input type="checkbox" id="ptyMoon"${o.moon ? ' checked' : ''}> Moon gravity for everyone</label></div>`
-        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span><span>${esc(lengthLabel(o.minutes))}</span>${o.moon ? '<span>Moon gravity</span>' : ''}</div>`}
-      <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes ? '' : ' No clock: it runs until the leader ends it.'}</p>
+        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span>${o.mode === 'skate' ? '' : `<span>${esc(lengthLabel(o.minutes))}</span>`}${o.moon ? '<span>Moon gravity</span>' : ''}</div>`}
+      <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes || o.mode === 'skate' ? '' : ' No clock: it runs until the leader ends it.'}</p>
       <div id="roundBox"></div>
       ${this.b && this.b.signedIn && friends.length ? `<div class="sec">Invite friends</div><div class="crew-list">${friends.map((f) => `<div><i style="background:${esc(f.color)}"></i>${esc(f.name)}<button class="btn" data-inv="${esc(f.id)}" style="margin-left:auto">Invite</button></div>`).join('')}</div>` : ''}
       <div class="row"><button class="btn" id="ptyLeave">Leave party</button></div>
@@ -563,12 +606,15 @@ export class Crew {
     let info = '', btns = '';
     if (r && r.phase !== 'over') {
       const head = r.phase === 'countdown' ? `${MODES[r.mode].name} starts in ${Math.ceil(r.left / 1000)}`
-        : r.phase === 'live' ? `${MODES[r.mode].name} · ${r.left == null ? `${fmtUp(r.elapsed)} · no limit` : `${fmtClock(r.left)} left`}` : `${MODES[r.mode].name} · adding up scores`;
+        : r.phase === 'live' ? `${MODES[r.mode].name} · ${r.game ? 'on' : r.left == null ? `${fmtUp(r.elapsed)} · no limit` : `${fmtClock(r.left)} left`}` : `${MODES[r.mode].name} · adding up scores`;
       info = `<div class="jam"><b>${esc(head)}</b>${rows(r.results, r.mode)}</div>`;
       if (L) btns = `<div class="row"><button class="btn" id="ptyEnd">${r.phase === 'countdown' ? 'Call it off' : 'End round'}</button></div>`;
     } else {
       if (r) info = `<div class="jam done"><b>${esc(MODES[r.mode].name)} · final</b>${rows(r.results, r.mode)}</div>`;
-      if (L && pl && needsRound(o)) btns = `<div class="row"><button class="btn go" id="ptyStart">${r ? 'Play again' : 'Start'}: ${esc(MODES[o.mode].name)}${o.minutes ? ` · ${o.minutes} min` : ''}</button></div>`;
+      const few = o.mode === 'skate' && pl && p.members().filter((m) => m.at === pl.seq).length < MIN_PLAYERS;
+      if (few) info += '<p class="pdesc">It takes two: get a friend to the park first.</p>';
+      if (few) btns = '';
+      else if (L && pl && needsRound(o)) btns = `<div class="row"><button class="btn go" id="ptyStart">${r ? 'Play again' : 'Start'}: ${esc(MODES[o.mode].name)}${o.minutes && o.mode !== 'skate' ? ` · ${o.minutes} min` : ''}</button></div>`;
       else if (L && !pl && needsRound(o)) info += '<p class="pdesc">Pick a park, then start the round.</p>';
       else if (!L && needsRound(o)) info += `<p class="pdesc">Waiting for ${esc(p.leader ? p.leader.name : 'the leader')} to start the round.</p>`;
     }
@@ -626,6 +672,7 @@ export class Crew {
     if (p) {
       const r = p.roundState(), pl = p.place;
       if (r && r.phase === 'countdown') return `${MODES[r.mode].short} starts in ${Math.ceil(r.left / 1000)}`;
+      if (r && r.phase === 'live' && r.game) return `S.K.A.T.E. · ${p.count} in the party`;
       if (r && r.phase === 'live') {
         const me = r.results.find((x) => x.you) || { place: 1, value: 0 };
         return `${MODES[r.mode].short} ${r.left == null ? fmtUp(r.elapsed) : fmtClock(r.left)} · you ${ord(me.place)} · ${partyValue(me, r.mode)}`;
@@ -650,7 +697,7 @@ export class Crew {
     this.tagT = (this.tagT || 0) + dt;
     if (this.tagT > 0.25) {        // the jam / round clock on the HUD tag, and the open crew panel
       this.tagT = 0;
-      this.updateTag();
+      this.updateTag(); this.renderSkate();
       const open = !$('crew').classList.contains('hide');
       if (open && this.session && this.session.jam) this.renderJam();
       if (open && this.party && this.party.round) this.renderRound();

@@ -170,6 +170,7 @@ try {
   // (a third tab of the same browser at phone size: BroadcastChannel only reaches tabs of one profile)
   const C = await ctx.newPage();
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
+  await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD
   await C.setViewportSize({ width: 412, height: 923 });
   await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit' });
   await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 90000 });
@@ -194,6 +195,47 @@ try {
   assert.deepEqual(bad, [], 'every party control is visible and tappable on the phone');
   // presence from the two background tabs can lag on a starved runner (CI saw 2 for a moment): wait for it
   await C.waitForFunction(() => window.__kickline.crew.party.count === 3, null, { timeout: 20000 });
+
+  // Game of S.K.A.T.E. with all three: Bo starts it, the first setter lands a kickflip, and everyone's
+  // HUD shows the same trick, clock and letters; the phone's fits under the other pieces of the HUD
+  await k(C, () => document.getElementById('crew').classList.add('hide'));
+  await B.waitForFunction(() => window.__kickline.crew.party.members().filter((m) => m.at === 2).length === 3, null, { timeout: 30000 });
+  await k(B, () => { const p = window.__kickline.crew.party; p.setOpts({ mode: 'skate' }); window.__kickline.crew.open(); });
+  await k(B, () => document.getElementById('ptyStart').click());
+  const pages = { Ana: A, Bo: B, Cy: C };
+  for (const p of [A, B, C]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.phase === 'live' && r.game && document.getElementById('skBar').textContent; }, null, { timeout: 30000 });
+  // (every tab here shares one guest profile, so find the riders by id, not by name)
+  const ids = {}; for (const [n, p] of Object.entries(pages)) ids[await k(p, () => window.__kickline.crew.party.me.id)] = n;
+  const game = (p) => k(p, () => window.__kickline.crew.party.game);
+  const first = (await game(B)).players[0].id, setP = pages[ids[first]], rest = Object.values(pages).filter((p) => p !== setP);
+  assert.match(await k(setP, () => document.getElementById('skBar').textContent), /Your set/);
+  assert.equal(await k(setP, () => window.__kickline.crew.skate('land', 'Kickflip')), true);
+  for (const p of rest) await p.waitForFunction(() => /Match it.*Kickflip/s.test(document.getElementById('skBar').textContent), null, { timeout: 20000 });
+  await rest[0].waitForTimeout(2200);              // (a trick already under way when the set lands doesn't count)
+  await C.bringToFront();
+  const fit = () => k(C, () => {
+    const box = (q) => { const e = document.querySelector(q); const r = e && e.getBoundingClientRect(); return r && r.width && getComputedStyle(e).visibility !== 'hidden' ? r : null; };
+    const b = box('#hCenter'), out = [];
+    if (!b) return ['the game is not on the screen'];
+    if (b.left < 0 || b.right > innerWidth || b.top < 0) out.push('off the screen');
+    if (b.bottom > innerHeight * 0.4) out.push(`covers the rider: down to ${Math.round(b.bottom)} of ${innerHeight}`);
+    for (const q of ['#hud .tl', '#hud .tr', '#crewTag', '#tools', '#reactBar', '#stick', '#tbtns']) { const o = box(q); if (o && b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom) out.push(`over ${q}`); }
+    return out;
+  });
+  for (const [w, h] of [[360, 740], [412, 923], [915, 412], [740, 360]]) {
+    await C.setViewportSize({ width: w, height: h }); await C.waitForTimeout(700);
+    if (process.env.SHOT) await C.screenshot({ path: `${process.env.SHOT}-${w}.png` });
+    assert.deepEqual(await fit(), [], `the game fits a ${w}x${h} phone screen`);
+  }
+  await C.setViewportSize({ width: 412, height: 923 });
+  assert.equal(await k(rest[0], () => window.__kickline.crew.skate('land', 'Switch Kickflip')), true);
+  assert.equal(await k(rest[1], () => window.__kickline.crew.skate('miss')), true);
+  for (const p of [A, B, C]) await p.waitForFunction((id) => { const g2 = window.__kickline.crew.party.game; return g2.msg && g2.msg.miss.length === 1 && g2.players.find((q) => q.l === 1) && g2.msg.by === id; }, first, { timeout: 20000 });
+  const ls = await Promise.all([A, B, C].map((p) => k(p, () => window.__kickline.crew.party.game.players.map((q) => [q.id, q.l]))));
+  assert.deepEqual(ls[1], ls[0]); assert.deepEqual(ls[2], ls[0], 'everyone has the same letters');
+  await k(B, () => window.__kickline.crew.party.endRound());
+  for (const p of [A, B, C]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && !document.getElementById('hCenter').classList.contains('skgame'), null, { timeout: 20000 });
+  await k(C, () => document.getElementById('crew').classList.add('hide'));
 
   // leaving: the others carry on
   await k(A, () => window.__kickline.crew.leaveParty());

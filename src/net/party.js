@@ -10,7 +10,9 @@
 //          members keep the earliest start/end any copy gives (the quickest delivery is the truest)
 //   hi     { at, score? }                             everyone, on change and every beat
 //   score  { round, pts, best, n }                    cumulative totals for this round (idempotent)
+//   skate  { round, n, k, kind, trick }                a go in a Game of S.K.A.T.E. (skate.js), to the leader, who keeps the game
 import { makeInvite } from './session.js';
+import { newGame, report, expire, drop, standings, cleanGame, phaseMs, canGo, MIN_PLAYERS } from './skate.js';
 
 export const PARTY_MAX = 8;
 export const LENGTHS = [0, 1, 2, 3, 5, 10];          // minutes; 0 = no time limit
@@ -20,6 +22,7 @@ export const MODES = {
   line: { name: 'Best line', short: 'Best line', desc: 'Only your single best banked combo counts.', unit: 'pts' },
   tricks: { name: 'Trick hunt', short: 'Trick hunt', desc: 'Most different tricks landed in banked combos.', unit: 'tricks' },
   air: { name: 'Big air', short: 'Big air', desc: 'Your highest single air, in metres above where you took off.', unit: 'm' },
+  skate: { name: 'Game of S.K.A.T.E.', short: 'S.K.A.T.E.', desc: 'One sets a trick, everyone else has to land the same one. Miss and take a letter. Last one in wins.', unit: 'letters' },
   slam: { name: 'Slam contest', short: 'Slams', desc: 'Bail on purpose. The hardest slam (fastest when it went wrong) wins.', unit: 'km/h' },
 };
 export const DEFAULT_OPTS = { mode: 'free', minutes: 0, moon: false };
@@ -65,6 +68,8 @@ export const cleanOpts = (o = {}) => ({
   minutes: LENGTHS.includes(Number(o.minutes)) ? Number(o.minutes) : DEFAULT_OPTS.minutes,
   moon: o.moon === true,                              // everyone skates in moon gravity
 });
+// Someone out of the room this long during a Game of S.K.A.T.E. has left it (a phone can drop out for a moment).
+export const SKATE_GONE = 15000;
 // a free skate with no time limit needs no round: you just skate
 export const needsRound = (o) => o.mode !== 'free' || o.minutes > 0;
 
@@ -92,7 +97,7 @@ export function cleanPlace(p) {
 // standard competition ranking (1, 1, 3) on the mode's number; ties keep a stable name order
 // (air is kept in centimetres and slams in km/h, both whole numbers)
 export function rankRows(rows, mode) {
-  const val = (r) => (mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : r.pts);
+  const val = (r) => (mode === 'skate' ? r.sk : mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : r.pts);
   const out = rows.map((r) => ({ ...r, value: val(r) || 0 })).sort((a, b) => b.value - a.value || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
   out.forEach((r, i) => { r.place = i && r.value === out[i - 1].value ? out[i - 1].place : i + 1; });
   return out;
@@ -214,6 +219,7 @@ export class Party {
     // the leader went quiet and never showed up in the room: treat as gone
     if (this.state && !this.isLeader && !this.peers.has(this.state.leader)
       && now - Math.max(this.heard, this.lastFrom.get(this.state.leader) || 0) > LEADER_GONE) this.checkLeader(true);
+    this.skateBeat(now);
     this.roundState();                               // fires 'roundEnd' when the clock runs out
     if (now - (this.lastBeat || 0) >= BEAT_MS) {
       this.lastBeat = now;
@@ -257,9 +263,19 @@ export class Party {
     const ph = this.roundState();
     if (ph && ph.phase !== 'over') return false;
     const o = this.state.opts, now = this.now();
+    let players = null;
+    if (o.mode === 'skate') {
+      // whoever is at the park plays, in the order they joined the party, starting with a different one each time
+      players = this.members().filter((m) => m.at === this.state.place.seq);
+      if (players.length < MIN_PLAYERS) return false;
+      const k = (this.games = (this.games || 0) + 1) - 1;
+      players = players.map((_, i) => players[(i + k) % players.length]);
+    }
     const id = `${this.me.id.slice(0, 6)}-${now.toString(36)}`;
     const start = now + ROUND_LEAD;
-    this.setRound({ id, start, end: o.minutes ? start + o.minutes * 60000 : null, by: this.me.name, mode: o.mode, minutes: o.minutes });
+    const mins = players ? 0 : o.minutes;            // S.K.A.T.E. runs until there's a winner
+    this.setRound({ id, start, end: mins ? start + mins * 60000 : null, by: this.me.name, mode: o.mode, minutes: mins });
+    if (players) { this.round.game = newGame(players); this.round.due = start + phaseMs(this.round.game); }
     return this.bump({ round: this.wireRound() });
   }
   // stops the clock now (a no-limit round needs this; a timed one can be cut short)
@@ -285,7 +301,7 @@ export class Party {
   wireRound() {
     const r = this.round; if (!r) return null;
     const now = this.now();
-    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, by: r.by, mode: r.mode, minutes: r.minutes };
+    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, by: r.by, mode: r.mode, minutes: r.minutes, ...(r.game ? { game: r.game, dueIn: r.due == null ? null : r.due - now } : {}) };
   }
   sendHi() {
     if (!this.joined) return;
@@ -311,7 +327,7 @@ export class Party {
   // a combo banked by me: counts only while the round is live
   bank(res) {
     const st = this.roundState();
-    if (!st || st.phase !== 'live' || !res) return false;
+    if (!st || st.phase !== 'live' || !res || st.mode === 'skate') return false;
     const m = this.mine;
     m.pts += Math.max(0, Math.round(res.value || 0));
     m.best = Math.max(m.best, Math.round(res.value || 0));
@@ -327,6 +343,51 @@ export class Party {
     else if (kind === 'slam') m.slam = Math.max(m.slam, Math.min(1000, Math.round(value * 3.6)));
     else return false;
     return this.mineChanged();
+  }
+  // ---- Game of S.K.A.T.E. ----
+  get game() { return (this.round && this.round.game) || null; }
+  // a landed trick or a slam from me, when it's my go. Everyone tells the leader, and says it again every
+  // beat until the game shows it got there.
+  skateGo(kind, trick = null) {
+    const st = this.roundState(), g = this.game;
+    if (!st || st.phase !== 'live' || !g || !canGo(g, this.me.id)) return false;
+    if (this.go && this.go.n === g.n && this.go.k === (g.tries[this.me.id] || 0)) return false;    // the last one is still on its way
+    const go = { n: g.n, k: g.tries[this.me.id] || 0, kind, trick };
+    if (!report(g, this.me.id, go.n, go.k, kind, trick)) return false;       // wouldn't count (used already, not a trick)
+    if (this.isLeader) return this.takeGo(go, this.me.id);
+    this.go = go; this.sendGo();
+    return true;
+  }
+  sendGo() { if (this.joined && this.go && this.round) this.t.send({ type: 'skate', round: this.round.id, ...this.go }); }
+  takeGo(m, from) {
+    const st = this.roundState(); if (!this.isLeader || !st || st.phase !== 'live') return false;
+    return this.setGame(report(this.game, from, m.n, m.k, m.kind === 'land' ? 'land' : 'miss', m.trick));
+  }
+  // leader: the game moved on, everyone hears it
+  setGame(g) {
+    if (!g) return false;
+    const r = this.round, moved = g.n !== r.game.n;
+    r.game = g; if (moved) r.due = g.phase === 'over' ? null : this.now() + phaseMs(g);
+    if (g.phase === 'over') r.end = this.now();
+    this.bump({ round: this.wireRound() });
+    this.onChange('skate');
+    return true;
+  }
+  skateBeat(now) {
+    const r = this.round, g = this.game; if (!g || r.ended || g.phase === 'over' || now < r.start) return;
+    if (!this.isLeader) {
+      if (this.go && (this.go.n !== g.n || (g.tries[this.me.id] || 0) > this.go.k)) this.go = null; else if (this.go) this.sendGo();
+      return;
+    }
+    this.go = null;
+    const here = new Set(this.members().map((m) => m.id)); this.missing = this.missing || new Map();
+    for (const p of g.players) {
+      if (here.has(p.id)) { this.missing.delete(p.id); continue; }
+      if (p.out) continue;
+      if (!this.missing.has(p.id)) this.missing.set(p.id, now);
+      else if (now - this.missing.get(p.id) > SKATE_GONE) { this.setGame(drop(this.game, p.id)); if (this.game.phase === 'over') return; }
+    }
+    if (r.due != null && now >= r.due) this.setGame(expire(this.game));
   }
   mineChanged() {
     const m = this.mine;
@@ -352,6 +413,7 @@ export class Party {
       if (this.isLeader && (!p || !this.sentTo || !this.sentTo.has(from))) { (this.sentTo = this.sentTo || new Set()).add(from); this.broadcast(); }
       return;
     }
+    if (m.type === 'skate') { if (this.isLeader && this.round && m.round === this.round.id && Number.isInteger(m.n) && Number.isInteger(m.k)) this.takeGo(m, from); return; }
     if (m.type === 'score') {
       if (!this.round || m.round !== this.round.id) return;
       const p = this.peers.get(from);
@@ -389,6 +451,7 @@ export class Party {
     // I'm here, so I lead on with the place, options and round I had (everyone takes the higher
     // version). If they already moved the party on, I follow instead.
     if (cur && cur.leader === this.me.id && st.took === this.me.id && st.leader !== this.me.id && this.joined && Number(st.v) === cur.v + 1) {
+      if (st.round && this.round && String(st.round.id) === this.round.id) this.takeRound(st.round, sent);    // (a game of S.K.A.T.E. went on without me)
       this.state = { ...cur, v: cur.v + 1 }; this.bump({ took: null });
       return;
     }
@@ -416,11 +479,13 @@ export class Party {
   }
   takeRound(w, sent) {
     const now = this.now(), base = sent == null ? now : sent;   // base: when the leader sent it, on my clock
+    const game = w && w.game ? cleanGame(w.game) : null, due = game && w.dueIn != null && Number.isFinite(Number(w.dueIn)) ? base + Number(w.dueIn) : null;
     if (!w) { if (this.round && !this.round.ended) { this.clearRound(); this.onChange('round'); } return; }
     const dur = Number(w.minutes) > 0 ? Number(w.minutes) * 60000 : null;
     if (!this.round || this.round.id !== w.id) {
       const start = base + (Number(w.startIn) || 0);
       this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : base + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0 });
+      if (game) { this.round.game = game; this.round.due = due; }
       // joined after a round already finished: show it as over, without announcing a result
       if (this.round.end != null && now > this.round.end + GRACE) this.round.ended = true;
       this.onChange('round');
@@ -431,6 +496,10 @@ export class Party {
     // that came through quickest is the truest. Keep the earliest start and end seen, so a first
     // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
     const r = this.round;
+    if (game && r.game) {
+      if (game.v > r.game.v) { r.game = game; r.due = due; this.onChange('skate'); }
+      else if (game.v === r.game.v && due != null && r.due != null && due < r.due) r.due = due;      // a quicker copy
+    }
     if (w.startIn != null && now < r.start) { const st = base + Number(w.startIn); if (Number.isFinite(st) && st < r.start) r.start = st; }
     if (w.endIn != null) {
       const end = base + Number(w.endIn);
@@ -440,6 +509,7 @@ export class Party {
     }
   }
   setRound(r) {
+    this.go = null; this.missing = null;
     this.round = { ...r, ended: false, scored: false };
     this.scores = new Map();
     this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 };
@@ -454,9 +524,13 @@ export class Party {
     const phase = r.ended ? 'over' : now < r.start ? 'countdown' : r.end == null || now < r.end ? 'live' : 'scoring';
     const left = phase === 'countdown' ? r.start - now : r.end == null ? null : Math.max(0, r.end - now);
     const elapsed = Math.max(0, Math.min(now, r.end == null ? now : r.end) - r.start);
-    return { phase, left, elapsed, id: r.id, by: r.by, mode: r.mode, minutes: r.minutes, results: this.results(r.mode) };
+    return { phase, left, elapsed, id: r.id, by: r.by, mode: r.mode, minutes: r.minutes, results: this.results(r.mode), ...(r.game ? { game: r.game, due: r.due == null ? null : Math.max(0, r.due - Math.max(now, r.start)) } : {}) };
   }
   results(mode = (this.round || {}).mode) {
+    if (mode === 'skate' && this.game) {
+      const by = new Map(this.members().map((m) => [m.id, m]));
+      return rankRows(standings(this.game).map((p) => ({ id: p.id, name: p.name, color: (by.get(p.id) || {}).color, sk: p.value, l: p.l, out: p.out, you: p.id === this.me.id, gone: !by.has(p.id) })), mode);
+    }
     const rows = [];
     for (const m of this.members()) {
       const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0, air: 0, slam: 0 };

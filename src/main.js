@@ -539,11 +539,11 @@ function handle(evs) {
       case 'flip': sound.flick(); break;
       case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
       case 'grindStart':
-        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.grind(true, ev.rail); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(ev.name, ev.time, ev.pts)); break;
       case 'wallStart':
-        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.clack(); break;
       case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
@@ -557,7 +557,7 @@ function handle(evs) {
       case 'push': sound.push(); break;
       case 'edge': sound.edge(); toast(msg('edge', CTL)); break;
       case 'bail': {
-        crew.note('slam', ev.speed);
+        crew.note('slam', ev.speed); crew.skate('miss', '', { tried: ev.tried });
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
@@ -578,6 +578,7 @@ function landTag(kind) {
 function addTrick(t, opts) {
   if (!t) return;
   const added = combo.add(t, opts);
+  if (!(opts && opts.ground)) crew.skate('land', t.name, opts);
   if (t.landing) landTag(t.landing);
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
@@ -778,6 +779,7 @@ function wade() {
   }
   sound.splash(); scene.splash(s.pos); chase.kick(4, true); sound.grind(false); g.live = null; combo.hold = false;
   if (navigator.vibrate) try { navigator.vibrate(40); } catch { /* not allowed */ }
+  crew.skate('miss');
   const lost = combo.bail(), walking = !!s.walk;
   const at = dry && dry.world === w ? { x: dry.x, z: dry.z, yaw: dry.yaw + Math.PI } : g.check && w.water(g.check.x, g.check.z) < 0 ? g.check : level.spot.start;
   placeSkater(w, s, { ...at, speed: 0 }); if (walking) startWalk(w, s); chase.reset();
