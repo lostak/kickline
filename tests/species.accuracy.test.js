@@ -1,0 +1,56 @@
+// Which tree stands where, and how it stands (src/species.js), and what buildTrees makes of it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { speciesOf, treeHeight, treeMix, treeKind, treeShape, palmGeometry, pineGeometry } from '../src/species.js';
+import { Scene3D } from '../src/render.js';
+import * as THREE from '../vendor/three.module.min.js';
+
+test('kinds from the map: palms, conifers and leafy trees by genus, species or leaf type', () => {
+  for (const [t, k] of [[{ species: 'Washingtonia robusta' }, 'palm'], [{ genus: 'Phoenix' }, 'palm'], [{ 'species:en': 'Mexican Fan Palm' }, 'palm'], [{ species: 'Pinus sylvestris' }, 'pine'], [{ leaf_type: 'needleleaved' }, 'pine'], [{ genus: 'Cupressus' }, 'pine'],
+    [{ species: 'Platanus × hispanica' }, 'broad'], [{ genus: 'Tilia', leaf_type: 'broadleaved' }, 'broad'], [{ species: 'Abelia grandiflora' }, 'broad'], [{ natural: 'tree' }, null], [null, null]]) assert.equal(speciesOf(t), k, JSON.stringify(t));
+  assert.equal(treeHeight({ height: '12 m' }), 12); assert.equal(treeHeight({ height: '900' }), null); assert.equal(treeHeight({}), null);
+});
+
+test('by region: palms at Venice Beach and in Dubai, none in Oslo or New York; conifers in Vancouver and Oslo', () => {
+  assert.ok(treeMix(33.99, -118.47).palm >= 0.4); assert.ok(treeMix(25.2, 55.2).palm >= 0.5); assert.ok(treeMix(-8.7, 115.1).palm >= 0.4);
+  for (const [a, b] of [[59.9, 10.8], [40.7, -74], [51.5, -0.1], [49.3, -123]]) assert.equal(treeMix(a, b).palm, 0);
+  assert.ok(treeMix(49.3, -123).pine >= 0.4 && treeMix(59.9, 10.8).pine >= 0.4 && treeMix(40.7, -74).pine < 0.1);
+  // over many trees the shares come out as given; the map's own word always wins; wide crowns are leafy
+  const mix = { palm: 0.4, pine: 0.2 }, n = { palm: 0, pine: 0, broad: 0 };
+  for (let i = 0; i < 1000; i++) n[treeKind({ r: 2.4 }, mix, i / 1000)]++;
+  assert.deepEqual([n.palm, n.pine], [400, 199]);
+  assert.equal(treeKind({ r: 2.4, sp: 'pine' }, mix, 0), 'pine'); assert.equal(treeKind({ r: 5 }, mix, 0), 'broad'); assert.equal(treeKind({ r: 5 }, mix, 0.99), 'broad'); assert.equal(treeKind({}, null, 0), 'broad');
+});
+
+test('stature: palms tall and slim, conifers to their mapped height, everything on a trunk', () => {
+  const h = [0.5, 0.5, 0.5, 0.5], palm = treeShape('palm', 2.4, h), pine = treeShape('pine', 2.4, h, 20), oak = treeShape('broad', 4, h);
+  assert.ok(palm.stem > 6 && palm.stem < 16 && palm.w <= 3); assert.equal(treeShape('palm', 2.4, h, 18).stem, 18);
+  assert.ok(Math.abs(pine.stem + pine.hh - 20) < 1e-9, 'the tip at 20 m'); assert.ok(pine.stem - pine.hh > 0.5, 'clear of the ground');
+  assert.ok(oak.stem - oak.hh > 1, 'room to walk under'); assert.ok(oak.w > palm.w);
+});
+
+test('shapes stay cheap and inside their box', () => {
+  const tris = (g) => g.attributes.position.count / 3;
+  assert.ok(tris(palmGeometry()) <= 280 && tris(palmGeometry(true)) <= 80 && tris(pineGeometry()) <= 70 && tris(pineGeometry(true)) <= 20);
+  for (const g of [palmGeometry(), pineGeometry(), pineGeometry(true)]) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) assert.ok(Math.hypot(p.getX(i), p.getZ(i)) <= 1.1 && Math.abs(p.getY(i)) <= 1.15); }
+});
+
+const build = (trees, geo = {}, world = {}) => {
+  const ctx = { world: { height: () => 2, ...world }, settings: { quality: 'medium' }, L: { children: [], add(...o) { this.children.push(...o); } } };
+  Scene3D.prototype.buildTrees.call(ctx, { trees, ...geo }); return ctx;
+};
+test('drawing: each kind its own crowns, trunks shared, crowns sit on top of leaning trunks, none in the river', () => {
+  const trees = []; for (let i = 0; i < 300; i++) trees.push({ x: Math.cos(i) * (20 + i * 0.6), z: Math.sin(i) * (20 + i * 0.6), r: 2.2 });
+  const c = build(trees, { treeMix: { palm: 0.5, pine: 0.2 } }), kids = c.L.children, crowns = kids.filter((o) => o.name === 'crowns'), trunks = kids.filter((o) => o.name === 'trunks');
+  assert.equal(crowns.reduce((s, o) => s + o.count, 0), 300); assert.equal(trunks.reduce((s, o) => s + o.count, 0), 300);
+  assert.ok(kids.length <= 45, `${kids.length} draws`);
+  const palms = crowns.filter((o) => o.material.userData.foliage.palm).reduce((s, o) => s + o.count, 0); assert.ok(palms > 110 && palms < 190, `${palms} palms`);
+  const m = new THREE.Matrix4(), v = new THREE.Vector3(), tops = [], crown = [];
+  for (const o of trunks) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); tops.push(v.set(0, 1, 0).applyMatrix4(m).clone()); }
+  for (const o of crowns) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); crown.push(new THREE.Vector3().setFromMatrixPosition(m)); }
+  for (const p of crown.slice(0, 80)) assert.ok(tops.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 0.25 && Math.abs(t.y - p.y) < 0.8), 'a trunk under every crown');
+  const wet = build(trees, {}, { water: (x) => x }).L.children.filter((o) => o.name === 'crowns').reduce((s, o) => s + o.count, 0);
+  assert.equal(wet, trees.filter((t) => t.x <= -0.5).length);
+  assert.equal(Scene3D.prototype.drownTrees.call(c, (x) => x), 2 * trees.filter((t) => t.x > -0.5).length, 'and when the water comes later');
+  assert.equal(Scene3D.prototype.drownTrees.call({ L: c.L }, () => -9), 0);
+});

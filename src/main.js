@@ -8,6 +8,8 @@ import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
 import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
+import { treeMix } from './species.js';
+import { inWater, floodWorld } from './water.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, KEEP_OPEN } from './phonehud.js';
 import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
@@ -373,7 +375,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
@@ -402,7 +404,7 @@ async function skatePlace(p, mode) {
     // the neighbourhood arrives after you've started skating
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; scene.addSurround(S); } });
+      lv.surroundP.then((S) => { if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -764,6 +766,23 @@ function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the groun
 function goBack() {
   const at = g.check || level.spot.start;
   combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset();
+}
+// Into the sea, a river or somebody's pool: a splash, and back to the last dry ground (a few metres before
+// the water), standing still. The combo is gone, like any bail.
+let dry = null, dryT = 0;
+function wade() {
+  const w = level.world;
+  if (!inWater(w, s.pos, s.grounded)) {
+    if (s.grounded && s.bail <= 0 && !s.grind && g.time > dryT && w.water(s.pos.x, s.pos.z) < -3) { dry = { world: w, x: s.pos.x, z: s.pos.z, yaw: s.yaw }; dryT = g.time + 0.3; }
+    return false;
+  }
+  sound.splash(); scene.splash(s.pos); chase.kick(4, true); sound.grind(false); g.live = null; combo.hold = false;
+  if (navigator.vibrate) try { navigator.vibrate(40); } catch { /* not allowed */ }
+  const lost = combo.bail(), walking = !!s.walk;
+  const at = dry && dry.world === w ? { x: dry.x, z: dry.z, yaw: dry.yaw + Math.PI } : g.check && w.water(g.check.x, g.check.z) < 0 ? g.check : level.spot.start;
+  placeSkater(w, s, { ...at, speed: 0 }); if (walking) startWalk(w, s); chase.reset();
+  toast(`Splash${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
+  return true;
 }
 function cycleCam() {
   if (g.replay) { film.mode = (film.mode + 1) % 2; film.reset(); return toast(['Filmer', 'Orbit'][film.mode] + ' shot'); }
@@ -1288,6 +1307,7 @@ function frame(now) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
         inp.press = edges.take();
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
+        if (level.world.water) wade();
       }
       const bp = blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump

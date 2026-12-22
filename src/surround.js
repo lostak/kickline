@@ -129,7 +129,7 @@ export async function fetchSurroundTiles(frame, R, signal) {
   return Promise.all(tilesFor(frame, R).map(async (k) => {
     try {
       const buf = await (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
-      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park', 'transportation']) };
+      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park', 'transportation', 'water']) };
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));
 }

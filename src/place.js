@@ -9,6 +9,8 @@ import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railLines } from './rails.js';
+import { speciesOf, treeHeight } from './species.js';
+import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
@@ -149,7 +151,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       extra.push(f); buildings.push({ pts, h, id: el.id, kind: buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
-      if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push(p);
+      if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t) });
     }
   }
 
@@ -176,7 +178,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
   for (const l of lamps) post(l.x, l.z, l.h);
   // floodlights round the park, so it can be skated at night
-  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
+  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && Math.hypot(x - park.start.x, z - park.start.z) > 9 && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
   for (const l of floods) post(l.x, l.z, l.h);
   // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
   const region = regionOf(lat, lon);
@@ -297,7 +299,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
     surroundP = Promise.all([tilesP, farP]).then(([tiles, far]) => {
       const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000 }) : null;
-      return sb || far ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far } : null;
+      const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
+      return sb || far || water ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water } : null;
     }).catch(() => null);
   }
   progress('Satellite imagery');
@@ -337,7 +340,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) lvl = re;
     }
   }
-  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4 }));
+  if (surround && surround.water) floodWorld(lvl.world, surround.water);
+  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h }));
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
   // first frame drawn) they're read after it instead of before you can skate, and arrive in `later`
@@ -347,6 +351,19 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const later = deferTrees ? Promise.resolve(treesAfter).then(() => ({ imagery, trees: canopyTrees(lvl, imagery, radius) })).catch(() => null)
     : imagery && imagery.quick ? imageryP.then((full) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
   return { ...lvl, trees, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
+}
+
+// Sea, rivers, lakes and pools around the level (water.js), kept off the park, buildings and streets.
+export function placeWater(lvl, tiles, { R, radius }) {
+  try {
+    const w = waterFromTiles(tiles, lvl.frame);
+    if (!w.polys.length) return null;
+    const roads = lvl.roads.length ? lvl.roads : roadsFromTiles(tiles, lvl.frame, radius * 1.15).filter((e) => !e.tags.bridge && !e.tags.tunnel).map((e) => ({ hw: 3.5, pts: e.geometry.map((p) => lvl.frame.toLocal(p.lat, p.lon)) }));
+    return waterField(w, {
+      half: R, N: R > 1000 ? 1024 : 640, base: lvl.world.base || (() => 0), roam: radius,
+      dry: { polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + SIDEWALK_W + 0.6 }))) },
+    });
+  } catch (e) { console.error('water', e.stack || e); return null; }
 }
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
@@ -364,7 +381,7 @@ export function canopyTrees(lvl, imagery, radius, pixels = null) {
     for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 });
     const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
     const w = lvl.world;
-    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04;
+    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04;
     const max = radius < RADIUS ? 900 : 2500;
     return findTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max });
   } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
