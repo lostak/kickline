@@ -59,7 +59,7 @@ try {
     const K = window.__kickline, T = K.cars, w = K.level.world;
     const c = T.cars.filter((q) => !q.segs[0].turn && q.v > 5 && q.segs[0].tr.len - q.s > g2 + 12 && !T.cars.some((o) => o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 30)).sort((x, y) => Math.hypot(x.x, x.z) - Math.hypot(y.x, y.z))[0];
     if (!c) return null;
-    const p = T.along(c, c.s + g2), s = K.s;
+    const p = T.along(c, c.s + (g2 || c.len / 2 + 0.8)), s = K.s;
     s.pos = { x: p.x, y: w.height(p.x, p.z), z: p.z }; s.vel = { x: 0, y: 0, z: 0 }; s.yaw = Math.atan2(p.dx, p.dz); s.bail = 0; s.grounded = true; s.air = null; s.grind = null; s.manual = null;
     window.__car = c; window.__hits = []; window.__me = { ...s.pos };
     return c.id;
@@ -73,7 +73,9 @@ try {
   assert.ok(stop.gap > 0.8 && stop.gap < 7 && stop.bail <= 0 && stop.moved < 1, `it waits for you: ${JSON.stringify(stop)}`);
 
   // step out under its nose: down you go
-  await got(4.2);
+  // (0.8 m in front of the bumper: from 5 m/s a car needs 1.6 m even braking its hardest. At 2 m, the slowest
+  // cars this can pick did stop in time, and the test waited for a crash that rightly never came)
+  await got(0);
   await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 40000 });
   assert.match(await k(() => document.getElementById('toast').textContent), /car/i);
   await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 40000 });
