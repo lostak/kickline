@@ -10,7 +10,7 @@ import { buildStreets, SIDEWALK_W } from './streets.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railLines } from './rails.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
-import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture } from './streetscape.js';
+import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
@@ -175,6 +175,9 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   });
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
   for (const l of lamps) post(l.x, l.z, l.h);
+  // floodlights round the park, so it can be skated at night
+  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
+  for (const l of floods) post(l.x, l.z, l.h);
   // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
   const region = regionOf(lat, lon);
   const traffic = trafficControl(streets.roads, js, region, (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z));
@@ -199,7 +202,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
   if (bridges.decks.length) world.ceiling = bridges.ceiling;
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, cars, traffic, furniture, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

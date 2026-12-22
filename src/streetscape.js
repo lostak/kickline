@@ -2,7 +2,7 @@
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
 import { SIDEWALK_W } from './streets.js';
-import { hashStr } from './geo.js';
+import { hashStr, pointInPoly } from './geo.js';
 
 const H = (n) => hashStr(String(n)) >>> 0;
 
@@ -413,4 +413,34 @@ export function cornerFurniture(roads, js, { region = 'na', ok = () => true, cut
     }
   }
   return { hydrants, bins };
+}
+
+// Floodlights round the park, so it can be skated after dark: masts just outside its edge, about 30 m
+// apart, reaching in. Most city skateparks have them and OpenStreetMap rarely says so; a park tagged
+// lit=no keeps its dark. Never on a road, in a building or in front of a way in (ok says no there).
+export function parkFloods(poly, { ok = () => true, lit = null, gap = 30, max = 10 } = {}) {
+  if (lit === 'no' || !poly || poly.length < 3) return [];
+  const n = poly.length, seg = [];
+  let per = 0;
+  for (let i = 0; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n], L = Math.hypot(b.x - a.x, b.z - a.z); seg.push({ a, b, L, s: per }); per += L; }
+  const count = Math.max(2, Math.min(max, Math.round(per / gap))), out = [];
+  const at = (s) => {
+    s = ((s % per) + per) % per;
+    const q = seg.find((g) => s <= g.s + g.L) || seg[n - 1];
+    if (q.L < 1e-6) return null;
+    const t = (s - q.s) / q.L, dx = (q.b.x - q.a.x) / q.L, dz = (q.b.z - q.a.z) / q.L;
+    const x = q.a.x + (q.b.x - q.a.x) * t, z = q.a.z + (q.b.z - q.a.z) * t;
+    const k = pointInPoly(x - dz * 0.3, z + dx * 0.3, poly) ? 1 : -1;       // which side is in
+    const ax = -dz * k, az = dx * k;
+    return { x: x - ax * 1.3, z: z - az * 1.3, ax, az, h: 9, flood: true };
+  };
+  for (let i = 0; i < count; i++) {
+    // the even spot first, then a little along the edge either way if something stands there
+    for (const d of [0, 4, -4, 8, -8]) {
+      const l = at((i + 0.5) * (per / count) + d);
+      if (!l || pointInPoly(l.x, l.z, poly) || !ok(l.x, l.z) || out.some((q) => Math.hypot(q.x - l.x, q.z - l.z) < 9)) continue;
+      out.push(l); break;
+    }
+  }
+  return out;
 }

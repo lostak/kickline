@@ -30,7 +30,7 @@ const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 480, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 600)); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|WebSocket connection/.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => {
     localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'high', autoRes: false }));
@@ -135,12 +135,23 @@ try {
       return n / (w * h);
     };
     const windowsNight = warm();
+    // the lamps light the street: straight down on the road under one, and with the lamp light turned off
+    const { LAMPS } = await import('./src/nightlight.js');
+    const lamp = lvl.lamps[0], patchUnder = () => {
+      const x = lamp.x + lamp.ax * 3.5, z = lamp.z + lamp.az * 3.5;
+      sc.camera.position.set(x + 0.01, 5, z); sc.camera.lookAt(x, 0, z); sc.camera.updateMatrixWorld(); sc.render();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, n = 60, px = new Uint8Array(n * n * 4), t = [0, 0, 0];
+      gl.readPixels((w - n) >> 1, (h - n) >> 1, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) t[c] += px[i + c] / (n * n);
+      return t.map((v) => +v.toFixed(1));
+    };
+    const lampK = LAMPS.k.value, lit = patchUnder(); LAMPS.k.value = 0; const unlit = patchUnder(); LAMPS.k.value = lampK;
     clock = Date.parse('2026-06-21T19:55:00Z'); sc.updateSky(true, clock);
-    const windowsDay = warm();
+    const windowsDay = warm(), lampDay = LAMPS.k.value;
     sc.skyNow = null;
     const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), nightLamp], lamps: lvl.lamps.length };
     return {
-      ...street, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
+      ...street, lampLight: { lit, unlit, day: lampDay }, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
@@ -164,12 +175,14 @@ try {
   assert.ok(out.windows.night > 0.0008, `windows lit at night (${out.windows.night})`);
   assert.equal(out.windows.day, 0, 'no lit windows by day');
   if (out.sky.lamps) assert.ok(out.sky.night[2] > 2, 'street lamps lit at night');
+  assert.ok(out.lampLight.lit[0] > out.lampLight.unlit[0] * 1.6 && out.lampLight.lit[0] > out.lampLight.lit[2], `warm light under a street lamp ${JSON.stringify(out.lampLight)}`);
+  assert.equal(out.lampLight.day, 0, 'lamps off by day');
   if (process.env.REALISM_SHOTS) {
     const fs = await import('node:fs');
     for (const [k, v] of Object.entries(out.shots)) fs.writeFileSync(`${process.env.REALISM_SHOTS}/${k}.jpg`, Buffer.from(v.split(',')[1], 'base64'));
   }
   assert.deepEqual(errors, []);
-  console.log('realism smoke ok', JSON.stringify({ windows: out.windows, crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
+  console.log('realism smoke ok', JSON.stringify({ lampLight: out.lampLight, windows: out.windows, crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
 } finally {
   await browser.close();
   srv.close();

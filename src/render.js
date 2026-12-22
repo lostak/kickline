@@ -1,4 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
+import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -117,6 +118,8 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
 `;
 function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
   mat.userData.kBase = base;
+  // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
+  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '');
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
@@ -393,7 +396,8 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
 // it, by what the photo shows there: grass blades and clumps where it is green, grit and cracks where it is
 // paved. Fades out with distance, so far ground keeps the photo as is. Shader only: no extra geometry.
 function groundDetail(mat) {
-  const prev = mat.onBeforeCompile;
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+  mat.customProgramCacheKey = () => 'ground' + key();
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -477,6 +481,29 @@ float kN3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(kH3(i), kH3(i + vec3(1, 0, 0)), f.x), mix(kH3(i + vec3(0, 1, 0)), kH3(i + vec3(1, 1, 0)), f.x), f.y),
              mix(mix(kH3(i + vec3(0, 0, 1)), kH3(i + vec3(1, 0, 1)), f.x), mix(kH3(i + vec3(0, 1, 1)), kH3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
 
+// Stars (one point at most per cell of a direction grid, a few bright and many faint, a slow twinkle)
+// and the moon's disc, drawn 1.6 degrees across, lit on the side that faces the real sun.
+const NIGHT_SKY_GLSL = `
+        vec3 kStars(vec3 d){
+          if (d.y < 0.03) return vec3(0.0);
+          vec3 q = d * 90.0, i = floor(q); float id = dot(i, vec3(1.0, 157.0, 113.0)), a = fract(sin(id) * 43758.5453);
+          if (a > 0.045) return vec3(0.0);
+          vec3 p = normalize(i + 0.25 + 0.5 * vec3(fract(a * 911.0), fract(a * 3571.0), fract(a * 7919.0)));
+          float r = length(d - p) / max(length(fwidth(d)) * 0.8, 0.0007), b = pow(fract(a * 1777.0), 5.0);
+          float tw = 0.8 + 0.2 * sin(time * (1.5 + 3.0 * fract(a * 53.0)) + a * 900.0);
+          return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.68), fract(a * 397.0)) * exp(-r * r) * (0.10 + 1.5 * b) * tw * smoothstep(0.03, 0.3, d.y);
+        }
+        vec3 kMoon(vec3 c, vec3 d, vec3 m, vec3 ph){
+          float s = max(dot(d, m), 0.0);
+          c += vec3(0.75, 0.8, 0.95) * (pow(s, 300.0) * 0.06 + pow(s, 40.0) * 0.02) * ph.x * ph.z;
+          vec3 t = normalize(cross(m, vec3(0.0, 1.0, 0.0))), u = cross(t, m);
+          vec2 q = vec2(dot(d, t), dot(d, u)) / 0.014; float r = length(q);
+          if (r > 1.2 || s < 0.5) return c;
+          float z = sqrt(max(0.0, 1.0 - r * r)), ci = 2.0 * ph.x - 1.0, si = sqrt(max(0.0, 1.0 - ci * ci)), e = max(fwidth(r), 0.002);
+          float lit = smoothstep(-0.06, 0.06, ph.y * q.x * si + z * ci), seas = 0.62 + 0.38 * smoothstep(0.3, 0.7, n2(q * 2.2 + 7.0));
+          return mix(c, mix(c * 0.9, vec3(0.93, 0.94, 1.0) * (0.6 + 0.25 * z) * seas, lit), (1.0 - smoothstep(1.0 - e, 1.0 + e, r)) * ph.z);
+        }`;
+
 export class Scene3D {
   constructor(canvas, settings) {
     this.settings = settings;
@@ -538,7 +565,8 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.urban = 0;
+    setLightField(null);
     this.L = new THREE.Group();
     this.scene.add(this.L);
     this.isCity = !level.geo;
@@ -551,6 +579,7 @@ export class Scene3D {
       this.buildRailways(level.geo);
       this.buildTrees(level.geo);
       this.buildLamps(level.geo);
+      this.buildLampLight(level.geo);
       this.buildCars(level.geo);
       this.buildTraffic(level.geo);
       this.buildFurniture(level.geo);
@@ -568,6 +597,7 @@ export class Scene3D {
     this.buildRails();
     this.buildGates();
     this.gateGroup.visible = this.settings.beacons;
+    if (level.geo) lampAll(this.L);
     // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
     this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
     this.applySettings(this.settings);
@@ -596,7 +626,14 @@ export class Scene3D {
     u.top.value.set(k.top); u.mid.value.set(k.mid); u.hor.value.set(k.hor);
     u.sunDir.value.set(k.sunDir.x, k.sunDir.y, k.sunDir.z).normalize(); u.cloud.value = k.cloud;
     if (u.cloudLit) u.cloudLit.value.set(k.cloudLit);
-    this.scene.fog.color.set(k.fog); this.scene.fog.near = k.near; this.scene.fog.far = k.far;
+    if (u.haze) {
+      // the lights of a city on the haze over it: on the sky near the horizon and on the far streets alike
+      u.glow.value.setRGB(0.085, 0.052, 0.03).multiplyScalar(k.lamps * (this.urban || 0) * (0.35 + 0.65 * (k.stars || 0)));
+      u.haze.value.set(k.fog).add(u.glow.value); u.stars.value = k.stars || 0;
+      const m = k.moon; u.moon.value.set(m.x, m.y, m.z); u.moonPh.value.set(m.illum, m.side, m.show);
+    }
+    if (u.haze) this.scene.fog.color.copy(u.haze.value); else this.scene.fog.color.set(k.fog);
+    this.scene.fog.near = k.near; this.scene.fog.far = k.far;
     this.hemi.color.set(k.hemi); this.hemi.groundColor.set(k.ground); this.hemi.intensity = k.hemiI;
     this.sun.color.set(k.sun); this.sun.intensity = k.sunI;
     this.sunOffset = new THREE.Vector3(k.lightDir.x, k.lightDir.y, k.lightDir.z).multiplyScalar(95);
@@ -607,6 +644,7 @@ export class Scene3D {
     if (this.post && changed) this.post.setMood(k.mood);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * k.lamps;
     WINDOW_GLOW.value = 1.4 * k.lamps;
+    if (this.setLamps) this.setLamps(k.lamps);
     this.bakeEnvironment();
     if (this.shadowCache) this.shadowCache.invalidate();
   }
@@ -656,6 +694,8 @@ export class Scene3D {
       this.rim.intensity = 0.6;
       this.renderer.toneMappingExposure = 1.05;
     }
+    if (u.haze) { u.haze.value.copy(this.scene.fog.color); u.stars.value = this.isCity && m === 'night' ? 0.8 : 0; u.glow.value.setRGB(0, 0, 0); u.moonPh.value.set(0, 1, 0); }
+    if (this.setLamps) this.setLamps(0);
     this.mood = m; this.hemiBase = this.hemi.intensity;
     if (this.isCity && this._ao && this.world === this._ao.world) this.cityAO(this.world);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = { day: 0.05, golden: 0.8 }[m] ?? 2.2;
@@ -700,9 +740,9 @@ export class Scene3D {
       // a dim ground half, so reflections below the horizon aren't sky-blue
       const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.mood === 'day' ? 0x6f6a60 : 0x2a2230 }));
       ground.position.y = -40; es.add(ground);
-      const cloud = this.sky.material.uniforms.cloud.value; this.sky.material.uniforms.cloud.value = 0;
+      const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = su.stars.value = 0;
       const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
-      this.sky.material.uniforms.cloud.value = cloud;
+      su.cloud.value = cloud; su.stars.value = stars;
       ground.geometry.dispose(); ground.material.dispose();
       if (this.envRT) this.envRT.dispose();
       this.envRT = rt;
@@ -725,6 +765,7 @@ export class Scene3D {
   addTrees(trees) {
     if (!this.L || !trees || !trees.length) return;
     this.buildTrees({ trees });
+    if (!this.isCity) lampAll(this.L);
     if (this.shadowCache) this.shadowCache.invalidate();
   }
 
@@ -817,6 +858,7 @@ export class Scene3D {
       far.position.y = y; this.L.add(far); this.farRing = far;
     }
     this.buildSurround(S);
+    lampAll(this.L);
     this.applySettings(this.settings);
   }
 
@@ -956,7 +998,7 @@ export class Scene3D {
   // Street lamps (streetscape.js places them): a pole, a plinth and an arm reaching over the road, with
   // the lamp head separate so it can glow at dusk. Four quadrant groups so off-screen ones are culled.
   buildLamps(geo) {
-    const L = geo.lamps || [];
+    const L = (geo.lamps || []).concat(geo.floods || []);
     this.lampGlass = null;
     if (!L.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
@@ -980,6 +1022,20 @@ export class Scene3D {
       P.castShadow = !low; P.receiveShadow = true;
       this.L.add(P, H);
     }
+  }
+
+  // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
+  buildLampLight(geo) {
+    const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0);
+    setLightField(L.length ? lightField({ lamps: L, buildings: geo.buildings, half: w.size + 12, base: b0 }) : null);
+    this.halos = lampHalos(L.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
+    if (this.halos) this.L.add(this.halos);
+    this.urban = Math.min(1, (geo.buildings || []).length / 220);
+  }
+  // how lit the lamps are, 0 by day to 1 at night
+  setLamps(k) {
+    LAMPS.k.value = this.isCity ? 0 : LAMP_POWER * k;
+    if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }
 
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
@@ -1264,17 +1320,20 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; varying vec3 vP;
+      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; uniform vec3 haze; uniform float stars; uniform vec3 glow; uniform vec3 moon; uniform vec3 moonPh; varying vec3 vP;
         float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
         float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        ${NIGHT_SKY_GLSL}
         void main(){
           float h = clamp(vP.y, 0., 1.);
           vec3 c = mix(hor, mid, smoothstep(0., .18, h)); c = mix(c, top, smoothstep(.18, .7, h));
           float sd = max(dot(vP, sunDir), 0.);
-          c += vec3(1., .75, .45) * (pow(sd, 180.) * 1.4 + pow(sd, 10.) * 0.18);
+          c += vec3(1., .75, .45) * (pow(sd, 180.) * 1.4 + pow(sd, 10.) * 0.18) * (1.0 - stars);
+          if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.7, glow.r * 4.0));
+          if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
             float d = fbm(uv) ; float k = smoothstep(0.55 - cloud * 0.18, 0.85, d) * smoothstep(0.0, 0.12, vP.y);
@@ -1282,7 +1341,13 @@ export class Scene3D {
             vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
             c = mix(c, shade, k * 0.85);
           }
+          // a lit city glows on the haze above it; and the sky meets the ground in the ground's own haze
+          c += glow * exp(-h * 7.0);
+          c = mix(haze, c, smoothstep(0.0, 0.06, vP.y));
           gl_FragColor = vec4(c, 1.);
+          // straight to the screen (Medium, Low) the sky is shown as designed, like the fog it meets; on High the
+          // bloom pass tone-maps both. Without the conversion night skies came out black on phones.
+          #include <colorspace_fragment>
         }`,
     }));
     sky.renderOrder = -1;
@@ -1298,6 +1363,7 @@ export class Scene3D {
     this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.set(60, 50, 80); s.add(this.rim);
     this.skater = buildSkater();
     s.add(this.skater.root);
+    lampAll(this.skater.root);
     // grind sparks: one pooled Points draw, additive, never allocates while skating
     this.sparks = new SparkPool();
     const sg = new THREE.BufferGeometry();
@@ -1680,6 +1746,7 @@ export class Scene3D {
         const sk = buildSkater({ deck: g.color || 0x58c4ff, hoodie: 0x3a4a8a });
         const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
         sk.root.add(tag); tag.position.set(0, 2.3, 0);
+        lampAll(sk.root);
         this.scene.add(sk.root);
         gh = { sk, tag, name: g.name, color: g.color || '#58c4ff' };
         this.ghosts.set(g.id, gh);
