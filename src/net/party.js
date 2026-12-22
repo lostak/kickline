@@ -380,12 +380,15 @@ export class Party {
       return;
     }
     this.go = null;
+    // how long each has been out of the room, counted only while this phone was awake and connected: one
+    // that slept wakes to an empty room and would have thrown everybody else out of the game
     const here = new Set(this.members().map((m) => m.id)); this.missing = this.missing || new Map();
+    const dt = this.status === 'live' ? Math.min(BEAT_MS, Math.max(0, now - (this.skateBeatAt ?? now))) : 0; this.skateBeatAt = now;
     for (const p of g.players) {
-      if (here.has(p.id)) { this.missing.delete(p.id); continue; }
+      if (here.has(p.id) || now - (this.lastFrom.get(p.id) ?? -Infinity) < BEAT_MS) { this.missing.delete(p.id); continue; }
       if (p.out) continue;
-      if (!this.missing.has(p.id)) this.missing.set(p.id, now);
-      else if (now - this.missing.get(p.id) > SKATE_GONE) { this.setGame(drop(this.game, p.id)); if (this.game.phase === 'over') return; }
+      const ms = (this.missing.get(p.id) || 0) + dt; this.missing.set(p.id, ms);
+      if (ms > SKATE_GONE) { this.setGame(drop(this.game, p.id)); if (this.game.phase === 'over') return; }
     }
     if (r.due != null && now >= r.due) this.setGame(expire(this.game));
   }

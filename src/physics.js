@@ -41,7 +41,9 @@ const len = (a) => Math.hypot(a.x, a.y, a.z);
 const scale = (a, k) => v3(a.x * k, a.y * k, a.z * k);
 const add = (a, b) => v3(a.x + b.x, a.y + b.y, a.z + b.z);
 const sub = (a, b) => v3(a.x - b.x, a.y - b.y, a.z - b.z);
-const norm = (a) => { const l = len(a) || 1; return scale(a, 1 / l); };
+// (a rider left standing still coasts down to about 1e-308 m/s, where 1 / l is Infinity and the position
+// turned into NaN after some 78 s: anything that small has no direction)
+const norm = (a) => { const l = len(a); return l > 1e-12 ? scale(a, 1 / l) : v3(); };
 const cross = (a, b) => v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const tangent = (v, n) => sub(v, scale(n, dot(v, n)));
 export const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));

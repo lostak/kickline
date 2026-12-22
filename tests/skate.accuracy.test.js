@@ -136,6 +136,22 @@ test('the leader leaves mid-game: someone else runs it on, and the last one in w
   assert.deepEqual(who.game.players.map((p) => p.l), [0, 0]);
 });
 
+// Seen on a starved machine Dec 22 2026: one player's tab froze, woke to an empty room list, took the lead
+// and put both others out of the game while they were still playing.
+test('a phone that freezes mid-game does not wake up and throw the others out', async () => {
+  const { r, a, b, c, all } = await start();
+  a.skateGo('land', 'Kickflip');
+  const list = [a.me, b.me];
+  c.tr.mute = true; c.syncPeers([]);                // its room list empties as it goes to sleep...
+  for (let i = 0; i < 3; i++) { c.beat(); r.tick(SKATE_GONE * 2, []); }      // ...and it only gets a beat in now and then
+  assert.equal(c.isLeader, true, 'it does think it leads by then');
+  assert.deepEqual(c.game.players.map((p) => !!p.gone), [false, false, false], 'nobody is out');
+  assert.notEqual(c.game.phase, 'over');
+  c.tr.mute = false; c.syncPeers(list); r.tick(BEAT_MS * 3, all); r.tick(SHOW_MS + BEAT_MS, all);
+  assert.equal(all.filter((p) => p.isLeader).length, 1); same(all);
+  assert.deepEqual(a.game.players.map((p) => !!p.gone), [false, false, false], 'the game goes on with all three');
+});
+
 test('a slam counts as a go only when you were trying something', () => {
   const w = new World([], { size: 100 }), slam = (air) => { const s = createSkater(w, { x: 0, z: 0, yaw: 0 }); s.pos.y = 0.3; s.vel = { x: 0, y: -25, z: 6 }; s.grounded = false; s.air = { t: 0.5, startY: 0, maxY: 1, popped: true, flips: [], grabs: [], spin: 0, vert: false, ...air }; let ev = null; for (let i = 0; i < 30 && !ev; i++) ev = step(w, s, {}, 1 / 60).find((e) => e.type === 'bail'); return ev; };
   const tried = slam({ flips: ['Kickflip'] }), trip = slam({});

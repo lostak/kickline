@@ -113,3 +113,18 @@ test('golden run: pushing, a kickflip and a landing end in a pinned state', () =
   near(land.height, GOLDEN.h, 1e-6, 'height');
 });
 const GOLDEN = { z: 89.32862757432603, v: 7.813047416203111, h: 1.58145833333333 };
+
+// A rider nobody touches slows down for ever; past about 78 s the leftover speed was so small that
+// dividing by it gave Infinity, the position became NaN and the rider vanished.
+test('a rider left standing for five minutes is still there, on the ground and still', () => {
+  const city = createWorld();
+  for (const id of ['mini-ramp', 'harbor-plaza', 'moon-bowl']) {
+    const s = createSkater(city, city.spots.find((q) => q.id === id).start);
+    for (let i = 0; i < 300 * 120; i++) {
+      step(city, s, emptyInput(), 1 / 120);
+      assert.ok(Number.isFinite(s.pos.x + s.pos.y + s.pos.z + s.vel.x + s.vel.y + s.vel.z + s.yaw), `${id}: lost the rider after ${(i / 120).toFixed(1)} s`);
+    }
+    assert.ok(Math.hypot(s.vel.x, s.vel.y, s.vel.z) < 0.5, `${id}: standing still, ${Math.hypot(s.vel.x, s.vel.y, s.vel.z)} m/s`);
+    assert.ok(Math.abs(s.pos.y - city.height(s.pos.x, s.pos.z)) < 0.3, `${id}: on the ground`);
+  }
+});
