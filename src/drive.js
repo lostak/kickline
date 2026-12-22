@@ -259,7 +259,7 @@ export class Traffic {
         const q = cand[i], ex = q.x - p.x, ez = q.z - p.z, a = ex * p.dx + ez * p.dz;
         if (Math.abs(-ex * p.dz + ez * p.dx) > q.r || a < -0.6 || a > 0.6) { any = true; continue; }
         const gap = d + a - q.back;
-        if (q.rider) { if (gap < 2) hard = true; if (gap < 6) c.blocked = q.walking ? 'walker' : 'rider'; stopIn(gap, gap < 8 ? HARD * 0.8 : SOFT); if (Math.sqrt(Math.max(0, 2 * HARD * 0.8 * gap)) < c.v) hard = true; } else if (!(c.ghost > 0)) { want = Math.min(want, gap > 0 ? Math.sqrt(q.v * q.v + 2 * SOFT * gap) : q.v * 0.6); if (gap < 0.3 && q.v < 0.3) want = 0; if (c.v > q.v + 1 && c.v * c.v - q.v * q.v > 2 * SOFT * 1.5 * gap) hard = true; if (gap < 3 && c.v < 0.5 && !c.blocked) c.blocked = 'car'; }
+        if (q.rider) { if (gap < 2) hard = true; if (gap < 6) c.blocked = q.walking && c.blocked !== 'rider' ? 'walker' : 'rider'; stopIn(gap, gap < 8 ? HARD * 0.8 : SOFT); if (Math.sqrt(Math.max(0, 2 * HARD * 0.8 * gap)) < c.v) hard = true; } else if (!(c.ghost > 0)) { want = Math.min(want, gap > 0 ? Math.sqrt(q.v * q.v + 2 * SOFT * gap) : q.v * 0.6); if (gap < 0.3 && q.v < 0.3) want = 0; if (c.v > q.v + 1 && c.v * c.v - q.v * q.v > 2 * SOFT * 1.5 * gap) hard = true; if (gap < 3 && c.v < 0.5 && !c.blocked) c.blocked = 'car'; }
         cand.splice(i, 1);
       }
       if (!any && !cand.length) break;

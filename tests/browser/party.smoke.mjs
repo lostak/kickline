@@ -201,7 +201,8 @@ try {
   await k(C, () => document.getElementById('crew').classList.add('hide'));
   await B.waitForFunction(() => window.__kickline.crew.party.members().filter((m) => m.at === 2).length === 3, null, { timeout: 30000 });
   await k(B, () => { const p = window.__kickline.crew.party; p.setOpts({ mode: 'skate' }); window.__kickline.crew.open(); });
-  await k(B, () => document.getElementById('ptyStart').click());
+  // (the Start button is there once this tab's panel agrees it leads the party: a beat later on a busy machine)
+  await B.waitForFunction(() => { const b = document.getElementById('ptyStart'); if (!b || b.disabled) return false; b.click(); return true; }, null, { timeout: 30000 });
   const pages = { Ana: A, Bo: B, Cy: C };
   for (const p of [A, B, C]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.phase === 'live' && r.game && document.getElementById('skBar').textContent; }, null, { timeout: 30000 });
   // (every tab here shares one guest profile, so find the riders by id, not by name)

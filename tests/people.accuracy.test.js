@@ -40,7 +40,7 @@ test('crossing: with the walk light only, or when no car is coming', () => {
   assert.equal(Q.mayCross(w, 0, [car(-25, 10, 1)]), false); assert.equal(Q.mayCross(w, 0, [car(-25, 10, -1)]), true); assert.equal(Q.mayCross(w, 0, [car(-25, 0, 1)]), true); assert.equal(Q.mayCross(w, 0, [car(-5, 0, 1)]), false, 'not into a car standing there'); assert.equal(Q.mayCross(w, 0, []), true);
 });
 
-for (const id of ['coleman', 'macba', 'soma']) test(`${id}: ninety seconds with traffic: on the sidewalk or the crossing, never run over, never through each other`, () => {
+for (const id of ['coleman', 'macba', 'soma', 'bondi']) test(`${id}: ninety seconds with traffic: on the sidewalk or the crossing, never run over, never through each other`, () => {
   const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url))));
   const L = assembleLevel({ id: `way/${d.park.id}`, name: id, lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: d.radius });
   const solid = makeBlocker({ polys: [L.poly, ...L.buildings.map((b) => b.pts)] }), street = makeBlocker({ segs: L.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw - 0.3 }))) });
@@ -50,13 +50,19 @@ for (const id of ['coleman', 'macba', 'soma']) test(`${id}: ninety seconds with 
   for (let i = 0; i < 60 * 90; i++) {
     const t = (i * 1000) / 60, was = P.folk.map((w) => [w.x, w.z]); P.step(1 / 60, { t, cars: T.cars }); T.step(1 / 60, { t, riders: P.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true })) });
     P.folk.forEach((w, k) => {
-      const m = Math.hypot(w.x - was[k][0], w.z - was[k][1]); assert.ok(m < 0.07 || m > 15, `jumped ${m}`); n++; if (w.v > 0.5) walking++;
+      const m = Math.hypot(w.x - was[k][0], w.z - was[k][1]); assert.ok(m < 0.12 || m > 15, `jumped ${m}`); n++; if (w.v > 0.5) walking++;
       const on = w.hop && w.hop.cross && w.hop.go; if (on) over++; else if (street(w.x, w.z)) road++; if (solid(w.x, w.z)) wall++;
-      const c = hitCar(T.cars, w, 0, () => 0, 0); assert.ok(!c || c.car.v < 0.5, 'a car never drives into somebody');
+      const c = hitCar(T.cars, w, 0, () => 0, 0); assert.ok(!c, `${id}: somebody inside a car`);
       if (i % 30 === 0) for (let j = 0; j < k; j++) if (Math.hypot(P.folk[j].x - w.x, P.folk[j].z - w.z) < 0.25) through++;
     });
   }
-  assert.ok(road / n < 0.003, `${(100 * road / n).toFixed(2)}% in the road`); assert.ok(wall / n < 0.03, `${(100 * wall / n).toFixed(2)}% in a wall`); assert.ok(over > 0 && walking / n > 0.7); assert.ok(through / (n / 30) < 0.01, `${through} through each other`);
+  assert.ok(road / n < 0.003, `${(100 * road / n).toFixed(2)}% in the road`); assert.ok(wall / n < 0.002, `${(100 * wall / n).toFixed(2)}% in a wall`); assert.ok(over > 0 && walking / n > 0.7); assert.ok(through / (n / 30) < 0.01, `${through} through each other`);
+});
+
+test('a car standing on the crossing: round it, not through it', () => {
+  const P = new People(footNet(cross(), { R: 190 }), { count: 1, seed: 1 }), w = P.folk[0], car = { x: 0, z: -5, dx: 0, dz: 1, v: 0, len: 4.4, wid: 1.8, h: 1.4 };
+  const to = P.net.paths[0].ends.flat()[0].to; w.x = -7; w.z = -6; w.dx = 1; w.dz = 0; w.lat = w.home = 0; w.hop = { x: -7, z: -6, to: { ...to, x: 7, z: -6 }, d: 14, s: 0, cross: true, go: true, signal: null };
+  let far = -9; for (let i = 0; i < 60 * 9; i++) { P.step(1 / 60, { cars: [car] }); assert.equal(hitCar([car], w, 0, () => 0, 0.2), null, `at ${w.x}, ${w.z}`); far = Math.max(far, w.x); } assert.ok(far > 2, `got to ${far}`);
 });
 
 test('a skater coming: they stop and step out of the line, then walk on; a slow roll past is nothing', () => {

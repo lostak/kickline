@@ -26,7 +26,7 @@ export function footNet(roads, { R = 200, blocked = () => false, signals = [] } 
       if (!(side > 0 ? r.walk.right : r.walk.left)) continue;
       const tr = track(offset(r.pts, side * (r.hw + LANE))); let run = [];
       const flush = () => { if (run.length * STEP >= MIN) { const p = track(run); paths.push({ tr: p, hw: r.hw, ends: [[], []] }); } run = []; };
-      for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && !blocked(p.x, p.z)) run.push({ x: p.x, z: p.z }); else flush(); }
+      for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && ![0, 0.55, -0.55].some((o) => blocked(p.x - p.dz * o, p.z + p.dx * o))) run.push({ x: p.x, z: p.z }); else flush(); }
       flush();
     }
   }
@@ -57,6 +57,18 @@ export const LOOKS = {
 };
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
+// A car standing in the way: walk round its nearer end, not through it. (px, pz) is where they were, tx/tz where
+// they'd be with no car there.
+function around(w, cars, px, pz, go) {
+  for (const c of cars) {
+    const ex = w.x - c.x, ez = w.z - c.z; if (Math.abs(ex) > 7 || Math.abs(ez) > 7) continue;
+    const a = ex * c.dx + ez * c.dz, b = -ex * c.dz + ez * c.dx, over = c.len / 2 + 0.3 - Math.abs(a), side = c.wid / 2 + 0.3 - Math.abs(b); if (over <= 0 || side <= 0) continue;
+    const pa = over < side ? Math.sign(a) * over : 0, pb = over < side ? 0 : Math.sign(b) * side; w.x += pa * c.dx - pb * c.dz; w.z += pa * c.dz + pb * c.dx;
+    const tb = -(w.tx - c.x) * c.dz + (w.tz - c.z) * c.dx;
+    if (pb && tb * b < 0) { const was = (px - c.x) * c.dx + (pz - c.z) * c.dz, now = (w.x - c.x) * c.dx + (w.z - c.z) * c.dz, k = was + (was < 0 ? -go : go) - now; w.x += k * c.dx; w.z += k * c.dz; }
+  }
+}
+
 export class People {
   constructor(net, { count = 24, seed = 1, focus = { x: 0, z: 0 } } = {}) {
     this.net = net; this.rand = rng(seed); this.focus = focus; this.folk = [];
@@ -83,6 +95,7 @@ export class People {
   pose(w, k, most = Infinity) {
     const q = w.hop ? this.hopAt(w) : at(w.path.tr, w.s), d = w.hop ? 1 : w.dir, dx = q.dx * d, dz = q.dz * d;
     const x = q.x - dz * w.lat, z = q.z + dx * w.lat;
+    w.tx = x; w.tz = z;
     if (Number.isNaN(w.x)) { w.x = x; w.z = z; w.dx = dx; w.dz = dz; return; }
     let mx = (x - w.x) * k, mz = (z - w.z) * k; const m = Math.hypot(mx, mz); if (m > most) { mx *= most / m; mz *= most / m; }
     w.x += mx; w.z += mz;
@@ -129,7 +142,7 @@ export class People {
       if (w.hop) { if (w.hop.go) w.hop.s += ds; if (w.hop.s >= w.hop.d) { const e = w.hop.to; w.path = e.p; w.dir = e.e ? -1 : 1; w.s = e.e ? e.p.tr.len - 0.01 : 0.01; w.hop = null; } }
       else { w.s += w.dir * ds; if (w.s <= 0 || w.s >= w.path.tr.len) { w.s = Math.max(0, Math.min(w.path.tr.len, w.s)); this.next(w); } }
       // legs go by the ground really covered
-      const px = w.x, pz = w.z; this.pose(w, Math.min(1, dt * 9), (dodge ? 4 : 2.4) * dt); const moved = Math.hypot(w.x - px, w.z - pz);
+      const px = w.x, pz = w.z; this.pose(w, Math.min(1, dt * 9), (dodge ? 4 : 2.4) * dt); if (cars.length) around(w, cars, px, pz, 1.4 * dt); const moved = Math.hypot(w.x - px, w.z - pz);
       w.phase = (w.phase + (moved / (STRIDE * w.scale)) * Math.PI * 2) % (Math.PI * 2); w.amp += (Math.min(1.25, moved / dt / 1.35) - w.amp) * Math.min(1, dt * 7);
     }
   }

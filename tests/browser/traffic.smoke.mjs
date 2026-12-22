@@ -65,8 +65,10 @@ try {
     return c.id;
   }, gap);
   const got = async (gap) => { for (let i = 0; i < 60; i++) { const id = await pick(gap); if (id != null) return id; await page.waitForTimeout(500); } throw new Error('no car with a clear street in 30 s'); };
-  await got(34);
-  await page.waitForFunction(() => window.__car.blocked === 'rider' && window.__car.v < 0.2, null, { timeout: 30000 });
+  // (somebody may cross in front of that car first, and hold it up behind them: then take another)
+  let stopped = false;
+  for (let i = 0; i < 4 && !stopped; i++) { await got(34); stopped = await page.waitForFunction(() => { const s = window.__kickline.s; s.pos = { ...window.__me }; s.vel = { x: 0, y: 0, z: 0 }; /* (streets slope: no rolling off) */ return window.__car.blocked === 'rider' && window.__car.v < 0.2; }, null, { timeout: 15000 }).then(() => true, () => false); if (!stopped) console.log('car did not reach you:', JSON.stringify(await k(() => { const c = window.__car, s = window.__kickline.s; return { v: c.v, blocked: c.blocked, far: Math.hypot(c.x - s.pos.x, c.z - s.pos.z), moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; }))); }
+  assert.ok(stopped, 'a car stops for you');
   const stop = await k(() => { const s = window.__kickline.s, c = window.__car; return { gap: Math.hypot(c.x - s.pos.x, c.z - s.pos.z) - c.len / 2, bail: s.bail, moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; });
   assert.ok(stop.gap > 0.8 && stop.gap < 7 && stop.bail <= 0 && stop.moved < 1, `it waits for you: ${JSON.stringify(stop)}`);
 
