@@ -223,17 +223,22 @@ try {
     for (const q of ['#hud .tl', '#hud .tr', '#crewTag', '#tools', '#reactBar', '#stick', '#tbtns']) { const o = box(q); if (o && b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom) out.push(`over ${q}`); }
     return out;
   });
+  const state = async (p) => JSON.stringify(await k(p, () => { const g2 = window.__kickline.crew.party.game; return { me: window.__kickline.crew.party.me.id, game: g2, party: window.__kickline.crew.party.status }; }));
+  assert.equal(await k(rest[0], () => window.__kickline.crew.skate('land', 'Switch Kickflip')), true, `matching counts: ${await state(rest[0])}`);
+  assert.equal(await k(rest[1], () => window.__kickline.crew.skate('miss')), true);
+  for (const p of [A, B, C]) await p.waitForFunction((id) => { const g2 = window.__kickline.crew.party.game; return g2.msg && g2.msg.miss.length === 1 && g2.players.find((q) => q.l === 1) && g2.msg.by === id; }, first, { timeout: 20000 });
+  const ls = await Promise.all([A, B, C].map((p) => k(p, () => window.__kickline.crew.party.game.players.map((q) => [q.id, q.l]))));
+  assert.deepEqual(ls[1], ls[0]); assert.deepEqual(ls[2], ls[0], 'everyone has the same letters');
+  // the next set, with nobody racing its clock while the phone tries every screen size (a slow machine used
+  // up the whole go on that when it came first)
+  await setP.waitForFunction(() => /Your set/.test(document.getElementById('skBar').textContent) && window.__kickline.crew.skate('land', 'Heelflip'), null, { timeout: 40000 });
+  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 20000 });
   for (const [w, h] of [[360, 740], [412, 923], [915, 412], [740, 360]]) {
     await C.setViewportSize({ width: w, height: h }); await C.waitForTimeout(700);
     if (process.env.SHOT) await C.screenshot({ path: `${process.env.SHOT}-${w}.png` });
     assert.deepEqual(await fit(), [], `the game fits a ${w}x${h} phone screen`);
   }
   await C.setViewportSize({ width: 412, height: 923 });
-  assert.equal(await k(rest[0], () => window.__kickline.crew.skate('land', 'Switch Kickflip')), true);
-  assert.equal(await k(rest[1], () => window.__kickline.crew.skate('miss')), true);
-  for (const p of [A, B, C]) await p.waitForFunction((id) => { const g2 = window.__kickline.crew.party.game; return g2.msg && g2.msg.miss.length === 1 && g2.players.find((q) => q.l === 1) && g2.msg.by === id; }, first, { timeout: 20000 });
-  const ls = await Promise.all([A, B, C].map((p) => k(p, () => window.__kickline.crew.party.game.players.map((q) => [q.id, q.l]))));
-  assert.deepEqual(ls[1], ls[0]); assert.deepEqual(ls[2], ls[0], 'everyone has the same letters');
   await k(B, () => window.__kickline.crew.party.endRound());
   for (const p of [A, B, C]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && !document.getElementById('hCenter').classList.contains('skgame'), null, { timeout: 20000 });
   await k(C, () => document.getElementById('crew').classList.add('hide'));
