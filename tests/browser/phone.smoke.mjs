@@ -348,8 +348,8 @@ try {
     ok(/^[★☆]{3}$/.test(free.mini), view, '#hMini', `says "${free.mini}"`);
     ok(!free.cut.length, view, 'buttons', `label cut off on ${free.cut}`);
     await page.locator('#hCenter').tap();
-    await page.waitForTimeout(400);
-    ok(await page.evaluate(() => window.__shown(document.getElementById('dgoals'))), view, '#hCenter', 'a tap on the pill does not open the goals');
+    // (it opens on the next drawn frame, which a software-GL runner can take a second over)
+    ok(await page.waitForFunction(() => window.__shown(document.getElementById('dgoals')), null, { timeout: 15000 }).then(() => true, () => false), view, '#hCenter', 'a tap on the pill does not open the goals');
     const clash = await page.evaluate(() => {
       const out = [];
       const tools = [...document.querySelectorAll('#tools button')].filter((e) => window.__shown(e));
