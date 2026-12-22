@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { pool, REACH, ARM, shopGlow, lightField, withLamps, lampAll, lampHalos, setLightField, LAMPS } from '../src/nightlight.js';
+import { pool, REACH, ARM, shopGlow, lightField, withLamps, lampAll, lampHalos, setLightField, LAMPS, WARM, WHITE } from '../src/nightlight.js';
 import { parkFloods } from '../src/streetscape.js';
 import { moonPosition, sunPosition, skyAt, realSky, skyVector } from '../src/sun.js';
 import { pointInPoly } from '../src/geo.js';
@@ -100,4 +100,23 @@ test('one glow draw for all the lamps, off until dark; no lamps, no field', () =
   assert.equal(h.geometry.attributes.position.count, 2); assert.equal(h.visible, false);
   setLightField(lightField({ half: 10, N: 16, lamps: [] })); assert.equal(LAMPS.box.value.x, 10);
   setLightField(null); assert.equal(LAMPS.tex.value.image.width, 1);
+});
+
+test('the field adds up exactly what each lamp gives, to the last step of brightness', () => {
+  const lamps = [{ x: -9, z: 4, ax: 1, az: 0, h: 6 }, { x: 14, z: -11, ax: 0, az: 1, h: 7.5 }, { x: 3, z: 12, ax: 0, az: 0, h: 14, flood: true }];
+  const f = lightField({ lamps, half: 60, N: 200 }), cell = 120 / 200;
+  for (let j = 1; j < 199; j += 3) for (let i = 1; i < 199; i += 3) {
+    const o = (j * 200 + i) * 4, x = (i + 0.5) * cell - 60, z = (j + 0.5) * cell - 60;
+    // red (warm lamps have the whole of it): against the pool formula itself
+    let e = 0; for (const l of lamps) e += pool(Math.hypot(x - l.x - l.ax * ARM, z - l.z - l.az * ARM), l.h) * (l.flood ? 0.62 * WHITE[0] : WARM[0]);
+    near(f.px[o], 255 * Math.sqrt(Math.min(1, e)), 1.01, `at ${i},${j}`);
+  }
+});
+
+test('the field is worked out only once the lamps come on', async () => {
+  const { Scene3D } = await import('../src/render.js');
+  let n = 0; const s = { isCity: false, halos: null, lampField: () => { n++; return lightField({ half: 10, N: 16, lamps: [] }); } };
+  Scene3D.prototype.setLamps.call(s, 0); assert.equal(n, 0, 'nothing by day');
+  Scene3D.prototype.setLamps.call(s, 0.4); Scene3D.prototype.setLamps.call(s, 1); assert.equal(n, 1); assert.equal(LAMPS.box.value.x, 10);
+  setLightField(null); LAMPS.k.value = 0;
 });

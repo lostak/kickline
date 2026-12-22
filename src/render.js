@@ -598,7 +598,7 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.urban = 0;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1150,13 +1150,16 @@ export class Scene3D {
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
   buildLampLight(geo) {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0);
-    setLightField(L.length ? lightField({ lamps: L, buildings: geo.buildings, half: w.size + 12, base: b0 }) : null);
+    // worked out the first time the lamps come on: a park skated by day never pays for it
+    setLightField(null);
+    this.lampField = L.length ? () => lightField({ lamps: L, buildings: geo.buildings, half: w.size + 12, base: b0 }) : null;
     this.halos = lampHalos(L.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
   }
   // how lit the lamps are, 0 by day to 1 at night
   setLamps(k) {
+    if (k > 0 && !this.isCity && this.lampField) { setLightField(this.lampField()); this.lampField = null; }
     LAMPS.k.value = this.isCity ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }

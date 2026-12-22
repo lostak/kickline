@@ -23,6 +23,9 @@ export function pool(d, h) {
   return e * e / Math.pow(1 + q * q, 1.15);
 }
 
+// the same pool against squared distance over the reach (0..1), as a table: a field adds up millions of these
+const PN = 1024, POOL = Float32Array.from({ length: PN + 2 }, (_, i) => pool(Math.sqrt(i / PN) * REACH, 1));
+
 // Where a shopfront spills light on the pavement: points along the walls of street-level shops, a step
 // outside the wall. buildings: [{ pts, kind }]
 export function shopGlow(buildings, step = 5) {
@@ -53,11 +56,15 @@ export function lightField({ lamps = [], buildings = [], half, N = 512, base = (
     const R = REACH * s.h;
     const i0 = Math.max(1, Math.floor((s.x - R + half) / cell)), i1 = Math.min(N - 2, Math.ceil((s.x + R + half) / cell));
     const j0 = Math.max(1, Math.floor((s.z - R + half) / cell)), j1 = Math.min(N - 2, Math.ceil((s.z + R + half) / cell));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const e = pool(Math.hypot((i + 0.5) * cell - half - s.x, (j + 0.5) * cell - half - s.z), s.h) * s.k;
-      if (e <= 0) continue;
-      const o = (j * N + i) * 3;
-      acc[o] += e * s.col[0]; acc[o + 1] += e * s.col[1]; acc[o + 2] += e * s.col[2];
+    const kr = s.k * s.col[0], kg = s.k * s.col[1], kb = s.k * s.col[2], R2 = R * R, toT = PN / R2;
+    for (let j = j0; j <= j1; j++) {
+      const dz = (j + 0.5) * cell - half - s.z;
+      for (let i = i0, o = (j * N + i0) * 3; i <= i1; i++, o += 3) {
+        const dx = (i + 0.5) * cell - half - s.x, d2 = dx * dx + dz * dz;
+        if (d2 >= R2) continue;
+        const t = d2 * toT, n = t | 0, e = POOL[n] + (POOL[n + 1] - POOL[n]) * (t - n);
+        acc[o] += e * kr; acc[o + 1] += e * kg; acc[o + 2] += e * kb;
+      }
     }
   }
   // ground heights on a coarse grid (terrain is smooth), spread over the field
@@ -72,7 +79,7 @@ export function lightField({ lamps = [], buildings = [], half, N = 512, base = (
     const o = j * N + i, gx = (i / (N - 1)) * (G - 1), gz = (j / (N - 1)) * (G - 1);
     const a = Math.min(G - 2, gx | 0), b = Math.min(G - 2, gz | 0), u = gx - a, v = gz - b, p = b * G + a;
     const y = (gh[p] * (1 - u) + gh[p + 1] * u) * (1 - v) + (gh[p + G] * (1 - u) + gh[p + G + 1] * u) * v;
-    for (let c = 0; c < 3; c++) px[o * 4 + c] = Math.round(255 * Math.sqrt(Math.min(1, acc[o * 3 + c])));
+    if (acc[o * 3] > 0) for (let c = 0; c < 3; c++) px[o * 4 + c] = Math.round(255 * Math.sqrt(Math.min(1, acc[o * 3 + c])));
     px[o * 4 + 3] = Math.round((255 * (y - y0)) / span);
   }
   return { px, N, half, y0, span };
