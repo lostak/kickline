@@ -51,9 +51,17 @@ try {
     const urls = [location.href.split('#')[0], ...performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin))];
     navigator.serviceWorker.controller.postMessage({ type: 'check', urls, force });
   }), force);
+  // (on a slow machine the game's own check may have stored them already, so look in the cache itself)
+  // (twice: the first can join a check the game had already begun, with a shorter list of files)
+  await ask(true);
   const first = await ask(true);
-  assert.ok(first.added.length > 40, `snapshot holds the game (${first.added.length} files)`);
-  const cached = await page.evaluate(async () => (await (await caches.open('kickline-app-v1')).keys()).length);
+  assert.ok(!first.failed, `every file came back: ${JSON.stringify(first.why)}`);
+  const { cached, missing } = await page.evaluate(async () => {
+    const keys = (await (await caches.open('kickline-app-v1')).keys()).map((r) => r.url), have = new Set(keys);
+    return { cached: keys.length, missing: performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin) && /\/src\/.*\.js$/.test(u) && !have.has(u)) };
+  });
+  assert.ok(cached > 40, `snapshot holds the game (${cached} files)`);
+  assert.deepEqual(missing, [], 'every module the page used is kept');
   // repeat visit with the server down: the game still boots into Kickline City
   state.down = true; state.hits.length = 0;
   await page.reload();
@@ -73,7 +81,7 @@ try {
   const body = await page.evaluate(async () => (await (await caches.open('kickline-app-v1')).match(location.origin + '/src/tutorial.js')).text());
   assert.ok(body.endsWith('// deploy 2\n'), 'the new version is what the next visit gets');
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('sw smoke ok', JSON.stringify({ files: first.added.length, cached, offlineBoot: true, update: second.changed.length }));
+  console.log('sw smoke ok', JSON.stringify({ files: cached, offlineBoot: true, update: second.changed.length }));
 } finally {
   await browser.close();
   srv.close();
