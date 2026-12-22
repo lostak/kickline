@@ -272,13 +272,17 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } 
 
 // Which sides a road has parking on. OSM: parking:both|left|right (newer) or parking:lane:* = no|no_parking|
 // no_stopping|fire_lane means none. Untagged streets park both sides, narrow ones one side.
+const oneWay = (t) => /^(yes|1|-1)$/.test(t.oneway || '');
 export function parkingSides(t, hw) {
   const v = (k) => t['parking:' + k] || t['parking:lane:' + k];
   const no = (x) => /^(no|no_parking|no_stopping|fire_lane|separate)$/.test(x || '');
   if (t.highway === 'trunk' || t.highway === 'motorway') return { left: false, right: false };
   const both = v('both');
   let left = !no(both) && !no(v('left')), right = !no(both) && !no(v('right'));
-  if (hw < 3.2 && left && right && !v('left') && !v('both')) left = false;   // narrow: one side
+  // narrow: one side, so two cars can still pass, and none where a centre line is painted (no room beside it)
+  if (hw < 4.1 && !v('both') && !oneWay(t)) {
+    if (MAJOR.test(t.highway || '')) { left = left && !!v('left'); right = right && !!v('right'); } else if (right && !v('left')) left = false;
+  }
   return { left, right };
 }
 
@@ -291,7 +295,7 @@ export { CAR_COLOURS };
  * junction or its crosswalks, or across a driveway (cuts: per road [[s0, s1, side]]). Facing the way traffic drives on that side (right-hand traffic).
  * Returns [{ x, z, dx, dz (heading), len, wid, h, suv, colour }].
  */
-export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null } = {}) {
+export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false } = {}) {
   const cars = [];
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
@@ -315,8 +319,8 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         const off = r.hw - CAR.wid / 2 - 0.25;
         const x = p.x + nx * off, z = p.z + nz * off;
         if (keepOut(x, z) || !ok(x, z)) continue;
-        // right-hand traffic: the right side (side > 0) faces along the way; one-way roads all face the flow
-        const f = ow ? ow : side;
+        // facing the way traffic drives on that side; one-way roads all face the flow
+        const f = ow ? ow : left ? -side : side;
         const suv = (hsh >>> 7) % 3 === 0;
         cars.push({
           x, z, dx: p.dx * f, dz: p.dz * f,

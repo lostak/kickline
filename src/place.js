@@ -12,6 +12,7 @@ import { railLines } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
+import { drivesLeft } from './drive.js';
 import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
@@ -187,6 +188,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
   const bHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
   const cars = parkedCars(streets.roads, js, {
+    left: drivesLeft(lat, lon),
     max: RAD < RADIUS ? 150 : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });

@@ -1,0 +1,88 @@
+// Traffic smoke test: a real park's streets on a phone, offline from its baked map. Cars start after the
+// park is up, move, and are on the screen; one stops for a rider standing in its lane; one that can't
+// knocks them down; holding GRAB behind a bumper gives a tow that scores; the setting takes them away.
+// Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+try {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+  await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await ctx.addInitScript(() => {
+    localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false }));
+    localStorage.setItem('kickline.seen2', JSON.stringify({ v: true })); localStorage.setItem('kickline.tutorial', JSON.stringify({ v: true }));
+  });
+  const page = await ctx.newPage(), k = (f, a) => page.evaluate(f, a);
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  await page.goto(`${origin}/#coleman`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.cars, null, { timeout: 90000 });
+  // they drive, in a handful of draw calls
+  const a = await k(() => window.__kickline.cars.cars.map((c) => [c.x, c.z]));
+  assert.ok(a.length >= 8 && a.length <= 12, `${a.length} cars on Low`);
+  await page.waitForFunction((was) => window.__kickline.cars.cars.filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 30000 });
+  const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.length, n: t.body.count, cars: window.__kickline.cars.cars.length }; });
+  assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw));
+
+  // stand in a lane well ahead of a moving car: it stops short and waits
+  const pick = (gap) => k((g2) => {
+    const K = window.__kickline, T = K.cars, w = K.level.world;
+    const c = T.cars.filter((q) => !q.segs[0].turn && q.v > 5 && q.segs[0].tr.len - q.s > g2 + 12 && !T.cars.some((o) => o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 30)).sort((x, y) => Math.hypot(x.x, x.z) - Math.hypot(y.x, y.z))[0];
+    if (!c) return null;
+    const p = T.along(c, c.s + g2), s = K.s;
+    s.pos = { x: p.x, y: w.height(p.x, p.z), z: p.z }; s.vel = { x: 0, y: 0, z: 0 }; s.yaw = Math.atan2(p.dx, p.dz); s.bail = 0; s.grounded = true; s.air = null; s.grind = null; s.manual = null;
+    window.__car = c; window.__hits = []; window.__me = { ...s.pos };
+    return c.id;
+  }, gap);
+  const got = async (gap) => { for (let i = 0; i < 60; i++) { const id = await pick(gap); if (id != null) return id; await page.waitForTimeout(500); } throw new Error('no car with a clear street in 30 s'); };
+  await got(34);
+  await page.waitForFunction(() => window.__car.blocked === 'rider' && window.__car.v < 0.2, null, { timeout: 30000 });
+  const stop = await k(() => { const s = window.__kickline.s, c = window.__car; return { gap: Math.hypot(c.x - s.pos.x, c.z - s.pos.z) - c.len / 2, bail: s.bail, moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; });
+  assert.ok(stop.gap > 0.8 && stop.gap < 7 && stop.bail <= 0 && stop.moved < 1, `it waits for you: ${JSON.stringify(stop)}`);
+
+  // step out under its nose: down you go
+  await got(4.2);
+  await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 15000 });
+  assert.match(await k(() => document.getElementById('toast').textContent), /car/i);
+  await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 15000 });
+
+  // behind a bumper with GRAB held: a tow at the car's speed, then a Skitch in the combo
+  let towed = false;
+  for (let tries = 0; tries < 8 && !towed; tries++) {
+    await got(20);
+    await k(() => { const K = window.__kickline, c = window.__car, s = K.s, d = c.len / 2 + 1; s.pos = { x: c.x - c.dx * d, y: K.level.world.height(c.x - c.dx * d, c.z - c.dz * d), z: c.z - c.dz * d }; s.yaw = Math.atan2(c.dx, c.dz); s.vel = { x: c.dx * c.v, y: 0, z: c.dz * c.v }; document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7, pointerType: 'touch' })); });
+    towed = await page.waitForFunction(() => window.__kickline.tow && window.__kickline.tow.t > 1, null, { timeout: 6000 }).then(() => true, () => false);
+    if (!towed) await k(() => document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
+  }
+  assert.ok(towed, 'caught a bumper');
+  const tow = await k(() => { const K = window.__kickline, c = K.tow.car, s = K.s; return { d: Math.hypot(c.x - s.pos.x, c.z - s.pos.z) - c.len / 2, dv: Math.abs(Math.hypot(s.vel.x, s.vel.z) - c.v), live: K.g.live, bail: s.bail }; });
+  assert.ok(tow.d > 0.2 && tow.d < 1.6 && tow.dv < 0.6 && tow.live === 'Skitch' && tow.bail <= 0, JSON.stringify(tow));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await k(() => document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
+  await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 10000 });
+  assert.ok(await k(() => window.__kickline.combo.tricks.some((t) => (t.name || t) === 'Skitch') || window.__kickline.combo.score > 0), 'it scores');
+
+  // the switch in Settings
+  await k(() => { const e = document.getElementById('sCars'); e.checked = false; e.dispatchEvent(new Event('input')); });
+  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic, null, { timeout: 10000 });
+  assert.deepEqual(errors, []);
+  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1) }));
+} finally { await browser.close(); srv.close(); }

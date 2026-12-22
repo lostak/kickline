@@ -1,0 +1,48 @@
+// Draws the moving traffic (drive.js): bodies, glass and wheels as instances like the parked cars, a soft
+// shadow under each, and lamps: headlight pools and glows after dark, brake lights day and night.
+// Four draw calls for every car together.
+import * as THREE from '../vendor/three.module.min.js';
+
+const soft = (f, N = 32) => {
+  const px = new Uint8Array(N * N * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = (j * N + i) * 4, v = Math.round(255 * Math.max(0, Math.min(1, f((i + 0.5) / N * 2 - 1, (j + 0.5) / N * 2 - 1)))); px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
+  const t = new THREE.DataTexture(px, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+};
+export const LIFT = 0.06;                    // the street's surface above the ground (render.js ROAD_LIFT)
+
+export class TrafficView {
+  constructor({ body, dark, paint, trim, max }) {
+    this.max = max; this.root = new THREE.Group(); this.root.name = 'traffic';
+    const inst = (geo, mat, n, order) => { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.frustumCulled = false; m.renderOrder = order; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; };
+    this.body = inst(body, paint, max, 0); this.dark = inst(dark, trim, max, 0); this.body.receiveShadow = true;
+    const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    // (white in the texture darkens: multiply by one minus it)
+    this.shade = inst(flat, new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: soft((x, z) => 0.62 * Math.min(1, 1.9 * (1 - Math.abs(x) ** 3)) * Math.min(1, 2.4 * (1 - Math.abs(z) ** 3))), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), max, 4);
+    const glow = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    this.beam = inst(flat, glow(soft((x, z) => { /* brightest at the bumper */ const u = (1 - z) / 2, w = 0.35 + 0.65 * u; return 0.75 * (1 - u) ** 1.3 * Math.min(1, u * 7) * Math.max(0, 1 - (x / w) ** 2); })), max, 5);
+    this.lamps = inst(new THREE.PlaneGeometry(1, 1), glow(soft((x, y) => { const p = (c) => Math.max(0, 1 - Math.hypot((x - c) * 2.4, y)); return Math.max(p(-0.6), p(0.6)) ** 2 * 1.3; })), max * 2, 6);
+    this.m = new THREE.Matrix4(); this.k = new THREE.Matrix4(); this.X = new THREE.Vector3(); this.Y = new THREE.Vector3(); this.Z = new THREE.Vector3(); this.c = new THREE.Color(); this.S = new THREE.Vector3(); this.names = [];
+  }
+  // height(x, z): the street there. night: 0 by day .. 1 after dark
+  update(cars, height, night = 0) {
+    const n = Math.min(this.max, cars.length), { m, k, X, Y, Z, S, c } = this; let L = 0;
+    for (let i = 0; i < n; i++) {
+      const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w), b = height(q.x - q.dx * w, q.z - q.dz * w), g = Math.max(0.001, q.grow);
+      q.y = (f + b) / 2 + LIFT;
+      Z.set(q.dx * 2 * w, f - b, q.dz * 2 * w).normalize(); X.set(q.dz, 0, -q.dx); Y.crossVectors(Z, X);
+      m.makeBasis(X, Y, Z).setPosition(q.x, q.y, q.z);
+      this.body.setMatrixAt(i, k.copy(m).scale(S.set(q.wid * g, q.h * g, q.len * g))); this.dark.setMatrixAt(i, k);
+      if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
+      this.shade.setMatrixAt(i, k.copy(m).multiply(tr(0, 0.025, 0)).scale(S.set(q.wid * 1.3 * g, 1, q.len * 1.14 * g)));
+      this.beam.setMatrixAt(i, k.copy(m).multiply(tr(0, 0.05, q.len / 2 + 4.6)).scale(S.set(4.4, 1, 9.4)));
+      const white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
+      if (white > 0.02) { this.lamps.setMatrixAt(L, k.copy(m).multiply(tr(0, q.h * 0.5, q.len / 2 + 0.05)).scale(S.set(q.wid * 1.25, 0.62, 1))); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
+      if (red > 0.02) { this.lamps.setMatrixAt(L, k.copy(m).multiply(tr(0, q.h * 0.53, -q.len / 2 - 0.05)).scale(S.set(q.wid * 1.2, 0.5, 1))); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
+    }
+    this.body.count = this.dark.count = this.shade.count = n; this.lamps.count = L; this.beam.count = n; this.beam.visible = night > 0.02; this.lamps.visible = L > 0;
+    this.beam.material.color.setRGB(0.55 * night, 0.52 * night, 0.44 * night);
+    for (const q of [this.body, this.dark, this.shade, this.beam, this.lamps]) q.instanceMatrix.needsUpdate = true;
+    if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
+  }
+}
+const T = new THREE.Matrix4(), tr = (x, y, z) => T.makeTranslation(x, y, z);

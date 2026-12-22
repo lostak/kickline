@@ -1,4 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
+import { TrafficView } from './trafficview.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -598,7 +599,7 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0;
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.carParts = null;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1164,18 +1165,32 @@ export class Scene3D {
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }
 
+  // Moving traffic (drive.js, trafficview.js), added once the park is up. null takes it away.
+  setTraffic(max) {
+    if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
+    if (!max) return;
+    this.traffic = new TrafficView({ ...this.carKit(), max }); lampAll(this.traffic.root);
+    this.L.add(this.traffic.root);
+  }
+  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); }
+
+  carKit() {
+    if (this.carParts) return this.carParts;
+    const low = this.settings && this.settings.quality === 'low', g = carGeometry(low);
+    // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
+    const paint = this.settings && this.settings.quality === 'high'
+      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
+      : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
+    return (this.carParts = { body: g.body, dark: g.dark, paint, trim: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }) });
+  }
+
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
   // instanced in four quadrant groups so the ones behind you are culled.
   buildCars(geo) {
     const C = geo.cars || [];
     if (!C.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
-    const g = carGeometry(low);
-    // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
-    const paint = this.settings && this.settings.quality === 'high'
-      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
-      : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 });
+    const g = Scene3D.prototype.carKit.call(this), paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();

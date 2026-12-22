@@ -16,13 +16,13 @@ export const GRIND_TONE = {
   ledge: { freq: 1100, q: 2.2, gain: 0.15 },  // waxed concrete or granite ledge: wide, gritty
 };
 const LOOPS = ['roll', 'grind', 'scrape', 'wind'];
-const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1 };
+const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1, cars: 0.15 };
 
 // deck thock pitch (Hz): bigger drops land lower and heavier
 export const landThock = (impact) => Math.round(Math.max(70, 150 - Math.max(0, impact) * 5));
 
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0 }; }
+  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0, cars: 0 }; }
 
   wake(enabled) {
     this.on = enabled;
@@ -42,6 +42,7 @@ export class Sound {
       [this.rollG, this.rollF] = this.loop(400, 'lowpass', 0, true);
       [this.grindG, this.grindF] = this.loop(2600, 'bandpass', 0, true);
       this.scrapeG = this.loop(900, 'bandpass', 0);       // powerslide: urethane scrubbing
+      [this.carsG, this.carsF] = this.loop(180, 'lowpass', 0, true);      // traffic going by
       this.windG = this.loop(700, 'highpass', 0);         // rushing air on big airs
     } catch { this.ctx = null; }
   }
@@ -124,6 +125,9 @@ export class Sound {
   }
   scrape(on) { this.set('scrape', on ? 0.16 : 0); }        // powerslide
   wind(v) { this.set('wind', Math.min(0.12, Math.max(0, v - 6) / 80)); }
+  // traffic: how loud it is where you are (drive.js loudness), brighter the closer and faster it goes by
+  cars(v) { this.set('cars', Math.min(0.3, v * 0.3)); const f = this.carsF; if (f && this.ctx) f.frequency.setTargetAtTime(150 + 420 * Math.min(1, v), this.ctx.currentTime, 0.12); }
+  horn() { for (const f of [415, 523]) this.tone(f, 0.42, 0.07, 'sawtooth'); }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
   push() { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }   // shoe scuffing the ground

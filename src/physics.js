@@ -563,6 +563,13 @@ function startBail(s, ev, reason, air = s.air) {
   ev.push({ type: 'bail', reason, speed: speedAt, tried });
 }
 
+// Run into by something that moves (a car): down you go, thrown the way it pushed. Returns the events.
+export function knock(s, reason, push) {
+  const ev = []; if (s.bail > 0) return ev;
+  startBail(s, ev, reason); s.vel = v3(push.x, 0, push.z);
+  return ev;
+}
+
 function recover(world, s, ev) {
   s.bail = 0;
   s.vel = v3();

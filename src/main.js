@@ -7,7 +7,7 @@ import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCross
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
-import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
+import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
 import { treeMix } from './species.js';
 import { inWater, floodWorld } from './water.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
@@ -23,6 +23,7 @@ import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
+import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML } from './geodata.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
@@ -120,6 +121,7 @@ if (APP && urlQuality()) {
   if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality
 }
 if (settings.realSun === undefined) settings.realSun = true;
+if (settings.traffic === undefined) settings.traffic = true;
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
@@ -762,6 +764,53 @@ function readInput(dt = 0) {
   });
 })();
 
+// ---------------- traffic (drive.js) ----------------
+// Cars on the real streets, started a moment after you're skating so the load never waits for them.
+let cars = null, tow = null, horn = 0, carHint = false;
+const CARS = { low: 12, medium: 18, high: 28 };
+function driveCars(dt, inp) {
+  const L = level, geo = L.geo, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
+  if (cars && (cars.level !== L || !want)) { cars = null; tow = null; scene.setTraffic(0); sound.cars(0); }
+  if (!want) return;
+  if (!cars) {
+    if (g.sessionT < 1.2) return;
+    const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
+    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos }); cars.level = L;
+    scene.setTraffic(cars.cars.length);
+  }
+  const riders = [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
+  for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
+  cars.step(dt, { t: Date.now(), riders, focus: s.pos });
+  scene.drawTraffic(cars.cars);
+  sound.cars(loudness(cars.cars, s.pos));
+  horn -= dt;
+  if (horn <= 0 && cars.cars.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
+  if (s.bail > 0 || g.view !== 'play') return;
+  if (!tow) {
+    const b = s.grounded && !s.walk && !s.grind && bumper(cars.cars, s.pos, forward(s.yaw));
+    if (b && !carHint) { carHint = true; toast(msg('skitch', CTL)); }
+    if (b && inp.grab && !inp.ollie) {
+      s.manual = null; s.grab = null; s.charge = 0; s.slide = null; tow = { car: b.car, lat: 0, t: 0 };
+      g.live = 'Skitch'; combo.hold = true; sound.stall();
+      return;
+    }
+  }
+  if (tow) return;
+  const h = hitCar(cars.cars, s.pos, s.pos.y, (c) => c.y ?? 0);
+  if (!h) return;
+  // out of the car's way, on the side you're on; thrown the way it was going
+  const c = h.car, sx = h.lx >= 0 ? 1 : -1, out = c.wid / 2 + 0.32 - Math.abs(h.lx), end = c.len / 2 + 0.32 - Math.abs(h.lz), nose = end < out, k = nose ? (h.lz >= 0 ? 1 : -1) * end : sx * out;
+  s.pos.x += nose ? c.dx * k : -c.dz * k; s.pos.z += nose ? c.dz * k : c.dx * k;
+  if (s.walk) return;
+  const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
+  if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
+  handle(knock(s, c.v > 2 ? 'Hit by a car' : 'Ran into a car', { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+}
+function letGo() {
+  const t = tow.t; tow = null; g.live = null; combo.hold = false;
+  if (t > 0.5) addTrick(scoreHold('Skitch', t, 100));
+}
+
 // ---------------- tools ----------------
 function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the ground', 'bad'); g.check = { x: s.pos.x, z: s.pos.z, yaw: s.yaw, speed: 0 }; toast('Checkpoint marked', 'good'); }
 function goBack() {
@@ -871,7 +920,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
@@ -1308,9 +1357,12 @@ function frame(now) {
       for (let n = stepClock.advance(dt); n > 0; n--) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
         inp.press = edges.take();
+        if (tow && s.bail <= 0 && towStep(level.world, s, inp, tow, DT)) continue;
+        if (tow) letGo();
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
         if (level.world.water) wade();
       }
+      driveCars(dt, inp);
       const bp = blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
@@ -1366,4 +1418,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
