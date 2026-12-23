@@ -177,11 +177,21 @@ try {
   await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 60000 });
 
   // Ana leaves the session: Bo's lobby count drops at once
-  const tLeave = Date.now();
+  // timed in Bo's tab by the frames it draws (GitHub's runner can take seconds over one): watching ends on the first
+  // frame after GONE_WAIT, 1.5 s of real time. (Were her goodbye lost, she'd stand there for the minute set above.)
+  await k(B, () => {
+    const w = window.__left = { t0: performance.now(), last: performance.now(), frames: 0, slowest: 0, gone: null, ended: null };
+    const tick = () => {
+      const now = performance.now(); w.frames++; w.slowest = Math.max(w.slowest, now - w.last); w.last = now;
+      if (w.gone === null && !window.__kickline.scene.ghostSpots().length) w.gone = now;
+      if (document.getElementById('watchBar').classList.contains('hide')) w.ended = now; else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
   await k(A, () => window.__kickline.crew.leave());
-  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 60000 });
-  const ended = Date.now() - tLeave;
-  assert.ok(ended < 8000, `watching ends soon after they leave (${ended} ms)`);
+  await B.waitForFunction(() => window.__left.ended !== null, null, { timeout: 60000 });
+  const left = await k(B, () => window.__left);
+  assert.ok(left.gone !== null && left.ended - left.gone <= 1500 + 2 * left.slowest + 100, `watching ends soon after they leave ${JSON.stringify(left)}`);
   await B.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 1; }, null, { timeout: 60000 });
   assert.deepEqual(errors, [], 'no page errors');
   console.log('lobby smoke ok', room);
