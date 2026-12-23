@@ -1,5 +1,6 @@
 // Game-portal builds (src/portal.js, src/crazysdk.js, build.mjs --portal): what a portal build may
 // reach, the CrazyGames SDK wrapper's rules, and the build's size and path budgets.
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -276,7 +277,7 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(!has.has('vendor/maplibre-gl.js') && !has.has('sw.js'), 'no globe library, no service worker');
   assert.equal(readFileSync(join(out, 'data/parks.json'), 'utf8'), '[]');
   // every featured park with a bake ships it
-  const baked = listFiles(new URL('../data/places', import.meta.url).pathname).map((f) => 'data/places/' + f.path);
+  const baked = listFiles(fileURLToPath(new URL('../data/places', import.meta.url))).map((f) => 'data/places/' + f.path);
   for (const b of baked) assert.ok(has.has(b), b);
   // the first download up to skating: the page, every module main.js pulls in, three, supabase, fonts,
   // and the biggest park's bake (+ its photo when baked) = what CrazyGames measures to gameplayStart
