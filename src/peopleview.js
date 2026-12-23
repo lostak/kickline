@@ -2,9 +2,9 @@
 // shader (hips, knees and arms swing with the ground they cover, so feet don't slide), each with their own
 // clothes, hair, skin and height, and one more for the soft shadows under them. Two draw calls.
 import * as THREE from '../vendor/three.module.min.js';
-import { THIGH, SHIN, SWING, KNEE, EVEN } from './people.js';
+import { THIGH, SHIN, SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
 
-const HIP = THIGH + SHIN + 0.05, SHOULDER = 1.42;      // m, for somebody 1.75 tall
+const ANKLE = 0.07, HIP = THIGH + SHIN + 0.05, SHOULDER = 1.42;      // m, for somebody 1.75 tall
 // slots: whose colour a vertex takes; parts: what it hangs from
 const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4;
 const BODY = 0, THIGH_L = 1, THIGH_R = 2, SHIN_L = 3, SHIN_R = 4, ARM_L = 5, ARM_R = 6;
@@ -49,7 +49,11 @@ void limbs(inout vec3 q, inout vec3 m) {
     float a = -${f(SWING * 0.8)} * amp * sin(ph) + aWalk.z * 2.1;                       // arms swing against the legs; up when startled
     q.yz = spin(q.yz - vec2(${f(SHOULDER)}, 0.0), a) + vec2(${f(SHOULDER)}, 0.0); m.yz = spin(m.yz, a); return;
   }
-  float hip = ${f(SWING / Math.asin(EVEN))} * amp * asin(${f(EVEN)} * sin(ph)), knee = ${f(KNEE)} * amp * pow(max(0.0, cos(ph)), 1.5);
+  float hip = ${f(SWING / Math.asin(EVEN))} * amp * asin(${f(EVEN)} * sin(ph)) + ${f(CARRY)} * amp * pow(max(0.0, cos(ph)), 2.0), knee = ${f(KNEE)} * amp * pow(max(0.0, cos(ph)), 1.5);
+  if (aSlot > 3.5) {                                                                      // the shoe turns at the ankle: flat on the ground, not stiff on the shin
+    float tip = amp * (${f(HEEL_IN)} * smoothstep(0.7, 1.0, sin(ph)) - ${f(TOE_OFF)} * smoothstep(0.6, 1.0, -sin(ph))) - (hip - knee);
+    q.yz = spin(q.yz - vec2(${f(ANKLE)}, 0.0), tip) + vec2(${f(ANKLE)}, 0.0); m.yz = spin(m.yz, tip);
+  }
   if (aPart > 2.5) { q.yz = spin(q.yz - vec2(${f(HIP - THIGH)}, 0.0), -knee) + vec2(${f(HIP - THIGH)}, 0.0); m.yz = spin(m.yz, -knee); }
   q.yz = spin(q.yz - vec2(${f(HIP)}, 0.0), hip) + vec2(${f(HIP)}, 0.0); m.yz = spin(m.yz, hip);
 }

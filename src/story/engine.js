@@ -14,7 +14,8 @@ import { track, at } from '../drive.js';
 //   line   { count | points }            one banked line
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
-// and any of: place { id: [x, z] } (who stands somewhere else meanwhile), zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
+// (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
+// and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
@@ -41,6 +42,25 @@ export function rivalAt(tr, v, t) {
 }
 // how long a rival takes over the whole line
 export const rivalTime = (tr, v) => tr.len / v + 0.75;
+
+// The way you came, for the friends who ride behind you: they go exactly where you went, so never through a
+// wall, and jump where you jumped. `behind(d)`: where you were d metres ago, or null if that's before the start.
+export class Trail {
+  constructor(max = 60) { this.max = max; this.p = []; this.len = 0; }
+  add(x, y, z) {
+    // the last point is always you; the one before it is left behind every 20 cm
+    if (!this.p.length) this.p.push({ x, y, z, d: 0 }, { x, y, z, d: 0 });
+    const a = this.p[this.p.length - 2], l = this.p[this.p.length - 1], s = Math.hypot(x - a.x, z - a.z);
+    l.x = x; l.y = y; l.z = z; l.d = this.len = a.d + s; if (s >= 0.2) this.p.push({ ...l });
+    while (this.p.length > 2 && this.len - this.p[1].d > this.max) this.p.shift();
+  }
+  behind(d) {
+    const { p } = this, want = this.len - d; if (p.length < 2 || want < p[0].d) return null;
+    let i = p.length - 1; while (i > 1 && p[i - 1].d > want) i--;
+    const a = p[i - 1], b = p[i], k = Math.max(0, Math.min(1, (want - a.d) / (b.d - a.d || 1)));
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
+  }
+}
 
 // One mission being played, a step at a time. Every call returns what just happened: 'tick' (progress),
 // 'step' (this step is done, the next one is up), 'done', 'fail'.
@@ -131,13 +151,14 @@ export class Run {
 export const MEDALS = ['gold', 'silver', 'bronze'];
 export function medalFor(job, t) { const i = (job.medals || []).findIndex((m) => t <= m); return i < 0 ? null : MEDALS[i]; }
 
-export function freshSave() { return { v: 1, done: {}, best: {}, stickers: [], seen: [], active: null, pos: null, time: 0, intro: false }; }
+export function freshSave() { return { v: 1, done: {}, best: {}, stickers: [], seen: [], active: null, ease: {}, pos: null, time: 0, intro: false }; }
 // a save from disk: anything odd in it is dropped, never trusted
 export function cleanSave(d, chapter) {
   const out = freshSave(); if (!d || typeof d !== 'object') return out;
   const ids = new Set([...chapter.missions, ...chapter.jobs].map((m) => m.id)), num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
   for (const id of Object.keys(d.done || {})) if (ids.has(id)) out.done[id] = 1;
   for (const [id, t] of Object.entries(d.best || {})) if (ids.has(id) && num(t)) out.best[id] = t;
+  for (const [id, k] of Object.entries(d.ease || {})) if (ids.has(id) && k > 1 && k < 3) out.ease[id] = k;
   out.stickers = [...new Set(Array.isArray(d.stickers) ? d.stickers : [])].filter((i) => Number.isInteger(i) && i >= 0 && i < chapter.stickers.length);
   out.seen = [...new Set(Array.isArray(d.seen) ? d.seen : [])].filter((s) => typeof s === 'string');
   out.time = num(d.time); out.intro = !!d.intro;

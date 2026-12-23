@@ -128,11 +128,19 @@ export function gaitFoot(phase, i, runK = 0) {
   const u = (ph - st) / (1 - st), e = u * u * (3 - 2 * u);
   return { z: -amp + 2 * amp * e, lift: Math.sin(Math.PI * u) * (0.11 + 0.1 * runK), planted: false, u };
 }
+// How far the foot tips (rad, + = toe down) through the cycle: the heel lands first and the sole rolls flat,
+// the heel peels up at the end of the stance, and the toes come up again on the way forward. `heel`: how
+// far that lifts the ankle, so the toes stay on the ground while the heel is off it.
+const TOE_OFF = 0.55, HEEL_IN = -0.28, FORE = 0.13, ease = (x) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+export function footTip(foot) {
+  const tip = foot.planted ? HEEL_IN * (1 - ease(foot.u / 0.25)) + TOE_OFF * ease((foot.u - 0.62) / 0.38) : TOE_OFF + (HEEL_IN - TOE_OFF) * ease(foot.u / 0.9);
+  return { tip, heel: FORE * Math.sin(Math.max(0, tip)) };
+}
 // Hip height above the ground while walking (render.js): highest mid-stance, lowest at double support
 // (both feet down, a step apart), so the planted leg is never stretched past its length and never
 // squats. k: 0 standing .. 1 moving; running sits lower.
-export const HIP_HIGH = 0.8, HIP_LOW = 0.748;
+export const HIP_HIGH = 0.8, HIP_LOW = 0.748, HIP_STAND = 0.818;   // (standing about: legs all but straight)
 export function walkHip(phase, runK = 0, k = 1) {
   const mid = (HIP_HIGH + HIP_LOW) / 2, a = (HIP_HIGH - HIP_LOW) / 2;
-  return mid - a * k * Math.cos(4 * Math.PI * (phase - 0.05)) - 0.025 * runK + (1 - k) * a * 0.5;
+  return mid - a * k * Math.cos(4 * Math.PI * (phase - 0.05)) - 0.025 * runK + (1 - k) * (HIP_STAND - mid);
 }

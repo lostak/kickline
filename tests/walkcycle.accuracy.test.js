@@ -65,7 +65,8 @@ test('render.js draws the walk from these: gait feet, hip model, knees bending f
   const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
   assert.match(src, /gaitFoot\(walkPh, i, runK\)/);
   assert.match(src, /walkHip\(walkPh, runK/);
-  assert.match(src, /pole\.lerp\(poleF\.set\(0, 0\.1, -fwdW\), walkW\)/);
+  // (which way the knees really bend: tests/legs.accuracy.test.js measures the drawn skater. This line used to
+  // pin the sign in the source, and it was the wrong one)
   // carried board: deck on its side (rolled a quarter turn), long way along the walk, at hand height
   const m = src.match(/qCarry = new THREE\.Quaternion\(\)\.setFromEuler\(new THREE\.Euler\(([^)]*)\)\), vCarry = new THREE\.Vector3\(([^)]*)\)/);
   assert.ok(m, 'carry pose');

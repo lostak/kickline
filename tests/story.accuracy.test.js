@@ -9,8 +9,9 @@ import { track } from '../src/drive.js';
 import { GEAR, Progress, gearById } from '../src/progress.js';
 import { MESSAGES, msg } from '../src/controls.js';
 import { scoreAir, scoreGrind, scoreHold, fmt } from '../src/tricks.js';
-import { Run, StoryLog, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone } from '../src/story/engine.js';
+import { Run, StoryLog, Trail, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone } from '../src/story/engine.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from '../src/story/book.js';
+import { EASIER, TUNE, easeOf, tuned } from '../src/story/tune.js';
 import { heights, reach } from './storybot.js';
 
 const { world, town } = createCity();
@@ -81,7 +82,26 @@ test('a save from Chapter One alone carries straight on into Chapter Two', () =>
   assert.equal(log.next().id, two.missions[0].id); assert.equal(chapterOf(log.next().id), two); assert.equal(log.medal('job-bolts'), 'gold'); assert.equal(log.d.stickers.length, 2);
   assert.equal(log.percent(two), 0); const one = log.percent(CHAPTER); assert.equal(one, Math.round(60 + 0 + 1.5));
   for (const m of two.missions) { assert.equal(log.next().id, m.id); log.finish(m.id); } assert.equal(log.percent(two), 70); assert.equal(log.percent(CHAPTER), one);
-  for (const j of two.jobs) log.finish(j.id, 1); assert.equal(log.percent(two), 100); assert.ok(log.finished);
+  for (const j of two.jobs) log.finish(j.id, 1); assert.equal(log.percent(two), 100);
+  assert.equal(chapterOf(log.next().id), CHAPTERS[2]); for (const m of CHAPTERS[2].missions) log.finish(m.id); assert.ok(log.finished); assert.equal(log.percent(CHAPTERS[2]), 70);
+});
+test('an easier try: more time, a slower rival, a lower score, and nothing else changes', () => {
+  const m = { id: 'x', medals: [1, 2, 3], stages: [{ type: 'gates', pts: [[1, 1]], time: 50, slip: 4 }, { type: 'race', pts: [[1, 1]], rival: { who: 'ines', v: 7.2 } }, { type: 'score', n: 4000, text: 'Bank 4,000 points here' }, { type: 'talk', who: 'pim' }] }, e = tuned(m, 1.2);
+  assert.equal(tuned(m, 1), m); assert.equal(e.stages[0].time, 60); assert.equal(e.stages[0].slip, 4); assert.equal(e.stages[1].rival.v, 6); assert.equal(e.stages[1].rival.who, 'ines');
+  assert.equal(e.stages[2].n, 3300); assert.equal(e.stages[2].text, 'Bank 3,300 points here'); assert.deepEqual(e.stages[3], m.stages[3]); assert.deepEqual(e.medals, m.medals); assert.equal(m.stages[0].time, 50, 'the mission itself is untouched');
+  for (const id of Object.keys(TUNE.missions)) assert.ok(ALL.some((q) => q.id === id), id);
+  assert.equal(easeOf('new-wheels', 1.2), TUNE.all * 1.2); assert.ok(EASIER.step > 1 && EASIER.max < 3);
+  for (const q of ALL) for (const st of tuned(q, EASIER.max).stages) if (st.type === 'score') assert.ok(st.text.includes(fmt(st.n)), st.text);
+  const d = cleanSave({ ease: { 'hot-bag': 1.44, nope: 2, 'deep-end': 99 } }, BOOK); assert.deepEqual(d.ease, { 'hot-bag': 1.44 });
+});
+test('friends ride exactly where you rode, that far behind', () => {
+  const t = new Trail(30); assert.equal(t.behind(3), null);
+  for (let i = 0; i <= 400; i++) t.add(i < 200 ? i * 0.1 : 20, i * 0.01, i < 200 ? 0 : (i - 200) * 0.1);
+  assert.ok(Math.abs(t.len - 40) < 0.25, String(t.len)); const a = t.behind(5), b = t.behind(25);
+  assert.ok(Math.abs(a.x - 20) < 0.05 && Math.abs(a.z - (t.len - 25)) < 0.3 && Math.abs(a.yaw) < 0.01, JSON.stringify(a));
+  assert.ok(Math.abs(b.x - (t.len - 25)) < 0.3 && Math.abs(b.z) < 0.05 && Math.abs(b.yaw - Math.PI / 2) < 0.01, JSON.stringify(b));
+  assert.equal(t.behind(39), null, 'only the last 30 m are kept'); const n = t.p.length; for (let i = 0; i < 50; i++) t.add(20, 4, 20); assert.ok(t.p.length <= n + 1, 'standing still adds nothing');
+  for (const m of ALL) for (const st of m.stages) for (const [i, [who, from]] of (st.with || []).entries()) { assert.ok(CAST[who] && st.start && from < st.pts.length && i < 9, who); }
 });
 test('people are in the city from when the story says, and are home when they have a mission for you', () => {
   const log = new StoryLog(BOOK, null); assert.equal(log.home(CAST.finch), null); assert.equal(log.home(CAST.vale), null); assert.deepEqual(log.home(CAST.pim).at, CAST.pim.at);
@@ -114,17 +134,27 @@ test('everybody and everything is somewhere you can get to', () => {
   assert.equal(seen.size, 20);
   // (a step with a start line on a roof is jumped, not walked: its things lie on the roofs, not in the alleys)
   for (const m of ALL) for (const st of m.stages) for (const q of st.items || (st.to ? [st.to] : [])) if (st.start) assert.ok(world.height(q[0], q[1]) > 9, m.id + ' on a roof'); else assert.ok(ok(q[0], q[1]), m.id + ' ' + q);
-  for (const m of ALL) for (const st of [m, ...m.stages]) for (const [id, q] of Object.entries(st.place || {})) { assert.ok(CAST[id]); assert.ok(ok(...q), `${id} in ${m.id}`); }
+  for (const m of ALL) for (const pl of [m.meet, m.place, ...m.stages.map((st) => st.place), ...CHAPTERS.map((c) => c.ending.place)]) for (const [id, q] of Object.entries(pl || {})) { assert.ok(CAST[id]); assert.ok(ok(q[0], q[1]), `${id} in ${m.id}`); }
 });
 test('a parked van is solid while the story runs and gone after', () => {
   const p = PROPS[0], w = createCity().world, was = w.height(p.x, p.z);
   const f = polyFeature([{ x: p.x - 1, z: p.z - 2 }, { x: p.x - 1, z: p.z + 2 }, { x: p.x + 1, z: p.z + 2 }, { x: p.x + 1, z: p.z - 2 }], p.h, 'car'); w.add(f);
   assert.ok(w.height(p.x, p.z) >= p.h); f.h = 0; assert.equal(w.height(p.x, p.z), was);
 });
-test('Ines races down open ground, not through walls', () => {
+test('rivals race over open ground, not through walls (a pigeon clears a parked car)', () => {
   for (const m of ALL) for (const st of m.stages) if (st.type === 'race') {
     const tr = track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]); let y = null;
-    for (let t = 0; t < rivalTime(tr, st.rival.v); t += 0.03) { const a = rivalAt(tr, st.rival.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < 0.75, `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
+    for (let t = 0; t < rivalTime(tr, st.rival.v); t += 0.03) { const a = rivalAt(tr, st.rival.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < (CAST[st.rival.who].bird ? 2 : 0.75), `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
+  }
+});
+test('from one ring you can skate straight at the next: no building or ramp wall in between', () => {
+  // (Hungry Work is three addresses across town: finding the way is the point)
+  for (const m of ALL) for (const st of m.stages) if (st.type === 'gates' && m.id !== 'hot-bag') {
+    const pts = [...(st.start ? [[st.start.x, st.start.z]] : []), ...st.pts];
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2); if (b[3] !== undefined) continue;   // (a gap to jump)
+      for (let k = 1, y = world.height(a[0], a[1]); k <= n; k++) { const h = world.height(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n); assert.ok(h - y < 2.6, `${m.id}: ${a.slice(0, 2)} to ${b.slice(0, 2)} meets a ${(h - y).toFixed(1)} m wall`); y = h; }
+    }
   }
 });
 test('the chapter holds together: people, zones, gear, medals, words', () => {
