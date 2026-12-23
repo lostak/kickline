@@ -20,7 +20,7 @@ export function registerGear() {
     ACHIEVEMENTS.push({ id: 'story-' + g.id, name: g.name, desc: how + '.', stat: 'story-' + g.id, goal: 1, xp: 50, gear: g.id });
   }
 }
-const FADE = 0.17, TALK_R = 9, NEAR_R = 3.6, CPS = 48, SEE_STICKER = 1.7;
+const FADE = 0.17, TALK_R = 9, NEAR_R = 4.4, CPS = 48, SEE_STICKER = 1.7;
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
 export class StoryGame {

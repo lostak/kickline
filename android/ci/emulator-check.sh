@@ -21,11 +21,7 @@ ARGS="--ez selftest true"
 [ -n "$Q" ] && ARGS="$ARGS --es quality $Q"
 [ -n "$SPOT" ] && ARGS="$ARGS --es spot $SPOT"
 [ -n "$EXTRA" ] && ARGS="$ARGS --es urlextra $EXTRA"
-# let a freshly booted emulator settle (launcher ANRs under CPU pressure starved the WebView once)
-for i in $(seq 1 30); do
-  l=$(timeout 5 adb shell cat /proc/loadavg | cut -d' ' -f1); echo "load $l"
-  awk -v l="${l:-9}" 'BEGIN{exit !(l < 3)}' && break; sleep 4
-done
+settle
 timeout 15 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 10 adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null; answer_wait /tmp/ui.xml || true
 L="$S/$NAME.log"
 start() { timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS; }
