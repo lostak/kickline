@@ -39,6 +39,8 @@ const tapOn = async (page, sel, opts) => { await page.bringToFront(); if (sel ==
 async function open(ctx, hash, name) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
+  // ask on a timer, as in party.smoke: by default a wait asks once a drawn frame, and a tab behind another may draw none
+  const ask = page.waitForFunction.bind(page); page.waitForFunction = (fn, arg, o) => ask(fn, arg, { polling: 100, ...o });
   await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });   // the waits below check the real state (see party.smoke)
   return page;
 }
@@ -90,17 +92,19 @@ try {
   assert.equal(await k(B, () => window.__kickline.level.spot.id), 'harbor-plaza');
   await A.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 60000 });
   await B.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 60000 });
+  // a bubble is up for 4 s, and a busy runner can take longer than that to come and ask: each tab notes what it draws
+  for (const P of [A, B]) await k(P, () => { const sc = window.__kickline.scene, draw = sc.updateGhosts; window.__said = []; sc.updateGhosts = function (...a) { const r = draw.apply(this, a); for (const gh of this.ghosts.values()) { const t = gh.bubble && gh.bubble.parent === gh.sk.root && gh.bubble.userData.text; if (t && !window.__said.includes(t)) window.__said.push(t); } return r; }; });
   // reacting: Ana presses 1, a 🔥 floats over her for Bo; Bo uses the HUD button (the phone way)
   // to say a quick phrase, and it floats over him for Ana
   await B.waitForFunction(() => !document.getElementById('reactBar').classList.contains('hide'), null, { timeout: 60000 });
   await k(A, () => document.getElementById('crew').classList.add('hide'));
   await A.keyboard.press('Digit1');
-  await B.waitForFunction(() => { const g = window.__kickline.scene.ghosts; const gh = g && [...g.values()][0]; return gh && gh.bubble && gh.bubble.userData.text === '🔥'; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__said.includes('🔥'), null, { timeout: 60000 });
   await k(B, () => document.getElementById('crew').classList.add('hide'));
   await tapOn(B, '#rbOpen');
   await tapOn(B, '#rbList [data-rb-say="Nice!"]');
   assert.equal(await k(B, () => document.getElementById('rbList').classList.contains('hide')), true, 'the list closes after a pick');
-  await A.waitForFunction(() => { const g = window.__kickline.scene.ghosts; const gh = g && [...g.values()][0]; return gh && gh.bubble && gh.bubble.userData.text === 'Nice!'; }, null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__said.includes('Nice!'), null, { timeout: 60000 });
   if (process.env.SHOTS) { await tapOn(B, '#rbOpen'); await B.waitForTimeout(800); await B.screenshot({ path: process.env.SHOTS + '/reactbar.png' }); await tapOn(B, '#rbOpen'); }
   // Ana's list now says 2 skating, and that she's there
   await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 60000 });
