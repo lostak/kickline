@@ -265,6 +265,39 @@ test('loadTerrain: decodes Terrarium PNG tiles into a 4 m grid, east and south t
   });
 });
 
+test('loadTerrain: tiles with no data in them are filled from the level above, so no park gets a cliff that is not there', async () => {
+  // 45.0 N in France: a strip of the world's tiles there reads -32768 m at every pixel
+  const lat = 45.01, lon = 4.9, R = 900, frame = makeFrame(lat, lon, 0), Z = 15;
+  const land = (gx, gy, z) => { const k = 2 ** (Z - z), g = [gx * k, gy * k]; return 160 + 12 * Math.sin(g[0] / 90) + 9 * Math.cos(g[1] / 70); };   // smooth hills, the same at every zoom
+  const serve = (odd) => (url) => {
+    const [z, tx, ty] = url.match(/terrarium\/(\d+)\/(\d+)\/(\d+)\.png$/).slice(1).map(Number);
+    return new Response(encodeRGB(256, 256, (x, y) => terrariumRGB(odd(z, tx, ty, x, y) ?? land(tx * 256 + x + 0.5, ty * 256 + y + 0.5, z))));
+  };
+  const C = [Math.floor(lonToPx(lon, Z) / 256), Math.floor(latToPx(lat, Z) / 256)];
+  const spots = []; for (let x = -840; x <= 840; x += 60) for (let zz = -840; zz <= 840; zz += 60) spots.push([x, zz]);
+  const good = await withFetch(serve(() => null), async (calls) => { const g = await loadTerrain(frame, R, null); assert.ok(calls.every((c) => c.url.includes('/15/')), 'good land: nothing extra is fetched'); return g; });
+  const off = (g) => Math.max(...spots.map(([x, z]) => Math.abs(g.sample(x, z) - good.sample(x, z))));
+  // the whole middle row empty, at two zooms; the tiles above and below it 9 m off (a poor stand-in)
+  await withFetch(serve((z, tx, ty) => (z >= 14 && ty >> (z - 14) === C[1] >> 1 ? -32768 : null)), async (calls) => {
+    const g = await loadTerrain(frame, R, null); assert.ok(off(g) < 2.5, `worst ${off(g).toFixed(2)} m`);
+    const urls = calls.filter((c) => /\/1[34]\//.test(c.url)).map((c) => c.url); assert.equal(new Set(urls).size, urls.length, 'each tile above is asked for once');
+  });
+  await withFetch(serve((z, tx, ty, x, y) => (z !== 15 ? null : ty === C[1] ? -32768 : ty === C[1] + 1 ? land(tx * 256 + x, ty * 256 + y, 15) + 9 : null)), async () => {
+    const g = await loadTerrain(frame, R, null); assert.ok(off(g) < 1.5, `next to the hole too: ${off(g).toFixed(2)} m`);
+  });
+  // a pit of bad pixels: patched
+  await withFetch(serve((z, tx, ty, x, y) => (z === 15 && ty === C[1] && tx === C[0] && x > 100 && x < 107 && y > 90 && y < 96 ? -1110 : null)), async () => { assert.ok(off(await loadTerrain(frame, R, null)) < 1.5); });
+});
+
+test('holes: sea is not one, and a good tile is left exactly alone', async () => {
+  const { holed, mend, above } = await import('../src/heights.js');
+  const shelf = new Float32Array(65536); for (let i = 0; i < 65536; i++) shelf[i] = 30 - (i % 256) * 9;
+  assert.equal(holed(shelf), false); assert.equal(holed(new Float32Array(65536).fill(-430)), false); assert.equal(holed(new Float32Array(65536).fill(-32768)), true);
+  const h = Float32Array.from({ length: 65536 }, (_, i) => 200 + (i % 256) * 0.4), was = h.slice();
+  assert.equal(mend(h, was.map((v) => v + 1), 15), ''); assert.deepEqual(h, was);
+  assert.equal(above(TERRAIN_URL.replace('{z}', 15).replace('{x}', 16941).replace('{y}', 11785)), TERRAIN_URL.replace('{z}', 14).replace('{x}', 8470).replace('{y}', 5892));
+});
+
 // ---------- loadLidar ----------
 
 // Answers the 3DEP exportImage request with a float32 BSQ raster built from pixel coords.
