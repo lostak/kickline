@@ -641,7 +641,9 @@ export class Scene3D {
   }
 
   // Sky, light and shadows from the real sun over the real place; refreshed once a minute while you play.
-  updateSky(force = false, now = Date.now()) {
+  // (skyNow: a fixed clock for tests, for every caller: re-applied settings once lit a test's June noon with
+  // whatever the sun was doing outside, and the check failed at sunset)
+  updateSky(force = false, now = this.skyNow ? this.skyNow() : Date.now()) {
     const on = this.realPlace && this.settings && this.settings.realSun !== false;
     if (!on) {
       if (this.skyLive) { this.skyLive = null; this.setMood(this.realPlace ? 'day' : 'dusk'); }
@@ -2010,7 +2012,7 @@ export class Scene3D {
   }
 
   render() { if (this.signalTick) this.signalTick(Date.now());
-    if (this.skyLive) this.updateSky(false, this.skyNow ? this.skyNow() : Date.now());     // skyNow: a fixed clock for tests
+    if (this.skyLive) this.updateSky();
     this.bakeDue();
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
