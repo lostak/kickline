@@ -7,6 +7,7 @@ import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCross
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
+import { createCity } from './citystreets.js';
 import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
 import { treeMix } from './species.js';
 import { inWater, floodWorld } from './water.js';
@@ -424,7 +425,7 @@ $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').
 
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
   sw.check(6000);
-  if (!city) city = { world: createWorld(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
+  if (!city) city = { ...createCity(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
   level = city;
   prog.visit('city:' + spotId);
   scene.setLevel(level);
@@ -772,7 +773,7 @@ function readInput(dt = 0) {
 let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
 const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
 function driveCars(dt, inp) {
-  const L = level, geo = L.geo, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
+  const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
   if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
   if (!want) return;
   if (!cars) {

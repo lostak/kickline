@@ -272,6 +272,7 @@ export class World {
       for (const r of s.rails) this.rails.push(r);
     }
     for (const f of opts.extra || []) this.features.push(f);
+    for (const r of opts.rails || []) this.rails.push(r);
     for (const f of this.features) if (f.type === 'box' && f.grind) this.rails.push(...ledgeRails(f));
     this.rails.forEach((r, i) => { r.id = i; });
     this.surf = this.features.filter((f) => f.type === 'surface');

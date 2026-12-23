@@ -1,0 +1,87 @@
+// Kickline City's streets. The city is made up, but its streets go through the same builders as real
+// places (streets.js, streetscape.js), so it gets the same curbs, sidewalks, crossings, signals, lamps,
+// parked cars, traffic and people. It is also the only place in the offline app, which never downloads a map.
+// Pure (tested in tests/citystreets.accuracy.test.js).
+import { World, buildSpots, polyFeature } from './world.js';
+import { cityBlocks } from './citylayout.js';
+import { buildStreets, SIDEWALK_W } from './streets.js';
+import { rng } from './daily.js';
+import { junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
+import { makeBlocker } from './canopy.js';
+
+const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
+// [axis it runs along, where it sits across, from, to, class]: threaded between the spots by hand
+const LINES = [
+  ['z', -160, -OUT, OUT, 'secondary'],
+  ['z', -83, -OUT, OUT, 'secondary'],
+  ['z', -20, -OUT, -40, 'residential'],
+  ['z', 42, -OUT, OUT, 'residential'],
+  ['z', 128, -OUT, -61, 'secondary'],
+  ['z', 128, 4, OUT, 'secondary'],
+  ['z', 167, 4, OUT, 'residential'],
+  ['x', -140, -160, -83, 'residential'],
+  ['x', -140, -20, 128, 'residential'],
+  ['x', -40, -160, 42, 'secondary'],
+  ['x', -61, 42, OUT, 'residential'],
+  ['x', 4, 42, OUT, 'residential'],
+  ['x', 40, -83, 42, 'residential'],
+  ['x', 118, -OUT, 42, 'secondary'],
+  ['x', 205, -OUT, 42, 'residential'],
+  ['x', 205, 128, OUT, 'residential'],
+];
+
+// the lines as map ways: every crossing is a point both streets share, the way OpenStreetMap draws them
+export function cityWays() {
+  const pt = (l, s) => (l[0] === 'x' ? { x: s, z: l[1] } : { x: l[1], z: s });
+  return LINES.map((l, i) => {
+    const cuts = LINES.filter((o) => o[0] !== l[0] && o[1] >= l[2] && o[1] <= l[3] && l[1] >= o[2] && l[1] <= o[3]).map((o) => o[1]);
+    const at = [...new Set([l[2], ...cuts, l[3]])].sort((a, b) => a - b);
+    return { type: 'way', id: 900 + i, tags: { highway: l[4], lanes: '2' }, geometry: at.map((s) => { const p = pt(l, s); return { lat: p.z, lon: p.x }; }) };
+  });
+}
+
+export function createCity() {
+  const spots = buildSpots(), extra = [];
+  const inSpot = (x, z, pad = 0) => spots.some(({ bounds: b }) => x > b[0] - pad && x < b[1] + pad && z > b[2] - pad && z < b[3] + pad);
+  const inside = (x, z) => Math.abs(x) < SIZE - 6 && Math.abs(z) < SIZE - 6;
+  const streets = buildStreets({ around: cityWays(), frame: { toLocal: (lat, lon) => ({ x: lon, z: lat }) }, inPark: inSpot, radius: SIZE * 1.45 });
+  const roads = streets.roads;
+  extra.push(...streets.features);
+
+  const blocks = cityBlocks({ spots, size: SIZE }, roads);
+  for (const b of blocks.near) extra.push(polyFeature(b.pts, b.h));
+  const walls = blocks.near.map((b) => b.pts);
+  const built = makeBlocker({ polys: walls });
+  const taken = makeBlocker({ polys: walls, segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
+  const free = (x, z) => inside(x, z) && !inSpot(x, z, 0.5) && !taken(x, z);
+  const curbside = (x, z) => inside(x, z) && !inSpot(x, z, 0.5) && !built(x, z);
+
+  const js = junctions(roads);
+  const square = (x, z, r, h, kind) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, kind));
+  const lamps = streetLamps(roads, js, { max: 250, ok: free });
+  for (const l of lamps) square(l.x, l.z, 0.14, l.h, 'pole');
+  const traffic = trafficControl(roads, js, 'na', free);
+  for (const q of traffic.signals) square(q.x, q.z, 0.14, 6, 'pole');
+  for (const q of traffic.signs) square(q.x, q.z, 0.14, 2.5, 'pole');
+  const cars = parkedCars(roads, js, { max: 150, cuts: streets.cuts, ok: curbside });
+  for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
+  const furniture = cornerFurniture(roads, js, { region: 'na', cuts: streets.cuts, ok: (x, z) => curbside(x, z) && free(x, z) });
+  for (const q of furniture.hydrants) square(q.x, q.z, 0.16, 0.8, 'furniture');
+  for (const q of furniture.bins) square(q.x, q.z, 0.3, 0.95, 'furniture');
+
+  // trees in the yards and squares between the buildings, in loose rows with some missing
+  const r = rng(41), trees = [];
+  const yard = makeBlocker({ polys: [], segs: roads.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: corridor(w) + 1 }))) });
+  const wall = (x, z, pad) => blocks.near.some((b) => Math.abs(x - b.x) < b.sx / 2 + pad && Math.abs(z - b.z) < b.sz / 2 + pad);
+  for (let x = -228; x <= 228; x += 12) for (let z = -228; z <= 228; z += 12) {
+    const p = { x: x + (r() - 0.5) * 5, z: z + (r() - 0.5) * 5, r: 1.9 + r() * 1.1 }, skip = r() < 0.4;
+    if (!skip && !inSpot(p.x, p.z, 5) && !yard(p.x, p.z) && !wall(p.x, p.z, 3.4)) trees.push(p);
+  }
+
+  const world = new World(spots, { size: SIZE, extra, rails: streets.rails });
+  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, buildings: blocks.near, region: 'na', settled: true };
+  return { world, blocks, town };
+}
+
+// a street's whole strip, sidewalks and all: what has to stay clear of the spots and the buildings
+export const corridor = (r) => r.hw + SIDEWALK_W;
