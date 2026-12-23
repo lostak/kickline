@@ -22,8 +22,13 @@ const srv = createServer(async (q, r) => {
   let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
   if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
   if (p.endsWith('/')) p += 'index.html';
-  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
-  catch { r.writeHead(404); r.end(); }
+  try {
+    let b = await readFile(p);
+    // turns of 10 minutes, not 45 s: with three games on one slow machine a turn ran out between two of this
+    // file's own steps (what happens when it does run out is in skate.accuracy, on a clock it controls)
+    if (p.endsWith('skate.js')) { const t = String(b); b = t.replace('SET_MS = 45000, MATCH_MS = 45000', 'SET_MS = 600000, MATCH_MS = 600000'); assert.notEqual(b, t, 'the turn length moved'); }
+    r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b);
+  } catch (e) { r.writeHead(404); r.end(); if (e.code === 'ERR_ASSERTION') throw e; }
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`;
@@ -166,6 +171,41 @@ try {
   assert.equal(await k(A, () => window.__kickline.crew.party.isLeader), false);
   assert.equal(await k(A, () => !!document.getElementById('ptyMode')), false, 'the pickers moved to the new leader');
 
+  // the panel is redrawn in place: whatever it showed before, it ends up exactly as a fresh one would, and
+  // everything with an id that is still wanted is the same element (300 random redraws, in a real page)
+  const wrong = await k(B, async () => {
+    const { patch } = await import('/src/patch.js');
+    let seed = 7; const rnd = (n) => { seed = (seed * 48271) % 2147483647; return Math.floor(seed / 2147483647 * n); };
+    const row = (i) => [`<div class="row r${rnd(3)}"><button id="b${i}"${rnd(3) ? '' : ' disabled'}>Go ${rnd(4)}</button></div>`, `<p>${rnd(9)} here</p>`, `<div><b>${rnd(5)}</b> text ${rnd(5)}</div>`,
+      `<input id="i${i}" value="${rnd(3)}">`, `<select id="s${i}"><option>a</option><option${rnd(2) ? ' selected' : ''}>b</option></select>`, `<label><input type="checkbox" id="c${i}"${rnd(2) ? ' checked' : ''}> on</label>`, 'loose words '][rnd(7)];
+    const page = () => Array.from({ length: 12 }, (_, i) => (rnd(4) ? row(i) : '')).join('');
+    const live = document.createElement('div'), out = [];
+    for (let t = 0; t < 300 && !out.length; t++) {
+      const html = page(), fresh = document.createElement('div'); fresh.innerHTML = html;
+      const before = new Map([...live.querySelectorAll('[id]')].map((e) => [e.id, e]));
+      patch(live, html);
+      if (live.innerHTML !== fresh.innerHTML) out.push(`${t}: ${live.innerHTML} is not ${fresh.innerHTML}`);
+      for (const e of live.querySelectorAll('[id]')) {
+        const was = before.get(e.id), f = fresh.querySelector(`#${e.id}`);
+        if (was && was !== e) out.push(`${t}: ${e.id} was replaced`);
+        if (e.type === 'checkbox' ? e.checked !== f.checked : e.nodeName === 'SELECT' ? e.value !== f.value : e.nodeName === 'INPUT' && e.value !== f.value) out.push(`${t}: ${e.id} shows ${e.value}`);
+        if (e.type === 'checkbox') e.checked = !!rnd(2); else if (e.nodeName === 'SELECT') e.selectedIndex = rnd(2);      // the player fiddles with it
+      }
+    }
+    // people come and go: a row's button stays that person's, or goes with them
+    let list = ['ann', 'bo', 'cy', 'di'];
+    for (let t = 0; t < 300 && !out.length; t++) {
+      patch(live, `<div>${list.map((n) => `<div data-key="${n}"><button data-lead="${n}">Lead</button></div>`).join('')}</div>`);
+      if ([...live.querySelectorAll('button')].map((e) => e.dataset.lead).join() !== list.join()) out.push(`list ${list}`);
+      for (const e of live.querySelectorAll('button')) { if (e.who && e.who !== e.dataset.lead) out.push(`${e.who}'s button became ${e.dataset.lead}'s`); e.who = e.dataset.lead; }
+      list = ['ann', 'bo', 'cy', 'di', 'ed'].filter(() => rnd(3)).sort(() => rnd(3) - 1);
+    }
+    return out;
+  });
+  assert.deepEqual(wrong, [], 'redrawing in place gives the same panel');
+  // Bo is typing to the party, thumb on a button, while someone joins: the words, the focus and the button stay
+  await k(B, () => { window.__kickline.crew.open(); const c = document.getElementById('chatIn'); c.value = 'meet at the'; c.focus(); window.__held = ['chatIn', 'ptyLink', 'ptyCopy', 'ptyLeave'].map((id) => document.getElementById(id)); });
+
   // a third player at phone size: lands in the same park, every party control fits and answers a tap
   // (a third tab of the same browser at phone size: BroadcastChannel only reaches tabs of one profile)
   const C = await ctx.newPage();
@@ -195,14 +235,24 @@ try {
   assert.deepEqual(bad, [], 'every party control is visible and tappable on the phone');
   // presence from the two background tabs can lag on a starved runner (CI saw 2 for a moment): wait for it
   await C.waitForFunction(() => window.__kickline.crew.party.count === 3, null, { timeout: 60000 });
+  await B.waitForFunction(() => /3 of 8/.test(document.getElementById('crewBody').textContent), null, { timeout: 60000 });
+  assert.deepEqual(await k(B, () => { const c = document.getElementById('chatIn'); return { same: window.__held.map((e) => !!e && e.isConnected && e === document.getElementById(e.id)), typed: c.value, focus: document.activeElement === c }; }),
+    { same: [true, true, true, true], typed: 'meet at the', focus: true }, 'someone joining leaves what you were doing alone');
+  await k(B, () => { document.getElementById('chatIn').value = ''; document.getElementById('crew').classList.add('hide'); });
 
   // Game of S.K.A.T.E. with all three: Bo starts it, the first setter lands a kickflip, and everyone's
   // HUD shows the same trick, clock and letters; the phone's fits under the other pieces of the HUD
   await k(C, () => document.getElementById('crew').classList.add('hide'));
   await B.waitForFunction(() => window.__kickline.crew.party.members().filter((m) => m.at === 2).length === 3, null, { timeout: 60000 });
-  await k(B, () => { const p = window.__kickline.crew.party; p.setOpts({ mode: 'skate' }); window.__kickline.crew.open(); });
-  // (the Start button is there once this tab's panel agrees it leads the party: a beat later on a busy machine)
-  await B.waitForFunction(() => { const b = document.getElementById('ptyStart'); if (!b || b.disabled) return false; b.click(); return true; }, null, { timeout: 60000 });
+  // (whoever leads: a leader whose tab stalls passes the lead on, by design, so ask each until one does it)
+  const leader = async (what, f) => { for (const t0 = Date.now(); Date.now() - t0 < 60000; await A.waitForTimeout(300)) for (const p of [B, A, C]) if (await k(p, f)) return p; assert.fail(`no leader could ${what}`); };
+  await leader('choose the game', () => window.__kickline.crew.party.setOpts({ mode: 'skate' }));
+  await leader('press Start', () => {
+    const c = window.__kickline.crew; if (!c.party.isLeader || c.party.opts.mode !== 'skate') return false;
+    c.open(); const b = document.getElementById('ptyStart'); if (!b || b.disabled) return false;
+    b.click(); return !!c.party.game;
+  });
+  await k(C, () => document.getElementById('crew').classList.add('hide'));
   const pages = { Ana: A, Bo: B, Cy: C };
   for (const p of [A, B, C]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.phase === 'live' && r.game && document.getElementById('skBar').textContent; }, null, { timeout: 60000 });
   // (every tab here shares one guest profile, so find the riders by id, not by name)
@@ -211,8 +261,8 @@ try {
   const first = (await game(B)).players[0].id, setP = pages[ids[first]], rest = Object.values(pages).filter((p) => p !== setP);
   assert.match(await k(setP, () => document.getElementById('skBar').textContent), /Your set/);
   // the other two answer the way riders do, from inside their own game: once the set has been on their screen
-  // for 2 s (a trick already under way when it lands doesn't count). Clicked through from out here, three
-  // starved tabs used up the 45 s a match lasts before the last one had its go
+  // for 2 s (a trick already under way when it lands doesn't count). Clicked through from out here, the
+  // moment a go is too soon, or not, is up to how busy the machine is
   const state = async (p) => JSON.stringify(await k(p, () => { const c = window.__kickline.crew, q = c.party; return { me: q.me.id, lead: q.isLeader, party: q.status, count: q.count, round: q.roundState() && q.roundState().phase, due: q.roundState() && q.roundState().due, setAgo: Math.round(performance.now() - c.skateAt), goes: window.__goes, game: q.game }; }));
   const answer = (p, kind, name) => k(p, ([kind, name]) => {
     const c = window.__kickline.crew, t0 = performance.now(), log = window.__goes = []; let early = null;
@@ -226,6 +276,8 @@ try {
       clearInterval(iv); window.__went = { early, ok: c.skate(kind, name) };
     }, 50);
   }, [kind, name]);
+  // (who missed is on screen for 3.5 s: every tab notes it as it comes in, a slow one can't be asked in time)
+  for (const p of [A, B, C]) await k(p, () => { const c = window.__kickline.crew, real = c.partyChanged.bind(c); c.partyChanged = (q, w) => { const g2 = q.game; if (g2 && g2.msg && g2.msg.kind === 'match' && !window.__verdict) window.__verdict = JSON.parse(JSON.stringify(g2)); return real(q, w); }; });
   await answer(rest[0], 'land', 'Switch Kickflip'); await answer(rest[1], 'miss');
   assert.equal(await k(setP, () => window.__kickline.crew.skate('land', 'Kickflip')), true);
   for (const p of rest) await p.waitForFunction(() => window.__went, null, { timeout: 60000 }).catch(async () => assert.fail(`nobody asked for this rider's go: ${(await Promise.all([setP, ...rest].map(state))).join('\n')}`));
@@ -240,8 +292,10 @@ try {
     return out;
   });
   for (const p of rest) assert.equal(await k(p, () => !!window.__went.ok && !window.__went.early), true, `a go counts, a slam as the set lands doesn't: ${await state(p)}`);
-  for (const p of [A, B, C]) await p.waitForFunction((id) => { const g2 = window.__kickline.crew.party.game; return g2.msg && g2.msg.miss.length === 1 && g2.players.find((q) => q.l === 1) && g2.msg.by === id; }, first, { timeout: 60000 });
-  const ls = await Promise.all([A, B, C].map((p) => k(p, () => window.__kickline.crew.party.game.players.map((q) => [q.id, q.l]))));
+  for (const p of [A, B, C]) await p.waitForFunction(() => window.__verdict, null, { timeout: 60000 }).catch(async () => assert.fail(`nobody told this rider who missed: ${(await Promise.all([A, B, C].map(state))).join('\n')}`));
+  const said = await Promise.all([A, B, C].map((p) => k(p, () => window.__verdict))), missed = await k(rest[1], () => window.__kickline.crew.party.me.id);
+  for (const v of said) assert.deepEqual([v.msg.by, v.msg.miss, v.players.filter((q) => q.l === 1).map((q) => q.id)], [first, [missed], [missed]]);
+  const ls = said.map((v) => v.players.map((q) => [q.id, q.l]));
   assert.deepEqual(ls[1], ls[0]); assert.deepEqual(ls[2], ls[0], 'everyone has the same letters');
   // the next set, with nobody racing its clock while the phone tries every screen size (a slow machine used
   // up the whole go on that when it came first)
@@ -253,7 +307,7 @@ try {
     assert.deepEqual(await fit(), [], `the game fits a ${w}x${h} phone screen`);
   }
   await C.setViewportSize({ width: 412, height: 923 });
-  await k(B, () => window.__kickline.crew.party.endRound());
+  await leader('end the round', () => window.__kickline.crew.party.endRound());
   for (const p of [A, B, C]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && !document.getElementById('hCenter').classList.contains('skgame'), null, { timeout: 60000 });
   await k(C, () => document.getElementById('crew').classList.add('hide'));
 
@@ -263,6 +317,13 @@ try {
   assert.equal(await k(A, () => location.hash.startsWith('#party/')), false, 'out of the party: the link is the park again');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('party smoke ok', JSON.stringify({ code, members: 3 }));
+} catch (e) {
+  // what every tab thinks is going on: a bare "Timeout" from a slow machine says nothing
+  for (const c of browser.contexts()) for (const p of c.pages()) console.log('tab', await p.evaluate(() => {
+    const c2 = window.__kickline && window.__kickline.crew, q = c2 && c2.party; if (!q) return 'no party';
+    const r = q.roundState(); return JSON.stringify({ me: q.me.id, view: window.__kickline.g.view, hidden: document.hidden, link: q.status, at: q.at, v: q.state && q.state.v, leader: q.leaderId, took: q.state && q.state.took, place: q.place && q.place.seq, opts: q.opts, members: q.members().map((m) => [m.id, m.at]), round: r && { ...r, results: undefined }, tag: document.getElementById('crewTag').textContent, bar: document.getElementById('skBar').textContent, panel: !document.getElementById('crew').classList.contains('hide') });
+  }).catch((x) => String(x)));
+  throw e;
 } finally {
   await browser.close();
   srv.close();

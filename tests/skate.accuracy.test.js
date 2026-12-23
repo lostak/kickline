@@ -78,7 +78,7 @@ function room() {
   const mk = async (id, name, opts) => {
     t += 10;
     const tr = { h: [], ph: [], join: async (_, me) => { tr.me = me; all.set(me.id, tr); for (const m of all.values()) m.peers(); }, peers: () => { const l = [...all.values()].filter((m) => m !== tr).map((m) => m.me); for (const f of tr.ph) f(l); },
-      send: (msg) => { if (!tr.mute && all.get(tr.me.id) === tr) for (const m of [...all.values()]) if (m !== tr) for (const f of m.h) f(JSON.parse(JSON.stringify(msg)), tr.me.id); },
+      send: (msg) => { if (!tr.mute && all.get(tr.me.id) === tr) for (const m of [...all.values()]) if (m !== tr && !m.deaf) for (const f of m.h) f(JSON.parse(JSON.stringify(msg)), tr.me.id); },
       onMessage: (f) => tr.h.push(f), onPeers: (f) => tr.ph.push(f), leave: () => { all.delete(tr.me.id); for (const m of all.values()) m.peers(); } };
     const p = new Party(tr, { id, name, color: '#fff' }, { timers: false, now: () => t + (opts.off || 0), ...opts }); p.tr = tr; await p.join(); return p;
   };
@@ -150,6 +150,24 @@ test('a phone that freezes mid-game does not wake up and throw the others out', 
   c.tr.mute = false; c.syncPeers(list); r.tick(BEAT_MS * 3, all); r.tick(SHOW_MS + BEAT_MS, all);
   assert.equal(all.filter((p) => p.isLeader).length, 1); same(all);
   assert.deepEqual(a.game.players.map((p) => !!p.gone), [false, false, false], 'the game goes on with all three');
+});
+
+// Seen Dec 23 2026: the lead bounced between two tabs mid-match. Each had counted a different go under the same
+// version number, neither copy gave way, and the trick one of them had landed ran out as a miss.
+test('two who both led for a moment lose nobody\'s go, whichever of them ends up leading', async () => {
+  for (const extra of [0, 1, 2, 3]) {
+    const { r, a, b, c, all } = await start();
+    a.skateGo('land', 'Kickflip');
+    b.tr.mute = b.tr.deaf = true; b.syncPeers([]); assert.equal(b.isLeader, true, 'Bo hears nobody and takes over');
+    assert.equal(b.skateGo('land', 'Kickflip'), true); assert.equal(c.skateGo('miss'), true);
+    assert.deepEqual([a.game.res, b.game.res], [{ c: 'miss' }, { b: 'land' }]); assert.equal(a.game.v, b.game.v, 'same number, different game');
+    for (let i = 0; i < extra; i++) a.bump({});              // (who wins depends on whose state is newer)
+    b.tr.mute = b.tr.deaf = false; b.syncPeers([a.me, c.me]);
+    r.tick(BEAT_MS * 3, all);
+    assert.equal(all.filter((p) => p.isLeader).length, 1); same(all);
+    assert.deepEqual(L(a.game), [0, 0, 1], `Bo's landing and Cy's miss both count (${extra})`);
+    assert.deepEqual(a.game.players.map((p) => !!p.gone), [false, false, false]);
+  }
 });
 
 test('a slam counts as a go only when you were trying something', () => {

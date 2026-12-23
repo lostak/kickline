@@ -351,14 +351,23 @@ export class Party {
   skateGo(kind, trick = null) {
     const st = this.roundState(), g = this.game;
     if (!st || st.phase !== 'live' || !g || !canGo(g, this.me.id)) return false;
-    if (this.go && this.go.n === g.n && this.go.k === (g.tries[this.me.id] || 0)) return false;    // the last one is still on its way
+    if (this.myGo()) return false;                                            // the last one is still on its way
     const go = { n: g.n, k: g.tries[this.me.id] || 0, kind, trick };
     if (!report(g, this.me.id, go.n, go.k, kind, trick)) return false;       // wouldn't count (used already, not a trick)
+    // kept until the game moves on, the leader's own too: when two of us led for a moment, the copy that wins
+    // may be the one that never heard it, and then it's said again
+    if (!this.goes || this.goes.n !== g.n) this.goes = { n: g.n, list: [] };
+    this.goes.list[go.k] = go;
     if (this.isLeader) return this.takeGo(go, this.me.id);
-    this.go = go; this.sendGo();
+    this.sendGo();
     return true;
   }
-  sendGo() { if (this.joined && this.go && this.round) this.t.send({ type: 'skate', round: this.round.id, ...this.go }); }
+  // the go of mine the game is still missing, if any
+  myGo() {
+    const g = this.game; if (!g || !this.goes || this.goes.n !== g.n) return null;
+    return this.goes.list[g.tries[this.me.id] || 0] || null;
+  }
+  sendGo() { const go = this.myGo(); if (this.joined && go) this.t.send({ type: 'skate', round: this.round.id, ...go }); }
   takeGo(m, from) {
     const st = this.roundState(); if (!this.isLeader || !st || st.phase !== 'live') return false;
     return this.setGame(report(this.game, from, m.n, m.k, m.kind === 'land' ? 'land' : 'miss', m.trick));
@@ -375,11 +384,8 @@ export class Party {
   }
   skateBeat(now) {
     const r = this.round, g = this.game; if (!g || r.ended || g.phase === 'over' || now < r.start) return;
-    if (!this.isLeader) {
-      if (this.go && (this.go.n !== g.n || (g.tries[this.me.id] || 0) > this.go.k)) this.go = null; else if (this.go) this.sendGo();
-      return;
-    }
-    this.go = null;
+    if (!this.isLeader) { this.sendGo(); return; }
+    const mine = this.myGo(); if (mine) this.takeGo(mine, this.me.id);      // (said before I took the lead)
     // how long each has been out of the room, counted only while this phone was awake and connected: one
     // that slept wakes to an empty room and would have thrown everybody else out of the game
     const here = new Set(this.members().map((m) => m.id)); this.missing = this.missing || new Map();
@@ -474,13 +480,15 @@ export class Party {
     this.heard = this.now();
     this.state = { v: Number(st.v) || 1, leader: st.leader, place: cleanPlace(st.place), opts: cleanOpts(st.opts), round: null, took: typeof st.took === 'string' ? st.took : null };
     if (placeMoved && this.at !== null && (!this.state.place || this.at !== this.state.place.seq)) this.at = null;
-    this.takeRound(st.round, sent);
+    this.takeRound(st.round, sent, true);
     if (leaderChanged) this.onChange('leader');
     if (placeMoved) this.onChange('place');
     if (optsChanged) this.onChange('opts');
     if (fresh) this.onChange('state');
   }
-  takeRound(w, sent) {
+  // truth: from the leader I follow, whose game replaces mine whatever it says (counting versions isn't enough:
+  // two who led at once can each have counted a different go under the same number)
+  takeRound(w, sent, truth = false) {
     const now = this.now(), base = sent == null ? now : sent;   // base: when the leader sent it, on my clock
     const game = w && w.game ? cleanGame(w.game) : null, due = game && w.dueIn != null && Number.isFinite(Number(w.dueIn)) ? base + Number(w.dueIn) : null;
     if (!w) { if (this.round && !this.round.ended) { this.clearRound(); this.onChange('round'); } return; }
@@ -500,7 +508,7 @@ export class Party {
     // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
     const r = this.round;
     if (game && r.game) {
-      if (game.v > r.game.v) { r.game = game; r.due = due; this.onChange('skate'); }
+      if (truth ? JSON.stringify(game) !== JSON.stringify(cleanGame(r.game)) : game.v > r.game.v) { r.game = game; r.due = due; this.onChange('skate'); }
       else if (game.v === r.game.v && due != null && r.due != null && due < r.due) r.due = due;      // a quicker copy
     }
     if (w.startIn != null && now < r.start) { const st = base + Number(w.startIn); if (Number.isFinite(st) && st < r.start) r.start = st; }
@@ -512,7 +520,7 @@ export class Party {
     }
   }
   setRound(r) {
-    this.go = null; this.missing = null;
+    this.goes = null; this.missing = null;
     this.round = { ...r, ended: false, scored: false };
     this.scores = new Map();
     this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0 };

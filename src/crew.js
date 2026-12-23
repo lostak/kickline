@@ -2,6 +2,7 @@
 // ghost riders. Works today between tabs of one browser; goes online when net/config.js is set.
 import { isApp } from './appmode.js';
 import { linkFor } from './portal.js';
+import { patch } from './patch.js';
 import { backend, COLORS, NAME_RE } from './net/online.js';
 import { Session, MAX_PLAYERS, REACTIONS, QUICK, JAM_MS } from './net/session.js';
 import { GOOGLE_AUTH } from './net/config.js';
@@ -55,11 +56,11 @@ export class Crew {
   renderPartyCard() {
     const el = $('partyCard'); if (!el) return;
     const p = this.party;
-    if (!p) el.innerHTML = '<button class="sk pty" id="ptyBtn" title="Skate with friends: the leader picks the park, everyone follows"><i class="pi">+</i><b>Party up</b><span>Skate with friends</span></button>';
+    if (!p) patch(el, '<button class="sk pty" id="ptyBtn" title="Skate with friends: the leader picks the park, everyone follows"><i class="pi">+</i><b>Party up</b><span>Skate with friends</span></button>');
     else {
       const ld = p.leader, pl = p.place;
       const where = pl ? `at ${pl.name}` : p.state ? (p.isLeader ? 'pick a park on the globe' : `${ld ? ld.name : 'The leader'} is picking a park`) : 'connecting…';
-      el.innerHTML = `<button class="sk pty on" id="ptyBtn"><i class="pi">${p.count}</i><b>Party ${esc(p.code)}</b><span>${esc(p.isLeader ? 'You lead' : ld ? `${ld.name} leads` : '')} · ${esc(where)}</span></button>`;
+      patch(el, `<button class="sk pty on" id="ptyBtn"><i class="pi">${p.count}</i><b>Party ${esc(p.code)}</b><span>${esc(p.isLeader ? 'You lead' : ld ? `${ld.name} leads` : '')} · ${esc(where)}</span></button>`);
     }
     $('ptyBtn').onclick = () => this.open();
   }
@@ -142,9 +143,9 @@ export class Crew {
   renderLive() {
     const el = $('liveCard'); if (!el || !this.lobby) return;
     const rooms = this.lobby.rooms().filter((r) => r.here || this.spotOk(r.key));
-    const html = rooms.length ? `<div class="sec">Skating now</div><div class="live-list">${rooms.map((r) => `<button class="live${r.here ? ' here' : ''}" data-live="${esc(r.room)}" title="${r.here ? 'You\'re skating here' : `Skate ${esc(r.name)} with them`}"><i class="ldot"></i><b>${esc(r.name)}</b><span>${esc(ridersLine(r))}</span><em>${r.here ? 'You\'re here' : `${r.count} · Join`}</em></button>`).join('')}</div>` : '';
+    const html = rooms.length ? `<div class="sec">Skating now</div><div class="live-list">${rooms.map((r) => `<button class="live${r.here ? ' here' : ''}" data-live="${esc(r.room)}" data-key="${esc(r.room)}" title="${r.here ? 'You\'re skating here' : `Skate ${esc(r.name)} with them`}"><i class="ldot"></i><b>${esc(r.name)}</b><span>${esc(ridersLine(r))}</span><em>${r.here ? 'You\'re here' : `${r.count} · Join`}</em></button>`).join('')}</div>` : '';
     if (html !== this.liveCardHTML) {
-      this.liveCardHTML = html; el.innerHTML = html;
+      this.liveCardHTML = html; patch(el, html);
       el.querySelectorAll('[data-live]').forEach((bt) => { bt.onclick = () => {
         const r = this.lobby.rooms().find((x) => x.room === bt.dataset.live);
         if (!r) return this.toast('They just left', 'bad');
@@ -474,22 +475,22 @@ export class Crew {
     const party = this.party ? this.partyHTML() : this.partyUpHTML();
     if (!this.session) {
       const place = this.inPark() ? this.getPlace() : null;
-      body.innerHTML = party + (this.party ? '' : place ? `
+      patch(body, party + (this.party ? '' : place ? `
         <div class="sec">Or skate with anyone here</div>
         <p style="color:var(--dim);font-size:14px;margin:0 0 10px">Skate ${esc(place.name)} with other people, live. Everyone sees each other ride and the combos you land.</p>
         <div class="row"><button class="btn${this.liveHere(place) ? ' go' : ''}" id="joinOpen">${this.liveHere(place) ? `Join the ${this.liveHere(place)} skating here` : 'Join the open session here'}</button><button class="btn" id="startPriv">Start a private session</button></div>
         <p style="color:var(--dim);font-size:12px">${this.b && this.b.kind === 'online' ? 'Private sessions are invite-only: share the link with friends.' : 'Online play is switching on soon. For now sessions connect tabs in this browser, which is how it is being tested.'}</p>`
-        : '');
+        : ''));
       if ($('joinOpen')) { $('joinOpen').onclick = () => this.join(); $('startPriv').onclick = () => this.join({ visibility: 'private' }); }
       this.bindParty(body);
       return;
     }
     if (this.info.party) {
-      body.innerHTML = party + this.liveHTML(false);
+      patch(body, party + this.liveHTML(false));
       this.bindParty(body); this.bindLive(body);
       return;
     }
-    body.innerHTML = party + this.liveHTML(true);
+    patch(body, party + this.liveHTML(true));
     this.bindParty(body); this.bindLive(body);
   }
 
@@ -500,8 +501,8 @@ export class Crew {
     const board = new Map(this.session.standings().map((r) => [r.id, r]));
     return `${full ? '' : `<div class="netline" id="netLine">${this.netLineHTML()}</div>`}${full ? `<div style="font-size:14px;color:var(--dim)">${this.info.invite ? 'Private session' : 'Open session'} at ${esc(this.info.place.name)} · ${people.length} of ${MAX_PLAYERS}</div>
       <div class="netline" id="netLine">${this.netLineHTML()}</div>
-      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-watch="${esc(p.id)}" title="Watch ${esc(p.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
-      <div id="jamBox"></div>` : ''}
+      <div class="crew-list">${people.map((p) => { const b = board.get(p.id); return `<div data-key="${esc(p.id)}"><i style="background:${esc(p.color || '#fff')}"></i>${esc(p.name || '…')}${p.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : this.linkSpan(p.id)}<span style="margin-left:auto;font-size:12px;color:var(--dim)">${b ? `${b.total.toLocaleString()} pts · best ${b.best.toLocaleString()}` : ''}</span>${p.you ? '' : `<button class="btn" data-watch="${esc(p.id)}" title="Watch ${esc(p.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(p.id)}" title="Skate over to ${esc(p.name || 'them')}">Skate to</button>`}</div>`; }).join('')}</div>
+      <div id="jamBox" data-own></div>` : ''}
       <div class="reacts">${REACTIONS.map((e) => `<button class="btn" data-react="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
       ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}" aria-label="Invite link"><button class="btn" id="invCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="invShare">Share</button>' : ''}</div>` : ''}
       <div class="sec">Feed</div>
@@ -559,7 +560,7 @@ export class Crew {
     return `<div class="party">
       <div class="phead"><b>Party ${esc(p.code)}</b><span>${p.count} of ${PARTY_MAX}${p.state ? '' : ' · connecting…'}</span></div>
       <div class="invite"><input id="ptyLink" readonly value="${esc(this.partyLink())}" aria-label="Party link"><button class="btn" id="ptyCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="ptyShare">Share</button>' : ''}</div>
-      <div class="crew-list">${members.map((m) => `<div><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-watch="${esc(m.id)}" title="Watch ${esc(m.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
+      <div class="crew-list">${members.map((m) => `<div data-key="${esc(m.id)}"><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-watch="${esc(m.id)}" title="Watch ${esc(m.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
       <div class="pwhere">${pl ? `Skating <b>${esc(pl.name)}</b>` : p.state ? (L ? 'Pick a park on the globe and the party follows you.' : `${esc(ld ? ld.name : 'The leader')} is picking a park.`) : 'Finding the party…'}</div>
       ${L ? `<div class="row"><button class="btn" id="ptyPick">${pl ? 'Move the party' : 'Pick a park'}</button></div>` : ''}
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
@@ -569,8 +570,8 @@ export class Crew {
         <label class="pmoon"><input type="checkbox" id="ptyMoon"${o.moon ? ' checked' : ''}> Moon gravity for everyone</label></div>`
         : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span>${o.mode === 'skate' ? '' : `<span>${esc(lengthLabel(o.minutes))}</span>`}${o.moon ? '<span>Moon gravity</span>' : ''}</div>`}
       <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes || o.mode === 'skate' ? '' : ' No clock: it runs until the leader ends it.'}</p>
-      <div id="roundBox"></div>
-      ${this.b && this.b.signedIn && friends.length ? `<div class="sec">Invite friends</div><div class="crew-list">${friends.map((f) => `<div><i style="background:${esc(f.color)}"></i>${esc(f.name)}<button class="btn" data-inv="${esc(f.id)}" style="margin-left:auto">Invite</button></div>`).join('')}</div>` : ''}
+      <div id="roundBox" data-own></div>
+      ${this.b && this.b.signedIn && friends.length ? `<div class="sec">Invite friends</div><div class="crew-list">${friends.map((f) => `<div data-key="${esc(f.id)}"><i style="background:${esc(f.color)}"></i>${esc(f.name)}<button class="btn" data-inv="${esc(f.id)}" style="margin-left:auto">Invite</button></div>`).join('')}</div>` : ''}
       <div class="row"><button class="btn" id="ptyLeave">Leave party</button></div>
     </div>`;
   }
@@ -579,7 +580,7 @@ export class Crew {
     if ($('ptyJoin')) {
       const go = () => this.joinParty($('ptyCode').value);
       $('ptyJoin').onclick = go;
-      $('ptyCode').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+      $('ptyCode').oninput = (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
     }
     const p = this.party; if (!p) return;
     $('ptyCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.partyLink()); e.target.textContent = 'Copied'; } catch { $('ptyLink').select(); } };
@@ -621,12 +622,12 @@ export class Crew {
     // the clock ticks 4 times a second: rebuild the buttons only when they change, so a tap that
     // lands between two ticks still hits the same button
     if (!$('roundInfo')) box.innerHTML = '<div id="roundInfo"></div><div id="roundBtns"></div>';
-    $('roundInfo').innerHTML = info;
+    patch($('roundInfo'), info);
     const bb = $('roundBtns');
     if (bb.dataset.html !== btns) {
       bb.dataset.html = btns; bb.innerHTML = btns;
-      if ($('ptyStart')) $('ptyStart').onclick = () => { p.startRound(); this.render(); };
-      if ($('ptyEnd')) $('ptyEnd').onclick = () => { p.endRound(); this.render(); };
+      if ($('ptyStart')) $('ptyStart').onclick = () => { this.party.startRound(); this.render(); };
+      if ($('ptyEnd')) $('ptyEnd').onclick = () => { this.party.endRound(); this.render(); };
     }
   }
 
@@ -661,9 +662,9 @@ export class Crew {
   renderJam() {
     const box = $('jamBox'); if (!box || !this.session) return;
     const jam = this.session.jamState();
-    box.innerHTML = jam && jam.phase !== 'over'
+    patch(box, jam && jam.phase !== 'over'
       ? `<div class="jam"><b>${jam.phase === 'countdown' ? `Jam starts in ${Math.ceil(jam.left / 1000)}` : jam.phase === 'live' ? `Jam · ${fmtClock(jam.left)} left` : 'Jam · adding up scores'}</b>${jam.results.slice(0, 5).map((r, i) => `<div>${i + 1}. ${esc(r.name)}${r.you ? ' (you)' : ''}<span>${r.pts.toLocaleString()}</span></div>`).join('')}</div>`
-      : `<div class="row"><button class="btn go" id="jamGo">Start a 2-minute jam</button></div>${jam ? `<p style="font-size:12px;color:var(--dim);margin:4px 0 0">Last jam: ${esc(jam.results[0] && jam.results[0].pts ? `${jam.results[0].name} won with ${jam.results[0].pts.toLocaleString()}` : 'no scores')}</p>` : ''}`;
+      : `<div class="row"><button class="btn go" id="jamGo">Start a 2-minute jam</button></div>${jam ? `<p style="font-size:12px;color:var(--dim);margin:4px 0 0">Last jam: ${esc(jam.results[0] && jam.results[0].pts ? `${jam.results[0].name} won with ${jam.results[0].pts.toLocaleString()}` : 'no scores')}</p>` : ''}`);
     if ($('jamGo')) $('jamGo').onclick = () => { this.session.startJam(JAM_MS); this.renderJam(); };
   }
 
