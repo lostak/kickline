@@ -1,4 +1,5 @@
 // A skate session: who's in it, their live skaters, and a shared feed of landed combos.
+import { StreetShare } from './street.js';
 import { encodeState, decodeState, Interp, poseKey, isActive } from './state.js';
 import { linkTone, linkLabel, roomTone } from './mesh.js';
 
@@ -44,6 +45,7 @@ export class Session {
     this.gone = new Map();           // id → when they left the list (late states from them are dropped)
     this.feed = [];                  // { name, text, pts, at }
     this.board = new Map();          // id → { name, best, total } for this session
+    this.street = new StreetShare({ id: me.id, clock: () => this.clock() });   // the cars and people everybody sees
     this.jam = null;                 // { start, end, by, scores: Map id → { name, pts }, over }
     this.now = opts.now || (() => Date.now());
     this.onChange = opts.onChange || (() => {});
@@ -80,7 +82,7 @@ export class Session {
   syncPeers(list) {
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
-    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.gone.set(id, this.clock()); changed = true; }
+    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); this.gone.set(id, this.clock()); changed = true; }
     for (const p of list) {
       this.gone.delete(p.id);
       const cur = this.peers.get(p.id);
@@ -102,6 +104,8 @@ export class Session {
         p = { id: from, name: '…', interp: new Interp() }; this.peers.set(from, p);
       }
       p.interp.push(decodeState(m.d), this.clock());
+    } else if (m.type === 'st') {
+      this.street.receive(m, from);
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);
       const name = p ? p.name : 'Someone';
@@ -159,6 +163,11 @@ export class Session {
     this.t.send({ type: 's', d: encodeState(s, now) }, { direct: dDirect, relay: dRelay });
     this.sent = (this.sent || 0) + 1;
     return true;
+  }
+  // Where the cars and people are, for riders with a direct link (the relay's budget is for riders).
+  shareStreet(cars, folk, seeds, since, now = this.clock()) {
+    if (!this.joined || !this.peers.size || !this.street.due(now) || ![...this.peers.keys()].some((id) => this.link(id, now).route === 'direct')) return false;
+    this.t.send(this.street.pack(cars, folk, seeds, now, since), { relay: false }); return true;
   }
   combo(text, pts) { this.score(this.me.id, this.me.name, pts); this.addFeed({ name: this.me.name, text, pts, self: true }); if (this.joined) this.t.send({ type: 'combo', text, pts }); }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, react: true, self: true }); if (this.joined) this.t.send({ type: 'react', e }); }

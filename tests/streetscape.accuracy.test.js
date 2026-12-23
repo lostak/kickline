@@ -170,8 +170,12 @@ test('lamps in a real level: solid poles beside the streets, never in a building
   for (const q of lvl.traffic.signs) assert.ok(Math.abs(lvl.world.height(q.x, q.z) - 2.5) < 1e-6, 'sign post is solid');
 });
 
-test('parking: untagged streets park both sides, tags and trunks turn it off, narrow streets one side', () => {
-  assert.deepEqual(parkingSides({ highway: 'residential' }, 3.5), { left: true, right: true });
+test('parking: untagged streets park both sides, tags and trunks turn it off, narrow streets one side, so cars can pass', () => {
+  assert.deepEqual(parkingSides({ highway: 'residential' }, 4.5), { left: true, right: true });
+  assert.deepEqual(parkingSides({ highway: 'residential' }, 3.5), { left: false, right: true });
+  assert.deepEqual(parkingSides({ highway: 'residential', oneway: 'yes' }, 3.5), { left: true, right: true });
+  assert.deepEqual(parkingSides({ highway: 'residential', 'parking:both': 'lane' }, 3.5), { left: true, right: true });
+  assert.deepEqual(parkingSides({ highway: 'tertiary' }, 3.5), { left: false, right: false }, 'no room beside a centre line');
   assert.deepEqual(parkingSides({ highway: 'residential', 'parking:both': 'no' }, 3.5), { left: false, right: false });
   assert.deepEqual(parkingSides({ highway: 'residential', 'parking:lane:left': 'no_stopping' }, 3.5), { left: false, right: true });
   assert.deepEqual(parkingSides({ highway: 'trunk' }, 7), { left: false, right: false });
@@ -179,7 +183,7 @@ test('parking: untagged streets park both sides, tags and trunks turn it off, na
 });
 
 test('parked cars: in the parking lane, facing the traffic on their side, 6 m slots, some empty', () => {
-  const R = [road(1, { highway: 'residential' }, 3.5, [[-150, 0], [150, 0]])];
+  const R = [road(1, { highway: 'residential', 'parking:both': 'lane' }, 3.5, [[-150, 0], [150, 0]])];
   const cars = parkedCars(R, []);
   const slots = Math.floor((300 - 8) / 6) + 1;
   assert.ok(cars.length > slots * 2 * 0.4 && cars.length < slots * 2 * 0.8, `${cars.length} of ${slots * 2} slots`);

@@ -2,7 +2,7 @@
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
 import { SIDEWALK_W } from './streets.js';
-import { hashStr } from './geo.js';
+import { hashStr, pointInPoly } from './geo.js';
 
 const H = (n) => hashStr(String(n)) >>> 0;
 
@@ -272,13 +272,17 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } 
 
 // Which sides a road has parking on. OSM: parking:both|left|right (newer) or parking:lane:* = no|no_parking|
 // no_stopping|fire_lane means none. Untagged streets park both sides, narrow ones one side.
+const oneWay = (t) => /^(yes|1|-1)$/.test(t.oneway || '');
 export function parkingSides(t, hw) {
   const v = (k) => t['parking:' + k] || t['parking:lane:' + k];
   const no = (x) => /^(no|no_parking|no_stopping|fire_lane|separate)$/.test(x || '');
   if (t.highway === 'trunk' || t.highway === 'motorway') return { left: false, right: false };
   const both = v('both');
   let left = !no(both) && !no(v('left')), right = !no(both) && !no(v('right'));
-  if (hw < 3.2 && left && right && !v('left') && !v('both')) left = false;   // narrow: one side
+  // narrow: one side, so two cars can still pass, and none where a centre line is painted (no room beside it)
+  if (hw < 4.1 && !v('both') && !oneWay(t)) {
+    if (MAJOR.test(t.highway || '')) { left = left && !!v('left'); right = right && !!v('right'); } else if (right && !v('left')) left = false;
+  }
   return { left, right };
 }
 
@@ -291,7 +295,7 @@ export { CAR_COLOURS };
  * junction or its crosswalks, or across a driveway (cuts: per road [[s0, s1, side]]). Facing the way traffic drives on that side (right-hand traffic).
  * Returns [{ x, z, dx, dz (heading), len, wid, h, suv, colour }].
  */
-export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null } = {}) {
+export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false } = {}) {
   const cars = [];
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
@@ -315,8 +319,8 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         const off = r.hw - CAR.wid / 2 - 0.25;
         const x = p.x + nx * off, z = p.z + nz * off;
         if (keepOut(x, z) || !ok(x, z)) continue;
-        // right-hand traffic: the right side (side > 0) faces along the way; one-way roads all face the flow
-        const f = ow ? ow : side;
+        // facing the way traffic drives on that side; one-way roads all face the flow
+        const f = ow ? ow : left ? -side : side;
         const suv = (hsh >>> 7) % 3 === 0;
         cars.push({
           x, z, dx: p.dx * f, dz: p.dz * f,
@@ -413,4 +417,34 @@ export function cornerFurniture(roads, js, { region = 'na', ok = () => true, cut
     }
   }
   return { hydrants, bins };
+}
+
+// Floodlights round the park, so it can be skated after dark: masts just outside its edge, about 30 m
+// apart, reaching in. Most city skateparks have them and OpenStreetMap rarely says so; a park tagged
+// lit=no keeps its dark. Never on a road, in a building or in front of a way in (ok says no there).
+export function parkFloods(poly, { ok = () => true, lit = null, gap = 30, max = 10 } = {}) {
+  if (lit === 'no' || !poly || poly.length < 3) return [];
+  const n = poly.length, seg = [];
+  let per = 0;
+  for (let i = 0; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n], L = Math.hypot(b.x - a.x, b.z - a.z); seg.push({ a, b, L, s: per }); per += L; }
+  const count = Math.max(2, Math.min(max, Math.round(per / gap))), out = [];
+  const at = (s) => {
+    s = ((s % per) + per) % per;
+    const q = seg.find((g) => s <= g.s + g.L) || seg[n - 1];
+    if (q.L < 1e-6) return null;
+    const t = (s - q.s) / q.L, dx = (q.b.x - q.a.x) / q.L, dz = (q.b.z - q.a.z) / q.L;
+    const x = q.a.x + (q.b.x - q.a.x) * t, z = q.a.z + (q.b.z - q.a.z) * t;
+    const k = pointInPoly(x - dz * 0.3, z + dx * 0.3, poly) ? 1 : -1;       // which side is in
+    const ax = -dz * k, az = dx * k;
+    return { x: x - ax * 1.3, z: z - az * 1.3, ax, az, h: 9, flood: true };
+  };
+  for (let i = 0; i < count; i++) {
+    // the even spot first, then a little along the edge either way if something stands there
+    for (const d of [0, 4, -4, 8, -8]) {
+      const l = at((i + 0.5) * (per / count) + d);
+      if (!l || pointInPoly(l.x, l.z, poly) || !ok(l.x, l.z) || out.some((q) => Math.hypot(q.x - l.x, q.z - l.z) < 9)) continue;
+      out.push(l); break;
+    }
+  }
+  return out;
 }

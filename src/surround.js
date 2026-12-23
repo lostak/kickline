@@ -129,7 +129,7 @@ export async function fetchSurroundTiles(frame, R, signal) {
   return Promise.all(tilesFor(frame, R).map(async (k) => {
     try {
       const buf = await (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
-      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park', 'transportation']) };
+      return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park', 'transportation', 'water']) };
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));
 }
@@ -158,25 +158,22 @@ function segToOrigin(a, b) {
   const t = L ? Math.max(0, Math.min(1, -(a.x * dx + a.z * dz) / L)) : 0;
   return Math.hypot(a.x + dx * t, a.z + dz * t);
 }
-export function roadsFromTiles(tiles, frame, R) {
+// Lines of the transportation layer near the origin, clipped to their own tile: `pick(props)` says which, and
+// what to keep about them. Returns [{ pick, pts (local metres), geometry (lat/lon) }].
+export function tileWays(tiles, frame, R, pick) {
   const out = [];
-  let id = 8e12;
   for (const t of tiles) {
     const L = t.layers && t.layers.transportation; if (!L) continue;
     const E = L.extent;
+    const geo = (x, y) => { const px = (t.x + x / E) * 256, py = (t.y + y / E) * 256; return { lat: pxToLat(py, t.z), lon: pxToLon(px, t.z) }; };
     for (const f of L.features) {
-      const hw = TILE_HIGHWAY[f.props.class];
-      if (f.type !== 2 || !hw || f.props.ramp) continue;
-      const tags = { highway: hw, source: 'tiles' };
-      if (f.props.brunnel === 'bridge' || f.props.brunnel === 'tunnel') tags[f.props.brunnel] = 'yes';
-      if (f.props.oneway === 1) tags.oneway = 'yes'; else if (f.props.oneway === -1) tags.oneway = '-1';
-      const geo = (x, y) => { const px = (t.x + x / E) * 256, py = (t.y + y / E) * 256; return { lat: pxToLat(py, t.z), lon: pxToLon(px, t.z) }; };
+      const got = f.type === 2 ? pick(f.props) : null; if (!got) continue;
       for (const line of f.rings) {
         let run = [];
         const flush = () => {
           if (run.length > 1) {
             const pts = run.map(([x, y]) => { const g = geo(x, y); return frame.toLocal(g.lat, g.lon); });
-            if (pts.some((p, i) => i && segToOrigin(pts[i - 1], p) < R)) out.push({ type: 'way', id: id++, tags, geometry: run.map(([x, y]) => geo(x, y)) });
+            if (pts.some((p, i) => i && segToOrigin(pts[i - 1], p) < R)) out.push({ pick: got, pts, geometry: run.map(([x, y]) => geo(x, y)) });
           }
           run = [];
         };
@@ -192,4 +189,14 @@ export function roadsFromTiles(tiles, frame, R) {
     }
   }
   return out;
+}
+export function roadsFromTiles(tiles, frame, R) {
+  let id = 8e12;
+  return tileWays(tiles, frame, R, (p) => {
+    const hw = TILE_HIGHWAY[p.class]; if (!hw || p.ramp) return null;
+    const tags = { highway: hw, source: 'tiles' };
+    if (p.brunnel === 'bridge' || p.brunnel === 'tunnel') tags[p.brunnel] = 'yes';
+    if (p.oneway === 1) tags.oneway = 'yes'; else if (p.oneway === -1) tags.oneway = '-1';
+    return tags;
+  }).map((w) => ({ type: 'way', id: id++, tags: w.pick, geometry: w.geometry }));
 }

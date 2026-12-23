@@ -43,6 +43,7 @@ const M = {
     : (c.touch ? 'Tutorial done. Tap Globe and skate any park on Earth.' : 'Tutorial done. Press M for the globe and skate any park on Earth.'),
   gearEquip: (c, slot) => c.touch ? `New ${slot} · equip it in your Locker` : `New ${slot} · equip it in your Locker (G)`,
   walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, Shift to run, Space to hop, E to ride again',
+  skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',
   pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
 };
 export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }

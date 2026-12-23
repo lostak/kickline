@@ -32,6 +32,15 @@ export class SparkPool {
     }
     return k;
   }
+  // a splash at p: every point of the pool thrown up and out at once, in a crown
+  splash(p) {
+    for (let i = 0; i < this.n; i++) {
+      const a = (i / this.n) * Math.PI * 2 * 5 + this.rnd(), out = 0.6 + this.rnd() * 2.2;
+      this.vel[i * 3] = Math.cos(a) * out; this.vel[i * 3 + 1] = 2.2 + this.rnd() * 3.4; this.vel[i * 3 + 2] = Math.sin(a) * out;
+      this.pos[i * 3] = p.x + Math.cos(a) * 0.25; this.pos[i * 3 + 1] = p.y + 0.05; this.pos[i * 3 + 2] = p.z + Math.sin(a) * 0.25;
+      this.life[i] = 0.45 + this.rnd() * 0.45;
+    }
+  }
   update(dt) {
     let alive = 0;
     for (let i = 0; i < this.n; i++) {

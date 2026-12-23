@@ -582,7 +582,7 @@ export class Garage {
       c.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2) { const [a, b] = [...pts.values()]; this.pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; return; }
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0, touch: e.pointerType !== 'mouse' };
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, moved: 0, touch: e.pointerType !== 'mouse' };
     });
     c.addEventListener('pointermove', (e) => {
       if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -606,7 +606,7 @@ export class Garage {
       pts.delete(e.pointerId); if (pts.size < 2) this.pinch = 0;
       if (!drag || e.pointerId !== drag.id) return;
       if (this.photo) { drag = null; return; }
-      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, quick = performance.now() - drag.t < 450;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, quick = e.timeStamp - drag.t < 450;
       if (drag.moved <= 6) this.tapAt(e.clientX, e.clientY);
       else if (drag.touch && this.station !== 'skater' && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
       else if (drag.touch && this.station === 'skater' && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);

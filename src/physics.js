@@ -41,7 +41,9 @@ const len = (a) => Math.hypot(a.x, a.y, a.z);
 const scale = (a, k) => v3(a.x * k, a.y * k, a.z * k);
 const add = (a, b) => v3(a.x + b.x, a.y + b.y, a.z + b.z);
 const sub = (a, b) => v3(a.x - b.x, a.y - b.y, a.z - b.z);
-const norm = (a) => { const l = len(a) || 1; return scale(a, 1 / l); };
+// (a rider left standing still coasts down to about 1e-308 m/s, where 1 / l is Infinity and the position
+// turned into NaN after some 78 s: anything that small has no direction)
+const norm = (a) => { const l = len(a); return l > 1e-12 ? scale(a, 1 / l) : v3(); };
 const cross = (a, b) => v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const tangent = (v, n) => sub(v, scale(n, dot(v, n)));
 export const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -521,7 +523,7 @@ function land(world, s, h, ev, bailing) {
   }
   if (s.flip && !reason) { a.flips.push(s.flip.spec.name); s.flip = null; }
   s.flipQueue = null;
-  if (reason) { startBail(s, ev, reason); s.flip = null; return; }
+  if (reason) { startBail(s, ev, reason, a); s.flip = null; return; }
   // clean: snap the board to the travel line (forward or fakie)
   const yawLanded = s.yaw;
   if (len(travel) > 0.2) {
@@ -551,14 +553,23 @@ function land(world, s, h, ev, bailing) {
   }
 }
 
-function startBail(s, ev, reason) {
+function startBail(s, ev, reason, air = s.air) {
   const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
+  // going for something (a flip, grab, spin, grind), or just a trip over a kerb?
+  const a = air, tried = !!(s.grind || s.flip || s.grab || s.lip || s.wallride || (a && ((a.flips || []).length || (a.grabs || []).length || Math.abs(a.spin || 0) > 1.2)));
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
   s.bail = 1.5; s.grind = null; s.wallride = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
-  ev.push({ type: 'bail', reason, speed: speedAt });
+  ev.push({ type: 'bail', reason, speed: speedAt, tried });
+}
+
+// Run into by something that moves (a car): down you go, thrown the way it pushed. Returns the events.
+export function knock(s, reason, push) {
+  const ev = []; if (s.bail > 0) return ev;
+  startBail(s, ev, reason); s.vel = v3(push.x, 0, push.z);
+  return ev;
 }
 
 function recover(world, s, ev) {

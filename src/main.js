@@ -7,8 +7,11 @@ import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCross
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
-import { createSkater, step, emptyInput, placeSkater, forward, wrapAngle, MOON } from './physics.js';
+import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
+import { treeMix } from './species.js';
+import { inWater, floodWorld } from './water.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
+import { GoalCard, goalLine, KEEP_OPEN } from './phonehud.js';
 import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
@@ -20,6 +23,9 @@ import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
+import { footNet, pavement, People, bump } from './people.js';
+import { makeBlocker } from './canopy.js';
+import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML } from './geodata.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
@@ -117,6 +123,7 @@ if (APP && urlQuality()) {
   if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality
 }
 if (settings.realSun === undefined) settings.realSun = true;
+if (settings.traffic === undefined) settings.traffic = true;
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
@@ -372,7 +379,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
@@ -399,9 +406,10 @@ async function skatePlace(p, mode) {
       });
     }
     // the neighbourhood arrives after you've started skating
+    if (!lv.surroundP) level.geo.settled = true;
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; scene.addSurround(S); } });
+      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -462,7 +470,9 @@ function startSpot(sp, mode) {
   $('hSpot').textContent = level.key === 'city' ? sp.name : level.spot.name;
   $('hNotes').textContent = level.key === 'city' ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
+  goalCard.start(performance.now());
   renderGoals();
+  toolSheet(false);
   $('feed').innerHTML = '';
   g.view = 'play';
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
@@ -482,7 +492,11 @@ function saveBest() {
   if (combo.score > (stats.best[id] || 0)) { stats.best[id] = combo.score; store.set('stats', stats); }
 }
 
+const goalCard = new GoalCard();
 function renderGoals() {
+  goalCard.show(performance.now());
+  $('hMini').innerHTML = (g.daily ? goalLine({ kind: 'daily', done: Object.keys(g.daily.done).length, total: daily.goals.length })
+    : g.park ? goalLine({ kind: 'stars', done: Object.keys(g.park.done).length, total: 3 }) : '').replace(/★+/, '<i>$&</i>');
   if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
   if (!g.park) return;
   const n = Object.keys(g.park.done).length;
@@ -530,11 +544,11 @@ function handle(evs) {
       case 'flip': sound.flick(); break;
       case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
       case 'grindStart':
-        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.grind(true, ev.rail); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(ev.name, ev.time, ev.pts)); break;
       case 'wallStart':
-        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height));
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.clack(); break;
       case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
@@ -548,7 +562,7 @@ function handle(evs) {
       case 'push': sound.push(); break;
       case 'edge': sound.edge(); toast(msg('edge', CTL)); break;
       case 'bail': {
-        crew.note('slam', ev.speed);
+        crew.note('slam', ev.speed); crew.skate('miss', '', { tried: ev.tried });
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
@@ -569,6 +583,7 @@ function landTag(kind) {
 function addTrick(t, opts) {
   if (!t) return;
   const added = combo.add(t, opts);
+  if (!(opts && opts.ground)) crew.skate('land', t.name, opts);
   if (t.landing) landTag(t.landing);
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
@@ -752,11 +767,113 @@ function readInput(dt = 0) {
   });
 })();
 
+// ---------------- traffic (drive.js) ----------------
+// Cars on the real streets, started a moment after you're skating so the load never waits for them.
+let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
+const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
+function driveCars(dt, inp) {
+  const L = level, geo = L.geo, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
+  if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
+  if (!want) return;
+  if (!cars) {
+    if (g.sessionT < 1.2) return;
+    const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
+    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos }); cars.level = L;
+    scene.setTraffic(CARS.high);
+    return;                                          // (people a frame or two later: never both in one frame)
+  }
+  // (people wait for the footpaths, which come with the neighbourhood)
+  if (!folk || (folk.early && (geo.settled || g.sessionT > 12))) startFolk(L, geo);
+  const riders = [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
+  for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
+  const now = Date.now(), ses = crew.session && crew.session.joined ? crew.session : null, tick = performance.now();
+  // in a session everybody sees one street: somebody's game runs it, and it may not be this one
+  if (!live || tick - live.at > 2000) { if (tow) letGo(); live = { since: tick, at: tick, from: null }; }
+  live.at = tick;
+  const boss = ses ? ses.street.lead(tick, live.since) : null;
+  if (boss !== live.from) {
+    // taking over: carry on from where everything was
+    if (boss == null && live.st) { if (live.st.cars.length) { cars.adopt(live.st.cars, live.st.seeds[0]); folk.adopt(live.st.folk, live.st.seeds[1]); } live.since = tick; live.st = null; }
+    if (tow) letGo();
+    live.from = boss;
+  }
+  if (boss != null) { live.st = ses.street; ses.street.step(dt, tick); return meetStreet(dt, inp, ses.street.cars, ses.street.folk); }
+  folk.step(dt, { t: now, riders: tow ? riders.slice(1) : riders, cars: cars.cars, focus: s.pos });
+  // cars give way to whoever is on the crossing
+  cars.step(dt, { t: now, riders: riders.concat(folk.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true }))), focus: s.pos });
+  if (ses) ses.shareStreet(cars.cars, folk.folk, [cars.seed, folk.seed], live.since, tick);
+  meetStreet(dt, inp, cars.cars, folk.folk);
+}
+// Draw the street, and what happens between it and you
+function meetStreet(dt, inp, C, F) {
+  scene.drawPeople(F);
+  scene.drawTraffic(C);
+  sound.cars(loudness(C, s.pos));
+  horn -= dt;
+  if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
+  if (s.bail > 0 || g.view !== 'play') return;
+  bumpFolk(dt, F);
+  if (!tow) {
+    const b = s.grounded && !s.walk && !s.grind && bumper(C, s.pos, forward(s.yaw));
+    if (b && !carHint) { carHint = true; toast(msg('skitch', CTL)); }
+    if (b && inp.grab && !inp.ollie) {
+      s.manual = null; s.grab = null; s.charge = 0; s.slide = null; tow = { car: b.car, lat: 0, t: 0 };
+      g.live = 'Skitch'; combo.hold = true; sound.stall();
+      return;
+    }
+  }
+  if (tow) return;
+  const h = hitCar(C, s.pos, s.pos.y, (c) => c.y ?? 0);
+  if (!h) return;
+  // out of the car's way, on the side you're on; thrown the way it was going
+  const c = h.car, sx = h.lx >= 0 ? 1 : -1, out = c.wid / 2 + 0.32 - Math.abs(h.lx), end = c.len / 2 + 0.32 - Math.abs(h.lz), nose = end < out, k = nose ? (h.lz >= 0 ? 1 : -1) * end : sx * out;
+  s.pos.x += nose ? c.dx * k : -c.dz * k; s.pos.z += nose ? c.dz * k : c.dx * k;
+  if (s.walk) return;
+  const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
+  if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
+  handle(knock(s, c.v > 2 ? 'Hit by a car' : 'Ran into a car', { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+}
+function startFolk(L, geo) {
+  if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high); return; }
+  const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
+  const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
+  folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos });
+  scene.setPeople(FOLK.high);
+}
+// Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)
+function bumpFolk(dt, F) {
+  sorry -= dt;
+  const w = !s.walk && s.grounded && bump(F, s.pos); if (!w || sorry > 0) return;
+  sorry = 1.5; w.alarm = 1; s.vel.x *= 0.35; s.vel.z *= 0.35; sound.stall(); toast(['Watch it!', 'Hey!', 'Sorry!'][Math.floor(Math.random() * 3)], '');
+}
+function letGo() {
+  const t = tow.t; tow = null; g.live = null; combo.hold = false;
+  if (t > 0.5) addTrick(scoreHold('Skitch', t, 100));
+}
+
 // ---------------- tools ----------------
 function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the ground', 'bad'); g.check = { x: s.pos.x, z: s.pos.z, yaw: s.yaw, speed: 0 }; toast('Checkpoint marked', 'good'); }
 function goBack() {
   const at = g.check || level.spot.start;
   combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset();
+}
+// Into the sea, a river or somebody's pool: a splash, and back to the last dry ground (a few metres before
+// the water), standing still. The combo is gone, like any bail.
+let dry = null, dryT = 0;
+function wade() {
+  const w = level.world;
+  if (!inWater(w, s.pos, s.grounded)) {
+    if (s.grounded && s.bail <= 0 && !s.grind && g.time > dryT && w.water(s.pos.x, s.pos.z) < -3) { dry = { world: w, x: s.pos.x, z: s.pos.z, yaw: s.yaw }; dryT = g.time + 0.3; }
+    return false;
+  }
+  sound.splash(); scene.splash(s.pos); chase.kick(4, true); sound.grind(false); g.live = null; combo.hold = false;
+  if (navigator.vibrate) try { navigator.vibrate(40); } catch { /* not allowed */ }
+  crew.skate('miss');
+  const lost = combo.bail(), walking = !!s.walk;
+  const at = dry && dry.world === w ? { x: dry.x, z: dry.z, yaw: dry.yaw + Math.PI } : g.check && w.water(g.check.x, g.check.z) < 0 ? g.check : level.spot.start;
+  placeSkater(w, s, { ...at, speed: 0 }); if (walking) startWalk(w, s); chase.reset();
+  toast(`Splash${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
+  return true;
 }
 function cycleCam() {
   if (g.replay) { film.mode = (film.mode + 1) % 2; film.reset(); return toast(['Filmer', 'Orbit'][film.mode] + ' shot'); }
@@ -810,6 +927,12 @@ function placeLink() {
   if (featured(level.key)) return linkFor(level.key);
   return `https://www.openstreetmap.org/?mlat=${level.lat.toFixed(5)}&mlon=${level.lon.toFixed(5)}#map=19/${level.lat.toFixed(5)}/${level.lon.toFixed(5)}`;
 }
+// phones: the More sheet and the folding goals card (phonehud.js)
+function toolSheet(on) { $('tools').classList.toggle('more', on); $('tMore').setAttribute('aria-expanded', String(on)); }
+$('tMore').onclick = () => toolSheet(!$('tools').classList.contains('more'));
+$('toolMore').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !KEEP_OPEN.includes(b.id)) toolSheet(false); });
+addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('#tools')) toolSheet(false); }, true);
+$('hCenter').addEventListener('click', () => { if (isTouch) goalCard.tap(performance.now()); });
 $('tCrew').onclick = () => crew.open();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
@@ -837,7 +960,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
@@ -1043,6 +1166,8 @@ function updateHUD() {
   else if (sp.gates.length && g.line.done) { timer = clock(g.line.t); prog = 1; }
   else { timer = clock(g.sessionT); prog = 0; }
   $('timer').textContent = timer;
+  const mini = isTouch && !goalCard.open(performance.now());
+  if (mini !== $('hCenter').classList.contains('mini')) $('hCenter').classList.toggle('mini', mini);
   $('prog').style.width = (prog * 100).toFixed(1) + '%';
   let lbl = combo.label, val = combo.tricks.length ? `${fmt(combo.base)} × ${combo.mult}` : '';
   if (g.live) { lbl = (lbl ? lbl + ' + ' : '') + g.live; val = val || ' '; }
@@ -1143,9 +1268,10 @@ function showRiderPop(id, x, y) {
   pop.style.left = Math.round(at.x) + 'px'; pop.style.top = Math.round(at.y) + 'px';
   clearTimeout(popTimer); popTimer = setTimeout(hideRiderPop, 5000);
 }
-$('c').addEventListener('pointerdown', (e) => { tapDown = { x: e.clientX, y: e.clientY, t: performance.now() }; if (popId) hideRiderPop(); });
+// (timed by when the finger moved, not when a busy phone got round to it: a hitch turned taps into long presses)
+$('c').addEventListener('pointerdown', (e) => { tapDown = { x: e.clientX, y: e.clientY, t: e.timeStamp }; if (popId) hideRiderPop(); });
 $('c').addEventListener('pointerup', (e) => {
-  const up = { x: e.clientX, y: e.clientY, t: performance.now() };
+  const up = { x: e.clientX, y: e.clientY, t: e.timeStamp };
   if (!isTap(tapDown, up)) return;
   tapDown = null;
   const id = riderAt(up.x, up.y);
@@ -1272,8 +1398,12 @@ function frame(now) {
       for (let n = stepClock.advance(dt); n > 0; n--) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
         inp.press = edges.take();
+        if (tow && s.bail <= 0 && towStep(level.world, s, inp, tow, DT)) continue;
+        if (tow) letGo();
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
+        if (level.world.water) wade();
       }
+      driveCars(dt, inp);
       const bp = blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
@@ -1329,4 +1459,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

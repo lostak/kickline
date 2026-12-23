@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { sunPosition, skyVector, skyAt, realSky, SKY_KEYS } from '../src/sun.js';
+import { moonPosition, sunPosition, skyVector, skyAt, realSky, SKY_KEYS } from '../src/sun.js';
 import { makeFrame } from '../src/geo.js';
 import { Scene3D, WINDOW_GLOW } from '../src/render.js';
 
@@ -69,8 +69,15 @@ test('real sky: light from the sun by day (held 14 deg up when low), moonlight a
   assert.ok(Math.abs(Math.asin(low.lightDir.y) * 180 / Math.PI - 14) < 1e-6, 'shadows never stretch past 14 deg');
   assert.ok(low.sunDir.x < 0, 'evening sun in the west');
   assert.ok(night.elev < -12 && night.lamps === 1);
-  const away = skyVector(0, night.az);
-  assert.ok(night.lightDir.x * away.x + night.lightDir.z * away.z < 0, 'moonlight from the other side');
+  // Jun 22 2026 07:00Z in LA: the first-quarter moon is low in the west, so the light comes from it
+  assert.ok(night.sunI < noon.sunI / 3);
+  // a full moon high up lights the night from where it really is; a new moon leaves the dim overhead glow
+  const full = realSky(new Date('2026-03-03T09:00:00Z'), ...LA), m = moonPosition(new Date('2026-03-03T09:00:00Z'), ...LA);
+  assert.ok(m.elev > 30 && m.illum > 0.99);
+  const v = skyVector(m.elev, m.az); assert.ok(v.x * full.lightDir.x + v.y * full.lightDir.y + v.z * full.lightDir.z > 0.9999, 'moonlight from the moon');
+  const dark = realSky(new Date('2026-08-12T09:00:00Z'), ...LA);
+  assert.ok(dark.sunI < full.sunI * 0.5, `new moon ${dark.sunI} vs full ${full.sunI}`);
+  assert.ok(Math.abs(Math.asin(dark.lightDir.y) * 180 / Math.PI - 62) < 1e-6);
 });
 
 test('renderer: updateSky lights a real place for the time there, once a minute, and Settings can turn it off', () => {

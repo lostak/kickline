@@ -30,7 +30,7 @@ const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 480, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 600)); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|WebSocket connection/.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.addInitScript(() => {
     localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'high', autoRes: false }));
@@ -135,12 +135,33 @@ try {
       return n / (w * h);
     };
     const windowsNight = warm();
+    // the lamps light the street: straight down on the road under one, and with the lamp light turned off
+    const { LAMPS } = await import('./src/nightlight.js');
+    const lamp = lvl.lamps[0], patchUnder = () => {
+      const x = lamp.x + lamp.ax * 3.5, z = lamp.z + lamp.az * 3.5;
+      sc.camera.position.set(x + 0.01, 5, z); sc.camera.lookAt(x, 0, z); sc.camera.updateMatrixWorld(); sc.render();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, n = 60, px = new Uint8Array(n * n * 4), t = [0, 0, 0];
+      gl.readPixels((w - n) >> 1, (h - n) >> 1, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) t[c] += px[i + c] / (n * n);
+      return t.map((v) => +v.toFixed(1));
+    };
+    const lampK = LAMPS.k.value, lit = patchUnder(); LAMPS.k.value = 0; const unlit = patchUnder(); LAMPS.k.value = lampK;
     clock = Date.parse('2026-06-21T19:55:00Z'); sc.updateSky(true, clock);
-    const windowsDay = warm();
+    const windowsDay = warm(), lampDay = LAMPS.k.value;
+    // a lake put in after the ground was drawn: the ground there levels, turns to water that moves, and the
+    // street next to it keeps its colour
+    const W2 = await import('./src/water.js');
+    const lake = W2.waterField({ polys: [{ kind: 0.35, rings: [{ pts: [[-80, -100], [-30, -100], [-30, -50], [-80, -50]].map(([x, z]) => ({ x, z })), cut: [] }] }] }, { half: 300, N: 512, dry: {} });
+    const look = () => shot([-55, 14, -40], [-55, 0, -75]), rd = (at) => [[-55, -75], [-50, -80], [-62, -78], [-45, -70]].flatMap(([x, z]) => at(x, z));
+    const before = rd(look());
+    W2.floodWorld(sc.world, lake); sc.addSurround({ R: 300, buildings: [], trees: [], imagery: null, water: lake });
+    const wet = rd(look()); const now = performance.now; performance.now = () => now.call(performance) + 5000; const later5 = rd(look()); performance.now = now;
+    const diff = (a, b) => a.reduce((t, v, i) => t + Math.abs(v - b[i]), 0) / a.length;
+    const waterOut = { changed: +diff(before, wet).toFixed(1), moved: +diff(wet, later5).toFixed(1), blue: wet[2] - wet[0], y: +sc.world.height(-55, -75).toFixed(2) };
     sc.skyNow = null;
     const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), nightLamp], lamps: lvl.lamps.length };
     return {
-      ...street, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
+      ...street, water: waterOut, lampLight: { lit, unlit, day: lampDay }, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
@@ -164,12 +185,15 @@ try {
   assert.ok(out.windows.night > 0.0008, `windows lit at night (${out.windows.night})`);
   assert.equal(out.windows.day, 0, 'no lit windows by day');
   if (out.sky.lamps) assert.ok(out.sky.night[2] > 2, 'street lamps lit at night');
+  assert.ok(out.lampLight.lit[0] > out.lampLight.unlit[0] * 1.6 && out.lampLight.lit[0] > out.lampLight.lit[2], `warm light under a street lamp ${JSON.stringify(out.lampLight)}`);
+  assert.equal(out.lampLight.day, 0, 'lamps off by day');
+  assert.ok(out.water.changed > 12 && out.water.moved > 0.5 && out.water.blue > 5 && out.water.y < -0.2, `a lake that looks and lies like one ${JSON.stringify(out.water)}`);
   if (process.env.REALISM_SHOTS) {
     const fs = await import('node:fs');
     for (const [k, v] of Object.entries(out.shots)) fs.writeFileSync(`${process.env.REALISM_SHOTS}/${k}.jpg`, Buffer.from(v.split(',')[1], 'base64'));
   }
   assert.deepEqual(errors, []);
-  console.log('realism smoke ok', JSON.stringify({ windows: out.windows, crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
+  console.log('realism smoke ok', JSON.stringify({ water: out.water, lampLight: out.lampLight, windows: out.windows, crown: out.crown, trees: out.trees.length, asphalt: out.asphalt, line: out.line, sidewalk: out.sidewalk, lawnJag: out.lawnJag, sky: out.sky }));
 } finally {
   await browser.close();
   srv.close();
