@@ -389,6 +389,38 @@ try {
       return out;
     });
     checks++; for (const c of sclash) gap(view, 'session pill', c);
+    // the tutorial names the touch controls, and a long combo written while its card is up (or not) is
+    // clear of the card, the tools and the place and score cards. Seen Dec 23 2026 on the app's test
+    // phone: "press J" over a touch pad, and the combo running in under the lesson and the Restart button.
+    const lesson = await page.evaluate(async (view) => {
+      const k = window.__kickline, out = [], el = (id) => document.getElementById(id);
+      const frames = (n) => new Promise((r) => { const f = () => (n-- ? requestAnimationFrame(f) : r()); f(); });
+      const clear = (when) => {
+        const c = el('combo'), was = [el('cLbl').textContent, el('cVal').textContent];
+        el('cLbl').textContent = '+14 · Switch Frontside 360 Shove-it + Backside Smith Grind + Caballerial Kickflip'; el('cVal').textContent = '123,933 × 17';
+        for (const o of [el('tut'), ...document.querySelectorAll('#hud .tl, #hud .tr, #tools > button, #stick, #tbtns button')].filter((e) => window.__shown(e)))
+          for (const part of [el('cLbl'), el('cVal')]) if (window.__overlap(part, o)) out.push(`${when}: the combo overlaps ${window.__name(o)} ${JSON.stringify([part.getBoundingClientRect(), o.getBoundingClientRect()].map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round)))}`);
+        if (c.getBoundingClientRect().right > innerWidth) out.push(`${when}: the combo runs off the screen`);
+        [el('cLbl').textContent, el('cVal').textContent] = was;
+      };
+      clear('skating');
+      // the app is told when a run starts and ends, so its update banner never lies over the Ollie button
+      const told = [], had = window.KicklineApp;
+      window.KicklineApp = { playing: (on) => told.push(on) };
+      el('tMap').click(); await frames(2);
+      if (told.at(-1) !== false) out.push(`back at the list the app was told playing = ${told}`);
+      el('wTut').click();
+      while (k.g.view !== 'play' || !window.__shown(el('tut'))) await frames(1);
+      await frames(3);
+      if (el('tutText').querySelector('kbd')) out.push(`the lesson names a key: ${el('tutText').textContent}`);
+      clear('in the tutorial');
+      if (told.at(-1) !== true) out.push(`in a run the app was told playing = ${told}`);
+      if (had) window.KicklineApp = had; else delete window.KicklineApp;
+      el('tutSkip').click(); await frames(3);
+      clear('after the tutorial');
+      return out;
+    }, view);
+    checks++; for (const c of lesson) gap(view, 'tutorial', c);
     // the Link tool on a phone opens the share sheet with this spot's link (desktop copies it)
     const shared = await page.evaluate(async () => {
       const had = Object.getOwnPropertyDescriptor(navigator, 'share'); let got = null;

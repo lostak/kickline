@@ -12,7 +12,7 @@ import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle,
 import { treeMix } from './species.js';
 import { inWater, floodWorld } from './water.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
-import { GoalCard, goalLine, KEEP_OPEN } from './phonehud.js';
+import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
@@ -100,6 +100,10 @@ function drawUpdate() {
 function pollUpdate() { clearTimeout(updTimer); updTimer = setTimeout(drawUpdate, 700); }
 // the app checks by itself on every open: show what it found while the menu is up
 if (APP) setInterval(() => { if (g.view !== 'play') drawUpdate(); }, 3000);
+// the app's own update banner lies along the bottom of the screen, over the Ollie button: the app only
+// shows it while you are choosing a spot
+function appPlaying(on) { try { window.KicklineApp?.playing?.(on); } catch { /* an older app */ } }
+appPlaying(false);
 if (APP) {
   document.body.classList.add('appmode'); document.title = 'Kickline Offline';
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
@@ -300,7 +304,7 @@ function showGlobe() {
   if (g.view === 'play') { recap(); saveBest(); }
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
-  g.view = 'globe'; g.mode = 'free';
+  g.view = 'globe'; g.mode = 'free'; appPlaying(false);
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
   $('globe').classList.remove('hide'); $('space').classList.remove('hide');
   renderPanel();
@@ -475,7 +479,7 @@ function startSpot(sp, mode) {
   renderGoals();
   toolSheet(false);
   $('feed').innerHTML = '';
-  g.view = 'play';
+  g.view = 'play'; appPlaying(true);
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = null;
@@ -979,7 +983,7 @@ function bindSettings() {
 // ---------------- tutorial ----------------
 function startTutorial() {
   closeAll();
-  tut = new Tutorial(coarse);
+  tut = new Tutorial(isTouch);
   openCity('harbor-plaza', 'free');
   renderTut();
 }
@@ -997,6 +1001,13 @@ function renderTut(flash) {
   el.classList.remove('hide');
   if (flash) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 }
+// on an upright phone the lesson card reaches down to where the combo is written: the combo moves below it
+function comboBelow(card) {
+  const b = card && isTouch && innerHeight > innerWidth ? card.getBoundingClientRect().bottom : 0;
+  $('combo').style.top = b ? `max(26%, ${Math.round(b + 10)}px)` : '';
+}
+// (the card is measured whenever it appears or changes size: a longer lesson, the phone turned)
+if (isTouch) new ResizeObserver(() => comboBelow(tut && !tut.done ? $('tut') : null)).observe($('tut'));
 function tutDone() {
   sound.edge();
   if (tut.done) {
@@ -1174,7 +1185,7 @@ function updateHUD() {
   if (g.live) { lbl = (lbl ? lbl + ' + ' : '') + g.live; val = val || ' '; }
   else if (s.air && s.flip) lbl = (lbl ? lbl + ' + ' : '') + s.flip.spec.name;
   else if (s.grab) lbl = (lbl ? lbl + ' + ' : '') + s.grab.name;
-  $('cLbl').textContent = lbl; $('cVal').textContent = val;
+  $('cLbl').textContent = isTouch ? comboTail(lbl) : lbl; $('cVal').textContent = val;
   const bal = s.grind ? s.grind.bal : s.manual ? s.manual.bal : null;
   $('bal').classList.toggle('hide', bal === null);
   if (bal !== null) $('bal').firstElementChild.style.left = (50 + Math.max(-1, Math.min(1, bal)) * 50) + '%';
