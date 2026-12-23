@@ -47,17 +47,14 @@ const store = {
   set(k, v) { try { localStorage.setItem('kickline.' + k, JSON.stringify(v)); } catch { /* storage off */ } },
 };
 
-// Game portals (portal.js): a portal build reaches no public map servers and no Esri imagery, shows
-// the featured parks and Kickline City without the globe, and talks to the portal's SDK (crazysdk.js).
+// Game portals (portal.js): a portal build reaches no public map servers and no Esri imagery, opens
+// skating on a fun map (LAND), has a globe with only the featured parks, and talks to the portal's SDK (crazysdk.js).
 const PORTAL = portalName();
 const NET = setNetPolicy(policyFor(PORTAL));
 const cg = new CrazySDK();
 let adMute = false;                                  // a portal ad is playing: sound off
 if (PORTAL) {
   document.body.classList.add('portal');
-  $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the park list';
-  const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
-  const wp = document.querySelector('#welcome p'); if (wp) wp.textContent = 'Skate real skateparks from around the world, rebuilt from open maps, or the hand-built spots of Kickline City. New here? A two-minute tutorial teaches pushing, ollies, flips, grabs and grinds.';
   await cg.init();
   try { cg.mirror(localStorage); } catch { /* storage off */ }   // the portal's cloud save first, before any save is read
   setLinkMaker((h) => cg.inviteLinkSync({ kl: h }));
@@ -147,6 +144,8 @@ $('loadbar').style.width = '35%';
 // a link straight into a featured park: start its downloads (bake, photo, terrain) now, before the
 // scene, shaders and menus are built (~1 s on a phone); skatePlace's load then finds them in the caches
 const placeOpts = () => { const lite = coarse || settings.quality === 'low'; return { imageryZoom: settings.quality === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
+// where a portal player starts, unless a link says otherwise; the web game starts on the globe
+const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
 { const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
 
 const scene = new Scene3D($('c'), settings);
@@ -254,8 +253,10 @@ let story = null;               // story mode (story/game.js), made at the end o
 
 // ---------------- globe + panel ----------------
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
-const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP && NET.globe) $('gStatus').textContent = t; }, lazy: APP || !NET.globe || !!location.hash.slice(1) });
-const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : !NET.globe ? Promise.resolve($('gStatus').textContent = 'Real skateparks from around the world, and Kickline City.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. Kickline City works offline.'; if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
+const mapCredits = new Set();    // what the open globe shows beyond the usual credits: its map, each park photo
+const credit = () => { if (g.view === 'globe') $('attrib').innerHTML = [...[...mapCredits].reverse().map(esc), attributionHTML()].join(' · '); };
+const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, open: !NET.world, onCredit: (c) => { mapCredits.add(c); credit(); }, lazy: APP || !!LAND || !!location.hash.slice(1) });
+const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. ' + (NET.world ? 'Kickline City works offline.' : 'Every park in the list still works.'); if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
 // instant repeat visits: the game's files and map tiles come from the service worker's cache
 const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
 const space = new Space($('space'));
@@ -310,11 +311,13 @@ function showGlobe() {
   if (story) story.leave();
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
+  tipOff();
   g.view = 'globe'; g.mode = 'free'; appPlaying(false);
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
   $('globe').classList.remove('hide'); $('space').classList.remove('hide');
   renderPanel();
   setHash('');
+  credit();
   sound.idle();
   if (played) portalBreak();
   const back = level;
@@ -550,6 +553,7 @@ function endDaily() {
 function handle(evs) {
   for (const ev of evs) {
     if (tut && tut.event(ev)) tutDone();
+    if (firstTip && ev.type === 'land' && ev.air && (ev.air.flips.length || ev.air.grabs.length)) tipOff();
     prog.event(ev);
     if (story && story.on) story.event(ev);
     switch (ev.type) {
@@ -993,16 +997,19 @@ function bindSettings() {
 
 // ---------------- tutorial ----------------
 function startTutorial() {
+  firstTip = false;
   closeAll();
   tut = new Tutorial(isTouch);
   openCity('harbor-plaza', 'free');
   renderTut();
 }
 function renderTut(flash) {
-  const el = $('tut');
+  const el = $('tut'), tip = firstTip && !(tut && !tut.done);
+  $('tutGo').classList.toggle('hide', !tip); $('tutDots').classList.toggle('hide', !!tip); $('tutSkip').textContent = tip ? 'Got it' : 'Skip';
   // light up the touch controls this step uses
   document.querySelectorAll('#touch .tut-hi').forEach((b) => b.classList.remove('tut-hi'));
-  $('hCenter').style.visibility = tut && !tut.done ? 'hidden' : '';
+  $('hCenter').style.visibility = tip || (tut && !tut.done) ? 'hidden' : '';
+  if (tip) { $('tutStep').textContent = 'New here?'; $('tutText').innerHTML = msg('firstRide', CTL); el.classList.remove('hide'); return; }   // fixed strings from controls.js
   if (!tut || tut.done) { el.classList.add('hide'); return; }
   for (const k of tut.step.pads) (k === 'stick' ? $('stick') : document.querySelector(`#touch [data-k="${k}"]`))?.classList.add('tut-hi');
   const { at, of } = tut.progress;
@@ -1018,7 +1025,7 @@ function comboBelow(card) {
   $('combo').style.top = b ? `max(26%, ${Math.round(b + 10)}px)` : '';
 }
 // (the card is measured whenever it appears or changes size: a longer lesson, the phone turned)
-if (isTouch) new ResizeObserver(() => comboBelow(tut && !tut.done ? $('tut') : null)).observe($('tut'));
+if (isTouch) new ResizeObserver(() => comboBelow(firstTip || (tut && !tut.done) ? $('tut') : null)).observe($('tut'));
 function tutDone() {
   sound.edge();
   if (tut.done) {
@@ -1031,7 +1038,14 @@ function tutDone() {
   toast('Nice', 'good');
   renderTut(true);
 }
-$('tutSkip').onclick = () => { tut = null; renderTut(); store.set('tutorial', { v: true }); };
+// A new player who lands straight in a map (LAND) gets the controls on a card over the ride, not a
+// welcome screen in front of it. It goes at the first trick landed, a tap on Got it, or after a while.
+const TIP_SECS = 30;
+let firstTip = false;
+function tipOff() { if (!firstTip) return; firstTip = false; renderTut(); }
+function tipOn() { firstTip = true; g.tipT = g.time; renderTut(); }
+$('tutGo').onclick = () => startTutorial();
+$('tutSkip').onclick = () => { if (firstTip) return tipOff(); tut = null; renderTut(); store.set('tutorial', { v: true }); };
 $('wTut').onclick = startTutorial;
 $('hTut').onclick = startTutorial;
 
@@ -1466,6 +1480,7 @@ function frame(now) {
       if (!(story && story.on && story.camera(dt))) updatePlayCamera(dt, view, inp);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
+      if (firstTip && g.time - g.tipT > TIP_SECS) tipOff();
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
       if (!!s.walk !== walkUI) setWalkUI(!!s.walk);
       progTick(dt);
@@ -1498,7 +1513,8 @@ renderPanel();
 $('load').remove();
 $('map').classList.remove('hide');
 fromHash();
+if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "playing" once it is on screen)
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
-if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
+if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
 window.__kickline = { get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

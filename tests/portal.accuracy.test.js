@@ -6,10 +6,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, normalize } from 'node:path';
-import { portalName, isPortal, policyFor, WEB_POLICY, PORTAL_POLICY, isSaveKey, portalSkaterName, linkFor, setLinkMaker, inviteHash, WEB_HOME } from '../src/portal.js';
+import { LANDING, portalName, isPortal, policyFor, WEB_POLICY, PORTAL_POLICY, isSaveKey, portalSkaterName, linkFor, setLinkMaker, inviteHash, WEB_HOME } from '../src/portal.js';
 import { CrazySDK, AD_GAP, HAPPY_GAP, DATA_LIMIT, INDEX_KEY, AD_MAX_MS } from '../src/crazysdk.js';
 import * as geo from '../src/geodata.js';
 import { makeFrame } from '../src/geo.js';
+import { openSources, openLayers, photoCorners, OPEN_CREDIT } from '../src/openmap.js';
+import { FEATURED } from '../src/featured.js';
+import { createWorld } from '../src/world.js';
+import { createSkater, placeSkater, step, emptyInput } from '../src/physics.js';
+import { msg } from '../src/controls.js';
 import { portalHtml, buildPortal, listFiles, SDK_TAG } from '../build.mjs';
 
 const loc = (search = '', href = 'https://lostak.github.io/kickline/' + search) => ({ search, href, protocol: 'https:' });
@@ -24,8 +29,9 @@ test('portal detection: the build flag or ?portal=crazygames, nothing else', () 
   assert.equal(isPortal(loc(''), { KL_PORTAL: 'crazygames' }), true);
   assert.equal(policyFor(null), WEB_POLICY);
   assert.equal(policyFor('crazygames'), PORTAL_POLICY);
-  assert.deepEqual([PORTAL_POLICY.overpass, PORTAL_POLICY.nominatim, PORTAL_POLICY.esri, PORTAL_POLICY.globe, PORTAL_POLICY.accounts, PORTAL_POLICY.serviceWorker], [false, false, false, false, false, false]);
-  assert.deepEqual([WEB_POLICY.overpass, WEB_POLICY.nominatim, WEB_POLICY.esri, WEB_POLICY.globe], [true, true, true, true]);
+  assert.deepEqual([PORTAL_POLICY.overpass, PORTAL_POLICY.nominatim, PORTAL_POLICY.esri, PORTAL_POLICY.world, PORTAL_POLICY.accounts, PORTAL_POLICY.serviceWorker], [false, false, false, false, false, false]);
+  assert.deepEqual([PORTAL_POLICY.land, WEB_POLICY.land], [LANDING, null], 'a portal opens skating, the web game on the globe');
+  assert.deepEqual([WEB_POLICY.overpass, WEB_POLICY.nominatim, WEB_POLICY.esri, WEB_POLICY.world], [true, true, true, true]);
 });
 
 test('save keys that follow the player: progress yes, device settings no', () => {
@@ -242,12 +248,13 @@ test('portal policy: no Overpass, no Nominatim, no Esri photo, no Esri credit; w
 });
 
 // ---- the build ----
-test('portal index.html: relative paths, SDK + flag in head, no Google Fonts or globe library', () => {
+test('portal index.html: relative paths, SDK + flag in head, no Google Fonts, the globe library not in the page', () => {
   const html = portalHtml(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
   const head = html.slice(0, html.indexOf('</head>'));
   assert.ok(head.includes(SDK_TAG)); assert.ok(head.includes('window.KL_PORTAL = "crazygames"'));
   assert.ok(head.indexOf('KL_PORTAL') < head.indexOf(SDK_TAG));
   assert.doesNotMatch(html, /fonts\.googleapis|maplibre-gl\.(js|css)"/);
+  assert.ok(html.includes('<p>Loading…</p>') && !html.includes('Loading the globe'));
   const refs = [...html.matchAll(/\s(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
   for (const r of refs) assert.ok(!r.startsWith('/') && (!/^https?:/.test(r) || r === 'https://sdk.crazygames.com/crazygames-sdk-v3.js'), 'relative or the SDK: ' + r);
   assert.ok(refs.includes('src/main.js'));
@@ -274,7 +281,9 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(total <= 250 * 1048576, `${(total / 1048576).toFixed(1)} MB`);
   const has = new Set(files.map((f) => f.path));
   for (const f of ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/supabase.js', 'vendor/fonts/fonts.css', 'build.json', 'data/parks.json']) assert.ok(has.has(f), f);
-  assert.ok(!has.has('vendor/maplibre-gl.js') && !has.has('sw.js'), 'no globe library, no service worker');
+  for (const f of ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/maplibre-LICENSE.txt']) assert.ok(has.has(f), 'the globe: ' + f);
+  assert.ok(!has.has('sw.js'), 'no service worker');
+  for (const f of FEATURED) assert.ok(has.has(`data/places/${f.id}.json`), `${f.id}: a pin on the globe, so its map data ships`);
   assert.equal(readFileSync(join(out, 'data/parks.json'), 'utf8'), '[]');
   // every featured park with a bake ships it
   const baked = listFiles(fileURLToPath(new URL('../data/places', import.meta.url))).map((f) => 'data/places/' + f.path);
@@ -291,4 +300,44 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   const first = size('index.html') + graph.reduce((n, f) => n + size(f), 0) + size('vendor/three.module.min.js') + size('vendor/supabase.js') + fonts + Math.max(0, ...bakes) + Math.max(0, ...photos);
   assert.ok(first < 20 * 1048576, `first download ${(first / 1048576).toFixed(2)} MB`);
   assert.ok(first < 6 * 1048576, `kept lean: ${(first / 1048576).toFixed(2)} MB (budget 6 MB of the 20)`);
+});
+
+// ---- where a portal player starts (Bradley, Dec 23 2026: "make the starting map for both games one of the fun maps") ----
+test('landing: a fun map that puts a player who touches nothing in the air within seconds, with no fall', () => {
+  const w = createWorld(), sp = w.spot(LANDING);
+  assert.ok(sp && sp.special, `${LANDING} is one of the fun maps`);
+  const s = createSkater(w, sp.start); placeSkater(w, s, sp.start);
+  const evs = []; for (let t = 0; t < 25 && s.pos.z < 217; t += 1 / 120) for (const e of step(w, s, emptyInput(), 1 / 120)) evs.push({ ...e, t });
+  assert.equal(evs.filter((e) => e.type === 'bail').length, 0);
+  const lands = evs.filter((e) => e.type === 'land');
+  assert.equal(lands.length, 4, 'an air off each of the four kickers');
+  assert.ok(lands[0].t < 8, `first landing at ${lands[0].t.toFixed(1)} s`);
+});
+test('a new player\'s controls card names the device\'s own controls', () => {
+  assert.match(msg('firstRide', { touch: false }), /<kbd>W<\/kbd> push.*<kbd>Space<\/kbd>.*<kbd>J<\/kbd>.*<kbd>K<\/kbd>/);
+  assert.doesNotMatch(msg('firstRide', { touch: true }), /<kbd>|Space/); assert.match(msg('firstRide', { touch: true }), /OLLIE.*FLIP.*GRAB/);
+});
+
+// ---- the open globe (src/openmap.js) ----
+test('open globe: only open data, every layer has its source, the sea over the land', () => {
+  const src = openSources(), layers = openLayers('dem');
+  const hosts = JSON.stringify(src).match(/https:\/\/[^/"]+/g);
+  assert.deepEqual([...new Set(hosts)], ['https://tiles.openfreemap.org']);
+  assert.doesNotMatch(JSON.stringify([src, layers]), /arcgis|esri|google/i);
+  for (const l of layers) assert.ok(l.type === 'background' || l.source === 'dem' || src[l.source], `${l.id}: source ${l.source}`);
+  assert.equal(new Set(layers.map((l) => l.id)).size, layers.length);
+  const at = (id) => layers.findIndex((l) => l.id === id);
+  assert.ok(at('land') === 0 && at('earth') < at('water') && at('relief') < at('water'), 'Natural Earth paints the sea white: the water goes over it');
+  assert.equal(layers[at('water')].minzoom, undefined, 'the sea at every zoom');
+  assert.match(OPEN_CREDIT, /OpenMapTiles/);
+});
+test('open globe: a baked photo lands exactly on its park', () => {
+  const lat = 45.5231, lon = -122.6644, half = 600, R = 6378137, k = 1 / Math.cos((lat * Math.PI) / 180);
+  const cx = R * lon * Math.PI / 180, cy = R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const [nw, ne, se, sw] = photoCorners({ bbox: [cx - half * k, cy - half * k, cx + half * k, cy + half * k] });
+  assert.ok(nw[1] > sw[1] && ne[0] > nw[0] && nw[0] === sw[0] && ne[1] === nw[1] && se[0] === ne[0] && se[1] === sw[1], 'corner order nw, ne, se, sw');
+  assert.ok(Math.abs((nw[0] + ne[0]) / 2 - lon) < 1e-9 && Math.abs((nw[1] + sw[1]) / 2 - lat) < 1e-4);
+  const m = 111195;   // metres a degree
+  assert.ok(Math.abs((ne[0] - nw[0]) * m * Math.cos((lat * Math.PI) / 180) - 1200) < 3, '1,200 m wide');
+  assert.ok(Math.abs((nw[1] - sw[1]) * m - 1200) < 3, '1,200 m tall');
 });
