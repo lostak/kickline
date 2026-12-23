@@ -33,6 +33,7 @@ import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterN
 import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
 import { route, submitFor } from './keys.js';
+import { keepTaps } from './taps.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
@@ -236,6 +237,7 @@ const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
 const daily = dailyChallenge(today, DAILY_POOL);
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
+keepTaps(document);   // a tap with the other thumb while you steer, or right after a drag, still presses the button
 const CTL = { touch: isTouch, app: APP };            // how hints name controls (controls.js)
 $('attrib').innerHTML = attributionHTML(); // constant markup (credit links), no user text
 

@@ -366,6 +366,27 @@ try {
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
+    // one thumb on the stick, a tap with the other: each presses its button once, and a tap just after a drag too
+    // (Chrome makes no click of a second finger's tap: src/taps.js). The taps carry their own times: this page draws slowly.
+    {
+      const at = await page.evaluate(() => {
+        window.__clicks = {}; const mid = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+        for (const id of ['tMark', 'tMore', 'hCenter']) { window.__clicks[id] = 0; document.getElementById(id).addEventListener('click', (e) => { window.__clicks[id]++; }); }
+        return { stick: mid('stick'), tMark: mid('tMark'), tMore: mid('tMore'), hCenter: mid('hCenter') };
+      });
+      const cdp = await page.context().newCDPSession(page); let now = Date.now() / 1000;
+      const touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, timestamp: now += 0.05, touchPoints: pts }), up = { id: 0, x: at.stick.x, y: at.stick.y - 40 };
+      const pressed = async (id, n, what) => {
+        await page.waitForFunction(([k, m]) => window.__clicks[k] >= m, [id, n], { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(400);
+        const got = await page.evaluate((k) => window.__clicks[k], id); ok(got === n, view, `#${id}`, `${what}: pressed ${got} times, wanted ${n}`);
+      };
+      await touch('touchStart', { id: 0, ...at.stick }); await touch('touchMove', up);
+      for (const id of ['tMark', 'hCenter', 'tMore']) { await touch('touchStart', up, { id: 1, ...at[id] }); await touch('touchEnd', { id: 1, ...at[id] }); await pressed(id, 1, 'a tap while steering'); }
+      ok(await page.evaluate(() => document.getElementById('knob').style.transform !== ''), view, '#stick', 'the tap let go of the stick');
+      await touch('touchEnd'); await page.evaluate(() => document.getElementById('tools').classList.remove('more'));
+      await page.touchscreen.tap(at.tMark.x, at.tMark.y); await pressed('tMark', 2, 'a tap right after letting go of the stick');
+      await page.waitForTimeout(700); await page.touchscreen.tap(at.tMark.x, at.tMark.y); await pressed('tMark', 3, 'a plain tap');
+    }
     // in a session: the session pill (a long party-round line) and the react button stay clear of
     // the place card, run clock, score, tools and thumb controls (the pill sat across the clock on phones)
     const sclash = await page.evaluate(() => {

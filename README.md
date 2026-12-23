@@ -53,7 +53,7 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - `src/place.js` assembles a level from real data · `src/parkgen.js` mapped-first park builder · `src/featured.js` featured parks
 - `src/physics.js` skating, airs, vert, grinds, manuals, lip tricks · `src/tricks.js` move book, names, scoring, combos
 - `src/world.js` height-field world (+ the offline fictional "Kickline City") · `src/render.js` three.js scene · `src/globe.js` MapLibre globe
-- `src/daily.js` daily park and goals · `src/main.js` UI, input, camera, loop
+- `src/daily.js` daily park and goals · `src/main.js` UI, input, camera, loop · `src/taps.js` second-thumb and after-drag taps
 
 ```
 npm test          # node:test, no browser or network needed
