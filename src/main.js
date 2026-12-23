@@ -1461,7 +1461,8 @@ function frame(now) {
       if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
-      if (story && story.on) story.tick(dt);
+      // (put somewhere else by the story: the camera starts from there, not from where you were this frame)
+      if (story && story.on && story.tick(dt)) view = Object.assign(Object.create(s), { pos: { ...s.pos }, yaw: s.yaw });
       if (!(story && story.on && story.camera(dt))) updatePlayCamera(dt, view, inp);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();

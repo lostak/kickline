@@ -94,7 +94,7 @@ export const CHAPTER2 = {
       id: 'peace-offering', name: 'Peace Offering', giver: 'wen', xp: 300,
       intro: [L('wen', 'Finch said that? Finch is ALIVE? I have been saving a bag for twenty years. Not the same bag. Relax.'), L('wen', 'One order, two stops. Half goes to the Titan. The other half goes to Dess, still warm, so Dess has to ask where the rest went.'), L('wen', 'This is not a delivery. This is diplomacy. Fall over and it is soup.')],
       stages: [
-        { type: 'gates', pts: [[42, 60, 7], [42, -10, 7], [42, -54, 7], [128, -61, 8], [176, -70, 8], [187, -160, 6]], time: 80, slip: 5, text: 'Hot dumplings to Finch, on the Titan', note: 'A slam costs you 5 seconds', done: [L('finch', 'Pork and chive. Wen remembered. Give the other half to Dess. Say nothing. Just stand there.')] },
+        { type: 'gates', pts: [[42, 60, 7], [42, -10, 7], [42, -54, 7], [128, -61, 8], [176, -64, 8], [187, -160, 6]], time: 80, slip: 5, text: 'Hot dumplings to Finch, on the Titan', note: 'A slam costs you 5 seconds', done: [L('finch', 'Pork and chive. Wen remembered. Give the other half to Dess. Say nothing. Just stand there.')] },
         { type: 'talk', who: 'dess', text: 'Take the other half to Dess' },
       ],
       outro: [L('dess', 'This is half a bag. Who has the other half?'), L('dess', '...'), L('dess', 'Finch always did eat the first half and leave me the good ones. Fine. FINE. Tell everybody. We\'re finishing it.')],
@@ -111,7 +111,7 @@ export const CHAPTER2 = {
       id: 'the-other-half', name: 'The Other Half', giver: 'finch', xp: 600, gear: 'hoodie-ends', finale: true,
       intro: [L('finch', 'The Titan, the Spillway, the bottom of Wen\'s ramp. That\'s where the two halves meet. That\'s where we were all supposed to end up.'), L('finch', 'They\'re down there already. Dess, too. I can see the hat from here.'), L('finch', 'You go first. I\'ll be right behind you. I mean it this time.')],
       stages: [
-        { type: 'gates', start: { x: 198, z: -219, yaw: 0 }, pts: [[198, -195, 7, 17], [198, -164, 7, 1], [198, -141, 9, 6], [198, -112, 8, 2.5], [178, -78, 9], [176, -20, 9], [163, 6, 9], [150, 24, 7], [150, 66, 8], [150, 108, 7], [118, 91, 8], [80, 90, 7], [60, 90, 5]], time: 72, slip: 2, text: 'Skate the other half', note: 'Titan to the Spillway to Wen\'s ramp' },
+        { type: 'gates', start: { x: 198, z: -219, yaw: 0 }, pts: [[198, -195, 7, 17], [198, -164, 7, 1], [198, -141, 9, 6], [198, -112, 8, 2.5], [178, -78, 9], [176, -25, 9], [161, -20, 7], [160, 2, 7], [150, 24, 7], [150, 66, 8], [150, 108, 7], [118, 91, 8], [78, 99, 7], [62, 105, 6], [60, 90, 5]], time: 72, slip: 2, text: 'Skate the other half', note: 'Titan to the Spillway to Wen\'s ramp' },
       ],
       outro: [],
       place: { finch: [187, -164], dess: [51.5, 86], marlow: [51.5, 94], vale: [68.5, 86], ines: [68.5, 94], pim: [73, 88] },
@@ -130,7 +130,7 @@ export const CHAPTER2 = {
     { id: 'job-ditch', job: true, name: 'The Long Ditch', giver: 'finch', after: 'wet-paint', xp: 200, ask: 'The Spillway is one long sentence. Most people skate it like a list. Give me one line down there worth three thousand.',
       stages: [{ type: 'line', points: 3000, zone: 'spillway', time: 150, text: 'Bank one 3,000 point line in the Spillway', tip: 'storyLine' }], medals: [30, 75, 150], win: 'Now that had commas in it.' },
     { id: 'job-catering', job: true, name: 'Catering', giver: 'wen', after: 'peace-offering', xp: 200, ask: 'Word got out. Now the Titan wants lunch, and so does the van. Both ends of town, one bag, no stopping to admire the view.',
-      stages: [{ type: 'gates', pts: [[42, 60, 7], [42, -54, 7], [128, -61, 8], [187, -160, 7], [128, -61, 8], [42, -40, 8], [-20, -40, 8], [-40, 12, 8]], time: 150, slip: 5, text: 'Lunch to the Titan, then to the van', note: 'A slam costs you 5 seconds' }], medals: [82, 98, 150], win: 'Both ends of town. I should buy a second bag.' },
+      stages: [{ type: 'gates', pts: [[42, 60, 7], [42, -54, 7], [128, -61, 8], [176, -64, 8], [180, -100, 8], [187, -160, 7], [180, -100, 8], [176, -64, 8], [128, -61, 8], [44, -61, 8], [40, -42, 8], [-20, -40, 8], [-40, 12, 8]], time: 150, slip: 5, text: 'Lunch to the Titan, then to the van', note: 'A slam costs you 5 seconds' }], medals: [86, 102, 150], win: 'Both ends of town. I should buy a second bag.' },
     { id: 'job-wave', job: true, name: 'Rematch: Mother\'s Day', giver: 'vale', after: 'the-wave', xp: 240, ask: 'Ines says you were lucky and I was tired. The Skyway, top to bottom. This time I stretched.',
       stages: [{ type: 'race', start: { x: -62.5, z: -203, yaw: 0 }, pts: [[-62, -170, 7], [-58, -130, 7], [-54, -95, 7], [-52, -62, 7]], rival: { who: 'vale', v: 11 }, text: 'Beat Vale down the Skyway' }], medals: [11.8, 12.7, 13.7], win: 'Don\'t tell Ines the time. Tell her it was close.' },
   ],

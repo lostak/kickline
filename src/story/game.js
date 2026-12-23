@@ -2,13 +2,14 @@
 // tick a frame; it runs the missions (engine.js), the people and lights in the city (view.js) and the cards
 // (ui.js). App only: main.js loads this file when it runs inside Kickline Offline.
 import { GEAR, ACHIEVEMENTS } from '../progress.js';
-import { placeSkater } from '../physics.js';
+import { placeSkater, wrapAngle } from '../physics.js';
 import { startWalk } from '../walk.js';
 import { polyFeature } from '../world.js';
 import { msg } from '../controls.js';
 import { edgeSpot } from '../spectate.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from './book.js';
-import { StoryLog, Run, GROUP_LABEL, rivalAt, MEDALS } from './engine.js';
+import { StoryLog, Run, Trail, GROUP_LABEL, rivalAt, MEDALS } from './engine.js';
+import { EASIER, easeOf, tuned } from './tune.js';
 import { StoryView } from './view.js';
 import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
 
@@ -57,7 +58,8 @@ export class StoryGame {
     if (this.view) this.view.dispose();
     this.view = new StoryView(d.scene, world, BOOK, CAST, PROPS, this.homes());
     document.body.classList.add('story');
-    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, rival: null });
+    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, rival: null, crew: null, misses: {} });
+    this.gather();
     const at = log.d.pos; if (at) this.put(at);
     el('stMap').classList.add('hide'); el('stResult').classList.add('hide');
     this.resume();
@@ -93,8 +95,11 @@ export class StoryGame {
   }
   get frozen() { return this.on && !!(this.fading || this.talk || this.cine || this.count > 0 || this.card); }
 
+  // where people wait for the mission that is up next, when that isn't at home
+  gather() { const m = this.log.next(); this.view.move(m && m.meet, this.homes()); }
+
   // ---------- moving you about ----------
-  put(at) { const { d } = this, s = d.s(); s.walk = null; s.powerslide = null; placeSkater(this.world, s, at); d.chase.reset(at.yaw || 0); d.combo.bail(); d.cut(); this.name(s.pos); }
+  put(at) { const { d } = this, s = d.s(); s.walk = null; s.powerslide = null; placeSkater(this.world, s, at); d.chase.reset(at.yaw || 0); this.jumped = true; d.combo.bail(); d.cut(); this.name(s.pos); if (this.crew) this.lineUp(); }
   // the name of where you are, up in the corner
   name(p) { const q = this.world.spotAt(p.x, p.z), at = q ? q.name : this.street(p); if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; } return q; }
   fade(fn) { if (this.fading) { this.fading.fns.push(fn); return; } this.fading = { t: 0, fns: [fn], done: false }; }
@@ -117,11 +122,12 @@ export class StoryGame {
   goBack() { if (!this.frozen) this.fade(() => this.put({ ...this.safe(), speed: 0 })); }
 
   // ---------- missions ----------
-  start(m, stage = 0) { if (!m.auto) this.hush(); this.run = new Run(m, stage); this.log.d.active = { id: m.id, stage: this.run.i }; this.cheered.clear(); this.save(); this.stage(); }
+  start(m, stage = 0) { if (!m.auto) this.hush(); this.run = this.begin(m, stage); this.log.d.active = { id: m.id, stage: this.run.i }; this.cheered.clear(); this.save(); this.stage(); }
+  begin(m, stage) { return new Run(tuned(m, easeOf(m.id, this.log.d.ease[m.id])), stage); }
   // the step that is up: its lights, its start line
   stage() {
     const { run } = this, st = run.st, s = this.d.s();
-    this.cp = st.start ? { ...st.start } : { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; this.shown = st.shows || null; this.rival = null; this.view.move({ ...run.m.place, ...st.place }, this.homes());
+    this.cp = st.start ? { ...st.start } : { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; this.shown = st.shows || null; this.rival = null; this.crew = null; this.view.move({ ...run.m.place, ...st.place }, this.homes());
     this.log.d.active = { id: run.m.id, stage: run.i };
     this.lights();
     if (st.start) this.toLine(); else this.hud(true);
@@ -130,8 +136,47 @@ export class StoryGame {
   toLine() {
     el('stWin').classList.add('off');
     const st = this.run.st, a = st.start, side = st.type === 'race' ? 1.8 : 0;
-    this.fade(() => { this.put({ x: a.x + Math.cos(a.yaw) * side, z: a.z - Math.sin(a.yaw) * side, yaw: a.yaw, speed: 0 }); this.run.begin(); this.count = 3; this.lights(); this.hud(true); });
+    this.fade(() => { this.crew = null; this.put({ x: a.x + Math.cos(a.yaw) * side, z: a.z - Math.sin(a.yaw) * side, yaw: a.yaw, speed: 0 }); this.run.begin(); if (st.with) { this.crew = st.with.map(([who, from]) => ({ who, from, t: 0, pose: null })); this.lineUp(); } this.count = 3; this.lights(); this.hud(true); });
   }
+  // friends who ride with you wait in a row beside you, then drop in behind one by one
+  lineUp() {
+    const s = this.d.s(); this.trail = new Trail(); this.line0 = { x: s.pos.x, z: s.pos.z, yaw: s.yaw };
+    for (const c of this.crew) { c.joined = this.run.n >= c.from; if (c.joined) c.from = 0; c.t = 0; c.pose = null; c.dir = s.yaw; }
+  }
+  // Riding, the first two are at your shoulders and the next two outside them; the rest are behind the camera.
+  // Where it's too narrow beside you (a wall, a drop), they fall in behind until there's room again.
+  follow(dt) {
+    const s = this.d.s(), { crew, trail, run, line0: a, world: W } = this; if (run.live && !this.frozen) trail.add(s.pos.x, s.pos.y, s.pos.z);
+    crew.forEach((c, i) => {
+      const o = c.pose, sign = i % 2 ? 1 : -1, slot = sign * (1.5 + Math.floor(i / 2) * 1.6), wide = i < 4 ? { gap: 0.5 + i * 0.6, lane: sign * (i < 2 ? 1.45 : 2.9) } : null;
+      if (CAST[c.who].bird) {
+        // out in front, showing the way
+        const n = run.st.pts[Math.min(run.n, run.st.pts.length - 1)], yaw = Math.atan2(n[0] - s.pos.x, n[1] - s.pos.z), x = s.pos.x + Math.sin(yaw) * 7, z = s.pos.z + Math.cos(yaw) * 7, k = o ? Math.min(1, dt * 3.5) : 1;
+        c.pose = o ? { x: o.x + (x - o.x) * k, y: s.pos.y, z: o.z + (z - o.z) * k, yaw: o.yaw + wrapAngle(yaw - o.yaw) * k, v: 1, quiet: run.live } : { x, y: s.pos.y, z, yaw, v: 1 }; return;
+      }
+      if (!c.joined) { if (run.n < c.from) return; c.joined = true; const w = this.view.at(c.who); c.stand = { x: w.x, z: w.z }; }
+      const side = (q, off) => ({ x: q.x + Math.cos(c.dir) * off, z: q.z - Math.sin(c.dir) * off });
+      if (wide) {
+        const q = trail.behind(wide.gap) || a, clear = [0.6, 1, 1.25].every((k) => { const e = side(q, wide.lane * k); return Math.abs(W.height(e.x, e.z) - W.height(q.x, q.z)) < 0.6; });
+        c.room = Math.max(0, Math.min(1, (c.room ?? 1) + (clear ? dt * 0.7 : -dt * 2.2)));
+      } else c.room = 0;
+      const r = ease(c.room), gap = wide ? 8 + i * 3 + (wide.gap - 8 - i * 3) * r : 8 + i * 3, lane = wide ? sign * 0.7 + (wide.lane - sign * 0.7) * r : sign * 0.7;
+      let q = trail.behind(gap); const lift = q ? Math.max(0, q.y - W.height(q.x, q.z)) : 0;   // how high you were off the ground there
+      if (q) c.dir += wrapAngle(q.yaw - c.dir) * Math.min(1, dt * 4);   // (their lane swings over gently when you turn)
+      if (c.from === 0) {
+        const k = q ? ease(Math.min(1, (trail.len - gap) / 25)) : 0; q = q || { ...a, y: W.height(a.x, a.z) }; q = { ...q, ...side(q, slot + (lane - slot) * k) };
+      } else if (q) {
+        q = { ...q, ...side(q, lane) }; c.t += dt; const k = ease(Math.min(1, c.t / 2.5)); q.x = c.stand.x + (q.x - c.stand.x) * k; q.z = c.stand.z + (q.z - c.stand.z) * k;
+      } else return;
+      // (catching up, never faster than a hard push past you)
+      if (o) { const far = Math.hypot(q.x - o.x, q.z - o.z), most = (Math.hypot(s.vel.x, s.vel.z) * 1.35 + 3) * dt; if (far > most) { q.x = o.x + (q.x - o.x) * most / far; q.z = o.z + (q.z - o.z) * most / far; } }
+      q.y = W.height(q.x, q.z) + lift;
+      const dx = o ? q.x - o.x : 0, dz = o ? q.z - o.z : 0, m = Math.hypot(dx, dz), v = dt > 0 ? m / dt : 0, want = m > 0.02 ? Math.atan2(dx, dz) : o ? o.yaw : q.yaw;
+      c.pose = { x: q.x, y: q.y, z: q.z, yaw: o ? o.yaw + wrapAngle(want - o.yaw) * Math.min(1, dt * 9) : q.yaw, v: o ? o.v + (v - o.v) * Math.min(1, dt * 6) : 0, quiet: run.live };
+    });
+  }
+  // whoever is on a board just now: the rival, the friends behind you
+  get riders() { return [...(this.rival ? [this.rival] : []), ...(this.crew || []).filter((c) => c.pose)]; }
   lights() {
     const { run, view } = this, st = run && !run.over ? run.st : null;
     view.setItems(st && st.type === 'get' ? st.items.filter((_, i) => !run.got.includes(i)).map(([x, z]) => ({ x, z })) : []);
@@ -149,7 +194,7 @@ export class StoryGame {
     this.won(st);
   }
   won(last) {
-    const { d, log, run } = this, m = run.m, res = log.finish(m.id, run.total), xp = res.first ? m.xp : 20;
+    const { d, log, run } = this, m = run.m, res = log.finish(m.id, run.total), xp = res.first ? m.xp : 20; delete log.d.ease[m.id];
     d.prog.addXp(xp); if (m.gear && res.first) d.prog.best('story-' + m.gear, 1);
     this.gifts(); d.saveProgress(); d.sound.goal();
     const t = run.total; this.unstage(); this.save();
@@ -166,12 +211,15 @@ export class StoryGame {
     if (m === c.missions[0] && !(first ? this.log.d.intro : this.log.d.seen.includes(id))) this.opening(c, () => { this.log.d.intro = true; if (!first) this.log.see(id); });
     else if (m.auto) this.start(m);
   }
-  unstage() { this.run = null; this.cp = null; this.rival = null; this.shown = null; if (this.view) { this.view.move(null, this.homes()); this.lights(); } }
+  unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); } }
   lost() {
     const { run, d } = this, st = run.st; d.sound.bail();
     const [h, p] = run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
-    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ['quit', 'Leave it for now']]);
+    // a few misses in, it offers an easier try
+    const id = run.m.id, own = this.log.d.ease[id] || 1, n = (this.misses[id] = (this.misses[id] || 0) + 1), soft = n >= EASIER.after && own < EASIER.max;
+    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.rival ? `Slow ${CAST[st.rival.who].name} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
   }
+  easier() { const { run, log } = this, id = run.m.id; log.d.ease[id] = Math.min(EASIER.max, (log.d.ease[id] || 1) * EASIER.step); this.save(); const r = this.begin(log.find(id), run.i); r.total = run.total; this.run = r; this.again(); }
   again() { const { run } = this; if (!run) return; run.retry(); this.lights(); if (run.st.start) this.toLine(); else this.fade(() => { this.put({ ...this.cp, speed: 0 }); this.hud(true); }); }
   quit() { this.log.d.active = null; this.unstage(); this.save(); this.hud(true); }
   jobCard(m, t, res, xp) {
@@ -185,7 +233,7 @@ export class StoryGame {
   }
   cardDo(k) {
     el('stResult').classList.add('hide'); this.card = false;
-    if (k === 'again') this.again(); else if (k === 'quit') this.quit(); else if (k.startsWith('replay:')) { const m = this.log.find(k.slice(7)); this.fade(() => { if (!m.stages[0].start) this.put(this.beside(m.giver)); this.start(m); }); } else { this.auto(); this.hud(true); }
+    if (k === 'again') this.again(); else if (k === 'ease') this.easier(); else if (k === 'quit') this.quit(); else if (k.startsWith('replay:')) { const m = this.log.find(k.slice(7)); this.fade(() => { if (!m.stages[0].start) this.put(this.beside(m.giver)); this.start(m); }); } else { this.auto(); this.hud(true); }
   }
   banner(title, sub) { const w = el('stWin'); w.innerHTML = `<b>${title}</b><span>${sub}</span>`; w.classList.remove('off'); this.winT = 2.8; }
 
@@ -233,7 +281,7 @@ export class StoryGame {
   finale(ch, t) {
     const E = ch.ending; if (E.place) this.view.move(E.place);
     this.play(E.shots.map((q) => ({ ...q, text: q.text.replace('{time}', this.d.clock(t)) })), () => {
-      const L = this.log, n = L.d.stickers.length, done = ch.jobs.filter((j) => L.has(j.id)).length; this.view.move(null);
+      const L = this.log, n = L.d.stickers.length, done = ch.jobs.filter((j) => L.has(j.id)).length; this.gather();
       this.show(`<h2>Chapter ${ch.number} complete</h2><p class="sub">${ch.title} · ${Math.max(1, Math.round(L.d.time / 60))} min of story</p><p>The city stays open. Side jobs ${done}/${ch.jobs.length}, stickers ${n}/${BOOK.stickers.length}. ${E.card}</p>`, [['done', this.log.finished ? 'Keep skating' : `Start Chapter ${this.ch.number}`, 1]]);
     });
   }
@@ -259,6 +307,7 @@ export class StoryGame {
   }
 
   // ---------- every frame ----------
+  // (says whether you were put somewhere else in it)
   tick(dt) {
     if (!this.on) return;
     // the card was closed some other way than by its buttons
@@ -284,15 +333,18 @@ export class StoryGame {
       this.look(dt, s);
     } else if (this.near) { this.near = null; el('stTalk').classList.add('hide'); }
     if (this.run && this.rival) this.rival.pose = rivalAt(this.run.track, this.run.st.rival.v, this.run.live ? this.run.t : 0);
-    if (this.view) view.update(dt, p, { marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), rival: this.rival });
+    if (this.run && this.crew && !this.fading) this.follow(dt);
+    const riders = this.riders;
+    if (this.view) view.update(dt, p, { marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
     if ((this.hudT -= dt) <= 0) this.hud();
     this.pointer();
+    const j = this.jumped; this.jumped = false; return j;
   }
   // who and what is around you
   look(dt, s) {
     const { log, d } = this, p = s.pos, sp = Math.hypot(s.vel.x, s.vel.z);
     let near = null, nd = TALK_R;
-    for (const id of Object.keys(CAST)) { const a = this.view.at(id); if (!a.here || (this.rival && this.rival.who === id)) continue; const r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
+    for (const id of Object.keys(CAST)) { const a = this.view.at(id); if (!a.here || (this.rival && this.rival.who === id) || (this.crew && this.crew.some((c) => c.who === id && c.pose))) continue; const r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
     const r = this.run, wants = near && (r ? r.st.type === 'talk' && r.st.who === near : log.mark(near)), show = near && s.grounded && (wants || !r) && (wants || nd < 5);
     if (!near || nd > 7) this.armed = true;
     if (show !== !!this.near || (show && near !== this.near)) { this.near = show ? near : null; const b = el('stTalk'); b.classList.toggle('hide', !show); if (show) b.textContent = `Talk to ${CAST[near].name}`; }

@@ -1,5 +1,5 @@
 // What story mode adds to the 3D city: the cast, Dess's van and Wen's cart, the light over where to go, the
-// rings of a route, things to pick up, stickers and a rival on the move. Everything far away is hidden, so
+// rings of a route, things to pick up, stickers, and whoever is riding: a rival, friends behind you, a pigeon. Everything far away is hidden, so
 // most frames draw one or two of these.
 import * as THREE from '../../vendor/three.module.min.js';
 import { buildSkater, nameTag, speechBubble } from '../render.js';
@@ -69,6 +69,16 @@ function face(sk, look) {
   return { eyes, mouth, brows, blink: Math.random() * 3 };
 }
 
+// A pigeon, facing +z: wings that beat in the air and fold on the ground
+function bird(c) {
+  const g = new THREE.Group(), mat = (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.7 }), ball = (hex, r, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), mat(hex)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; g.add(m); return m; };
+  ball(c.color, 0.13, 0, 0.2, 0, 0.85, 0.85, 1.5); ball('#4f7f78', 0.075, 0, 0.31, 0.15, 0.9, 1.25, 0.9); const head = ball('#6b7088', 0.062, 0, 0.41, 0.19, 1, 1, 1.1);
+  ball('#ffb86b', 0.02, 0, 0.4, 0.27, 0.7, 0.6, 1.8); for (const x of [-1, 1]) { ball('#ff7a3c', 0.013, x * 0.05, 0.425, 0.215, 1, 1, 1); ball('#e0634f', 0.012, x * 0.04, 0.05, 0.02, 1, 5, 1); }
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.2), mat('#5a5e73')); tail.position.set(0, 0.2, -0.26); tail.rotation.x = 0.2; g.add(tail);
+  const wings = [-1, 1].map((x) => { const p = new THREE.Group(), w = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.018, 0.2), mat('#777c93')), tip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.014, 0.15), mat('#3d4152')); w.position.x = x * 0.17; tip.position.set(x * 0.39, 0, -0.02); p.position.set(x * 0.08, 0.26, 0); p.add(w, tip); g.add(p); return p; });
+  g.scale.setScalar(1.35); return { root: g, wings, head };
+}
+
 export class StoryView {
   // homes: { id: { at, yaw } | null } (StoryLog.home), who lives where by now; null: not in the city
   constructor(scene3d, world, chapter, cast, props, homes) {
@@ -134,18 +144,30 @@ export class StoryView {
       const to = pts[i + 1] || pts[i - 1]; if (to) m.lookAt(to[0], m.position.y, to[1]);
     });
   }
-  // p: you; o: { marks(id), found(i), show (somebody hidden to show), face (somebody turned to you), rival: { who, pose } }
+  // the pigeon: on the pavement at home, or a little over head height on the way somewhere
+  fly(id, dt, p, ride) {
+    const c = this.cast[id], a = ride || { x: c.at[0], z: c.at[1], yaw: c.yaw + 0.5 * Math.sin(this.t * 0.4) }, d = Math.hypot(a.x - p.x, a.z - p.z);
+    if (!ride && d > SEE) { if (this.bird) this.bird.root.visible = false; return; }
+    if (!this.bird) { this.bird = bird(c); const t = this.bird.tag = nameTag(c.name, c.color); t.position.set(0, 0.95, 0); this.bird.root.add(t); lampAll(this.bird.root); this.root.add(this.bird.root); this.bird.y = null; }
+    const b = this.bird, y = ride ? (ride.y ?? this.world.height(a.x, a.z)) + 2.3 + 0.12 * Math.sin(this.t * 5) : this.world.height(a.x, a.z), beat = ride ? Math.sin(this.t * 17) * 0.75 + 0.15 : 0;
+    b.y = b.y === null || Math.abs(b.y - y) > 12 ? y : b.y + (y - b.y) * Math.min(1, dt * 5);
+    b.root.visible = true; b.tag.visible = !(ride && ride.quiet); b.root.position.set(a.x, b.y, a.z); b.root.rotation.y = a.yaw;
+    b.wings.forEach((w, i) => { const s = i ? 1 : -1; w.rotation.z = ride ? s * beat : -s * 1.35; w.rotation.y = ride ? 0 : s * 0.5; });
+    b.head.position.z = 0.19 + (ride ? 0 : 0.035 * Math.max(0, Math.sin(this.t * 6) * Math.sin(this.t * 0.9)));
+  }
+  // p: you; o: { marks(id), found(i), show (somebody hidden to show), face (somebody turned to you), riders: [{ who, pose }] }
   update(dt, p, o) {
-    this.t += dt; const now = performance.now();
+    this.t += dt; const now = performance.now(), rides = (id) => { const r = o.riders.find((q) => q.who === id); return r ? r.pose : null; };
     for (const id of Object.keys(this.cast)) {
-      const riding = o.rival && o.rival.who === id ? o.rival.pose : null, home = this.at(id), a = riding || home;
+      const riding = rides(id); if (this.cast[id].bird) { this.fly(id, dt, p, riding); continue; }
+      const home = this.at(id), a = riding || home;
       const d = Math.hypot(a.x - p.x, a.z - p.z), show = o.show === id || (d < SEE && home.here) || !!riding || o.face === id;
       let q = this.people.get(id);
       if (!show) { if (q) q.sk.root.visible = false; continue; }
       if (!q) q = this.person(id);
       q.sk.root.visible = true; const s = q.s; s.time += dt;
       if (riding) {
-        s.walk = null; s.pos = { x: riding.x, y: this.world.height(riding.x, riding.z), z: riding.z }; s.yaw = riding.yaw; s.vel = { x: Math.sin(riding.yaw) * riding.v, y: 0, z: Math.cos(riding.yaw) * riding.v };
+        s.walk = null; s.pos = { x: riding.x, y: riding.y ?? this.world.height(riding.x, riding.z), z: riding.z }; s.yaw = riding.yaw; s.vel = { x: Math.sin(riding.yaw) * riding.v, y: 0, z: Math.cos(riding.yaw) * riding.v };
         s.pushPhase = riding.v > 0.5 ? (s.time / 0.62) % 1 : 0; q.riding = true;
       } else {
         if (q.riding || !s.walk) { q.riding = false; s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 }; s.pushPhase = 0; s.vel = { x: 0, y: 0, z: 0 }; s.pos = { x: a.x, y: this.world.height(a.x, a.z), z: a.z }; }
@@ -159,7 +181,7 @@ export class StoryView {
       f.brows.forEach((b) => { b.position.y = 0.036 + (talk ? 0.006 * Math.sin(this.t * 4) : 0); });
       this.setMark(q, riding || o.talking ? null : o.marks(id));
       if (q.mark) q.mark.position.set(0, 2.85 + Math.sin(this.t * 3) * 0.07, 0);
-      q.tag.visible = !o.talking && (home.here || !!riding);
+      q.tag.visible = !o.talking && (riding ? !riding.quiet : home.here);   // (no names in your face from the ones beside you)
       if (q.bubble) {
         const age = now - q.said; if (age > BUBBLE_MS || o.talking) this.hush(q);
         else { const k = Math.min(1, age / 140); q.bubble.material.opacity = Math.min(k, (BUBBLE_MS - age) / 500); q.bubble.position.set(0, (q.mark ? 3.35 : 2.8), 0); }
