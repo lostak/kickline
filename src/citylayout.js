@@ -123,3 +123,14 @@ export function flatPatches(d, base, n, K = 10) {
     } else for (let a = A; a < A + K; a++) for (let b = B; b < B + K; b++) { const p = at(a, b); idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n); }
   }
 }
+
+// ...and without the points no triangle uses any more: most of them, and each one costs memory on the graphics chip
+export function dropUnused(d) {
+  const to = new Int32Array(d.pos.length / 3).fill(-1), out = { pos: [], nor: [], uv: [], wood: [], idx: new Array(d.idx.length) }; let n = 0;
+  for (let k = 0; k < d.idx.length; k++) {
+    const p = d.idx[k];
+    if (to[p] < 0) { to[p] = n++; out.pos.push(d.pos[p * 3], d.pos[p * 3 + 1], d.pos[p * 3 + 2]); out.nor.push(d.nor[p * 3], d.nor[p * 3 + 1], d.nor[p * 3 + 2]); out.uv.push(d.uv[p * 2], d.uv[p * 2 + 1]); out.wood.push(d.wood[p]); }
+    out.idx[k] = to[p];
+  }
+  return out;
+}

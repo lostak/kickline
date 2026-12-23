@@ -9,7 +9,7 @@ import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
-import { cityBlocks, rooftops, withBuildings, flatPatches } from './citylayout.js';
+import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, walkHip } from './walk.js';
 import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
@@ -604,6 +604,7 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
+    this.townSteps = null; this.townDue = false;
     this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1303,17 +1304,17 @@ export class Scene3D {
     put(F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
   }
 
-  // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's
+  // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
+  // frame once the spot is on screen: each brings shaders to compile, and all at once they held up the first picture.
   buildTown(town) {
-    this.buildRoads(town);
-    this.buildTrees(town);
-    this.buildLamps(town);
-    this.buildLampLight(town);
-    this.buildCars(town);
-    this.buildTraffic(town);
-    this.buildFurniture(town);
-    this.buildStreetBits(town);
-    this.setLamps(cityLamps(this.mood));             // (the light was set before there were lamps)
+    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture'].map((f) => () => this[f](town));
+    this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
+  }
+  raiseTown() {
+    const had = this.L.children.length;
+    this.townSteps.shift()();
+    for (const o of this.L.children.slice(had)) lampAll(o);
+    if (this.shadowCache) this.shadowCache.invalidate();
   }
 
   // Traffic signals (pole, mast arm over the lanes, signal head with a lit lens) and stop signs.
@@ -1606,7 +1607,7 @@ export class Scene3D {
     if (this._ao && this._ao.world === world) { if (this._ao.sig !== sig) this.reshadow(sun, sig); return this._ao; }
     if (this._ao) this._ao.tex.dispose();
     // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
-    const b = bakeWorldLight(world, sun, { height: withBuildings((x, z) => world.height(x, z), this.blocks.near) });
+    const b = bakeWorldLight(world, sun, { height: withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near) });
     const tex = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     this._ao = { world, tex, half: b.half, grid: b.grid, data: b.data, sig };
@@ -1662,7 +1663,8 @@ export class Scene3D {
     const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; this.L.add(m); return m; };
     add(flatGeo(flatA, 10), asphalt);
     add(flatGeo(flatC, 4), concrete);
-    for (const detail of parts.values()) {
+    for (const raw of parts.values()) {
+      const detail = dropUnused(raw);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(detail.pos, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(detail.nor, 3));
@@ -2033,7 +2035,9 @@ export class Scene3D {
     if (q.key !== this.shadowKey) { this.shadowKey = q.key; this.shadowCache.invalidate(); }
   }
 
-  render() { if (this.signalTick) this.signalTick(Date.now());
+  render() {
+    if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
+    if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;

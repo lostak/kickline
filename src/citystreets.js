@@ -79,6 +79,8 @@ export function createCity() {
   }
 
   const world = new World(spots, { size: SIZE, extra, rails: streets.rails });
+  const plain = new World(spots, { size: SIZE });
+  world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, buildings: blocks.near, region: 'na', settled: true };
   return { world, blocks, town };
 }

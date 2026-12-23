@@ -31,6 +31,8 @@ try {
 
   await play('harbor-plaza');
   await page.waitForFunction(() => { const k = window.__kickline; return k.cars && k.cars.cars.length >= 8 && k.folk && k.folk.folk.length >= 8 && k.cars.cars.some((c) => c.v > 1); }, null, { timeout: 60000 });
+  // the streets are filled in one kind of thing a frame after the first picture; all of them are there soon after
+  await page.waitForFunction(() => window.__kickline.scene.townSteps.length === 0, null, { timeout: 60000 });
   const S = await page.evaluate(() => {
     const k = window.__kickline, sc = k.scene, cam = sc.camera, gl = sc.renderer.getContext();
     // the ground under a lamp, and 14 m from any lamp, straight from above
