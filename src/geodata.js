@@ -1,5 +1,6 @@
 // Network data for real places: OpenStreetMap (Overpass), terrain (AWS Terrarium), US LiDAR (USGS 3DEP), satellite imagery (Esri).
 import { decodePNG, despike } from './png.js';
+import { wholeTile } from './heights.js';
 import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid, makeFrame } from './geo.js';
 import { readTiffFloat32 } from './tiff.js';
 
@@ -303,35 +304,31 @@ export async function loadTerrain(frame, R, signal) {
   // decode the PNG bytes ourselves: canvas reads can be noised by privacy browsers (Brave), and one
   // flipped bit is a 256 m spike. Canvas is only the fallback for browsers without DecompressionStream.
   const hts = new Float32Array(W * H);
-  const put = (tx, ty, rgba) => {
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-      const k = (y * 256 + x) * 4;
-      hts[(((ty - ty0) * 256) + y) * W + (tx - tx0) * 256 + x] = terrarium(rgba[k], rgba[k + 1], rgba[k + 2]);
+  const metres = (rgba) => { const h = new Float32Array(65536); for (let i = 0, k = 0; i < 65536; i++, k += 4) h[i] = terrarium(rgba[k], rgba[k + 1], rgba[k + 2]); return h; };
+  const read = async (url) => {
+    if (typeof DecompressionStream === 'function') {
+      try {
+        const t = timeoutSignal(signal, 10000);
+        const res = await fetch(url, { signal: t.signal }); t.done();
+        if (!res.ok) throw new Error('terrain ' + res.status);
+        const png = await decodePNG(await res.arrayBuffer());
+        if (png.width === 256 && png.height === 256) return metres(png.rgba);
+      } catch (e) { if (signal && signal.aborted) throw e; }
     }
-  };
-  const viaCanvas = async (url, tx, ty) => {
     const img = await loadImage(url, signal, 10000);
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
     const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
-    put(tx, ty, g.getImageData(0, 0, 256, 256).data);
+    return metres(g.getImageData(0, 0, 256, 256).data);
   };
-  const jobs = [];
-  for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
-    const url = tileUrl(TERRAIN_URL, z, tx, ty);
-    jobs.push((async () => {
-      if (typeof DecompressionStream === 'function') {
-        try {
-          const t = timeoutSignal(signal, 10000);
-          const res = await fetch(url, { signal: t.signal }); t.done();
-          if (!res.ok) throw new Error('terrain ' + res.status);
-          const png = await decodePNG(await res.arrayBuffer());
-          if (png.width === 256 && png.height === 256) { put(tx, ty, png.rgba); return; }
-        } catch (e) { if (signal && signal.aborted) throw e; }
-      }
-      await viaCanvas(url, tx, ty);
-    })());
-  }
-  await Promise.all(jobs);
+  const all = [], kept = new Map();
+  for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) all.push({ tx, ty, url: tileUrl(TERRAIN_URL, z, tx, ty) });
+  const load = async (t, check) => {
+    const { h, mended } = await wholeTile(t.url, read, { check, kept }); t.mended = mended;
+    for (let y = 0; y < 256; y++) hts.set(h.subarray(y * 256, y * 256 + 256), (((t.ty - ty0) * 256) + y) * W + (t.tx - tx0) * 256);
+  };
+  await Promise.all(all.map((t) => load(t, false)));
+  // beside a tile that was one big hole the data is often a poor stand-in too: hold the others against the level above
+  if (all.some((t) => t.mended === 'all')) await Promise.all(all.filter((t) => !t.mended).map((t) => load(t, true)));
   despike(hts, W, H);
   const elev = (gx, gy) => {
     const x = Math.max(0, Math.min(W - 1, Math.round(gx - tx0 * 256))), y = Math.max(0, Math.min(H - 1, Math.round(gy - ty0 * 256)));
