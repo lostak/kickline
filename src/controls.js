@@ -45,7 +45,7 @@ const M = {
   walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, Shift to run, Space to hop, E to ride again',
   skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',
   pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
-  // story mode (story/chapter1.js)
+  // story mode (story/chapter*.js)
   storyFlip: (c) => c.touch ? 'Let go of OLLIE, then tap FLIP. Ollie at a ledge to grind it.' : 'Let go of Space, then tap J. Ollie at a ledge to grind it.',
   storyLine: (c) => c.touch ? 'Link tricks before the bar runs out: hold GRAB on landing for a manual, and keep going' : 'Link tricks before the bar runs out: hold K on landing for a manual, and keep going',
   storyPool: (c) => c.touch ? 'Drop in and hold the stick up on the way down each wall for speed' : 'Drop in and hold W on the way down each wall for speed',

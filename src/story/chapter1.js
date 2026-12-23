@@ -32,8 +32,23 @@ const L = (who, text) => ({ who, text });
 
 export const CHAPTER = {
   id: 'ch1', number: 'One', title: 'Loose Ends',
-  opening: ['Kickline City. Eleven spots, four hundred corners, one harbor.', 'Twenty years ago, five friends drew a single line across all of it.', 'Nobody has ever skated the whole thing.', 'You got here on Tuesday.'],
-  ending: { text: 'One push, no stopping. Skated for the first time in twenty years.', last: 'And somebody on top of the Titan saw all of it.', next: 'Chapter Two: The Fifth Name' },
+  // the opening, a picture at a time: camera from a to b, looking from la to lb; `at` puts
+  // you at that spot, `you` at [x, z, yaw], `show` is somebody hidden to show
+  shots: [
+    { a: [-236, 92, 238], b: [-205, 74, 205], la: [-10, 0, -10], lb: [0, 0, 0], text: 'Kickline City. Eleven spots, four hundred corners, one harbor.', dur: 5.2, title: '<small>Kickline</small>Story mode' },
+    { a: [-60, 34, -246], b: [-60, 25, -205], la: [-60, 0, -90], lb: [-50, 0, -20], text: 'Twenty years ago, five friends drew a single line across all of it.', dur: 5 },
+    { a: [150, 13, -66], b: [166, 17, -76], la: [198, 14, -160], lb: [198, 18, -180], text: 'Nobody has ever skated the whole thing.', dur: 4.6 },
+    { a: [-37, 2.6, -5], b: [-34.5, 1.7, -3.4], la: [-26, 0.9, 0], lb: [-29, 1, 0], text: 'You got here on Tuesday.', dur: 4.2, title: '<small>Chapter One</small>Loose Ends', at: 'harbor-plaza' },
+  ],
+  hail: { who: 'pim', text: 'Hey! You, with the board! Over here!' },
+  ending: {
+    shots: [
+      { a: [52, 9, 112], b: [58, 5, 106], la: [60, 1, 90], lb: [60, 1, 90], text: 'The first stretch, in {time}.', dur: 4.4, show: 'finch' },
+      { a: [199.6, 29.4, -221.4], b: [199.1, 28.9, -220.4], la: [150, 14, -120], lb: [140, 12, -110], text: 'One push, no stopping. Skated for the first time in twenty years.', dur: 9, show: 'finch' },
+      { a: [205, 29, -209], b: [203, 28.6, -211], la: [198, 28.3, -217.5], lb: [198, 28.3, -217.5], text: 'And somebody on top of the Titan saw all of it.', dur: 6, title: '<small>Chapter Two</small>The Fifth Name', show: 'finch' },
+    ],
+    card: 'The First Stretch hoodie is in your Locker, and the story isn\'t over.',
+  },
   missions: [
     {
       id: 'new-wheels', name: 'New Wheels', giver: 'pim', xp: 120,
