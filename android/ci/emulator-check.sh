@@ -12,6 +12,7 @@ S=android/build/shots; mkdir -p "$S"
 timeout 120 adb install -r "$APK" || exit 1
 # the one-time "Viewing full screen" card would sit over the game for the whole run
 adb shell settings put secure immersive_mode_confirmations confirmed
+. android/ci/quiet-phone.sh
 adb shell settings put global airplane_mode_on 1; adb shell svc wifi disable; adb shell svc data disable
 adb shell cmd connectivity airplane-mode enable 2>/dev/null || true
 sleep 2
@@ -25,6 +26,7 @@ for i in $(seq 1 30); do
   l=$(timeout 5 adb shell cat /proc/loadavg | cut -d' ' -f1); echo "load $l"
   awk -v l="${l:-9}" 'BEGIN{exit !(l < 3)}' && break; sleep 4
 done
+timeout 15 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 10 adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null; answer_wait /tmp/ui.xml || true
 L="$S/$NAME.log"
 start() { timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS; }
 start
