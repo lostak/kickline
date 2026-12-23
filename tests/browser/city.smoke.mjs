@@ -1,0 +1,68 @@
+// Kickline City as the offline phone app shows it: no network, a phone's screen. The streets come alive (cars and
+// people), the lamps light the ground at night, Titan Mega starts in the open, and a frame draws only what's in view.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`, errors = [];
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+try {
+  const page = await browser.newPage({ viewport: { width: 640, height: 320 }, isMobile: true, hasTouch: true });
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, cityMood: 'golden' })));
+  const play = async (id) => { await page.goto(`${origin}/index.html?app=android#${id}`); await page.waitForFunction((q) => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === q, id, { timeout: 60000 }); };
+
+  await play('harbor-plaza');
+  await page.waitForFunction(() => { const k = window.__kickline; return k.cars && k.cars.cars.length >= 8 && k.folk && k.folk.folk.length >= 8 && k.cars.cars.some((c) => c.v > 1); }, null, { timeout: 60000 });
+  // the streets are filled in one kind of thing a frame after the first picture; all of them are there soon after
+  await page.waitForFunction(() => window.__kickline.scene.townSteps.length === 0, null, { timeout: 60000 });
+  const S = await page.evaluate(() => {
+    const k = window.__kickline, sc = k.scene, cam = sc.camera, gl = sc.renderer.getContext();
+    // the ground under a lamp, and 14 m from any lamp, straight from above
+    const L = k.level.town.lamps, off = (x, z) => Math.min(...L.map((l) => Math.hypot(l.x + l.ax * 1.8 - x, l.z + l.az * 1.8 - z)));
+    const shot = (x, z) => {
+      cam.position.set(x, 5, z + 0.01); cam.lookAt(x, 0, z); cam.updateMatrixWorld(true); sc.render();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(40 * 40 * 4); gl.readPixels((w >> 1) - 20, (h >> 1) - 20, 40, 40, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px.reduce((a, v, i) => a + (i % 4 < 3 ? v : 0), 0) / 4800;
+    };
+    const lit = L.find((l) => Math.abs(l.x + 83) < 9 && Math.abs(l.z) < 200), at = { x: lit.x + lit.ax * 1.8, z: lit.z + lit.az * 1.8 };
+    let dark = null; for (let z = -180; z < 180 && !dark; z += 2) if (off(-81, z) > 13) dark = { x: -81, z };
+    const under = (m) => { sc.setMood(m); return { lamp: shot(at.x, at.z), dark: shot(dark.x, dark.z) }; };
+    const night = under('night'), day = under('day');
+    return { night, day, cars: k.cars.cars.length, people: k.folk.folk.length };
+  });
+  // (measured against the same two places by day, so shade and paving cancel out)
+  const gain = (S.night.lamp / S.night.dark) / (S.day.lamp / S.day.dark);
+  assert.ok(gain > 1.5, `lamps light the street at night and are off by day: ${gain.toFixed(2)}x ${JSON.stringify(S)}`);
+
+  await play('titan-mega');
+  const T = await page.evaluate(() => {
+    const k = window.__kickline, sc = k.scene, sp = k.level.spot.start, all = [...k.level.blocks.near, ...k.level.blocks.ring];
+    sc.render(); const tris = sc.renderer.info.render.triangles;
+    return { tris, within: all.filter((b) => Math.abs(b.x - sp.x) < b.sx / 2 + 6 && Math.abs(b.z - sp.z) < b.sz / 2 + 6).length };
+  });
+  assert.equal(T.within, 0, 'nothing built on or against the start of Titan Mega');
+  assert.ok(T.tris < 1000000, `only what is in view is drawn: ${T.tris} triangles (it was 1.65 million)`);
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('city smoke ok', JSON.stringify({ lamps: +gain.toFixed(2), cars: S.cars, people: S.people, ...T }));
+} finally {
+  await browser.close();
+  srv.close();
+}

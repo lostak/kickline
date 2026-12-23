@@ -3,27 +3,55 @@
 // them with the same facades as real places, and the light bake (ao.js) can shade the streets and
 // parks with the buildings' own shadows.
 import { rng } from './daily.js';
+import { SIDEWALK_W } from './streets.js';
 
 const AVENUE = 78, STREET = 14;
 
 // near blocks inside the world + a skyline ring outside it. Same layout as before (seed 2026), now
 // with a kind, a roof line and rooftop clutter per building.
-export function cityBlocks(world) {
+// (roads: the city's streets, citystreets.js; no building stands on one or its sidewalks)
+export function cityBlocks(world, roads = []) {
   const r = rng(2026), w = world, near = [], ring = [];
   const clear = (x, z, pad) => w.spots.every((sp) => { const b = sp.bounds; return x < b[0] - pad || x > b[1] + pad || z < b[2] - pad || z > b[3] + pad; });
+  const onRoad = (b) => roads.some((r) => r.pts.some((q, i) => { const p = r.pts[i - 1], k = r.hw + SIDEWALK_W + 1; return p && Math.min(p.x, q.x) - k < b.x + b.sx / 2 && Math.max(p.x, q.x) + k > b.x - b.sx / 2 && Math.min(p.z, q.z) - k < b.z + b.sz / 2 && Math.max(p.z, q.z) + k > b.z - b.sz / 2; }));
   let id = 1;
   for (let x = -w.size + 10; x < w.size; x += 26) for (let z = -w.size + 10; z < w.size; z += 26) {
     if (Math.abs(x) % AVENUE < STREET || Math.abs(z) % AVENUE < STREET) continue;      // leave streets
     if (!clear(x, z, 40) || r() < 0.45) continue;
     const cx = x + (r() - 0.5) * 4, cz = z + (r() - 0.5) * 4, sx = 10 + r() * 8, sz = 10 + r() * 8, h = 6 + Math.pow(r(), 3) * 45;
-    near.push(block(id++, cx, cz, sx, sz, h));
+    const b = block(id++, cx, cz, sx, sz, h);
+    if (!onRoad(b)) near.push(b);
   }
+  if (roads.length) near.push(...frontage(w, roads, near, onRoad));
   for (let i = 0; i < 70; i++) {                                                     // skyline ring
-    const a = (i / 70) * Math.PI * 2, d = w.size + 30 + r() * 120;
-    const b = block(id++, Math.cos(a) * d, Math.sin(a) * d, 20 + r() * 25, 20 + r() * 25, 30 + Math.pow(r(), 1.5) * 140);
+    const a = (i / 70) * Math.PI * 2, far = w.size + 30 + r() * 120, sx = 20 + r() * 25, sz = 20 + r() * 25, h = 30 + Math.pow(r(), 1.5) * 140;
+    // the city is a square: on the diagonals a circle comes inside it (a tower once stood on Titan Mega's start)
+    const d = Math.max(far, (w.size + 8 + Math.max(sx, sz) / 2) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))));
+    const b = block(id++, Math.cos(a) * d, Math.sin(a) * d, sx, sz, h);
     b.far = true; ring.push(b);
   }
   return { near, ring };
+}
+
+// shops and walk-ups along both sides of the streets, wall to the back of the sidewalk, with gaps between
+// some; low next to a spot so it keeps its sky and sun
+function frontage(w, roads, near, onRoad) {
+  const r = rng(77), out = [];
+  const hit = (b, o, pad) => Math.abs(b.x - o.x) < (b.sx + o.sx) / 2 + pad && Math.abs(b.z - o.z) < (b.sz + o.sz) / 2 + pad;
+  const toSpot = (b) => Math.min(...w.spots.map(({ bounds: q }) => Math.hypot(Math.max(q[0] - b.x - b.sx / 2, 0, b.x - b.sx / 2 - q[1]), Math.max(q[2] - b.z - b.sz / 2, 0, b.z - b.sz / 2 - q[3]))));
+  for (const rd of roads) {
+    const p = rd.pts[0], q = rd.pts[rd.pts.length - 1], alongX = Math.abs(q.x - p.x) > Math.abs(q.z - p.z);
+    const lo = alongX ? Math.min(p.x, q.x) : Math.min(p.z, q.z), hi = alongX ? Math.max(p.x, q.x) : Math.max(p.z, q.z), at = alongX ? p.z : p.x;
+    for (const side of [-1, 1]) for (let s = Math.max(lo, -w.size + 6); s < Math.min(hi, w.size - 6);) {
+      const wide = 11 + r() * 9, deep = 10 + r() * 6, tall = r(), gap = r() < 0.35 ? 3 + r() * 9 : 0.4, off = at + side * (rd.hw + SIDEWALK_W + 1.3 + deep / 2), mid = s + wide / 2;
+      s += wide + gap;
+      const b = alongX ? block(1000 + near.length + out.length, mid, off, wide, deep, 6) : block(1000 + near.length + out.length, off, mid, deep, wide, 6);
+      if (Math.abs(b.x) + b.sx / 2 > w.size - 4 || Math.abs(b.z) + b.sz / 2 > w.size - 4) continue;
+      const d = toSpot(b); if (d < 9 || onRoad(b) || near.some((o) => hit(b, o, 3)) || out.some((o) => hit(b, o, 0.3))) continue;
+      out.push(block(b.id, b.x, b.z, b.sx, b.sz, d < 30 ? 6 + tall * 5 : 7 + tall * tall * 22));
+    }
+  }
+  return out;
 }
 
 function block(id, x, z, sx, sz, h) {
@@ -76,4 +104,33 @@ export function withBuildings(height, blocks, cell = 26) {
     if (list) for (const b of list) if (Math.abs(x - b.x) <= b.sx / 2 && Math.abs(z - b.z) <= b.sz / 2 && b.h > y) y = b.h;
     return y;
   };
+}
+
+// Triangles for an n x n square of ground points (n - 1 a multiple of 10). Where a 10 x 10 patch is one plane it
+// gets a fan round its edge, 40 triangles for 200: every edge point stays, so it can't crack against its neighbours.
+export function flatPatches(d, base, n, K = 10) {
+  const { pos, wood, nor, idx } = d, at = (a, b) => base + a * n + b;
+  for (let A = 0; A < n - 1; A += K) for (let B = 0; B < n - 1; B += K) {
+    const o = at(A, B), y0 = pos[o * 3 + 1], ya = (pos[at(A + K, B) * 3 + 1] - y0) / K, yb = (pos[at(A, B + K) * 3 + 1] - y0) / K;
+    let flat = true;
+    for (let a = 0; a <= K && flat; a++) for (let b = 0; b <= K; b++) {
+      const p = at(A + a, B + b);
+      if (Math.abs(pos[p * 3 + 1] - y0 - ya * a - yb * b) > 5e-4 || wood[p] !== wood[o] || Math.abs(nor[p * 3] - nor[o * 3]) + Math.abs(nor[p * 3 + 2] - nor[o * 3 + 2]) > 1e-3) { flat = false; break; }
+    }
+    if (flat) {
+      const c = at(A + K / 2, B + K / 2);
+      for (let k = 0; k < K; k++) idx.push(c, at(A, B + k), at(A, B + k + 1), c, at(A + k, B + K), at(A + k + 1, B + K), c, at(A + K, B + k + 1), at(A + K, B + k), c, at(A + k + 1, B), at(A + k, B));
+    } else for (let a = A; a < A + K; a++) for (let b = B; b < B + K; b++) { const p = at(a, b); idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n); }
+  }
+}
+
+// ...and without the points no triangle uses any more: most of them, and each one costs memory on the graphics chip
+export function dropUnused(d) {
+  const to = new Int32Array(d.pos.length / 3).fill(-1), out = { pos: [], nor: [], uv: [], wood: [], idx: new Array(d.idx.length) }; let n = 0;
+  for (let k = 0; k < d.idx.length; k++) {
+    const p = d.idx[k];
+    if (to[p] < 0) { to[p] = n++; out.pos.push(d.pos[p * 3], d.pos[p * 3 + 1], d.pos[p * 3 + 2]); out.nor.push(d.nor[p * 3], d.nor[p * 3 + 1], d.nor[p * 3 + 2]); out.uv.push(d.uv[p * 2], d.uv[p * 2 + 1]); out.wood.push(d.wood[p]); }
+    out.idx[k] = to[p];
+  }
+  return out;
 }

@@ -20,7 +20,8 @@ shot() { timeout 20 adb exec-out screencap -p > "$S/upd-$MODE-$1.png" || true; }
 dump() { timeout 15 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 10 adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null; }
 tap() {   # tap the first of the given texts that shows up within ~40 s
   for i in $(seq 1 20); do
-    dump; xy=$(python3 android/ci/ui.py /tmp/ui.xml "$@") && { echo "tap '$*' at $xy"; adb shell input tap $xy; return 0; }
+    dump; answer_wait /tmp/ui.xml && { sleep 1; continue; }
+    xy=$(python3 android/ci/ui.py /tmp/ui.xml "$@") && { echo "tap '$*' at $xy"; adb shell input tap $xy; return 0; }
     sleep 2
   done
   echo "never saw: $*"; return 1
@@ -51,6 +52,7 @@ allow_and_update() {   # banner -> settings toggle -> back -> Android's Update d
 }
 # the one-time "Viewing full screen" card is a window of its own: uiautomator dumped IT, not the banner
 adb shell settings put secure immersive_mode_confirmations confirmed
+. android/ci/quiet-phone.sh
 ok=1
 if [ "$MODE" = chain ]; then
   D="$2"; mkdir -p /tmp/srv; cp "$D"/*.apk /tmp/srv/

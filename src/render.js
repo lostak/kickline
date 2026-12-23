@@ -9,7 +9,7 @@ import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
-import { cityBlocks, rooftops, withBuildings } from './citylayout.js';
+import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, walkHip } from './walk.js';
 import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
@@ -540,6 +540,9 @@ const NIGHT_SKY_GLSL = `
           return mix(c, mix(c * 0.9, vec3(0.93, 0.94, 1.0) * (0.6 + 0.25 * z) * seas, lit), (1.0 - smoothstep(1.0 - e, 1.0 + e, r)) * ph.z);
         }`;
 
+// how lit Kickline City's street lamps are in each of its lights
+export const cityLamps = (mood) => ({ day: 0, golden: 0, night: 1 }[mood] ?? 0.7);
+
 export class Scene3D {
   constructor(canvas, settings) {
     this.settings = settings;
@@ -601,6 +604,7 @@ export class Scene3D {
     }
     if (this.texCache) this.texCache.clear();
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
+    this.townSteps = null; this.townDue = false;
     this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -625,16 +629,19 @@ export class Scene3D {
       this.buildFootprint(level.geo);
       this.buildEdge();
     } else {
+      this.blocks = level.blocks || cityBlocks(level.world);
       this.ao = this.cityAO(level.world);
+      this.townLit = !!level.town;
       this.buildGround();
       this.buildCity();
+      if (level.town) this.buildTown(level.town);
       this.buildSpotMarks();
     }
     this.buildBoxes();
     this.buildRails();
     this.buildGates();
     this.gateGroup.visible = this.settings.beacons;
-    if (level.geo) lampAll(this.L);
+    if (level.geo || level.town) lampAll(this.L);
     // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
     this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
     this.applySettings(this.settings);
@@ -734,7 +741,7 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.05;
     }
     if (u.haze) { u.haze.value.copy(this.scene.fog.color); u.stars.value = this.isCity && m === 'night' ? 0.8 : 0; u.glow.value.setRGB(0, 0, 0); u.moonPh.value.set(0, 1, 0); }
-    if (this.setLamps) this.setLamps(0);
+    if (this.setLamps) this.setLamps(this.isCity && this.townLit ? cityLamps(m) : 0);
     this.mood = m; this.hemiBase = this.hemi.intensity;
     if (this.isCity && this._ao && this.world === this._ao.world) this.cityAO(this.world);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = { day: 0.05, golden: 0.8 }[m] ?? 2.2;
@@ -804,7 +811,7 @@ export class Scene3D {
   addTrees(trees) {
     if (!this.L || !trees || !trees.length) return;
     this.buildTrees({ trees });
-    if (!this.isCity) lampAll(this.L);
+    if (!this.isCity || this.townLit) lampAll(this.L);
     if (this.shadowCache) this.shadowCache.invalidate();
   }
 
@@ -1187,8 +1194,8 @@ export class Scene3D {
   }
   // how lit the lamps are, 0 by day to 1 at night
   setLamps(k) {
-    if (k > 0 && !this.isCity && this.lampField) { setLightField(this.lampField()); this.lampField = null; }
-    LAMPS.k.value = this.isCity ? 0 : LAMP_POWER * k;
+    if (k > 0 && this.lampField) { setLightField(this.lampField()); this.lampField = null; }
+    LAMPS.k.value = this.isCity && !this.townLit ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }
 
@@ -1295,6 +1302,19 @@ export class Scene3D {
     };
     put(F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
     put(F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
+  }
+
+  // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
+  // frame once the spot is on screen: each brings shaders to compile, and all at once they held up the first picture.
+  buildTown(town) {
+    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture'].map((f) => () => this[f](town));
+    this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
+  }
+  raiseTown() {
+    const had = this.L.children.length;
+    this.townSteps.shift()();
+    for (const o of this.L.children.slice(had)) lampAll(o);
+    if (this.shadowCache) this.shadowCache.invalidate();
   }
 
   // Traffic signals (pole, mast arm over the lanes, signal head with a lit lens) and stop signs.
@@ -1587,8 +1607,7 @@ export class Scene3D {
     if (this._ao && this._ao.world === world) { if (this._ao.sig !== sig) this.reshadow(sun, sig); return this._ao; }
     if (this._ao) this._ao.tex.dispose();
     // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
-    this.blocks = cityBlocks(world);
-    const b = bakeWorldLight(world, sun, { height: withBuildings((x, z) => world.height(x, z), this.blocks.near) });
+    const b = bakeWorldLight(world, sun, { height: withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near) });
     const tex = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     this._ao = { world, tex, half: b.half, grid: b.grid, data: b.data, sig };
@@ -1605,15 +1624,19 @@ export class Scene3D {
     const w = this.world, T = 10, N = Math.ceil(w.size / T), res = 0.25;
     const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
     const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
-    const asphalt = withAO(new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
-    const flatA = [], flatC = [], detail = { pos: [], nor: [], uv: [], idx: [], wood: [] };
+    // (with streets drawn on it, what's between them is paving, not one endless road)
+    const asphalt = withAO(new THREE.MeshStandardMaterial(this.townLit ? { map: concreteTex(), color: 0xa39d92, roughness: 0.95 } : { map: asphaltTex(), roughness: 0.95 }), this.ao);
+    const flatA = [], flatC = [], parts = new Map();
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
       let bumpy = false;
       for (let a = 0; a <= T && !bumpy; a += 0.5) for (let b = 0; b <= T; b += 0.5) if (Math.abs(hb(x0 + a, z0 + b)) > 1e-4) { bumpy = true; break; }
       if (!bumpy) { (w.spotAt(x0 + T / 2, z0 + T / 2) ? flatC : flatA).push([x0, z0]); continue; }
-      const n = Math.round(T / res) + 1, base = detail.pos.length / 3;
+      // in 60 m pieces, so only the ramps in view are drawn (as one mesh it was 1.6 million triangles every frame)
+      const pk = Math.floor(x0 / 60) * 1000 + Math.floor(z0 / 60);
+      if (!parts.has(pk)) parts.set(pk, { pos: [], nor: [], uv: [], idx: [], wood: [] });
+      const detail = parts.get(pk), n = Math.round(T / res) + 1, base = detail.pos.length / 3;
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
         const x = x0 + a * res, z = z0 + b * res, y = hb(x, z);
         detail.pos.push(x, y, z);
@@ -1622,10 +1645,7 @@ export class Scene3D {
         detail.uv.push(x / 4, z / 4);
         detail.wood.push(isWoodAt(w, x, z) ? 1 : 0);
       }
-      for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
-        const p = base + a * n + b;
-        detail.idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n);
-      }
+      flatPatches(detail, base, n);
     }
     const flatGeo = (tiles, uvScale) => {
       const pos = [], uv = [], idx = [];
@@ -1643,13 +1663,16 @@ export class Scene3D {
     const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; this.L.add(m); return m; };
     add(flatGeo(flatA, 10), asphalt);
     add(flatGeo(flatC, 4), concrete);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(detail.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(detail.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(detail.uv, 2));
-    g.setAttribute('wood', new THREE.Float32BufferAttribute(detail.wood, 1));
-    g.setIndex(detail.idx);
-    const dm = add(g, park); dm.castShadow = true;
+    for (const raw of parts.values()) {
+      const detail = dropUnused(raw);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(detail.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(detail.nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(detail.uv, 2));
+      g.setAttribute('wood', new THREE.Float32BufferAttribute(detail.wood, 1));
+      g.setIndex(detail.idx);
+      const dm = add(g, park); dm.castShadow = true;
+    }
     // far ground beyond the city so the horizon isn't a cliff
     const far = new THREE.Mesh(new THREE.RingGeometry(w.size * 0.98, 1600, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x24222c, roughness: 1 }));
     far.position.y = -0.02; this.L.add(far);
@@ -1875,6 +1898,7 @@ export class Scene3D {
       });
       barrel.castShadow = cap.castShadow = true; this.L.add(barrel, cap, legs);
     }
+    if (this.townLit) return;                        // (its own street lamps: buildTown)
     // street lamps along the main avenues
     const lampGeo = new THREE.CylinderGeometry(0.08, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.3, 10, 8);
     const lampMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22 }), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
@@ -2011,7 +2035,9 @@ export class Scene3D {
     if (q.key !== this.shadowKey) { this.shadowKey = q.key; this.shadowCache.invalidate(); }
   }
 
-  render() { if (this.signalTick) this.signalTick(Date.now());
+  render() {
+    if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
+    if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;

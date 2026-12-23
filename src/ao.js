@@ -23,9 +23,9 @@ const STEPS = [0.5, 1, 1.75, 2.75, 4, 5.5];    // metres out along each directio
 export function aoFromGrid(g, { strength = 0.75, falloff = 0.12 } = {}) {
   const { h, n, cell } = g;
   const out = new Float32Array(n * n);
-  const dx = [], dz = [];
-  for (let k = 0; k < DIRS; k++) { const a = (k / DIRS) * Math.PI * 2; dx.push(Math.cos(a)); dz.push(Math.sin(a)); }
-  const steps = STEPS.map((d) => ({ d, w: 1 / (1 + falloff * d * d) }));
+  // the cells each direction looks at, as offsets (half a cell rounds up, whichever side of it the sine lands)
+  const S = STEPS.length, oi = new Int32Array(DIRS * S), oj = new Int32Array(DIRS * S), d2 = STEPS.map((d) => d * d), w = STEPS.map((d) => 1 / (1 + falloff * d * d));
+  for (let k = 0; k < DIRS; k++) { const a = (k / DIRS) * Math.PI * 2; for (let q = 0; q < S; q++) { oi[k * S + q] = Math.round((Math.cos(a) * STEPS[q]) / cell + 1e-9); oj[k * S + q] = Math.round((Math.sin(a) * STEPS[q]) / cell + 1e-9); } }
   // most of the city is open flat ground: skip every cell with nothing higher within reach
   const top = maxFilter(h, n, Math.ceil(STEPS[STEPS.length - 1] / cell));
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -34,12 +34,12 @@ export function aoFromGrid(g, { strength = 0.75, falloff = 0.12 } = {}) {
     let sum = 0;
     for (let k = 0; k < DIRS; k++) {
       let best = 0;
-      for (const s of steps) {
-        const ii = Math.round(i + (dx[k] * s.d) / cell), jj = Math.round(j + (dz[k] * s.d) / cell);
+      for (let q = 0; q < S; q++) {
+        const ii = i + oi[k * S + q], jj = j + oj[k * S + q];
         if (ii < 0 || jj < 0 || ii >= n || jj >= n) break;
         const rise = h[jj * n + ii] - c;
         if (rise <= 0) continue;
-        const sinA = (rise / Math.hypot(rise, s.d)) * s.w;
+        const sinA = (rise / Math.sqrt(rise * rise + d2[q])) * w[q];
         if (sinA > best) best = sinA;
       }
       sum += best;
@@ -49,33 +49,27 @@ export function aoFromGrid(g, { strength = 0.75, falloff = 0.12 } = {}) {
   return out;
 }
 
-// the highest value within r cells (square window), separable: rows then columns
-function maxFilter(a, n, r) {
-  const t = new Float32Array(a.length), o = new Float32Array(a.length);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    let m = -Infinity; for (let q = Math.max(0, i - r); q <= Math.min(n - 1, i + r); q++) if (a[j * n + q] > m) m = a[j * n + q];
-    t[j * n + i] = m;
-  }
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    let m = -Infinity; for (let q = Math.max(0, j - r); q <= Math.min(n - 1, j + r); q++) if (t[q * n + i] > m) m = t[q * n + i];
-    o[j * n + i] = m;
-  }
+// the highest value within r cells (square window), separable: along each row, then down the columns. Running
+// maxima over blocks of the window's length (van Herk), so the cost doesn't grow with r.
+export function maxFilter(a, n, r) {
+  const L = 2 * r + 1, N = n + 2 * r, t = new Float32Array(a.length), o = new Float32Array(a.length);
+  const v = new Float32Array(N).fill(-Infinity), fwd = new Float32Array(N), back = new Float32Array(N);
+  const pass = (src, dst, at, step) => {
+    for (let i = 0; i < n; i++) v[i + r] = src[at + i * step];
+    for (let i = 0; i < N; i++) fwd[i] = i % L && fwd[i - 1] > v[i] ? fwd[i - 1] : v[i];
+    for (let i = N - 1; i >= 0; i--) back[i] = (i + 1) % L && i + 1 < N && back[i + 1] > v[i] ? back[i + 1] : v[i];
+    for (let i = 0; i < n; i++) { const p = back[i], q = fwd[i + L - 1]; dst[at + i * step] = p > q ? p : q; }
+  };
+  for (let j = 0; j < n; j++) pass(a, t, j * n, 1);
+  for (let i = 0; i < n; i++) pass(t, o, i, n);
   return o;
 }
 
-// a light 3x3 blur so cell edges don't show as stair steps on the ground
+// a light 3x3 blur so cell edges don't show as stair steps on the ground: 1 2 1 along the rows, then the columns
 export function blur(a, n) {
-  const o = new Float32Array(a.length);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    let s = 0, c = 0;
-    for (let b = -1; b <= 1; b++) for (let q = -1; q <= 1; q++) {
-      const ii = i + q, jj = j + b;
-      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
-      const w = q === 0 && b === 0 ? 4 : q === 0 || b === 0 ? 2 : 1;
-      s += a[jj * n + ii] * w; c += w;
-    }
-    o[j * n + i] = s / c;
-  }
+  const t = new Float64Array(a.length), o = new Float32Array(a.length), W = (i) => (i === 0 || i === n - 1 ? 3 : 4);
+  for (let j = 0; j < n; j++) for (let i = 0, k = j * n; i < n; i++, k++) t[k] = (i ? a[k - 1] : 0) + 2 * a[k] + (i < n - 1 ? a[k + 1] : 0);
+  for (let j = 0; j < n; j++) for (let i = 0, k = j * n; i < n; i++, k++) o[k] = ((j ? t[k - n] : 0) + 2 * t[k] + (j < n - 1 ? t[k + n] : 0)) / (W(i) * W(j));
   return o;
 }
 
@@ -110,16 +104,21 @@ export function sunShadow(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
   const m = Math.ceil(n / step), lo = new Float32Array(m * m);
   const dx = (sx / flat) / cell, dz = (sz / flat) / cell;    // cells per metre along the ground
   const ds = cell;                                            // march one cell (in metres) at a time
+  // the highest thing in and around each block of cells: where the ray is already over it, it can jump a block
+  const B = 16, bn = Math.ceil(n / B), peak = new Float32Array(bn * bn).fill(-Infinity);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = ((j / B) | 0) * bn + ((i / B) | 0), v = h[j * n + i]; if (v > peak[k]) peak[k] = v; }
+  const over = maxFilter(peak, bn, 1), jump = B - 1;
   for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
     const ci = Math.min(n - 1, i * step), cj = Math.min(n - 1, j * step);
     const h0 = h[cj * n + ci] + 0.05;
     let lit = 1;
-    for (let d = ds; d <= reach; d += ds) {
+    for (let q = 1, d = ds; d <= reach; q++, d = q * ds) {
       const ray = h0 + d * rise;
       if (ray > top) break;
       const ii = Math.round(ci + dx * d), jj = Math.round(cj + dz * d);
       if (ii < 0 || jj < 0 || ii >= n || jj >= n) break;
       if (h[jj * n + ii] > ray) { lit = shade; break; }
+      if (over[((jj / B) | 0) * bn + ((ii / B) | 0)] <= ray) q += jump;
     }
     lo[j * m + i] = lit;
   }

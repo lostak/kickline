@@ -49,8 +49,17 @@ try {
   const crowd = await k(() => { const v = window.__kickline.scene.people; return { meshes: v.root.children.length, n: v.mesh.count, folk: window.__kickline.folk.folk.length }; });
   assert.ok(crowd.meshes === 2 && crowd.n === crowd.folk && crowd.folk <= 12, JSON.stringify(crowd));
   // roll right into one: they shout and jump back, you lose your speed but stay on the board
-  await k(() => { const K = window.__kickline, w = K.folk.folk.find((q) => !q.hop) || K.folk.folk[0], s = K.s, x = w.x - w.dx * 0.3, z = w.z - w.dz * 0.3; document.getElementById('toast').textContent = ''; s.pos = { x, y: K.level.world.height(x, z), z }; s.yaw = Math.atan2(w.dx, w.dz); s.vel = { x: w.dx * 5, y: 0, z: w.dz * 5 }; s.bail = 0; s.grounded = true; s.air = null; s.grind = null; s.manual = null; window.__who = w; });
-  await page.waitForFunction(() => /Watch it|Hey|Sorry/.test(document.getElementById('toast').textContent), null, { timeout: 30000 });
+  // (aimed at one of them at a time: the one picked may step off the curb or round a corner just then)
+  let hit = false;
+  for (let n = 0; n < 12 && !hit; n++) {
+    await k((n2) => {
+      const K = window.__kickline, all = K.folk.folk.filter((q) => !q.hop && Number.isFinite(q.x)), w = all[n2 % all.length], s = K.s; if (!w) return;
+      const x = w.x - w.dx * 0.3, z = w.z - w.dz * 0.3; document.getElementById('toast').textContent = '';
+      Object.assign(s, { pos: { x, y: K.level.world.height(x, z), z }, yaw: Math.atan2(w.dx, w.dz), vel: { x: w.dx * 5, y: 0, z: w.dz * 5 }, bail: 0, grounded: true, air: null, grind: null, manual: null }); window.__who = w;
+    }, n);
+    hit = await page.waitForFunction(() => /Watch it|Hey|Sorry/.test(document.getElementById('toast').textContent), null, { timeout: 6000 }).then(() => true, () => false);
+  }
+  assert.ok(hit, 'rolling into somebody gets a shout');
   const met = await k(() => ({ alarm: window.__who.alarm, bail: window.__kickline.s.bail, v: Math.hypot(window.__kickline.s.vel.x, window.__kickline.s.vel.z) }));
   assert.ok(met.alarm > 0.2 && met.bail <= 0 && met.v < 3.5, JSON.stringify(met));
 

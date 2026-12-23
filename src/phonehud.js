@@ -17,6 +17,14 @@ export function goalLine({ kind, done = 0, total = 0 } = {}) {
   return kind === 'stars' ? '★'.repeat(n) + '☆'.repeat(total - n) : `${n}/${total} goals`;
 }
 
+// The combo line on a phone: a long line ran to five rows across the middle of the view and in under the
+// tools, so only its newest tricks are written and the rest are counted: "+4 · Ollie + Smith Grind + Ollie".
+export const COMBO_SHOWN = 3;
+export function comboTail(label, n = COMBO_SHOWN) {
+  const t = label ? label.split(' + ') : [];
+  return t.length > n ? `+${t.length - n} · ${t.slice(-n).join(' + ')}` : label;
+}
+
 // When the goals card is open. It opens for READ_MS when a run starts or a goal is ticked off; a tap
 // opens it for good, or folds it at once.
 export class GoalCard {

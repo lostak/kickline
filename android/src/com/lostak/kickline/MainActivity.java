@@ -257,12 +257,16 @@ public class MainActivity extends Activity {
 
     void showBanner(String text, View.OnClickListener tap) {
         runOnUiThread(() -> {
-            if (text == null) { banner.setVisibility(View.GONE); return; }
-            banner.setText(text);
-            banner.setOnClickListener(tap);
-            banner.setVisibility(View.VISIBLE);
+            bannerOn = text != null;
+            if (bannerOn) { banner.setText(text); banner.setOnClickListener(tap); }
+            drawBanner();
         });
     }
+
+    // The banner lies over the bottom of the page, where the Ollie button is: never while skating.
+    // The page says when a run starts and ends (Bridge.playing).
+    boolean bannerOn, playing;
+    void drawBanner() { banner.setVisibility(bannerOn && !playing ? View.VISIBLE : View.GONE); }
 
     String insetsJson() {
         float d = getResources().getDisplayMetrics().density;
@@ -301,6 +305,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void checkNow() { updater.checkFromButton(); }
         @JavascriptInterface public void installNow() { updater.installNow(); }
         @JavascriptInterface public String updateInfo() { return updater.infoJson(); }
+        @JavascriptInterface public void playing(boolean on) { runOnUiThread(() -> { playing = on; drawBanner(); }); }
         @JavascriptInterface public String insets() { return insetsJson(); }
     }
 }
