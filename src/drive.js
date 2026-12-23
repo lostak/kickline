@@ -172,15 +172,49 @@ export class Traffic {
   make(i) {
     return { ...carLook(this.seed, i), x: 0, z: 0, dx: 0, dz: 1, v: 0, brake: false, grow: 1, segs: [], s: 0, prev: null, held: [], stuck: 0, waited: 0, blocked: null };
   }
-  // carry on with somebody else's cars (net/street.js) from where they are
+  // carry on with somebody else's cars (net/street.js) from where they are: along a street, or halfway round a
+  // corner (those used to vanish and turn up streets away, one car in eight)
   adopt(cars, seed) {
     for (const c of this.cars) this.free(c); this.cars = []; this.seed = seed;
-    cars.forEach((q) => {
-      const c = this.make(q.id); let best = null, bd = 5;
-      for (const a of this.net.arcs) { const p0 = a.lane.pts[0], p1 = a.lane.pts[a.lane.pts.length - 1]; if (Math.hypot(p0.x - q.x, p0.z - q.z) > a.lane.len + 8 && Math.hypot(p1.x - q.x, p1.z - q.z) > a.lane.len + 8) continue; for (let s = 1; s < a.lane.len - 1; s += 2) { const p = at(a.lane, s), d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd && p.dx * q.dx + p.dz * q.dz > 0.6) { bd = d; best = { a, s }; } } }
-      if (best && !this.cars.some((o) => o.segs[0].arc === best.a && Math.abs(o.s - best.s) < (o.len + c.len) / 2 + 0.5)) { c.segs = [{ tr: best.a.lane, arc: best.a }]; c.s = best.s; c.v = q.v; this.plan(c); this.pose(c); this.cars.push(c); }
-      else if (this.place(c, NEAR)) this.cars.push(c);
-    });
+    const lost = [];
+    for (const q of cars) {
+      const c = this.make(q.id), way = this.wayAt(q);
+      if (way) {
+        // (two in one spot were squeezing past each other in a jam: they go on doing that)
+        if (this.cars.some((o) => o.segs[0].arc === way.seg.arc && o.segs[0].from === way.seg.from && Math.abs(o.s - way.s) < (o.len + c.len) / 2 + 0.3)) c.ghost = 4;
+        c.segs = way.seg.turn ? [way.seg, { tr: way.seg.arc.lane, arc: way.seg.arc }] : [way.seg]; c.prev = way.prev; c.s = way.s; c.v = q.v;
+        // to the centimetre: slide it along until the car itself, not a point on its line, is where it was
+        const gap = () => { this.pose(c); return Math.hypot(c.x - q.x, c.z - q.z); }, L = way.seg.tr.len - 0.01;
+        this.plan(c);
+        for (let step = 1, d = gap(); step > 0.01; step /= 2) for (const k of [-step, step]) for (;;) { const s0 = c.s; c.s = Math.max(0, Math.min(L, s0 + k)); const e = gap(); if (e < d - 1e-6) d = e; else { c.s = s0; break; } }
+        this.pose(c); this.cars.push(c);
+        // the junction it's in is taken, also with only the nose or the tail in it
+        const hold = (seg) => { if (seg && seg.shared && !c.held.includes(seg.node)) { seg.node.using.push({ car: c, seg }); c.held.push(seg.node); } };
+        if (way.seg.turn) hold(way.seg); else { if (c.s < c.len / 2) hold(way.out); if (way.seg.tr.len - c.s < c.len / 2) hold(c.segs[1]); }
+      } else lost.push(c);
+    }
+    for (const c of lost) if (this.place(c, NEAR)) this.cars.push(c);      // (once everybody else has their spot)
+  }
+  // the lane or the turn that somebody at q, heading that way, is on
+  wayAt(q) {
+    let best = null;
+    const look = (seg, prev) => { const T = seg.tr; for (let s = 0; s < T.len; s += Math.min(1, T.len / 4)) { const p = at(T, s), d = Math.hypot(p.x - q.x, p.z - q.z), cos = p.dx * q.dx + p.dz * q.dz, cost = d + 5 * (1 - cos); if (d < 5 && cos > 0.5 && (!best || cost < best.cost)) best = { seg, s, prev, cost }; } };
+    const behind = (a) => track(slice(a.lane, Math.max(0, a.lane.len - 8), a.lane.len));
+    const nodes = new Set();
+    for (const a of this.net.arcs) {
+      const p0 = a.start, p1 = a.end, reach = a.lane.len + 40;
+      if (Math.hypot(p0.x - q.x, p0.z - q.z) > reach && Math.hypot(p1.x - q.x, p1.z - q.z) > reach) continue;
+      look({ tr: a.lane, arc: a }, null); nodes.add(a.to);
+    }
+    for (const n of nodes) if (Math.hypot(n.x - q.x, n.z - q.z) < 45) for (const a of n.in) for (const b of n.out) if (b !== a.rev) look(this.turn(a, b), behind(a));
+    // just out of a corner: the back axle is still in it
+    if (best && !best.seg.turn && best.s < 4) { const b = best.seg.arc; let near = Infinity; for (const a of b.from.in) if (b !== a.rev) { const seg = this.turn(a, b), t = seg.tr, p = at(t, Math.max(0, t.len + best.s - 3)), d = Math.hypot(p.x - (q.x - q.dx * 1.5), p.z - (q.z - q.dz * 1.5)); if (d < near) { near = d; best.prev = t; best.out = seg; } } }
+    return best;
+  }
+  // the way from the end of one street, through the junction, onto another
+  turn(a, b) {
+    const n = a.to, tr = track(turnPath(a.end, b.start)), turn = Math.acos(Math.max(-1, Math.min(1, a.end.dx * b.start.dx + a.end.dz * b.start.dz)));
+    return { tr, turn: true, node: n, arc: b, from: a, shared: n.arms > 2 || turn > 0.45, vmax: turn < 0.15 ? Infinity : Math.max(2.6, Math.sqrt((2.4 * tr.len) / turn)) };
   }
   // put a car on a street: likelier on busy ones and near the park, never on top of somebody
   place(c, clear) {
@@ -204,8 +238,7 @@ export class Traffic {
       let opts = n.out.filter((b) => b !== a.rev); if (!opts.length) return;
       const w = opts.map((b) => { const cos = b.start.dx * a.end.dx + b.start.dz * a.end.dz; return (cos > 0.7 ? 4 : cos < -0.75 ? 0.05 : 1) * (b.major ? 1.6 : 1); }); let k = this.rand() * w.reduce((x, y) => x + y, 0), i = 0;
       while (i < w.length - 1 && (k -= w[i]) > 0) i++;
-      const b = opts[i], tr = track(turnPath(a.end, b.start)), turn = Math.acos(Math.max(-1, Math.min(1, a.end.dx * b.start.dx + a.end.dz * b.start.dz)));
-      c.segs.push({ tr, turn: true, node: n, arc: b, from: a, shared: n.arms > 2 || turn > 0.45, vmax: turn < 0.15 ? Infinity : Math.max(2.6, Math.sqrt((2.4 * tr.len) / turn)) }, { tr: b.lane, arc: b });
+      const b = opts[i]; c.segs.push(this.turn(a, b), { tr: b.lane, arc: b });
     }
   }
   // a point s metres along from the start of where the car is now (behind it too, for the back axle)

@@ -71,10 +71,30 @@ test('the host leaves: one other rider takes over within seconds and the cars dr
   H.on = false; const t0 = N.now; N.run(9); const heads = [K, Z].filter((p) => p.from == null); assert.equal(heads.length, 1, 'one of them runs it'); const T = heads[0], F = T === K ? Z : K;
   assert.equal(F.from, T.id); assert.ok(T.took - t0 < GONE + 500); assert.equal(T.cars.cars.length, T.before.length);
   // the cars it took over were set down where they stood
-  const R = new Traffic(roads, { count: 18, seed: 5 }); R.adopt(T.before, 77); let kept = 0; for (const b of T.before) { const c = R.cars.find((q) => q.id === b.id); assert.ok(c); if (dist(b, c) < 5) kept++; assert.equal(c.colour, carLook(77, b.id).colour); } assert.ok(kept / T.before.length > 0.8, `${kept} of ${T.before.length} cars`);
+  const R = new Traffic(roads, { count: 18, seed: 5 }); R.adopt(T.before, 77); let kept = 0; for (const b of T.before) { const c = R.cars.find((q) => q.id === b.id); assert.ok(c); if (dist(b, c) < 1) kept++; assert.equal(c.colour, carLook(77, b.id).colour); } assert.equal(kept, T.before.length, `${kept} of ${T.before.length} cars`);
   const P = new People(walks, { count: 22, seed: 5 }); P.adopt(T.beforeFolk, 78); let same = 0; for (const b of T.beforeFolk) { const w = P.folk.find((q) => q.id === b.id); if (w && dist(b, w) < 0.01) same++; if (w) assert.deepEqual(w.look, personLook(78, b.id).look); } assert.ok(same / T.beforeFolk.length > 0.85, `${same} of ${T.beforeFolk.length} people`);
   // the old host comes back after a pause: it joins theirs, nothing jumps back
   H.on = true; H.since = N.now; N.run(3); assert.deepEqual([H.from, T.from, F.from], [T.id, null, T.id]);
+});
+
+// Dec 23 2026: one car in eight (every other one caught halfway round a corner) vanished at a hand-over and
+// turned up streets away, up to 240 m off.
+test('at a hand-over no car moves, wherever it is: on a street, round a corner or half out of one', () => {
+  const roads = roadNet(L.roads, { R: L.world.size - 8, left: drivesLeft(d.lat, d.lon), signals: L.traffic.signals, signs: L.traffic.signs });      // (its own: the others leave cars standing in theirs)
+  const T = new Traffic(roads, { count: 18, seed: 3 }); let corner = 0, n = 0, worst = 0, turn = 0;
+  for (let k = 0; k < 60; k++) {
+    for (let i = 0; i < 150; i++) T.step(1 / 30, { t: 1e6 + k * 5000 + i * 33 });
+    const R = new Traffic(roads, { count: 18, seed: 9 });
+    R.adopt(T.cars.map((c) => ({ id: c.id, x: c.x, z: c.z, dx: c.dx, dz: c.dz, v: c.v })), 5);
+    for (const c of T.cars) {
+      const q = R.cars.find((o) => o.id === c.id); n++; if (c.segs[0].turn) corner++; assert.ok(q);
+      worst = Math.max(worst, dist(q, c)); turn = Math.max(turn, Math.acos(Math.min(1, q.dx * c.dx + q.dz * c.dz)) * 180 / Math.PI); assert.equal(q.v, c.v);
+      if (q.segs[0].turn && q.segs[0].shared) assert.ok(q.segs[0].node.using.some((u) => u.car === q), 'it holds the junction it is in');
+    }
+    for (const c of R.cars) R.free(c);              // (both drive on the one road network here)
+  }
+  assert.ok(n > 1000 && corner > 100, `${corner} of ${n} round a corner`);
+  assert.ok(worst < 0.6 && turn < 20, `moved ${worst.toFixed(2)} m, turned ${turn.toFixed(0)} degrees at most`);
 });
 
 test('starting at the same moment settles on one host, whoever is quicker', () => {
