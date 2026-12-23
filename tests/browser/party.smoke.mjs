@@ -46,6 +46,9 @@ async function open(ctx, hash, name) {
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
   await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
+  // ask on a timer: by default a wait asks once a drawn frame, and with three tabs drawing in software one of
+  // them went most of a minute without a frame, what it waited for long since true
+  const ask = page.waitForFunction.bind(page); page.waitForFunction = (fn, arg, o) => ask(fn, arg, { polling: 100, ...o });
   return page;
 }
 async function setup(ctx, name) {
@@ -304,9 +307,7 @@ try {
   // the next set, with nobody racing its clock while the phone tries every screen size (a slow machine used
   // up the whole go on that when it came first)
   await setP.waitForFunction(() => /Your set/.test(document.getElementById('skBar').textContent) && window.__kickline.crew.skate('land', 'Heelflip'), null, { timeout: 60000 });
-  // (asked on a timer: by default the question waits for a frame, and with three tabs drawing in software this
-  // one went most of a minute without, the set already up on its screen)
-  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 60000, polling: 100 });
+  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 60000 });
   for (const [w, h] of [[360, 740], [412, 923], [915, 412], [740, 360]]) {
     await C.setViewportSize({ width: w, height: h }); await C.waitForTimeout(700);
     if (process.env.SHOT) await C.screenshot({ path: `${process.env.SHOT}-${w}.png` });
@@ -327,7 +328,7 @@ try {
   // what every tab thinks is going on: a bare "Timeout" from a slow machine says nothing
   for (const c of browser.contexts()) for (const p of c.pages()) console.log('tab', await p.evaluate(() => {
     const c2 = window.__kickline && window.__kickline.crew, q = c2 && c2.party; if (!q) return 'no party';
-    const r = q.roundState(); return JSON.stringify({ me: q.me.id, view: window.__kickline.g.view, hidden: document.hidden, link: q.status, at: q.at, v: q.state && q.state.v, leader: q.leaderId, took: q.state && q.state.took, place: q.place && q.place.seq, opts: q.opts, members: q.members().map((m) => [m.id, m.at]), round: r && { ...r, results: undefined }, tag: document.getElementById('crewTag').textContent, bar: document.getElementById('skBar').textContent, panel: !document.getElementById('crew').classList.contains('hide') });
+    const r = q.roundState(); return JSON.stringify({ me: q.me.id, view: window.__kickline.g.view, hidden: document.hidden, link: q.status, at: q.at, v: q.state && q.state.v, leader: q.leaderId, took: q.state && q.state.took, place: q.place && q.place.seq, opts: q.opts, members: q.members().map((m) => [m.id, m.at]), round: r && { ...r, results: undefined }, tag: document.getElementById('crewTag').textContent, links: c2.session && c2.session.links().map((l) => [l.id, l.route, l.stale]), bar: document.getElementById('skBar').textContent, panel: !document.getElementById('crew').classList.contains('hide') });
   }).catch((x) => String(x)));
   throw e;
 } finally {
