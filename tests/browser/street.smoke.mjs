@@ -73,7 +73,12 @@ try {
   // where Ana's cars and people have been, and what Bo sees a moment later
   await k(A, () => { window.__h = []; const K = window.__kickline, f = (a) => a.map((q) => [q.x, q.z]); setInterval(() => { window.__h.push({ t: Date.now(), c: f(K.cars.cars), p: f(K.folk.folk) }); if (window.__h.length > 120) window.__h.shift(); }, 60); });
   await B.waitForTimeout(3500);
-  const see = await k(B, () => { const s = window.__kickline.crew.session.street, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]); return { c: f(s.cars), p: f(s.folk), drawn: [window.__kickline.scene.traffic.body.count, window.__kickline.scene.people.mesh.count] }; });
+  // Looked at while Ana's news comes on time, right after a step drawn between two pieces of it. When her tab stalls (a
+  // busy runner, seen Dec 23 2026) Bo's cars roll on up to 0.4 s by themselves, on purpose, and are metres off till she is back.
+  await k(B, () => { const s = window.__kickline.crew.session.street, step = s.step, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]);
+    s.step = function (...a) { step.apply(this, a); const n = this.snaps.findIndex((q) => q.t > this.play); if (!window.__see && n > 0 && this.snaps[n].t - this.snaps[n - 1].t < 700) window.__see = { c: f(this.cars), p: f(this.folk) }; }; });
+  await B.waitForFunction(() => window.__see, null, { timeout: T, polling: 50 });
+  const see = await k(B, () => ({ ...window.__see, drawn: [window.__kickline.scene.traffic.body.count, window.__kickline.scene.people.mesh.count] }));
   const host = await k(A, () => ({ h: window.__h, c: window.__kickline.cars.cars.map((q) => q.colour), p: window.__kickline.folk.folk.map((q) => q.look.top) }));
   assert.ok(see.c.length >= 8 && see.c.length === host.c.length && see.p.length === host.p.length && see.p.length >= 6, `${see.c.length}/${host.c.length} cars, ${see.p.length}/${host.p.length} people`);
   assert.deepEqual(see.drawn, [see.c.length, see.p.length]); assert.deepEqual(see.c.map((q) => q[2]), host.c, 'the same cars'); assert.deepEqual(see.p.map((q) => q[2]), host.p, 'the same people');

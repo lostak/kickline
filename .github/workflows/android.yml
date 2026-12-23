@@ -95,7 +95,9 @@ jobs:
             prev=$(git log origin/main --format=%H -n2 -- android/release/Kickline.apk | tail -1)
             git show $prev:android/release/Kickline.apk > /tmp/upd/old.apk
             git show $prev:android/release/version.json 2>/dev/null || echo "(1.0.1 had no version.json in android/release)"
-            curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/upd/live.json
+            # publishing replaces version.json, so for a moment there is none (seen Dec 23 2026: an empty file): ask again
+            for i in $(seq 1 24); do curl -sfL -o /tmp/upd/live.json https://github.com/lostak/kickline/releases/download/android/version.json && jq -e .versionCode /tmp/upd/live.json && break; sleep 5; done
+            jq -e .versionCode /tmp/upd/live.json >/dev/null || { echo "no live version.json after 2 min"; exit 1; }
           fi
           ls -la /tmp/upd
       - name: Enable KVM
