@@ -24,9 +24,13 @@ const srv = createServer(async (q, r) => {
   if (p.endsWith('/')) p += 'index.html';
   try {
     let b = await readFile(p);
-    // turns of 10 minutes, not 45 s: with three games on one slow machine a turn ran out between two of this
-    // file's own steps (what happens when it does run out is in skate.accuracy, on a clock it controls)
-    if (p.endsWith('skate.js')) { const t = String(b); b = t.replace('SET_MS = 45000, MATCH_MS = 45000', 'SET_MS = 600000, MATCH_MS = 600000'); assert.notEqual(b, t, 'the turn length moved'); }
+    // Two of the game's clocks run slower here: three games on one slow machine fall quiet for seconds at a time.
+    // A turn lasts 10 minutes, not 45 s, or it ran out between two of this file's own steps; a tab counts as gone
+    // after a minute, not 5 s, or the lead hopped to another mid-check. (Turns running out and leaders going
+    // quiet are in skate.accuracy and party.accuracy, on clocks those control. Closing a tab still says goodbye.)
+    for (const [file, was, now] of [['skate.js', 'SET_MS = 45000, MATCH_MS = 45000', 'SET_MS = 600000, MATCH_MS = 600000'], ['transport.js', 'p.seen > 5000', 'p.seen > 60000']]) {
+      if (p.endsWith(join('net', file))) { const t = String(b); b = t.replace(was, now); assert.notEqual(b, t, `${file}: "${was}" moved`); }
+    }
     r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b);
   } catch (e) { r.writeHead(404); r.end(); if (e.code === 'ERR_ASSERTION') throw e; }
 });
@@ -213,7 +217,7 @@ try {
   await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD
   await C.setViewportSize({ width: 412, height: 923 });
   await C.goto(`${origin}/#party/${code}`, { waitUntil: 'commit' });
-  await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 90000 });
+  await C.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2; }, null, { timeout: 180000 });
   // the newest of three software-GL tabs on two cores can wait a long time for a frame: put it in
   // front (as a real phone would be) before tapping, and give the tap time to find it stable
   await C.bringToFront();
