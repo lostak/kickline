@@ -34,16 +34,20 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 // on the dev container at 4x). Measured Dec 18 on the dev container (3 runs each), then ~1.5x headroom.
 //   boot: link opened -> loading screen (modules parsed, game built)
 //   load: loading screen -> level data ready (downloads, decoding, assembling the level)
-//   play: loading screen -> first frame of skating (includes the first frame's software-GL draw)
+//   play: loading screen -> first frame of skating, less the time spent on software GL: waiting in WebGL calls
+//         and for the shaders to compile (printed as `gl`). That part doesn't go by the CPU's speed: the same
+//         build measured 14 to 21 units on hosted runners, and 15 here every time (Dec 23 2026). What it
+//         stands for is held by numbers that are the same everywhere: PROGRAMS compiled before you skate
 //   setLevel: building the 3D scene; longest: the longest main-thread stall while loading
 // Dec 18 dev container (after #108): baked boot 2.9 / load 5.7 / play 12.7 / setLevel 2.3 / longest 3.6;
 // cold boot 2.8 / load 10.3 / play 18.3 / setLevel 2.3 / longest 3.5. Before #106, baked load was 14
 // and longest 7.5 (a 1 s start-up stall the downloads waited behind). longest now includes the shader
 // compile in Scene3D.prepare (one block here: software GL has no parallel compile).
 export const BUDGET = {
-  baked: { boot: 5, load: 9, play: 20, setLevel: 4, longest: 5.5 },
-  cold: { boot: 5, load: 16, play: 28, setLevel: 4, longest: 5.5 },
+  baked: { boot: 5, load: 9, play: 18, setLevel: 4, longest: 5.5 },
+  cold: { boot: 5, load: 16, play: 24, setLevel: 4, longest: 5.5 },
 };
+export const PROGRAMS = 30;           // shader programs compiled behind the loading screen (27 on Dec 23 2026)
 export const OVERPASS_DELAY = 600;   // ms per Overpass answer in the cold run
 // a phone's connection: one shared 12 Mbit/s link with 60 ms round trips; tiles take the link one after
 // another at their real-world sizes (Esri JPEG ~25 KB, Terrarium PNG ~110 KB, vector tile ~60 KB)
@@ -156,7 +160,14 @@ async function run(browser, which) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.addInitScript(() => {
     localStorage.setItem('kickline.tutorialDone', '1');
-    const T0 = performance.now(), lt = (window.__lt = { marks: {}, long: [], setLevel: 0 });
+    const T0 = performance.now(), lt = (window.__lt = { marks: {}, long: [], setLevel: 0, gl: [], prep: null });
+    // the time the page sits waiting in WebGL calls is this machine's software GL, which no phone has (only
+    // the calls that wait for an answer: the rest just queue up, and there are thousands)
+    const GL = WebGL2RenderingContext.prototype;
+    for (const name of ['getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'getActiveUniform', 'getActiveAttrib', 'getUniformLocation', 'getAttribLocation', 'getUniformBlockIndex', 'getParameter', 'getError', 'checkFramebufferStatus', 'readPixels', 'finish', 'clientWaitSync']) {
+      const f = GL[name];
+      GL[name] = function (...a) { const t = performance.now(), r = f.apply(this, a), ms = performance.now() - t; if (ms > 0 && !lt.marks.firstFrame) lt.gl.push([t - T0, ms]); return r; };
+    }
     const mark = (k) => { if (!(k in lt.marks)) lt.marks[k] = performance.now() - T0; };
     new PerformanceObserver((l) => { for (const e of l.getEntries()) lt.long.push([e.startTime - T0, e.duration]); }).observe({ type: 'longtask', buffered: true });
     const iv = setInterval(() => {
@@ -166,6 +177,7 @@ async function run(browser, which) {
       const be = S.bakeEnvironment.bind(S); lt.bakeAsks = []; lt.bakesAt = [];
       const bn = S.bakeEnvironmentNow.bind(S); S.bakeEnvironmentNow = () => { lt.bakesAt.push(performance.now() - T0); return bn(); };
       S.bakeEnvironment = () => { lt.bakeAsks.push([Math.round(performance.now() - T0), (new Error().stack || '').split('\n').slice(2, 5).map((x) => x.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\//, '')).join(' < ')]); return be(); };
+      const pr = S.prepare.bind(S); S.prepare = async (...a) => { const t = performance.now(), r = await pr(...a); if (!lt.prep) lt.prep = [t - T0, performance.now() - T0]; return r; };
       S.setLevel = (...a) => { const t = performance.now(); mark('data'); const r = sl(...a); lt.setLevel = performance.now() - t; return r; };
       S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level && !lt.marks.firstFrame) { mark('firstFrame'); lt.treesAtFirst = (k.level.geo.trees || []).length; } return r; };
     }, 2);
@@ -201,11 +213,13 @@ async function run(browser, which) {
     const longest = Math.max(0, ...lt.long.filter(([s, d]) => s >= from && s + d <= to).map(([, d]) => d));
     const progs = (k.scene.renderer.info.programs || []).map((pr) => (pr.name || '?') + ' :: ' + String(pr.cacheKey).slice(0, 70).replace(/\s+/g, ' '));
     const bakesBefore = lt.bakesAt.filter((t) => t <= to).length, startupBakes = lt.bakesAt.filter((t) => t < (lt.marks.data || 0)).length;
-    return { bakesBefore, startupBakes, bakeAsks: lt.bakeAsks, prepared: k.scene.prepared, progs, bakes: k.scene.envBakes || 0, long: lt.long.map(([s, d]) => [Math.round(s), Math.round(d)]), steps: lt.steps.filter((x, i, a) => i === 0 || x[1].replace(/\d+%/, '') !== a[i - 1][1].replace(/\d+%/, '')), marks: lt.marks, setLevel: lt.setLevel, longest, view: k.g.view, buildings: (lv.geo.buildings || []).length, roads: (lv.geo.roads || []).length, features: lv.world ? lv.world.features.length : 0, zoom: lv.geo.imagery && lv.geo.imagery.zoom, name: lv.spot.name };
+    return { gl: lt.gl, prep: lt.prep, bakesBefore, startupBakes, bakeAsks: lt.bakeAsks, prepared: k.scene.prepared, progs, bakes: k.scene.envBakes || 0, long: lt.long.map(([s, d]) => [Math.round(s), Math.round(d)]), steps: lt.steps.filter((x, i, a) => i === 0 || x[1].replace(/\d+%/, '') !== a[i - 1][1].replace(/\d+%/, '')), marks: lt.marks, setLevel: lt.setLevel, longest, view: k.g.view, buildings: (lv.geo.buildings || []).length, roads: (lv.geo.roads || []).length, features: lv.world ? lv.world.features.length : 0, zoom: lv.geo.imagery && lv.geo.imagery.zoom, name: lv.spot.name };
   });
   await ctx.close();
-  const m = r.marks;
-  return { mode, unit, treesAtStart, treesLater, seen: { ...seen }, errors, ...r, boot: m.loading, load: m.data - m.loading, play: m.firstFrame - m.loading };
+  const m = r.marks, pre = r.prep || [m.firstFrame, m.firstFrame];
+  // GL waits before and after the shaders' own wait, which counts whole
+  const gl = pre[1] - pre[0] + r.gl.filter(([t]) => t >= m.loading && t <= m.firstFrame && (t < pre[0] || t > pre[1])).reduce((n, [, ms]) => n + ms, 0);
+  return { mode, unit, treesAtStart, treesLater, seen: { ...seen }, errors, ...r, boot: m.loading, load: m.data - m.loading, play: m.firstFrame - m.loading - gl, gl, whole: m.firstFrame - m.loading };
 }
 
 function printProfile(profile, mode) {
@@ -245,8 +259,9 @@ try {
     const u = res.unit, B = BUDGET[mode];
     const line = (k) => `${k} ${Math.round(res[k])} ms = ${(res[k] / u).toFixed(1)} units (budget ${B[k]})`;
     const KEYS = Object.keys(B);
-    console.log(`${mode}: calibration unit ${u.toFixed(0)} ms\n  ` + KEYS.map(line).join('\n  '));
-    if (process.env.LOAD_REPORT) console.log(JSON.stringify(res, null, 1));
+    console.log(`${mode}: calibration unit ${u.toFixed(0)} ms\n  ` + KEYS.map(line).join('\n  ') + `\n  (software GL ${Math.round(res.gl)} ms, first frame after ${Math.round(res.whole)} ms)`);
+    if (process.env.LOAD_REPORT) console.log(JSON.stringify({ ...res, gl: Math.round(res.gl) }, null, 1));
+    assert.ok(res.prepared.programs <= PROGRAMS, `${mode}: ${res.prepared.programs} shader programs before the first frame (at most ${PROGRAMS})`);
     assert.deepEqual(res.errors, [], `${mode}: no page errors`);
     assert.deepEqual(res.seen.other, [], `${mode}: no unmocked hosts`);
     assert.equal(res.view, 'play', `${mode}: skating`);

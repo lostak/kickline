@@ -304,7 +304,9 @@ try {
   // the next set, with nobody racing its clock while the phone tries every screen size (a slow machine used
   // up the whole go on that when it came first)
   await setP.waitForFunction(() => /Your set/.test(document.getElementById('skBar').textContent) && window.__kickline.crew.skate('land', 'Heelflip'), null, { timeout: 60000 });
-  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 60000 });
+  // (asked on a timer: by default the question waits for a frame, and with three tabs drawing in software this
+  // one went most of a minute without, the set already up on its screen)
+  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 60000, polling: 100 });
   for (const [w, h] of [[360, 740], [412, 923], [915, 412], [740, 360]]) {
     await C.setViewportSize({ width: w, height: h }); await C.waitForTimeout(700);
     if (process.env.SHOT) await C.screenshot({ path: `${process.env.SHOT}-${w}.png` });

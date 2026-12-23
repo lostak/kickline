@@ -369,6 +369,7 @@ function airMove(world, s, dt, ev, bailing) {
   if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
   // rolling off a lip (no ollie) drops in; it doesn't lock onto the coping you just rolled over
   const meant = s.air && (s.air.popped || s.air.vert || s.air.t > 0.25);
+  if (!bailing && meant && s.railCooldown <= 0) railPull(world, s, dt);
   if (!bailing && meant && s.railCooldown <= 0 && s.vel.y < 2.5 && tryGrind(world, s, prev, ev)) return;
   const h = world.height(s.pos.x, s.pos.z);
   if (s.pos.y > h) return;
@@ -608,6 +609,29 @@ function segOf(rail, i) {
 }
 const segCount = (rail) => (rail.loop ? rail.pts.length : rail.pts.length - 1);
 
+// How forgiving grinds are (Bradley, Dec 23 2026: "grinding ... is just a bit too hard"), all in one place.
+//   reach: m to the side of a rail your board still finds it (coping keeps its old reach: airs come down there)
+//   under: m below its top on the way in that still counts
+//   pull: coming down along a rail (within `pullAt` m of it, and `pullLine` = cos of the angle to it), you
+//     drift onto its line at up to this many m/s: aiming roughly right is enough
+//   tip, tipGrow, tipMax: how fast you fall off balance, and how that grows with the time on the rail
+//   sway: the wobble that starts it; steer: how hard steering brings you back
+export const GRIND = { reach: { rail: 0.65, ledge: 0.6, coping: 0.5 }, under: 0.25, pull: 1.3, pullAt: 0.9, pullLine: 0.88, tip: 1.05, tipGrow: 0.1, tipMax: 1.5, sway: 0.2, steer: 2.7 };
+// (only on the way down from an ollie, only for rails and ledges, and never faster than the drift it takes)
+function railPull(world, s, dt) {
+  const hv = Math.hypot(s.vel.x, s.vel.z); if (hv < 2 || s.vel.y > 1 || !s.air || !s.air.popped) return;
+  for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
+    if (rail.kind === 'coping' || (rail.id === s.lastRail && s.railCooldown > -0.2)) continue;
+    for (let i = 0; i < segCount(rail); i++) {
+      const { a, b } = segOf(rail, i), d = norm(v3(b.x - a.x, 0, b.z - a.z)), line = (s.vel.x * d.x + s.vel.z * d.z) / hv;
+      if (Math.abs(line) < GRIND.pullLine) continue;
+      const { t, q } = closestOnSeg(s.pos, a, b), up = s.pos.y - q.y; if (t <= 0 || t >= 1 || up < -GRIND.under || up > 1.2) continue;
+      const off = (q.x - s.pos.x) * -d.z + (q.z - s.pos.z) * d.x; if (Math.abs(off) > GRIND.pullAt) continue;
+      const m = Math.sign(off) * Math.min(Math.abs(off), GRIND.pull * dt); s.pos.x -= d.z * m; s.pos.z += d.x * m; return;
+    }
+  }
+}
+
 function tryGrind(world, s, prev, ev) {
   for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
     if (rail.id === s.lastRail && s.railCooldown > -0.2) continue;
@@ -616,7 +640,7 @@ function tryGrind(world, s, prev, ev) {
       const { t, q } = closestOnSeg(s.pos, a, b);
       const dh = Math.hypot(s.pos.x - q.x, s.pos.z - q.z);
       const dyNow = s.pos.y - q.y, dyPrev = prev.y - q.y;
-      if (dh < 0.5 && dyNow < 0.25 && dyPrev > -0.15 && Math.hypot(s.vel.x, s.vel.z) > 1.5) {
+      if (dh < (GRIND.reach[rail.kind] || GRIND.reach.rail) && dyNow < 0.25 && dyPrev > (rail.kind === 'coping' ? -0.15 : -GRIND.under) && Math.hypot(s.vel.x, s.vel.z) > 1.5) {
         const dir = norm(sub(b, a));
         const along = dot(s.vel, dir);
         const dirH = norm(v3(dir.x, 0, dir.z));
@@ -647,7 +671,7 @@ function tryGrind(world, s, prev, ev) {
 // Balance on lock-on comes from the approach, not a dice roll: sideways momentum across the rail
 // carries you toward that side (the needle starts there), and a board that comes in crooked to the
 // rail (or to square, for a slide) adds to it. Lined up straight = starts centred.
-export const ENTRY_LAT_K = 1.1, ENTRY_YAW_K = 0.5, ENTRY_BAL_MAX = 0.7;
+export const ENTRY_LAT_K = 0.8, ENTRY_YAW_K = 0.35, ENTRY_BAL_MAX = 0.5;
 export function grindEntryBal(vel, yaw, dirH, sgn, kind) {
   const tx = dirH.x * sgn, tz = dirH.z * sgn;               // direction of travel along the rail
   const sp = Math.hypot(vel.x, vel.z);
@@ -675,8 +699,7 @@ function grindStep(world, s, inp, dt, ev) {
   let dir = scale(norm(sub(b, a)), g.sgn);
   g.speed += -G * (s.grav || 1) * dir.y * dt - grindDrag(g.rail.kind, g.kind) * dt;
   // balance drifts away from centre; steer to correct
-  const diff = 1 + g.time * 0.25;
-  g.bal += (g.bal * 1.8 * diff + Math.sin(s.time * 3.1 + g.seg) * 0.35) * dt - inp.steer * 2.6 * dt;
+  g.bal += (g.bal * Math.min(GRIND.tipMax, GRIND.tip * (1 + g.time * GRIND.tipGrow)) + Math.sin(s.time * 3.1 + g.seg) * GRIND.sway) * dt - inp.steer * GRIND.steer * dt;
   if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = add(scale(dir, g.speed * 0.5), v3(0, -1, 0)); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance'); return; }
   if (inp.press === 'grab' || inp.press === 'special') {   // switch grinds mid-rail
     const nt = inp.press === 'special' ? GRIND_SPECIALS[inp.dir] : g.kind === 'straight' ? (inp.dir === 'u' ? FEEBLE : inp.dir === 'd' ? OVERCROOK : GRINDS[inp.dir]) : SLIDES[inp.dir];

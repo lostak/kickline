@@ -10,7 +10,7 @@ import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
-import { strideOf, gaitFoot, walkHip } from './walk.js';
+import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
@@ -2386,7 +2386,7 @@ export function buildSkater(look = {}) {
     qa.copy(L.hip.quaternion).invert(); vS.applyQuaternion(qa);
     L.knee.quaternion.setFromUnitVectors(NEG_Y, vS);
   }
-  const DECK = 0.115, footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
   function update(s, dt, world) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
@@ -2640,9 +2640,10 @@ export function buildSkater(look = {}) {
       // bent and plant ahead; feet a little under the hips. Climbing: knees come up high in turn.
       const k = Math.min(1, hvW / 0.3);
       for (let i = 0; i < 2; i++) {
-        const gf = gaitFoot(walkPh, i, runK);
+        const gf = gaitFoot(walkPh, i, runK), ft = footTip(gf);
+        tips[i] = ft.tip * k * (1 - climbW);
         const climbLift = climbW * Math.max(0, Math.sin((walkPh + i * 0.5) * Math.PI * 2)) * 0.45;
-        tmp.set(-Math.sign(legs[i].z || (i ? 1 : -1)) * 0.1, ANKLE + gf.lift * k + climbLift + (s.walk && s.walk.air ? 0.12 : 0), gf.z * k * fwdW + climbW * 0.15);
+        tmp.set(-Math.sign(legs[i].z || (i ? 1 : -1)) * 0.1, ANKLE + (gf.lift + ft.heel * (1 - climbW)) * k + climbLift + (s.walk && s.walk.air ? 0.12 : 0), gf.z * k * fwdW + climbW * 0.15);
         footT[i].lerp(tmp, walkW);
       }
     }
@@ -2651,7 +2652,7 @@ export function buildSkater(look = {}) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;
       pole.copy(POLE_SIDE).lerp(poleF, pw * (back ? 1 : 0.6));
-      if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, -fwdW), walkW);           // on foot the knees bend forward
+      if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, 1), walkW);           // on foot the knees bend the way you face, walking backward too
       solveLeg(L, footT[i], pole);
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
       // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings
@@ -2661,6 +2662,7 @@ export function buildSkater(look = {}) {
       if (onBoard && !(back && pushing) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
+      if (walkW > 1e-3) L.foot.rotateX(tips[i] * walkW);
     }
     void forward;
   }

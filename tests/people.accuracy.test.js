@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { footNet, pavement, People, bump, footAt, LANE, STRIDE, THIGH, SHIN, LOOKS } from '../src/people.js';
+import { footNet, pavement, People, bump, footAt, shoeTip, LANE, STRIDE, THIGH, SHIN, CARRY, HEEL_IN, TOE_OFF, LOOKS } from '../src/people.js';
 import { PeopleView, personGeometry, HEAD } from '../src/peopleview.js';
 import { roadNet, Traffic, drivesLeft, hitCar } from '../src/drive.js';
 import { signalPhase, SIGNAL_CYCLE } from '../src/streetscape.js';
@@ -86,14 +86,25 @@ test('the walk: the planted foot stays put on the ground, the other one lifts to
 test('the shader moves the foot where the sums say: forward is forward, knees bend back', () => {
   // the shader's own spin() and swing lines, run as JavaScript
   const spin = new Function('q', 'a', HEAD.match(/vec2 spin\([^)]*\) \{(.*?)\}/)[1].replace('float c = cos(a), s = sin(a);', 'const c = Math.cos(a), s = Math.sin(a);').replace(/vec2\((.*?), (.*)\);/, '({ x: $1, y: $2 });'));
-  const [, hs, ev] = HEAD.match(/float hip = ([\d.]+) \* amp \* asin\(([\d.]+) \* sin\(ph\)\)/).map(Number), kn = +HEAD.match(/knee = ([\d.]+) \* amp \* pow\(max\(0\.0, cos\(ph\)\), 1\.5\)/)[1];
+  const [, hs, ev] = HEAD.match(/float hip = ([\d.]+) \* amp \* asin\(([\d.]+) \* sin\(ph\)\) \+ 0\.3000 \* amp \* pow\(max\(0\.0, cos\(ph\)\), 2\.0\)/).map(Number), kn = +HEAD.match(/knee = ([\d.]+) \* amp \* pow\(max\(0\.0, cos\(ph\)\), 1\.5\)/)[1];
   assert.match(HEAD, /q\.yz - vec2\([\d.]+, 0\.0\), -knee\)/); assert.match(HEAD, /q\.yz - vec2\([\d.]+, 0\.0\), hip\)/);
   for (let i = 0; i < 24; i++) {
-    const ph = (i / 24) * 2 * Math.PI, hip = hs * Math.asin(ev * Math.sin(ph)), knee = kn * Math.max(0, Math.cos(ph)) ** 1.5;
+    const ph = (i / 24) * 2 * Math.PI, hip = hs * Math.asin(ev * Math.sin(ph)) + CARRY * Math.max(0, Math.cos(ph)) ** 2, knee = kn * Math.max(0, Math.cos(ph)) ** 1.5;
     const shin = spin({ x: -SHIN, y: 0 }, -knee), foot = spin({ x: shin.x - THIGH, y: shin.y }, hip), want = footAt(ph, 1);
     near(foot.y, want.z, 2e-3, `ahead at ${i}`); near(foot.x + THIGH + SHIN, want.up, 2e-3, `up at ${i}`);
   }
-  assert.ok(footAt(Math.PI / 2, 1).z > 0.3 && footAt(-Math.PI / 2, 1).z < -0.3); const pass = footAt(0, 1); assert.ok(pass.z < -0.1 && pass.up > 0.05, 'the lifted foot trails under a bent knee');
+  assert.ok(footAt(Math.PI / 2, 1).z > 0.3 && footAt(-Math.PI / 2, 1).z < -0.3); const pass = footAt(0, 1); assert.ok(pass.z < -0.05 && pass.z > -0.2 && pass.up > 0.05, `the lifted foot passes under a bent knee, not kicked up behind (${pass.z.toFixed(2)})`);
+});
+
+test('shoes: heel first, flat while they carry you, toes last, and never through the ground', () => {
+  assert.equal(CARRY, 0.3); near(shoeTip(Math.PI / 2, 1), HEEL_IN, 1e-9); near(shoeTip(-Math.PI / 2, 1), -TOE_OFF, 1e-9); assert.equal(shoeTip(2, 0), 0);
+  for (let ph = Math.PI * 0.76; ph < Math.PI * 1.2; ph += 0.05) near(shoeTip(ph, 1), 0, 1e-9, `flat at ${ph.toFixed(2)}`);
+  // the shader's line is the same sum
+  const [, a, b] = HEAD.match(/tip = amp \* \(([\d.]+) \* smoothstep\(0\.7, 1\.0, sin\(ph\)\) - ([\d.]+) \* smoothstep\(0\.6, 1\.0, -sin\(ph\)\)\) - \(hip - knee\);/).map(Number); assert.deepEqual([a, b], [HEEL_IN, TOE_OFF]);
+  for (let i = 0; i < 96; i++) {                                    // lowest point of the shoe: heel 0.075 behind the ankle, toe 0.185 ahead, sole 0.07 below it
+    const ph = (i / 96) * 2 * Math.PI, tip = shoeTip(ph, 1), up = footAt(ph, 1).up + 0.022 * Math.cos(ph * 2) - 0.02, low = 0.07 + up + Math.min(-0.075 * Math.sin(tip), 0.185 * Math.sin(tip)) - 0.07 * Math.cos(tip);
+    assert.ok(low > -0.045, `${(low * 100).toFixed(1)} cm into the ground at ${i}`);
+  }
 });
 
 test('drawn in two calls, person-sized, each in their own clothes', () => {
