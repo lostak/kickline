@@ -136,6 +136,9 @@ if (settings.autoRes === undefined) settings.autoRes = true;
 if (settings.fpsCapV !== 2) { settings.fpsCap = 'auto'; settings.fpsCapV = 2; }
 const res = new ResScaler();   // dynamic resolution while playing
 let tut = null;               // first-time tutorial (tutorial.js) while it runs
+// story mode (src/story/): the app only, so the web page never loads it; its gear joins the Locker first
+const storyMod = APP ? await import('./story/game.js') : null;
+if (storyMod) storyMod.registerGear();
 const prog = new Progress(store.get('progress', null));   // XP, achievements, gear (progress.js)
 const stats = store.get('stats', { best: {}, lines: {}, daily: {}, visited: {} });
 stats.visited = stats.visited || {};
@@ -247,6 +250,7 @@ const g = {
   daily: null, live: null, time: 0, loadCtrl: null,
 };
 const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
+let story = null;               // story mode (story/game.js), made at the end of this file, in the app
 
 // ---------------- globe + panel ----------------
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
@@ -289,8 +293,9 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList);
-    $('specialList').innerHTML = `<div class="sec">Skateparks</div>${gr.parks.map(cityBtn).join('')}<div class="sec">Fun maps</div>${gr.fun.map(cityBtn).join('')}`;
+    $('specialList').innerHTML = `<div id="stMenu"></div><div class="sec">Skateparks</div>${gr.parks.map(cityBtn).join('')}<div class="sec">Fun maps</div>${gr.fun.map(cityBtn).join('')}`;
   } else $('specialList').innerHTML = cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('');
+  storyCard();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot[data-id]').forEach((b) => {
@@ -302,6 +307,7 @@ function showGlobe() {
   stopReplay(); replays.clear(); hideRiderPop();
   const played = g.view === 'play' && g.recap && performance.now() - g.recap.t0 > 60000;
   if (g.view === 'play') { recap(); saveBest(); }
+  if (story) story.leave();
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
   g.view = 'globe'; g.mode = 'free'; appPlaying(false);
@@ -449,6 +455,7 @@ function followParty(pl) {
 // ---------------- play ----------------
 function startSpot(sp, mode) {
   saveBest();
+  if (story && story.on) story.leave();
   stopReplay(); replays.clear();
   level.spot = sp;
   g.mode = mode;
@@ -484,14 +491,14 @@ function startSpot(sp, mode) {
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = null;
   sound.wake(settings.sound);
-  setHash(mode === 'daily' ? 'daily' : level.key === 'city' ? sp.id : featured(level.key) ? level.key : '');
-  toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
+  setHash(mode === 'daily' || mode === 'story' ? mode : level.key === 'city' ? sp.id : featured(level.key) ? level.key : '');
+  if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
-function restart() { if (level) startSpot(level.spot, g.mode); }
+function restart() { if (story && story.on) return story.restart(); if (level) startSpot(level.spot, g.mode); }
 
 function saveBest() {
-  if (!level || !level.spot || g.mode === 'daily' || !combo) return;
+  if (!level || !level.spot || g.mode === 'daily' || g.mode === 'story' || !combo) return;
   combo.bank();
   const id = level.key === 'city' ? level.spot.id : level.key;
   if (combo.score > (stats.best[id] || 0)) { stats.best[id] = combo.score; store.set('stats', stats); }
@@ -544,6 +551,7 @@ function handle(evs) {
   for (const ev of evs) {
     if (tut && tut.event(ev)) tutDone();
     prog.event(ev);
+    if (story && story.on) story.event(ev);
     switch (ev.type) {
       case 'pop': sound.pop(); break;
       case 'flip': sound.flick(); break;
@@ -592,6 +600,7 @@ function addTrick(t, opts) {
   if (t.landing) landTag(t.landing);
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
+  if (story && story.on) story.trick(t);
   return added;
 }
 
@@ -606,6 +615,7 @@ function banked(res) {
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'bank', count: res.count });
   noteLine(res);
+  if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
 }
 
@@ -816,7 +826,7 @@ function meetStreet(dt, inp, C, F) {
   sound.cars(loudness(C, s.pos));
   horn -= dt;
   if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
-  if (s.bail > 0 || g.view !== 'play') return;
+  if (s.bail > 0 || g.view !== 'play' || (story && story.frozen)) return;
   bumpFolk(dt, F);
   if (!tow) {
     const b = s.grounded && !s.walk && !s.grind && bumper(C, s.pos, forward(s.yaw));
@@ -859,6 +869,7 @@ function letGo() {
 // ---------------- tools ----------------
 function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the ground', 'bad'); g.check = { x: s.pos.x, z: s.pos.z, yaw: s.yaw, speed: 0 }; toast('Checkpoint marked', 'good'); }
 function goBack() {
+  if (story && story.on) return story.goBack();
   const at = g.check || level.spot.start;
   combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset();
 }
@@ -1297,7 +1308,7 @@ let edgeBox = null, edgeBoxAt = 0, edgeAt = 0;
 const edgeEls = new Map();
 function openBox() {
   const vw = innerWidth, vh = innerHeight, box = { l: 8, t: 8, r: vw - 8, b: vh - 8 };
-  for (const el of document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #tools, #stick, #tbtns')) {
+  for (const el of document.querySelectorAll('#hud .tl, #hud .tr, #hCenter, #stTop, #tools, #stick, #tbtns')) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
     if (r.height > vh * 0.4 && r.left > vw * 0.6) box.r = Math.min(box.r, r.left - 8);          // a side column of tools
@@ -1370,11 +1381,26 @@ function fromHash() {
     return skateKey(jn.key, jn.lat, jn.lon, 'Session', () => crew.join({ invite: jn.invite }));
   }
   if (featured(h)) return skatePlace(trip(featured(h)), 'free');
+  if (h === 'story' && storyMod) return openStory();
   if (h === 'city') return openCity();
   const cw = createWorld();
   if (cw.spot(h)) return openCity(h);
 }
 addEventListener('hashchange', fromHash);
+
+// ---------------- story mode (story/game.js; the app only) ----------------
+if (storyMod) {
+  story = new storyMod.StoryGame({
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, s: () => s, level: () => level,
+    // a clean cut: no blend from the last place, nothing still held
+    cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = null; g.live = null; combo.hold = false; sound.grind(false); },
+  });
+}
+function openStory() { openCity('harbor-plaza', 'story'); story.enter(); }
+function storyCard() {
+  const box = $('stMenu'); if (!box || !story) return;
+  box.innerHTML = story.menuHTML(); $('stStart').onclick = openStory;
+}
 
 // ---------------- loop ----------------
 function resize() { scene.resize(innerWidth, innerHeight); globe.resize(); }
@@ -1404,10 +1430,12 @@ function frame(now) {
       view = rf.frame; skDt = rf.dt;
     } else if (!modal) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
-      const inp = readInput(dt);
+      // story: a conversation, a countdown or a card holds you still; the city goes on around you
+      const held = !!story && story.frozen, inp = held ? emptyInput() : readInput(dt);
+      if (held) { edges.clear(); inp.push = inp.brake = false; }
       const jx = s.pos.x, jz = s.pos.z;
       // fixed 120 Hz physics; the screen draws a blend of the last two steps (smooth at 60/144/165 Hz)
-      for (let n = stepClock.advance(dt); n > 0; n--) {
+      for (let n = held ? 0 : stepClock.advance(dt); n > 0; n--) {
         prevPose = { pos: { ...s.pos }, yaw: s.yaw };
         inp.press = edges.take();
         if (tow && s.bail <= 0 && towStep(level.world, s, inp, tow, DT)) continue;
@@ -1416,7 +1444,7 @@ function frame(now) {
         if (level.world.water) wade();
       }
       driveCars(dt, inp);
-      const bp = blendPose(prevPose, s, stepClock.alpha);
+      const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
       replays.push(snapRide(view, g.time));            // the last few seconds, for an instant replay (Z)
@@ -1428,12 +1456,13 @@ function frame(now) {
         if (checkGoals(daily, g.daily.done, null, combo.score).length) { renderGoals(); toast('Goal done', 'good'); }
         if (g.daily.t <= 0) endDaily();
       }
-      sound.roll(!s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);
+      sound.roll(!held && !s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);
       // concrete joints go clack-clack under the wheels on flat ground (feel.js)
       if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
-      updatePlayCamera(dt, view, inp);
+      if (story && story.on) story.tick(dt);
+      if (!(story && story.on && story.camera(dt))) updatePlayCamera(dt, view, inp);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
@@ -1471,4 +1500,4 @@ fromHash();
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && !location.hash) { open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };

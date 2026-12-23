@@ -58,6 +58,8 @@ echo "$LAST" | grep -q '"view":"play"' || { echo "FAIL: not in play"; ok=0; }
 echo "$LAST" | grep -q '"lost":false' || { echo "FAIL: GL context lost"; ok=0; }
 echo "$LAST" | grep -qE '"t":([6-9][0-9]|[1-9][0-9][0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
 echo "$LAST" | grep -qE '"frames":[1-9]' || { echo "FAIL: no frames drawn"; ok=0; }
+# story mode: past the opening and the first conversation, into the first mission
+[ "$SPOT" != story ] || echo "$LAST" | grep -q '"story":"new-wheels"' || { echo "FAIL: the story did not reach its first mission"; ok=0; }
 grep -q "renderer gone" "$L" && { echo "FAIL: renderer crashed"; ok=0; }
 # the HUD sits just below the notch: not under it, and not a whole notch lower (insets counted twice)
 echo "$LAST" | python3 -c '

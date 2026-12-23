@@ -283,7 +283,7 @@ export class World {
     this.grid = new Map();
     const EMPTY = { surf: [], neg: [], pos: [] };
     this.empty = EMPTY;
-    const put = (f, list) => {
+    this.put = (f, list) => {
       const b = featureBox(f);
       const i0 = Math.floor(b[0] / CELL), i1 = Math.floor(b[1] / CELL), j0 = Math.floor(b[2] / CELL), j1 = Math.floor(b[3] / CELL);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -293,10 +293,12 @@ export class World {
         c[list].push(f);
       }
     };
-    for (const f of this.surf) put(f, 'surf');
-    for (const f of this.neg) put(f, 'neg');
-    for (const f of this.pos) put(f, 'pos');
+    for (const f of this.surf) this.put(f, 'surf');
+    for (const f of this.neg) this.put(f, 'neg');
+    for (const f of this.pos) this.put(f, 'pos');
   }
+  // something solid that comes later (a parked van); hidden again by giving it no height
+  add(f) { this.features.push(f); this.pos.push(f); this.put(f, 'pos'); }
 
   cellAt(x, z) { return this.grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || this.empty; }
 

@@ -137,7 +137,7 @@ function softEdge(world, s, dt, ev) {
 // drawn lying on its side and launched up the wall (Bradley's phone video, Dec 18 2026). A sample
 // that jumps more than RIDE_DISC from the centre while its opposite doesn't is a wall or an edge,
 // not the surface: the plane on the other side is carried across it instead.
-export const RIDE_DISC = 0.15, RIDE_FLAT = 0.02;   // m over the 3 cm sample step (RIDE_FLAT ≈ 34°)
+export const RIDE_DISC = 0.15, RIDE_FLAT = 0.02, KERB_MIN = 0.06;   // m over the 3 cm sample step (RIDE_FLAT ≈ 34°)
 export function rideNormal(world, x, z) {
   const e = 0.03, h0 = world.height(x, z);
   // only beside flat-ish ground (the other side within RIDE_FLAT): on a steep transition running
@@ -145,13 +145,18 @@ export function rideNormal(world, x, z) {
   // (walls only, the sample jumping UP: a drop beside you, a ledge's edge or a quarter pipe's lip
   // seen from the ramp, is real: it's what launches you)
   let wall = false;
-  const side = (a, b) => {
+  // a kerb (a step of KERB_MIN up to RIDE_DISC with flat ground both before and beyond it) is a step, not a
+  // steep bank: read as one it threw you half a metre up whenever you rolled over a sidewalk's edge
+  const kerb = (d, o, far) => Math.abs(d) > KERB_MIN && Math.abs(d) <= RIDE_DISC && Math.abs(o) < RIDE_FLAT && Math.abs(far() - h0 - d) < RIDE_FLAT;
+  const side = (a, b, dx, dz) => {
+    if (kerb(a, b, () => world.height(x + dx * 3, z + dz * 3))) { a = -b; wall = true; }
+    else if (kerb(b, a, () => world.height(x - dx * 3, z - dz * 3))) { b = -a; wall = true; }
     if (a > RIDE_DISC && Math.abs(b) < RIDE_FLAT) { a = -b; wall = true; }
     else if (b > RIDE_DISC && Math.abs(a) < RIDE_FLAT) { b = -a; wall = true; }
     return a - b;
   };
-  const hx = side(world.height(x + e, z) - h0, world.height(x - e, z) - h0);
-  const hz = side(world.height(x, z + e) - h0, world.height(x, z - e) - h0);
+  const hx = side(world.height(x + e, z) - h0, world.height(x - e, z) - h0, e, 0);
+  const hz = side(world.height(x, z + e) - h0, world.height(x, z - e) - h0, 0, e);
   if (!wall) return world.normal(x, z);           // no wall beside you: the world's own normal
   const l = Math.hypot(hx, 2 * e, hz);
   return { x: -hx / l, y: 2 * e / l, z: -hz / l };
@@ -514,11 +519,15 @@ function land(world, s, h, ev, bailing) {
   endGrab(s);                       // (s.air is already cleared, so endGrab itself scores nothing here)
   if (s.flip) reason = s.flip.t / s.flip.dur < 0.6 ? 'Landed mid-flip' : null;
   if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
-  let off = 0, save = false;
+  let off = 0, save = false, kerb = false;
   if (!reason && len(travel) > 0.2) {
     const fh = norm(v3(f.x, 0, f.z)), th = norm(travel);
     off = Math.acos(Math.min(1, Math.abs(dot(fh, th))));
-    if (off > SAVE_TOLERANCE) reason = 'Landed sideways';
+    // rolling slowly off a kerb while you turn is not a slam: the board stays as it points and scrubs
+    // (story mode, Dec 23 2026: crossing the city's streets threw you off at walking pace)
+    kerb = off > SAVE_TOLERANCE && !!a && !a.popped && a.t < 0.25 && !s.flip && !s.grab && !a.flips.length && Math.abs(a.spin || 0) < 1.2;
+    if (kerb) s.vel = scale(s.vel, 0.4);
+    else if (off > SAVE_TOLERANCE) reason = 'Landed sideways';
     else if (off > LAND_TOLERANCE) save = true;
   }
   if (s.flip && !reason) { a.flips.push(s.flip.spec.name); s.flip = null; }
@@ -526,7 +535,7 @@ function land(world, s, h, ev, bailing) {
   if (reason) { startBail(s, ev, reason, a); s.flip = null; return; }
   // clean: snap the board to the travel line (forward or fakie)
   const yawLanded = s.yaw;
-  if (len(travel) > 0.2) {
+  if (len(travel) > 0.2 && !kerb) {
     const th = norm(travel);
     const fwd = Math.atan2(th.x, th.z);
     const back = wrapAngle(fwd + Math.PI);
