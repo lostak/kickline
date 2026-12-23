@@ -1,4 +1,4 @@
-// Story mode (src/story/): the rules of a mission, the save, and that Chapter One can really be skated in
+// Story mode (src/story/): the rules of a mission, the save, and that every chapter can really be skated in
 // Kickline City: everyone and everything reachable, clocks beatable (measured with the game's own physics).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,11 +10,11 @@ import { GEAR, Progress, gearById } from '../src/progress.js';
 import { MESSAGES, msg } from '../src/controls.js';
 import { scoreAir, scoreGrind, scoreHold, fmt } from '../src/tricks.js';
 import { Run, StoryLog, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone } from '../src/story/engine.js';
-import { CAST, CHAPTER, PROPS, STORY_GEAR, STREETS } from '../src/story/chapter1.js';
+import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from '../src/story/book.js';
 import { heights, reach } from './storybot.js';
 
 const { world, town } = createCity();
-const ALL = [...CHAPTER.missions, ...CHAPTER.jobs], P = { x: 0, y: 0, z: 0 }, FAR = { x: 200, y: 0, z: 200 };
+const ALL = [...BOOK.missions, ...BOOK.jobs], [CHAPTER] = CHAPTERS, P = { x: 0, y: 0, z: 0 }, FAR = { x: 200, y: 0, z: 200 };
 const trick = (name, spin = 0, flips = []) => ({ name, spin, flips });
 
 test('a trick list: each once, in any order, only in its zone', () => {
@@ -75,6 +75,24 @@ test('the story goes in order, side jobs open as it goes, and it adds up to 100'
   assert.equal(log.percent(), 100);
   const again = new StoryLog(CHAPTER, JSON.parse(JSON.stringify(log.d))); assert.deepEqual(again.d, log.d);
 });
+test('a save from Chapter One alone carries straight on into Chapter Two', () => {
+  const old = freshSave(); old.intro = true; for (const m of CHAPTER.missions) old.done[m.id] = 1; old.best['job-bolts'] = 23; old.stickers = [0, 5];
+  const log = new StoryLog(BOOK, JSON.parse(JSON.stringify(old))), two = CHAPTERS[1];
+  assert.equal(log.next().id, two.missions[0].id); assert.equal(chapterOf(log.next().id), two); assert.equal(log.medal('job-bolts'), 'gold'); assert.equal(log.d.stickers.length, 2);
+  assert.equal(log.percent(two), 0); const one = log.percent(CHAPTER); assert.equal(one, Math.round(60 + 0 + 1.5));
+  for (const m of two.missions) { assert.equal(log.next().id, m.id); log.finish(m.id); } assert.equal(log.percent(two), 70); assert.equal(log.percent(CHAPTER), one);
+  for (const j of two.jobs) log.finish(j.id, 1); assert.equal(log.percent(two), 100); assert.ok(log.finished);
+});
+test('people are in the city from when the story says, and are home when they have a mission for you', () => {
+  const log = new StoryLog(BOOK, null); assert.equal(log.home(CAST.finch), null); assert.equal(log.home(CAST.vale), null); assert.deepEqual(log.home(CAST.pim).at, CAST.pim.at);
+  for (const m of BOOK.missions) {
+    assert.ok(log.home(CAST[m.giver]), `${m.giver} can give ${m.id}`);
+    for (const st of m.stages) if (st.type === 'talk') assert.ok(log.home(CAST[st.who]) || (st.place && st.place[st.who]), `${st.who} is there in ${m.id}`);
+    log.finish(m.id);
+    for (const j of log.jobs()) assert.ok(log.home(CAST[j.giver]), `${j.giver} can give ${j.id}`);
+  }
+  assert.deepEqual(log.home(CAST.finch).at, [187, -164]);
+});
 test('a broken save is cleaned, never trusted', () => {
   assert.deepEqual(cleanSave(null, CHAPTER), freshSave()); assert.deepEqual(cleanSave('x', CHAPTER), freshSave());
   const d = cleanSave({ done: { 'new-wheels': 1, nope: 1 }, best: { 'job-spin': -4, 'job-bolts': 22 }, stickers: [3, 3, 99, 'a'], seen: 'abc', active: { id: 'deep-end', stage: 44 }, pos: { x: 9999, z: 0, yaw: 0 }, time: NaN }, CHAPTER);
@@ -85,15 +103,18 @@ test('a broken save is cleaned, never trusted', () => {
 test('everybody and everything is somewhere you can get to', () => {
   const h = heights(world), ok = reach(world, h, -30, 0);
   for (const [id, c] of Object.entries(CAST)) {
-    if (c.hidden) continue;
-    const y = world.height(...c.at); assert.ok(ok(...c.at), id);
-    for (let a = 0; a < 8; a++) assert.ok(Math.abs(world.height(c.at[0] + Math.sin(a) * 0.6, c.at[1] + Math.cos(a) * 0.6) - y) < 0.1, id + ' stands on flat ground');
-    for (const p of PROPS) assert.ok(Math.abs(c.at[0] - p.x) > p.hx + 0.35 || Math.abs(c.at[1] - p.z) > p.hz + 0.35, id + ' is not inside the ' + p.kind);
+    for (const at of [...(c.hidden ? [] : [c.at]), ...(c.when || []).map((w) => w[1])]) {
+      const y = world.height(...at); assert.ok(ok(...at), id);
+      for (let a = 0; a < 8; a++) assert.ok(Math.abs(world.height(at[0] + Math.sin(a) * 0.6, at[1] + Math.cos(a) * 0.6) - y) < 0.1, id + ' stands on flat ground');
+      for (const p of PROPS) assert.ok(Math.abs(at[0] - p.x) > p.hx + 0.35 || Math.abs(at[1] - p.z) > p.hz + 0.35, id + ' is not inside the ' + p.kind);
+    }
   }
   const seen = new Set();
-  CHAPTER.stickers.forEach((q, i) => { assert.ok(ok(...q), `sticker ${i} at ${q}`); seen.add(q.join()); });
+  BOOK.stickers.forEach((q, i) => { assert.ok(ok(...q), `sticker ${i} at ${q}`); seen.add(q.join()); });
   assert.equal(seen.size, 20);
-  for (const m of ALL) for (const st of m.stages) for (const q of st.items || (st.to ? [st.to] : [])) assert.ok(ok(q[0], q[1]), m.id + ' ' + q);
+  // (a step with a start line on a roof is jumped, not walked: its things lie on the roofs, not in the alleys)
+  for (const m of ALL) for (const st of m.stages) for (const q of st.items || (st.to ? [st.to] : [])) if (st.start) assert.ok(world.height(q[0], q[1]) > 9, m.id + ' on a roof'); else assert.ok(ok(q[0], q[1]), m.id + ' ' + q);
+  for (const m of ALL) for (const st of [m, ...m.stages]) for (const [id, q] of Object.entries(st.place || {})) { assert.ok(CAST[id]); assert.ok(ok(...q), `${id} in ${m.id}`); }
 });
 test('a parked van is solid while the story runs and gone after', () => {
   const p = PROPS[0], w = createCity().world, was = w.height(p.x, p.z);
@@ -111,16 +132,22 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
   assert.equal(STREETS.length, town.roads.length);
   const speech = [];
   for (const m of ALL) {
-    assert.ok(CAST[m.giver], m.id); if (m.after) assert.ok(ids.has(m.after), m.id); if (m.gear) assert.ok(STORY_GEAR.some((g) => g.id === m.gear), m.gear);
+    assert.ok(CAST[m.giver], m.id); if (m.after) { assert.ok(ids.has(m.after), m.id); assert.equal(chapterOf(m.after), chapterOf(m.id)); } if (m.gear) assert.ok(STORY_GEAR.some((g) => g.id === m.gear), m.gear);
     if (m.job) { assert.equal(m.medals.length, 3); assert.ok(m.medals[0] < m.medals[1] && m.medals[1] < m.medals[2]); assert.equal(medalFor(m, m.medals[2] + 0.01), null); const lim = m.stages.at(-1).time; if (lim) assert.equal(m.medals[2], lim, m.id + ': bronze is just finishing'); speech.push(m.ask, m.win); }
     for (const st of m.stages) {
       if (st.zone) assert.ok(world.spot(st.zone) && inZone(world, st.zone, world.spot(st.zone).start), st.zone); if (st.who) assert.ok(CAST[st.who]);
       if (st.tip) for (const touch of [true, false]) assert.ok(MESSAGES.includes(st.tip) && msg(st.tip, { touch }).length < 110, st.tip);
       for (const g of st.list || []) if (g[0] === '@') assert.ok(GROUP_LABEL[g], g);
-      speech.push(st.text, st.note || ''); for (const l of st.done || []) { assert.ok(CAST[l.who]); speech.push(l.text); }
+      speech.push(st.text, st.note || ''); for (const l of st.done || []) { assert.ok(CAST[l.who]); speech.push(l.text); } for (const l of st.lines || []) { assert.ok(CAST[l.who]); speech.push(l.text); }
     }
     for (const l of [...(m.intro || []), ...(m.outro || [])]) { assert.ok(CAST[l.who]); speech.push(l.text); }
   }
+  for (const c of CHAPTERS) {
+    assert.ok(c.missions.at(-1).finale && c.missions.filter((m) => m.finale).length === 1); assert.ok(STORY_GEAR.some((g) => g.id === JOB_GEAR[c.id]));
+    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (const v of [q.a, q.b]) assert.ok(v[1] > world.height(v[0], v[2]) + 0.3, 'the camera is above ground: ' + q.text); }
+  }
+  for (const c of Object.values(CAST)) speech.push(...c.idle);
+  assert.equal(new Set(STORY_GEAR.map((g) => g.id)).size, STORY_GEAR.length);
   for (const t of speech) { assert.ok(t.length <= 200, 'fits the box: ' + t); assert.ok(!/[\u2013\u2014]|\b(tap|click|key|button|press (the|on|a))\b/i.test(t), 'names no control: ' + t); }
 });
 test('story gear: earned by the story alone, and it stays earned', async () => {

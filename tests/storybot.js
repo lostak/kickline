@@ -50,12 +50,12 @@ export function way(h, from, to) {
   }
   return null;
 }
-// skate through the points; { t, slams, at: [seconds at each point] } or null if it never got there
+// skate through the points (one with a height, [x, z, r, y], is straight ahead: ramps and gaps); { t, slams, at: [seconds at each point] } or null if it never got there
 export function ride(world, h, start, pts, { max = 240, r = 4.5, log, trace } = {}) {
   const s = createSkater(world, start), DT = 1 / 120, at = []; let t = 0, slams = 0, stuck = 0;
   for (const p of pts) {
     const to = { x: p[0], z: p[1] }, R = p[2] || r;
-    let path = way(h, s.pos, to), k = 0, plan = t; if (!path) return null;
+    const plot = () => (p[3] !== undefined ? [to] : way(h, s.pos, to)); let path = plot(), k = 0, plan = t; if (!path) return null;
     while (Math.hypot(s.pos.x - to.x, s.pos.z - to.z) >= R) {
       while (k < path.length - 1 && Math.hypot(path[k].x - s.pos.x, path[k].z - s.pos.z) < 3.2) k++;
       const a = path[k], want = Math.atan2(a.x - s.pos.x, a.z - s.pos.z), inp = emptyInput(), sp = Math.hypot(s.vel.x, s.vel.z);
@@ -66,7 +66,7 @@ export function ride(world, h, start, pts, { max = 240, r = 4.5, log, trace } = 
       for (const e of step(world, s, inp, DT)) if (e.type === 'bail') { slams++; if (log) log(t, s.pos, e.reason); }
       stuck = sp < 0.4 ? stuck + DT : 0; t += DT;
       if (t > max) return null;
-      if (stuck > 1.5 || t - plan > 6) { if (log && stuck > 1.5) log(t, s.pos, 'stuck'); path = way(h, s.pos, to); k = 0; plan = t; if (stuck > 1.5) s.yaw = want; stuck = 0; if (!path) return null; }
+      if (stuck > 1.5 || t - plan > 6) { if (log && stuck > 1.5) log(t, s.pos, 'stuck'); path = plot(); k = 0; plan = t; if (stuck > 1.5) s.yaw = want; stuck = 0; if (!path) return null; }
     }
     at.push(t);
   }

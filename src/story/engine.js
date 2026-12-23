@@ -14,7 +14,7 @@ import { track, at } from '../drive.js';
 //   line   { count | points }            one banked line
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
-// and any of: zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
+// and any of: place { id: [x, z] } (who stands somewhere else meanwhile), zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
@@ -172,10 +172,13 @@ export class StoryLog {
   }
   medal(id) { const m = this.find(id), t = this.d.best[id]; return m && t ? medalFor(m, t) : null; }
   sticker(i) { if (this.d.stickers.includes(i)) return false; this.d.stickers.push(i); return true; }
+  // where somebody lives by now, { at, yaw }, or null while they aren't in the city
+  home(c) { const w = (c.when || []).filter(([id]) => this.has(id)).pop(); return w ? { at: w[1], yaw: w[2] } : c.hidden ? null : { at: c.at, yaw: c.yaw }; }
   see(id) { if (!id || this.d.seen.includes(id)) return false; this.d.seen.push(id); return true; }
-  // how much of the chapter is done, 0..100: missions, side jobs and stickers
-  percent() {
-    const { missions, jobs, stickers } = this.ch, n = (l) => l.filter((m) => this.has(m.id)).length;
+  // how much of a chapter is done, 0..100: missions, side jobs and stickers (only Chapter One has those)
+  percent(ch = this.ch) {
+    const { missions, jobs, stickers } = ch, n = (l) => l.filter((m) => this.has(m.id)).length;
+    if (!stickers) return Math.round(100 * (0.7 * n(missions) / missions.length + 0.3 * n(jobs) / jobs.length));
     return Math.round(100 * (0.6 * n(missions) / missions.length + 0.25 * n(jobs) / jobs.length + 0.15 * this.d.stickers.length / stickers.length));
   }
 }

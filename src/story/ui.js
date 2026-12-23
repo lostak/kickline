@@ -16,6 +16,7 @@ body.story #stTop{display:flex}
 #stRadio{padding:8px 12px;font-size:14px;line-height:1.35;border-left:3px solid var(--c,#fff)!important;transition:opacity .25s}#stRadio b{color:var(--c,#fff);margin-right:6px}#stRadio.off{opacity:0}
 #stTalk{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(96px + var(--sab));pointer-events:auto;padding:0 20px;min-height:48px;border-radius:999px;border:0;background:var(--lime);color:#14160a;font:700 16px "Chakra Petch",sans-serif;white-space:nowrap;box-shadow:0 8px 26px rgba(0,0,0,.4)}
 body.touch #stTalk{bottom:calc(236px + var(--sab))}
+@media(max-width:700px) and (orientation:portrait){body.story #unlock{bottom:calc(296px + var(--sab))}}
 #stPtr{position:absolute;left:0;top:0;display:flex;align-items:center;gap:5px;padding:3px 9px 3px 6px;border-radius:999px;background:rgba(10,12,30,.72);border:1px solid rgba(200,255,46,.6);font:700 12px Manrope;color:var(--lime);font-variant-numeric:tabular-nums;white-space:nowrap}#stPtr svg{display:block}
 #stBox{position:fixed;left:50%;bottom:calc(14px + var(--sab));transform:translateX(-50%);width:min(640px,calc(100vw - 24px - var(--sal) - var(--sar)));padding:16px 18px 14px;z-index:12;pointer-events:auto;cursor:pointer;border-top:3px solid var(--c,#fff)!important;background:rgba(14,16,36,.88)}
 #stBox h3{font-size:19px;color:var(--c)}#stBox h3 small{font:600 12.5px Manrope;color:var(--dim);margin-left:8px}

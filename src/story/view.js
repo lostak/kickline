@@ -70,8 +70,9 @@ function face(sk, look) {
 }
 
 export class StoryView {
-  constructor(scene3d, world, chapter, cast, props) {
-    this.s3 = scene3d; this.world = world; this.root = new THREE.Group(); this.cast = cast; this.people = new Map(); this.t = 0;
+  // homes: { id: { at, yaw } | null } (StoryLog.home), who lives where by now; null: not in the city
+  constructor(scene3d, world, chapter, cast, props, homes) {
+    this.homes = homes; this.s3 = scene3d; this.world = world; this.root = new THREE.Group(); this.cast = cast; this.people = new Map(); this.t = 0;
     for (const p of props) { const g = p.kind === 'van' ? van(p) : cart(p); g.position.set(p.x, world.height(p.x + p.hx + 1, p.z), p.z); g.userData.prop = p; this.root.add(g); }
     const glow = (o = {}) => new THREE.MeshBasicMaterial({ color: LIME, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, ...o });
     this.beam = new THREE.Mesh(beamGeometry(), glow({ vertexColors: true, opacity: 0.55 })); this.beam.visible = false; this.beam.renderOrder = 12; this.root.add(this.beam);
@@ -89,18 +90,19 @@ export class StoryView {
     let q = this.people.get(id);
     if (!q) {
       const c = this.cast[id], sk = buildSkater({ deck: c.look.deck }); sk.setGear(lookOf(c.look)); const f = face(sk, c.look);
-      const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); if (!c.hidden) sk.root.add(tag);
+      const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag);
       lampAll(sk.root); this.root.add(sk.root);
-      const s = createSkater(this.world, { x: c.at[0], z: c.at[1], yaw: c.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };
+      const a = this.at(id), s = createSkater(this.world, { x: a.x, z: a.z, yaw: a.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };
       q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; this.people.set(id, q);
       sk.root.visible = false;
     }
     return q;
   }
-  at(id) { const c = this.cast[id], m = (this.moved && this.moved[id]) || c.at; return { x: m[0], z: m[1] }; }
-  // who stands somewhere else for now (the finale): { id: [x, z] }
-  move(map) {
-    this.moved = map || null;
+  // where somebody is; `here`: they can be met there
+  at(id) { const c = this.cast[id], h = this.homes[id], m = this.moved && this.moved[id], q = m || (h ? h.at : c.at); return { x: q[0], z: q[1], yaw: m && m.length > 2 ? m[2] : h ? h.yaw : c.yaw, posed: !!m && m.length > 2, here: !!(m || h) }; }
+  // who stands somewhere else for now (the finale): { id: [x, z, yaw?] }, with a yaw they keep looking that way
+  move(map, homes = this.homes) {
+    this.moved = map || null; this.homes = homes;
     for (const q of this.people.values()) if (!q.riding) { const p = this.at(q.id); q.s.pos = { x: p.x, y: this.world.height(p.x, p.z), z: p.z }; }
   }
   say(id, text) {
@@ -136,8 +138,8 @@ export class StoryView {
   update(dt, p, o) {
     this.t += dt; const now = performance.now();
     for (const id of Object.keys(this.cast)) {
-      const riding = o.rival && o.rival.who === id ? o.rival.pose : null, a = riding || this.at(id), c = this.cast[id];
-      const d = Math.hypot(a.x - p.x, a.z - p.z), show = c.hidden ? o.show === id : d < SEE || !!riding || o.face === id;
+      const riding = o.rival && o.rival.who === id ? o.rival.pose : null, home = this.at(id), a = riding || home;
+      const d = Math.hypot(a.x - p.x, a.z - p.z), show = o.show === id || (d < SEE && home.here) || !!riding || o.face === id;
       let q = this.people.get(id);
       if (!show) { if (q) q.sk.root.visible = false; continue; }
       if (!q) q = this.person(id);
@@ -148,7 +150,7 @@ export class StoryView {
       } else {
         if (q.riding || !s.walk) { q.riding = false; s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 }; s.pushPhase = 0; s.vel = { x: 0, y: 0, z: 0 }; s.pos = { x: a.x, y: this.world.height(a.x, a.z), z: a.z }; }
         // they turn to look at you when you come by
-        const want = (d < 14 && !c.hidden) || o.face === id ? Math.atan2(p.x - a.x, p.z - a.z) : c.yaw, e = wrapAngle(want - s.yaw);
+        const want = (d < 14 && home.here && !home.posed) || o.face === id ? Math.atan2(p.x - a.x, p.z - a.z) : home.yaw, e = wrapAngle(want - s.yaw);
         s.yaw = wrapAngle(s.yaw + Math.sign(e) * Math.min(Math.abs(e), dt * Math.min(3.2, 0.4 + Math.abs(e) * 3)));
       }
       const f = q.face, talk = o.speak === id; f.blink -= dt; if (f.blink < -0.13) f.blink = 1.6 + Math.random() * 3.4;
@@ -157,7 +159,7 @@ export class StoryView {
       f.brows.forEach((b) => { b.position.y = 0.036 + (talk ? 0.006 * Math.sin(this.t * 4) : 0); });
       this.setMark(q, riding || o.talking ? null : o.marks(id));
       if (q.mark) q.mark.position.set(0, 2.85 + Math.sin(this.t * 3) * 0.07, 0);
-      q.tag.visible = !o.talking;
+      q.tag.visible = !o.talking && (home.here || !!riding);
       if (q.bubble) {
         const age = now - q.said; if (age > BUBBLE_MS || o.talking) this.hush(q);
         else { const k = Math.min(1, age / 140); q.bubble.material.opacity = Math.min(k, (BUBBLE_MS - age) / 500); q.bubble.position.set(0, (q.mark ? 3.35 : 2.8), 0); }
