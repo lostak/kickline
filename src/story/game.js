@@ -1,0 +1,417 @@
+// Story mode, tied to the game: main.js feeds it what happens on the board (tricks, banks, slams) and one
+// tick a frame; it runs the missions (engine.js), the people and lights in the city (view.js) and the cards
+// (ui.js). App only: main.js loads this file when it runs inside Kickline Offline.
+import { GEAR, ACHIEVEMENTS } from '../progress.js';
+import { placeSkater } from '../physics.js';
+import { startWalk } from '../walk.js';
+import { polyFeature } from '../world.js';
+import { msg } from '../controls.js';
+import { edgeSpot } from '../spectate.js';
+import { CAST, CHAPTER, PROPS, STORY_GEAR, STREETS } from './chapter1.js';
+import { StoryLog, Run, GROUP_LABEL, rivalAt, MEDALS } from './engine.js';
+import { StoryView } from './view.js';
+import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
+
+// The story's own gear joins the Locker (before the saved progress is read, so a worn piece stays worn).
+export function registerGear() {
+  for (const { how, ...g } of STORY_GEAR) {
+    if (GEAR.some((x) => x.id === g.id)) continue;
+    GEAR.push({ ...g, unlock: { ach: 'story-' + g.id } });
+    ACHIEVEMENTS.push({ id: 'story-' + g.id, name: g.name, desc: how + '.', stat: 'story-' + g.id, goal: 1, xp: 50, gear: g.id });
+  }
+}
+const FADE = 0.17, TALK_R = 9, NEAR_R = 4.4, CPS = 48, SEE_STICKER = 1.7;
+const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+
+export class StoryGame {
+  constructor(d) { this.d = d; this.log = new StoryLog(CHAPTER, d.store.get('story', null)); this.on = false; this.gifts(); addStyles(); }
+  // gear already earned is unlocked again if the Locker's save was lost
+  gifts() {
+    const { log, d } = this, give = (id) => d.prog.best('story-' + id, 1);
+    for (const m of CHAPTER.missions) if (m.gear && log.has(m.id)) give(m.gear);
+    for (const [n, id] of Object.entries(CHAPTER.stickerGear)) if (log.d.stickers.length >= +n) give(id);
+    if (CHAPTER.jobs.every((j) => log.has(j.id))) give('shoes-courier');
+  }
+  save() { this.d.store.set('story', this.log.d); }
+
+  // ---------- the menu's card ----------
+  menuHTML() {
+    const { log } = this, pc = log.percent(), m = log.next(), fresh = !log.d.intro;
+    const line = fresh ? 'Five friends drew one line across the whole city and never finished it. Skate anywhere, meet the crew, find out why.' : m ? `Next: ${m.name}` : `Chapter One finished. ${CHAPTER.jobs.filter((j) => !log.has(j.id)).length} side jobs and ${CHAPTER.stickers.length - log.d.stickers.length} stickers left.`;
+    return `<button class="st-start" type="button" id="stStart"><small>Story mode · Chapter ${CHAPTER.number}${fresh ? '' : ` · ${pc}%`}</small><b>${CHAPTER.title}</b><span>${line}</span><i class="btn go" style="font-style:normal">${fresh ? 'Start the story' : 'Continue'}</i></button>`;
+  }
+
+  // ---------- in and out ----------
+  enter() {
+    const { d, log } = this, { world, town } = d.level();
+    buildUI(); this.bind();
+    this.world = world; this.town = town; this.on = true;
+    // the van and the cart are solid while the story runs
+    if (!world.storyProps) world.storyProps = PROPS.map((p) => { const f = polyFeature([{ x: p.x - p.hx, z: p.z - p.hz }, { x: p.x - p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z - p.hz }], p.h, 'car'); world.add(f); return f; });
+    world.storyProps.forEach((f, i) => { f.h = PROPS[i].h; });
+    if (this.view) this.view.dispose();
+    this.view = new StoryView(d.scene, world, CHAPTER, CAST, PROPS);
+    document.body.classList.add('story');
+    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), finch: false, rival: null });
+    const at = log.d.pos; if (at) this.put(at);
+    el('stMap').classList.add('hide'); el('stResult').classList.add('hide');
+    if (!log.d.intro) this.opening(); else this.resume();
+    this.hud(true);
+  }
+  resume() { const a = this.log.d.active, m = a && this.log.find(a.id); if (m) this.start(m, a.stage); else this.auto(); }
+  leave() {
+    if (!this.on) return;
+    this.keepPos(); this.save(); this.on = false; this.unstage();
+    this.world.storyProps.forEach((f) => { f.h = 0; });
+    this.view.dispose(); this.view = null; this.run = null; this.cine = null; this.talk = null; this.fading = null;
+    document.body.classList.remove('story', 'talking');
+    for (const id of ['stBox', 'stCine', 'stMap', 'stResult', 'stTalk', 'stPtr', 'stCount']) el(id).classList.add('hide');
+    el('stFade').style.opacity = 0;
+  }
+  bind() {
+    if (this.bound) return; this.bound = true;
+    const tap = (id, f) => { el(id).addEventListener('click', (e) => { e.stopPropagation(); this.d.sound.wake(this.d.settings.sound); f(e); }); };
+    tap('stNext', () => this.next()); tap('stBox', () => this.next()); tap('stSkip', () => this.endTalk());
+    tap('stCine', () => this.shot(1)); tap('stCineSkip', () => this.shot(99));
+    tap('stTalk', () => { if (this.near) this.meet(this.near); }); tap('stCard', () => this.openMap()); tap('tCity', () => this.openMap());
+    el('stMap').addEventListener('click', (e) => { if (e.target.id === 'stMap' || e.target.closest('[data-close]')) el('stMap').classList.add('hide'); });
+    el('stMapC').addEventListener('click', (e) => this.mapTap(e));
+    el('stSide').addEventListener('click', (e) => this.sideTap(e));
+    el('stResBtns').addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) this.cardDo(b.dataset.do); });
+    addEventListener('keydown', (e) => {
+      if (!this.on || e.repeat) return;
+      if (e.code === 'Enter' || (e.code === 'Space' && (this.talk || this.cine))) {
+        if (this.talk) this.next(); else if (this.cine) this.shot(1); else if (this.near && !this.frozen && !this.d.anyModal()) this.meet(this.near); else return;
+        e.preventDefault(); e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  get frozen() { return this.on && !!(this.fading || this.talk || this.cine || this.count > 0 || this.card); }
+
+  // ---------- moving you about ----------
+  put(at) { const { d } = this, s = d.s(); s.walk = null; s.powerslide = null; placeSkater(this.world, s, at); d.chase.reset(at.yaw || 0); d.combo.bail(); d.cut(); }
+  fade(fn) { if (this.fading) { this.fading.fns.push(fn); return; } this.fading = { t: 0, fns: [fn], done: false }; }
+  keepPos() { const s = this.d.s(); if (s && s.grounded && !(s.bail > 0) && Math.abs(s.pos.y) < 0.4 && !(this.run && this.run.st.start)) this.log.d.pos = { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; }
+  // a clear spot beside somebody, facing them
+  beside(id, from = null, r = 2.1) {
+    const a = this.view.at(id), y = this.world.height(a.x, a.z), base = from ? Math.atan2(from.x - a.x, from.z - a.z) : CAST[id].yaw;
+    for (const o of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1]) {
+      const x = a.x + Math.sin(base + o) * r, z = a.z + Math.cos(base + o) * r;
+      if ([0.4, 0.75, 1, 1.35].every((k) => Math.abs(this.world.height(a.x + (x - a.x) * k, a.z + (z - a.z) * k) - y) < 0.2)) return { x, z, yaw: base + o + Math.PI };
+    }
+    return { x: a.x + Math.sin(base) * r, z: a.z + Math.cos(base) * r, yaw: base + Math.PI };
+  }
+  // back to the last safe place: this step's start, or the nearest spot's
+  safe() {
+    if (this.cp) return this.cp;
+    const s = this.d.s(); return this.world.spots.map((q) => q.start).sort((a, b) => Math.hypot(a.x - s.pos.x, a.z - s.pos.z) - Math.hypot(b.x - s.pos.x, b.z - s.pos.z))[0];
+  }
+  restart() { if (this.frozen) return; if (this.run) this.again(); else this.d.toast('Nothing to restart. Follow the light, or skate.'); }
+  goBack() { if (!this.frozen) this.fade(() => this.put({ ...this.safe(), speed: 0 })); }
+
+  // ---------- missions ----------
+  start(m, stage = 0) { if (!m.auto) this.hush(); this.run = new Run(m, stage); this.log.d.active = { id: m.id, stage: this.run.i }; this.cheered.clear(); this.view.move(m.place); this.save(); this.stage(); }
+  // the step that is up: its lights, its start line
+  stage() {
+    const { run } = this, st = run.st, s = this.d.s();
+    this.cp = st.start ? { ...st.start } : { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; this.finch = st.shows === 'finch'; this.rival = null;
+    this.log.d.active = { id: run.m.id, stage: run.i };
+    this.lights();
+    if (st.start) this.toLine(); else this.hud(true);
+  }
+  // a start line: you're put on it, 3, 2, 1
+  toLine() {
+    el('stWin').classList.add('off');
+    const st = this.run.st, a = st.start, side = st.type === 'race' ? 1.8 : 0;
+    this.fade(() => { this.put({ x: a.x + Math.cos(a.yaw) * side, z: a.z - Math.sin(a.yaw) * side, yaw: a.yaw, speed: 0 }); this.run.begin(); this.count = 3; this.lights(); this.hud(true); });
+  }
+  lights() {
+    const { run, view } = this, st = run && !run.over ? run.st : null;
+    view.setItems(st && st.type === 'get' ? st.items.filter((_, i) => !run.got.includes(i)).map(([x, z]) => ({ x, z })) : []);
+    view.setRings(st && (st.type === 'gates' || st.type === 'race') ? st.pts.slice(run.n, run.n + 2) : null);
+    if (st && st.type === 'race') this.rival = { who: st.rival.who, pose: rivalAt(run.track, st.rival.v, run.t) };
+  }
+  // what the engine said came of the last thing that happened
+  came(r, st) {
+    if (!r) return;
+    const { d, run } = this;
+    if (r === 'tick') { d.sound.gate(); this.lights(); this.hud(true); return; }
+    if (r === 'fail') { this.lost(); return; }
+    if (st.done) this.radio(st.done);
+    if (r === 'step') { d.sound.goal(); this.save(); this.stage(); return; }
+    this.won(st);
+  }
+  won(last) {
+    const { d, log, run } = this, m = run.m, res = log.finish(m.id, run.total), xp = res.first ? m.xp : 20;
+    d.prog.addXp(xp); if (m.gear && res.first) d.prog.best('story-' + m.gear, 1);
+    this.gifts(); d.saveProgress(); d.sound.goal();
+    const t = run.total; this.unstage(); this.save();
+    if (m.finale) { this.finale(t); return; }
+    if (m.job) { this.jobCard(m, t, res, xp); return; }
+    this.banner(m.name, `Mission complete · +${xp} XP`);
+    if (last.type !== 'talk') this.radio(m.outro);
+    this.auto(); this.hud(true);
+  }
+  // some missions follow straight on
+  auto() { const m = this.log.next(); if (m && m.auto && !this.run) this.start(m); }
+  unstage() { this.run = null; this.cp = null; this.rival = null; this.finch = false; if (this.view) { this.view.move(null); this.lights(); } }
+  lost() {
+    const { run, d } = this, st = run.st; d.sound.bail();
+    const [h, p] = run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
+    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ['quit', 'Leave it for now']]);
+  }
+  again() { const { run } = this; if (!run) return; run.retry(); this.lights(); if (run.st.start) this.toLine(); else this.fade(() => { this.put({ ...this.cp, speed: 0 }); this.hud(true); }); }
+  quit() { this.log.d.active = null; this.unstage(); this.save(); this.hud(true); }
+  jobCard(m, t, res, xp) {
+    const f = (v) => this.d.clock(v), best = this.log.d.best[m.id];
+    this.show(`<h2>${m.name}</h2><p class="sub">"${m.win}" ${CAST[m.giver].name}</p><div class="time">${f(t)}</div><p class="sub">${res.best ? 'Your best yet' : `Best ${f(best)}`} · +${xp} XP</p>
+      <div class="st-medals">${MEDALS.map((k, i) => `<span><i class="medal ${res.medal && MEDALS.indexOf(res.medal) <= i ? k : ''}" style="font-style:normal">${i + 1}</i>${f(m.medals[i])}</span>`).join('')}</div>`, [['done', 'Keep skating', 1], ['replay:' + m.id, 'Go again']]);
+  }
+  show(html, btns) {
+    this.card = true; el('stResBody').innerHTML = html; el('stResBtns').innerHTML = btns.map(([k, t, go]) => `<button class="btn${go ? ' go' : ''}" type="button" data-do="${k}">${t}</button>`).join('');
+    el('stResult').classList.remove('hide'); el('stResBtns').querySelector('button').focus();
+  }
+  cardDo(k) {
+    el('stResult').classList.add('hide'); this.card = false;
+    if (k === 'again') this.again(); else if (k === 'quit') this.quit(); else if (k.startsWith('replay:')) { const m = this.log.find(k.slice(7)); this.fade(() => { if (!m.stages[0].start) this.put(this.beside(m.giver)); this.start(m); }); } else this.hud(true);
+  }
+  banner(title, sub) { const w = el('stWin'); w.innerHTML = `<b>${title}</b><span>${sub}</span>`; w.classList.remove('off'); this.winT = 2.8; }
+
+  // ---------- people ----------
+  // what tapping "Talk to" does with somebody
+  meet(who) {
+    const { run, log } = this; if (this.frozen) return;
+    this.armed = false;
+    if (run) { if (run.st.type === 'talk' && run.st.who === who) { const st = run.st, last = run.i === run.m.stages.length - 1; this.chat(who, last ? run.m.outro : st.lines || [], () => this.came(run.talked(who), st)); } else this.gossip(who); return; }
+    const m = log.offer(who); if (!m) return this.gossip(who);
+    if (m.job) this.chat(who, [{ who, text: m.ask }], () => this.start(m), m); else this.chat(who, m.intro, () => this.start(m));
+  }
+  gossip(who) { const L = CAST[who].idle; if (!L.length) return; this.view.say(who, L[Math.floor(Math.random() * L.length)]); this.blip(who, 3); }
+  chat(who, lines, then, job = null) {
+    if (!lines.length) return then();
+    this.hush();
+    this.fade(() => {
+      const s = this.d.s(), at = this.beside(who, s.pos); this.wasWalk = !!s.walk; this.put(at); startWalk(this.world, s);
+      this.talk = { who, lines, i: 0, n: 0, then, job, t: 0 }; document.body.classList.add('talking'); this.line();
+    });
+  }
+  line() {
+    const t = this.talk, L = t.lines[t.i], c = CAST[L.who], b = el('stBox'); t.n = 0; t.blip = 0;
+    b.style.setProperty('--c', c.color); b.classList.remove('hide'); b.children[0].innerHTML = `${c.name}<small>${c.role}</small>`; b.children[1].textContent = '';
+    const last = t.i === t.lines.length - 1; el('stNext').textContent = last && t.job ? 'I\'m in' : last ? 'Let\'s go' : 'Next'; el('stSkip').textContent = t.job ? 'Not now' : 'Skip';
+  }
+  next() {
+    const t = this.talk; if (!t || this.fading) return; const L = t.lines[t.i].text;
+    if (t.n < L.length) { t.n = L.length; el('stBox').children[1].textContent = L; return; }
+    if (t.i + 1 < t.lines.length) { t.i++; this.line(); } else this.endTalk(true);
+  }
+  endTalk(yes = false) {
+    const t = this.talk; if (!t || this.fading) return;
+    this.fade(() => { const s = this.d.s(); this.talk = null; el('stBox').classList.add('hide'); document.body.classList.remove('talking'); if (!this.wasWalk) s.walk = null; this.d.chase.reset(s.yaw); this.d.cut(); if (!(t.job && !yes)) t.then(); this.hud(true); });
+  }
+  blip(who, k = 1) { this.d.sound.tone(CAST[who].voice * (0.92 + Math.random() * 0.2), 0.045, 0.05 * Math.min(1.4, k), 'triangle'); }
+  // old messages stop when something new begins
+  hush() { this.radioQ = []; this.radioT = 0; el('stRadio').classList.add('off'); }
+  radio(lines) { this.radioQ.push(...(lines || [])); }
+
+  // ---------- opening, ending ----------
+  opening() {
+    const y = (x, z, h) => [x, this.world.height(x, z) + h, z], T = CHAPTER.opening;
+    this.play([
+      { a: [-236, 92, 238], b: [-205, 74, 205], la: [-10, 0, -10], lb: [0, 0, 0], text: T[0], dur: 5.2, title: `<small>Kickline</small>Story mode` },
+      { a: [-60, 34, -246], b: [-60, 25, -205], la: [-60, 0, -90], lb: [-50, 0, -20], text: T[1], dur: 5 },
+      { a: [150, 13, -66], b: [166, 17, -76], la: [198, 14, -160], lb: [198, 18, -180], text: T[2], dur: 4.6 },
+      { a: y(-37, -5, 2.6), b: y(-34.5, -3.4, 1.7), la: [-26, 0.9, 0], lb: [-29, 1, 0], text: T[3], dur: 4.2, title: `<small>Chapter ${CHAPTER.number}</small>${CHAPTER.title}`, start: () => this.put({ ...this.world.spot('harbor-plaza').start, speed: 0 }) },
+    ], () => { this.log.d.intro = true; this.save(); this.radio([{ who: 'pim', text: 'Hey! You, with the board! Over here!' }]); this.auto(); });
+  }
+  finale(t) {
+    const E = CHAPTER.ending; this.finch = true;
+    this.play([
+      { a: [52, 9, 112], b: [58, 5, 106], la: [60, 1, 90], lb: [60, 1, 90], text: `The first stretch, in ${this.d.clock(t)}.`, dur: 4.4 },
+      { a: [199.6, 29.4, -221.4], b: [199.1, 28.9, -220.4], la: [150, 14, -120], lb: [140, 12, -110], text: E.text, dur: 9 },
+      { a: [205, 29, -209], b: [203, 28.6, -211], la: [198, 28.3, -217.5], lb: [198, 28.3, -217.5], text: E.last, dur: 6, title: `<small>${E.next.split(':')[0]}</small>${E.next.split(': ')[1]}` },
+    ], () => {
+      this.finch = false; const L = this.log, n = L.d.stickers.length, done = CHAPTER.jobs.filter((j) => L.has(j.id)).length;
+      this.show(`<h2>Chapter ${CHAPTER.number} complete</h2><p class="sub">${CHAPTER.title} · ${Math.max(1, Math.round(L.d.time / 60))} min of story</p><p>The city stays open. Side jobs ${done}/${CHAPTER.jobs.length}, stickers ${n}/${CHAPTER.stickers.length}. The First Stretch hoodie is in your Locker.</p>`, [['done', 'Keep skating', 1]]);
+    });
+  }
+  play(shots, then) { this.cine = { shots, i: -1, t: 0, then }; document.body.classList.add('talking'); el('stCine').classList.remove('hide'); this.shot(1, true); }
+  shot(n, first = false) {
+    const c = this.cine; if (!c || (this.fading && !first)) return;
+    const go = () => {
+      if (n > 1) while (c.i < c.shots.length) { const q = c.shots[++c.i]; if (q && q.start) q.start(); } else c.i++;
+      if (c.i >= c.shots.length) { this.cine = null; el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
+      const q = c.shots[c.i]; c.t = 0; if (q.start) q.start(); el('stCine').children[0].innerHTML = q.title || ''; el('stCine').children[1].textContent = q.text;
+    };
+    if (first) go(); else this.fade(go);
+  }
+
+  // ---------- from the board ----------
+  trick(t) { const { run } = this; if (!run || this.frozen || !t) return; const st = run.st; this.came(run.trick(t, this.world, this.d.s().pos), st); }
+  bank(res) { const { run } = this; if (!run || this.frozen || !res) return; const st = run.st; this.came(run.bank(res, this.world, this.d.s().pos), st); }
+  event(ev) {
+    const { run } = this; if (!run || this.frozen) return; const st = run.st;
+    if (ev.type === 'land') this.came(run.land(ev.height || 0, this.world, this.d.s().pos), st);
+    if (ev.type === 'bail' && run.bail()) { this.banner(`−${st.slip} seconds`, 'Stay on your feet'); this.winT = 1.1; this.hud(true); }
+  }
+
+  // ---------- every frame ----------
+  tick(dt) {
+    if (!this.on) return;
+    // the card was closed some other way than by its buttons
+    if (this.card && el('stResult').classList.contains('hide')) this.cardDo(this.run && this.run.over ? 'quit' : 'done');
+    const { d, run, view, log } = this, s = d.s(), p = s.pos;
+    if (this.fading) {
+      const f = this.fading; f.t += dt;
+      if (!f.done && f.t >= FADE) { f.done = true; const fns = f.fns; f.fns = []; for (const fn of fns) fn(); }
+      el('stFade').style.opacity = Math.max(0, 1 - Math.abs(f.t - FADE) / FADE).toFixed(2);
+      if (f.t >= FADE * 2) { el('stFade').style.opacity = 0; const more = f.fns; this.fading = null; for (const fn of more) this.fade(fn); }
+    }
+    if (this.count > 0 && !this.fading) {
+      const was = Math.ceil(this.count); this.count -= dt / 0.75; const n = Math.ceil(this.count), c = el('stCount');
+      if (n !== was || c.classList.contains('hide')) { c.textContent = n > 0 ? n : 'Go'; c.classList.remove('hide'); d.sound.tone(n > 0 ? 520 : 880, 0.16, 0.13, 'sine'); }
+      if (this.count <= 0 && this.run) { this.run.live = true; this.goT = 0.6; }
+    } else if (this.goT > 0 && (this.goT -= dt) <= 0) el('stCount').classList.add('hide');
+    if (this.winT > 0 && (this.winT -= dt) <= 0) el('stWin').classList.add('off');
+    this.tickTalk(dt); this.tickRadio(dt);
+    if (this.cine && !this.fading) { this.cine.t += dt; if (this.cine.t > this.cine.shots[this.cine.i].dur) this.shot(1); }
+    if (!this.frozen) {
+      log.d.time += dt;
+      if (run) { const st = run.st, r = run.tick(dt, p, this.world); if (r) this.came(r, st); }
+      this.look(dt, s);
+    }
+    if (this.run && this.rival) this.rival.pose = rivalAt(this.run.track, this.run.st.rival.v, this.run.live ? this.run.t : 0);
+    if (this.view) view.update(dt, p, { marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.finch ? 'finch' : null, face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), rival: this.rival });
+    if ((this.hudT -= dt) <= 0) this.hud();
+    this.pointer();
+  }
+  // who and what is around you
+  look(dt, s) {
+    const { log, d } = this, p = s.pos, sp = Math.hypot(s.vel.x, s.vel.z);
+    let near = null, nd = TALK_R;
+    for (const id of Object.keys(CAST)) { if (CAST[id].hidden || (this.rival && this.rival.who === id)) continue; const a = this.view.at(id), r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
+    const r = this.run, wants = near && (r ? r.st.type === 'talk' && r.st.who === near : log.mark(near)), show = near && s.grounded && (wants || !r) && (wants || nd < 5);
+    if (!near || nd > 7) this.armed = true;
+    if (show !== !!this.near || (show && near !== this.near)) { this.near = show ? near : null; const b = el('stTalk'); b.classList.toggle('hide', !show); if (show) b.textContent = `Talk to ${CAST[near].name}`; }
+    if (show && wants && this.armed && nd < NEAR_R && sp < 1.4 && s.bail <= 0) { this.meet(near); return; }
+    this.sayT -= dt;
+    if (near && nd < 8 && r && r.m.cheer && r.m.cheer[near] && !this.cheered.has(near)) { this.cheered.add(near); this.view.say(near, r.m.cheer[near]); this.blip(near, 2); } else if (near && !wants && nd < 7 && this.sayT < 0) { this.sayT = 22; this.gossip(near); }
+    CHAPTER.stickers.forEach(([x, z], i) => {
+      if (Math.abs(x - p.x) > SEE_STICKER || Math.abs(z - p.z) > SEE_STICKER || Math.abs(p.y - this.world.height(x, z)) > 2 || !log.sticker(i)) return;
+      const n = log.d.stickers.length, of = CHAPTER.stickers.length; d.sound.goal(); d.prog.addXp(25); this.gifts(); this.save();
+      this.banner(`Sticker ${n} of ${of}`, n === 1 ? 'Five marks on one line. Somebody hid these all over the city.' : n === of ? 'Every last one.' : 'Stuck there twenty years');
+    });
+    if ((this.posT -= dt) <= 0) {
+      this.posT = 0.6; this.saveN = (this.saveN || 0) + 1; this.keepPos(); if (this.saveN % 8 === 0) this.save();
+      const spot = this.world.spotAt(p.x, p.z), at = spot ? spot.name : this.street(p);
+      if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; }
+      if (spot && log.see(spot.id)) { this.save(); if (log.d.seen.length > 1) this.banner(spot.name, 'New spot on your map'); }
+    }
+  }
+  street(p) {
+    let best = null, bd = 16;
+    for (const r of this.town.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / L)), q = Math.hypot(p.x - a.x - (b.x - a.x) * t, p.z - a.z - (b.z - a.z) * t); if (q < bd) { bd = q; best = STREETS[r.id - 900]; } }
+    return best || 'Kickline City';
+  }
+  tickTalk(dt) {
+    const t = this.talk; if (!t || this.fading) return; t.t += dt; const L = t.lines[t.i]; if (t.n >= L.text.length) return;
+    t.n = Math.min(L.text.length, t.n + dt * CPS); el('stBox').children[1].textContent = L.text.slice(0, Math.floor(t.n));
+    if (t.n > t.blip) { t.blip = t.n + 4; if (/\w/.test(L.text[Math.floor(t.n)] || '')) this.blip(L.who); }
+  }
+  tickRadio(dt) {
+    const r = el('stRadio');
+    if (this.radioT > 0) { this.radioT -= dt; if (this.radioT <= 0.25) r.classList.add('off'); return; }
+    if (this.talk || this.cine || this.card || !this.radioQ.length) return;
+    const L = this.radioQ.shift(), c = CAST[L.who]; r.style.setProperty('--c', c.color); r.innerHTML = `<b>${c.name}</b><span></span>`; r.lastChild.textContent = L.text; r.classList.remove('off'); this.radioT = 1.7 + L.text.length * 0.052; this.blip(L.who, 2);
+  }
+  // the camera while you talk or watch; false: the game's own
+  camera(dt) {
+    const cam = this.d.scene.camera, set = (pos, at, fov, see) => { cam.position.set(...pos); if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.lookAt(...at); this.d.scene.setHeading && this.d.scene.setHeading(Math.atan2(at[0] - pos[0], at[2] - pos[2])); this.d.scene.skater.root.visible = see; this.d.scene.followShadow({ x: at[0], y: 0, z: at[2] }); };
+    const tall = innerHeight > innerWidth;
+    if (this.cine) { const c = this.cine, q = c.shots[Math.min(c.i, c.shots.length - 1)], k = ease(Math.min(1, c.t / q.dur)); set(mix(q.a, q.b, k), mix(q.la, q.lb, k), tall ? 74 : 52, true); return true; }
+    if (this.talk) {
+      // over your shoulder, them in the upper half of the picture, clear of the words
+      const s = this.d.s(), n = this.view.at(this.talk.who), y = this.world.height(n.x, n.z), dx = s.pos.x - n.x, dz = s.pos.z - n.z, l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l, drift = Math.min(1, this.talk.t / 14) * 0.35;
+      for (const [side, back] of [[1, 1.25], [-1, 1.25], [1, 0.3], [-1, 0.3]]) {
+        const x = s.pos.x + fx * back + fz * side * (0.85 + drift), z = s.pos.z + fz * back - fx * side * (0.85 + drift);
+        if (this.world.height(x, z) > y + 1.3 && !(side === -1 && back < 1)) continue;
+        set([x, y + 1.66, z], [n.x, y + (tall ? 1.12 : 1.14), n.z], tall ? 38 : 30, true); break;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- the card, the pointer ----------
+  // where to head: this step's place, or whoever has the next piece of the story
+  aim() {
+    const { run, log } = this, p = this.d.s().pos, at = (id) => this.view.at(id);
+    if (run) return run.target(p, at);
+    const m = log.next(); return m ? at(m.giver) : null;
+  }
+  hud(now = false) {
+    this.hudT = 0.1; if (!this.on) return;
+    const { run, log } = this, m = log.next(), c = el('stCard'); let k, html;
+    if (run) {
+      const st = run.st, left = run.left, pr = run.progress(this.d.fmt), tip = st.tip ? msg(st.tip, this.d.CTL) : st.note || '';
+      const chips = st.list ? `<div class="chips">${st.list.map((g, i) => `<i class="${run.got.includes(i) ? 'ok' : ''}">${GROUP_LABEL[g] || g}</i>`).join('')}</div>` : '';
+      html = `<small>${run.m.name}<span>${left != null ? this.d.clock(left).slice(0, -1) : st.list ? '' : pr}</span></small><b>${st.text}${left != null && pr && !st.list ? ` <span style="color:var(--dim)">${pr}</span>` : ''}</b>${chips}${tip ? `<p>${tip}</p>` : ''}${left != null ? `<div class="tb${left < 10 ? ' low' : ''}"><i style="transform:scaleX(${(left / st.time).toFixed(3)})"></i></div>` : ''}`; k = run.m.id + run.i;
+    } else if (m) { html = `<small>${log.d.done['new-wheels'] ? 'Next up' : 'Story'}<span>${log.percent()}%</span></small><b>${log.d.done['new-wheels'] ? `Find ${CAST[m.giver].name}` : `Skate over to ${CAST[m.giver].name}`}</b><p>${CAST[m.giver].role}</p>`; k = 'next' + m.id; } else {
+      const j = log.jobs().filter((x) => !log.has(x.id)).length, n = CHAPTER.stickers.length - log.d.stickers.length;
+      html = `<small>Free roam<span>${log.percent()}%</span></small><b>${j || n ? `${j} side jobs, ${n} stickers left` : 'You found everything'}</b><p>Open the map to pick one</p>`; k = 'free';
+    }
+    if (html !== this.html) { c.innerHTML = html; this.html = html; }
+    if (k !== this.cardKey) { this.cardKey = k; c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); }
+    if (now) { el('hMode').textContent = `Story · Chapter ${CHAPTER.number}`; if (this.place) el('hSpot').textContent = this.place; }
+  }
+  pointer() {
+    const b = el('stPtr'), t = this.frozen || this.d.anyModal() ? null : this.aim(), p = this.d.s().pos;
+    if (this.view) this.view.setTarget(t && !(this.run && ['gates', 'race', 'get'].includes(this.run.st.type)) ? t : null);
+    const far = t ? Math.hypot(t.x - p.x, t.z - p.z) : 0;
+    if (!t || far < 5) { b.classList.add('hide'); return; }
+    const q = this.d.scene.screenOf({ x: t.x, y: this.world.height(t.x, t.z) + 2.9, z: t.z }), now = performance.now(), w = innerWidth, h = innerHeight;
+    if (!this.box || now - this.boxAt > 1000) { this.box = this.d.openBox(); this.boxAt = now; }
+    const B = { l: this.box.l + 42, r: this.box.r - 42, t: this.box.t + 18, b: this.box.b - 18 };
+    let e = edgeSpot(q.n, w, h, B), x, y, a;
+    if (e) ({ x, y, angle: a } = e); else { x = Math.max(B.l, Math.min(B.r, q.x)); y = Math.max(B.t, Math.min(B.b, q.y)); a = Math.PI / 2; }
+    b.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`; b.children[0].style.transform = `rotate(${a.toFixed(2)}rad)`;
+    const txt = `${far < 100 ? Math.round(far) : Math.round(far / 10) * 10} m`; if (b.children[1].textContent !== txt) b.children[1].textContent = txt;
+    b.classList.remove('hide');
+  }
+
+  // ---------- the map ----------
+  openMap() {
+    if (this.frozen) return; this.pick = null; el('stMap').classList.remove('hide'); this.drawMap(); this.side();
+    // the letters may still be loading the first time
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!el('stMap').classList.contains('hide')) this.drawMap(); });
+  }
+  drawMap() {
+    const { log } = this, s = this.d.s(), t = this.aim();
+    const streets = this.town.roads.filter((r) => ![905, 915].includes(r.id)).map((r) => { const a = r.pts[0], b = r.pts[r.pts.length - 1], c = (v) => Math.max(-MAP_R, Math.min(MAP_R, v)), up = Math.abs(b.z - a.z) > Math.abs(b.x - a.x), ax = c(a.x), bx = c(b.x), az = c(a.z), bz = c(b.z), k = up ? 0.88 : 0.5; return { name: STREETS[r.id - 900], up, x: up ? a.x : ax + (bx - ax) * k, z: up ? az + (bz - az) * k : a.z }; });
+    drawMap(el('stMapC'), { world: this.world, town: this.town, streets, stickers: CHAPTER.stickers, found: log.d.stickers, target: t, me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw },
+      places: this.world.spots.map((q) => ({ id: q.id, name: q.name, bounds: q.bounds, seen: log.d.seen.includes(q.id), on: this.pick === q.id })),
+      people: Object.entries(CAST).filter(([, c]) => !c.hidden).map(([id, c]) => ({ ...this.view.at(id), name: c.name, color: c.color, mark: !this.run && log.mark(id) })) });
+  }
+  side() {
+    const { log, run } = this, m = log.next(), q = this.pick && this.world.spot(this.pick), row = (cls, dot, b, sp, btn) => `<div class="st-it ${cls}">${dot}<div><b>${b}</b><span>${sp}</span></div>${btn}</div>`, dot = (id) => `<i class="dot" style="background:${CAST[id].color}"></i>`;
+    const out = [`<div class="st-row"><h2>Chapter ${CHAPTER.number}: ${CHAPTER.title}</h2><button class="btn go" data-close type="button">Skate</button></div><div class="st-pb"><i style="width:${log.percent()}%"></i></div><p class="sum">${log.percent()}% · missions ${CHAPTER.missions.filter((x) => log.has(x.id)).length}/${CHAPTER.missions.length} · stickers ${log.d.stickers.length}/${CHAPTER.stickers.length}</p>`];
+    if (q) out.push(log.d.seen.includes(q.id) ? row('main', '<i class="dot" style="background:var(--lime)"></i>', q.name, q.kind, run ? '' : `<button class="btn go" data-spot="${q.id}" type="button">Go here</button>`) : '<p class="sum">You haven\'t found this one yet. Skate over to put it on your map.</p>');
+    if (run) out.push(row('main', dot(run.m.giver), run.m.name, run.st.text, '<button class="btn" data-quit type="button">Drop it</button>'));
+    else if (m) out.push(row('main', dot(m.giver), m.name, `${CAST[m.giver].name} is waiting`, `<button class="btn go" data-who="${m.giver}" type="button">Go</button>`));
+    for (const j of log.jobs()) { const md = log.medal(j.id); out.push(row('', `<i class="medal ${md || ''}" style="font-style:normal">${md ? MEDALS.indexOf(md) + 1 : '–'}</i>`, j.name, log.d.best[j.id] ? `Best ${this.d.clock(log.d.best[j.id])}` : `Side job from ${CAST[j.giver].name}`, run ? '' : `<button class="btn" data-job="${j.id}" type="button">Go</button>`)); }
+    const locked = CHAPTER.jobs.length - log.jobs().length; if (locked) out.push(`<p class="sum">${locked} more side jobs open as the story goes on.</p>`);
+    el('stSide').innerHTML = out.join('');
+  }
+  mapTap(e) {
+    const r = el('stMapC').getBoundingClientRect(), z = Math.min(r.width, r.height), x = ((e.clientX - r.left - (r.width - z) / 2) / z) * MAP_R * 2 - MAP_R, y = ((e.clientY - r.top - (r.height - z) / 2) / z) * MAP_R * 2 - MAP_R;
+    const q = this.world.spots.map((s) => ({ s, d: Math.hypot(Math.max(s.bounds[0] - x, 0, x - s.bounds[1]), Math.max(s.bounds[2] - y, 0, y - s.bounds[3])) })).sort((a, b) => a.d - b.d)[0];
+    this.pick = q.d < 14 ? q.s.id : null; this.drawMap(); this.side();
+  }
+  sideTap(e) {
+    const b = e.target.closest('button'); if (!b || b.hasAttribute('data-close')) return; const shut = () => el('stMap').classList.add('hide'), go = (fn) => { shut(); this.fade(fn); };
+    if (b.dataset.spot) go(() => this.put({ ...this.world.spot(b.dataset.spot).start, speed: 0 }));
+    if (b.dataset.who) go(() => { this.armed = false; this.put(this.beside(b.dataset.who, null, 4.6)); });
+    if (b.dataset.job) { const j = this.log.find(b.dataset.job); go(() => { this.put(this.beside(j.giver, null, 4)); this.chat(j.giver, [{ who: j.giver, text: j.ask }], () => this.start(j), j); }); }
+    if (b.hasAttribute('data-quit')) { shut(); this.quit(); }
+  }
+}

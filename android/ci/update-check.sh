@@ -53,6 +53,7 @@ allow_and_update() {   # banner -> settings toggle -> back -> Android's Update d
 # the one-time "Viewing full screen" card is a window of its own: uiautomator dumped IT, not the banner
 adb shell settings put secure immersive_mode_confirmations confirmed
 . android/ci/quiet-phone.sh
+settle
 ok=1
 if [ "$MODE" = chain ]; then
   D="$2"; mkdir -p /tmp/srv; cp "$D"/*.apk /tmp/srv/
@@ -101,4 +102,6 @@ else
   wait_vc_min "$WANT" 60 && echo "updated from GitHub to $(vc), installer $(installer)" || { echo "FAIL: still $(vc), wanted $WANT or newer"; ok=0; }
 fi
 timeout 10 adb logcat -d -s KicklineUpdate:I Kickline:I | tail -30
+# and what Android did with the app, if it hung or was ended
+timeout 10 adb logcat -d -s ActivityManager:I AndroidRuntime:E | grep -i "kickline" | cut -c1-200 | tail -20
 [ $ok = 1 ] && echo "UPDATE CHECK PASSED ($MODE)" || { echo "UPDATE CHECK FAILED ($MODE)"; exit 1; }

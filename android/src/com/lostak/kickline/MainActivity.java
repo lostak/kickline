@@ -234,9 +234,9 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 
     @Override public void onBackPressed() {
-        // in a park: back to the spot list; on the list: leave the app (keeps it in memory)
-        web.evaluateJavascript("(function(){var k=window.__kickline;if(k&&k.g&&k.g.view==='play'){document.getElementById('tMap').click();return 'menu'}"
-            + "var m=document.querySelector('.modal:not(.hide)');if(m){m.classList.add('hide');return 'modal'}return 'list'})()", (r) -> {
+        // an open card or map: close it; in a park: back to the spot list; on the list: leave the app (keeps it in memory)
+        web.evaluateJavascript("(function(){var k=window.__kickline,m=document.querySelector('.modal:not(.hide)');if(m){m.classList.add('hide');return 'modal'}"
+            + "if(k&&k.g&&k.g.view==='play'){document.getElementById('tMap').click();return 'menu'}return 'list'})()", (r) -> {
             if (r == null || r.contains("list")) moveTaskToBack(true);
         });
     }
@@ -287,12 +287,15 @@ public class MainActivity extends Activity {
             + "(function f(){frames++;requestAnimationFrame(f)})();"
             + "var key=function(c,down){window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code:c,key:c,bubbles:true}))};"
             + "var tut=document.getElementById('wTut');if(tut&&tut.offsetParent){tut.click()}"
+            // story mode (spot "story"): skip the opening, talk to Pim, take the first mission, then skate it
+            + "setInterval(function(){var S=k&&k.story;if(!S||!S.on||S.fading)return;var b=function(i){document.getElementById(i).click()};if(S.cine)b('stCineSkip');else if(S.talk)b('stNext');else if(!S.run)S.meet('pim')},700);"
             + "var step=0;setInterval(function(){step++;var s=step%8;key('KeyW',true);key('KeyA',s<4);key('KeyD',s>=4);if(step%5==0){key('Space',true);setTimeout(function(){key('Space',false)},150)}},500);"
             + "var rep=function(){var gl=k&&k.scene&&k.scene.renderer&&k.scene.renderer.getContext();var tt=document.getElementById('tut');"
             + "console.log('KLSTATE '+JSON.stringify({t:Math.round((Date.now()-t0)/1000),app:document.body.classList.contains('appmode'),view:k&&k.g&&k.g.view,"
             + "spot:k&&k.level&&k.level.spot&&k.level.spot.id,tut:tt&&!tt.classList.contains('hide')?(tt.textContent||'').slice(0,40):null,frames:frames,"
             + "lost:gl?gl.isContextLost():null,kept:window.__klKept||null,q:JSON.parse(localStorage.getItem('kickline.settings')||'{}').quality||null,"
             + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,w:innerWidth,h:innerHeight,"
+            + "story:(function(S){return S&&S.on?S.cine?'opening':S.run?S.run.m.id:S.talk?'talk':'roam':null})(k&&k.story),"
             + "nat:window.__klInsets||null,hudTop:(function(e){return e&&e.offsetParent?Math.round(e.getBoundingClientRect().top):null})(document.querySelector('#hud .tl')),"
             + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null}));frames=0};"
             + "rep();setInterval(rep,10000)})()", null), 4000);

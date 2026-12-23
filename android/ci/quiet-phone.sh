@@ -10,3 +10,12 @@ answer_wait() {   # $1: a uiautomator dump; answers a "not responding" window fo
   local xy; xy=$(python3 android/ci/ui.py "$1" "Wait") || return 1
   echo "answered Wait: $app"; adb shell input tap $xy
 }
+# let a freshly booted emulator settle before Kickline opens: under the start-up load its first launch can
+# hang on a black screen until Android ends it (Dec 20 the play checks, Dec 23 the update check)
+settle() {
+  local i l
+  for i in $(seq 1 30); do
+    l=$(timeout 5 adb shell cat /proc/loadavg | cut -d' ' -f1); echo "load $l"
+    awk -v l="${l:-9}" 'BEGIN{exit !(l < 3)}' && break; sleep 4
+  done
+}

@@ -1,0 +1,181 @@
+// Story mode's rules: what a mission's step asks for, when it is met or missed, what opens next, and the
+// save. Pure (no DOM, no three.js); tested in tests/story.accuracy.test.js. The words, places and people
+// are in chapter1.js, the glue to the game in game.js.
+import { trickMatches } from '../daily.js';
+import { track, at } from '../drive.js';
+
+// ---------- what a step can ask for ----------
+//   talk   { who }                       speak to somebody
+//   go     { to: [x, z], r }             get there
+//   get    { items: [[x, z], ...] }      pick things up, any order
+//   gates  { pts: [[x, z, r?, y?]...] }  through each in turn (fly: true checks the height too)
+//   race   { pts, rival: { who, v } }    the same, before the rival gets to the end
+//   trick  { list: [name...] | name, n } land each once, or one of them n times
+//   line   { count | points }            one banked line
+//   score  { n }                         points banked since the step began
+//   air    { h, n }                      land n airs at least h metres up
+// and any of: zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
+export const GROUPS = {
+  '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
+  '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
+};
+export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip' };
+export function meets(trick, goal) {
+  if (goal === '@flip') return !!(trick.flips && trick.flips.length);
+  const g = GROUPS[goal];
+  return g ? g.test(trick.name) : trickMatches(trick.name, goal, trick.spin);
+}
+export const ITEM_R = 1.9, GATE_R = 4.5, ZONE_PAD = 8;
+
+export function inZone(world, zone, p) {
+  if (!zone) return true;
+  const b = world.spot(zone).bounds;
+  return p.x > b[0] - ZONE_PAD && p.x < b[1] + ZONE_PAD && p.z > b[2] - ZONE_PAD && p.z < b[3] + ZONE_PAD;
+}
+
+// A rival's place on their line t seconds after the start: up to speed over the first 1.5 s, then steady.
+export function rivalAt(tr, v, t) {
+  const s = t <= 0 ? 0 : t < 1.5 ? (v * t * t) / 3 : v * (t - 0.75), d = Math.min(tr.len, s);
+  const p = at(tr, d), a = at(tr, Math.max(0, d - 1.6)), b = at(tr, Math.min(tr.len, d + 1.6));
+  return { x: p.x, z: p.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), v: s >= tr.len ? 0 : t < 1.5 ? (v * t) / 1.5 : v, done: s >= tr.len };
+}
+// how long a rival takes over the whole line
+export const rivalTime = (tr, v) => tr.len / v + 0.75;
+
+// One mission being played, a step at a time. Every call returns what just happened: 'tick' (progress),
+// 'step' (this step is done, the next one is up), 'done', 'fail'.
+export class Run {
+  constructor(m, stage = 0) { this.m = m; this.i = Math.max(0, Math.min(stage, m.stages.length - 1)); this.total = 0; this.begin(); }
+  get st() { return this.m.stages[this.i]; }
+  begin() {
+    const st = this.st;
+    this.t = 0; this.n = 0; this.got = []; this.why = null; this.live = !st.start; this.over = false;
+    this.track = st.type === 'race' ? track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]) : null;
+  }
+  next() {
+    this.total += this.t;
+    if (this.i + 1 >= this.m.stages.length) { this.over = true; return 'done'; }
+    this.i++; this.begin(); return 'step';
+  }
+  fail(why) { this.why = why; this.over = true; return 'fail'; }
+  retry() { this.begin(); }
+
+  trick(t, world, p) {
+    const st = this.st;
+    if (this.over || !this.live || st.type !== 'trick' || !inZone(world, st.zone, p)) return null;
+    if (st.list) {
+      const k = st.list.findIndex((g, i) => !this.got.includes(i) && meets(t, g));
+      if (k < 0) return null;
+      this.got.push(k); return this.got.length >= st.list.length ? this.next() : 'tick';
+    }
+    if (!meets(t, st.name)) return null;
+    return ++this.n >= (st.n || 1) ? this.next() : 'tick';
+  }
+  bank(res, world, p) {
+    const st = this.st;
+    if (this.over || !this.live || !inZone(world, st.zone, p)) return null;
+    if (st.type === 'line') return (st.count && res.count >= st.count) || (st.points && res.value >= st.points) ? this.next() : null;
+    if (st.type === 'score') { this.n += res.value; return this.n >= st.n ? this.next() : 'tick'; }
+    return null;
+  }
+  land(height, world, p) {
+    const st = this.st;
+    if (this.over || !this.live || st.type !== 'air' || height < st.h || !inZone(world, st.zone, p)) return null;
+    return ++this.n >= (st.n || 1) ? this.next() : 'tick';
+  }
+  bail() { if (this.over || !this.live || !this.st.slip) return null; this.t += this.st.slip; return 'tick'; }
+  talked(who) { return !this.over && this.st.type === 'talk' && this.st.who === who ? this.next() : null; }
+
+  tick(dt, p, world) {
+    const st = this.st;
+    if (this.over || !this.live) return null;
+    this.t += dt;
+    const near = (q, r) => Math.hypot(p.x - q[0], p.z - q[1]) < r;
+    if (st.type === 'go' && near(st.to, st.r || GATE_R)) return this.next();
+    if (st.type === 'get') {
+      const k = st.items.findIndex((q, i) => !this.got.includes(i) && near(q, st.r || ITEM_R) && Math.abs(p.y - world.height(q[0], q[1])) < 2.2);
+      if (k >= 0) { this.got.push(k); return this.got.length >= st.items.length ? this.next() : 'tick'; }
+    }
+    if (st.type === 'gates' || st.type === 'race') {
+      const q = st.pts[this.n];
+      if (near(q, q[2] || GATE_R) && (q[3] === undefined || Math.abs(p.y + 1 - q[3]) < 4)) return ++this.n >= st.pts.length ? this.next() : 'tick';
+      if (st.type === 'race' && rivalAt(this.track, st.rival.v, this.t).done) return this.fail('beaten');
+    }
+    if (st.time && this.t >= st.time) return this.fail('late');
+    return null;
+  }
+
+  // where the pointer aims: the next thing to reach, or null when it is a matter of tricks
+  target(p, places) {
+    const st = this.st, q = (a) => ({ x: a[0], z: a[1], y: a[3] });
+    if (st.type === 'talk') return places(st.who);
+    if (st.type === 'go') return q(st.to);
+    if (st.type === 'gates' || st.type === 'race') return q(st.pts[Math.min(this.n, st.pts.length - 1)]);
+    if (st.type === 'get') return st.items.filter((_, i) => !this.got.includes(i)).map(q).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
+    return null;
+  }
+  // "2/3", "1,250 / 2,500", '' : how far along this step is
+  progress(fmt = String) {
+    const st = this.st;
+    if (st.type === 'trick') { const of = st.list ? st.list.length : st.n || 1; return of > 1 ? `${st.list ? this.got.length : this.n}/${of}` : ''; }
+    if (st.type === 'get') return st.items.length > 1 ? `${this.got.length}/${st.items.length}` : '';
+    if (st.type === 'gates' || st.type === 'race') return `${this.n}/${st.pts.length}`;
+    if (st.type === 'score') return `${fmt(this.n)} / ${fmt(st.n)}`;
+    if (st.type === 'air') return (st.n || 1) > 1 ? `${this.n}/${st.n}` : '';
+    return '';
+  }
+  get left() { return this.st.time ? Math.max(0, this.st.time - this.t) : null; }
+}
+
+// ---------- the save ----------
+export const MEDALS = ['gold', 'silver', 'bronze'];
+export function medalFor(job, t) { const i = (job.medals || []).findIndex((m) => t <= m); return i < 0 ? null : MEDALS[i]; }
+
+export function freshSave() { return { v: 1, done: {}, best: {}, stickers: [], seen: [], active: null, pos: null, time: 0, intro: false }; }
+// a save from disk: anything odd in it is dropped, never trusted
+export function cleanSave(d, chapter) {
+  const out = freshSave(); if (!d || typeof d !== 'object') return out;
+  const ids = new Set([...chapter.missions, ...chapter.jobs].map((m) => m.id)), num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  for (const id of Object.keys(d.done || {})) if (ids.has(id)) out.done[id] = 1;
+  for (const [id, t] of Object.entries(d.best || {})) if (ids.has(id) && num(t)) out.best[id] = t;
+  out.stickers = [...new Set(Array.isArray(d.stickers) ? d.stickers : [])].filter((i) => Number.isInteger(i) && i >= 0 && i < chapter.stickers.length);
+  out.seen = [...new Set(Array.isArray(d.seen) ? d.seen : [])].filter((s) => typeof s === 'string');
+  out.time = num(d.time); out.intro = !!d.intro;
+  const a = d.active, m = a && [...chapter.missions, ...chapter.jobs].find((x) => x.id === a.id);
+  if (m) out.active = { id: m.id, stage: Math.max(0, Math.min(m.stages.length - 1, a.stage | 0)) };
+  const p = d.pos; if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && Math.abs(p.x) < 240 && Math.abs(p.z) < 240) out.pos = { x: p.x, z: p.z, yaw: p.yaw };
+  return out;
+}
+
+export class StoryLog {
+  constructor(chapter, data) { this.ch = chapter; this.d = cleanSave(data, chapter); }
+  has(id) { return !!this.d.done[id]; }
+  find(id) { return [...this.ch.missions, ...this.ch.jobs].find((m) => m.id === id) || null; }
+  // the story mission that is up next (they go in order), or null when the chapter is finished
+  next() { return this.ch.missions.find((m) => !this.has(m.id)) || null; }
+  get finished() { return !this.next(); }
+  open(job) { return !job.after || this.has(job.after); }
+  jobs() { return this.ch.jobs.filter((j) => this.open(j)); }
+  // what somebody has for you: the story first, then their side jobs you haven't done
+  offer(who) {
+    const m = this.next();
+    if (m && m.giver === who) return m;
+    return this.jobs().find((j) => j.giver === who && !this.has(j.id)) || null;
+  }
+  mark(who) { const o = this.offer(who); return o ? (o.job ? 'job' : 'main') : null; }
+  finish(id, t = 0) {
+    const m = this.find(id), first = !this.has(id), old = this.d.best[id];
+    this.d.done[id] = 1; this.d.active = null;
+    const best = !!(m.medals && t && (!old || t < old));
+    if (best) this.d.best[id] = Math.round(t * 100) / 100;
+    return { first, best, medal: m.medals ? medalFor(m, t) : null };
+  }
+  medal(id) { const m = this.find(id), t = this.d.best[id]; return m && t ? medalFor(m, t) : null; }
+  sticker(i) { if (this.d.stickers.includes(i)) return false; this.d.stickers.push(i); return true; }
+  see(id) { if (!id || this.d.seen.includes(id)) return false; this.d.seen.push(id); return true; }
+  // how much of the chapter is done, 0..100: missions, side jobs and stickers
+  percent() {
+    const { missions, jobs, stickers } = this.ch, n = (l) => l.filter((m) => this.has(m.id)).length;
+    return Math.round(100 * (0.6 * n(missions) / missions.length + 0.25 * n(jobs) / jobs.length + 0.15 * this.d.stickers.length / stickers.length));
+  }
+}

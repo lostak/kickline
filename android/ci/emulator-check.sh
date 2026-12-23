@@ -21,11 +21,7 @@ ARGS="--ez selftest true"
 [ -n "$Q" ] && ARGS="$ARGS --es quality $Q"
 [ -n "$SPOT" ] && ARGS="$ARGS --es spot $SPOT"
 [ -n "$EXTRA" ] && ARGS="$ARGS --es urlextra $EXTRA"
-# let a freshly booted emulator settle (launcher ANRs under CPU pressure starved the WebView once)
-for i in $(seq 1 30); do
-  l=$(timeout 5 adb shell cat /proc/loadavg | cut -d' ' -f1); echo "load $l"
-  awk -v l="${l:-9}" 'BEGIN{exit !(l < 3)}' && break; sleep 4
-done
+settle
 timeout 15 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 10 adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null; answer_wait /tmp/ui.xml || true
 L="$S/$NAME.log"
 start() { timeout 30 adb shell am start -W -n com.lostak.kickline/.MainActivity $ARGS; }
@@ -58,6 +54,8 @@ echo "$LAST" | grep -q '"view":"play"' || { echo "FAIL: not in play"; ok=0; }
 echo "$LAST" | grep -q '"lost":false' || { echo "FAIL: GL context lost"; ok=0; }
 echo "$LAST" | grep -qE '"t":([6-9][0-9]|[1-9][0-9][0-9])' || { echo "FAIL: page stopped reporting before 60 s"; ok=0; }
 echo "$LAST" | grep -qE '"frames":[1-9]' || { echo "FAIL: no frames drawn"; ok=0; }
+# story mode: past the opening and the first conversation, into the first mission
+[ "$SPOT" != story ] || echo "$LAST" | grep -q '"story":"new-wheels"' || { echo "FAIL: the story did not reach its first mission"; ok=0; }
 grep -q "renderer gone" "$L" && { echo "FAIL: renderer crashed"; ok=0; }
 # the HUD sits just below the notch: not under it, and not a whole notch lower (insets counted twice)
 echo "$LAST" | python3 -c '

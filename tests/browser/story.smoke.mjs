@@ -1,0 +1,157 @@
+// Story mode in the app, played on a Pixel 10 (portrait, then landscape) and on the web page:
+// 1. the web page doesn't load a byte of it;
+// 2. the menu card starts it, the opening plays and can be skipped, the first mission is played to its end
+//    with real board events, dialogue advances by tap, the city map opens, jobs and medals are shown;
+// 3. nothing of it lies under the status bar, the camera or the gesture bar, or over the thumb controls;
+// 4. leaving, reloading and continuing puts you back in the same mission; the free parks are as before.
+// The game draws only the frames looked at, so it runs at full speed on a machine with no GPU.
+// Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url)), SHOTS = process.env.STORY_SHOTS || '';
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const srv = createServer(async (q, r) => {
+  const p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  try { const f = p.endsWith('/') ? p + 'index.html' : p, b = await readFile(f); r.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, ok));
+const BASE = `http://localhost:${srv.address().port}/`;
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const VIEWS = { portrait: { w: 412, h: 923, in: { sat: 48, sab: 24, sal: 0, sar: 0 } }, landscape: { w: 923, h: 412, in: { sat: 0, sab: 24, sal: 48, sar: 48 } } };
+
+async function open(view, url, errs, asked) {
+  const c = await browser.newContext({ viewport: { width: view.w, height: view.h }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 2 : 1 });
+  const p = await c.newPage(); p.setDefaultTimeout(60000);
+  p.on('pageerror', (e) => errs.push(String(e.stack || e)));
+  await c.route((u) => u.hostname !== 'localhost', (r) => r.abort());
+  p.on('request', (r) => asked.push(r.url()));
+  await p.addInitScript((ins) => {
+    if (!localStorage.getItem('kickline.seen2')) localStorage.setItem('kickline.seen2', '{"v":true}');
+    addEventListener('DOMContentLoaded', () => { for (const [k, v] of Object.entries(ins)) document.documentElement.style.setProperty('--' + k, v + 'px'); });
+  }, view.in);
+  const start = async () => {
+    await p.waitForFunction(() => !!window.__kickline);
+    await p.evaluate(() => { const S = __kickline.scene, r = S.render.bind(S); window.__draw = 0; S.render = () => { if (window.__draw > 0) { r(); window.__draw--; } }; });
+  };
+  await p.goto(BASE + url); await start();
+  return { c, p, start };
+}
+const until = async (p, f, a) => {
+  try { return await p.waitForFunction(f, a, { timeout: +process.env.WAIT || 60000 }); } catch (e) {
+    const S = await p.evaluate(() => { const S = __kickline.story; return JSON.stringify({ on: S.on, view: __kickline.g.view, fading: S.fading, count: S.count, card: S.card, cine: S.cine && [S.cine.i, S.cine.t], talk: S.talk && [S.talk.who, S.talk.i, S.talk.n], run: S.run && [S.run.m.id, S.run.i, S.run.t], modal: [...document.querySelectorAll('.modal:not(.hide)')].map((m) => m.id) }); });
+    throw new Error('waited for ' + f + ' ' + S);
+  }
+};
+// the rest of a conversation, look and tap in one go (a slow machine may close it between the two)
+const through = (p) => p.evaluate(async () => { for (let i = 0; i < 2000 && __kickline.story.talk; i++) { if (!__kickline.story.fading) document.getElementById('stNext').click(); await new Promise((r) => setTimeout(r, 30)); } });
+const settled = (p) => until(p, () => !__kickline.story.fading && !__kickline.story.cine);
+
+// ---- the web page ----
+{
+  const errs = [], asked = [], { c, p } = await open({ w: 1280, h: 800, in: {} }, '', errs, asked);
+  assert.equal(await p.evaluate(() => __kickline.story), null, 'no story on the web page');
+  assert.ok(!asked.some((u) => u.includes('/story/')), 'and none of its files asked for');
+  await c.close(); console.log('web page: not loaded');
+}
+
+const only = process.argv[2];
+for (const [name, view] of Object.entries(VIEWS)) {
+  if (only && only !== name) continue;
+  const errs = [], { c, p, start } = await open(view, '?app=android&q=low', errs, []);
+  const shot = async (n) => { if (!SHOTS) return; await p.evaluate(() => { window.__draw = 2; }); await p.waitForFunction(() => window.__draw === 0 || !!document.querySelector('.modal:not(.hide)') || __kickline.g.view !== 'play'); await p.screenshot({ path: `${SHOTS}/story-${name}-${n}.png` }); };
+  // inside the safe area, on top where it is, and not over any of `clear`
+  const placed = async (sel, clear = []) => {
+    const r = await p.evaluate(([s, clr, ins]) => {
+      const e = document.querySelector(s), b = e.getBoundingClientRect(), t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      const hit = clr.filter((q) => { const o = document.querySelector(q).getBoundingClientRect(); return o.width && b.left < o.right - 1 && b.right > o.left + 1 && b.top < o.bottom - 1 && b.bottom > o.top + 1; });
+      return { in: b.width > 0 && b.left >= ins.sal - 0.5 && b.top >= ins.sat - 0.5 && b.right <= innerWidth - ins.sar + 0.5 && b.bottom <= innerHeight - ins.sab + 0.5, top: !!t && (e.contains(t) || t.contains(e)), hit, box: [b.left, b.top, b.right, b.bottom].map(Math.round) };
+    }, [sel, clear, view.in]);
+    assert.ok(r.in, `${name}: ${sel} inside the safe area ${r.box}`); assert.ok(r.top || sel === '#stRadio', `${name}: ${sel} not covered`); assert.deepEqual(r.hit, [], `${name}: ${sel} over ${r.hit}`);
+  };
+  const PADS = ['#stick', '#tbtns', '#tools', '#hud .tl', '#hud .tr'];
+
+  await placed('#stStart'); await shot('menu');
+  await p.tap('#stStart'); await until(p, () => !!__kickline.story.cine);
+  await placed('#stCineSkip'); await shot('opening');
+  await until(p, () => __kickline.story.cine.t > 0.4 && !__kickline.story.fading); await p.tap('#stCine'); await until(p, () => __kickline.story.cine.i >= 1);
+  await until(p, () => !__kickline.story.fading); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled(p);
+  await placed('#stCard', PADS); await until(p, () => !document.getElementById('stRadio').classList.contains('off')); await placed('#stRadio', PADS); await shot('start');
+
+  // over to Pim: stop beside them and the conversation starts by itself
+  await p.evaluate(() => { const S = __kickline.story; S.fade(() => S.put({ ...S.beside('pim', null, 5.5), speed: 0 })); }); await settled(p);
+  await until(p, () => !document.getElementById('stTalk').classList.contains('hide')); await placed('#stTalk', PADS); await shot('near');
+  await p.evaluate(() => { const S = __kickline.story; S.put({ ...S.beside('pim', null, 3), speed: 0 }); });
+  await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await placed('#stNext'); await placed('#stSkip');
+  await until(p, () => __kickline.story.talk.n > 20); await shot('talk');
+  const seen = await p.evaluate(() => { const S = __kickline.story, q = S.view.people.get('pim'), a = S.d.s().pos; return { n: q.sk.root.visible, me: Math.hypot(a.x - q.s.pos.x, a.z - q.s.pos.z) }; });
+  assert.ok(seen.n && seen.me > 1.4 && seen.me < 3, 'face to face ' + JSON.stringify(seen));
+  await p.tap('#stNext'); await until(p, () => { const t = __kickline.story.talk; return !t || t.i > 0 || t.n >= t.lines[0].text.length; }); await through(p);
+  await until(p, () => !!__kickline.story.run && !__kickline.story.frozen);
+  assert.equal(await p.evaluate(() => __kickline.story.run.m.id), 'new-wheels'); await placed('#stCard', PADS); await shot('mission');
+
+  // the first step with the board itself: an ollie into a kickflip, then a grind, through the game's own scoring
+  await p.evaluate(() => { const S = __kickline.story; S.trick({ name: 'Kickflip', flips: ['Kickflip'], spin: 0 }); });
+  await until(p, () => document.querySelectorAll('#stCard .chips .ok').length === 1);
+
+  // leave mid-mission, reload, continue: same mission
+  await p.evaluate(() => { document.getElementById('tMap').click(); }); assert.equal(await p.evaluate(() => [__kickline.story.on, document.body.classList.contains('story')].join()), 'false,false');
+  await p.reload(); await start(); await until(p, () => !!document.getElementById('stStart')); assert.match(await p.textContent('#stStart'), /Continue/);
+  await p.tap('#stStart'); await until(p, () => !!__kickline.story.run); assert.equal(await p.evaluate(() => __kickline.story.run.m.id), 'new-wheels', 'picked up where it was left');
+
+  // the whole chapter, every step met through the same doors the game uses
+  const played = await p.evaluate(async () => {
+    const S = __kickline.story, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = [], C = await import('./src/story/chapter1.js');
+    const calm = async () => { for (let i = 0; i < 400 && (S.fading || S.count > 0 || (S.run && S.run.st.start && !S.run.live)); i++) await wait(10); };
+    const talk = async () => { for (let i = 0; i < 60 && (S.talk || S.fading); i++) { if (S.talk && !S.fading) S.endTalk(true); await wait(40); } await calm(); };
+    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' } };
+    const at = (x, z) => { const s = S.d.s(); s.pos.x = x; s.pos.z = z; s.pos.y = S.world.height(x, z); s.vel = { x: 0, y: 0, z: 0 }; };
+    const play = async () => {
+      for (let guard = 0; S.run && guard < 80; guard++) {
+        await calm(); if (!S.run) break; const r = S.run, st = r.st, z = st.zone && S.world.spot(st.zone).start; if (z) at(z.x, z.z);
+        if (st.type === 'talk') { S.armed = false; S.meet(st.who); await wait(30); await talk(); }
+        else if (st.type === 'trick') S.trick(T[st.list ? st.list[r.got.length] : st.name] || { name: st.list[r.got.length], spin: +st.list[r.got.length] || 0, flips: [] });
+        else if (st.type === 'line' || st.type === 'score') S.bank({ count: 3, value: 2600 });
+        else if (st.type === 'air') S.event({ type: 'land', height: 1.4 });
+        else { const q = st.to || (st.items ? st.items.find((_, i) => !r.got.includes(i)) : st.pts[r.n]); at(q[0], q[1]); if (q[3] !== undefined) S.d.s().pos.y = q[3] - 1; await wait(40); }
+        await wait(20);
+      }
+    };
+    await play();
+    for (let guard = 0; S.log.next() && guard < 12; guard++) { const m = S.log.next(); if (!S.run) { S.armed = false; S.meet(m.giver); await wait(30); await talk(); } await play(); log.push(m.id); await calm(); }
+    return { log, done: Object.keys(S.log.d.done), cine: !!S.cine, all: C.CHAPTER.missions.map((m) => m.id) };
+  });
+  assert.deepEqual(played.done, played.all, 'every mission, in order'); assert.ok(played.cine, 'then the ending plays');
+  for (let i = 0; i < 3; i++) { await until(p, (n) => { const S = __kickline.story; return !S.cine || (!S.fading && S.cine.i >= n && S.cine.t > 0.6); }, i); await shot('ending' + (i + 1)); await p.evaluate(() => document.getElementById('stCine').click()); }
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await placed('#stResBtns button'); await shot('chapter-end'); await p.tap('#stResBtns button');
+  assert.ok(await p.evaluate(() => { const L = JSON.parse(localStorage.getItem('kickline.progress')); return !!L.stats['story-hoodie-stretch']; }), 'the hoodie is in the Locker');
+
+  // the map: people, jobs, a medal, and going to a job from it
+  await until(p, () => !__kickline.story.frozen); await p.tap('#tCity'); await placed('#stMap [data-close]'); await placed('#stMapC'); await placed('#stSide');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 8); await shot('map');
+  await p.tap('#stSide [data-job="job-guards"]'); await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await until(p, () => __kickline.story.talk.n > 10); await through(p);
+  await until(p, () => !!__kickline.story.run && !__kickline.story.frozen); await placed('#stCard', PADS); await shot('job');
+  await p.evaluate(() => { __kickline.story.run.t = 31.9; }); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /Out of time/); await placed('#stResBtns button'); await shot('late');
+  await p.tap('#stResBtns [data-do="again"]'); await until(p, () => !!__kickline.story.run && !__kickline.story.frozen && __kickline.story.run.t < 5);
+  await p.evaluate(() => { const S = __kickline.story; S.run.n = 3; const q = S.run.st.pts[3], s = S.d.s(); s.pos = { x: q[0], y: S.world.height(q[0], q[1]), z: q[1] }; });
+  await until(p, () => !!document.querySelector('#stResult .medal.gold')); await shot('gold'); await p.tap('#stResBtns [data-do="done"]');
+
+  // a race: 3, 2, 1, and the rival rides
+  await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('job-block')); });
+  await until(p, () => !document.getElementById('stCount').classList.contains('hide') && __kickline.story.count > 0); await shot('count');
+  await until(p, () => __kickline.story.run.live && __kickline.story.run.t > 1.5); await shot('race');
+  assert.ok(await p.evaluate(() => { const a = __kickline.story.rival.pose; return a.x > -38 && a.v > 6; }), 'Ines is on her way');
+  // out to a normal park: the story is gone from the screen and from the streets
+  await p.evaluate(() => { __kickline.openCity('moon-bowl'); }); await p.waitForTimeout(200);
+  assert.deepEqual(await p.evaluate(() => [__kickline.story.on, getComputedStyle(document.getElementById('stTop')).display, getComputedStyle(document.getElementById('hCenter')).display !== 'none', __kickline.world.height(-46.2, 13.5) < 0.5]), [false, 'none', true, true]);
+  assert.deepEqual(errs, [], 'no page errors'); console.log(name + ': played the chapter through'); await c.close();
+}
+await browser.close(); srv.close();

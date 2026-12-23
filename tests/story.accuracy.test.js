@@ -1,0 +1,133 @@
+// Story mode (src/story/): the rules of a mission, the save, and that Chapter One can really be skated in
+// Kickline City: everyone and everything reachable, clocks beatable (measured with the game's own physics).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createCity } from '../src/citystreets.js';
+import { polyFeature } from '../src/world.js';
+import { track } from '../src/drive.js';
+import { GEAR, Progress, gearById } from '../src/progress.js';
+import { MESSAGES, msg } from '../src/controls.js';
+import { scoreAir, scoreGrind, scoreHold, fmt } from '../src/tricks.js';
+import { Run, StoryLog, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone } from '../src/story/engine.js';
+import { CAST, CHAPTER, PROPS, STORY_GEAR, STREETS } from '../src/story/chapter1.js';
+import { heights, reach } from './storybot.js';
+
+const { world, town } = createCity();
+const ALL = [...CHAPTER.missions, ...CHAPTER.jobs], P = { x: 0, y: 0, z: 0 }, FAR = { x: 200, y: 0, z: 200 };
+const trick = (name, spin = 0, flips = []) => ({ name, spin, flips });
+
+test('a trick list: each once, in any order, only in its zone', () => {
+  const r = new Run({ stages: [{ type: 'trick', list: ['@flip', '@rail'], zone: 'harbor-plaza' }] });
+  assert.equal(r.trick(trick('Kickflip', 0, ['Kickflip']), world, FAR), null, 'outside the plaza');
+  assert.equal(r.trick(trick('50-50 Grind'), world, P), 'tick');
+  assert.equal(r.trick(trick('Boardslide'), world, P), null, 'a second grind is not a flip');
+  assert.equal(r.progress(), '1/2');
+  assert.equal(r.trick(trick('Heelflip', 0, ['Heelflip']), world, P), 'done');
+  assert.equal(r.trick(trick('Heelflip', 0, ['Heelflip']), world, P), null, 'over is over');
+});
+test('goals read the names and spins the game really scores', () => {
+  const air = (flips, spin = 0) => scoreAir({ t: 0.6, spin: spin * Math.PI / 180, popped: true, flips, grabs: [], vert: false, fakie: false }, 0.8);
+  assert.ok(meets(air(['Kickflip']), '@flip')); assert.ok(!meets(air([]), '@flip'));
+  assert.ok(meets(air([], 180), '180')); assert.ok(meets(air([], 360), '360')); assert.ok(!meets(air([], 180), '360'));
+  for (const n of ['50-50 Grind', 'Boardslide', 'Nosegrind', 'Tailslide']) assert.ok(meets(scoreGrind(n, 0.8, 100), '@rail'), n);
+  assert.ok(meets(scoreHold('Manual', 1, 80), 'Manual'));
+  assert.ok(!meets(scoreHold('Manual', 1, 80), '@rail'));
+  const src = readFileSync(new URL('../src/physics.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/tricks.js', import.meta.url), 'utf8');
+  for (const n of ['Rock to Fakie', 'Axle Stall']) if (src.includes(n)) assert.ok(meets(trick(n), '@coping'), n);
+});
+test('lines, scores, airs, slips and clocks', () => {
+  const line = new Run({ stages: [{ type: 'line', count: 3 }, { type: 'score', n: 2500 }] });
+  assert.equal(line.bank({ count: 2, value: 9999 }, world, P), null);
+  assert.equal(line.bank({ count: 3, value: 400 }, world, P), 'step');
+  assert.equal(line.n, 0, 'the line that finished the first step does not count for the second');
+  assert.equal(line.bank({ count: 1, value: 2499 }, world, P), 'tick');
+  assert.equal(line.progress(fmt), '2,499 / 2,500');
+  assert.equal(line.bank({ count: 1, value: 1 }, world, P), 'done');
+  const air = new Run({ stages: [{ type: 'air', h: 1, n: 2 }] });
+  assert.equal(air.land(0.99, world, P), null); assert.equal(air.land(1, world, P), 'tick'); assert.equal(air.land(2, world, P), 'done');
+  const g = new Run({ stages: [{ type: 'gates', pts: [[10, 0], [20, 0]], time: 10, slip: 4 }] });
+  assert.equal(g.tick(1, P, world), null); assert.equal(g.bail(), 'tick'); assert.equal(g.left, 5);
+  assert.equal(g.tick(1, { x: 20, y: 0, z: 0 }, world), null, 'gates go in order');
+  assert.equal(g.tick(1, { x: 10, y: 0, z: 0 }, world), 'tick');
+  assert.equal(g.tick(3, P, world), 'fail'); assert.equal(g.why, 'late');
+  g.retry(); assert.equal(g.left, 10); assert.equal(g.n, 0); assert.equal(g.over, false);
+});
+test('a start line waits for the countdown, and the rival wins if they get there first', () => {
+  const st = { type: 'race', start: { x: 0, z: 0, yaw: 0 }, pts: [[0, 30], [0, 60]], rival: { who: 'ines', v: 6 } };
+  const r = new Run({ stages: [st] }), T = rivalTime(r.track, 6);
+  assert.ok(Math.abs(T - 10.75) < 0.01, String(T));
+  assert.equal(r.tick(99, P, world), null, 'no clock before Go'); assert.equal(r.t, 0);
+  r.live = true; assert.equal(r.tick(T - 0.05, P, world), null); assert.equal(r.tick(0.1, P, world), 'fail'); assert.equal(r.why, 'beaten');
+  let last = -1; for (let t = 0; t < T + 1; t += 0.05) { const a = rivalAt(r.track, 6, t); assert.ok(a.z >= last - 1e-9 && a.z - last < 0.35 + (last < 0 ? 1 : 0), 'smooth at ' + t); last = a.z; }
+  assert.ok(Math.abs(last - 60) < 0.01);
+});
+test('the story goes in order, side jobs open as it goes, and it adds up to 100', () => {
+  const log = new StoryLog(CHAPTER, null);
+  assert.equal(log.percent(), 0); assert.equal(log.jobs().length, 0);
+  for (const m of CHAPTER.missions) {
+    assert.equal(log.next().id, m.id); assert.equal(log.mark(m.giver), 'main');
+    assert.equal(log.finish(m.id, 10).first, true); assert.equal(log.finish(m.id, 10).first, false);
+  }
+  assert.ok(log.finished); assert.equal(log.jobs().length, CHAPTER.jobs.length); assert.equal(log.percent(), 60);
+  for (const j of CHAPTER.jobs) { const r = log.finish(j.id, j.medals[0]); assert.equal(r.medal, 'gold'); assert.equal(log.medal(j.id), 'gold'); assert.equal(log.finish(j.id, j.medals[0] + 5).best, false); }
+  CHAPTER.stickers.forEach((_, i) => { assert.ok(log.sticker(i)); assert.ok(!log.sticker(i)); });
+  assert.equal(log.percent(), 100);
+  const again = new StoryLog(CHAPTER, JSON.parse(JSON.stringify(log.d))); assert.deepEqual(again.d, log.d);
+});
+test('a broken save is cleaned, never trusted', () => {
+  assert.deepEqual(cleanSave(null, CHAPTER), freshSave()); assert.deepEqual(cleanSave('x', CHAPTER), freshSave());
+  const d = cleanSave({ done: { 'new-wheels': 1, nope: 1 }, best: { 'job-spin': -4, 'job-bolts': 22 }, stickers: [3, 3, 99, 'a'], seen: 'abc', active: { id: 'deep-end', stage: 44 }, pos: { x: 9999, z: 0, yaw: 0 }, time: NaN }, CHAPTER);
+  assert.deepEqual(d.done, { 'new-wheels': 1 }); assert.deepEqual(d.best, { 'job-bolts': 22 }); assert.deepEqual(d.stickers, [3]); assert.deepEqual(d.seen, []);
+  assert.deepEqual(d.active, { id: 'deep-end', stage: 2 }); assert.equal(d.pos, null); assert.equal(d.time, 0);
+});
+
+test('everybody and everything is somewhere you can get to', () => {
+  const h = heights(world), ok = reach(world, h, -30, 0);
+  for (const [id, c] of Object.entries(CAST)) {
+    if (c.hidden) continue;
+    const y = world.height(...c.at); assert.ok(ok(...c.at), id);
+    for (let a = 0; a < 8; a++) assert.ok(Math.abs(world.height(c.at[0] + Math.sin(a) * 0.6, c.at[1] + Math.cos(a) * 0.6) - y) < 0.1, id + ' stands on flat ground');
+    for (const p of PROPS) assert.ok(Math.abs(c.at[0] - p.x) > p.hx + 0.35 || Math.abs(c.at[1] - p.z) > p.hz + 0.35, id + ' is not inside the ' + p.kind);
+  }
+  const seen = new Set();
+  CHAPTER.stickers.forEach((q, i) => { assert.ok(ok(...q), `sticker ${i} at ${q}`); seen.add(q.join()); });
+  assert.equal(seen.size, 20);
+  for (const m of ALL) for (const st of m.stages) for (const q of st.items || (st.to ? [st.to] : [])) assert.ok(ok(q[0], q[1]), m.id + ' ' + q);
+});
+test('a parked van is solid while the story runs and gone after', () => {
+  const p = PROPS[0], w = createCity().world, was = w.height(p.x, p.z);
+  const f = polyFeature([{ x: p.x - 1, z: p.z - 2 }, { x: p.x - 1, z: p.z + 2 }, { x: p.x + 1, z: p.z + 2 }, { x: p.x + 1, z: p.z - 2 }], p.h, 'car'); w.add(f);
+  assert.ok(w.height(p.x, p.z) >= p.h); f.h = 0; assert.equal(w.height(p.x, p.z), was);
+});
+test('Ines races down open ground, not through walls', () => {
+  for (const m of ALL) for (const st of m.stages) if (st.type === 'race') {
+    const tr = track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]); let y = null;
+    for (let t = 0; t < rivalTime(tr, st.rival.v); t += 0.03) { const a = rivalAt(tr, st.rival.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < 0.75, `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
+  }
+});
+test('the chapter holds together: people, zones, gear, medals, words', () => {
+  const ids = new Set(ALL.map((m) => m.id)); assert.equal(ids.size, ALL.length);
+  assert.equal(STREETS.length, town.roads.length);
+  const speech = [];
+  for (const m of ALL) {
+    assert.ok(CAST[m.giver], m.id); if (m.after) assert.ok(ids.has(m.after), m.id); if (m.gear) assert.ok(STORY_GEAR.some((g) => g.id === m.gear), m.gear);
+    if (m.job) { assert.equal(m.medals.length, 3); assert.ok(m.medals[0] < m.medals[1] && m.medals[1] < m.medals[2]); assert.equal(medalFor(m, m.medals[2] + 0.01), null); const lim = m.stages.at(-1).time; if (lim) assert.equal(m.medals[2], lim, m.id + ': bronze is just finishing'); speech.push(m.ask, m.win); }
+    for (const st of m.stages) {
+      if (st.zone) assert.ok(world.spot(st.zone) && inZone(world, st.zone, world.spot(st.zone).start), st.zone); if (st.who) assert.ok(CAST[st.who]);
+      if (st.tip) for (const touch of [true, false]) assert.ok(MESSAGES.includes(st.tip) && msg(st.tip, { touch }).length < 110, st.tip);
+      for (const g of st.list || []) if (g[0] === '@') assert.ok(GROUP_LABEL[g], g);
+      speech.push(st.text, st.note || ''); for (const l of st.done || []) { assert.ok(CAST[l.who]); speech.push(l.text); }
+    }
+    for (const l of [...(m.intro || []), ...(m.outro || [])]) { assert.ok(CAST[l.who]); speech.push(l.text); }
+  }
+  for (const t of speech) { assert.ok(t.length <= 200, 'fits the box: ' + t); assert.ok(!/[\u2013\u2014]|\b(tap|click|key|button|press (the|on|a))\b/i.test(t), 'names no control: ' + t); }
+});
+test('story gear: earned by the story alone, and it stays earned', async () => {
+  const n = GEAR.length; globalThis.document ??= undefined;
+  const { registerGear } = await import('../src/story/game.js'); registerGear(); registerGear();
+  assert.equal(GEAR.length, n + STORY_GEAR.length, 'added once');
+  const p = new Progress(null); assert.ok(!p.unlocked(gearById('deck-fivemark')));
+  p.best('story-deck-fivemark', 1); p.check(); assert.ok(p.unlocked(gearById('deck-fivemark')));
+  const q = new Progress(JSON.parse(JSON.stringify(p.toJSON()))); q.check(); assert.ok(q.unlocked(gearById('deck-fivemark')), 'after a restart');
+});
