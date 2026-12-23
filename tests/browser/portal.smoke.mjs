@@ -1,6 +1,6 @@
 // Browser smoke: the CrazyGames portal build (node build.mjs --portal) on a phone screen, with a fake
 // CrazyGames SDK that records every call. Offline apart from the local server: proves a featured park
-// plays from its baked data with no public map server, no Esri photo, no Google Fonts and no globe, and
+// plays from its baked data with no public map server, no Esri photo and no Google Fonts, that it opens already skating, and
 // that the SDK hears the right things (loading, gameplay start only once a park is drawn, stop + a
 // midgame ad when leaving a long session), the cloud save comes down and goes up, and the portal's
 // username replaces the guest name.
@@ -77,7 +77,7 @@ try {
   const ctx = await browser.newContext(desktop ? { viewport: { width: 1280, height: 720 } } : { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::|WebSocket connection/.test(m.text())) errors.push('console: ' + m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|net::|WebSocket connection|AJAXError/.test(m.text())) errors.push('console: ' + m.text()); });
   await page.route('**/*', (rt) => {
     const u = rt.request().url();
     if (u.startsWith(origin)) return rt.continue();
@@ -85,26 +85,37 @@ try {
     external.push(u);
     return rt.abort();                               // offline: terrain, vector tiles, multiplayer all refused
   });
-  await page.addInitScript(() => { if (!localStorage.getItem('kickline.settings')) localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); });
+  await page.addInitScript(() => { if (!localStorage.getItem('kickline.settings')) localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); });
   await page.goto(origin + '/');
 
-  // the menu: a park list, no globe or search, the portal's wording, a credit without Esri
-  await page.waitForFunction(() => document.querySelectorAll('#spotList .spot[data-id]').length > 40, null, { timeout: 30000 });
-  const menu = await page.evaluate(() => {
-    const vis = (id) => { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; };
-    return { portal: document.body.classList.contains('portal'), globe: vis('globe'), search: vis('search'), status: document.getElementById('gStatus').textContent, attrib: document.getElementById('attrib').textContent, map: document.getElementById('tMap').firstChild.textContent, brand: document.querySelector('#brand .portal') && getComputedStyle(document.querySelector('#brand .portal')).display };
-  });
-  assert.deepEqual({ portal: menu.portal, globe: menu.globe, search: menu.search, map: menu.map, brand: menu.brand }, { portal: true, globe: false, search: false, map: 'Menu', brand: 'block' });
-  assert.match(menu.status, /Real skateparks/);
-  assert.doesNotMatch(menu.attrib, /Esri|Maxar/); assert.match(menu.attrib, /OpenStreetMap/);
+  // opens skating on the fun map: no menu, no welcome screen in front, a controls card for a new player
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__cg.includes('start'), null, { timeout: 60000 });
+  const vis = (id) => page.evaluate((i) => { const e = document.getElementById(i); return !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; }, id);
+  const land = await page.evaluate(() => { const k = window.__kickline; return { spot: k.level.spot.id, special: k.level.spot.special, globe: k.globe.ok, ml: typeof window.maplibregl, modal: !!document.querySelector('.modal:not(.hide)'), log: window.__cg.slice(), tip: document.getElementById('tutText').textContent, step: document.getElementById('tutStep').textContent }; });
+  assert.deepEqual({ spot: land.spot, special: land.special, globe: land.globe, ml: land.ml, modal: land.modal, step: land.step }, { spot: 'kicker-canyon', special: true, globe: false, ml: 'undefined', modal: false, step: 'New here?' });
+  assert.deepEqual(land.log.slice(0, 4), ['init', 'loadStart', 'loadStop', 'start'], 'loading, then straight into play');
+  assert.match(land.tip, desktop ? /W push/ : /OLLIE/);
+  assert.deepEqual([await vis('tut'), await vis('tutGo')], [true, true]);
+  await page.screenshot({ path: process.env.PORTAL_SHOT || join(tmpdir(), 'kl-portal-land.png') });
+  await page.evaluate(() => document.getElementById('tutSkip').click());
+  assert.equal(await vis('tut'), false, 'Got it puts the card away');
+  assert.equal(await page.evaluate(() => window.__kickline.g.view), 'play', 'and the ride goes on');
+
+  // the globe is one tap away: the featured pins, no search, no Esri; the park list beside it
+  await page.evaluate(() => document.getElementById('tMap').click());
+  await page.waitForFunction(() => window.__kickline.globe.ok, null, { timeout: 30000 });
+  assert.deepEqual([await vis('globe'), await vis('search'), await vis('tut')], [true, false, false]);
+  const menu = await page.evaluate(() => ({ pins: document.querySelectorAll('.fpin').length, list: document.querySelectorAll('#spotList .spot[data-id]').length, status: document.getElementById('gStatus').textContent, attrib: document.getElementById('attrib').textContent, layers: window.__kickline.globe.map.getStyle().layers.map((l) => l.id), css: !!document.querySelector('link[href="vendor/maplibre-gl.css"]') }));
+  assert.equal(menu.pins, menu.list); assert.ok(menu.pins > 40, `${menu.pins} pins`);
+  assert.match(menu.status, new RegExp(`^${menu.pins} real skateparks`));
+  assert.ok(menu.layers.includes('water') && !menu.layers.includes('sat')); assert.equal(menu.css, true);
+  assert.doesNotMatch(menu.attrib, /Esri|Maxar/); assert.match(menu.attrib, /OpenMapTiles.*OpenStreetMap/);
   // the cloud save came down before the game read its saves; the portal's name replaced the guest one
   assert.equal(await page.evaluate(() => localStorage.getItem('kl-lines')), JSON.stringify({ fdr: 4321 }));
   await page.waitForFunction(() => /Sk8_Boi/.test(document.getElementById('skaterCard').textContent), null, { timeout: 10000 });
   assert.match(await page.evaluate(() => document.getElementById('skaterCard').textContent), /CrazyGames account/);
   let log = await page.evaluate(() => window.__cg.slice());
-  assert.deepEqual(log.slice(0, 2), ['init', 'loadStart']);
-  assert.ok(log.includes('loadStop'), 'loading ends at the menu: ' + log);
-  assert.ok(!log.includes('start'), 'no gameplay on the menu: ' + log);
+  assert.equal(log.at(-1), 'stop', 'no gameplay on the menu: ' + log);
   // the skater sheet: no free-typed names on a portal, no Google/email sign-in
   await page.evaluate(() => document.getElementById('skBtn').click());
   const sheet = await page.evaluate(() => ({ nameIn: !!document.getElementById('nameIn'), google: !!document.getElementById('googleGo'), email: !!document.getElementById('emailIn'), text: document.getElementById('skaterBody').textContent }));
@@ -114,7 +125,11 @@ try {
 
   // a featured park from its baked data, with every outside server refused
   await page.evaluate(() => { const d = document.querySelector('#spotList .spot[data-id="fdr"]').closest('details'); d.open = true; document.querySelector('#spotList .spot[data-id="fdr"]').click(); });
-  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 60000 });
+  // the globe flies there with the park's own photo on it; one tap skates it
+  await page.waitForFunction(() => window.__kickline.globe.map.getLayer('photo-fdr'), null, { timeout: 15000 });
+  assert.match(await page.evaluate(() => document.getElementById('attrib').textContent), /Imagery: Test card/);
+  await page.evaluate(() => { window.__cg.length = 0; document.getElementById('skateIt').click(); });
+  await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'fdr', null, { timeout: 60000 });
   await page.waitForFunction(() => window.__cg.includes('start'), null, { timeout: 30000 });
   const lv = await page.evaluate(() => {
     const k = window.__kickline, im = k.level.geo.imagery;
@@ -152,7 +167,7 @@ try {
   assert.ok(JSON.parse(after.cloud['kl.keys']).includes('kickline.stats'));
   assert.equal(after.cloud['kickline.settings'], undefined, 'device settings stay on the device');
   // a second park, with no baked photo: drawn ground; then a second leave right away: no second ad (3 minute gap)
-  await page.evaluate(() => { const b = document.querySelector('#spotList .spot[data-id="taghazout"]'); b.closest('details').open = true; b.click(); });
+  await page.evaluate(() => { const b = document.querySelector('#spotList .spot[data-id="taghazout"]'); b.closest('details').open = true; b.click(); document.getElementById('skateIt').click(); });
   await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'taghazout', null, { timeout: 60000 });
   assert.equal(await page.evaluate(() => window.__kickline.level.geo.imagery), null, 'no photo without a clean source');
   assert.doesNotMatch(await page.evaluate(() => document.getElementById('attrib').textContent), /Imagery/);
@@ -163,7 +178,7 @@ try {
   const bad = external.filter((u) => FORBIDDEN.test(u));
   assert.deepEqual(bad, [], 'a portal build never asks these');
   assert.deepEqual(errors, []);
-  console.log(`ok portal smoke (${desktop ? 'desktop' : 'phone'}): park list, fdr from its bake with its baked photo, taghazout with none, SDK events ${log.length}, cloud save both ways, 1 ad; outside requests refused: ${[...new Set(external.map((u) => new URL(u).host))].join(', ') || 'none'}`);
+  console.log(`ok portal smoke (${desktop ? 'desktop' : 'phone'}): opens on Kicker Canyon, globe + list, fdr from its bake with its baked photo, taghazout with none, SDK events ${log.length}, cloud save both ways, 1 ad; outside requests refused: ${[...new Set(external.map((u) => new URL(u).host))].join(', ') || 'none'}`);
 } finally {
   await browser.close();
   srv.close();

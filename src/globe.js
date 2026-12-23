@@ -1,11 +1,18 @@
 // The world picker: a 3D satellite globe (MapLibre) with skatepark pins, search and "skate here".
 import { IMAGERY_URL, TERRAIN_URL, OSM_CREDIT_HTML, parksInBBox, searchPlace } from './geodata.js';
 import { FEATURED, snapFeatured } from './featured.js';
+import { openSources, openLayers, photoCorners, OPEN_CREDIT } from './openmap.js';
+import { photoMeta, photoCredit } from './bakedphoto.js';
 
 const INDEX_URL = 'data/parks.json', CITIES_URL = 'data/cities.json';
-export const MAPLIBRE_URL = 'vendor/maplibre-gl.js';
+export const MAPLIBRE_URL = 'vendor/maplibre-gl.js', MAPLIBRE_CSS = 'vendor/maplibre-gl.css';
 function loadScript(src) {
   return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error('script ' + src)); document.head.appendChild(sc); });
+}
+// (a portal's page leaves the stylesheet out: it isn't needed until the globe is)
+function loadStyle(href) {
+  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+  return new Promise((ok) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = ok; document.head.prepend(l); });
 }
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -16,7 +23,10 @@ export class Globe {
   // an invite) skates first: MapLibre's 800 kB script, its tiles and the 30k-park index would
   // otherwise load and render behind the loading screen, fighting the park for CPU and network
   // (phone profile: 9.4 s to skating with the globe, 6.3 s without).
-  constructor(el, { onSkate, onStatus, lazy = false }) {
+  // open: only the featured pins, on an earth painted from open data (openmap.js; portal builds)
+  constructor(el, { onSkate, onStatus, lazy = false, open = false, onCredit }) {
+    this.onCredit = onCredit || (() => {});
+    this.open = open;
     this.el = el;
     this.onSkate = onSkate;
     this.onStatus = onStatus || (() => {});
@@ -29,7 +39,7 @@ export class Globe {
 
   // builds the globe once (loading MapLibre first if the page didn't); resolves when it's usable
   start() {
-    if (!this.started) this.started = (window.maplibregl ? Promise.resolve() : loadScript(MAPLIBRE_URL)).catch(() => {}).then(() => this.build());
+    if (!this.started) this.started = Promise.all([window.maplibregl ? null : loadScript(MAPLIBRE_URL), loadStyle(MAPLIBRE_CSS)]).catch(() => {}).then(() => this.build());
     return this.started;
   }
 
@@ -47,7 +57,7 @@ export class Globe {
           version: 8,
           projection: { type: 'globe' },
           sources: {
-            sat: { type: 'raster', tiles: [IMAGERY_URL], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+            ...(this.open ? openSources() : { sat: { type: 'raster', tiles: [IMAGERY_URL], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' } }),
             dem: { type: 'raster-dem', tiles: [TERRAIN_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen, AWS Open Data' },
             parks: { type: 'geojson', data: EMPTY, attribution: OSM_CREDIT_HTML },
             world: { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 38, clusterMaxZoom: 10, attribution: OSM_CREDIT_HTML },
@@ -55,7 +65,7 @@ export class Globe {
           },
           sky: { 'sky-color': '#5d8fd6', 'horizon-color': '#cfe0f2', 'fog-color': '#cfe0f2', 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.6, 12, 0] },
           layers: [
-            { id: 'sat', type: 'raster', source: 'sat' },
+            ...(this.open ? openLayers('dem') : [{ id: 'sat', type: 'raster', source: 'sat' }]),
             // cities with no mapped park: skate an improvised one
             { id: 'cities', type: 'circle', source: 'cities', minzoom: 3.5, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.5, 10, 6], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ffb36b', 'circle-stroke-width': 1.5, 'circle-opacity': 0.9 } },
             // the worldwide park index, clustered
@@ -65,12 +75,13 @@ export class Globe {
             { id: 'parks', type: 'circle', source: 'parks', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 7], 'circle-color': '#c8ff2e', 'circle-stroke-color': '#14160a', 'circle-stroke-width': 1.5 } },
           ],
         },
-        center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: { compact: true },
+        center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: this.open ? false : { compact: true },   // open: the page's own credit line says it all
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-left');
       this.pad();
       this.ok = true;
+      if (this.open) this.onCredit(OPEN_CREDIT);
     } catch (e) { this.onStatus('The globe needs WebGL and network access.'); return; }
     this.popup = new ml.Popup({ closeButton: true, maxWidth: '280px', offset: 12 });
     this.markers = FEATURED.map((f) => {
@@ -122,6 +133,7 @@ export class Globe {
     this.map.on('mouseleave', 'parks', () => { this.map.getCanvas().style.cursor = ''; });
     this.map.on('click', (e) => {
       if (this.map.queryRenderedFeatures(e.point, { layers: ['parks', 'world', 'world-clusters', 'cities'] }).length) return;
+      if (this.open) return;
       if (this.map.getZoom() < 15) { this.onStatus('Zoom in close to a street to start a spot anywhere, or pick a park pin.'); return; }
       const { lat, lng } = e.lngLat;
       this.popup.setLngLat(e.lngLat).setHTML(`<b>Street spot</b><p>No park here, so the game improvises ledges and rails on this spot.</p><button class="btn go" id="skateHere">Skate here</button>`).addTo(this.map);
@@ -143,11 +155,25 @@ export class Globe {
     try { this.map.setPaintProperty('world', 'circle-color', col); this.map.setPaintProperty('parks', 'circle-color', col); } catch { /* style still loading */ }
   }
 
+  // open globe: lay the park's baked aerial photo on the map (loaded once, when you fly there)
+  async photo(id) {
+    const meta = await photoMeta(id), key = 'photo-' + id;
+    if (!meta) return;
+    const add = () => {
+      if (this.map.getSource(key)) return;
+      this.map.addSource(key, { type: 'image', url: String(new URL(`../data/imagery/${id}.jpg`, import.meta.url)), coordinates: photoCorners(meta) });
+      this.onCredit(photoCredit(meta.attribution));   // (an image source can't carry its own credit)
+      this.map.addLayer({ id: key, type: 'raster', source: key, minzoom: 11, paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0, 13, 1] } }, 'cities');
+    };
+    if (this.map.isStyleLoaded() || this.map.getLayer('land')) add(); else this.map.once('load', add);
+  }
+
   showPark(p) {
     this.fly(p.lat, p.lon, 17.2);
+    if (this.open) this.photo(p.featuredId || p.id);
     const extra = this.parkInfo ? this.parkInfo(p) : '';
     this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b>${p.city ? `<p>${esc(p.city)}</p>` : '<p>Skatepark from OpenStreetMap</p>'}${extra}<button class="btn go" id="skateIt">Skate it</button>`).addTo(this.map);
-    document.getElementById('skateIt').onclick = () => { this.popup.remove(); this.onSkate(p.featured && p.osmId ? { ...p, id: p.osmId, osm: true, featuredId: p.id } : p); };
+    document.getElementById('skateIt').onclick = () => { this.popup.remove(); this.onSkate(p.featured ? { ...p, ...(p.osmId ? { id: p.osmId, osm: true } : {}), featuredId: p.id } : p); };   // (featuredId: its baked map data, even when the index never came)
   }
 
   fly(lat, lon, zoom = 16, opts = {}) {
@@ -164,6 +190,7 @@ export class Globe {
   // Worldwide index (built monthly from OpenStreetMap by a GitHub Action). If it's missing,
   // the globe falls back to asking Overpass for whatever is in view.
   async loadIndex() {
+    if (this.open) { this.onStatus(`${FEATURED.length} real skateparks around the world, and Kickline City. Tap a pin, or pick from the list.`); return; }
     try {
       const res = await fetch(INDEX_URL);
       if (!res.ok) throw new Error('no index');
@@ -187,7 +214,7 @@ export class Globe {
   async refresh() {
     if (!this.ok) return;
     const z = this.map.getZoom();
-    if (z < 9 || this.index) return;
+    if (z < 9 || this.index || this.open) return;
     const b = this.map.getBounds();
     const key = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map((v) => v.toFixed(2)).join(',');
     if (this.lastKey === key) return;

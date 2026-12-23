@@ -3,10 +3,13 @@
 // tests and previews. A portal build differs from the web game in what it may reach over the network:
 //   - no public Overpass or Nominatim servers (they're volunteer-run; a portal's traffic would swamp
 //     them): only the featured parks, whose OpenStreetMap data is baked next to the game, and Kickline
-//     City. No globe and no place search.
+//     City. The globe shows those parks' pins; no worldwide index, no street spots, no place search.
 //   - no Esri World Imagery (its terms for commercial use are unclear): a park's photo comes from a
 //     commercially clean source baked next to the game (US public-domain NAIP, open national
-//     orthophotos), or there is no photo and the ground is drawn (the Kickline City look).
+//     orthophotos), or there is no photo and the ground is drawn (the Kickline City look). The globe
+//     is painted from open data too (openmap.js).
+//   - it opens already skating, on a fun map (LANDING); the web game opens on the globe. CrazyGames:
+//     "Games should land new users in gameplay immediately."
 //   - no Google or email sign-in (portals allow only their own login); progress goes in the portal's
 //     save (crazysdk.js mirrors our localStorage keys into it).
 // Open data that allows it stays: AWS Terrarium terrain, OpenFreeMap vector tiles (OSM, ODbL), USGS
@@ -23,9 +26,14 @@ export function portalName(loc = globalThis.location, win = globalThis) {
 }
 export const isPortal = (loc, win) => !!portalName(loc, win);
 
+// The fun map a portal player starts on (Bradley, Dec 23 2026: "make the starting map for both games one
+// of the fun maps"): Kicker Canyon rolls you down four growing kickers with no input at all, so a
+// first-time player is in the air within seconds and any trick key does something.
+export const LANDING = 'kicker-canyon';
+
 // What a build may reach. geodata.setNetPolicy takes one of these.
-export const WEB_POLICY = Object.freeze({ overpass: true, nominatim: true, esri: true, globe: true, accounts: true, serviceWorker: true, lidar: true });
-export const PORTAL_POLICY = Object.freeze({ overpass: false, nominatim: false, esri: false, globe: false, accounts: false, serviceWorker: false, lidar: true });
+export const WEB_POLICY = Object.freeze({ overpass: true, nominatim: true, esri: true, world: true, land: null, accounts: true, serviceWorker: true, lidar: true });
+export const PORTAL_POLICY = Object.freeze({ overpass: false, nominatim: false, esri: false, world: false, land: LANDING, accounts: false, serviceWorker: false, lidar: true });
 export const policyFor = (portal) => (portal ? PORTAL_POLICY : WEB_POLICY);
 
 // Portal names shown in-game (CrazyGames usernames can hold spaces, dots and other characters our
