@@ -34,7 +34,8 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const errors = [];
 const k = (page, fn, arg) => page.evaluate(fn, arg);
 // a background tab gets no animation frames, and Playwright's click waits for two: bring it to the front first
-const tapOn = async (page, sel, opts) => { await page.bringToFront(); return page.click(sel, opts); };
+// (on a phone most tools are in the More sheet)
+const tapOn = async (page, sel, opts) => { await page.bringToFront(); if (sel === '#tCrew' && !(await page.isVisible(sel))) await page.click('#tMore', opts); return page.click(sel, opts); };
 async function open(ctx, hash, name) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
@@ -150,9 +151,15 @@ try {
   await k(B, () => { const k2 = window.__kickline; k2.crew.goTo([...k2.crew.session.peers.keys()][0]); });
   await B.waitForTimeout(1200);                   // (the camera settles behind him)
   await B.waitForFunction(() => { const k2 = window.__kickline, sp = k2.scene.ghostSpots()[0], q = sp && k2.scene.screenOf(sp.pos); return q && q.on; }, null, { timeout: 60000 });
-  const at = await k(B, () => { const k2 = window.__kickline, sp = k2.scene.ghostSpots()[0]; return sp && k2.scene.screenOf(sp.pos); });
-  assert.ok(at && at.on, `Ana on Bo's screen ${JSON.stringify(at)}`);
-  if (PHONE) await B.touchscreen.tap(at.x, at.y); else await B.mouse.click(at.x, at.y);
+  // a quick tap on whatever is on screen there, on a phone that hangs for half a second between finger down and
+  // finger up (events carry the time they were made): still a tap
+  const tapped = await k(B, (touch) => {
+    const k2 = window.__kickline, at = k2.scene.screenOf(k2.scene.ghostSpots()[0].pos), el = document.elementFromPoint(at.x, at.y);
+    const ev = (t) => new PointerEvent(t, { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, pointerId: 3, pointerType: touch ? 'touch' : 'mouse', isPrimary: true }), down = ev('pointerdown'), up = ev('pointerup');
+    el.dispatchEvent(down); for (const t0 = performance.now(); performance.now() - t0 < 500;); el.dispatchEvent(up);
+    return { on: at.on, el: el.id, shown: !document.getElementById('riderPop').classList.contains('hide') };
+  }, PHONE);
+  assert.deepEqual(tapped, { on: true, el: 'c', shown: true }, 'a tap on Ana shows her card');
   await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 60000 });
   assert.equal(await k(B, () => document.getElementById('rpName').textContent), 'Ana');
   const pop = await k(B, () => { const r = document.getElementById('riderPop').getBoundingClientRect(), b = document.getElementById('rpWatch').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, bh: b.height }; });

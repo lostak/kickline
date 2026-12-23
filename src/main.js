@@ -1268,9 +1268,10 @@ function showRiderPop(id, x, y) {
   pop.style.left = Math.round(at.x) + 'px'; pop.style.top = Math.round(at.y) + 'px';
   clearTimeout(popTimer); popTimer = setTimeout(hideRiderPop, 5000);
 }
-$('c').addEventListener('pointerdown', (e) => { tapDown = { x: e.clientX, y: e.clientY, t: performance.now() }; if (popId) hideRiderPop(); });
+// (timed by when the finger moved, not when a busy phone got round to it: a hitch turned taps into long presses)
+$('c').addEventListener('pointerdown', (e) => { tapDown = { x: e.clientX, y: e.clientY, t: e.timeStamp }; if (popId) hideRiderPop(); });
 $('c').addEventListener('pointerup', (e) => {
-  const up = { x: e.clientX, y: e.clientY, t: performance.now() };
+  const up = { x: e.clientX, y: e.clientY, t: e.timeStamp };
   if (!isTap(tapDown, up)) return;
   tapDown = null;
   const id = riderAt(up.x, up.y);
