@@ -28,8 +28,11 @@ const srv = createServer(async (q, r) => {
     // A turn lasts 10 minutes, not 45 s, or it ran out between two of this file's own steps; a tab counts as gone
     // after a minute, not 5 s, or the lead hopped to another mid-check. (Turns running out and leaders going
     // quiet are in skate.accuracy and party.accuracy, on clocks those control. Closing a tab still says goodbye.)
-    for (const [file, was, now] of [['skate.js', 'SET_MS = 45000, MATCH_MS = 45000', 'SET_MS = 600000, MATCH_MS = 600000'], ['transport.js', 'p.seen > 5000', 'p.seen > 60000']]) {
-      if (p.endsWith(join('net', file))) { const t = String(b); b = t.replace(was, now); assert.notEqual(b, t, `${file}: "${was}" moved`); }
+    for (const [file, was, now] of [['skate.js', 'SET_MS = 45000, MATCH_MS = 45000', 'SET_MS = 600000, MATCH_MS = 600000'], ['transport.js', 'p.seen > 5000', 'p.seen > 60000'],
+      // and each game draws one frame in eight: nothing here looks at the picture (the other checks do), while three
+      // games drawn in software left a 2-core runner no time for the page: a tap took over a minute to open a panel
+      ['render.js', 'this.renderer.render(this.scene, this.camera);', 'if (!((this.drawN = (this.drawN || 0) + 1) % 8)) this.renderer.render(this.scene, this.camera);']]) {
+      if (p.endsWith(join('src', file)) || p.endsWith(join('net', file))) { const t = String(b); b = t.replace(was, now); assert.notEqual(b, t, `${file}: "${was}" moved`); }
     }
     r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b);
   } catch (e) { r.writeHead(404); r.end(); if (e.code === 'ERR_ASSERTION') throw e; }
