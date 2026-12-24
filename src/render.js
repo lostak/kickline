@@ -16,7 +16,7 @@ import { flipAngles } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
-import { Post } from './post.js';
+import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
@@ -558,14 +558,22 @@ export function skyMoved(a, b) {
 // how lit Kickline City's street lamps are in each of its lights
 export const cityLamps = (mood) => ({ day: 0, golden: 0, night: 1 }[mood] ?? 0.7);
 
+// can this device draw into the brighter-than-white picture High needs? Asked on a canvas of its own, before the real one is made
+function floatProbe() {
+  try { const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return false; const ok = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')); gl.getExtension('WEBGL_lose_context')?.loseContext(); return ok; } catch (e) { return false; }
+}
+
 export class Scene3D {
   constructor(canvas, settings) {
     this.settings = settings;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // High smooths its edges in its own picture (post.js): smoothing the canvas as well would only cost time.
+    // (it can't be changed later, so Medium and Low chosen in a session that began on High go through post.js too)
+    this.canvasAA = settings.quality !== 'high' || !!settings.noShadowCache || !floatProbe();
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.canvasAA, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;             // (three r187 took PCFSoft out: asking for it builds every shader twice)
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(COLORS.fog, 90, 520);
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
@@ -585,11 +593,8 @@ export class Scene3D {
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
-    this.renderer.setPixelRatio(this.rung ? Math.min(pr, this.rung.pr) : pr);
     this.renderer.shadowMap.enabled = shadows;
     BAKED_SUN.value = shadows ? 0 : 1;
-    const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
     if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
     this.fitPost(q);
     this.sun.castShadow = shadows;
@@ -784,7 +789,11 @@ export class Scene3D {
     const t0 = performance.now();
     this.bakeDue();
     let p;
-    try { p = this.renderer.compileAsync(this.scene, this.camera); } catch { p = Promise.resolve(); }
+    // (a shader for the canvas is not the one for High's own picture: ask for the one the frames will use, or
+    // all of them are built again on the first frame)
+    const R = this.renderer, was = R.getRenderTarget();
+    try { if (this.post) R.setRenderTarget(this.post.main); p = R.compileAsync(this.scene, this.camera); } catch { p = Promise.resolve(); } finally { R.setRenderTarget(was); }
+    p = p.then(() => { if (this.post) { this.post.warm(); R.setRenderTarget(was); } });       // (a turn of its own: no longer stall)
     const capped = new Promise((r) => setTimeout(() => r(false), maxMs));
     return Promise.race([p.then(() => true, () => false), capped]).then((ok) => {
       this.prepared = { ok, ms: performance.now() - t0, programs: (this.renderer.info.programs || []).length };
@@ -2066,12 +2075,7 @@ export class Scene3D {
     this.renderer.render(this.scene, this.camera);
   }
   // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
-  setRung(r) {
-    this.rung = r || null;
-    const pr = r ? Math.min(this.prCap || 1, r.pr) : this.prCap || 1;
-    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
-    this.fitPost(this.settings.quality);
-  }
+  setRung(r) { this.rung = r || null; this.fitPost(this.settings.quality); }
   // the browser lost the graphics card and got it back: textures and shaders come back by themselves, pictures
   // drawn on the card (sky reflections, shadows, bloom) have to be drawn again
   regained() {
@@ -2081,12 +2085,17 @@ export class Scene3D {
     this.shadowCache.dispose(); this.shadowCache.checks = 4;
     this.bakeEnvironment(); this.applySettings(this.settings);
   }
-  // the bloom pass: on High, unless the device gave it up
+  // the last pass: High's glow and colours, and what brings a scene drawn at fewer pixels up to the canvas crisply
   fitPost(q) {
-    const r = this.rung, want = q === 'high' && !(r && !r.bloom);
+    const r = this.rung, high = q === 'high', want = high || !this.canvasAA, cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
     if (want && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
     else if (!want && this.post) { this.post.dispose(); this.post = null; }
-    if (this.post) this.post.setSamples(r && r.msaa ? r.msaa : 4);
+    const pr = this.post ? Math.min(cap, draw * UPSCALE.MOST) : draw;
+    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
+    if (this.post) {
+      this.post.setSamples(r && r.msaa ? r.msaa : 4, !!r && r.msaa === 2 && !this.settings.noShadowCache);
+      this.post.use({ scale: draw / this.renderer.getPixelRatio(), bloom: high && !(r && !r.bloom), grade: high });
+    }
   }
 
   // ground point under a screen position (for the map)

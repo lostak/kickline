@@ -32,7 +32,7 @@ export function rungs({ w = 1280, h = 720, dpr = 1, cap = 2, post = true } = {})
   return out;
 }
 // what a rung costs next to another: mostly its pixels, and part of the frame doesn't go by pixels at all
-export const costOf = (r) => 0.25 + r.pr * r.pr * (r.bloom ? 1 : 0.85) * (r.msaa === 4 ? 1.08 : 1);
+export const costOf = (r) => 0.25 + r.pr * r.pr * (r.bloom ? 1 : 0.92) * (r.msaa === 4 ? 1.08 : 1);
 export const sameRung = (a, b) => !!a && !!b && a.pr === b.pr && a.msaa === b.msaa && a.bloom === b.bloom;
 // Where to begin: where this device settled last time (note), else as many pixels as a middling one can take.
 export function startRung(list, { w = 1280, h = 720, touch = false, note = null, day = 0, q = 'high' } = {}) {

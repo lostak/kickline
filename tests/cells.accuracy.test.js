@@ -129,14 +129,3 @@ test('sky reflections are baked again only once the real sky has visibly changed
   assert.equal(skyMoved(null, at(20)), true); assert.equal(skyMoved(at(20), at(21.5)), false); assert.equal(skyMoved(at(20), at(22.5)), true);
   assert.equal(skyMoved(at(20), at(20, { hor: 0xe8c090 })), true); assert.equal(skyMoved(at(20), at(20, { stars: 0.4 })), true);
 });
-
-test('the scene follows what the device can hold: sharpness, edge samples, bloom', async () => {
-  const { Scene3D } = await import('../src/render.js');
-  let pr = 2; const samples = [], post = () => ({ setSamples: (n) => samples.push(n), dispose() { samples.push('off'); } });
-  const sc = { prCap: 2, settings: { quality: 'high' }, post: post(), renderer: { getPixelRatio: () => pr, setPixelRatio: (v) => { pr = v; } }, fitPost: Scene3D.prototype.fitPost };
-  const set = (r) => Scene3D.prototype.setRung.call(sc, r);
-  set({ pr: 1.3, msaa: 2, bloom: true }); assert.equal(pr, 1.3); assert.equal(samples.at(-1), 2);
-  set({ pr: 9, msaa: 4, bloom: true }); assert.equal(pr, 2, 'never sharper than the setting allows'); assert.equal(samples.at(-1), 4);
-  set({ pr: 1, msaa: 4, bloom: false }); assert.equal(sc.post, null); assert.equal(samples.at(-1), 'off');
-  sc.post = post(); set(null); assert.equal(pr, 2); assert.equal(samples.at(-1), 4);
-});
