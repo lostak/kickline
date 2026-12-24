@@ -70,30 +70,31 @@ try {
   await B.waitForFunction(() => window.__kickline.street && window.__kickline.street.from, null, { timeout: T });
   await A.waitForFunction(() => window.__kickline.street && window.__kickline.street.from === null, null, { timeout: T });
   assert.equal(await k(B, () => window.__kickline.street.from), await k(A, () => window.__kickline.crew.party.me.id));
-  // where Ana's cars and people have been, and what Bo sees a moment later
-  await k(A, () => { window.__h = []; const K = window.__kickline, f = (a) => a.map((q) => [q.x, q.z]); setInterval(() => { window.__h.push({ t: Date.now(), c: f(K.cars.cars), p: f(K.folk.folk) }); if (window.__h.length > 120) window.__h.shift(); }, 60); });
+  // where the cars and people have been in the game that runs them, and what the other one sees a moment later. It is
+  // Ana's game, unless her tab hung for over 2.6 s (a busy runner, seen Dec 24 2026): then Bo's took over, on purpose, and keeps it.
+  for (const p of [A, B]) await k(p, () => { window.__h = []; const K = window.__kickline, f = (a) => a.map((q) => [q.x, q.z]); setInterval(() => { window.__h.push({ t: Date.now(), c: f(K.cars.cars), p: f(K.folk.folk) }); if (window.__h.length > 120) window.__h.shift(); }, 60); });
   await B.waitForTimeout(3500);
-  // Looked at while Ana's news comes on time, right after a step drawn between two pieces of it. When her tab stalls (a
-  // busy runner, seen Dec 23 2026) Bo's cars roll on up to 0.4 s by themselves, on purpose, and are metres off till she is back.
-  await k(B, () => { const s = window.__kickline.crew.session.street, step = s.step, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]);
+  // Looked at while the news comes on time, right after a step drawn between two pieces of it. When the running tab stalls (a
+  // busy runner, seen Dec 23 2026) the other's cars roll on up to 0.4 s by themselves, on purpose, and are metres off till it is back.
+  for (const p of [A, B]) await k(p, () => { const s = window.__kickline.crew.session.street, step = s.step, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]);
     s.step = function (...a) { step.apply(this, a); const n = this.snaps.findIndex((q) => q.t > this.play); if (!window.__see && n > 0 && this.snaps[n].t - this.snaps[n - 1].t < 700) window.__see = { c: f(this.cars), p: f(this.folk) }; }; });
-  await B.waitForFunction(() => window.__see, null, { timeout: T, polling: 50 });
-  const see = await k(B, () => ({ ...window.__see, drawn: [window.__kickline.scene.traffic.body.count, window.__kickline.scene.people.mesh.count] }));
-  const host = await k(A, () => ({ h: window.__h, c: window.__kickline.cars.cars.map((q) => q.colour), p: window.__kickline.folk.folk.map((q) => q.look.top) }));
+  const F = await Promise.any([A, B].map((p) => p.waitForFunction(() => window.__see, null, { timeout: T, polling: 50 }).then(() => p))), H = F === A ? B : A;   // who follows, who runs it
+  const see = await k(F, () => ({ ...window.__see, drawn: [window.__kickline.scene.traffic.body.count, window.__kickline.scene.people.mesh.count] }));
+  const host = await k(H, () => ({ h: window.__h, c: window.__kickline.cars.cars.map((q) => q.colour), p: window.__kickline.folk.folk.map((q) => q.look.top) }));
   assert.ok(see.c.length >= 8 && see.c.length === host.c.length && see.p.length === host.p.length && see.p.length >= 6, `${see.c.length}/${host.c.length} cars, ${see.p.length}/${host.p.length} people`);
   assert.deepEqual(see.drawn, [see.c.length, see.p.length]); assert.deepEqual(see.c.map((q) => q[2]), host.c, 'the same cars'); assert.deepEqual(see.p.map((q) => q[2]), host.p, 'the same people');
   const off = (q, i, key) => { let m = 1e9; for (let j = 1; j < host.h.length; j++) { const a = host.h[j - 1][key][i], b = host.h[j][key][i], ex = b[0] - a[0], ez = b[1] - a[1], l = ex * ex + ez * ez; if (l > 100) continue; const u = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * ex + (q[1] - a[1]) * ez) / l)) : 0; m = Math.min(m, Math.hypot(a[0] + ex * u - q[0], a[1] + ez * u - q[1])); } return m; };
   const co = see.c.map((q, i) => off(q, i, 'c')).sort((x, y) => x - y), po = see.p.map((q, i) => off(q, i, 'p')).sort((x, y) => x - y);
   assert.ok(co[Math.floor(co.length * 0.8)] < 1 && po[Math.floor(po.length * 0.8)] < 0.6, `cars off ${co.map((v) => v.toFixed(1))}, people off ${po.map((v) => v.toFixed(1))}`);
 
-  // Ana's phone goes away: Bo's game drives on from there
-  await k(B, () => { const s = window.__kickline.crew.session.street; window.__last = null; const f = () => { if (window.__kickline.street.from) window.__last = s.cars.map((q) => [q.x, q.z, q.id]); else if (!window.__first) window.__first = window.__kickline.cars.cars.map((q) => [q.x, q.z, q.id]); }; setInterval(f, 30); });
-  await A.close();
-  await B.waitForFunction(() => window.__first && !window.__kickline.street.from, null, { timeout: T });
-  const kept = await k(B, () => { const m = new Map(window.__first.map((q) => [q[2], q])); return window.__last.filter((q) => m.has(q[2]) && Math.hypot(m.get(q[2])[0] - q[0], m.get(q[2])[1] - q[1]) < 9).length / window.__last.length; });
+  // that phone goes away: the other game drives on from there
+  await k(F, () => { const s = window.__kickline.crew.session.street; window.__last = null; const f = () => { if (window.__kickline.street.from) window.__last = s.cars.map((q) => [q.x, q.z, q.id]); else if (!window.__first) window.__first = window.__kickline.cars.cars.map((q) => [q.x, q.z, q.id]); }; setInterval(f, 30); });
+  await H.close();
+  await F.waitForFunction(() => window.__first && !window.__kickline.street.from, null, { timeout: T });
+  const kept = await k(F, () => { const m = new Map(window.__first.map((q) => [q[2], q])); return window.__last.filter((q) => m.has(q[2]) && Math.hypot(m.get(q[2])[0] - q[0], m.get(q[2])[1] - q[1]) < 9).length / window.__last.length; });
   assert.ok(kept >= 0.7, `${Math.round(kept * 100)}% of the cars where they were`);
-  const w = await k(B, () => window.__kickline.cars.cars.map((q) => [q.x, q.z]));
-  await B.waitForFunction((was) => window.__kickline.cars.cars.filter((q, i) => Math.hypot(q.x - was[i][0], q.z - was[i][1]) > 3).length >= 3, w, { timeout: T });
+  const w = await k(F, () => window.__kickline.cars.cars.map((q) => [q.x, q.z]));
+  await F.waitForFunction((was) => window.__kickline.cars.cars.filter((q, i) => Math.hypot(q.x - was[i][0], q.z - was[i][1]) > 3).length >= 3, w, { timeout: T });
   assert.deepEqual(errors, []);
   console.log('street smoke ok', JSON.stringify({ cars: see.c.length, people: see.p.length, off: +co[Math.floor(co.length * 0.8)].toFixed(2), kept: +kept.toFixed(2) }));
 } finally { await browser.close(); srv.close(); }
