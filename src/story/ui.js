@@ -1,5 +1,7 @@
 // Story mode's screen furniture: the objective card, radio lines, dialogue, the pointer, result cards and the
 // city map. Built only when the app starts story mode, so the web page carries none of it.
+import { N } from './been.js';
+
 const CSS = `
 .st{display:none}body.story .st{display:block}
 body:not(.story) #tCity{display:none!important}#tCity{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14'/%3E%3C/svg%3E")}
@@ -38,7 +40,7 @@ body.talking #touch,body.talking #tools,body.talking #hud .tl,body.talking #hud 
 .st-medals{display:flex;gap:14px;margin:14px 0 2px;flex-wrap:wrap}.st-medals span{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
 #stMap .glass{width:min(980px,100%);padding:16px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;height:min(680px,calc(100vh - 32px - var(--sat) - var(--sab)));max-height:none;overflow:hidden}
 #stMap canvas{width:100%;aspect-ratio:1;display:block;border-radius:12px;touch-action:manipulation;cursor:pointer;max-height:100%;object-fit:contain}
-#stSide{overflow:auto;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}#stSide h2{font-size:22px;margin:0}#stSide .sum{color:var(--dim);font-size:13.5px;margin:0}
+#stSide{overflow:auto;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}#stSide h2{font-size:22px;margin:0}#stSide .sum{color:var(--dim);font-size:13.5px;margin:0}#stSide .note{color:#ffbf8a}
 .st-pb{height:6px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden;flex:none}.st-pb i{display:block;height:100%;background:var(--lime)}
 .st-it{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;height:56px;padding:0 10px 0 12px;border-radius:12px;background:rgba(255,255,255,.05);flex:none}.st-it.main{background:rgba(200,255,46,.1)}
 .st-it b,.st-it span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.st-it b{font:700 15px "Chakra Petch",sans-serif}.st-it span{font-size:12.5px;color:var(--dim)}.st-it .btn{min-height:44px;padding:0 14px;font-size:14px}.st-it .dot{width:14px;height:14px;border-radius:50%}
@@ -68,16 +70,22 @@ export function buildUI() {
 
 // the city from above: streets, blocks, spots, people. Drawn once per opening.
 export const MAP_R = 250;
-export function drawMap(cv, { world, town, places, people, me, target, found, stickers, streets }) {
+export function drawMap(cv, { world, town, places, people, me, target, found, stickers, streets, been }) {
   // `u`: one screen pixel, in the picture's own: the words are the same size on a small phone and a big one
   const g = cv.getContext('2d'), S = cv.width, u = S / Math.max(200, cv.clientWidth ? Math.min(cv.clientWidth, cv.clientHeight) : S), k = S / (MAP_R * 2), X = (x) => (x + MAP_R) * k, line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), X(p.z)) : g.moveTo(X(p.x), X(p.z)))); g.stroke(); };
   g.fillStyle = '#171a38'; g.fillRect(0, 0, S, S); g.lineCap = 'butt'; g.lineJoin = 'round';
   g.strokeStyle = '#3a3f6b'; for (const r of town.roads) { g.lineWidth = r.hw * 2 * k + 3; line(r.pts); }
   g.fillStyle = '#262a52'; for (const b of town.buildings) g.fillRect(X(b.x - b.sx / 2), X(b.z - b.sz / 2), b.sx * k, b.sz * k);
+  // where you haven't been lies in the dark, soft at the edges: a pixel a square, drawn big
+  if (been) {
+    const f = document.createElement('canvas'); f.width = f.height = N; const c = f.getContext('2d'); c.fillStyle = 'rgba(7,8,20,.74)';
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (!been.cell(i, j)) c.fillRect(i, j, 1, 1);
+    g.imageSmoothingEnabled = true; g.drawImage(f, 0, 0, S, S);
+  }
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${8.5 * u}px Manrope, sans-serif`; g.fillStyle = '#8f94c4';
   for (const n of streets) { g.save(); g.translate(X(n.x), X(n.z)); if (n.up) g.rotate(-Math.PI / 2); g.fillText(n.name, 0, 1); g.restore(); }
   for (const p of places) {
-    const [x0, x1, z0, z1] = p.bounds; g.fillStyle = p.seen ? (p.on ? 'rgba(200,255,46,.5)' : 'rgba(200,255,46,.2)') : 'rgba(255,255,255,.06)'; g.strokeStyle = p.seen ? '#c8ff2e' : '#565b8c'; g.lineWidth = 2;
+    const [x0, x1, z0, z1] = p.bounds; g.fillStyle = p.seen ? 'rgba(200,255,46,.2)' : 'rgba(255,255,255,.06)'; g.strokeStyle = p.seen ? '#c8ff2e' : '#565b8c'; g.lineWidth = 2;
     g.beginPath(); g.rect(X(x0), X(z0), (x1 - x0) * k, (z1 - z0) * k); g.fill(); g.stroke();
   }
   g.font = `700 ${10.5 * u}px "Chakra Petch", sans-serif`;

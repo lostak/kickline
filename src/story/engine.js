@@ -164,6 +164,7 @@ export function cleanSave(d, chapter) {
   out.time = num(d.time); out.intro = !!d.intro;
   const a = d.active, m = a && [...chapter.missions, ...chapter.jobs].find((x) => x.id === a.id);
   if (m) out.active = { id: m.id, stage: Math.max(0, Math.min(m.stages.length - 1, a.stage | 0)) };
+  if (typeof d.been === 'string') out.been = d.been;
   const p = d.pos; if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && Math.abs(p.x) < 240 && Math.abs(p.z) < 240) out.pos = { x: p.x, z: p.z, yaw: p.yaw };
   return out;
 }

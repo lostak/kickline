@@ -1,11 +1,11 @@
 // The phone HUD: what stays on screen while you skate and what folds away (Bradley, Dec 20 2026: phone
 // first). Thirteen tool buttons ran down the right side of the screen and the goals card covered a
-// quarter of the view, so you skated through a letterbox. Now three quick tools stay (Restart, Mark,
-// Return), everything else is one tap away behind More, and the goals card folds to a small pill once
+// quarter of the view, so you skated through a letterbox. Now four quick tools stay (Restart, Map,
+// Mark, Return), everything else is one tap away behind More, and the goals card folds to a small pill once
 // you have had time to read it. Desktop keeps its full row.
 
 // tools that stay on the screen of a phone; every other #tools button lives in the More sheet
-export const PINNED = ['tRestart', 'tMark', 'tBack'];
+export const PINNED = ['tRestart', 'tArea', 'tMark', 'tBack'];
 // tools you may want to press again straight away: the sheet stays open for them
 export const KEEP_OPEN = ['tCam', 'tLink'];
 export const READ_MS = 7000;      // how long the goals card stays open by itself
