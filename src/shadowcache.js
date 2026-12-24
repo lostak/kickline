@@ -2,15 +2,21 @@
 // copied into the shadow map each frame; only moving casters (the rider, other skaters) are drawn
 // on top. The shadow camera snaps to a coarse grid that is a whole number of shadow texels, so the
 // cache stays valid until the rider crosses a grid line (and static shadow edges never crawl).
+// Crossing a line doesn't redraw the level in that one frame (a hitch every 8 m on a weak graphics
+// card): the next cache is drawn a slice a frame behind the scenes while the old one, which still
+// reaches 36 m past the rider, stays on screen, and the two swap when it is done.
 import * as THREE from '../vendor/three.module.min.js';
 
 export const SNAP_TEXELS = 192;       // grid step in shadow texels (8.4 m with a 90 m, 2048 map)
 export const Z_STEPS = 4;             // along the light the grid is 4x coarser (34 m)
 export const DYN_LAYER = 5;           // layer the moving casters join for the overlay pass
 export const PROBE_LAYER = 6;         // nothing lives here: a main pass on it draws no objects
+export const SLICE_LAYER = 7;         // layer a slice of the level joins while it is drawn into the next cache
+export const SLICE_TRIS = 60000;      // triangles of the level drawn into the next cache per frame
+export const FAR_JUMP = 28;           // m: moved further than this at once (a teleport): redraw now
 
 const PAD = 2;                        // texels around each mover's footprint
-const _box = new THREE.Box3(), _v = new THREE.Vector3(), _vp = new THREE.Matrix4();
+const _box = new THREE.Box3(), _v = new THREE.Vector3(), _vp = new THREE.Matrix4(), _fr = new THREE.Frustum();
 
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -45,9 +51,13 @@ export class ShadowCache {
     this.depth = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
     this.stats = { refreshes: 0, frames: 0 };
     this.checks = 4;                  // frames whose depth copies are checked for GL errors
+    this.next = null; this.job = null; this.due = false;
+    this.depthOf = new Map([[THREE.BackSide, this.depth]]);
   }
 
   invalidate() { this.dirty = true; }
+  // the box moved on with the rider: draw its new cache over the next few frames
+  slide() { this.due = true; }
 
   // Everything under the level that casts and is visible; a change means the cache is stale.
   signature(L) {
@@ -80,8 +90,14 @@ export class ShadowCache {
       sh.autoUpdate = false;
       const gl = this.checks > 0 && R.getContext ? R.getContext() : null;
       if (gl) for (let i = 0; i < 8 && gl.getError() !== 0; i++);      // drain older errors
-      if (stale) this.refresh(dyn, sig);
-      else this.restore();
+      if (stale) { this.job = null; this.due = false; this.refresh(dyn, sig); }
+      else {
+        if (this.due && !this.job) {
+          this.due = false;
+          if (this.jump() > FAR_JUMP) this.refresh(dyn, sig); else this.begin(level);
+        }
+        if (!this.job || !this.advance()) this.restore();
+      }
       // a GPU that can't blit depth fails silently: the rider's old shadows would never be erased
       if (gl) { this.checks--; const e = gl.getError(); if (e !== 0) throw new Error(`GL error ${e} copying shadow depth`); }
       this.overlay(dyn);
@@ -120,15 +136,78 @@ export class ShadowCache {
     if (!sh.map) throw new Error('no shadow pass ran');
     const m = sh.map;
     if (!this.cache || this.cache.width !== m.width || this.cache.height !== m.height || this.cache.depthTexture.type !== m.depthTexture.type) {
-      this.cache?.dispose();
-      const dt = new THREE.DepthTexture(m.width, m.height, m.depthTexture.type);
-      dt.format = m.depthTexture.format;
-      this.cache = new THREE.WebGLRenderTarget(m.width, m.height, { depthTexture: dt, depthBuffer: true });
-      const prev = R.getRenderTarget(); R.setRenderTarget(this.cache); R.setRenderTarget(prev);
+      this.cache?.dispose(); this.cache = this.target(m.depthTexture);
     }
     R.copyTextureToTexture(m.depthTexture, this.cache.depthTexture);
     this.map = m; this.sig = sig; this.dirty = false;
     this.stats.refreshes++;
+  }
+
+  // How far the box has moved over the ground its picture covers (metres; along the light it only shifts depth).
+  jump() {
+    const cam = this.light.shadow.camera, d = this.light.getWorldPosition(_v).sub(cam.position), e = cam.matrixWorld.elements;
+    return Math.hypot(d.x * e[0] + d.y * e[1] + d.z * e[2], d.x * e[4] + d.y * e[5] + d.z * e[6]);
+  }
+
+  // three draws casters with the opposite faces (Front -> Back), so a lit face never shadows itself
+  depthFor(mat) {
+    const m = Array.isArray(mat) ? mat[0] : mat, side = m && m.side === THREE.DoubleSide ? THREE.DoubleSide : m && m.side === THREE.BackSide ? THREE.FrontSide : THREE.BackSide;
+    if (!this.depthOf.has(side)) this.depthOf.set(side, new THREE.MeshDepthMaterial({ side }));
+    return this.depthOf.get(side);
+  }
+
+  // Plan the next cache: where the light is now, and the level's casters cut into slices by triangle count.
+  begin(level) {
+    const L = this.light, c = this.cache, list = [];
+    const at = L.getWorldPosition(new THREE.Vector3()), to = L.target.getWorldPosition(new THREE.Vector3());
+    const cam = L.shadow.camera.clone(); cam.position.copy(at); cam.lookAt(to); cam.updateMatrixWorld();
+    _vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_vp);
+    level.traverseVisible((o) => {
+      if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints) || !o.geometry || (o.frustumCulled && !_fr.intersectsObject(o))) return;
+      list.push({ o, mat: this.depthFor(o.material), n: ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position?.count || 0) / 3) * (o.isInstancedMesh ? o.count : 1) });
+    });
+    const slices = [];
+    for (const mat of new Set(list.map((e) => e.mat))) {
+      let cur = null;
+      for (const e of list) {
+        if (e.mat !== mat) continue;
+        if (!cur || cur.n + e.n > SLICE_TRIS) slices.push(cur = { mat, list: [], n: 0 });
+        cur.list.push(e.o); cur.n += e.n;
+      }
+    }
+    if (!this.next || this.next.width !== c.width || this.next.height !== c.height || this.next.depthTexture.type !== c.depthTexture.type) { this.next?.dispose(); this.next = this.target(c.depthTexture); }
+    this.job = { at, to, cam, slices, i: 0 };
+  }
+
+  // One frame's share of the next cache. Returns true on the frame the finished cache takes over.
+  advance() {
+    const J = this.job, R = this.renderer;
+    if (J.i < J.slices.length) {
+      const s = J.slices[J.i];
+      this.draw(s.list, J.cam, this.next, s.mat, SLICE_LAYER, J.i === 0);
+      J.i++; this.stats.slices = (this.stats.slices || 0) + 1;
+      if (J.i < J.slices.length) return false;
+    } else this.draw([], J.cam, this.next, this.depth, SLICE_LAYER, true);        // nothing casts here: an empty map
+    // the shadow camera and matrix move with the picture they belong to
+    const L = this.light, sh = L.shadow, was = [L.position.clone(), L.target.position.clone()];
+    const place = (o, p) => { o.position.copy(p); if (o.parent) o.parent.worldToLocal(o.position); o.updateMatrixWorld(); };
+    place(L, J.at); place(L.target, J.to); sh.updateMatrices(L);
+    const moved = L.position.distanceTo(was[0]) > 1e-3;
+    L.position.copy(was[0]); L.target.position.copy(was[1]); L.updateMatrixWorld(); L.target.updateMatrixWorld();
+    [this.cache, this.next] = [this.next, this.cache];
+    R.copyTextureToTexture(this.cache.depthTexture, sh.map.depthTexture);
+    this.job = null; this.rects = []; this.stats.swaps = (this.stats.swaps || 0) + 1;
+    if (moved) this.due = true;                                                    // the rider is another step on already
+    return true;
+  }
+
+  // a depth target like the shadow map's own
+  target(like) {
+    const R = this.renderer, W = like.image.width, H = like.image.height, dt = new THREE.DepthTexture(W, H, like.type);
+    dt.format = like.format;
+    const t = new THREE.WebGLRenderTarget(W, H, { depthTexture: dt, depthBuffer: true });
+    const prev = R.getRenderTarget(); R.setRenderTarget(t); R.setRenderTarget(prev);
+    return t;
   }
 
   // Put the cached level depth back where last frame's movers were drawn. A full-map depth copy
@@ -168,19 +247,21 @@ export class ShadowCache {
   }
 
   // Draw the moving casters into the shadow map on top of the cached level depth.
-  overlay(dyn) {
-    if (!dyn.length) return;
-    const R = this.renderer, S = this.scene, cam = this.light.shadow.camera;
+  overlay(dyn) { if (dyn.length) this.draw(dyn, this.light.shadow.camera, this.light.shadow.map, this.depth, DYN_LAYER, false); }
+
+  // Draw these meshes, and nothing else, as depth into a target.
+  draw(list, cam, target, mat, layer, clear) {
+    const R = this.renderer, S = this.scene;
     const prev = { rt: R.getRenderTarget(), auto: R.autoClear, ov: S.overrideMaterial, bg: S.background, mask: cam.layers.mask };
-    for (const o of dyn) o.layers.enable(DYN_LAYER);
+    for (const o of list) o.layers.enable(layer);
     try {
-      cam.layers.set(DYN_LAYER);
-      S.overrideMaterial = this.depth; S.background = null;
-      R.autoClear = false;
-      R.setRenderTarget(this.light.shadow.map);
+      cam.layers.set(layer);
+      S.overrideMaterial = mat; S.background = null;
+      R.autoClear = clear;
+      R.setRenderTarget(target);
       R.render(S, cam);
     } finally {
-      for (const o of dyn) o.layers.disable(DYN_LAYER);
+      for (const o of list) o.layers.disable(layer);
       cam.layers.mask = prev.mask;
       S.overrideMaterial = prev.ov; S.background = prev.bg;
       R.autoClear = prev.auto;
@@ -188,5 +269,5 @@ export class ShadowCache {
     }
   }
 
-  dispose() { this.cache?.dispose(); this.probe?.dispose(); this.cache = null; this.probe = null; this.map = null; this.rects = []; this.dirty = true; }
+  dispose() { this.cache?.dispose(); this.next?.dispose(); this.probe?.dispose(); this.cache = this.next = this.job = null; this.due = false; this.probe = null; this.map = null; this.rects = []; this.dirty = true; }
 }

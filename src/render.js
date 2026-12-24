@@ -9,6 +9,7 @@ import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
+import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles } from './tricks.js';
@@ -90,10 +91,7 @@ function asphaltTex() {
 }
 // Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
 // specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
-const NOISE_GLSL = `
-float kH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float kN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(kH(i), kH(i + vec2(1, 0)), f.x), mix(kH(i + vec2(0, 1)), kH(i + vec2(1, 1)), f.x), f.y); }
+const NOISE_GLSL = NOISE2 + `
 vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
   float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
@@ -128,6 +126,7 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
   mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '');
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? 'if (vConc > 0.001) ' : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
   };
@@ -172,6 +171,7 @@ function withAO(mat, ao, k = 1) {
 function skateliteMaterial(mat) {
   mat.userData.kBase = 'skatelite';
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = kSkatelite(vWp, vWn);');
   };
@@ -183,6 +183,7 @@ function skateliteMaterial(mat) {
 function parkMaterial(mat, base) {
   mat.userData.kBase = ['park', ...base];
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = 'attribute float wood;\nvarying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
 diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite(vWp, vWn), vWood);`);
@@ -428,6 +429,7 @@ function groundDetail(mat) {
 // Asphalt in the shader (world space): aggregate grain, darker wheel tracks, patches and wear.
 function asphaltMaterial(mat) {
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = 'varying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
     sh.fragmentShader = 'varying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 p = vWp.xz; float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
@@ -452,6 +454,7 @@ export function foliageMaterial({ cut = true, color = 0xffffff, side = THREE.Fro
   mat.userData.foliage = { cut };
   mat.customProgramCacheKey = () => 'foliage' + (cut ? 1 : 0);
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.uniforms.uFolT = FOLIAGE_TIME;
     sh.vertexShader = 'uniform float uFolT;\nvarying vec3 vLeaf;\nvarying float vLy;\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -467,7 +470,7 @@ export function foliageMaterial({ cut = true, color = 0xffffff, side = THREE.Fro
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
         vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`);
     sh.fragmentShader = 'varying vec3 vLeaf;\nvarying float vLy;\n' + sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE3_GLSL)
+      .replace('#include <common>', '#include <common>\n' + NOISE3)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
         float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist);
@@ -513,12 +516,6 @@ export function palmMaterial() {
   };
   return mat;
 }
-const NOISE3_GLSL = `
-float kH3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-float kN3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(kH3(i), kH3(i + vec3(1, 0, 0)), f.x), mix(kH3(i + vec3(0, 1, 0)), kH3(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(kH3(i + vec3(0, 0, 1)), kH3(i + vec3(1, 0, 1)), f.x), mix(kH3(i + vec3(0, 1, 1)), kH3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
-
 // Stars (one point at most per cell of a direction grid, a few bright and many faint, a slow twinkle)
 // and the moon's disc, drawn 1.6 degrees across, lit on the side that faces the real sun.
 const NIGHT_SKY_GLSL = `
@@ -538,9 +535,21 @@ const NIGHT_SKY_GLSL = `
           vec2 q = vec2(dot(d, t), dot(d, u)) / 0.014; float r = length(q);
           if (r > 1.2 || s < 0.5) return c;
           float z = sqrt(max(0.0, 1.0 - r * r)), ci = 2.0 * ph.x - 1.0, si = sqrt(max(0.0, 1.0 - ci * ci)), e = max(fwidth(r), 0.002);
-          float lit = smoothstep(-0.06, 0.06, ph.y * q.x * si + z * ci), seas = 0.62 + 0.38 * smoothstep(0.3, 0.7, n2(q * 2.2 + 7.0));
+          float lit = smoothstep(-0.06, 0.06, ph.y * q.x * si + z * ci), seas = 0.62 + 0.38 * smoothstep(0.3, 0.7, kN(q * 2.2 + 7.0));
           return mix(c, mix(c * 0.9, vec3(0.93, 0.94, 1.0) * (0.6 + 0.25 * z) * seas, lit), (1.0 - smoothstep(1.0 - e, 1.0 + e, r)) * ph.z);
         }`;
+
+// With reflections of the sky on, the plain sky light gives up this much for them.
+const ENV_HEMI = 0.8;
+// Has the real sky changed enough since it was last baked into reflections? The sun by 2 degrees, or a
+// colour by 3%. (a: the sky baked last, or none)
+export function skyMoved(a, b) {
+  if (!a) return true;
+  const p = a.sunDir, q = b.sunDir, l = Math.hypot(p.x, p.y, p.z) * Math.hypot(q.x, q.y, q.z) || 1;
+  if ((p.x * q.x + p.y * q.y + p.z * q.z) / l < Math.cos(2 * Math.PI / 180)) return true;
+  const c = new THREE.Color(), d = new THREE.Color();
+  return ['top', 'mid', 'hor'].some((k) => { c.set(a[k]); d.set(b[k]); return Math.max(Math.abs(c.r - d.r), Math.abs(c.g - d.g), Math.abs(c.b - d.b)) > 0.03; }) || Math.abs((a.stars || 0) - (b.stars || 0)) > 0.05;
+}
 
 // how lit Kickline City's street lamps are in each of its lights
 export const cityLamps = (mood) => ({ day: 0, golden: 0, night: 1 }[mood] ?? 0.7);
@@ -571,15 +580,13 @@ export class Scene3D {
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
-    this.renderer.setPixelRatio(pr * (this.resScale || 1));
+    this.renderer.setPixelRatio(this.rung ? Math.min(pr, this.rung.pr) : pr);
     this.renderer.shadowMap.enabled = shadows;
     BAKED_SUN.value = shadows ? 0 : 1;
     const st2 = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.renderer.shadowMap.type !== st2) { this.renderer.shadowMap.type = st2; this.renderer.shadowMap.needsUpdate = true; }
     if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
-    if (q !== 'high') this.postAuto = false;
-    if (q === 'high' && !this.post && !this.postAuto) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
-    else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
+    this.fitPost(q);
     this.sun.castShadow = shadows;
     if (this.sky && this.realPlace !== undefined) this.updateSky(true);
     const ms = q === 'high' ? 2048 : 1024;
@@ -694,12 +701,15 @@ export class Scene3D {
     if (this.lampGlass) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * k.lamps;
     WINDOW_GLOW.value = 1.4 * k.lamps;
     if (this.setLamps) this.setLamps(k.lamps);
-    this.bakeEnvironment();
-    if (this.shadowCache) this.shadowCache.invalidate();
+    // The sun creeps on every minute while you play. Its reflections are baked again only once the sky has
+    // changed enough to see, and its shadows follow a slice a frame (shadowcache.js): neither is a hitch.
+    if (changed || skyMoved(this.envSky, k)) { this.envSky = k; this.bakeEnvironment(); }
+    else if (this.scene.environment) this.hemi.intensity = this.hemiBase * ENV_HEMI;
+    if (this.shadowCache) { if (this.skyLive && !changed) this.shadowCache.slide(); else this.shadowCache.invalidate(); }
   }
 
   setMood(m) {
-    this.skySig = null;                              // a fixed mood replaced the real sky
+    this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
     if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);
     if (m === 'day') {
@@ -797,7 +807,7 @@ export class Scene3D {
       this.envRT = rt;
       this.scene.environment = rt.texture;
       this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
-      if (this.hemiBase) this.hemi.intensity = this.hemiBase * 0.8;
+      if (this.hemiBase) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     } catch (e) { this.scene.environment = null; }
   }
 
@@ -1537,6 +1547,7 @@ export class Scene3D {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     mat.onBeforeCompile = (sh) => {
+      withNoise(sh);
       sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <color_fragment>', `#include <color_fragment>
         { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kH(floor(p * 60.0)) - 0.5) * 0.1; }`);
@@ -1558,12 +1569,11 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, uKNoise: { value: noiseTexture() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z = gl_Position.w; }',
       fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; uniform vec3 haze; uniform float stars; uniform vec3 glow; uniform vec3 moon; uniform vec3 moonPh; varying vec3 vP;
-        float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
-        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        ${NOISE2}
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * kN(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
         ${NIGHT_SKY_GLSL}
         void main(){
           float h = clamp(vP.y, 0., 1.);
@@ -2035,7 +2045,7 @@ export class Scene3D {
     const q = snapShadow(p, o, step);
     this.sun.position.set(q.x + o.x, q.y + o.y, q.z + o.z);
     this.sun.target.position.set(q.x, q.y, q.z);
-    if (q.key !== this.shadowKey) { this.shadowKey = q.key; this.shadowCache.invalidate(); }
+    if (q.key !== this.shadowKey) { this.shadowKey = q.key; this.shadowCache.slide(); }
   }
 
   render() {
@@ -2049,13 +2059,28 @@ export class Scene3D {
     if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
     this.renderer.render(this.scene, this.camera);
   }
-  // dynamic resolution (see perf.js): scale is a multiplier on the quality's pixel ratio cap
-  setResScale(k) {
-    // a slow GPU sheds the bloom pass before the picture gets too soft; it stays off this session
-    if (this.post && k < 0.62) { this.post.dispose(); this.post = null; this.postAuto = true; }
-    this.resScale = k;
-    const pr = Math.max(0.5, (this.prCap || 1) * k);
+  // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
+  setRung(r) {
+    this.rung = r || null;
+    const pr = r ? Math.min(this.prCap || 1, r.pr) : this.prCap || 1;
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
+    this.fitPost(this.settings.quality);
+  }
+  // the browser lost the graphics card and got it back: textures and shaders come back by themselves, pictures
+  // drawn on the card (sky reflections, shadows, bloom) have to be drawn again
+  regained() {
+    if (this.post) { this.post.dispose(); this.post = null; }
+    this.envRT = null; this.pmrem = null;
+    const sh = this.sun.shadow; if (sh.map) { sh.map.dispose(); sh.map = null; }
+    this.shadowCache.dispose(); this.shadowCache.checks = 4;
+    this.bakeEnvironment(); this.applySettings(this.settings);
+  }
+  // the bloom pass: on High, unless the device gave it up
+  fitPost(q) {
+    const r = this.rung, want = q === 'high' && !(r && !r.bloom);
+    if (want && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
+    else if (!want && this.post) { this.post.dispose(); this.post = null; }
+    if (this.post) this.post.setSamples(r && r.msaa ? r.msaa : 4);
   }
 
   // ground point under a screen position (for the map)

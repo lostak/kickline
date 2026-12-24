@@ -66,6 +66,8 @@ export class Post {
     this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.size = new THREE.Vector2(); this.w = 0; this.h = 0;
   }
+  // edge smoothing: 4 samples a pixel, or 2 on a device that needs the time (perf.js rungs)
+  setSamples(n) { if (this.main.samples !== n) { this.main.dispose(); this.main.samples = n; } }
   setMood(m) {
     // day: only the sun and hot highlights bloom; dusk: windows and glowing gear do too
     const k = POST_MOODS[m] || POST_MOODS.dusk;

@@ -64,7 +64,7 @@ try {
     const k = window.__kickline, sc = k.scene;
     const level = { world: lvl.world, spot: lvl.spot, geo: { imagery, surround: null, buildings: lvl.buildings, trees, poly: lvl.poly, streets: lvl.streets, roads: lvl.roads, region: regionOf(lat, lon) } };
     sc.setLevel(level);
-    sc.setResScale(1);
+    sc.setRung(null);
     const gl = sc.renderer.getContext();
     // look straight down on the street: asphalt dark, centre line yellow, sidewalks light
     const shot = (pos, look) => {

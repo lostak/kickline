@@ -1,36 +1,98 @@
-// Dynamic resolution: lower the render scale when frames run slow, raise it back when there is
-// headroom. Pure (no DOM), so it can be tested. Feed it the real frame time each frame.
-export class ResScaler {
-  constructor({ min = 0.5, slowMs = 24, fastMs = 18.5, downAfter = 1, upAfter = 6 } = {}) {
-    Object.assign(this, { min, slowMs, fastMs, downAfter, upAfter });
-    this.scale = 1;      // multiplier on the quality's pixel ratio cap
-    this.ema = 16.7;
-    this.slowT = 0; this.fastT = 0;
-    this.strikes = 0;    // times a raise was followed by a quick drop: stop raising after 2
-    this.sinceUp = 99;
+// High fits itself to the device. The things High draws are ordered from the least to the most visible
+// (rungs, best first); a device that can't hold 60 frames a second steps down that list until it can, and
+// one with room to spare climbs back. So a weak laptop gives up a little sharpness nobody sees on its
+// 4K screen long before it gives up the glow, and the glow long before the picture turns soft.
+// Everything here is pure (no DOM), so it can be tested. Feed Fit each drawn frame's real length.
+export const FIT = {
+  STEP: 0.85,                  // each sharpness step draws this many times the pixels across (72% of the area)
+  LATE: 1.5,                   // a frame is late when it takes this many beats (a beat: one frame at 60)
+  DROP: 0.2, HOLD: 0.6,        // this share of late frames for this many seconds steps down
+  EASY: 5, CALM: 0.03,         // s with hardly a late frame before a step up is tried
+  TRIAL: 4, FAIL: 0.12,        // a step up is on trial this long, and ends at this share of late frames
+  WAIT: [60, 300],             // s before a step that failed is tried again (then every 300)
+  GRACE: 1.5,                  // s after a start or a pause that count for nothing (things are still loading)
+  START: { desk: 3.7e6, touch: 1.2e6 },   // pixels a device we know nothing about starts with
+  FLOOR: 330,                  // never fewer lines than this
+  DAYS: 14,                    // how long the device remembers where it settled
+};
+// One beat in ms, from the screen's own refresh interval: 60 is the aim on faster screens too, and a 50 Hz
+// screen can't show more than 50. Never slower than that: a device drawing 30 is slow, not a 30 Hz screen.
+export const beatOf = (refresh) => Math.min(21, Math.max(16.7, refresh || 0));
+// The list for a screen: css size w x h, dpr device pixels per css pixel, cap the quality's own limit.
+export function rungs({ w = 1280, h = 720, dpr = 1, cap = 2, post = true } = {}) {
+  const top = Math.min(dpr, cap), min = Math.min(top, Math.max(0.4, FIT.FLOOR / Math.min(w, h))), out = [];
+  const put = (pr, msaa, bloom) => out.push({ pr: +pr.toFixed(3), msaa: post ? msaa : 0, bloom: post && bloom });
+  let pr = top;
+  for (; pr > 1.12; pr *= FIT.STEP) put(pr, 4, true);           // finer than the screen's own css pixels: hardly seen
+  pr = Math.min(pr, 1);
+  put(pr, 4, true);
+  if (post) put(pr, 2, true);                                    // edges a touch less smooth
+  for (pr *= FIT.STEP; pr > min * 1.02; pr *= FIT.STEP) put(pr, 2, pr > 0.7);
+  if (out[out.length - 1].pr > min + 0.01) put(min, 2, min > 0.7);
+  return out;
+}
+// what a rung costs next to another: mostly its pixels, and part of the frame doesn't go by pixels at all
+export const costOf = (r) => 0.25 + r.pr * r.pr * (r.bloom ? 1 : 0.85) * (r.msaa === 4 ? 1.08 : 1);
+export const sameRung = (a, b) => !!a && !!b && a.pr === b.pr && a.msaa === b.msaa && a.bloom === b.bloom;
+// Where to begin: where this device settled last time (note), else as many pixels as a middling one can take.
+export function startRung(list, { w = 1280, h = 720, touch = false, note = null, day = 0, q = 'high' } = {}) {
+  if (note && note.q === q && day - note.day >= 0 && day - note.day < FIT.DAYS) {
+    const i = list.findIndex((r) => sameRung(r, note.rung)); if (i >= 0) return i;
   }
-  // returns the new scale when it changes, else null
-  sample(ms) {
-    if (!(ms > 0) || ms > 250) return null;      // tab switch or a stall: ignore
-    const dt = ms / 1000;
-    this.ema += (ms - this.ema) * 0.08;
-    this.sinceUp += dt;
-    this.slowT = this.ema > this.slowMs ? this.slowT + dt : 0;
-    this.fastT = this.ema < this.fastMs ? this.fastT + dt : 0;
-    if (this.slowT > this.downAfter && this.scale > this.min) {
-      if (this.sinceUp < 3) this.strikes++;
-      this.scale = Math.max(this.min, +(this.scale * 0.85).toFixed(3));
-      this.slowT = 0; this.fastT = 0; this.ema = (this.ema + this.fastMs) / 2;
-      return this.scale;
+  const px = touch ? FIT.START.touch : FIT.START.desk, i = list.findIndex((r) => w * h * r.pr * r.pr <= px || r.pr <= 1);
+  return i < 0 ? list.length - 1 : i;
+}
+export class Fit {
+  constructor(list = rungs(), at = 0) { this.set(list, at); }
+  set(list, at = 0) { this.list = list; this.at = Math.max(0, Math.min(list.length - 1, at)); this.bad = new Map(); this.t = 0; this.held = 0; this.futile = 0; this.from = null; this.rest(); }
+  get rung() { return this.list[this.at]; }
+  // a pause, a menu, a park still arriving: start counting afresh
+  rest() { this.grace = FIT.GRACE; this.clear(); this.trial = 0; }
+  clear() { this.late = 0; this.ema = 16.7; this.slowT = this.easyT = 0; }
+  // ms: a drawn frame's length in 60 fps terms (capOf). Returns the new rung when it changes, else null.
+  sample(ms, beat = 16.7) {
+    if (!(ms > 0) || ms > 1000) return null;                    // a tab switch
+    const dt = Math.min(ms, 250) / 1000;
+    this.t += dt;
+    if (this.grace > 0) { this.grace -= dt; return null; }
+    const isLate = ms > beat * FIT.LATE, k = Math.min(0.25, 0.05 * Math.max(1, ms / beat));   // (by time: at 10 fps a frame says more)
+    this.late += ((isLate ? 1 : 0) - this.late) * k;
+    this.ema += (Math.min(ms, 250) - this.ema) * k;
+    this.held = Math.max(0, this.held - dt);
+    if (this.trial > 0) {
+      this.trial -= dt;
+      if (this.late > FIT.FAIL) return this.back();
     }
-    if (this.fastT > this.upAfter && this.scale < 1 && this.strikes < 2) {
-      this.scale = Math.min(1, +(this.scale * 1.12).toFixed(3));
-      this.fastT = 0; this.sinceUp = 0;
-      return this.scale;
+    this.slowT = this.late > FIT.DROP ? this.slowT + dt : 0;
+    this.easyT = this.late < FIT.CALM ? this.easyT + dt : 0;
+    if (this.slowT > FIT.HOLD && !this.held) {
+      if (this.at < this.list.length - 1) {
+        if (this.from == null) { this.from = this.at; this.fromMs = this.ema; }
+        // far too slow: go straight to about the right place instead of crawling there
+        const want = costOf(this.rung) * Math.max(0.3, beat / this.ema) * 1.08;
+        let to = this.at + 1; while (to < this.list.length - 1 && to < this.at + 4 && costOf(this.list[to]) > want) to++;
+        return this.go(to);
+      }
+      // At the end of the list and no faster than at the top: it isn't the drawing. The screen is held at
+      // 30 (a phone saving power) or the processor is the slow one; a poorer picture helps with neither.
+      if (this.from != null && this.slowT > 2.5) {
+        const to = this.from; this.from = null;
+        if (this.ema > this.fromMs * 0.92) { this.held = 60; this.futile++; return this.go(to); }
+      }
     }
+    if (this.easyT > 2) this.from = null;
+    const up = this.at - 1;
+    if (up >= 0 && this.easyT > FIT.EASY && !this.onTrial() && this.t >= (this.bad.get(up)?.until || 0)) { const r = this.go(up); this.trial = FIT.TRIAL; return r; }
     return null;
   }
-  reset() { this.scale = 1; this.slowT = this.fastT = 0; this.strikes = 0; this.ema = 16.7; this.sinceUp = 99; }
+  onTrial() { return this.trial > 0; }
+  go(i) { this.at = i; this.clear(); this.trial = 0; return this.rung; }
+  // the step up was too much: back, and leave it alone for a while
+  back() {
+    const b = this.bad.get(this.at) || { n: 0 };
+    this.bad.set(this.at, { n: b.n + 1, until: this.t + FIT.WAIT[Math.min(b.n, FIT.WAIT.length - 1)] });
+    return this.go(this.at + 1);
+  }
 }
 
 // Battery: behind a menu the world holds still (only clouds drift, and other skaters if there are
@@ -54,7 +116,7 @@ export class FrameCap {
     return true;
   }
 }
-// A drawn frame's interval in 60 fps terms, for the res scaler: at a 30 fps cap a GPU that keeps up
+// A drawn frame's interval in 60 fps terms, for Fit: at a 30 fps cap a GPU that keeps up
 // shows 33 ms gaps, which mean 'on time', not 'slow'.
 export const capOf = (ms, fps) => (fps > 0 && fps < 60 ? (ms * fps) / 60 : ms);
 

@@ -21,7 +21,7 @@ test('nothing reads the scene depth after the scene pass', () => {
   const src = readFileSync(new URL('../src/post.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /main\.depthTexture/);
   // every pass after the scene samples main.texture (colour) only
-  const reads = src.match(/this\.main\.\w+/g).filter((s) => !/setSize|resolve|samples/.test(s));
+  const reads = src.match(/this\.main\.\w+/g).filter((s) => !/setSize|resolve|samples|dispose/.test(s));
   assert.deepEqual([...new Set(reads)], ['this.main.texture']);
 });
 

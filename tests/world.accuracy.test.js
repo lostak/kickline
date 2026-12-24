@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { createWorld, buildSpots, featureHeight, quarter, bowl, box, wedge } from '../src/world.js';
 import { buildPark } from '../src/parkgen.js';
 import { hashKey } from '../src/daily.js';
-import { ResScaler } from '../src/perf.js';
 import { levelFor, xpToNext, MAX_LEVEL, GEAR, Progress } from '../src/progress.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} ${a} vs ${b}`);
@@ -115,11 +114,3 @@ test('park stars: 40 XP each, the third gives 190', () => {
   assert.equal(p.xp, 270);
 });
 
-test('dynamic resolution at 25 fps steps 1 → 0.85 → 0.722 → 0.614 → 0.522 → 0.5; bloom sheds on the third step', () => {
-  const r = new ResScaler();
-  const steps = [];
-  for (let i = 0; i < 2000; i++) { const v = r.sample(40); if (v != null) steps.push([i, v]); }
-  assert.deepEqual(steps, [[28, 0.85], [53, 0.722], [78, 0.614], [103, 0.522], [128, 0.5]]);
-  // render.js setResScale drops the bloom pass below 0.62: not at 0.722, yes at 0.614
-  assert.deepEqual(steps.map(([, k]) => k < 0.62), [false, false, true, true, true]);
-});
