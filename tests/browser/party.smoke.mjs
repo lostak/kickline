@@ -121,7 +121,7 @@ try {
 
   // the two tabs link peer to peer (real WebRTC, BroadcastChannel as the relay): the party list
   // shows each rider's link, the HUD tag carries the connection dot
-  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 60000 });   // two starved software-GL tabs: WebRTC can take a while
+  await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 180000 });   // two starved software-GL tabs: long enough for the game's own redials (15 s, then 1 min, after a dial that missed)
   await B.click('#tCrew');
   await B.waitForFunction(() => [...document.querySelectorAll('#crewBody .lk')].some((e) => /^Direct/.test(e.textContent)), null, { timeout: 60000 });
   assert.ok(await k(B, () => !!document.querySelector('#crewTag .nd')), 'connection dot on the HUD tag');

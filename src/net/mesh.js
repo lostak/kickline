@@ -22,6 +22,10 @@
 export const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
 export const GATHER_MS = 2500;       // wait at most this long for ICE candidates before sending the offer/answer
 export const CONNECT_MS = 10000;     // a link not open by then is given up for now: the relay carries that rider
+// CONNECT_MS counts time this page was free to work on the link: a park that is still loading holds the page
+// for seconds at a time, with the friend's answer already waiting in line. Each pump adds PUMP_MS at most;
+// on the wall clock a dial never outlasts CONNECT_MAX_MS.
+export const CONNECT_MAX_MS = 30000;
 export const RETRY_MS = [15000, 60000, 180000, 600000];   // a link that never opened (strict NAT rarely changes)
 export const REDIAL_MS = 3000;       // a link that worked and dropped: try again quickly
 // Signalling goes over the relay, which bills every message once per rider in the room, and allows
@@ -251,7 +255,7 @@ export class MeshTransport {
   newLink(id, k, tries = 0) {
     const old = this.links.get(id); if (old) this.close(old);
     const pc = new this.RTC({ iceServers: this.ice });
-    const l = { id, k, pc, u: null, r: null, state: 'connecting', open: false, started: this.clock(), heard: 0, tries, retryAt: 0,
+    const l = { id, k, pc, u: null, r: null, state: 'connecting', open: false, started: this.clock(), awake: 0, heard: 0, tries, retryAt: 0,
       rtt: null, pings: [], ps: 0, downAt: null };
     this.links.set(id, l);
     pc.onconnectionstatechange = () => this.pcState(l);
@@ -355,9 +359,11 @@ export class MeshTransport {
   // per tick: pings, timeouts, redials
   pump() {
     if (!this.joined) return;
-    const now = this.clock();
+    const now = this.clock(), last = this.lastPump ?? now;
+    this.lastPump = now;
     for (const l of [...this.links.values()]) {
-      if (l.state === 'connecting' && now - l.started > CONNECT_MS) { this.fail(l, 'timeout'); continue; }
+      if (l.state === 'connecting') l.awake += Math.min(PUMP_MS, now - Math.max(last, l.started));
+      if (l.state === 'connecting' && (l.awake > CONNECT_MS || now - l.started > CONNECT_MAX_MS)) { this.fail(l, 'timeout'); continue; }
       if (l.state !== 'open') continue;
       if (l.downAt != null && now - l.downAt > DOWN_MS) { this.fail(l, 'disconnected'); continue; }
       if (!l.lastPing || now - l.lastPing >= PING_MS) {
