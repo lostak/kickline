@@ -34,6 +34,8 @@ import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
 import { route, submitFor } from './keys.js';
 import { keepTaps } from './taps.js';
+import { landing } from './teleport.js';
+import { AreaMap } from './areamap.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
@@ -183,7 +185,7 @@ const crew = new Crew({
     if (!s || !level) return;
     const yaw = g2.yaw || 0;
     placeSkater(level.world, s, { x: g2.pos.x - Math.sin(yaw) * 2.5, z: g2.pos.z - Math.cos(yaw) * 2.5, yaw, speed: 0 });
-    chase.reset(); combo.bail();
+    chase.reset(); combo.bail(); prevPose = stillView = null;
   },
   // parties: a member follows the leader's park; the leader goes to the globe to pick one
   onFollow: (pl) => followParty(pl),
@@ -247,7 +249,7 @@ const combo = new ComboTracker();
 let s = null;
 const g = {
   view: 'globe', mode: 'free', camMode: 0,
-  line: { next: 0, t: 0, running: false, done: false }, sessionT: 0, check: null,
+  line: { next: 0, t: 0, running: false, done: false, off: false }, sessionT: 0, check: null,
   daily: null, live: null, time: 0, loadCtrl: null,
 };
 const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
@@ -470,7 +472,7 @@ function startSpot(sp, mode) {
   if (watch.on) endWatch();                         // a new spot: back to riding
   hideRiderPop();
   combo.reset();
-  g.line = { next: 0, t: 0, running: false, done: !sp.gates.length };
+  g.line = { next: 0, t: 0, running: false, done: !sp.gates.length, off: false };
   g.sessionT = 0; g.check = null; g.live = null;
   g.daily = mode === 'daily' ? { done: {}, t: SESSION_SECONDS, over: false } : null;
   g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
@@ -494,7 +496,7 @@ function startSpot(sp, mode) {
   g.view = 'play'; appPlaying(true);
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
   $('touch').classList.toggle('hide', !isTouch);
-  chase.reset(); edges.clear(); stepClock.reset(); prevPose = null;
+  chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
   setHash(mode === 'daily' || mode === 'story' ? mode : level.key === 'city' ? sp.id : featured(level.key) ? level.key : '');
   if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
@@ -628,7 +630,7 @@ function banked(res) {
 // ---------------- lines ----------------
 function updateLine(dt) {
   const sp = level.spot, L = g.line;
-  if (g.mode !== 'free' || !sp || !sp.gates.length || L.done) return;
+  if (g.mode !== 'free' || !sp || !sp.gates.length || L.done || L.off) return;
   if (!L.running && Math.hypot(s.vel.x, s.vel.z) > 1.5) L.running = true;
   if (L.running) L.t += dt;
   const gt = sp.gates[L.next];
@@ -695,12 +697,13 @@ addEventListener('keydown', (e) => {
   if (r.act === 'text') return;
   const k = e.code;
   if (!e.repeat) {
-    if (TRICK_OF[k]) edges.push(TRICK_OF[k]);
+    if (TRICK_OF[k] && !paused()) edges.push(TRICK_OF[k]);
     if (DIR_OF[k]) { const i = dirOrder.indexOf(k); if (i >= 0) dirOrder.splice(i, 1); dirOrder.push(k); }
     if (k === 'KeyH') toggle('help');
     if (k === 'KeyT') toggle('moves');
     if (k === 'KeyG') { if ($('locker').classList.contains('hide')) openLocker(); else closeAll(); }
     if (k === 'KeyY' && g.view === 'play') { if ($('board').classList.contains('hide')) openBoard(); else closeAll(); }
+    if (k === 'KeyX' && g.view === 'play') { if ($('area').classList.contains('hide') && !(story && story.on)) openArea(); else if (!$('area').classList.contains('hide')) closeAll(); else if (!anyModal()) story.openMap(); else closeAll(); }
     if (/^Digit[1-6]$/.test(k) && g.view === 'play' && crew.session) { crew.quickReact(Number(k.slice(5)) - 1); return; }
     if (k === 'KeyN' && g.view === 'play') { if ($('crew').classList.contains('hide')) { closeAll(); crew.open(); } else $('crew').classList.add('hide'); }
     if (g.view === 'play' && !anyModal()) {
@@ -877,8 +880,38 @@ function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the groun
 function goBack() {
   if (story && story.on) return story.goBack();
   const at = g.check || level.spot.start;
-  combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset();
+  combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset(); prevPose = stillView = null;
 }
+// ---------------- the map (areamap.js): tap a point and you're there ----------------
+const carSpots = () => ((live && live.st ? live.st.cars : cars && cars.cars) || []).map((c) => ({ x: c.x, z: c.z, r: 4 }));
+const area = new AreaMap($('areaC'), (x, z) => teleportTo(x, z));
+function areaNote(t = '') { $('areaNote').textContent = t || msg('areaMap', CTL); $('areaNote').classList.toggle('warn', !!t); }
+function openArea() {
+  if (g.view !== 'play' || !s || !level || (story && story.on)) return;
+  closeAll(); stopReplay(); open('area');
+  $('areaTitle').textContent = level.key === 'city' ? 'Kickline City' : level.spot.name || level.name;
+  areaNote();
+  const show = () => area.open({ world: level.world, geo: level.geo, town: level.town, spot: level.spot, city: level.key === 'city', me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, riders: crew.session ? scene.ghostSpots() : [], mark: g.check });
+  show();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!$('area').classList.contains('hide')) area.soon(); });
+}
+function teleportTo(x, z) {
+  if (g.view !== 'play' || !s || !level) return false;
+  const at = landing(level.world, x, z, { yaw: s.yaw, avoid: carSpots() });
+  if (!at) { areaNote('No room to stand there. Tap somewhere more open.'); return false; }
+  const walking = !!s.walk;
+  if (watch.on) endWatch();
+  if (tow) letGo();
+  combo.bail(); s.walk = null; s.powerslide = null; placeSkater(level.world, s, { ...at, speed: 0 }); if (walking) startWalk(level.world, s);
+  chase.reset(at.yaw); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); sound.scrape(false);
+  // the timed line is off: riding on from here would skip half of it
+  const L = g.line, had = g.mode === 'free' && level.spot.gates.length && !L.done && !L.off;
+  if (had) { L.off = true; scene.setGates(level.spot.id, 999); }
+  closeAll();
+  if (had && L.next) toast(msg('lineOff', CTL), '', 2600);
+  return true;
+}
+$('tArea').onclick = openArea;
 // Into the sea, a river or somebody's pool: a splash, and back to the last dry ground (a few metres before
 // the water), standing still. The combo is gone, like any bail.
 let dry = null, dryT = 0;
@@ -914,7 +947,7 @@ function stopReplay() {
   if (!g.replay) return;
   g.replay = null; film.reset();
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
-  edges.clear(); stepClock.reset(); prevPose = null;
+  edges.clear(); stepClock.reset(); prevPose = stillView = null;
 }
 function replayFrame(dt) {
   const r = g.replay, { frame, dt: rdt } = r.advance(dt), cam = scene.camera, world = level.world;
@@ -970,6 +1003,8 @@ $('rMap').onclick = () => { closeAll(); showGlobe(); };
 function open(id) { $(id).classList.remove('hide'); const b = $(id).querySelector('button'); if (b) b.focus(); }
 function closeAll() { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); }
 function toggle(id) { $(id).classList.contains('hide') ? (closeAll(), open(id)) : closeAll(); }
+// A menu, a map or a card is open: you hang where you are, and carry on at the same speed when it closes
+const paused = () => anyModal() || $('tools').classList.contains('more');
 function anyModal() { return [...document.querySelectorAll('.modal')].some((m) => !m.classList.contains('hide')); }
 document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.hasAttribute('data-close')) { m.classList.add('hide'); if (m.id === 'result') showGlobe(); } }));
 
@@ -1201,7 +1236,7 @@ function updateHUD() {
   const sp = level.spot;
   let timer = '', prog = 0;
   if (g.daily) { timer = clock(Math.max(0, g.daily.t)); prog = 1 - g.daily.t / SESSION_SECONDS; }
-  else if (sp.gates.length && !g.line.done) { timer = clock(g.line.t); prog = g.line.next / sp.gates.length; }
+  else if (sp.gates.length && !g.line.done && !g.line.off) { timer = clock(g.line.t); prog = g.line.next / sp.gates.length; }
   else if (sp.gates.length && g.line.done) { timer = clock(g.line.t); prog = 1; }
   else { timer = clock(g.sessionT); prog = 0; }
   $('timer').textContent = timer;
@@ -1407,9 +1442,9 @@ addEventListener('hashchange', fromHash);
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, s: () => s, level: () => level,
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level,
     // a clean cut: no blend from the last place, nothing still held
-    cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = null; g.live = null; combo.hold = false; sound.grind(false); },
+    cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });
 }
 function openStory() { openCity('harbor-plaza', 'story'); story.enter(); }
@@ -1425,7 +1460,7 @@ resize();
 
 const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
-let last = performance.now(), prevPose = null, lastDraw = 0, steady = false;
+let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false;
 const cap = new FrameCap(), autoCap = new AutoCap();
 let autoFps = 0, strained = false;
 // low battery (not charging, 20% or less) or a hot, throttling device: hold 60 on fast screens
@@ -1437,14 +1472,14 @@ function frame(now) {
   // rAF's timestamp is the frame's start, which can be a little BEFORE the performance.now() taken at
   // load: never feed a negative step to the camera (it turned its position into NaN for good)
   const dt = Math.max(0, Math.min(0.05, raw / 1000)); last = Math.max(last, now);
-  const modal = g.view === 'play' && anyModal();
+  const modal = g.view === 'play' && anyModal(), still = g.view === 'play' && paused();
   g.time += dt;
   if (g.view === 'play' && s && level) {
     let view = s, skDt = dt;
-    if (!modal && g.replay) {
+    if (!still && g.replay) {
       const rf = replayFrame(dt);
-      view = rf.frame; skDt = rf.dt;
-    } else if (!modal) {
+      view = stillView = rf.frame; skDt = rf.dt;
+    } else if (!still) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       // story: a conversation, a countdown or a card holds you still; the city goes on around you
       const held = !!story && story.frozen, inp = held ? emptyInput() : readInput(dt);
@@ -1486,9 +1521,15 @@ function frame(now) {
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
       if (!!s.walk !== walkUI) setWalkUI(!!s.walk);
       progTick(dt);
-    } else stepClock.reset();
+      stillView = view;
+    } else {
+      // exactly as you were the moment it opened: the board, the pose, the clock between two physics steps
+      skDt = 0; if (stillView) view = stillView;
+      if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
+    }
     scene.updateSkater(view, skDt);
-    crew.tick(s, dt, level.world);
+    // (friends see you stand still, not coast on and snap back)
+    crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
     riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
@@ -1519,4 +1560,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
