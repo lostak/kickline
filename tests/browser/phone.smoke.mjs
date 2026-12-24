@@ -32,7 +32,7 @@ const TOUCH_FOR = {
   Space: '#tbtns [data-k="ollie"]', KeyJ: '#tbtns [data-k="flip"]', KeyK: '#tbtns [data-k="grab"]', KeyL: '#tbtns [data-k="shove"]',
   KeyI: '#tbtns [data-k="special"]', KeyE: '#tbtns [data-k="walk"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
   KeyH: '#tHelp', KeyT: '#tMoves', KeyG: '#tLocker', KeyY: '#tBoard', KeyN: '#tCrew', KeyM: '#tMap', KeyR: '#tRestart',
-  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay',
+  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay', KeyX: '#tArea',
 };
 // keys with no button of their own, and why that loses nothing on a phone
 const ALLOW = {
@@ -193,7 +193,8 @@ const ok = (cond, view, what, why) => { checks++; if (!cond) gap(view, what, why
 // every control the desktop shows is there and reachable, and a tap closes it
 async function checkModal(page, view, ins, id, desk, how) {
   const fit = await page.evaluate(([id, ins]) => {
-    const g = document.querySelector(`#${id} > .glass`), r = g.getBoundingClientRect(), cs = getComputedStyle(g);
+    // the map runs edge to edge under the bars on purpose: there it is the bar with the words and the button that has to clear them
+    const g = document.querySelector(`#${id} > .glass`), r = (id === 'area' ? g.querySelector('.ahead') : g).getBoundingClientRect(), cs = getComputedStyle(g);
     return { r: [r.left, r.top, r.right, r.bottom].map(Math.round), W: innerWidth, H: innerHeight, over: g.scrollHeight > g.clientHeight + 1, scrolls: /auto|scroll/.test(cs.overflowY), ins };
   }, [id, ins]);
   ok(fit.r[0] >= ins.sal && fit.r[1] >= ins.sat && fit.r[2] <= fit.W - ins.sar && fit.r[3] <= fit.H - ins.sab, view, `#${id} dialog`, `box ${fit.r} not inside the safe area of ${fit.W}x${fit.H}`);
@@ -348,7 +349,7 @@ try {
       const cut = [...document.querySelectorAll('#tools > button, #tbtns button')].filter((e) => window.__shown(e) && e.scrollWidth > e.clientWidth + 1).map((e) => window.__name(e));
       return { t, share: boxes.reduce((a, r) => a + r.width * r.height, 0) / (innerWidth * innerHeight), mini: document.getElementById('hMini').textContent, cut };
     });
-    ok(free.t.join() === 'tMore,tRestart,tMark,tBack', view, '#tools', `on screen while skating: ${free.t}`);
+    ok(free.t.join() === 'tMore,tRestart,tArea,tMark,tBack', view, '#tools', `on screen while skating: ${free.t}`);
     ok(free.share < 0.16, view, 'HUD', `covers ${(free.share * 100).toFixed(1)}% of the view above the thumb controls`);
     ok(/^[★☆]{3}$/.test(free.mini), view, '#hMini', `says "${free.mini}"`);
     ok(!free.cut.length, view, 'buttons', `label cut off on ${free.cut}`);

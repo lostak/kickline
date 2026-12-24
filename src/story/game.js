@@ -11,6 +11,8 @@ import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf }
 import { StoryLog, Run, Trail, GROUP_LABEL, rivalAt, MEDALS } from './engine.js';
 import { EASIER, easeOf, tuned } from './tune.js';
 import { StoryView } from './view.js';
+import { Been, beenFrom, canJump } from './been.js';
+import { landing } from '../teleport.js';
 import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
 
 // The story's own gear joins the Locker (before the saved progress is read, so a worn piece stays worn).
@@ -38,7 +40,7 @@ export class StoryGame {
   get jobsLeft() { return BOOK.jobs.filter((j) => !this.log.has(j.id)).length; }
   get stickersLeft() { return BOOK.stickers.length - this.log.d.stickers.length; }
   homes() { const o = {}; for (const id of Object.keys(CAST)) o[id] = this.log.home(CAST[id]); return o; }
-  save() { this.d.store.set('story', this.log.d); }
+  save() { if (this.been) this.log.d.been = this.been.toString(); this.d.store.set('story', this.log.d); }
 
   // ---------- the menu's card ----------
   menuHTML() {
@@ -52,6 +54,7 @@ export class StoryGame {
     const { d, log } = this, { world, town } = d.level();
     buildUI(); this.bind();
     this.world = world; this.town = town; this.on = true;
+    this.been = this.log.d.been ? new Been(this.log.d.been) : beenFrom(this.log.d, BOOK, world.spots);
     // the van and the cart are solid while the story runs
     if (!world.storyProps) world.storyProps = PROPS.map((p) => { const f = polyFeature([{ x: p.x - p.hx, z: p.z - p.hz }, { x: p.x - p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z - p.hz }], p.h, 'car'); world.add(f); return f; });
     world.storyProps.forEach((f, i) => { f.h = PROPS[i].h; });
@@ -319,6 +322,7 @@ export class StoryGame {
       el('stFade').style.opacity = Math.max(0, 1 - Math.abs(f.t - FADE) / FADE).toFixed(2);
       if (f.t >= FADE * 2) { el('stFade').style.opacity = 0; const more = f.fns; this.fading = null; for (const fn of more) this.fade(fn); }
     }
+    if (!this.cine && !this.fading) this.been.mark(p.x, p.z);   // (the opening's tour of the city doesn't count)
     if (this.count > 0 && !this.fading) {
       const was = Math.ceil(this.count); this.count -= dt / 0.75; const n = Math.ceil(this.count), c = el('stCount');
       if (n !== was || c.classList.contains('hide')) { c.textContent = n > 0 ? n : 'Go'; c.classList.remove('hide'); d.sound.tone(n > 0 ? 520 : 880, 0.16, 0.13, 'sine'); }
@@ -435,7 +439,7 @@ export class StoryGame {
 
   // ---------- the map ----------
   openMap() {
-    if (this.frozen) return; this.pick = null; el('stMap').classList.remove('hide'); this.drawMap(); this.side();
+    if (this.frozen) return; this.note = ''; this.been.mark(this.d.s().pos.x, this.d.s().pos.z); el('stMap').classList.remove('hide'); this.drawMap(); this.side();
     // the letters may still be loading the first time
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!el('stMap').classList.contains('hide')) this.drawMap(); });
   }
@@ -443,28 +447,33 @@ export class StoryGame {
     const { log } = this, s = this.d.s(), t = this.aim();
     const streets = this.town.roads.filter((r) => ![905, 915].includes(r.id)).map((r) => { const a = r.pts[0], b = r.pts[r.pts.length - 1], c = (v) => Math.max(-MAP_R, Math.min(MAP_R, v)), up = Math.abs(b.z - a.z) > Math.abs(b.x - a.x), ax = c(a.x), bx = c(b.x), az = c(a.z), bz = c(b.z), k = up ? 0.88 : 0.5; return { name: STREETS[r.id - 900], up, x: up ? a.x : ax + (bx - ax) * k, z: up ? az + (bz - az) * k : a.z }; });
     drawMap(el('stMapC'), { world: this.world, town: this.town, streets, stickers: BOOK.stickers, found: log.d.stickers, target: t, me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw },
-      places: this.world.spots.map((q) => ({ id: q.id, name: q.name, bounds: q.bounds, seen: log.d.seen.includes(q.id), on: this.pick === q.id })),
+      places: this.world.spots.map((q) => ({ id: q.id, name: q.name, bounds: q.bounds, seen: log.d.seen.includes(q.id) })), been: this.been,
       people: Object.entries(CAST).filter(([id]) => this.view.at(id).here).map(([id, c]) => ({ ...this.view.at(id), name: c.name, color: c.color, mark: !this.run && log.mark(id) })) });
   }
   side() {
-    const { log, run, ch } = this, m = log.next(), q = this.pick && this.world.spot(this.pick), row = (cls, dot, b, sp, btn) => `<div class="st-it ${cls}">${dot}<div><b>${b}</b><span>${sp}</span></div>${btn}</div>`, dot = (id) => `<i class="dot" style="background:${CAST[id].color}"></i>`;
+    const { log, run, ch } = this, m = log.next(), row = (cls, dot, b, sp, btn) => `<div class="st-it ${cls}">${dot}<div><b>${b}</b><span>${sp}</span></div>${btn}</div>`, dot = (id) => `<i class="dot" style="background:${CAST[id].color}"></i>`;
     const out = [`<div class="st-row"><h2>Chapter ${ch.number}: ${ch.title}</h2><button class="btn go" data-close type="button">Skate</button></div><div class="st-pb"><i style="width:${log.percent(ch)}%"></i></div><p class="sum">${log.percent(ch)}% · missions ${ch.missions.filter((x) => log.has(x.id)).length}/${ch.missions.length} · stickers ${log.d.stickers.length}/${BOOK.stickers.length}</p>`];
-    if (q) out.push(log.d.seen.includes(q.id) ? row('main', '<i class="dot" style="background:var(--lime)"></i>', q.name, q.kind, run ? '' : `<button class="btn go" data-spot="${q.id}" type="button">Go here</button>`) : '<p class="sum">You haven\'t found this one yet. Skate over to put it on your map.</p>');
+    out.push(`<p class="sum${this.note ? ' note' : ''}" id="stNote" role="status">${this.note || 'Tap anywhere you\'ve been to go there. The dark parts you still have to skate to.'}</p>`);
+    // going to somebody follows the same rule as the map: only where you've been
+    const near = (id) => { const a = this.view.at(id); return this.been.has(a.x, a.z); };
     if (run) out.push(row('main', dot(run.m.giver), run.m.name, run.st.text, '<button class="btn" data-quit type="button">Drop it</button>'));
-    else if (m) out.push(row('main', dot(m.giver), m.name, `${CAST[m.giver].name} is waiting`, `<button class="btn go" data-who="${m.giver}" type="button">Go</button>`));
+    else if (m) out.push(row('main', dot(m.giver), m.name, near(m.giver) ? `${CAST[m.giver].name} is waiting` : `Skate over to ${CAST[m.giver].name}: follow the arrow`, near(m.giver) ? `<button class="btn go" data-who="${m.giver}" type="button">Go</button>` : ''));
     // this chapter's jobs first
-    for (const j of log.jobs().sort((a, b) => ch.jobs.includes(b) - ch.jobs.includes(a))) { const md = log.medal(j.id); out.push(row('', `<i class="medal ${md || ''}" style="font-style:normal">${md ? MEDALS.indexOf(md) + 1 : '–'}</i>`, j.name, log.d.best[j.id] ? `Best ${this.d.clock(log.d.best[j.id])}` : `Side job from ${CAST[j.giver].name}`, run ? '' : `<button class="btn" data-job="${j.id}" type="button">Go</button>`)); }
+    for (const j of log.jobs().sort((a, b) => ch.jobs.includes(b) - ch.jobs.includes(a))) { const md = log.medal(j.id); out.push(row('', `<i class="medal ${md || ''}" style="font-style:normal">${md ? MEDALS.indexOf(md) + 1 : '–'}</i>`, j.name, log.d.best[j.id] ? `Best ${this.d.clock(log.d.best[j.id])}` : `Side job from ${CAST[j.giver].name}`, run ? '' : near(j.giver) ? `<button class="btn" data-job="${j.id}" type="button">Go</button>` : '<span>Skate there first</span>')); }
     const locked = BOOK.jobs.length - log.jobs().length; if (locked) out.push(`<p class="sum">${locked} more side jobs open as the story goes on.</p>`);
     el('stSide').innerHTML = out.join('');
   }
   mapTap(e) {
     const r = el('stMapC').getBoundingClientRect(), z = Math.min(r.width, r.height), x = ((e.clientX - r.left - (r.width - z) / 2) / z) * MAP_R * 2 - MAP_R, y = ((e.clientY - r.top - (r.height - z) / 2) / z) * MAP_R * 2 - MAP_R;
-    const q = this.world.spots.map((s) => ({ s, d: Math.hypot(Math.max(s.bounds[0] - x, 0, x - s.bounds[1]), Math.max(s.bounds[2] - y, 0, y - s.bounds[3])) })).sort((a, b) => a.d - b.d)[0];
-    this.pick = q.d < 14 ? q.s.id : null; this.drawMap(); this.side();
+    const s = this.d.s(), been = (a, b) => this.been.has(a, b), say = (n) => { this.note = n; this.side(); };
+    if (Math.abs(x) > MAP_R || Math.abs(y) > MAP_R) return;
+    if (!canJump(this.run)) return say('Not in the middle of this one. Finish it, or drop it first.');
+    if (!been(x, y)) return say('You haven\'t been there yet. Skate over once and it\'s on your map for good.');
+    const at = landing(this.world, x, y, { yaw: s.yaw, ok: been, avoid: this.d.cars() }); if (!at) return say('No room to stand there. Tap somewhere more open.');
+    el('stMap').classList.add('hide'); this.armed = false; this.fade(() => { const walk = !!s.walk; this.put({ ...at, speed: 0 }); if (walk) startWalk(this.world, s); });
   }
   sideTap(e) {
     const b = e.target.closest('button'); if (!b || b.hasAttribute('data-close')) return; const shut = () => el('stMap').classList.add('hide'), go = (fn) => { shut(); this.fade(fn); };
-    if (b.dataset.spot) go(() => this.put({ ...this.world.spot(b.dataset.spot).start, speed: 0 }));
     if (b.dataset.who) go(() => { this.armed = false; this.put(this.beside(b.dataset.who, null, 4.6)); });
     if (b.dataset.job) { const j = this.log.find(b.dataset.job); go(() => { this.put(this.beside(j.giver, null, 4)); this.chat(j.giver, [{ who: j.giver, text: j.ask }], () => this.start(j), j); }); }
     if (b.hasAttribute('data-quit')) { shut(); this.quit(); }
