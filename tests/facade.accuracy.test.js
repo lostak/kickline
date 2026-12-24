@@ -1,0 +1,185 @@
+// Buildings (Dec 24 2026): whole windows on every wall, walls facing out, shop fronts on the street side, party
+// walls blank, one front door, and what hangs on a wall hanging at a real window or roof edge.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {})), set: (t, k, v) => { t[k] = v; return true; } });
+globalThis.document = globalThis.document || { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) };
+const F = await import('../src/facade.js'), T = await import('../src/trim.js');
+const { Scene3D } = await import('../src/render.js');
+const THREE = await import('../vendor/three.module.min.js');
+const { createCity } = await import('../src/citystreets.js');
+const { pointInPoly } = await import('../src/geo.js');
+
+const rect = (x, z, w, d) => [{ x: x - w / 2, z: z - d / 2 }, { x: x + w / 2, z: z - d / 2 }, { x: x + w / 2, z: z + d / 2 }, { x: x - w / 2, z: z + d / 2 }];
+const L_SHAPE = [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 9 }, { x: 9, z: 9 }, { x: 9, z: 20 }, { x: 0, z: 20 }];
+const round = (r, n) => [...Array(n)].map((_, i) => ({ x: r * Math.cos((i / n) * 2 * Math.PI), z: r * Math.sin((i / n) * 2 * Math.PI) }));
+const len = (q) => Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z);
+const whole = (v) => Math.abs(v - Math.round(v)) < 1e-6;
+
+test('every wall faces out, whichever way its footprint was drawn', () => {
+  for (const pts of [rect(5, 5, 12, 8), rect(5, 5, 12, 8).reverse(), L_SHAPE, L_SHAPE.slice().reverse(), round(12, 24)]) {
+    const b = { id: 3, h: 14, pts, kind: 'apartments' }, look = F.buildingLook(b), W = F.newWalls(), p = F.planWalls(b, look, {});
+    for (const q of p.quads) {
+      const mid = { x: (q.a.x + q.c.x) / 2, z: (q.a.z + q.c.z) / 2 };
+      assert.ok(!pointInPoly(mid.x + q.nx * 0.05, mid.z + q.nz * 0.05, pts), 'a step out of the wall is outside');
+      assert.ok(pointInPoly(mid.x - q.nx * 0.05, mid.z - q.nz * 0.05, pts), 'a step in is inside');
+    }
+    // and the triangles are wound to be seen from there (they were drawn inside out before)
+    F.pushPlan(W, p.quads, look, b.id); const g = F.wallGeometry(W), P = g.attributes.position, N = g.attributes.normal, v = (i) => new THREE.Vector3().fromBufferAttribute(P, i);
+    for (let i = 0; i < g.index.count; i += 3) {
+      const [a, c, d] = [0, 1, 2].map((k) => g.index.getX(i + k)), n = v(c).sub(v(a)).cross(v(d).sub(v(a))).normalize();
+      assert.ok(n.dot(new THREE.Vector3(N.getX(a), N.getY(a), N.getZ(a))) > 0.99);
+    }
+  }
+});
+
+test('no window is cut by a corner, the pavement or the roof: whole bays along, whole floors up', () => {
+  for (let id = 1; id < 300; id++) {
+    const h = 3 + (id % 60), b = { id: id * 7919, h, pts: rect(0, 0, 6 + (id % 23), 7 + (id % 17)), kind: ['yes', 'shop', 'office', 'apartments', 'house', 'industrial'][id % 6] }, look = F.buildingLook(b);
+    const p = F.planWalls(b, look, { ground: 2, para: 0.8 });
+    for (const q of p.quads) {
+      assert.ok(whole(q.u0) && whole(q.u1) && q.u1 - q.u0 >= 1, `bays ${q.u0}..${q.u1}`);
+      assert.ok(Math.abs((q.u1 - q.u0) * q.bay - len(q)) < 1e-6, 'bays fill the wall');
+      const o = F.opening(q.row, q.bay, q.floor), zero = q.y0 - q.v0 * q.floor;
+      if (q.row === F.ROW.shop) assert.ok(zero + 3.78 <= q.y1, 'the shop sign fits under the roof');
+      else if (!look.shopfront || h > F.SHOP_H + 1.5) assert.ok(zero + q.floors * q.floor <= 2 + h + 1e-6, `top windows (${zero + q.floors * q.floor}) end under the roof line (${2 + h})`);
+      if (F.ROWS[q.row].kind === 0) assert.ok(2 * o.hw <= q.bay * 0.93 && 2 * o.hh <= q.floor * 0.75, 'wall is left between windows');
+    }
+    if (p.floors && !look.shopfront) assert.ok(p.floor > 2 && p.floor < 5.4, `floor height ${p.floor}`);
+  }
+});
+
+test('a round tower keeps its windows: its many short walls share one row of bays', () => {
+  const b = { id: 9, h: 60, pts: round(10, 48), kind: 'office' }, p = F.planWalls(b, F.buildingLook(b), {}), Q = p.quads;
+  assert.equal(Q.length, 48); assert.ok(Q.every((q) => !(q.flags & F.FLAG.blank)));
+  const by = Q.map((q) => [q.u0, q.u1]).sort((a, c) => a[0] - c[0]);
+  for (let i = 1; i < by.length; i++) assert.ok(Math.abs(by[i][0] - by[i - 1][1]) < 1e-6, 'each wall carries on where the last stopped');
+  assert.ok(whole(by[47][1]) && Math.abs(by[47][1] * Q[0].bay - 48 * 2 * 10 * Math.sin(Math.PI / 48)) < 1e-6);
+});
+
+test('a two-storey shop: a 4.2 m shop front on the street, windows above, plain sides', () => {
+  const b = { id: 7, h: 9, pts: rect(0, 0, 14, 10), kind: 'shop' }, look = F.buildingLook(b), street = F.streetSide([{ pts: [{ x: -50, z: -12 }, { x: 50, z: -12 }], hw: 4 }]);
+  const p = F.planWalls(b, look, { street }), shops = p.quads.filter((q) => q.row === F.ROW.shop);
+  assert.equal(shops.length, 1, 'only the side on the street'); assert.ok(shops[0].nz < -0.99);
+  assert.deepEqual([shops[0].y0, shops[0].y1], [-1, 4.2]); assert.equal(shops[0].bays, 3);
+  const up = p.quads.filter((q) => q.y0 === 4.2); assert.equal(up.length, 4); assert.ok(up.every((q) => q.y1 === 9 && q.row === look.row));
+  assert.equal(p.units.length, 1);
+  // off any street, a shop still has a front
+  assert.ok(F.planWalls(b, look, { street: () => false }).quads.some((q) => q.row === F.ROW.shop));
+});
+
+test('homes get one front door, on the street; a wall against a neighbour has no windows', () => {
+  const a = { id: 21, h: 12, pts: rect(0, 0, 12, 10), kind: 'apartments' }, c = { id: 22, h: 12, pts: rect(12.3, 0, 12, 10), kind: 'apartments' }, low = { id: 23, h: 3, pts: rect(0, 10.4, 12, 10), kind: 'garage' };
+  const against = F.neighbours([a, c, low]), street = F.streetSide([{ pts: [{ x: -50, z: -12 }, { x: 50, z: -12 }], hw: 4 }]);
+  const p = F.planWalls(a, F.buildingLook(a), { blank: against(a), street }), blank = p.quads.filter((q) => q.flags & F.FLAG.blank), door = p.quads.filter((q) => q.flags & F.FLAG.door);
+  assert.equal(blank.length, 1); assert.ok(blank[0].nx > 0.99, 'the side against the next building, not the one over a garage');
+  assert.equal(door.length, 1); assert.ok(door[0].nz < -0.99); assert.ok(door[0].door >= 0 && door[0].door < door[0].bays);
+  const tower = { id: 24, h: 80, pts: rect(0, 0, 12, 10), kind: 'office' };
+  assert.ok(F.planWalls(tower, F.buildingLook(tower), { blank: F.neighbours([tower, { ...c, h: 70 }])(tower) }).quads.every((q) => !(q.flags & F.FLAG.blank)), 'towers have windows all round');
+});
+
+test('walls are made of what their colour and place say: red walls brick, stucco country stucco', () => {
+  const col = (h) => new THREE.Color(h), n = (f) => [...Array(400)].filter((_, i) => f(i * 7919)).length;
+  assert.equal(n((id) => F.wallMat(id, 'mid', 'apartments', col('#9a573f')) === F.MAT.brick), 400);
+  assert.ok(n((id) => F.wallMat(id, 'house', 'house', col('#ece6d8'), 'dry') === F.MAT.stucco) > 320);
+  assert.equal(n((id) => F.wallMat(id, 'house', 'house', col('#ece6d8'), 'dry') === F.MAT.boards), 0);
+  assert.ok(n((id) => F.wallMat(id, 'house', 'house', col('#e8e0cf')) === F.MAT.boards) > 180);
+  assert.ok(n((id) => F.wallMat(id, 'industrial', 'industrial', col('#a9adb0')) === F.MAT.metal) > 200);
+});
+
+test('the wall texture averages to the wall\'s own colour, so distant walls keep it', () => {
+  const px = F.wallTexels(), N = 256 * 256;
+  assert.equal(px.length, N * 4 * F.MATS.length);
+  F.MATS.forEach((m, L) => { let s = 0; for (let o = 0; o < N; o++) s += px[(L * N + o) * 4]; assert.ok(Math.abs(s / N - 128) < 3, `${m} ${s / N}`); });
+});
+
+test('wall bytes: bay, floor and counts survive the trip to the graphics chip', () => {
+  const b = { id: 5, h: 33, pts: rect(0, 0, 31, 17), kind: 'apartments' }, look = F.buildingLook(b), p = F.planWalls(b, look, {}), W = F.newWalls();
+  F.pushPlan(W, p.quads, look, b.id); const g = F.wallGeometry(W);
+  assert.equal(g.attributes.position.count, p.quads.length * 4); assert.equal(g.index.count, p.quads.length * 6);
+  p.quads.forEach((q, i) => {
+    assert.ok(Math.abs(g.attributes.aFb.getX(i * 4) / 32 - q.bay) <= 1 / 64 && Math.abs(g.attributes.aFb.getY(i * 4) / 32 - q.floor) <= 1 / 64);
+    assert.equal(g.attributes.aFb.getZ(i * 4), q.bays); assert.equal(g.attributes.aFb.getW(i * 4), q.floors); assert.equal(g.attributes.aFa.getX(i * 4), q.row);
+  });
+  const bytes = Object.values(g.attributes).reduce((s, a) => s + a.array.byteLength, g.index.array.byteLength);
+  assert.ok(bytes / p.quads.length < 200, `${bytes / p.quads.length} bytes a wall (it was 264)`);
+});
+
+test('the shader splices land in this three.js, both qualities', () => {
+  for (const lite of [false, true]) {
+    F.FACADE_LITE.value = lite; const m = F.facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    m.onBeforeCompile(sh);
+    assert.equal(sh.uniforms.uGlow, F.WINDOW_GLOW); assert.equal(/^#define FACADE_LITE/.test(sh.fragmentShader), lite); assert.equal(m.customProgramCacheKey(), lite ? 'facade-lite' : 'facade');
+    for (const s of ['diffuseColor.rgb = kCol;', 'float roughnessFactor = mix(kRough', 'totalEmissiveRadiance += kGlow;', 'material.specularColorBlended = mix(']) assert.ok(sh.fragmentShader.includes(s), s);
+    assert.match(sh.vertexShader, /vFuv = uv/);
+  }
+  F.FACADE_LITE.value = false;
+});
+
+test('mouldings run round the ring: pushed out evenly, up and over facing the sky', () => {
+  const ring = F.wallRing(rect(0, 0, 10, 6)), out = T.offsetRing(ring, 0.5);
+  for (const p of out) assert.ok(Math.abs(Math.abs(p.x) - 5.5) < 1e-9 && Math.abs(Math.abs(p.z) - 3.5) < 1e-9);
+  const M = T.newTrim(); T.sweep(M, ring, [[0, 5], [0.5, 5], [0.5, 6], [-0.3, 6]], [1, 1, 1]);
+  assert.equal(M.idx.length / 6, 12);
+  const up = (k) => M.nor[k * 12 + 1]; for (let i = 0; i < 4; i++) { assert.ok(up(i) < -0.99, 'underside faces down'); assert.ok(Math.abs(up(4 + i)) < 0.01); assert.ok(up(8 + i) > 0.99, 'top faces up'); }
+});
+
+test('fire escapes, balconies and air conditioners hang at real windows, never at street level or on blank walls', () => {
+  const n = { ac: 0, escapes: 0, balconies: 0 };
+  for (let id = 1; id < 400; id++) {
+    const b = { id: id * 104729, h: 10 + (id % 22), pts: rect(0, 0, 9 + (id % 14), 11), kind: ['apartments', 'shop', 'yes'][id % 3] }, climate = ['city', 'brick', 'dry', 'mixed'][id % 4], look = F.buildingLook(b, climate);
+    const p = F.planWalls(b, look, { ground: 1 }), H = T.hangings(p, look, b, { ground: 1, climate });
+    for (const k in H) for (const o of H[k]) {
+      n[k]++;
+      assert.ok(o.y > 1 + 2.4, `${k} at ${o.y - 1} m is over head height`); assert.ok(o.y < 1 + b.h - 0.5, `${k} below the roof`);
+      const q = p.quads.find((w) => !(w.flags & F.FLAG.blank) && w.row === look.row && Math.abs((o.x - w.a.x) * w.nx + (o.z - w.a.z) * w.nz) < 1e-6 && Math.abs(Math.sin(o.yaw) - w.nx) < 1e-6 && Math.abs(Math.cos(o.yaw) - w.nz) < 1e-6);
+      assert.ok(q, 'on a wall with windows, turned to face out of it');
+      const u = q.u0 + Math.hypot(o.x - q.a.x, o.z - q.a.z) / q.bay; assert.ok(Math.abs((u % 1) - 0.5) < 1e-6, 'in the middle of a bay');
+    }
+    if (climate === 'dry') assert.equal(H.escapes.length, 0);
+  }
+  assert.ok(n.ac > 100 && n.escapes > 100 && n.balconies > 100, JSON.stringify(n));
+});
+
+test('rooftop units stand on the roof, clear of its edge and of each other, also on an L-shaped one', () => {
+  let n = 0;
+  for (let id = 1; id < 120; id++) {
+    const b = { id: id * 31, h: 12, pts: L_SHAPE, kind: 'office' }, p = F.planWalls(b, F.buildingLook(b), {}), G = T.roofGear(b, p, 12);
+    for (const g of G) {
+      n++; assert.equal(g.y, 12); const c = Math.cos(g.yaw), s = Math.sin(g.yaw);
+      for (const [i, k] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) assert.ok(pointInPoly(g.x + (c * i * g.w + s * k * g.d) / 2, g.z + (-s * i * g.w + c * k * g.d) / 2, L_SHAPE), 'every corner on the roof');
+      for (const o of G) if (o !== g) assert.ok(Math.hypot(o.x - g.x, o.z - g.z) > (Math.min(o.w, o.d) + Math.min(g.w, g.d)) / 2);
+    }
+  }
+  assert.ok(n > 120, `${n}`);
+});
+
+test('pitched roofs: a ridge along the long side with an overhang; other outlines slope in; no room, no pitch', () => {
+  const R = T.pitchedRoof(F.wallRing(rect(0, 0, 12, 8)), 6);
+  assert.equal(R.gables.length, 2); assert.ok(Math.abs(R.ridge - (6 + 8 * 0.36)) < 1e-9);
+  for (const g of R.gables) { assert.ok(Math.abs(g.apex.z) < 1e-9 && Math.abs(Math.abs(g.apex.x) - 6) < 1e-9, 'ridge over the middle, gables on the short ends'); assert.ok(Math.abs(g.a.x - g.c.x) < 1e-9); }
+  const P = R.tris.flat(), xs = P.map((p) => Math.abs(p.x)), zs = P.map((p) => Math.abs(p.z)); assert.ok(Math.abs(Math.max(...xs) - 6.32) < 1e-6 && Math.abs(Math.max(...zs) - 4.32) < 1e-6, 'overhang');
+  // the slope passes through the top of the wall: at the wall line it is at eaves height
+  const [A, , rB] = R.tris[0], t = 0.32 / 4.32; assert.ok(Math.abs(A.y + (rB.y - 0.04 - A.y) * t - 6) < 0.02);
+  const L = T.pitchedRoof(F.wallRing(L_SHAPE), 6); assert.ok(L && L.cap.length === 6 && L.ridge > 6.8); for (const p of L.cap) assert.ok(pointInPoly(p.x, p.z, L_SHAPE));
+  assert.equal(T.pitchedRoof(F.wallRing([{ x: 0, z: 0 }, { x: 9, z: 0 }, { x: 9, z: 2 }, { x: 5, z: 2 }, { x: 5, z: 2.6 }, { x: 0, z: 2.6 }]), 4), null);
+});
+
+test('Kickline City: many kinds of front, shop fronts on its streets, a varied skyline', () => {
+  const { blocks, town } = createCity(), street = F.streetSide(town.roads), against = F.neighbours(blocks.near), rows = new Set(), mats = new Set(); let shops = 0, off = 0;
+  for (const b of blocks.near) {
+    const look = F.buildingLook(b, 'city'), p = F.planWalls(b, look, { blank: against(b), street }); mats.add(look.mat);
+    for (const q of p.quads) { rows.add(q.row); if (q.row === F.ROW.shop) { shops++; if (!street({ x: (q.a.x + q.c.x) / 2, z: (q.a.z + q.c.z) / 2 }, { ...q, l: len(q) }) && p.edges.some((e) => street({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e) && !e.blank)) off++; } }
+  }
+  assert.ok(shops > 60, `${shops} shop fronts`); assert.equal(off, 0, 'none round the back');
+  assert.ok(rows.size >= 6 && mats.size >= 4, `${rows.size} fronts, ${mats.size} materials`);
+});
+
+test('one draw for all the walls, one for the mouldings, and a budget for the rest', () => {
+  const ctx = { world: { base: () => 0 }, settings: { quality: 'medium' }, L: { kids: [], add(...o) { this.kids.push(...o); } }, buildHung: Scene3D.prototype.buildHung };
+  const buildings = [...Array(480)].map((_, i) => ({ id: i * 7919 + 1, h: 5 + (i % 30), kind: ['yes', 'shop', 'apartments', 'house'][i % 4], pts: rect((i % 24) * 22, Math.floor(i / 24) * 20, 12, 11) }));
+  Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick' });
+  const by = Object.fromEntries(ctx.L.kids.map((m) => [m.name, (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1)]));
+  assert.ok(ctx.L.kids.length <= 7, `${ctx.L.kids.length} draws`); assert.ok(by.walls < 6000 && by.trim < 60000, JSON.stringify(by));
+  assert.ok(Object.values(by).reduce((a, c) => a + c, 0) < 130000, JSON.stringify(by));
+});

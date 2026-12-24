@@ -3,18 +3,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { glassRects, glassShare, FACADE_AVG_ON, FACADE_AVG_BRIGHT, FACADE_FAR_PX } from '../src/render.js';
+import { ROWS, opening, glassShare, FACADE_AVG_ON, FACADE_AVG_BRIGHT, FACADE_FAR_PX } from '../src/facade.js';
 
-test('glass share is the glass rectangles\' area (each glass texel reads roughness 0x12)', () => {
-  // mid-rise: per bay two 15 x 36 panes; four bays on the 128 px tile
-  assert.ok(Math.abs(glassShare('mid') - (4 * 2 * 15 * 36) / 16384 * (1 - 18 / 255)) < 1e-9);
-  // curtain wall: almost all glass
-  assert.ok(glassShare('tower') > 0.75 && glassShare('tower') < 0.85, String(glassShare('tower')));
-  for (const st of ['mid', 'tower', 'house', 'industrial', 'shopfront']) {
-    assert.ok(glassRects(st).length > 0, st);
-    for (const [x, y, w, h] of glassRects(st)) assert.ok(x >= 0 && y >= 0 && x + w <= 128 && y + h <= 128, `${st} rect inside the tile`);
-    assert.ok(glassShare(st) > 0 && glassShare(st) < 1, st);
-  }
+test('glass share is the opening\'s part of its bay and floor, for every kind of front', () => {
+  ROWS.forEach((r, i) => {
+    for (const [bay, floor] of [[2.6, 3.0], [3.2, 3.2], [3.8, 3.6], [5.2, 4.2]]) {
+      const o = opening(i, bay, floor), s = glassShare(i, bay, floor);
+      assert.ok(s > 0 && s <= 1, `${r.name} ${s}`);
+      if (2 * o.hw <= bay && 2 * o.hh <= floor) assert.ok(Math.abs(s - (4 * o.hw * o.hh) / (bay * floor)) < 1e-9, r.name);
+    }
+  });
+  // sash windows leave most of a wall as wall; a curtain wall is mostly glass
+  const at = (n) => glassShare(ROWS.findIndex((r) => r.name === n), 3.2, 3.2);
+  assert.ok(at('house-sash') < 0.25 && at('pair') < 0.4, `${at('house-sash')} ${at('pair')}`);
+  assert.ok(at('curtain') > 0.7, String(at('curtain')));
 });
 
 test('the far average equals the mean of the near per-window light', () => {
@@ -27,8 +29,8 @@ test('the far average equals the mean of the near per-window light', () => {
 });
 
 test('the facade shader fades the per-window pick by on-screen window size', () => {
-  const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
-  assert.match(src, /fwidth\(vMapUv\)/);
-  assert.match(src, /uGlassShare \* \$\{FACADE_AVG_ON/);
+  const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8');
+  assert.match(src, /fwidth\(kM\)/);
+  assert.match(src, /kShare \* uGlow \* \$\{f2\(FACADE_AVG_ON\)\}/);
   assert.ok(FACADE_FAR_PX >= 1 && FACADE_FAR_PX <= 4);
 });

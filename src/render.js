@@ -18,6 +18,8 @@ import { pointInPoly } from './geo.js';
 import { Post } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
+import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, escapeShape, balconyShape, acShape } from './trim.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
@@ -556,6 +558,7 @@ export class Scene3D {
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
     this.build();
     this.L = null;
+    setTimeout(warmFacade, 60);
     this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) crash some phone GPU drivers: the Android app turns it off
     if (settings && settings.noShadowCache) this.shadowCache.enabled = false;
@@ -564,7 +567,7 @@ export class Scene3D {
 
   applySettings(st) {
     if (this.isCity && st.cityMood && this.mood !== st.cityMood) { this.settings = st; this.setMood(st.cityMood); }
-    const q = st.quality;
+    const q = st.quality; FACADE_LITE.value = q === 'low';
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
@@ -609,7 +612,7 @@ export class Scene3D {
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
-    this.isCity = !level.geo;
+    this.isCity = !level.geo; this.climate = level.geo ? level.geo.climate : 'city';
     this.setMood(level.geo ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
       this.buildGeoGround(level.geo);
@@ -631,7 +634,7 @@ export class Scene3D {
     } else {
       this.blocks = level.blocks || cityBlocks(level.world);
       this.ao = this.cityAO(level.world);
-      this.townLit = !!level.town;
+      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null;
       this.buildGround();
       this.buildCity();
       if (level.town) this.buildTown(level.town);
@@ -960,36 +963,63 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world;
-    const walls = Object.fromEntries(STYLES.map((st) => [st, newWalls()])), roofs = { pos: [], uv: [] };
-    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 20, z / 20];
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [];
+    const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4], white = [1, 1, 1];
+    const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     for (const b of geo.buildings) {
-      let pts = b.pts.slice();
-      if (pts.length > 2 && pts[0].x === pts[pts.length - 1].x && pts[0].z === pts[pts.length - 1].z) pts.pop();
-      if (pts.length < 3) continue;
-      if (THREE.ShapeUtils.isClockWise(pts.map((p) => new THREE.Vector2(p.x, p.z)))) pts.reverse();
+      const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let y0 = Infinity;
-      for (const p of pts) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
-      const y1 = y0 + b.h;
-      const look = buildingLook(b, geo.climate);
-      const rh = facadeRhythm(b.id), shopRh = { bay: rh.bay, floor: BAY };       // shop fronts keep their height
-      if (look.shopfront && b.h > SHOP_H + 1.5) {
-        // a shop front along the street, ordinary floors above
-        pushWalls(walls.shopfront, pts, y0 - 1, y0 + SHOP_H, y0, look.col, shopRh);
-        pushWalls(walls[look.style], pts, y0 + SHOP_H, y1, y0, look.col, rh);
-      } else pushWalls(walls[look.shopfront ? 'shopfront' : look.style], pts, y0 - 1, y1, y0, look.col, look.shopfront ? shopRh : rh);
-      pushRoof(roofs, pts, y1, look.pitched, uvOf, null);
+      for (const p of ring) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
+      const roof = y0 + b.h, look = buildingLook(b, geo.climate);
+      const slope = look.pitched ? pitchedRoof(ring, roof) : null, para = slope ? 0 : parapetOf(b, { ...look, pitched: false });
+      const plan = planWalls(b, look, { ground: y0, roof, para, blank: b.far ? null : against(b), street: b.far ? null : street });
+      pushPlan(W, plan.quads, look, b.id);
+      const col = photo ? white : slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
+      if (slope) {
+        pushRoofTris(roofs, slope.tris, uvOf, col);
+        for (const g of slope.gables) pushGable(W, g, look, b.id);
+        if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
+      } else {
+        pushFlat(roofs, plan.ring, roof, uvOf, col);
+        crownEdge(T, plan, look, b, roof, para, !!b.far);
+      }
+      if (b.far) continue;
+      shopLedge(T, plan, y0); awnings(T, plan, b, y0);
+      const H = hangings(plan, look, b, { ground: y0, climate: geo.climate });
+      for (const k in hung) for (const q of H[k]) hung[k].push(q);
+      if (!slope) for (const q of roofGear(b, plan, roof)) gear.push(q);
     }
-    for (const st of STYLES) { const m = wallMesh(walls[st], st, true); if (m) { m.castShadow = m.receiveShadow = true; this.L.add(m); } }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(roofs.pos, 3));
-    rg.setAttribute('uv', new THREE.Float32BufferAttribute(roofs.uv, 2));
-    rg.computeVertexNormals();
-    let rtex = null;
-    if (geo.imagery) rtex = this.imageryTex(geo.imagery.canvas, 8);
-    const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: rtex, color: rtex ? 0xffffff : 0x8a8580, roughness: 0.9, side: THREE.DoubleSide }));
-    rm.castShadow = rm.receiveShadow = true;
+    // the upper storeys of the tall towers, set back from the ones below
+    for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
+      const look = buildingLook(b, geo.climate), c = { pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => ({ x: x + (i * sx) / 2, z: z + (k * sz) / 2 })), h, id: b.id, far: true }, y0 = y - h / 2;
+      const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
+      pushPlan(W, plan.quads, look, b.id); pushFlat(roofs, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
+    }
+    const walls = wallMesh(W, facadeMaterial());
+    if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
+    const tm = trimMaterial();
+    if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
+    const rm = new THREE.Mesh(roofGeometry(roofs), new THREE.MeshStandardMaterial({ ...(photo ? { map: this.imageryTex(photo.canvas, 8) } : { vertexColors: true }), roughness: 0.9, side: THREE.DoubleSide }));
+    rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
+    this.buildHung(hung, gear, tm);
+  }
+
+  // Fire escapes, balconies, window air conditioners and rooftop units: one shape each, repeated
+  buildHung(hung, gear, mat) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), low = this.settings && this.settings.quality === 'low';
+    const near = (a) => (a.length > 0 ? a.slice().sort((c, d) => c.x * c.x + c.z * c.z - d.x * d.x - d.z * d.z) : a);
+    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
+      const all = near(list).slice(0, max); if (!all.length) continue;
+      const M = new THREE.InstancedMesh(trimGeometry(shape()), mat, all.length); M.name = name;
+      all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), one)));
+      M.castShadow = shade; M.receiveShadow = true; this.L.add(M);
+    }
+    if (gear.length) {
+      const c = new THREE.Color(), M = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.7 }), gear.length), s = new THREE.Vector3(); M.name = 'roofGear';
+      gear.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y + o.h / 2, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.w, o.h, o.d))); M.setColorAt(i, c.setHex(o.kind === 'stair' ? 0xa39a8c : i % 3 ? 0x9aa0a4 : 0x7c8186)); });
+      M.castShadow = M.receiveShadow = true; this.L.add(M);
+    }
   }
 
   // Real buildings out to ~1 km (OpenFreeMap footprints + heights) on low-res aerial ground. Scenery only.
@@ -1012,33 +1042,30 @@ export class Scene3D {
 
     // eight pie slices, so the camera only draws the part of the city it is looking at
     const SECT = 8, slice = (x, z) => Math.min(SECT - 1, Math.floor(((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * SECT));
-    const parts = [...Array(SECT)].map(() => ({ walls: { house: newWalls(), mid: newWalls(), tower: newWalls() }, roofs: { pos: [], col: [], uv: [] } }));
-    const uvOf = S.imagery ? S.imagery.uv : null;
+    const parts = [...Array(SECT)].map(() => ({ walls: newWalls(), roofs: newRoofs() }));
+    const uvOf = S.imagery ? S.imagery.uv : (x, z) => [x / 20, z / 20];
     for (const b of S.buildings) {
-      let pts = b.pts.slice();
-      if (THREE.ShapeUtils.isClockWise(pts.map((q) => new THREE.Vector2(q.x, q.z)))) pts.reverse();
-      let g0 = Infinity; for (const q of pts) g0 = Math.min(g0, gy(q.x, q.z));
-      const top = g0 + b.h, bot = b.h0 > 0 ? g0 + b.h0 : g0 - 1;
-      const st = styleOf(b.h), c = tintFor(st, b.colour), P = parts[slice(pts[0].x, pts[0].z)];
-      pushWalls(P.walls[st], pts, bot, top, g0, c);
-      try { pushRoof(P.roofs, pts, top, st === 'house', uvOf, c.clone().multiplyScalar(0.8)); } catch (e) { /* bad footprint */ }
+      const ring = wallRing(b.pts); if (ring.length < 3) continue;
+      let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
+      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
+      const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat) }, top = g0 + b.h;
+      const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });
+      for (const q of plan.quads) q.door = 255;
+      pushPlan(P.walls, plan.quads, look, b.id);
+      const col = [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];
+      try {
+        const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
+        if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else pushFlat(P.roofs, ring, top, uvOf, col);
+      } catch (e) { /* bad footprint */ }
     }
     let rt = null;
     if (S.imagery) rt = this.imageryTex(S.imagery.canvas, 4);
     const roofMat = new THREE.MeshStandardMaterial(rt ? { map: rt, roughness: 0.9, side: THREE.DoubleSide } : { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-    const wallMats = {};
+    const wallMat_ = facadeMaterial();
     for (const P of parts) {
-      for (const st of STYLES) {
-        const m = wallMesh(P.walls[st], st, false, wallMats);
-        if (m) this.L.add(m);
-      }
+      const m = wallMesh(P.walls, wallMat_); if (m) this.L.add(m);
       if (!P.roofs.pos.length) continue;
-      const rg = new THREE.BufferGeometry();
-      rg.setAttribute('position', new THREE.Float32BufferAttribute(P.roofs.pos, 3));
-      rg.setAttribute('color', new THREE.Float32BufferAttribute(P.roofs.col, 3));
-      rg.setAttribute('uv', new THREE.Float32BufferAttribute(P.roofs.uv, 2));
-      rg.computeVertexNormals();
-      this.L.add(new THREE.Mesh(rg, roofMat));
+      this.L.add(new THREE.Mesh(roofGeometry(P.roofs), roofMat));
     }
     if (S.trees && S.trees.length) {
       const mix = this.treeMix || S.treeMix, byKind = { broad: [], palm: [], pine: [] };
@@ -1854,36 +1881,12 @@ export class Scene3D {
     // Real facades (the same walls, windows, shop fronts and night lights as real places), not boxes
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
-    this.buildBuildings({ buildings: [...blocks.near, ...blocks.ring], climate: 'mixed', imagery: null });
-    // parapets: a coping wall round every flat roof
-    const all = [...blocks.near, ...blocks.ring];
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const coping = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), all.length * 4);
-    const col = new THREE.Color();
-    let n = 0;
-    for (const b of all) {
-      const ph = b.far ? 1.6 : 1.0, t = 0.35, y = b.h + ph / 2;
-      col.set(b.h >= 45 ? 0xb9c2cc : 0xcfc8bb);
-      for (const [x, z, sx, sz] of [[b.x, b.z - b.sz / 2, b.sx, t], [b.x, b.z + b.sz / 2, b.sx, t], [b.x - b.sx / 2, b.z, t, b.sz], [b.x + b.sx / 2, b.z, t, b.sz]]) {
-        m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx + t, ph, sz + t)); coping.setMatrixAt(n, m); coping.setColorAt(n++, col);
-      }
-    }
-    coping.castShadow = true; coping.receiveShadow = true; this.L.add(coping);
-    // rooftop clutter: AC units, wooden water tanks on legs, setback crowns on the tall towers
-    const R = rooftops(all);
-    const acMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.4 }), Math.max(1, R.ac.length));
-    R.ac.forEach(([x, y, z, sx, sy, sz], i) => { m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz)); acMesh.setMatrixAt(i, m); });
-    acMesh.count = R.ac.length; acMesh.castShadow = true; this.L.add(acMesh);
-    const crownMat = facadeMaterial('tower');
-    for (const [x, y, z, sx, h, sz] of R.crowns) {
-      const g = new THREE.BoxGeometry(sx, h, sz), uv = g.attributes.uv, nor = g.attributes.normal;
-      const c = new THREE.Color('#c4d2df'), cols = [];
-      for (let i = 0; i < uv.count; i++) {
-        const side = Math.abs(nor.getX(i)) > 0.5 ? sz : sx;
-        uv.setXY(i, uv.getX(i) * side / (BAY * 2), uv.getY(i) * h / (BAY * 2)); cols.push(c.r, c.g, c.b);
-      }
-      g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      const cm = new THREE.Mesh(g, crownMat); cm.position.set(x, y, z); cm.castShadow = true; this.L.add(cm);
+    const all = [...blocks.near, ...blocks.ring], R = rooftops(all);
+    this.buildBuildings({ buildings: all, crowns: R.crowns, climate: 'city', imagery: null, roads: this.townWays });
+    if (R.masts.length) {
+      const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
+      R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
+      this.L.add(M);
     }
     if (R.tanks.length) {
       const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9 }), metal = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.6, metalness: 0.5 });
@@ -2709,254 +2712,41 @@ function lookFromIds(str) {
 }
 
 // a little canvas texture for the underside of special decks
-// ---- facades: one tileable texture (2 bays x 2 floors, 3.2 m each), tinted per building ----
-const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
-// wall colours by what the building is (OSM building=*); a building:colour tag always wins
-const PALETTES = {
-  house: ['#e8e0cf', '#d8c3a5', '#f0ebe0', '#c9b79c', '#b8c4c9', '#e3d3b8', '#a8705a', '#d9cbb0', '#c7a98a', '#eae4d6'],
-  apartments: ['#b8836a', '#c9b39a', '#d6cbb8', '#e4dccb', '#cfc4b0', '#b9a48d', '#d9cfc0', '#9b6a55', '#c8c2b4'],
-  shop: ['#e6e1d6', '#d4c8b2', '#c9c3b8', '#b7a48c', '#e9e2d0', '#a9b2b8'],
-  office: ['#c9ccd0', '#b9bfc6', '#d5d2cb', '#aeb6bf'],
-  civic: ['#b07a5c', '#c4a07e', '#d8cfbd', '#a86b52', '#cbbfa6'],
-  industrial: ['#a9adb0', '#8f9aa3', '#b8b2a3', '#9fa59a', '#c2c0b8', '#7d8a96'],
-  garage: ['#b5b0a6', '#c9c3b6', '#a9a49a'],
-};
-// Regional wall colours (place.js climateOf) where OSM gives no colour: stucco country isn't brick red.
-const CLIMATE_PALETTES = {
-  dry: {
-    house: ['#ece6d8', '#f2eee4', '#e3d6bd', '#d9c7a6', '#eadfca', '#cfd5d2', '#e8d2bd', '#f4f1ea', '#d6cdb8', '#e2c9a8'],
-    apartments: ['#e9e3d4', '#ded2bb', '#d4c6ac', '#efe9dc', '#cdc5b4', '#e3d9c4', '#d8cbb2', '#c9cfcc'],
-    shop: ['#efe9dd', '#e0d6c2', '#d6ccb8', '#c8bfae', '#ebe3d1'],
-    civic: ['#e4dac6', '#d6c4a4', '#cdbb9a', '#efe7d6'],
-  },
-  brick: {
-    house: ['#9e5a45', '#a8674f', '#8f4f3e', '#b07a62', '#e8e3d8', '#c9c2b2', '#7f4a3c', '#b8866c', '#dcd6c8'],
-    apartments: ['#9a573f', '#8a4a38', '#a5644c', '#7d4537', '#b0735a', '#94634f', '#c4a68c'],
-    shop: ['#a0614a', '#8d5442', '#c9bba5', '#b9876d', '#dcd3c2'],
-    civic: ['#9a5b44', '#a86b52', '#8d5240', '#c4a07e'],
-  },
-};
-const BAY = 3.2, SHOP_H = 4.2;
-const STYLES = ['house', 'mid', 'tower', 'shopfront', 'industrial'];
-// How a near building looks: wall style, colour, shop front, pitched roof. Stable per building id.
-export function buildingLook(b, climate = 'mixed') {
-  const kind = b.kind || 'yes', h = b.h, hash = ((b.id || 0) * 2654435761) >>> 0;
-  let style = styleOf(h);
-  if (kind === 'industrial' && h < 45) style = 'industrial';
-  else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
-  const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind;
-  const pal = (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE;
-  let col = null;
-  const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
-  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);
-  if (!col) col = new THREE.Color(pal[hash % pal.length]);
-  col = tintFor(style, col);
-  const shopfront = (kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower';
-  const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
-  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage'));
-  return { style, col, shopfront, pitched, kind };
+// ---- buildings: facade.js (walls, windows, looks) and trim.js (what stands out from them) ----
+export { buildingLook, facadeRhythm, facadeMaterial, glassShare, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON };
+function wallMesh(W, mat) {
+  if (!W.pos.length) return null;
+  return new THREE.Mesh(wallGeometry(W), mat);
 }
-const styleOf = (h) => (h <= 9 ? 'house' : h >= 45 ? 'tower' : 'mid');
-const newWalls = () => ({ pos: [], nor: [], col: [], uv: [] });
-const GLASS = new THREE.Color('#c4d2df');
-function tintFor(style, hex) {
-  const c = hex && hex.isColor ? hex.clone() : new THREE.Color(hex);
-  return style === 'tower' ? c.lerp(GLASS, 0.7) : c;
+function trimGeometry(T) {
+  const g = new THREE.BufferGeometry(), b = (a, n) => { const o = new n(a.length / 3 * 4), k = n === Int8Array ? 127 : 255; for (let i = 0, j = 0; i < a.length; i += 3, j += 4) for (let c = 0; c < 3; c++) o[j + c] = Math.round(Math.max(-1, Math.min(1, a[i + c])) * k); return o; };
+  g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(b(T.nor, Int8Array), 4, true));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3));
+  g.setIndex(T.idx);
+  return g;
 }
-const facadeTex = {};
-function facadeTexture(style = 'mid') {
-  if (facadeTex[style]) return facadeTex[style];
-  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-  const x = c.getContext('2d');
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
-  if (style === 'shopfront') {
-    // the bottom 4.2 m of a 6.4 m-tall, 2-bay tile (v = 0 is the canvas bottom): kick plate, plate
-    // glass in dark frames, a door in the second bay, a sign band at the top of the ground floor
-    for (let i = 0; i < 2; i++) {
-      const ox = i * 64;
-      x.fillStyle = '#34373c'; x.fillRect(ox, 44, 64, 84);                                     // frames
-      x.fillStyle = '#f3efe6'; x.fillRect(ox + 1, 45, 62, 11);                                 // sign band
-      x.fillStyle = i ? '#b03a2e' : '#1f5f8b'; x.fillRect(ox + 10, 48, 44, 5);                 // lettering
-      const gr = x.createLinearGradient(0, 60, 0, 121);
-      gr.addColorStop(0, '#9db3c7'); gr.addColorStop(0.45, '#3e4f61'); gr.addColorStop(1, '#20262e');
-      x.fillStyle = gr; x.fillRect(ox + 4, 60, 56, 61);
-      x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(ox + 4, 60, 56, 4);
-      if (i === 1) { x.fillStyle = '#171a1f'; x.fillRect(ox + 38, 70, 18, 51); x.fillStyle = '#c9c3b5'; x.fillRect(ox + 52, 95, 2, 6); }
-      x.fillStyle = '#8f8a80'; x.fillRect(ox, 121, 64, 7);                                     // kick plate
-    }
-  } else for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-    const ox = i * 64, oy = j * 64;
-    if (style === 'tower') {
-      // curtain wall: glass from floor to floor, thin mullions, a spandrel band per floor
-      const gr = x.createLinearGradient(ox, oy, ox + 64, oy + 64);
-      gr.addColorStop(0, '#6f8aa6'); gr.addColorStop(0.5, '#3d5168'); gr.addColorStop(1, '#55708c');
-      x.fillStyle = gr; x.fillRect(ox, oy, 64, 64);
-      x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(ox, oy, 64, 3);
-      x.fillStyle = '#d9dee4'; x.fillRect(ox, oy + 56, 64, 8); x.fillRect(ox, oy, 2, 64); x.fillRect(ox + 31, oy, 2, 56);
-    } else if (style === 'industrial') {
-      // corrugated metal cladding, a strip of small high windows
-      for (let k = 0; k < 64; k += 4) { x.fillStyle = 'rgba(0,0,0,.10)'; x.fillRect(ox + k, oy, 2, 64); x.fillStyle = 'rgba(255,255,255,.10)'; x.fillRect(ox + k + 2, oy, 1, 64); }
-      if (j === 0) { x.fillStyle = '#3d4855'; for (let k = 6; k < 64; k += 20) x.fillRect(ox + k, oy + 10, 12, 7); }
-      x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(ox, oy + 62, 64, 2);
-    } else if (style === 'house') {
-      // one smaller window per bay, more wall
-      x.fillStyle = '#f1eee8'; x.fillRect(ox + 19, oy + 18, 26, 30);
-      const gr = x.createLinearGradient(0, oy + 20, 0, oy + 46);
-      gr.addColorStop(0, '#6a7d92'); gr.addColorStop(1, '#344050');
-      x.fillStyle = gr; x.fillRect(ox + 21, oy + 20, 22, 26);
-      x.fillStyle = '#f1eee8'; x.fillRect(ox + 31, oy + 20, 2, 26); x.fillRect(ox + 21, oy + 32, 22, 2);
-      x.fillStyle = 'rgba(0,0,0,.2)'; x.fillRect(ox + 17, oy + 48, 30, 3);
-    } else {
-      x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(ox, oy + 60, 64, 4);                       // floor band
-      const gr = x.createLinearGradient(0, oy + 14, 0, oy + 50);
-      gr.addColorStop(0, '#5c6f86'); gr.addColorStop(1, '#2c3644');
-      x.fillStyle = '#e9e6df'; x.fillRect(ox + 13, oy + 11, 38, 42);                           // frame
-      x.fillStyle = gr; x.fillRect(ox + 16, oy + 14, 32, 36);                                  // glass
-      x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(ox + 16, oy + 14, 32, 6);              // sky reflection
-      x.fillStyle = '#e9e6df'; x.fillRect(ox + 31, oy + 14, 2, 36);                            // mullion
-      x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(ox + 11, oy + 53, 42, 3);                    // sill shadow
-    }
+const trimMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
+// a flat roof's own colour where there is no photo of it: tar, gravel, pale membrane, old red
+const ROOF_COLS = [[0.10, 0.10, 0.105], [0.22, 0.21, 0.19], [0.42, 0.41, 0.38], [0.16, 0.155, 0.15], [0.30, 0.27, 0.23], [0.52, 0.52, 0.50], [0.20, 0.10, 0.08]];
+const newRoofs = () => ({ pos: [], uv: [], col: [] });
+function pushRoofTris(roofs, tris, uvOf, col) {
+  for (const [a, b, c] of tris) {
+    const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) >= 0;       // sloped and flat faces point up
+    for (const p of up ? [a, b, c] : [a, c, b]) { roofs.pos.push(p.x, p.y, p.z); const u = uvOf(p.x, p.z); roofs.uv.push(u[0], u[1]); roofs.col.push(col[0], col[1], col[2]); }
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  facadeTex[style] = t;
-  return t;
 }
-// Where the glass is on each facade tile (same layout as facadeTexture), as a roughness map: glass is
-// smooth (reflects the sky, more so at a glancing angle down a street), everything else keeps the
-// material's roughness. The wall shader also uses it to keep the wall colour off the glass and to
-// light some windows at night.
-const glassTex = {};
-export const WINDOW_GLOW = { value: 0 };
-// Lit windows far away: below FACADE_FAR_PX pixels per window the per-window on/off pick fades into the
-// street average (36% of windows on, mean brightness 0.775), so the total light stays the same.
-export const FACADE_FAR_PX = 2;
-export const FACADE_AVG_BRIGHT = 0.775;
-export const FACADE_AVG_ON = 0.36 * FACADE_AVG_BRIGHT;
-// glass rectangles [x, y, w, h] on a 128 px facade tile (same layout as facadeTexture)
-export function glassRects(style = 'mid') {
-  const out = [];
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-    const ox = i * 64, oy = j * 64;
-    if (style === 'shopfront') { if (j === 0) out.push([ox + 4, 60, 56, 61]); }
-    else if (style === 'tower') { out.push([ox + 2, oy, 29, 56], [ox + 33, oy, 31, 56]); }
-    else if (style === 'industrial') { if (j === 0) for (let k = 6; k < 64; k += 20) out.push([ox + k, oy + 10, 12, 7]); }
-    else if (style === 'house') out.push([ox + 21, oy + 20, 10, 12], [ox + 33, oy + 20, 10, 12], [ox + 21, oy + 34, 10, 12], [ox + 33, oy + 34, 10, 12]);
-    else out.push([ox + 16, oy + 14, 15, 36], [ox + 33, oy + 14, 15, 36]);
-  }
-  return out;
+function pushFlat(roofs, ring, y, uvOf, col) {
+  const tris = THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p.x, p.z)), []);
+  pushRoofTris(roofs, tris.map((t) => t.map((k) => ({ x: ring[k].x, y, z: ring[k].z }))), uvOf, col);
 }
-// glass covers this share of the tile; glass texels read 0x12 (roughness 0.07), so 0.93 of each counts
-export function glassShare(style = 'mid') {
-  let a = 0; for (const r of glassRects(style)) a += r[2] * r[3];
-  return (a / (128 * 128)) * (1 - 0x12 / 255);
-}
-function facadeGlass(style = 'mid') {
-  if (glassTex[style]) return glassTex[style];
-  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-  const x = c.getContext('2d');
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
-  x.fillStyle = '#121212';
-  const rects = glassRects(style);
-  for (const r of rects) x.fillRect(...r);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  // share of the tile that is glass (from the rectangles: canvas pixels can be noised, as in Brave):
-  // far windows glow by this average, not by a sampled texel that aliases
-  t.userData.glassShare = glassShare(style);
-  glassTex[style] = t;
-  return t;
-}
-export function facadeMaterial(style, doubleSide = false) {
-  const tower = style === 'tower';
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(style), roughnessMap: facadeGlass(style), roughness: tower ? 0.35 : 0.85, metalness: tower ? 0.25 : 0, side: doubleSide ? THREE.DoubleSide : THREE.FrontSide });
-  mat.userData.glass = true;
-  mat.customProgramCacheKey = () => 'facade';
-  const share = { value: mat.roughnessMap.userData.glassShare ?? 0.25 };
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uGlow = WINDOW_GLOW;
-    sh.uniforms.uGlassShare = share;
-    sh.fragmentShader = 'uniform float uGlow;\nuniform float uGlassShare;\n' + sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float kGlass = 1.0 - texelRoughness.g;
-        roughnessFactor = max(roughnessFactor, 0.06);
-        // glass isn't painted the wall colour; darker, so the reflection carries it
-        diffuseColor.rgb = mix(diffuseColor.rgb, sampledDiffuseColor.rgb * 0.5, kGlass);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        // evenings: about a third of the windows lit, warm, each window on or off as a whole. Once a
-        // window is only a few pixels wide its on/off pick turns to the average of the street (36% on),
-        // or far facades shimmer as a random black-and-white checkerboard (FACADE_FAR_PX).
-        if (uGlow > 0.0) {
-          vec2 kWin = floor(vMapUv * 2.0);
-          float kPx = 0.5 / max(length(fwidth(vMapUv)), 1e-5);              // window width in pixels
-          float kNear = smoothstep(${FACADE_FAR_PX.toFixed(1)}, ${(FACADE_FAR_PX * 2.5).toFixed(1)}, kPx);
-          float kLit = mix(uGlassShare * ${FACADE_AVG_ON.toFixed(3)}, kGlass * step(0.64, kH(kWin + 17.0)) * (0.55 + 0.45 * kH(kWin)), kNear);
-          totalEmissiveRadiance += kLit * uGlow * vec3(1.0, 0.72, 0.42);
-        }`);
-  };
-  return mat;
-}
-function wallMesh(walls, style, doubleSide, shared = null) {
-  if (!walls || !walls.pos.length) return null;
+function roofGeometry(roofs) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(walls.pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(walls.nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(walls.col, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(walls.uv, 2));
-  const mat = (shared && shared[style]) || facadeMaterial(style, doubleSide);
-  if (shared) shared[style] = mat;
-  return new THREE.Mesh(g, mat);
-}
-// roof: flat, or a gabled roof for small four-cornered houses (ridge along the long side)
-function pushRoof(roofs, pts, top, pitched, uvOf, col) {
-  const put = (p) => {
-    roofs.pos.push(p.x, p.y, p.z);
-    if (roofs.uv) { const u = uvOf ? uvOf(p.x, p.z) : [0, 0]; roofs.uv.push(u[0], u[1]); }
-    if (roofs.col && col) roofs.col.push(col.r, col.g, col.b);
-  };
-  const tri = (a, b, c) => {
-    // keep sloped and flat faces pointing up
-    const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
-    const ny = uz * vx - ux * vz;
-    if (ny < 0) { put(a); put(c); put(b); } else { put(a); put(b); put(c); }
-  };
-  if (pitched && pts.length === 4) {
-    const P = pts.map((p) => ({ x: p.x, y: top, z: p.z }));
-    const len = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-    const long0 = len(P[0], P[1]) + len(P[2], P[3]) >= len(P[1], P[2]) + len(P[3], P[0]);
-    const [a, b, c, d] = long0 ? P : [P[1], P[2], P[3], P[0]];      // a-b and c-d are the long sides
-    const short = (len(b, c) + len(d, a)) / 2;
-    const rh = Math.min(3.2, Math.max(1.2, short * 0.35));
-    const mA = { x: (d.x + a.x) / 2, y: top + rh, z: (d.z + a.z) / 2 }, mB = { x: (b.x + c.x) / 2, y: top + rh, z: (b.z + c.z) / 2 };
-    tri(a, b, mB); tri(a, mB, mA); tri(c, d, mA); tri(c, mA, mB);
-    tri(b, c, mB); tri(d, a, mA);                                    // gable ends
-    return;
-  }
-  const tris = THREE.ShapeUtils.triangulateShape(pts.map((p) => new THREE.Vector2(p.x, p.z)), []);
-  for (const t of tris) tri(...[t[0], t[2], t[1]].map((k) => ({ x: pts[k].x, y: top, z: pts[k].z })));
-}
-// extrude a footprint's walls into the arrays; v is metres above `ground` so windows line up with floors
-// Per-building facade rhythm: window bays 2.6-3.8 m wide and floors 3.0-3.6 m tall, stable per building,
-// so a street of same-style buildings doesn't repeat one window grid. Shared texture, no extra cost.
-export function facadeRhythm(id) {
-  let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; h ^= h >>> 16;
-  return { bay: 2.6 + ((h & 1023) / 1023) * 1.2, floor: 3.0 + (((h >>> 10) & 1023) / 1023) * 0.6 };
-}
-function pushWalls(walls, pts, y0, y1, ground, col, rh = null) {
-  let run = 0;
-  const bu = rh ? rh.bay * 2 : BAY * 2, bv = rh ? rh.floor * 2 : BAY * 2;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], c = pts[(i + 1) % pts.length];
-    const nx = c.z - a.z, nz = -(c.x - a.x), l = Math.hypot(nx, nz) || 1;
-    const u0 = run / bu, u1 = (run + l) / bu; run += l;
-    const v0 = (y0 - ground) / bv, v1 = (y1 - ground) / bv;
-    const quad = [[a.x, y0, a.z, u0, v0], [c.x, y0, c.z, u1, v0], [c.x, y1, c.z, u1, v1], [a.x, y0, a.z, u0, v0], [c.x, y1, c.z, u1, v1], [a.x, y1, a.z, u0, v1]];
-    for (const q of quad) { walls.pos.push(q[0], q[1], q[2]); walls.uv.push(q[3], q[4]); walls.nor.push(-nx / l, 0, -nz / l); walls.col.push(col.r, col.g, col.b); }
-  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(roofs.pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(roofs.uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(roofs.col, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 const patterns = new Map();

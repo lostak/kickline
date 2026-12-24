@@ -64,15 +64,17 @@ function block(id, x, z, sx, sz, h) {
 
 // Things on a flat roof: AC units on everything, a water tank on mid-rise blocks, a setback crown on
 // tall towers. Deterministic per building. Returned in world space: { ac: [[x,y,z,sx,sy,sz]], tanks:
-// [[x,y,z,r,h]], crowns: [[x,y,z,sx,h,sz]] }
+// [[x,y,z,r,h]], crowns: [[x,y,z,sx,h,sz,building]], masts: [[x,y,z,h]] }
 export function rooftops(blocks) {
-  const ac = [], tanks = [], crowns = [];
+  const ac = [], tanks = [], crowns = [], masts = [];
   for (const b of blocks) {
     const r = rng(b.id * 97 + 13);
     const top = b.h;
     if (b.h >= 70) {
-      const k = 0.55 + r() * 0.2, ch = 6 + r() * 10;
-      crowns.push([b.x, top + ch / 2, b.z, b.sx * k, ch, b.sz * k]);
+      const k = 0.55 + r() * 0.2, ch = 6 + r() * 10, shape = b.id % 4;            // one block, two or three set back like steps, or a mast on top
+      let y = top, w = shape === 1 ? 0.84 : shape === 2 ? 0.88 : k;
+      for (let i = 0; i < (shape === 1 ? 2 : shape === 2 ? 3 : 1); i++) { const hh = shape ? ch * (1.5 - i * 0.3) : ch; crowns.push([b.x, y + hh / 2, b.z, b.sx * w, hh, b.sz * w, b]); y += hh; w *= 0.72; }
+      if (shape > 1) masts.push([b.x, y, b.z, 10 + r() * 16]);
     }
     const n = b.far ? 0 : 1 + Math.floor(r() * 3);
     for (let i = 0; i < n; i++) {
@@ -85,7 +87,7 @@ export function rooftops(blocks) {
       tanks.push([b.x + (r() - 0.5) * (b.sx - 4), top + 2.2, b.z + (r() - 0.5) * (b.sz - 4), rad, th]);
     }
   }
-  return { ac, tanks, crowns };
+  return { ac, tanks, crowns, masts };
 }
 
 // height of the ground or the building over (x, z): what the light bake marches over. Buckets keep it
