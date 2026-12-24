@@ -24,6 +24,8 @@ const srv = createServer(async (q, r) => {
     // a tab counts as gone after a minute here, not 5 s: on a slow machine a tab falls quiet that long, and the
     // rider this file was looking at left the other's park mid-check (leaving still says goodbye at once)
     if (p.endsWith(join('net', 'transport.js'))) { const t = String(b); b = t.replace('p.seen > 5000', 'p.seen > 60000'); assert.notEqual(b, t, 'the quiet limit moved'); }
+    // one frame in eight is drawn, as in party.smoke: nothing here looks at the picture
+    if (p.endsWith(join('src', 'render.js'))) { const t = String(b); b = t.replace('this.renderer.render(this.scene, this.camera);', 'if (!((this.drawN = (this.drawN || 0) + 1) % 8)) this.renderer.render(this.scene, this.camera);'); assert.notEqual(b, t, 'the draw call moved'); }
     r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b);
   } catch (e) { r.writeHead(404); r.end(); if (e.code === 'ERR_ASSERTION') throw e; }
 });
