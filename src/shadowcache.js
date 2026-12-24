@@ -62,9 +62,9 @@ export class ShadowCache {
   // Everything under the level that casts and is visible; a change means the cache is stale.
   signature(L) {
     if (!L) return '';
-    let n = 0, tris = 0;
-    L.traverseVisible((o) => { if (o.castShadow && o.geometry) { n++; tris += o.geometry.index ? o.geometry.index.count : (o.geometry.attributes.position?.count || 0); } });
-    return `${L.uuid}:${n}:${tris}`;
+    let tris = 0;
+    L.traverseVisible((o) => { if (o.castShadow && o.geometry) { tris += (o.geometry.index ? o.geometry.index.count : (o.geometry.attributes.position?.count || 0)) * (o.isInstancedMesh ? o.count : 1); } });
+    return `${L.uuid}:${tris}`;             // (not how many meshes: cells.js cuts them up while you skate)
   }
 
   // Moving casters: anything casting outside the level.

@@ -24,6 +24,7 @@ import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, 
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
+import { Cells } from './cells.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
@@ -539,6 +540,9 @@ const NIGHT_SKY_GLSL = `
           return mix(c, mix(c * 0.9, vec3(0.93, 0.94, 1.0) * (0.6 + 0.25 * z) * seas, lit), (1.0 - smoothstep(1.0 - e, 1.0 + e, r)) * ph.z);
         }`;
 
+// every drawn set of trees, whole or cut into pieces (cells.js)
+const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(...(o.userData.cut ? o.children : [o])); return out; };
+
 // With reflections of the sky on, the plain sky light gives up this much for them.
 const ENV_HEMI = 0.8;
 // Has the real sky changed enough since it was last baked into reflections? The sun by 2 degrees, or a
@@ -567,6 +571,7 @@ export class Scene3D {
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
     this.build();
     this.L = null;
+    this.cells = new Cells();
     setTimeout(warmFacade, 60);
     this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) crash some phone GPU drivers: the Android app turns it off
@@ -912,7 +917,7 @@ export class Scene3D {
   addSurround(S) {
     if (!this.L || !S) return;
     if (S.water && this.world.water) { setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
-    const drop = (o) => { if (!o) return; this.L.remove(o); o.geometry.dispose(); o.material.dispose(); };
+    const drop = (o) => { if (!o) return; this.L.remove(o); o.traverse((p) => p.geometry.dispose()); o.material.dispose(); };
     drop(this.skyline); this.skyline = null;
     if (S.imagery && this.farRing) {
       const y = this.farRing.position.y; drop(this.farRing);
@@ -1168,7 +1173,7 @@ export class Scene3D {
     for (const t of this.planted) { const p = aside(t.x, t.z); if (!p) continue; n++; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = K(t.x + i * cell, t.z + j * cell); if (!moves.has(k)) moves.set(k, []); moves.get(k).push({ t, dx: p.x - t.x, dz: p.z - t.z }); } }
     if (!n) return 0;
     const m = new THREE.Matrix4();
-    for (const o of this.L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) {
+    for (const o of treesIn(this.L)) {
       let hit = false; const reach = o.name === 'trunks' ? 0.05 : 1.2;
       for (let i = 0; i < o.count; i++) {
         o.getMatrixAt(i, m); const e = m.elements; if (!e[5]) continue; let best = null, d = reach;
@@ -1182,7 +1187,7 @@ export class Scene3D {
   }
   drownTrees(depth) {
     const m = new THREE.Matrix4(), p = new THREE.Vector3(); let n = 0;
-    for (const o of this.L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) {
+    for (const o of treesIn(this.L)) {
       let hit = false;
       for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); p.setFromMatrixPosition(m); if (m.elements[5] && depth(p.x, p.z) > -0.5) { m.makeScale(0, 0, 0).setPosition(p); o.setMatrixAt(i, m); hit = true; n++; } }
       if (hit) o.instanceMatrix.needsUpdate = true;
@@ -1334,7 +1339,7 @@ export class Scene3D {
       if (!list.length) return;
       const I = new THREE.InstancedMesh(geom, mat, list.length);
       list.forEach((p, i) => { q.setFromAxisAngle(up, ((p.x * 7.3 + p.z * 3.1) % 6.28)); m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true), p.z), q, one); I.setMatrixAt(i, m); });
-      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
+      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true; I.name = 'furniture';
       this.L.add(I);
     };
     put(F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
@@ -1400,7 +1405,7 @@ export class Scene3D {
         return dirty;
       };
       this.signalTick(Date.now());
-      this.signalLens = lens;
+      this.signalLens = lens; lens.userData.live = true;
     }
     if (T.signs.length) {
       const plate = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8), new THREE.MeshStandardMaterial({ color: 0xb3121a, roughness: 0.5 }), T.signs.length);
@@ -2053,6 +2058,7 @@ export class Scene3D {
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
+    if (this.L) { this.cells.step(this.L); this.cells.cull(this.camera); }
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.shadowCache.prepare();
