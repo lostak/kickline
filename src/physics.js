@@ -438,7 +438,7 @@ function tryWallride(world, s, prev, ev) {
   // and long enough to ride: the face carries on WALL_MIN_RUN ahead of you (a lamp post or sign pole
   // is a bounce, not a wallride)
   if (!wallRunsAhead(world, s.pos, w, along)) return false;
-  endGrab(s);
+  endGrab(s); s.lastRail = -1;
   // the wheels are on the face, so your centre rides WALL_GAP out from it (and you leave the wall
   // standing on clear ground, not wedged into its foot). Eased out over the first moments of the
   // ride (WALL_EASE_V), never jumped: a jump is a sideways snap on screen.
@@ -498,7 +498,7 @@ function land(world, s, h, ev, bailing) {
   const impact = -dot(s.vel, n);
   s.vel = tangent(s.vel, n);
   s.grounded = true;
-  s.flipBuf = null;
+  s.flipBuf = null; s.lastRail = -1;
   const a = s.air; s.air = null;
   if (bailing) return;
   const f = norm(tangent(forward(s.yaw), n));
@@ -617,11 +617,28 @@ const segCount = (rail) => (rail.loop ? rail.pts.length : rail.pts.length - 1);
 //   tip, tipGrow, tipMax: how fast you fall off balance, and how that grows with the time on the rail
 //   sway: the wobble that starts it; steer: how hard steering brings you back
 export const GRIND = { reach: { rail: 0.65, ledge: 0.6, coping: 0.5 }, under: 0.25, pull: 1.3, pullAt: 0.9, pullLine: 0.88, tip: 1.05, tipGrow: 0.1, tipMax: 1.5, sway: 0.2, steer: 2.7 };
+// Hop off a rail and you come down back on it (Bradley, Dec 24 2026). It used to stay shut until you had ground
+// some other rail. `ahead`: m of rail that must be left in front of you, so a hop near the end clears it.
+// To get off instead, lean out as you pop: steer one way until the needle is past `lean` the other way, and the
+// hop carries you `side` m/s to that side (never more than `sideOf` of your speed, so you still land straight).
+// Steering to catch your balance never does that: it brings the needle back to the middle.
+export const REGRIND = { ahead: 0.4, lean: 0.35, side: 1.8, sideOf: 0.28 };
+// The rail you just left: open again after a real pop off it, shut for the rest of that air when you ran off
+// its end, stalled on it or leaned out. Touching the ground opens it either way.
+const sameRail = (s, rail) => rail.id === s.lastRail;
+const railShut = (s, rail) => sameRail(s, rail) && !!s.air && (!s.air.popped || !!s.air.leanOut);
+// metres of rail left from point t of piece i, going the way sgn says (a loop never ends)
+function railAhead(rail, i, t, sgn) {
+  if (rail.loop) return Infinity;
+  let m = 0;
+  for (let k = i; k >= 0 && k < segCount(rail); k += sgn) { const { a, b } = segOf(rail, k); m += len(sub(b, a)) * (k !== i ? 1 : sgn > 0 ? 1 - t : t); }
+  return m;
+}
 // (only on the way down from an ollie, only for rails and ledges, and never faster than the drift it takes)
 function railPull(world, s, dt) {
   const hv = Math.hypot(s.vel.x, s.vel.z); if (hv < 2 || s.vel.y > 1 || !s.air || !s.air.popped) return;
   for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
-    if (rail.kind === 'coping' || (rail.id === s.lastRail && s.railCooldown > -0.2)) continue;
+    if (rail.kind === 'coping' || railShut(s, rail)) continue;
     for (let i = 0; i < segCount(rail); i++) {
       const { a, b } = segOf(rail, i), d = norm(v3(b.x - a.x, 0, b.z - a.z)), line = (s.vel.x * d.x + s.vel.z * d.z) / hv;
       if (Math.abs(line) < GRIND.pullLine) continue;
@@ -634,7 +651,8 @@ function railPull(world, s, dt) {
 
 function tryGrind(world, s, prev, ev) {
   for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
-    if (rail.id === s.lastRail && s.railCooldown > -0.2) continue;
+    if (railShut(s, rail)) continue;
+    const again = sameRail(s, rail);
     for (let i = 0; i < segCount(rail); i++) {
       const { a, b } = segOf(rail, i);
       const { t, q } = closestOnSeg(s.pos, a, b);
@@ -644,12 +662,16 @@ function tryGrind(world, s, prev, ev) {
         const dir = norm(sub(b, a));
         const along = dot(s.vel, dir);
         const dirH = norm(v3(dir.x, 0, dir.z));
+        // back on the same rail: the hop keeps the speed you left with, no more and no less (the usual
+        // little boost for locking on would let you hop yourself faster and faster)
+        const flat = s.vel.x * dirH.x + s.vel.z * dirH.z, level = Math.hypot(dir.x, dir.z);
+        if (again && railAhead(rail, i, t, flat >= 0 ? 1 : -1) < REGRIND.ahead) continue;
         const fh = forward(s.yaw);
         const align = Math.abs(dot(fh, dirH));
         const kind = align > 0.6 ? 'straight' : 'slide';
         const gt = (kind === 'straight' ? GRINDS : SLIDES)[s.dir || 'n'];
-        const sgn = along >= 0 ? 1 : -1;
-        s.grind = { rail, seg: i, t, sgn, speed: Math.max(2.5, Math.abs(along) + 0.3), bal: grindEntryBal(s.vel, s.yaw, dirH, sgn, kind), time: 0, kind, name: prefixName(rail.kind, gt.name), pts: gt.pts };
+        const sgn = (again ? flat : along) >= 0 ? 1 : -1;
+        s.grind = { rail, seg: i, t, sgn, speed: again ? Math.abs(flat) / Math.max(0.2, level) : Math.max(2.5, Math.abs(along) + 0.3), bal: grindEntryBal(s.vel, s.yaw, dirH, sgn, kind), time: 0, kind, name: prefixName(rail.kind, gt.name), pts: gt.pts };
         // snap yaw to the rail (straight) or across it (slide)
         const ry = Math.atan2(dirH.x * s.grind.sgn, dirH.z * s.grind.sgn);
         if (kind === 'straight') s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
@@ -741,7 +763,12 @@ function grindStep(world, s, inp, dt, ev) {
   }
   if (!inp.ollie && s.prevOllie) {          // pop off the rail
     s.vel = add(scale(dir, g.speed), v3(0, 4.8, 0));
+    // leaning out (steering away from a needle already tipped the other way) hops you off to that side;
+    // any other pop goes straight up the line, and you come down back on it
+    const lean = Math.abs(inp.steer) > 0.5 && -g.bal * Math.sign(inp.steer) > REGRIND.lean ? Math.sign(inp.steer) : 0;
+    if (lean) { const v = lean * Math.min(REGRIND.side, g.speed * REGRIND.sideOf); s.vel.x -= dirH.z * v; s.vel.z += dirH.x * v; }
     leaveGrind(world, s, ev, true);
+    s.air.leanOut = !!lean;
     fireBufferedFlip(s);
     return;
   }
