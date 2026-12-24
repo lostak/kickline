@@ -6,6 +6,9 @@
 // fixed viewpoints round the start: `gpu` is the graphics card's own time (timer queries, median), `cpu`
 // the time to submit the frame. Where the card has no timer (software drawing in the cloud) `gpu` is the
 // wall time to a finished picture. PARTS=1 also draws each frame with one thing switched off at a time.
+//   VS=../old,.,../third PARKS=coleman ROUNDS=40       which tree is faster? A card changes its speed from second to
+// second, so separate runs can't tell. This opens every tree at once and draws them in turn, a few frames each,
+// round after round; each round is compared with the first tree's frames right beside it.
 import { createServer } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -19,17 +22,20 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 const PARKS = (E.PARKS || 'coleman,stoner,macba,titan-mega').split(','), QUALITY = (E.QUALITY || 'high,medium,low').split(',');
 const [W, H] = (E.SIZE || '1280x720').split('x').map(Number), DPR = Number(E.DPR) || 1, FRAMES = Number(E.FRAMES) || 24;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
-const srv = createServer(async (q, r) => {
-  const path = q.url.split('?')[0];
-  if (path === '/src/net/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end("export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;"); }
-  let p = normalize(join(ROOT, decodeURIComponent(path)));
-  if (!p.startsWith(normalize(ROOT))) { r.writeHead(403); return r.end(); }
-  if (/[\\/]$/.test(p)) p += 'index.html';
-  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
-  catch { r.writeHead(404); r.end(); }
-});
-await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
-const origin = `http://127.0.0.1:${srv.address().port}`;
+const serve = async (ROOT) => {
+  const srv = createServer(async (q, r) => {
+    const path = q.url.split('?')[0];
+    if (path === '/src/net/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end("export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;"); }
+    let p = normalize(join(ROOT, decodeURIComponent(path)));
+    if (!p.startsWith(normalize(ROOT))) { r.writeHead(403); return r.end(); }
+    if (/[\\/]$/.test(p)) p += 'index.html';
+    try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+    catch { r.writeHead(404); r.end(); }
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  srv.origin = `http://127.0.0.1:${srv.address().port}`; return srv;
+};
+const srv = await serve(ROOT), origin = srv.origin;
 
 const soft = !!E.SOFT;
 const browser = await chromium.launch({
@@ -108,24 +114,70 @@ async function measure({ frames, parts, seconds }) {
   return out;
 }
 
+// open a park in a tree and hold it still (null: it didn't open)
+async function open(origin, park, quality) {
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, ...(E.PHONE ? { hasTouch: true, isMobile: true } : {}), ignoreHTTPSErrors: !!E.HTTPS_PROXY });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load|net::/.test(m.text())) console.error('console:', m.text().slice(0, 300)); });
+  await page.addInitScript(({ quality }) => {
+    localStorage.setItem('kickline.settings', JSON.stringify({ units: 'kmh', quality, steer: 1, fov: 72, beacons: true, sound: false, autoRes: false, realSun: false, traffic: true, fpsCapV: 2, fpsCap: 'auto' }));
+    localStorage.setItem('kickline.seen2', JSON.stringify({ v: true }));
+    const raf = window.requestAnimationFrame.bind(window); let held = [];
+    window.__hold = false; window.requestAnimationFrame = (f) => (window.__hold ? held.push(f) : raf((t) => (window.__hold ? held.push(f) : f(t))));
+  }, { quality });
+  await page.goto(`${origin}/${E.APP ? '?app=android' : ''}#${park}`);
+  const ok = await page.waitForFunction(() => { const K = window.__kickline; return K && K.g.view === 'play' && K.level && (!K.level.geo || K.level.geo.settled); }, null, { timeout: 180000, polling: 500 }).then(() => true, () => false);
+  if (!ok) { console.error(`${park}: did not open`); await ctx.close(); return null; }
+  await page.waitForTimeout(Number(E.SETTLE) || 6000);
+  await page.evaluate(() => { window.__hold = true; });
+  return { ctx, page };
+}
+
+// VS: in the page, `n` frames of one of four looks; returns their median [gpu, cpu]
+async function burst({ view, n }) {
+  const K = window.__kickline, S = K.scene, gl = S.renderer.getContext(), T = gl.getExtension('EXT_disjoint_timer_query_webgl2'), px = new Uint8Array(4);
+  const p = K.s.pos, a = (K.s.yaw || 0) + view * Math.PI / 2, x = p.x - Math.sin(a) * 5, z = p.z - Math.cos(a) * 5;
+  const next = () => new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = ok; c.port2.postMessage(0); });
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    S.camera.position.set(x, Math.max(p.y, K.world.height(x, z)) + 2.1, z); S.camera.lookAt(p.x + Math.sin(a) * 6, p.y + 1, p.z + Math.cos(a) * 6); S.camera.updateMatrixWorld();
+    const q = T && gl.createQuery(); if (q) gl.beginQuery(T.TIME_ELAPSED_EXT, q);
+    const t0 = performance.now(); S.render(); const cpu = performance.now() - t0; if (q) gl.endQuery(T.TIME_ELAPSED_EXT);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); let gpu = performance.now() - t0;
+    if (q) { for (const end = performance.now() + 500; performance.now() < end && !gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE);) await next(); gpu = gl.getParameter(T.GPU_DISJOINT_EXT) ? null : gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q); }
+    if (i && gpu != null) out.push([gpu, cpu]);          // the first frame of a burst wakes the card up
+  }
+  const med = (k) => out.map((o) => o[k]).sort((a, b) => a - b)[out.length >> 1];
+  return out.length ? [med(0), med(1)] : null;
+}
+
+async function versus(trees) {
+  const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1], q = (a, f) => a.slice().sort((x, y) => x - y)[Math.floor((a.length - 1) * f)];
+  const servers = []; for (const t of trees) servers.push(await serve(resolve(t) + '/'));
+  for (const park of PARKS) {
+    const pages = []; for (const s of servers) pages.push(await open(s.origin, park, QUALITY[0]));
+    if (pages.every(Boolean)) {
+      const got = trees.map(() => ({ gpu: [], cpu: [], ratio: [], cpuRatio: [] }));
+      for (let r = 0; r < (Number(E.ROUNDS) || 40); r++) {
+        const order = trees.map((_, i) => (r & 1 ? trees.length - 1 - i : i)), at = [];      // there and back, so a drift hits all alike
+        for (const i of order) at[i] = await pages[i].page.evaluate(burst, { view: r % 4, n: 5 });
+        if (at.some((v) => !v)) continue;
+        at.forEach(([g, c], i) => { got[i].gpu.push(g); got[i].cpu.push(c); got[i].ratio.push(g / at[0][0]); got[i].cpuRatio.push(c / at[0][1]); });
+      }
+      trees.forEach((t, i) => console.log(`${park.padEnd(12)} ${t.padEnd(28)} gpu ${med(got[i].gpu).toFixed(2).padStart(7)} ms  ${(med(got[i].ratio) * 100).toFixed(0).padStart(4)}% of the first (middle half ${(q(got[i].ratio, 0.25) * 100).toFixed(0)}-${(q(got[i].ratio, 0.75) * 100).toFixed(0)}%)  cpu ${med(got[i].cpu).toFixed(2)} ms ${(med(got[i].cpuRatio) * 100).toFixed(0)}%  rounds ${got[i].gpu.length}`));
+    }
+    for (const p of pages) if (p) await p.ctx.close();
+  }
+  servers.forEach((s) => s.close());
+}
+
 const results = [];
 try {
-  for (const park of PARKS) for (const quality of QUALITY) {
-    const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, ...(E.PHONE ? { hasTouch: true, isMobile: true } : {}), ignoreHTTPSErrors: !!E.HTTPS_PROXY });
-    const page = await ctx.newPage();
-    page.on('pageerror', (e) => console.error('page error:', e.message));
-    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load|net::/.test(m.text())) console.error('console:', m.text().slice(0, 300)); });
-    await page.addInitScript(({ quality }) => {
-      localStorage.setItem('kickline.settings', JSON.stringify({ units: 'kmh', quality, steer: 1, fov: 72, beacons: true, sound: false, autoRes: false, realSun: false, traffic: true, fpsCapV: 2, fpsCap: 'auto' }));
-      localStorage.setItem('kickline.seen2', JSON.stringify({ v: true }));
-      const raf = window.requestAnimationFrame.bind(window); let held = [];
-      window.__hold = false; window.requestAnimationFrame = (f) => (window.__hold ? held.push(f) : raf((t) => (window.__hold ? held.push(f) : f(t))));
-    }, { quality });
-    await page.goto(`${origin}/${E.APP ? '?app=android' : ''}#${park}`);
-    const ok = await page.waitForFunction(() => { const K = window.__kickline; return K && K.g.view === 'play' && K.level && (!K.level.geo || K.level.geo.settled); }, null, { timeout: 180000, polling: 500 }).then(() => true, () => false);
-    if (!ok) { console.error(`${park}: did not open`); await ctx.close(); continue; }
-    await page.waitForTimeout(Number(E.SETTLE) || 6000);
-    await page.evaluate(() => { window.__hold = true; });
+  if (E.VS) await versus(E.VS.split(','));
+  else for (const park of PARKS) for (const quality of QUALITY) {
+    const got = await open(origin, park, quality); if (!got) continue;
+    const { ctx, page } = got;
     if (E.SHOTS) await page.evaluate(() => window.__kickline.scene.snapshot()).then((u) => writeFile(join(E.SHOTS, `${park}-${quality}.jpg`), Buffer.from(u.split(',')[1], 'base64')));
     const r = { park, quality, ...await page.evaluate(measure, { frames: FRAMES, parts: !!E.PARTS && quality === QUALITY[0] }) };
     results.push(r);
@@ -133,6 +185,6 @@ try {
     if (r.parts) for (const [k, v] of Object.entries(r.parts).sort((a, b) => b[1] - a[1])) console.log(`    ${String(v).padStart(7)} ms  ${k}`);
     await ctx.close();
   }
-  console.log('card:', results[0] && results[0].card);
+  if (results.length) console.log('card:', results[0].card);
   if (E.OUT) await writeFile(E.OUT, JSON.stringify(results, null, 1));
 } finally { await browser.close(); srv.close(); }
