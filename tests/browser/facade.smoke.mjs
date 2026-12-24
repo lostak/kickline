@@ -41,11 +41,12 @@ try {
     renderer.setPixelRatio(1); renderer.setSize(256, 256, false);
     const scene = new THREE.Scene(); scene.background = new THREE.Color(0, 0, 0);
     scene.add(new THREE.AmbientLight(0xffffff, 0.02));
-    // a 6 km x 6 km wall (fills the view even far away); uv = metres / (2 bays of 3.2 m) like pushWalls
-    const geo = new THREE.PlaneGeometry(6000, 6000, 1, 1);
-    const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6000 / 6.4, uv.getY(i) * 6000 / 6.4);
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Array(geo.attributes.position.count * 3).fill(0.8), 3));
-    const mat = R.facadeMaterial('mid');
+    // a wall 6 km long and 255 floors tall (it fills the middle of the view even far away)
+    const F = await import(origin + '/src/facade.js');
+    const W = F.newWalls(), half = 3000, bay = 3.2;
+    F.pushPlan(W, [{ a: { x: -half, z: 0 }, c: { x: half, z: 0 }, y0: -408, y1: 408, u0: 0, u1: 2 * half / bay, v0: 0, v1: 255, nx: 0, nz: 1, row: F.ROW.pair, bay, floor: bay, bays: 254, floors: 255, flags: 0, door: 255 }], { col: new THREE.Color(0.6, 0.6, 0.6), mat: F.MAT.stucco }, 7);
+    const geo = F.wallGeometry(W);
+    const mat = R.facadeMaterial();
     scene.add(new THREE.Mesh(geo, mat));
     R.WINDOW_GLOW.value = 1.8;
     const cam = new THREE.PerspectiveCamera(30, 1, 0.5, 20000);
@@ -73,6 +74,6 @@ try {
   assert.ok(out.far.winPx < 2, `far windows are tiny (${out.far.winPx})`);
   assert.ok(ratio(out.far) < 0.12, `far facade is an even glow, not a checkerboard (${JSON.stringify(out.far)})`);
   assert.ok(out.far.mean > 2, `far facade still glows (${out.far.mean})`);
-  assert.ok(out.far.mean > out.near.mean * 0.5 && out.far.mean < out.near.mean * 2, `far glow keeps about the near total (${out.near.mean} vs ${out.far.mean})`);
+  assert.ok(out.far.mean > out.near.mean * 0.6 && out.far.mean < out.near.mean * 1.7, `far glow keeps about the near total (${out.near.mean} vs ${out.far.mean})`);
   console.log('facade smoke ok', JSON.stringify(out));
 } finally { await browser.close(); srv.close(); }
