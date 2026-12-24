@@ -4,7 +4,7 @@
 // back, the retry schedule, and that the round-trip / loss figures on the labels are right.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MeshTransport, linkTone, linkLabel, roomTone, CONNECT_MS, RETRY_MS, REDIAL_MS, QUIET_MS, MESH_MAX, DIAL_GAP, DIAL_SPREAD } from '../src/net/mesh.js';
+import { MeshTransport, linkTone, linkLabel, roomTone, CONNECT_MS, RETRY_MS, REDIAL_MS, QUIET_MS, MESH_MAX, SLOW_TRIES, DIAL_GAP, DIAL_SPREAD } from '../src/net/mesh.js';
 import { Session, relayHz, relayHzMesh, RELAY_BUDGET, DIRECT_HZ, SEND_HZ } from '../src/net/session.js';
 import { rtcNet, relayHub } from './fakertc.js';
 
@@ -152,6 +152,27 @@ test('a link that never opens: relay after CONNECT_MS, then redials back off 15 
   assert.ok(w.hub.rtc <= 2 * 5, `offers stay rare: ${w.hub.rtc}`);
 });
 
+test('a friend whose park is still loading: a dial the busy page missed is tried again soon, with longer to answer', async () => {
+  // two pages that get one turn every `step` ms
+  const pair = async (step, o = {}) => { const w = await room(2, { step, ...o }); return { hub: w.hub, run: w.run, link: () => w.ts[0].links.get('r1') }; };
+  // held 1.5 s at a time, and the answer takes about 13 s to come round: the first dial misses it, the next waits for it
+  const slow = await pair(1500, { relayLat: 7000 });
+  await slow.run(CONNECT_MS + 2000); assert.equal(slow.link().state, 'failed');
+  await slow.run(REDIAL_MS + 1500); assert.equal(slow.link().state, 'connecting', 'redialled after REDIAL_MS, not 15 s');
+  await slow.run(16500); assert.equal(slow.link().state, 'open');
+  assert.ok(slow.hub.rtc <= 4, `two dials at most: ${slow.hub.rtc} messages`);
+  // a page that runs freely keeps the usual schedule: 10 s, then a 15 s wait
+  const free = await pair(50, { blocked: [['r0', 'r1']] });
+  await free.run(CONNECT_MS + 200); assert.equal(free.link().state, 'failed');
+  await free.run(RETRY_MS[0] - 600); assert.equal(free.link().state, 'failed');
+  await free.run(1000); assert.equal(free.link().state, 'connecting');
+  // slow for good and out of reach: SLOW_TRIES quick redials, then the same schedule, so the relay isn't flooded
+  const never = await pair(1500, { blocked: [['r0', 'r1']] });
+  await never.run(240000);
+  assert.equal(never.link().slow, SLOW_TRIES);
+  assert.ok(never.hub.rtc >= 2 * (1 + SLOW_TRIES) && never.hub.rtc <= 2 * (1 + SLOW_TRIES + 3), `offers and answers in 4 min: ${never.hub.rtc}`);
+});
+
 test('link labels: round trip and loss measured on the direct link, round trip on the relay from echoes', async () => {
   const w = await room(2, { lat: 40, step: 5 });
   await w.run(6000);
@@ -228,7 +249,7 @@ test('an older build that never answers: everything stays on the relay, unnumber
   const sa = new Session(a, { id: 'a', name: 'A' }, { parkKey: 'p', clock: () => clock });
   const so = new Session(old, { id: 'b', name: 'B' }, { parkKey: 'p', clock: () => clock });
   await sa.join(); await so.join(); await settle();
-  clock += CONNECT_MS + 100; a.pump(); await settle();
+  for (let i = 0; i <= CONNECT_MS / 500 + 1; i++) { clock += 500; a.pump(); } await settle();
   assert.equal(a.link('b').route, 'relay');
   sa.combo('Ollie', 100);
   assert.ok(got.includes('combo'));
