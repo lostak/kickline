@@ -13,6 +13,7 @@ import { EASIER, easeOf, tuned } from './tune.js';
 import { StoryView } from './view.js';
 import { Been, beenFrom, canJump } from './been.js';
 import { landing } from '../teleport.js';
+import { pocketAt } from '../pocketspots.js';
 import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
 
 // The story's own gear joins the Locker (before the saved progress is read, so a worn piece stays worn).
@@ -104,7 +105,7 @@ export class StoryGame {
   // ---------- moving you about ----------
   put(at) { const { d } = this, s = d.s(); s.walk = null; s.powerslide = null; placeSkater(this.world, s, at); d.chase.reset(at.yaw || 0); this.jumped = true; d.combo.bail(); d.cut(); this.name(s.pos); if (this.crew) this.lineUp(); }
   // the name of where you are, up in the corner
-  name(p) { const q = this.world.spotAt(p.x, p.z), at = q ? q.name : this.street(p); if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; } return q; }
+  name(p) { const q = this.world.spotAt(p.x, p.z), pk = q ? null : pocketAt(this.world.pockets, p.x, p.z), at = q ? q.name : pk ? pk.name : this.street(p); if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; } return q; }
   fade(fn) { if (this.fading) { this.fading.fns.push(fn); return; } this.fading = { t: 0, fns: [fn], done: false }; }
   keepPos() { const s = this.d.s(); if (s && s.grounded && !(s.bail > 0) && Math.abs(s.pos.y) < 0.4 && !(this.run && this.run.st.start)) this.log.d.pos = { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; }
   // a clear spot beside somebody, facing them
@@ -446,7 +447,8 @@ export class StoryGame {
   drawMap() {
     const { log } = this, s = this.d.s(), t = this.aim();
     const streets = this.town.roads.filter((r) => ![905, 915].includes(r.id)).map((r) => { const a = r.pts[0], b = r.pts[r.pts.length - 1], c = (v) => Math.max(-MAP_R, Math.min(MAP_R, v)), up = Math.abs(b.z - a.z) > Math.abs(b.x - a.x), ax = c(a.x), bx = c(b.x), az = c(a.z), bz = c(b.z), k = up ? 0.88 : 0.5; return { name: STREETS[r.id - 900], up, x: up ? a.x : ax + (bx - ax) * k, z: up ? az + (bz - az) * k : a.z }; });
-    drawMap(el('stMapC'), { world: this.world, town: this.town, streets, stickers: BOOK.stickers, found: log.d.stickers, target: t, me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw },
+    const mine = this.d.prog.d.pockets, pockets = (this.world.pockets || []).map((p) => ({ bounds: p.bounds, found: !!mine[p.id], own: mine[p.id] === 2 }));
+    drawMap(el('stMapC'), { pockets, world: this.world, town: this.town, streets, stickers: BOOK.stickers, found: log.d.stickers, target: t, me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw },
       places: this.world.spots.map((q) => ({ id: q.id, name: q.name, bounds: q.bounds, seen: log.d.seen.includes(q.id) })), been: this.been,
       people: Object.entries(CAST).filter(([id]) => this.view.at(id).here).map(([id, c]) => ({ ...this.view.at(id), name: c.name, color: c.color, mark: !this.run && log.mark(id) })) });
   }
