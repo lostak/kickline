@@ -179,7 +179,7 @@ async function run(browser, which) {
       S.bakeEnvironment = () => { lt.bakeAsks.push([Math.round(performance.now() - T0), (new Error().stack || '').split('\n').slice(2, 5).map((x) => x.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\//, '')).join(' < ')]); return be(); };
       const pr = S.prepare.bind(S); S.prepare = async (...a) => { const t = performance.now(), r = await pr(...a); if (!lt.prep) lt.prep = [t - T0, performance.now() - T0]; return r; };
       S.setLevel = (...a) => { const t = performance.now(); mark('data'); const r = sl(...a); lt.setLevel = performance.now() - t; return r; };
-      S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level && !lt.marks.firstFrame) { mark('firstFrame'); lt.treesAtFirst = (k.level.geo.trees || []).length; } return r; };
+      S.render = (...a) => { const r = rd(...a); if (k.g.view === 'play' && k.level && !lt.marks.firstFrame) { mark('firstFrame'); lt.treesAtFirst = (k.level.geo.trees || []).length; lt.progsAtFirst = (S.renderer.info.programs || []).length; } return r; };
     }, 2);
     // watch the loading text from the moment the parser creates it (the game's module runs before
     // DOMContentLoaded, so waiting for that event misses the first steps)
@@ -211,7 +211,8 @@ async function run(browser, which) {
     const from = lt.marks.loading || 0, to = lt.marks.firstFrame;
     // long tasks between the loading screen and the first frame; the first frame itself is GPU-bound here
     const longest = Math.max(0, ...lt.long.filter(([s, d]) => s >= from && s + d <= to).map(([, d]) => d));
-    const progs = (k.scene.renderer.info.programs || []).map((pr) => (pr.name || '?') + ' :: ' + String(pr.cacheKey).slice(0, 70).replace(/\s+/g, ' '));
+    // what the first frame itself compiled (whatever turns up later, like the photo's trees, isn't its cost)
+    const progs = (k.scene.renderer.info.programs || []).slice(0, lt.progsAtFirst).map((pr) => (pr.name || '?') + ' :: ' + String(pr.cacheKey).slice(0, 70).replace(/\s+/g, ' '));
     const bakesBefore = lt.bakesAt.filter((t) => t <= to).length, startupBakes = lt.bakesAt.filter((t) => t < (lt.marks.data || 0)).length;
     return { gl: lt.gl, prep: lt.prep, bakesBefore, startupBakes, bakeAsks: lt.bakeAsks, prepared: k.scene.prepared, progs, bakes: k.scene.envBakes || 0, long: lt.long.map(([s, d]) => [Math.round(s), Math.round(d)]), steps: lt.steps.filter((x, i, a) => i === 0 || x[1].replace(/\d+%/, '') !== a[i - 1][1].replace(/\d+%/, '')), marks: lt.marks, setLevel: lt.setLevel, longest, view: k.g.view, buildings: (lv.geo.buildings || []).length, roads: (lv.geo.roads || []).length, features: lv.world ? lv.world.features.length : 0, zoom: lv.geo.imagery && lv.geo.imagery.zoom, name: lv.spot.name };
   });
