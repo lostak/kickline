@@ -24,7 +24,8 @@ Google Maps / Google 3D tiles are not used (their terms forbid extracting geomet
 
 A trick key plus the direction you hold: **J** flip, **L** shove/360-flip family, **I** specials and lip tricks,
 **K** grabs (air) and manuals (ground). Hold a direction as you lock onto a rail to pick the grind or slide; press
-K/I with a direction mid-grind to switch. Same input twice in one air = double. 50+ named tricks; press **T** in game
+K/I with a direction mid-grind to switch. Hop on a rail (**Space**) and you land back on it; lean hard to one
+side as you let go to get off. Same input twice in one air = double. 50+ named tricks; press **T** in game
 for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie.
 
 ## Data sources and terms

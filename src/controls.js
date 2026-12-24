@@ -19,7 +19,7 @@ export function touchInput(input) {
 }
 
 // The help dialog's control list on a keyboard...
-export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie (also pops off rails)'],
+export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie'], ['Space on a rail', 'Hop: you come down back on it. To get off, lean hard to one side (A or D) as you let go'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
     ['Shift', 'Powerslide: one per press, needs speed, once per combo (brake, or save a crooked landing)'], ['W in a bowl', 'Pump: hold W on the way down a wall for speed'], ['Space, then K', 'Boneless: while loading the ollie press and hold K to plant your front foot, let go of Space to jump off it (higher, +200)'], ['S + Space', 'Nollie: hold S as you pop to pop off the nose (+10%; riding fakie it is a Switch trick, +20%)'], ['Ollie into a wall', 'Wallride: hit a wall at a shallow angle with speed; Space again to wallie off it'], ['T', 'Move book: every trick and its input'], ['R', 'Restart the run'], ['B / V', 'Mark a checkpoint / return to it'], ['C', 'Change camera'], ['P', 'Photo'], ['Z', 'Instant replay of your last line from a filmer\'s spot, trick airs in slow motion (Z or Esc skips, C changes the shot)'], ['1 – 6', 'React in a session (🔥 🤙 👏 😮 💀 🙌): shows over your head for the others. On a phone: the 😀 button'], ['M', 'Back to the globe'], ['H', 'This help'],
   ['E', 'Step off your board and walk (W walk, Shift run, Space hop, climb out of pools); E again to ride'],
@@ -28,7 +28,7 @@ export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← 
 // ...and on a phone.
 export const TOUCH_ROWS = [
   ['Left stick up', 'Push'], ['Left stick down', 'Brake'], ['Left stick left / right', 'Steer on the ground, spin in the air, balance on rails'],
-  ['OLLIE', 'Hold to crouch, let go to ollie (also pops off rails)'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
+  ['OLLIE', 'Hold to crouch, let go to ollie'], ['OLLIE on a rail', 'Hop: you come down back on it. To get off, lean the stick hard to one side as you let go'], ['FLIP', 'Flip trick (the stick picks which)'], ['SHOVE', 'Shove-it or Tre flip family (stick left + SHOVE is the Tre Flip)'],
   ['Stick to a corner + FLIP / SHOVE / SPECIAL', 'Big flips'], ['SPECIAL', 'Special flip, or a lip trick at the coping'], ['GRAB', 'Hold in the air to grab; hold on the ground for a manual'],
   ['SLIDE', 'Powerslide: one per tap, needs speed, once per combo'], ['Stick up in a bowl', 'Pump: hold it on the way down a wall for speed'],
   ['WALK', 'Step off your board and walk (RUN to run, HOP to hop, climb out of pools); RIDE to get back on'],

@@ -121,7 +121,7 @@ test('the buffer never carries over a landing to the next ollie', () => {
   assert.deepEqual(evs.find((e) => e.type === 'land').air.flips, []);
 });
 
-test('flip out of a grind: press kickflip on the rail, pop off, land it', () => {
+test('flip out of a grind: press kickflip on the rail, pop off, land it back on the rail', () => {
   const railW = { ...flat, rails: [{ id: 1, kind: 'rail', pts: [[0, 0.5, 0], [0, 0.5, 30]] }] };
   const s = createSkater(railW, { x: 0, z: 1, yaw: 0, speed: 6 });
   s.grounded = false; s.pos.y = 0.7; s.vel = { x: 0, y: -0.5, z: 6 };
@@ -133,8 +133,9 @@ test('flip out of a grind: press kickflip on the rail, pop off, land it', () => 
     const inp = { ...emptyInput(), press: g && i === 30 ? 'flip' : null, ollie: g && i >= 40 && i < 42 };
     const evs = step(railW, s, inp, DT);
     if (evs.some((e) => e.type === 'pop')) { popped = true; assert.equal(s.flip && s.flip.spec.name, 'Kickflip'); }
-    land = evs.find((e) => e.type === 'land') || null;
+    // (30 m of rail: since Dec 24 2026 the hop comes down back on it, tests/regrind.accuracy)
+    land = (popped && evs.find((e) => e.type === 'grindStart' || e.type === 'land')) || null;
   }
-  assert.ok(grinding && popped && land, 'grind, pop, land');
+  assert.ok(grinding && popped && land, 'grind, pop, land'); assert.equal(land.type, 'grindStart');
   assert.ok(land.air.flips.includes('Kickflip'));
 });
