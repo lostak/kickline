@@ -78,6 +78,26 @@ function van(p) {
   for (const x of [-1, 1]) for (const z of [-1, 1]) { const m = new THREE.Mesh(tyre, black); m.rotation.z = Math.PI / 2; m.position.set(x * (p.hx - 0.08), 0.34, z * (p.hz - 0.85)); g.add(m); }
   return g;
 }
+// Odell's gauge: a board as tall as the river is deep, a mark every ten centimeters, a number every meter. Up to the third it is a little stained
+function gauge() {
+  const g = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 168; cv.height = 1120; const c = cv.getContext('2d'), Y = (m) => 1120 - m * 200;
+  c.fillStyle = '#f0eadb'; c.fillRect(0, 0, 168, 1120); c.fillStyle = 'rgba(122,92,58,.3)'; c.fillRect(0, Y(3), 168, 600); c.fillStyle = 'rgba(122,92,58,.35)'; c.fillRect(0, Y(0.4), 168, 90);
+  c.font = '700 150px "Chakra Petch", sans-serif'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillStyle = '#20242c';
+  for (let i = 0; i <= 55; i++) c.fillRect(0, Y(i / 10) - 4, i % 10 === 0 ? 62 : i % 5 === 0 ? 44 : 24, 8); for (let m = 1; m <= 5; m++) { c.fillStyle = m === 3 ? '#c8402c' : '#20242c'; c.fillText(m, 160, Y(m)); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  box(g, 0.14, 5.7, 0.8, 0, 2.8, 0, 0x6b6257); const m = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 5.6), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 })); m.rotation.y = -Math.PI / 2; m.position.set(-0.08, 2.8, 0); g.add(m); return g;
+}
+// The gate at the bottom of the river: a steel frame from bank to bank, a rack of bars that slides up in it (userData.rack), and the wheel
+function sluice(p, world) {
+  const g = new THREE.Group(), rack = g.userData.rack = new THREE.Group(), rust = 0x8a4a2c, steel = 0x5c6670, y = (x) => world.height(p.x + x, p.z), n = Math.floor((p.hx * 2) / 0.62), top = 0.2;
+  for (const s of [-1, 1]) { box(g, 0.5, 5.6, 0.6, s * (p.hx + 0.5), 2.4, 0, steel); box(g, 1.3, 0.3, 1.3, s * (p.hx + 0.5), 0.15, 0, 0x9a948a); } box(g, p.hx * 2 + 1.6, 0.5, 0.5, 0, 5.1, 0, steel);
+  const at = Array.from({ length: n }, (_, i) => -p.hx + 0.5 + ((p.hx * 2 - 1) * i) / (n - 1)).map((x) => [x, y(x) + 0.06]).filter(([, f]) => f < top - 0.4), bars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 1, 0.09), new THREE.MeshStandardMaterial({ color: rust, roughness: 0.8, metalness: 0.2 }), at.length), M = new THREE.Matrix4();
+  at.forEach(([x, f], i) => bars.setMatrixAt(i, M.makeScale(1, top - f, 1).setPosition(x, (top + f) / 2, 0))); bars.castShadow = true; bars.frustumCulled = false; rack.add(bars);
+  const w = at.at(-1)[0] - at[0][0]; box(rack, w + 0.6, 0.2, 0.2, 0, top, 0, rust); for (const h of [-2.4, -4.9]) { const q = at.filter(([, f]) => f < h - 0.3).map(([x]) => x); box(rack, q.at(-1) - q[0] + 0.3, 0.16, 0.16, (q.at(-1) + q[0]) / 2, h, 0, rust); } g.add(rack);
+  // the wheel, where two people can get at it from the river's edge
+  const wheel = g.userData.wheel = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: 0xc8402c, roughness: 0.5 }); wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.05, 8, 28), red)); for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.06, 0.05), red); b.rotation.z = (i * Math.PI) / 3; wheel.add(b); }
+  wheel.position.set(-(p.hx + 0.5), 1.25, -0.42); g.add(wheel); return g;
+}
 function cart(p) {
   const g = new THREE.Group();
   box(g, p.hx * 2, 0.95, p.hz * 2, 0, 0.6, 0, 0xd8342c);
@@ -144,7 +164,7 @@ export class StoryView {
   // homes: { id: { at, yaw } | null } (StoryLog.home), who lives where by now; null: not in the city
   constructor(scene3d, world, chapter, cast, props, homes) {
     this.homes = homes; this.s3 = scene3d; this.world = world; this.root = new THREE.Group(); this.cast = cast; this.people = new Map(); this.t = 0;
-    for (const p of props) { const g = p.kind === 'van' ? van(p) : cart(p); g.position.set(p.x, world.height(p.x + p.hx + 1, p.z), p.z); g.userData.prop = p; this.root.add(g); }
+    for (const p of props) { const g = p.kind === 'van' ? van(p) : p.kind === 'gauge' ? gauge() : p.kind === 'gate' ? (this.sluice = sluice(p, world)) : cart(p); g.position.set(p.x, p.kind === 'gate' ? 0 : world.height(p.x + (p.kind === 'gauge' ? -1 : p.hx + 1), p.z), p.z); g.userData.prop = p; this.root.add(g); }
     const glow = (o = {}) => new THREE.MeshBasicMaterial({ color: LIME, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, ...o });
     this.beam = new THREE.Mesh(beamGeometry(), glow({ vertexColors: true, opacity: 0.55 })); this.beam.visible = false; this.beam.renderOrder = 12; this.root.add(this.beam);
     const ring = new THREE.TorusGeometry(2.4, 0.07, 8, 44);
@@ -176,6 +196,10 @@ export class StoryView {
     this.moved = map || null; this.homes = homes;
     for (const q of this.people.values()) if (!q.riding) { const p = this.at(q.id); q.s.pos = { x: p.x, y: this.world.height(p.x, p.z), z: p.z }; }
   }
+  // how high somebody who rides is looking from: where they were a moment ago, so a bridge over them stays over them
+  eyeOf(q, a) { const o = q.s.pos; return q.riding && Math.hypot(o.x - a.x, o.z - a.z) < 6 ? o.y + 1 : undefined; }
+  // the gate at the bottom of the river: up, or down as it was for twenty-two years
+  gate(up, dt) { const g = this.sluice; if (!g) return; const y = g.userData.rack.position, k = y.y + Math.max(-dt * 1.4, Math.min(dt * 1.4, (up ? 4.2 : 0) - y.y)); y.y = dt ? k : up ? 4.2 : 0; g.userData.wheel.rotation.z = y.y * 3; }
   say(id, text) {
     const q = this.person(id); this.hush(q);
     q.bubble = speechBubble(text); q.said = performance.now(); q.sk.root.add(q.bubble);
@@ -194,7 +218,7 @@ export class StoryView {
   }
   setItems(list, r = 0) {
     while (this.items.length < list.length) { const m = new THREE.Mesh(this.itemGeo, this.itemMat); lampAll(m); this.root.add(m); this.items.push(m); }
-    this.items.forEach((m, i) => { const q = list[i]; m.userData.on = !!q; m.visible = !!q; if (q) m.position.set(q.x, this.world.height(q.x, q.z) + 0.75, q.z); });
+    this.items.forEach((m, i) => { const q = list[i]; m.userData.on = !!q; m.visible = !!q; if (q) m.position.set(q.x, (q.y ?? this.world.height(q.x, q.z)) + 0.75, q.z); });
   }
   // the light over the place to be (null: none), and the next two rings of a route
   setTarget(p) { this.beam.visible = !!p; if (p) this.beam.position.set(p.x, this.world.height(p.x, p.z), p.z); }
@@ -268,7 +292,7 @@ export class StoryView {
       if (!q) q = this.person(id);
       q.sk.root.visible = true; const s = q.s; s.time += dt;
       if (riding) {
-        s.walk = null; s.pos = { x: riding.x, y: riding.y ?? this.world.height(riding.x, riding.z), z: riding.z }; s.yaw = riding.yaw; s.vel = { x: Math.sin(riding.yaw) * riding.v, y: 0, z: Math.cos(riding.yaw) * riding.v };
+        s.walk = null; s.pos = { x: riding.x, y: riding.y ?? this.world.height(riding.x, riding.z, false, this.eyeOf(q, riding)), z: riding.z }; s.yaw = riding.yaw; s.vel = { x: Math.sin(riding.yaw) * riding.v, y: 0, z: Math.cos(riding.yaw) * riding.v };
         s.pushPhase = riding.v > 0.5 ? (s.time / 0.62) % 1 : 0; q.riding = true;
       } else {
         if (q.riding || !s.walk) { q.riding = false; s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 }; s.pushPhase = 0; s.vel = { x: 0, y: 0, z: 0 }; s.pos = { x: a.x, y: this.world.height(a.x, a.z), z: a.z }; }

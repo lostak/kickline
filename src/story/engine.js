@@ -6,11 +6,12 @@ import { track, at } from '../drive.js';
 import { rounded } from './chalk.js';
 import { atPiece, kitById, read, write } from '../pieces.js';
 import { TOWNS, townOf } from './towns.js';
+import { floodOn } from './flood.js';
 
 // ---------- what a step can ask for ----------
 //   talk   { who }                       speak to somebody
 //   go     { to: [x, z], r }             get there
-//   get    { items: [[x, z], ...] }      pick things up, any order
+//   get    { items: [[x, z, y?], ...] }  pick things up, any order (y: up on a bridge, that high)
 //   gates  { pts: [[x, z, r?, y?]...] }  through each in turn (fly: true checks the height too)
 //   race   { pts, rival: { who, v } }    the same, before the rival gets to the end
 //   follow { pts, lead: { who, v }, r, lose }  stay within r metres of somebody all the way (out of reach for `lose` s: they're gone)
@@ -22,6 +23,7 @@ import { TOWNS, townOf } from './towns.js';
 //   air    { h, n }                      land n airs at least h metres up
 //   air    { brow: s, n }                ...or leave the ground n times without an ollie, for s seconds or more: over the brow of a hill
 //   build  { k, zone, name }             put that piece (pieces.js) down there, wherever and whichever way round you like. It stays
+// (`flood` { z0, v, near, deep }, on a step: the river comes down behind you, flood.js, from z0 at the start; it catches you, you've missed it)
 // (`rain`, on a step, a mission or a whole chapter: how hard it rains meanwhile, 0 to 1. The nearest one counts)
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
 // (`cut` { x, z, yaw }: you are put there, behind a fade, when that step begins)
@@ -112,7 +114,7 @@ export class Run {
     const st = this.st;
     this.t = 0; this.n = 0; this.got = []; this.why = null; this.live = !st.start; this.over = false;
     this.track = st.type === 'race' || st.type === 'follow' ? lineOf(st) : null;
-    this.d = AHEAD + ((st.lead && st.lead.long) || 0) / 2; this.v = 0; this.far = 0; this.held = 0;
+    this.front = st.flood ? st.flood.z0 : null; this.d = AHEAD + ((st.lead && st.lead.long) || 0) / 2; this.v = 0; this.far = 0; this.held = 0;
   }
   // whoever rides this step ahead of you or against you: { who, x, z, yaw, v }, or null
   rider() {
@@ -166,7 +168,7 @@ export class Run {
     const near = (q, r) => Math.hypot(p.x - q[0], p.z - q[1]) < r;
     if (st.type === 'go' && near(st.to, st.r || GATE_R)) return this.next();
     if (st.type === 'get') {
-      const k = st.items.findIndex((q, i) => !this.got.includes(i) && near(q, st.r || ITEM_R) && Math.abs(p.y - world.height(q[0], q[1])) < 2.2);
+      const k = st.items.findIndex((q, i) => !this.got.includes(i) && near(q, st.r || ITEM_R) && Math.abs(p.y - (q[2] ?? world.height(q[0], q[1]))) < 2.2);
       if (k >= 0) { this.got.push(k); return this.got.length >= st.items.length ? this.next() : 'tick'; }
     }
     if (st.type === 'gates' || st.type === 'race') {
@@ -181,19 +183,20 @@ export class Run {
       if (this.far >= st.lose) return this.fail('lost');
       if (st.hold) { if (held) this.held += dt; if (this.held >= st.hold) return this.next(); if (this.d >= this.track.len) return this.fail('gone'); } else if (this.d >= this.track.len && gap < st.r * 0.6) return this.next();
     }
+    if (st.flood && (this.front = floodOn(st.flood, this.front, p.z, dt)) > p.z) return this.fail('wet');
     if (st.time && this.t >= st.time) return this.fail('late');
     return null;
   }
 
   // where the pointer aims: the next thing to reach, or null when it is a matter of tricks
   target(p, places, world = null) {
-    const st = this.st, q = (a) => ({ x: a[0], z: a[1], y: a[3] });
+    const st = this.st, q = (a) => ({ x: a[0], z: a[1], y: a[3] }), up = (a) => ({ x: a[0], z: a[1], y: a[2] });
     if (st.type === 'talk') return places(st.who);
     if (st.type === 'go') return q(st.to);
     if (world && (st.type === 'build' || zoneIsLot(st))) { const c = zoneAt(world, st.zone).center; return { x: c[0], z: c[1] }; }
     if (st.type === 'gates' || st.type === 'race') return q(st.pts[Math.min(this.n, st.pts.length - 1)]);
     if (st.type === 'follow') return this.rider();
-    if (st.type === 'get') return st.items.filter((_, i) => !this.got.includes(i)).map(q).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
+    if (st.type === 'get') return st.items.filter((_, i) => !this.got.includes(i)).map(up).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
     return null;
   }
   // "2/3", "1,250 / 2,500", '' : how far along this step is

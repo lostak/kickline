@@ -88,7 +88,7 @@ test('two towns, one story: who has something for you where, and the bus once th
   assert.equal(log.next().id, BRIDGE_OPEN); assert.equal(log.home(CAST.hollis), null); assert.equal(log.home(CAST.mags), null, 'not in the city'); assert.ok(log.home(CAST.bev) && log.home(CAST.bus24), 'Bev has the 24 at the stop');
   assert.ok(M(BRIDGE_OPEN).off && M(BRIDGE_OPEN).stages.at(-1).who === 'bev', 'and drives you there'); const towns = [];
   for (const id of order) { const m = log.next(), t = townOf(m), o = t === 'city' ? 'fogline' : 'city'; assert.equal(m.id, id); assert.equal(log.mark(m.giver, t), 'main'); assert.notEqual(log.mark(m.giver, o), 'main', `${id} is not given in ${o}`); assert.ok(log.home(CAST.bev, o), 'Bev is always at the bus'); if (towns.at(-1) !== t) towns.push(t); log.finish(id); }
-  assert.deepEqual(towns, ['city', 'fogline', 'city', 'fogline']); assert.ok(log.finished); assert.equal(log.home(CAST.dess, 'fogline'), null, 'Dess goes home again');
+  assert.deepEqual(towns, ['city', 'fogline', 'city', 'fogline']); assert.equal(log.next(), CHAPTERS[10].missions[0]); assert.equal(log.home(CAST.dess, 'fogline'), null, 'Dess goes home again');
   for (const m of C.missions) if (m.board) { const i = order.indexOf(m.id); assert.notEqual(townOf(m), townOf(C.missions[i - 1]), `${m.id}: something to say on the bus only when there is one to take`); }
 });
 

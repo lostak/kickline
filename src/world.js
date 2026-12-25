@@ -248,7 +248,7 @@ export function wash(line, { half, R = 5, lean = 0.6 }) {
 }
 /** m from the middle of it to the top of the bank, where it is D deep */
 export const washWide = (f, D) => f.half + f.foot + (D - f.rise) / f.tan;
-function washHeight(f, x, z) {
+export function washHeight(f, x, z) {
   if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
   const { d, D } = f.at(x, z), u = d - f.half; if (u <= 0) return -D;
   const h = u < f.foot ? f.R - Math.sqrt(f.R * f.R - u * u) : f.rise + (u - f.foot) * f.tan; return h < D ? h - D : null;
