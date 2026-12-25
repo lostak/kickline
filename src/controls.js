@@ -49,7 +49,7 @@ const M = {
     ? 'Left stick steers and pushes. Hold <b>OLLIE</b> and let go to jump, then tap <b>FLIP</b> or hold <b>GRAB</b> in the air.'
     : '<kbd>W</kbd> push, <kbd>A</kbd> <kbd>D</kbd> steer. Hold <kbd>Space</kbd> and let go to jump, then <kbd>J</kbd> to flip or hold <kbd>K</kbd> to grab.',
   walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, Shift to run, Space to hop, E to ride again',
-  buildTip: (c) => c.touch ? 'Stick moves it, or tap the ground. Drag to look round.' : 'W A S D moves it, or click the ground. J L turn, I U another piece, Space puts it down, K picks one up, Esc skates.',
+  buildTip: (c) => c.touch ? 'Stick moves it, or tap the ground. Drag to look round.' : 'W A S D moves it, or click the ground. J L turn, I U another piece, Space puts it down, K picks one up, O copies it, Z undoes, Esc skates.',
   skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',
   pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
   // story mode (story/chapter*.js)

@@ -45,9 +45,11 @@ import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
 import { route, submitFor } from './keys.js';
 import { keepTaps } from './taps.js';
-import { landing } from './teleport.js';
+import { landing, facing } from './teleport.js';
 import { AreaMap } from './areamap.js';
 import { Maker } from './make.js';
+import { offPiece } from './pieces.js';
+import { beatText } from './spotbest.js';
 import { PocketTour } from './pocketspots.js';
 import { useSigns } from './facade.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
@@ -406,7 +408,7 @@ function renderPanel() {
     const gr = offlineGroups(cityList);
     $('specialList').innerHTML = `<div id="stMenu"></div><div class="sec">Skateparks</div>${gr.parks.map(cityBtn).join('')}<div class="sec">Fun maps</div>${gr.fun.map(cityBtn).join('')}`;
   } else $('specialList').innerHTML = cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('');
-  storyCard();
+  storyCard(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot[data-id]').forEach((b) => {
@@ -622,14 +624,16 @@ function saveBest() {
 }
 
 const goalCard = new GoalCard();
-function renderGoals() {
-  goalCard.show(performance.now());
+function renderGoals(show = true) {
+  if (show) goalCard.show(performance.now());
+  // a place with something built on it has one more line: the score to beat there
+  const t = maker && maker.count && !maker.hidden() ? beatText(maker.target(), fmt) : null, li = t ? `<li class="${t.ok ? 'ok' : ''}" id="spotBeat"><span title="${esc(t.text)}">${esc(t.text)}</span></li>` : '';
   $('hMini').innerHTML = (g.daily ? goalLine({ kind: 'daily', done: Object.keys(g.daily.done).length, total: daily.goals.length })
-    : g.park ? goalLine({ kind: 'stars', done: Object.keys(g.park.done).length, total: 3 }) : '').replace(/★+/, '<i>$&</i>');
+    : g.park ? goalLine({ kind: 'stars', done: Object.keys(g.park.done).length, total: 3 }) : '').replace(/★+/, '<i>$&</i>') + (t && t.short ? ` ${esc(t.short)}` : '');
   if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
   if (!g.park) return;
   const n = Object.keys(g.park.done).length;
-  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('');
+  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('') + li;
 }
 // park goals (free skate): each goal is a star, kept forever
 function parkGoal(ev) {
@@ -772,7 +776,7 @@ function banked(res) {
   while (f.children.length > 4) f.lastChild.remove();
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'bank', count: res.count });
-  noteLine(res);
+  noteLine(res); maker.landed(res.value);
   if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
@@ -1075,14 +1079,15 @@ function carLanes() {
 }
 function spotLink() {
   const L = level, t = maker.text(), k = L.key === 'city' ? 'city:' + L.spot.id : L.key;
-  return linkFor(`spot/${encodeURIComponent(k)}/${L.key === 'city' ? '' : `${L.lat.toFixed(5)},${L.lon.toFixed(5)}`}/${encodeURIComponent((L.spot.name || '').slice(0, 40))}/${t}`);
+  return linkFor(`spot/${encodeURIComponent(k)}/${L.key === 'city' ? '' : `${L.lat.toFixed(5)},${L.lon.toFixed(5)}`}/${encodeURIComponent((L.spot.name || '').slice(0, 40))}/${t}${maker.bestV ? '/' + maker.bestV : ''}`);
 }
 maker = new Maker({
-  $, store, scene: () => scene, toast, level: () => (g.view === 'play' ? level : null), s: () => s, me: () => (crew.session ? crew.session.me.id : 'me'), session: () => (crew.session && crew.session.joined ? crew.session : null),
+  $, fmt, store, scene: () => scene, toast, level: () => (g.view === 'play' ? level : null), s: () => s, me: () => (crew.session ? crew.session.me.id : 'me'), session: () => (crew.session && crew.session.joined ? crew.session : null),
   tale: () => (story && story.on ? story.pieces() : ''),
-  hidden: () => !!((story && story.on) || g.mode === 'daily' || (tut && !tut.done)), road: carLanes, changed: () => { blocksV = null; },
+  hidden: () => !!((story && story.on) || g.mode === 'daily' || (tut && !tut.done)), road: carLanes, changed: () => { blocksV = null; if (g.view === 'play') renderGoals(false); },
+  beat: (v, was) => { const w = was.v && !was.won && v > was.v; if (w) prog.add('spotBeaten'); toast(w ? `You beat ${was.name || 'it'}: ${fmt(v)}` : `Best line here: ${fmt(v)}`, 'good', 2400); if (w) sound.goal(); },
   made: () => { prog.add('built'); saveProgress(); sound.clack(); if (tour && tour.here) owned(tour.built()); const L = g.line; if (g.mode === 'free' && level.spot.gates.length && !L.done && !L.off) { L.off = true; scene.setGates(level.spot.id, 999); } },
-  share: (b) => { const url = spotLink(); b.dataset.label = 'Share'; copy(url, b, { title: 'Kickline', text: `Skate the spot I built at ${level.spot.name || 'this place'}`, url }); },
+  share: (b) => { const url = spotLink(); b.dataset.label = 'Share'; copy(url, b, { title: 'Kickline', text: `Skate the spot I built at ${level.spot.name || 'this place'}${maker.bestV ? `. ${fmt(maker.bestV)} in one line to beat` : ''}`, url }); },
 });
 let blocksV = null;
 const pieceBlocks = () => blocksV || (blocksV = maker.yard ? maker.yard.blocks() : []);
@@ -1094,6 +1099,19 @@ function openBuild() {
   $('mkTip').textContent = msg('buildTip', CTL); maker.open(chase.yaw ?? s.yaw);
 }
 $('tBuild').onclick = openBuild;
+// brought here for what is built here, and it's not in front of you: stood next to it, facing it
+function toBuilt() {
+  if (g.view !== 'play' || !s || !level || maker.go !== maker.key()) return; const up = maker.yard ? maker.yard.up : []; if (!up.length) return; maker.go = '';
+  if (maker.hidden() || up.some((u) => offPiece(u.p, s.pos.x, s.pos.z) < 9)) return; const p = up[up.length - 1].p, at = landing(level.world, p.x - Math.sin(p.yaw) * 9, p.z - Math.cos(p.yaw) * 9, { avoid: carSpots(), reach: 30, ok: (x, z) => up.every((u) => offPiece(u.p, x, z) > 3) });
+  if (at) putAt({ ...at, yaw: facing(level.world, at.x, at.z, Math.atan2(p.x - at.x, p.z - at.z)) });
+}
+// your spots, in the menu: back to any of them
+function goBuilt(p) { maker.go = p.key; const f = featured(p.key); skateKey(p.key === 'city' ? 'city:' + (p.spot || 'harbor-plaza') : p.key, p.lat, p.lon, p.name || (f && f.name), () => {}); }
+function builtList() {
+  const L = maker ? maker.places().filter((p) => p.key === 'city' || featured(p.key) || Number.isFinite(p.lat)) : [];
+  $('builtList').innerHTML = L.length ? `<details class="reg" ${store.get('openBuilt', true) ? 'open' : ''}><summary>Your spots <span>${L.length}</span></summary><div class="regl">${L.map((p, i) => `<button class="spot" data-built="${i}"><h3>${esc(p.name || (p.key === 'city' ? 'Kickline City' : (featured(p.key) || {}).name || 'A spot of yours'))}</h3><p>${p.n} ${p.n === 1 ? 'piece' : 'pieces'}${p.to > (p.best || 0) ? ` · ${fmt(p.to)} to beat` : p.best ? ` · best line ${fmt(p.best)}` : ''}</p></button>`).join('')}</div></details>` : '';
+  const d = $('builtList').querySelector('details'); if (d) d.addEventListener('toggle', () => store.set('openBuilt', d.open)); $('builtList').querySelectorAll('[data-built]').forEach((b) => { b.onclick = () => goBuilt(L[+b.dataset.built]); });
+}
 // a step of the story: put this down for somebody
 function buildFor(job) {
   if (maker.on || !s.grounded || s.grind || s.bail > 0 || tow) return false; banked(combo.tick(0, true)); s.vel.x = s.vel.y = s.vel.z = 0; edges.clear(); dirOrder.length = 0; sound.grind(false); sound.scrape(false);
@@ -1128,14 +1146,17 @@ function teleportTo(x, z) {
   const walking = !!s.walk;
   if (watch.on) endWatch();
   if (tow) letGo();
+  putAt(at, walking); closeAll();
+  return true;
+}
+// stood somewhere else in the same place
+function putAt(at, walking = false) {
   combo.bail(); s.walk = null; s.powerslide = null; placeSkater(level.world, s, { ...at, speed: 0 }); if (walking) startWalk(level.world, s);
   chase.reset(at.yaw); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); sound.scrape(false);
   // the timed line is off: riding on from here would skip half of it
   const L = g.line, had = g.mode === 'free' && level.spot.gates.length && !L.done && !L.off;
   if (had) { L.off = true; scene.setGates(level.spot.id, 999); }
-  closeAll();
   if (had && L.next) toast(msg('lineOff', CTL), '', 2600);
-  return true;
 }
 $('tArea').onclick = openArea;
 // Into the sea, a river or somebody's pool: a splash, and back to the last dry ground (a few metres before
@@ -1661,11 +1682,11 @@ function fromHash() {
     // an invite link: load the park, then join the private session
     return skateKey(jn.key, jn.lat, jn.lon, 'Session', () => crew.join({ invite: jn.invite }));
   }
-  const sp = !APP && /^spot\/([^/]{1,80})\/(-?[\d.]+,-?[\d.]+)?\/([^/]{0,160})\/([\w-]{7,210})$/.exec(h);
+  const sp = !APP && /^spot\/([^/]{1,80})\/(-?[\d.]+,-?[\d.]+)?\/([^/]{0,160})\/([\w-]{7,210})(?:\/(\d{1,7}))?$/.exec(h);
   if (sp) {
     // a spot somebody built: the park first, then what they put there
     const un = (t) => { try { return decodeURIComponent(t); } catch { return ''; } }, k = un(sp[1]), [lat, lon] = (sp[2] || '').split(',').map(Number); if (!k || (!k.startsWith('city:') && !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180))) return;
-    maker.gift = { key: k.startsWith('city:') ? 'city' : k, text: sp[4] }; return skateKey(k, lat, lon, un(sp[3]).slice(0, 40), () => {});
+    maker.gift = { key: k.startsWith('city:') ? 'city' : k, text: sp[4], to: sp[5] }; return skateKey(k, lat, lon, un(sp[3]).slice(0, 40), () => {});
   }
   if (featured(h)) return skatePlace(trip(featured(h)), 'free');
   if (h === 'story' && storyMod) return openStory();
@@ -1754,7 +1775,7 @@ function frame(now) {
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
       replays.push(snapRide(view, g.time));            // the last few seconds, for an instant replay (Z)
-      banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
+      maker.ride(g.time, s, combo.tricks.length > 0); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
       if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
       if (g.daily && !g.daily.over) {
@@ -1783,7 +1804,7 @@ function frame(now) {
       if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
     }
     scene.updateSkater(view, skDt);
-    maker.tick(now);                                 // (also with a menu open: friends are still building)
+    maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
     raceTick(); tagTick(); keepTick(); riderEdges(now);

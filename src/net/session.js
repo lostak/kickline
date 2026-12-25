@@ -1,6 +1,7 @@
 // A skate session: who's in it, their live skaters, and a shared feed of landed combos.
 import { StreetShare } from './street.js';
 import { encodeState, decodeState, Interp, poseKey, isActive } from './state.js';
+import { scoreOf } from '../spotbest.js';
 import { linkTone, linkLabel, roomTone } from './mesh.js';
 
 export const SEND_HZ = 12;           // moving, over the relay with one other rider
@@ -47,7 +48,7 @@ export class Session {
     this.feed = [];                  // { name, text, pts, at }
     this.board = new Map();          // id → { name, best, total } for this session
     this.street = new StreetShare({ id: me.id, clock: () => this.clock() });   // the cars and people everybody sees
-    this.builds = new Map(); this.buildText = ''; this.buildAt = 0; this.buildV = 0;      // what the others have built here (pieces.js text), and mine
+    this.builds = new Map(); this.buildText = ''; this.buildAt = 0; this.buildV = 0; this.bests = new Map(); this.buildBest = 0;      // what the others have built here (pieces.js text), and mine
     this.jam = null;                 // { start, end, by, scores: Map id → { name, pts }, over }
     this.now = opts.now || (() => Date.now());
     this.onChange = opts.onChange || (() => {});
@@ -84,7 +85,7 @@ export class Session {
   syncPeers(list) {
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
-    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); if (this.builds.delete(id)) this.buildV++; this.gone.set(id, this.clock()); changed = true; }
+    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); if (this.builds.delete(id)) this.buildV++; if (this.bests.delete(id)) this.buildV++; this.gone.set(id, this.clock()); changed = true; }
     for (const p of list) {
       this.gone.delete(p.id);
       const cur = this.peers.get(p.id);
@@ -110,7 +111,9 @@ export class Session {
       this.street.receive(m, from);
     } else if (m.type === 'build') {
       // (only among friends: nobody in an open session can put a wall in your way)
-      if (!this.friends || typeof m.p !== 'string' || m.p.length > 210 || !/^[\w-]*$/.test(m.p) || (this.builds.get(from) || '') === m.p) return;
+      if (!this.friends || typeof m.p !== 'string' || m.p.length > 210 || !/^[\w-]*$/.test(m.p)) return; const b = scoreOf(m.b);
+      if (b !== (this.bests.get(from) || 0)) { if (b) this.bests.set(from, b); else this.bests.delete(from); this.buildV++; }
+      if ((this.builds.get(from) || '') === m.p) return;
       if (m.p) this.builds.set(from, m.p); else this.builds.delete(from); this.buildV++;
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);
@@ -171,10 +174,11 @@ export class Session {
     return true;
   }
   // What I've built here, said when it changes, to anybody new, and again now and then in case it got lost.
-  shareBuild(text, now = this.clock()) {
+  // best: my best line on what stands here.
+  shareBuild(text, best = 0, now = this.clock()) {
     if (!this.friends || !this.joined || !this.peers.size) return false;
-    if (text === this.buildText ? !text || (this.buildAt && now - this.buildAt < BUILD_AGAIN) : now - this.buildAt < 400) return false;
-    this.buildText = text; this.buildAt = now; this.t.send({ type: 'build', p: text }); return true;
+    if (text === this.buildText && best === this.buildBest ? (!text && !best) || (this.buildAt && now - this.buildAt < BUILD_AGAIN) : now - this.buildAt < 400) return false;
+    this.buildText = text; this.buildBest = best; this.buildAt = now; this.t.send({ type: 'build', p: text, ...(best ? { b: best } : {}) }); return true;
   }
   // Where the cars and people are, for riders with a direct link (the relay's budget is for riders).
   shareStreet(cars, folk, seeds, since, now = this.clock()) {

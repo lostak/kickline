@@ -48,6 +48,7 @@ export const ACHIEVEMENTS = [
   A('jam-1', 'Jam Winner', 'Win a jam.', 'jamsWon', 1, 600, 'hat-crown'),
   A('keep-120', 'Life Support', 'Keep it alive for 2 minutes with your party.', 'keptAlive', 120, 500),
   A('built-1', 'DIY', 'Build your own spot: put down a piece.', 'built', 1, 200),
+  A('beaten-1', 'Out of Town', 'Beat somebody\'s best line on a spot they built.', 'spotBeaten', 1, 400),
   A('built-25', 'Concrete Crew', 'Put down 25 pieces of your own.', 'built', 25, 700),
   A('bail-50', 'Slam Club', 'Bail 50 times. It happens.', 'bails', 50, 150, 'shoes-taped'),
   A('stars-1', 'Gold Star', 'Earn a park star (each park has three goals).', 'stars', 1, 100),
@@ -146,7 +147,7 @@ export const SELF = [
 export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white', skin: 'skin-4', hair: 'hair-short', dye: 'dye-black' };
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
-const COUNTERS = ['distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
+const COUNTERS = ['spotBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
 const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive'];
 
 export function freshProgress() {
