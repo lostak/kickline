@@ -84,6 +84,11 @@ test('loadPlace starts on the quick photo while the sharp tiles are still coming
     assert.equal(L.imagery.canvas.width, lv.imagery.canvas.width * 4, 'same extent, 4x the pixels');
     for (const [x, z] of [[0, 0], [150, -90], [-200, 200]]) assert.deepEqual(L.imagery.uv(x, z), lv.imagery.uv(x, z), 'same uv: the texture can swap pictures');
     assert.ok(Array.isArray(L.trees));
+    // and with treesAfter, a sharp photo that lands while the park is still being built waits for the first frame too
+    let go; const gate = new Promise((r) => { go = r; }), pending = Symbol('pending');
+    const lv3 = await loadPlace({ id: 'way/9191', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19, treesAfter: gate }); assert.equal(lv3.imagery.quick, true);
+    assert.equal(await Promise.race([lv3.later, sleep(1200).then(() => pending)]), pending, 'nothing from the sharp photo before the first frame'); go();
+    const L3 = await lv3.later; assert.ok(L3 && L3.imagery.zoom === 19 && Array.isArray(L3.trees));
     // quick: false keeps the old behaviour (wait for the sharp photo)
     const lv2 = await loadPlace({ id: 'way/9191', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19, quick: false });
     assert.equal(lv2.imagery.quick, undefined); assert.equal(lv2.later, null);

@@ -32,6 +32,14 @@ import { Leaves, NEAR_U, SWAP, broadShape, pineShape, plain, leafTexture, warmLe
 import { spotMesh, spotMaterial } from './spotview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
+// Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
+// bridge, and growing one plain list number by number took a quarter of a second there)
+function joined(lists, size) {
+  const all = new Float32Array(lists.reduce((n, l) => n + l.length, 0)); let o = 0;
+  for (const l of lists) { all.set(l, o); o += l.length; }
+  return new THREE.BufferAttribute(all, size);
+}
+
 export const COLORS = {
   lime: 0xc8ff2e, concrete: 0xc9c3b8, park: 0xd8d2c6, asphalt: 0x34323d, deck: 0x2a2c3a,
   hoodie: 0xff5a36, pants: 0x23263a, skin: 0xc58c6b, skyTop: 0x0f1433, horizon: 0xf08a5d, fog: 0x3a2f52,
@@ -1338,7 +1346,7 @@ export class Scene3D {
     this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); lampAll(this.people.root);
     this.L.add(this.people.root);
   }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = (x, z) => this.world.height(x, z))); }
+  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = (x, z) => this.world.height(x, z)), this.camera.position); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); }
 
   carKit() {
@@ -1384,11 +1392,10 @@ export class Scene3D {
     const w = this.world, R = w.size + 60, ground = (x, z) => (w.base ? w.base(x, z) : 0);
     const onRoad = crossingTest(geo.roads || []);
     const bp = [], bu = [], sp = [], sn = [];
-    const append = (a, b) => { for (let i = 0; i < b.length; i++) a.push(b[i]); };
     for (const ln of lines) {
       if (ln.pts.every((p) => Math.hypot(p.x, p.z) > R)) continue;
       const g = railGeometry(ln, ground, onRoad);
-      append(bp, g.bed.pos); append(bu, g.bed.uv); append(sp, g.steel.pos); append(sn, g.steel.nrm);
+      bp.push(g.bed.pos); bu.push(g.bed.uv); sp.push(g.steel.pos); sn.push(g.steel.nrm);
     }
     if (bp.length) {
       const { px, W, H } = bedPixels(geo.region);
@@ -1397,7 +1404,7 @@ export class Scene3D {
       tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = 8; tex.needsUpdate = true;
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(bu, 2));
+      g.setAttribute('position', joined(bp, 3)); g.setAttribute('uv', joined(bu, 2));
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }));
       m.receiveShadow = true; m.name = 'railBed';
@@ -1405,7 +1412,7 @@ export class Scene3D {
     }
     if (sp.length) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3));
+      g.setAttribute('position', joined(sp, 3)); g.setAttribute('normal', joined(sn, 3));
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x9a958e, metalness: 0.85, roughness: 0.32 }));
       m.receiveShadow = true; m.name = 'railSteel';
       this.L.add(m);
@@ -1514,20 +1521,18 @@ export class Scene3D {
     const w = this.world, low = this.settings && this.settings.quality === 'low';
     const ground = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 60;
-    const append = (a, b) => { for (let i = 0; i < b.length; i++) a.push(b[i]); };
     const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [];
     for (const d of B.decks) {
       if (d.line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
       const g = bridgeDeckGeometry(d, ground), t = d.kind === 'road' ? tp.road : tp.other;
-      // (append in a loop: push(...big) runs out of stack on a long bridge, Coleman on a phone did)
-      append(t.pos, g.top.pos); append(t.uv, g.top.uv); append(sp, g.shell.pos); append(sn, g.shell.nrm);
+      t.pos.push(g.top.pos); t.uv.push(g.top.uv); sp.push(g.shell.pos); sn.push(g.shell.nrm);
     }
     const mesh = (pos, uv, nrm, mat) => {
       if (!pos.length) return null;
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      if (nrm) g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); else g.computeVertexNormals();
+      g.setAttribute('position', joined(pos, 3));
+      if (uv) g.setAttribute('uv', joined(uv, 2));
+      if (nrm) g.setAttribute('normal', joined(nrm, 3)); else g.computeVertexNormals();
       const m = new THREE.Mesh(g, mat);
       m.castShadow = !low; m.receiveShadow = true;
       this.L.add(m);
@@ -1816,13 +1821,14 @@ export class Scene3D {
       step: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]), this.ao),
       deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
     };
+    // (every ledge and step of one material is one mesh: the app's city sent twenty-odd boxes one by one)
+    const by = new Map();
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(f.x1 - f.x0, f.h, f.z1 - f.z0), mats[f.mat] || mats.concrete);
-      m.position.set((f.x0 + f.x1) / 2, f.h / 2, (f.z0 + f.z1) / 2);
-      m.castShadow = m.receiveShadow = true;
-      this.L.add(m);
+      const mat = mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
+      by.get(mat).push(new THREE.BoxGeometry(f.x1 - f.x0, f.h, f.z1 - f.z0).translate((f.x0 + f.x1) / 2, f.h / 2, (f.z0 + f.z1) / 2));
     }
+    for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
   }
 
   buildRails() {
@@ -1972,11 +1978,12 @@ export class Scene3D {
   buildSpotMarks() {
     // glowing outline around each spot so they read on the map
     const mat = new THREE.LineBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0.5 });
+    const ends = [];
     for (const sp of this.world.spots) {
-      const [x0, x1, z0, z1] = sp.bounds;
-      const g = new THREE.BufferGeometry().setFromPoints([[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]].map(([x, z]) => new THREE.Vector3(x, 0.05, z)));
-      this.L.add(new THREE.Line(g, mat));
+      const [x0, x1, z0, z1] = sp.bounds, c = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, 0.05, z));
+      c.forEach((p, i) => ends.push(p, c[(i + 1) % 4]));
     }
+    if (ends.length) { const m = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ends), mat); m.name = 'spotMarks'; this.L.add(m); }
   }
 
   buildCity() {

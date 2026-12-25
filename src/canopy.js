@@ -30,8 +30,7 @@ export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = 
   const at = (i, j) => [x0 + i * step, x0 + j * step];
   const raw = new Uint8Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const [x, z] = at(i, j);
-    const c = pixel(x, z);
+    const x = x0 + i * step, z = x0 + j * step, c = pixel(x, z);
     if (!c) continue;
     if (classify(c[0], c[1], c[2]) === 2 && !blocked(x, z)) raw[j * N + i] = 1;
   }
@@ -89,8 +88,10 @@ export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = 
   return trees;
 }
 
-// Mean colour around (x, z) from RGBA pixels of a photo, given uv(x, z) -> [u, v] (v up).
+// Mean colour around (x, z) from RGBA pixels of a photo, given uv(x, z) -> [u, v] (v up). The answer is one
+// array, filled anew each time: a photo is asked half a million times.
 export function pixelReader(data, W, H, uv, half = 1) {
+  const out = [0, 0, 0];
   return (x, z) => {
     const [u, v] = uv(x, z);
     const px = Math.round(u * W), py = Math.round((1 - v) * H);
@@ -99,7 +100,7 @@ export function pixelReader(data, W, H, uv, half = 1) {
     for (let y = py - half; y <= py + half; y++) for (let xx = px - half; xx <= px + half; xx++) {
       const o = (y * W + xx) * 4; r += data[o]; g += data[o + 1]; b += data[o + 2]; n++;
     }
-    return [r / n, g / n, b / n];
+    out[0] = r / n; out[1] = g / n; out[2] = b / n; return out;
   };
 }
 

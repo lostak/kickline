@@ -59,6 +59,7 @@ void limbs(inout vec3 q, inout vec3 m) {
 }
 `;
 
+export const FAR = 35, HOP = 0.15;              // m
 export class PeopleView {
   constructor({ max, low = false }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'people';
@@ -79,12 +80,13 @@ export class PeopleView {
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), max);
     this.shade.frustumCulled = false; this.shade.renderOrder = 4; this.shade.count = 0;
     for (const m of [this.mesh, this.shade]) m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.root.add(this.mesh, this.shade); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.who = [];
+    this.root.add(this.mesh, this.shade); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.who = []; this.feet = [];
   }
-  update(folk, height) {
+  // from: where it is seen from. Somebody far off gets the ground under their feet looked up every HOP metres, not every frame
+  update(folk, height, from = null) {
     const n = Math.min(this.max, folk.length), { m, c } = this; let dressed = false;
     for (let i = 0; i < n; i++) {
-      const w = folk[i], s = w.scale, y = height(w.x, w.z), bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
+      const w = folk[i], s = w.scale, y = this.ground(i, w, height, from), bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       this.mesh.setMatrixAt(i, m);
       m.set(0.75, 0, 0, w.x, 0, 1, 0, y + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
@@ -93,5 +95,10 @@ export class PeopleView {
     }
     this.mesh.count = this.shade.count = n; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = true;
     if (dressed) for (const k in this.wear) this.wear[k].needsUpdate = true;
+  }
+  ground(i, w, height, from) {
+    const l = this.feet[i] || (this.feet[i] = { w: null, x: 0, z: 0, y: 0 });
+    if (from && l.w === w && (w.x - from.x) ** 2 + (w.z - from.z) ** 2 > FAR * FAR && Math.abs(w.x - l.x) + Math.abs(w.z - l.z) < HOP) return l.y;
+    l.w = w; l.x = w.x; l.z = w.z; return (l.y = height(w.x, w.z));
   }
 }
