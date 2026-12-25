@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { msg, MESSAGES, touchInput, TOUCH_ROWS, TOUCH_NAME, blurbFor } from '../src/controls.js';
+import { msg, MESSAGES, titled, touchInput, TOUCH_ROWS, TOUCH_NAME, blurbFor } from '../src/controls.js';
 import { moveBook } from '../src/tricks.js';
 import { createWorld } from '../src/world.js';
 import { STEPS } from '../src/tutorial.js';
+import { offPhone, literals } from './devicewords.mjs';
 
 // a keyboard key named in prose: a lone capital key letter, Space/Shift/Esc, or "press X" / "(X)"
 const KEYISH = /(^|[^A-Za-z+])(W\+A|W\+D|S\+A|S\+D|Space|Shift|Esc|Ctrl|[WASDJLIKEVMRBGTCPZHNY])(?=$|[^A-Za-z])|<kbd>/;
@@ -53,4 +54,33 @@ test('no key hint is written outside controls.js: toasts and hints in the source
     });
   }
   assert.deepEqual(bad, []);
+});
+
+// Bradley, Dec 25 2026: "Check every page, popup and tip and make sure it is applicable to the context of the device."
+test('every string in the sources and the page: keys and the mouse are named only where a phone gets its own words', () => {
+  const root = new URL('../', import.meta.url), bad = [];
+  // what they hold is said for the phone by touchInput() or a touch: twin, checked above; ui.js's is a style sheet
+  const SAID = new Set(['controls.js', 'tricks.js', 'tutorial.js', 'story/ui.js']);
+  for (const f of readdirSync(new URL('src/', root), { recursive: true })) {
+    if (!f.endsWith('.js') || SAID.has(f)) continue;
+    for (const l of literals(readFileSync(new URL('src/' + f, root), 'utf8'))) { const w = / /.test(l.text) && offPhone(l.text); if (w) bad.push(`${f}:${l.line} [${w}] ${l.text.slice(0, 100)}`); }
+  }
+  const html = readFileSync(new URL('index.html', root), 'utf8');
+  html.replace(/<(script|style)[\s\S]*?<\/\1>/g, (m) => m.replace(/[^\n]/g, '')).split('\n').forEach((line, i) => {
+    const said = line.replace(/ title="([^"]*)"/g, (m, t) => ` title="${titled(t, { touch: true })}"`).replace(/<button id="t\w+"[^>]*>\w+<kbd>\w<\/kbd>/g, '');   // (a tool's key is not drawn on a phone)
+    const w = offPhone(said) || [...said.matchAll(/(?:title|placeholder|aria-label)="([^"]*)"/g)].map((m) => offPhone(m[1])).find(Boolean); if (w) bad.push(`index.html:${i + 1} [${w}]`);
+  });
+  assert.deepEqual(bad, []);
+  for (const m of html.matchAll(/data-say="(\w+)"/g)) assert.ok(MESSAGES.includes(m[1]), `data-say="${m[1]}" has words`);
+  assert.equal([...html.matchAll(/data-say="/g)].length, 4);
+  assert.match(html, /body\.touch #tools kbd\{display:none\}/);
+});
+
+test('titles, the globe and the map: a phone taps, a keyboard and mouse keep theirs', () => {
+  const T = { touch: true };
+  assert.equal(titled('Get off your board and walk (E)', T), 'Get off your board and walk'); assert.equal(titled('Get off your board and walk (E)', {}), 'Get off your board and walk (E)');
+  assert.equal(titled('Save (PNG)', T), 'Save (PNG)');
+  assert.equal(msg('parksHere', T, 1), '1 skatepark in view. Tap one to skate it.'); assert.equal(msg('parksHere', {}, 12), '12 skateparks in view. Click one to skate it.');
+  assert.match(msg('replay', T), /Replay to skip/); assert.match(msg('replay', {}), /Esc to skip/);
+  for (const id of MESSAGES) assert.equal(offPhone(msg(id, T, 'deck')), null, id);
 });

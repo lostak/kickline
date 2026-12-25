@@ -1,4 +1,5 @@
 // The world picker: a 3D satellite globe (MapLibre) with skatepark pins, search and "skate here".
+import { msg } from './controls.js';
 import { IMAGERY_URL, TERRAIN_URL, OSM_CREDIT_HTML, parksInBBox, searchPlace } from './geodata.js';
 import { FEATURED, snapFeatured } from './featured.js';
 import { openSources, openLayers, photoCorners, OPEN_CREDIT } from './openmap.js';
@@ -24,7 +25,8 @@ export class Globe {
   // otherwise load and render behind the loading screen, fighting the park for CPU and network
   // (phone profile: 9.4 s to skating with the globe, 6.3 s without).
   // open: only the featured pins, on an earth painted from open data (openmap.js; portal builds)
-  constructor(el, { onSkate, onStatus, lazy = false, open = false, onCredit }) {
+  constructor(el, { onSkate, onStatus, lazy = false, open = false, onCredit, touch = false }) {
+    this.say = { touch };
     this.onCredit = onCredit || (() => {});
     this.open = open;
     this.el = el;
@@ -75,7 +77,7 @@ export class Globe {
             { id: 'parks', type: 'circle', source: 'parks', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 7], 'circle-color': '#c8ff2e', 'circle-stroke-color': '#14160a', 'circle-stroke-width': 1.5 } },
           ],
         },
-        center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: false,
+        center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: false, locale: { 'NavigationControl.ResetBearing': msg('mapNorth', this.say) },
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-left');
@@ -233,7 +235,7 @@ export class Globe {
       const list = await parksInBBox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), this.ctrl.signal);
       for (const p of list) this.parks.set(p.id, p);
       this.map.getSource('parks').setData({ type: 'FeatureCollection', features: [...this.parks.values()].map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id, name: p.name } })) });
-      this.onStatus(list.length ? `${list.length} skatepark${list.length > 1 ? 's' : ''} in view. Click one to skate it.` : 'No mapped skateparks in view. Zoom in on a street to skate anywhere.');
+      this.onStatus(list.length ? msg('parksHere', this.say, list.length) : 'No mapped skateparks in view. Zoom in on a street to skate anywhere.');
     } catch (e) {
       if (!this.ctrl.signal.aborted) this.onStatus('Could not reach OpenStreetMap right now. Featured parks still work.');
     }
