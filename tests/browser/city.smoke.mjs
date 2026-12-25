@@ -74,6 +74,8 @@ try {
   await page.goto(`${origin}/package.json`); await play('harbor-plaza'); await page.waitForFunction(() => { const s = window.__kickline.scene; return s.townSteps.length === 0 && s.nearCars; }, null, { timeout: 90000 });
   const C = await page.evaluate(() => {
     const sc = window.__kickline.scene, cam = sc.camera, gl = sc.renderer.getContext(); window.requestAnimationFrame = () => 0;
+    // (time stands still between two pictures: leaves sway and traffic lights change, 40 pixels of it on Dec 25 2026)
+    const t = performance.now(), d = Date.now(); performance.now = () => t; Date.now = () => d;
     // a parked car close by is the proper one and not the plain one as well; from up over the street further on it is the plain one
     const count = (o) => { const was = o.map((m) => m.visible), all = shotOf(); o.forEach((m) => { m.visible = false; }); const less = shotOf(); o.forEach((m, i) => { m.visible = was[i]; }); let d = 0; for (let i = 0; i < all.length; i += 4) if (Math.abs(all[i] - less[i]) + Math.abs(all[i + 1] - less[i + 1]) + Math.abs(all[i + 2] - less[i + 2]) > 30) d++; return d / (all.length / 4); };
     const shotOf = () => { sc.render(); const px = new Uint8Array(120 * 120 * 4); gl.readPixels((gl.drawingBufferWidth >> 1) - 60, (gl.drawingBufferHeight >> 1) - 60, 120, 120, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };

@@ -12,6 +12,7 @@ import { Lobby, ridersLine } from './net/lobby.js';
 import { roomFor } from './net/session.js';
 import { describe, trickKey, counts, letters, WORD, MIN_PLAYERS } from './net/skate.js';
 import { edgeKey, tints } from './net/own.js';
+import { raceRead, raceTime } from './net/race.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,20 +20,23 @@ const $ = (id) => document.getElementById(id);
 const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const fmtUp = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const fmtN = (n) => Math.round(n).toLocaleString('en-US');
+// how far along a race: its time once home, else the rings behind it
+const raceValue = (r) => { const { n, ms } = raceRead(r.value); return r.of && n >= r.of ? raceTime(ms) : `${n}${r.of ? ` of ${r.of}` : ''} rings`; };
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export const LOBBY_PARK_MS = 120000;
 
 export class Crew {
-  constructor({ getPlace, onFeed, toast, scene, onGoto, onWatch, onFollow, onPick, onParty, onOwned, inPark, onJoinOpen }) {
+  constructor({ getPlace, onFeed, toast, scene, onGoto, onWatch, onFollow, onPick, onParty, onOwned, inPark, onJoinOpen, onRace }) {
     this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
     this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {};
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
     this.onPick = onPick || (() => {});       // the leader wants to pick a park: show the globe
     this.onOwned = onOwned || (() => {});     // the edges to paint changed (Own the spot)
+    this.onRace = onRace || (() => null);     // the way round a race here, from where you are
     this.onParty = onParty || (() => {});     // joined or left a party (the page link changes)
     this.inPark = inPark || (() => true);
     this.session = null; this.info = null; this.party = null; this.here = null;
@@ -565,7 +569,7 @@ export class Crew {
   partyUpHTML() {
     return `<div class="party">
       <div class="sec" style="margin-top:0">Party</div>
-      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, own the spot, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
+      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, own the spot, a race, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
       <div class="row"><button class="btn go" id="ptyNew">Start a party</button></div>
       <div class="invite"><input id="ptyCode" maxlength="6" placeholder="Party code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code"><button class="btn" id="ptyJoin">Join</button></div>
     </div>`;
@@ -620,6 +624,10 @@ export class Crew {
     }
     this.renderRound();
   }
+  startRound() {
+    const p = this.party, race = p.opts.mode === 'race', route = race ? this.onRace() : null; if (race && !route) { this.toast('No room for a race here. Try another park.', 'bad', 2600); return false; }
+    const ok = p.startRound({ route }); if (ok && race) $('crew').classList.add('hide'); this.render(); return ok;       // (you are on the line already)
+  }
   // just the round box, so the clock ticking doesn't wipe what you're typing in chat
   renderRound() {
     const box = $('roundBox'), p = this.party; if (!box || !p) return;
@@ -648,7 +656,7 @@ export class Crew {
     const bb = $('roundBtns');
     if (bb.dataset.html !== btns) {
       bb.dataset.html = btns; bb.innerHTML = btns;
-      if ($('ptyStart')) $('ptyStart').onclick = () => { this.party.startRound(); this.render(); };
+      if ($('ptyStart')) $('ptyStart').onclick = () => { this.startRound(); };
       if ($('ptyEnd')) $('ptyEnd').onclick = () => { this.party.endRound(); this.render(); };
     }
   }
