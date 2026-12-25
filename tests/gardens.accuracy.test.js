@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { frontYards, YARDS } from '../src/gardens.js';
-import { KIT, CLEAR, corners, dressSolids, stoopParts, streetNear } from '../src/dressing.js';
+import { KIT, CLEAR, PORCH, corners, dressSolids, stoopParts, porchParts, streetNear } from '../src/dressing.js';
 import { dressTiles } from '../src/dressview.js';
 import { FLAG, STOOP_H, buildingLook, planWalls, neighbours, streetSide } from '../src/facade.js';
 import { BUILT } from '../src/region.js';
@@ -23,14 +23,15 @@ const place = (id, paths = []) => {
 };
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const rim = (q) => { const C = corners(q); return C.flatMap((a, i) => { const b = C[(i + 1) % 4]; return [0, 0.2, 0.4, 0.6, 0.8].map((k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k })); }); };
-const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner'].map((id) => [id, place(id)]);
+const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner', 'ballard'].map((id) => [id, place(id)]);
 
 test('every kind of place has its yards, and they turn up on real streets', () => {
   assert.deepEqual(Object.keys(YARDS).sort(), Object.keys(BUILT).sort());
   for (const y of Object.values(YARDS)) { let last = 0; for (const [k, s] of y.line) { assert.ok(KIT[k].yard && s > last && s <= 1); last = s; } }
-  for (const [id, L] of PLACES) assert.ok(L.yards.length > 60 && L.yards.length <= 175, `${id}: ${L.yards.length}`);
-  const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
-  // no picket fences in Tokyo or Bristol
+  for (const [id, L] of PLACES) assert.ok(L.yards.length > 60 && L.yards.length <= 178, `${id}: ${L.yards.length}`);
+  const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
+  // no picket fences in Tokyo or Bristol, and porches only where houses have them
+  for (const [id, L] of PLACES) assert.equal(L.yards.some((q) => q.t === 'porch'), !['deanlane', 'komazawa'].includes(id), id);
   for (const id of ['deanlane', 'komazawa']) assert.ok(!PLACES.find(([k]) => k === id)[1].yards.some((q) => q.t === 'picket'), id);
 });
 
@@ -48,7 +49,7 @@ test('nothing in a road, on the walk, in a house, in the park or through another
 });
 
 test('a mapped footpath past the houses stays free: the yards end at it', () => {
-  const [, L] = PLACES.find(([id]) => id === 'vicpark'), fence = L.yards.filter((q) => q.t !== 'path' && q.t !== 'stoop');
+  const [, L] = PLACES.find(([id]) => id === 'vicpark'), fence = L.yards.filter((q) => !['path', 'stoop', 'porch'].includes(q.t));
   // walks right along where the fences stood
   const paths = fence.slice(0, 40).map((q) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw); return { hw: 1.1, pts: [{ x: q.x - c * 8, z: q.z + s * 8 }, { x: q.x + c * 8, z: q.z - s * 8 }] }; }), M = place('vicpark', paths);
   assert.ok(M.yards.length > 20);
@@ -59,13 +60,13 @@ test('a mapped footpath past the houses stays free: the yards end at it', () => 
 
 test('a door has steps up to it exactly where it is drawn higher', () => {
   for (const [id, L] of PLACES) {
-    const stoops = L.yards.filter((q) => q.t === 'stoop'), street = streetSide(L.roads), against = neighbours(L.buildings.filter((b) => !b.far)); let n = 0;
+    const stoops = L.yards.filter((q) => q.t === 'stoop' || q.t === 'porch'), street = streetSide(L.roads), against = neighbours(L.buildings.filter((b) => !b.far)); let n = 0;
     for (const b of L.buildings) {
       if (b.far) continue; const plan = planWalls(b, buildingLook(b, L.climate), { blank: against(b), street }), up = plan.quads.filter((q) => q.flags & FLAG.stoop);
       assert.equal(up.length > 0, !!b.stoop, `${id} building ${b.id}`); if (!b.stoop) continue; n++;
       assert.ok(plan.floor >= STOOP_H + 2.4, 'the door fits under the ceiling');
       const at = up.map((w) => { const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z), m = (w.door + 0.5 - w.u0) * w.bay; return { x: w.a.x + ((w.c.x - w.a.x) * m) / l, z: w.a.z + ((w.c.z - w.a.z) * m) / l }; });
-      assert.ok(stoops.some((q) => at.some((p) => Math.abs(Math.hypot(q.x - p.x, q.z - p.z) - KIT.stoop.d / 2) < 0.03)), `${id}: the steps are at the door`);
+      assert.ok(stoops.some((q) => at.some((p) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw), ex = p.x - q.x, ez = p.z - q.z; return Math.abs(ex * c - ez * s - (q.door || 0)) < 0.03 && Math.abs(ex * s + ez * c + KIT[q.t].d / 2) < 0.03; })), `${id}: the steps are at the door`);
     }
     assert.equal(n, stoops.length, id);
   }
@@ -78,11 +79,27 @@ test('solid as drawn: three even steps, low walls either side, and a path is onl
   const W = new World([], { size: 40, extra: S.features }), at = (z) => W.height(4 + z * Math.sin(0.7), -3 + z * Math.cos(0.7));
   assert.ok(Math.abs(at(-0.3) - STOOP_H) < 1e-6 && Math.abs(at(0.2) - (STOOP_H * 2) / 3) < 1e-6 && Math.abs(at(0.5) - STOOP_H / 3) < 1e-6 && at(0.8) === 0);
   // drawn inside its own footprint, nothing under the ground
-  for (const t of ['stoop', 'gwall', 'hedge', 'picket', 'path']) for (const k of [0.1, 0.5, 0.9]) {
-    const w = t === 'stoop' ? 2.7 : 3.1, [{ T }] = dressTiles([{ t, x: 0, z: 0, yaw: 0, w: t === 'path' ? undefined : w, d: t === 'path' ? 2.4 : undefined, k, col: [0.3, 0.2, 0.2] }]);
-    for (let i = 0; i < T.pos.length; i += 3) { assert.ok(T.pos[i + 1] > -1e-6, `${t} under the ground`); assert.ok(Math.abs(T.pos[i]) <= (t === 'path' ? 0.56 : w / 2 + 0.02), `${t}: ${T.pos[i]}`); assert.ok(Math.abs(T.pos[i + 2]) <= (t === 'path' ? 1.2 : KIT[t].d / 2 + 0.02), `${t} deep: ${T.pos[i + 2]}`); }
-    assert.ok(T.idx.length / 3 < 420, `${t}: ${T.idx.length / 3} triangles`);
+  for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) for (const k of [0.1, 0.5, 0.9]) {
+    const w = t === 'stoop' ? 2.7 : t === 'porch' ? 6 : 3.1, [{ T }] = dressTiles([{ t, x: 0, z: 0, yaw: 0, door: 0.6, top: 3.1, w: t === 'path' ? undefined : w, d: t === 'path' ? 2.4 : undefined, k, col: [0.3, 0.2, 0.2] }]);
+    for (let i = 0; i < T.pos.length; i += 3) { assert.ok(T.pos[i + 1] > -1e-6, `${t} under the ground`); assert.ok(Math.abs(T.pos[i]) <= (t === 'path' ? 0.56 : w / 2 + (t === 'porch' ? 0.13 : 0.02)), `${t}: ${T.pos[i]}`); assert.ok(Math.abs(T.pos[i + 2]) <= (t === 'path' ? 1.2 : KIT[t].d / 2 + 0.02), `${t} deep: ${T.pos[i + 2]}`); }
+    assert.ok(T.idx.length / 3 < (t === 'porch' ? 620 : 420), `${t}: ${T.idx.length / 3} triangles`);
   }
+});
+
+test('a porch: one deck, steps at the door, posts up to the roof, railings with the way in left open; all of it on the wall it belongs to', () => {
+  let n = 0; for (const [id, L] of PLACES) for (const q of L.yards) if (q.t === 'porch') {
+    n++; const P = porchParts(q), of = (w) => P.filter((p) => p.what === w), W = q.w / 2, s = [q.door - PORCH.steps / 2, q.door + PORCH.steps / 2]; assert.ok(q.w >= 3 && q.w <= 6.6 && s[0] > -W && s[1] < W, `${id}: steps past the end of it`);
+    for (const p of P) assert.ok(p.box[0] >= -W - 1e-9 && p.box[1] <= W + 1e-9 && p.box[2] >= -KIT.porch.d / 2 - 1e-9 && p.box[3] <= KIT.porch.d / 2 + 1e-9); assert.deepEqual(of('step').map((p) => +(p.h / STOOP_H).toFixed(3)), [0.667, 0.333]);
+    for (const p of of('post')) { assert.ok(p.h >= STOOP_H + 2.1 && p.h < q.top); assert.ok(p.box[1] <= s[0] + 1e-9 || p.box[0] >= s[1] - 1e-9 || Math.abs(p.box[0]) > W - 0.3, 'a post in the way in'); }
+    // nobody walks into a railing at the top of the steps; no gap a railing should have closed is left at the front
+    for (const p of of('rail')) if (p.box[1] - p.box[0] > 0.1) assert.ok(p.box[1] <= s[0] + 0.03 || p.box[0] >= s[1] - 0.03, `${id}: a railing across the steps`);
+    // its back on a wall: just behind it is indoors, and its roof is under the next floor
+    const c = Math.cos(q.yaw), k = Math.sin(q.yaw), b = L.buildings.find((v) => inRing({ x: q.x - k * (KIT.porch.d / 2 + 0.3), z: q.z - c * (KIT.porch.d / 2 + 0.3) }, v.pts)); assert.ok(b && b.stoop, `${id}: a porch on nothing`); for (const e of [-1, 1]) assert.ok(inRing({ x: q.x + c * e * (W - 0.1) - k * (KIT.porch.d / 2 + 0.06), z: q.z - k * e * (W - 0.1) - c * (KIT.porch.d / 2 + 0.06) }, b.pts), `${id}: wider than its house`); assert.ok(q.top < b.h);
+  }
+  assert.ok(n > 40, String(n));
+  // solid as drawn, and the edge of its deck is a ledge
+  const q = { t: 'porch', x: 2, z: 5, yaw: -0.4, w: 5, door: 1, top: 3.1, k: 0.4, col: [0.3, 0.2, 0.2] }, S = dressSolids([q]), W = new World([], { size: 40, extra: S.features }), at = (x, z) => W.height(2 + x * Math.cos(q.yaw) + z * Math.sin(q.yaw), 5 - x * Math.sin(q.yaw) + z * Math.cos(q.yaw));
+  assert.ok(Math.abs(at(-1, 0) - STOOP_H) < 1e-6 && Math.abs(at(1, 0.85) - (STOOP_H * 2) / 3) < 1e-6 && Math.abs(at(1, 1.15) - STOOP_H / 3) < 1e-6 && at(-1, 0.85) === 0 && at(1, 1.4) === 0); assert.ok(Math.abs(at(-1, 0.565) - STOOP_H - PORCH.rail) < 1e-6); assert.ok(at(-2.38, 0.565) > 2.5); assert.ok(at(1, 0.565) < STOOP_H + 1e-6, 'the way in is open');
 });
 
 test('a garden wall grinds like any ledge', () => {
