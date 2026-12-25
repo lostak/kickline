@@ -46,13 +46,15 @@ try {
   const r = await page.evaluate((byDraw) => {
     const S = window.__kickline.scene, R = S.renderer, gl = R.getContext(), C = S.shadowCache;
     if (byDraw) { C.dispose(); C.byDraw = true; C.checks = 4; R.copyTextureToTexture = () => { throw new Error('a depth blit'); }; }
+    // (cells.js cuts one mesh a frame, and leaves out far small things once it has: let it finish)
+    let cuts = 0; while (S.cells.seen.size < S.L.children.length && cuts++ < 400) S.render();
     S.followShadow(S.skater.root.position); C.invalidate(); S.render();
     const W = R.domElement.width, H = R.domElement.height;
     const grab = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
     const diff = (X, Y) => { let n = 0, mx = 0; for (let i = 0; i < X.length; i += 4) { const d = Math.max(Math.abs(X[i] - Y[i]), Math.abs(X[i + 1] - Y[i + 1]), Math.abs(X[i + 2] - Y[i + 2])); if (d > 2) n++; if (d > mx) mx = d; } return { px: n, max: mx }; };
     // the sky's clouds drift with performance.now(): hold the clock still so frames compare exactly
     const realNow = performance.now.bind(performance), t0 = realNow(); performance.now = () => t0;
-    const out = { size: [W, H], shadows: R.shadowMap.enabled && S.sun.castShadow, enabled: C.enabled, steps: [] };
+    const out = { cuts, size: [W, H], shadows: R.shadowMap.enabled && S.sun.castShadow, enabled: C.enabled, steps: [] };
     const root = S.skater.root, p0 = root.position.clone();
     for (const dx of [0, 0.5, 1.1, 1.9]) {
       root.position.set(p0.x + dx, p0.y, p0.z - dx * 0.4); root.updateMatrixWorld(true);
@@ -91,7 +93,7 @@ try {
     performance.now = realNow;
     return out;
   }, byDraw);
-  console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
+  console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, cuts: r.cuts, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
   assert.equal(r.shadows, true, 'medium quality has sun shadows');
   assert.equal(r.enabled, true, 'shadow cache running');
   for (const s of r.steps) assert.ok(s.px === 0, `cached frame differs from the full shadow pass: ${JSON.stringify(r.steps)}`);
