@@ -66,6 +66,17 @@ function buildingHeight(t) {
   return 10;
 }
 
+// Is a point over any of these solid outlines? Kept by 16 m squares, so a street only asks the few beside it.
+export function overAny(polys, cell = 16) {
+  const grid = new Map(), none = [];
+  for (const f of polys) for (let i = Math.floor(f.bx0 / cell); i <= Math.floor(f.bx1 / cell); i++) for (let j = Math.floor(f.bz0 / cell); j <= Math.floor(f.bz1 / cell); j++) {
+    const k = i * 65536 + j, l = grid.get(k); if (l) l.push(f); else grid.set(k, [f]);
+  }
+  return (x, z) => { for (const f of grid.get(Math.floor(x / cell) * 65536 + Math.floor(z / cell)) || none) if (featureHeight(f, x, z) !== null) return true; return false; };
+}
+
+const BLEND = 12;                     // m: over this much ground the flat park runs into the real slope around it
+
 // Pure assembly step (no network), so it can be tested with fixture data.
 export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS }) {
   const RAD = radius;
@@ -86,19 +97,27 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // terrain: flatten under the park, blend back to real ground outside
   let level = 0;
   if (terrain) level = terrain.sample(0, 0);
-  const inPark = (x, z) => pointInPoly(x, z, poly);
+  // (asked for every point of the ground, road and rail while a park is built, a million times: most lie
+  // well clear of the park, and a look at its box settles those)
+  const bx = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of poly) { bx[0] = Math.min(bx[0], p.x); bx[1] = Math.max(bx[1], p.x); bx[2] = Math.min(bx[2], p.z); bx[3] = Math.max(bx[3], p.z); }
+  const clear = (x, z, r) => x < bx[0] - r || x > bx[1] + r || z < bx[2] - r || z > bx[3] + r;
+  const inPark = (x, z) => !clear(x, z, 0.01) && pointInPoly(x, z, poly);
+  const edges = new Float64Array(poly.length * 5);
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[j], b = poly[i], abx = b.x - a.x, abz = b.z - a.z; edges.set([a.x, a.z, abx, abz, abx * abx + abz * abz || 1], i * 5); }
   const edgeDist = (x, z) => {
     let d = Infinity;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const a = poly[j], b = poly[i], abx = b.x - a.x, abz = b.z - a.z;
-      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
-      d = Math.min(d, Math.hypot(x - a.x - abx * t, z - a.z - abz * t));
+    for (let i = 0; i < edges.length; i += 5) {
+      const px = x - edges[i], pz = z - edges[i + 1], ex = edges[i + 2], ez = edges[i + 3];
+      let t = (px * ex + pz * ez) / edges[i + 4]; t = t > 0 ? (t < 1 ? t : 1) : 0;
+      const dx = px - ex * t, dz = pz - ez * t, q = dx * dx + dz * dz; if (q < d) d = q;
     }
-    return d;
+    return Math.sqrt(d);
   };
   const base = terrain ? (x, z) => {
+    if (clear(x, z, BLEND)) return terrain.sample(x, z) - level;
     if (inPark(x, z)) return 0;
-    const t = Math.min(1, edgeDist(x, z) / 12);
+    const t = Math.min(1, edgeDist(x, z) / BLEND);
     const k = t * t * (3 - 2 * t);
     return (terrain.sample(x, z) - level) * k;
   } : null;
@@ -160,7 +179,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   }
 
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
-  const indoors = (x, z) => extra.some((f) => f.type === 'poly' && x >= f.bx0 && x <= f.bx1 && z >= f.bz0 && z <= f.bz1 && featureHeight(f, x, z) !== null);
+  const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors });
   extra.push(...streets.features);
 

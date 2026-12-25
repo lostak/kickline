@@ -21,28 +21,33 @@ export class TrafficView {
     const glow = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
     this.beam = inst(flat, glow(soft((x, z) => { /* brightest at the bumper */ const u = (1 - z) / 2, w = 0.35 + 0.65 * u; return 0.75 * (1 - u) ** 1.3 * Math.min(1, u * 7) * Math.max(0, 1 - (x / w) ** 2); })), max, 5);
     this.lamps = inst(new THREE.PlaneGeometry(1, 1), glow(soft((x, y) => { const p = (c) => Math.max(0, 1 - Math.hypot((x - c) * 2.4, y)); return Math.max(p(-0.6), p(0.6)) ** 2 * 1.3; })), max * 2, 6);
-    this.m = new THREE.Matrix4(); this.k = new THREE.Matrix4(); this.X = new THREE.Vector3(); this.Y = new THREE.Vector3(); this.Z = new THREE.Vector3(); this.c = new THREE.Color(); this.S = new THREE.Vector3(); this.names = [];
+    this.X = new THREE.Vector3(); this.Y = new THREE.Vector3(); this.Z = new THREE.Vector3(); this.c = new THREE.Color(); this.names = [];
+  }
+  // one instance of a car's part: up and ahead of the car's middle along its own axes (X, Y, Z), and its size
+  put(mesh, i, q, up, ahead, sx, sy, sz) {
+    const { X, Y, Z } = this, a = mesh.instanceMatrix.array; let o = i * 16;
+    a[o++] = X.x * sx; a[o++] = X.y * sx; a[o++] = X.z * sx; a[o++] = 0; a[o++] = Y.x * sy; a[o++] = Y.y * sy; a[o++] = Y.z * sy; a[o++] = 0; a[o++] = Z.x * sz; a[o++] = Z.y * sz; a[o++] = Z.z * sz; a[o++] = 0;
+    a[o++] = q.x + Y.x * up + Z.x * ahead; a[o++] = q.y + Y.y * up + Z.y * ahead; a[o++] = q.z + Y.z * up + Z.z * ahead; a[o] = 1;
   }
   // height(x, z): the street there. night: 0 by day .. 1 after dark
   update(cars, height, night = 0) {
-    const n = Math.min(this.max, cars.length), { m, k, X, Y, Z, S, c } = this; let L = 0;
+    const n = Math.min(this.max, cars.length), { X, Y, Z, c } = this; let L = 0;
     for (let i = 0; i < n; i++) {
       const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w), b = height(q.x - q.dx * w, q.z - q.dz * w), g = Math.max(0.001, q.grow);
       q.y = (f + b) / 2 + LIFT;
       Z.set(q.dx * 2 * w, f - b, q.dz * 2 * w).normalize(); X.set(q.dz, 0, -q.dx); Y.crossVectors(Z, X);
-      m.makeBasis(X, Y, Z).setPosition(q.x, q.y, q.z);
-      this.body.setMatrixAt(i, k.copy(m).scale(S.set(q.wid * g, q.h * g, q.len * g))); this.dark.setMatrixAt(i, k);
+      this.put(this.body, i, q, 0, 0, q.wid * g, q.h * g, q.len * g); this.put(this.dark, i, q, 0, 0, q.wid * g, q.h * g, q.len * g);
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
-      this.shade.setMatrixAt(i, k.copy(m).multiply(tr(0, 0.025, 0)).scale(S.set(q.wid * 1.3 * g, 1, q.len * 1.14 * g)));
-      this.beam.setMatrixAt(i, k.copy(m).multiply(tr(0, 0.05, q.len / 2 + 4.6)).scale(S.set(4.4, 1, 9.4)));
+      this.put(this.shade, i, q, 0.025, 0, q.wid * 1.3 * g, 1, q.len * 1.14 * g);
+      if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, 4.4, 1, 9.4);
       const white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
-      if (white > 0.02) { this.lamps.setMatrixAt(L, k.copy(m).multiply(tr(0, q.h * 0.5, q.len / 2 + 0.05)).scale(S.set(q.wid * 1.25, 0.62, 1))); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
-      if (red > 0.02) { this.lamps.setMatrixAt(L, k.copy(m).multiply(tr(0, q.h * 0.53, -q.len / 2 - 0.05)).scale(S.set(q.wid * 1.2, 0.5, 1))); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
+      if (white > 0.02) { this.put(this.lamps, L, q, q.h * 0.5, q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
+      if (red > 0.02) { this.put(this.lamps, L, q, q.h * 0.53, -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
     }
     this.body.count = this.dark.count = this.shade.count = n; this.lamps.count = L; this.beam.count = n; this.beam.visible = night > 0.02; this.lamps.visible = L > 0;
     this.beam.material.color.setRGB(0.55 * night, 0.52 * night, 0.44 * night);
-    for (const q of [this.body, this.dark, this.shade, this.beam, this.lamps]) q.instanceMatrix.needsUpdate = true;
+    for (const q of [this.body, this.dark, this.shade]) q.instanceMatrix.needsUpdate = true;
+    if (night > 0.02) this.beam.instanceMatrix.needsUpdate = true; if (L) this.lamps.instanceMatrix.needsUpdate = true;
     if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
   }
 }
-const T = new THREE.Matrix4(), tr = (x, y, z) => T.makeTranslation(x, y, z);

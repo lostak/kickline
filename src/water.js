@@ -48,11 +48,6 @@ export function waterFromTiles(tiles, frame) {
   return { polys, piers, pierLines };
 }
 
-const segDist = (x, z, a, b) => {
-  const dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz, t = L ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L)) : 0;
-  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
-};
-
 // The water field over [-half, half]²: depth(x, z) = metres from the shore (+ in the water, - on land,
 // capped at SHORE), level(x, z) = height of the water there. dry: { polys, segs: [{ a, b, pad }] } always
 // stays land (the park, buildings, streets). base: the terrain; roam: how far out it is real. Null if
@@ -81,9 +76,13 @@ export function waterField({ polys, piers = [], pierLines = [] }, { half, N = 51
   const at = (x, z) => { const i = Math.round(I(x)), j = Math.round(I(z)); return i < 0 || j < 0 || i >= N || j >= N ? -1 : inW[j * N + i]; };
   // every cell within `reach` of a segment
   const near = (a, b, reach, f) => {
+    const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1, r2 = reach * reach;
     const i0 = Math.max(0, Math.ceil(I(Math.min(a.x, b.x) - reach))), i1 = Math.min(N - 1, Math.floor(I(Math.max(a.x, b.x) + reach)));
     const j0 = Math.max(0, Math.ceil(I(Math.min(a.z, b.z) - reach))), j1 = Math.min(N - 1, Math.floor(I(Math.max(a.z, b.z) + reach)));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = segDist(X(i), X(j), a, b); if (d < reach) f(j * N + i, d); }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = X(i) - a.x, pz = X(j) - a.z; let t = (px * ex + pz * ez) / l2; t = t > 0 ? (t < 1 ? t : 1) : 0;
+      const dx = px - ex * t, dz = pz - ez * t, d2 = dx * dx + dz * dz; if (d2 < r2) f(j * N + i, Math.sqrt(d2));
+    }
   };
   for (const p of polys) for (const { pts, cut } of p.rings) for (let i = 0; i < pts.length; i++) {
     if (cut[i]) continue;
@@ -201,14 +200,18 @@ export function wavePatch(N = 128) {
   const W = [], F = [];
   for (let i = 0; i < 26; i++) { const k = 1 + i * 0.42, a = 0.6 + (rnd() - 0.5) * 2.4; W.push([Math.round(Math.cos(a) * k), Math.round(Math.sin(a) * k) || 1, rnd() * 6.283, 1 / (0.6 + k)]); }
   for (let i = 0; i < 22; i++) { const k = 3 + rnd() * 9, a = rnd() * 6.283; F.push([Math.round(Math.cos(a) * k) || 1, Math.round(Math.sin(a) * k), rnd() * 6.283]); }
-  const px = new Uint8Array(N * N * 4), T = (2 * Math.PI) / N;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    let h = 0, dx = 0, dz = 0, f = 0;
-    for (const [a, b, p, m] of W) { const q = (a * i + b * j) * T + p; h += m * Math.sin(q); const c = m * Math.cos(q); dx += a * c; dz += b * c; }
-    for (const [a, b, p] of F) f += Math.sin((a * i + b * j) * T + p);
-    const o = (j * N + i) * 4, B = (v) => Math.round(Math.max(0, Math.min(1, v * 0.5 + 0.5)) * 255);
-    px[o] = B(dx / 9); px[o + 1] = B(dz / 9); px[o + 2] = B(h / 4); px[o + 3] = B(1 - Math.abs(f) / 3.2);
-  }
+  // (every wave fits the patch a whole number of times, so along it a wave only ever takes N values: look
+  // them up, wave by wave, instead of two million sines)
+  const px = new Uint8Array(N * N * 4), T = (2 * Math.PI) / N, V = new Float64Array(N), sum = () => new Float64Array(N * N), h = sum(), dx = sum(), dz = sum(), f = sum();
+  const add = (a, b, value, to) => {
+    for (let q = 0; q < N; q++) V[q] = value(q * T);
+    const step = ((a % N) + N) % N;
+    for (let j = 0, o = 0; j < N; j++) for (let i = 0, q = (((b * j) % N) + N) % N; i < N; i++, o++) { to[o] += V[q]; q += step; if (q >= N) q -= N; }
+  };
+  for (const [a, b, p, m] of W) { add(a, b, (q) => m * Math.sin(q + p), h); add(a, b, (q) => a * m * Math.cos(q + p), dx); add(a, b, (q) => b * m * Math.cos(q + p), dz); }
+  for (const [a, b, p] of F) add(a, b, (q) => Math.sin(q + p), f);
+  const B = (v) => Math.round(Math.max(0, Math.min(1, v * 0.5 + 0.5)) * 255);
+  for (let k = 0; k < N * N; k++) { const o = k * 4; px[o] = B(dx[k] / 9); px[o + 1] = B(dz[k] / 9); px[o + 2] = B(h[k] / 4); px[o + 3] = B(1 - Math.abs(f[k]) / 3.2); }
   return { px, N };
 }
 function waveTexture() {

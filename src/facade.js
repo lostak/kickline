@@ -252,7 +252,10 @@ function insideRing(x, z, pts) {
 export function streetSide(roads, reach = 9) {
   const segs = (roads || []).flatMap((r) => r.pts.slice(1).map((q, i) => { const p = r.pts[i]; return { p, q, hw: r.hw || 3, x0: Math.min(p.x, q.x), x1: Math.max(p.x, q.x), z0: Math.min(p.z, q.z), z1: Math.max(p.z, q.z) }; }));
   if (!segs.length) return null;
-  return (mid, e) => segs.some(({ p, q, hw, x0, x1, z0, z1 }) => {
+  // by 32 m squares: a town has thousands of streets and tens of thousands of walls
+  const C = 32, grid = new Map(), none = [], key = (i, j) => i * 65536 + j;
+  for (const s of segs) { const far = s.hw + reach; for (let i = Math.floor((s.x0 - far) / C); i <= Math.floor((s.x1 + far) / C); i++) for (let j = Math.floor((s.z0 - far) / C); j <= Math.floor((s.z1 + far) / C); j++) { const k = key(i, j), l = grid.get(k); if (l) l.push(s); else grid.set(k, [s]); } }
+  return (mid, e) => (grid.get(key(Math.floor(mid.x / C), Math.floor(mid.z / C))) || none).some(({ p, q, hw, x0, x1, z0, z1 }) => {
     const far = hw + reach; if (mid.x < x0 - far || mid.x > x1 + far || mid.z < z0 - far || mid.z > z1 + far) return false;
     const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((mid.x - p.x) * dx + (mid.z - p.z) * dz) / (dx * dx + dz * dz || 1))), vx = p.x + dx * t - mid.x, vz = p.z + dz * t - mid.z, d = Math.hypot(vx, vz);
     return d < far && vx * e.nx + vz * e.nz > d * 0.6;
@@ -367,7 +370,7 @@ export function* signRows(names, cols, rows, cw = 512, ch = 64) {
   for (let r = 0; r * cols < names.length; r++) {
     x.fillStyle = '#000'; x.fillRect(0, 0, W, ch); x.fillStyle = '#fff';
     for (let i = 0; i < cols && r * cols + i < names.length; i++) { const k = r * cols + i; x.font = SIGN_FACES[(k * 3) % SIGN_FACES.length].replace(/\d+px/, (v) => Math.round(parseInt(v, 10) * ch / 64) + 'px'); x.fillText(names[k], (i + 0.5) * cw, ch * 0.53, cw * 0.918); }
-    const d = x.getImageData(0, 0, W, ch); if (d && d.data) for (let j = 0; j < ch; j++) for (let i = 0; i < W; i++) px[(H - 1 - r * ch - j) * W + i] = d.data[(j * W + i) * 4];
+    const d = x.getImageData(0, 0, W, ch); if (d && d.data) for (let j = 0, q = 0, from = d.data; j < ch; j++) for (let o = (H - 1 - r * ch - j) * W, end = o + W; o < end; o++, q += 4) px[o] = from[q];
     yield r;
   }
   return px;

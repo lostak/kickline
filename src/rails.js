@@ -157,6 +157,33 @@ export function railGeometry(line, ground, onRoad = () => false, { step = 2.5 } 
   return { bed, steel };
 }
 
+// The nearest place on a line: its piece i (from point i - 1 to i) and how far along it, t. Asked for every
+// sleeper and rail in turn along a long line, so the pieces are kept in boxes of 12 and a box that is
+// further off than the best so far is passed over.
+export function nearestOn(L, block = 12) {
+  const boxes = [];
+  for (let s = 1; s < L.length; s += block) {
+    const e = Math.min(L.length - 1, s + block - 1), b = [s, e, Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = s - 1; i <= e; i++) { b[2] = Math.min(b[2], L[i].x); b[3] = Math.max(b[3], L[i].x); b[4] = Math.min(b[4], L[i].z); b[5] = Math.max(b[5], L[i].z); }
+    boxes.push(b);
+  }
+  const out = { i: 1, t: 0, d2: Infinity };
+  return (x, z) => {
+    out.i = 1; out.t = 0; out.d2 = Infinity;
+    for (const [s, e, x0, x1, z0, z1] of boxes) {
+      const ox = x < x0 ? x0 - x : x > x1 ? x - x1 : 0, oz = z < z0 ? z0 - z : z > z1 ? z - z1 : 0;
+      if (ox * ox + oz * oz > out.d2) continue;
+      for (let i = s; i <= e; i++) {
+        const a = L[i - 1], b = L[i], dx = b.x - a.x, dz = b.z - a.z;
+        let t = ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1); t = t > 0 ? (t < 1 ? t : 1) : 0;
+        const ex = a.x + dx * t - x, ez = a.z + dz * t - z, d2 = ex * ex + ez * ez;
+        if (d2 < out.d2) { out.d2 = d2; out.i = i; out.t = t; }
+      }
+    }
+    return out;
+  };
+}
+
 // Railway bridges (bridges.js decks of kind 'rail', approach ramps too) carry the same ballast and rails
 // on their deck: each comes with its own ground = the deck's top under that point.
 export function deckRails(decks = []) {
@@ -164,16 +191,7 @@ export function deckRails(decks = []) {
   for (const d of decks) {
     if (d.kind !== 'rail' || !d.line || d.line.length < 2 || !d.at) continue;
     const L = d.line;
-    const top = (x, z) => {
-      let best = Infinity, bs = 0;
-      for (let i = 1; i < L.length; i++) {
-        const a = L[i - 1], b = L[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
-        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
-        const e = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
-        if (e < best) { best = e; bs = d.s[i - 1] + t * (d.s[i] - d.s[i - 1]); }
-      }
-      return d.at(bs).top;
-    };
+    const near = nearestOn(L), top = (x, z) => { const q = near(x, z); return d.at(d.s[q.i - 1] + q.t * (d.s[q.i] - d.s[q.i - 1])).top; };
     out.push({ kind: 'rail', tracks: Math.max(1, Math.min(6, Math.round(d.hw / 2.4))), pts: L, ground: top, deck: true });
   }
   return out;

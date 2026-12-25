@@ -12,9 +12,9 @@ function reader(buf) {
       do { byte = b[pos++]; v += (byte & 0x7f) * s; s *= 128; } while (byte & 0x80);
       return v;
     },
-    tag() { const t = r.varint(); return [Math.floor(t / 8), t & 7]; },
+    wire: 0, tag() { const t = r.varint(); r.wire = t & 7; return Math.floor(t / 8); },         // the field; how it is stored in wire
     bytes() { const n = r.varint(); const out = b.subarray(pos, pos + n); pos += n; return out; },
-    string() { return new TextDecoder().decode(r.bytes()); },
+    string() { return text(r.bytes()); },
     skip(w) { if (w === 0) r.varint(); else if (w === 1) pos += 8; else if (w === 2) pos += r.varint(); else if (w === 5) pos += 4; else throw new Error('mvt: wire ' + w); },
     packed() { const end = r.varint() + pos, out = []; while (pos < end) out.push(r.varint()); return out; },
   };
@@ -26,7 +26,7 @@ function value(bytes) {
   const r = reader(bytes);
   let v = null;
   while (!r.end) {
-    const [f, w] = r.tag();
+    const f = r.tag(), w = r.wire;
     if (f === 1) v = r.string();
     else if (f === 2) { v = r.dv.getFloat32(r.pos(), true); r.seek(r.pos() + 4); }
     else if (f === 3) { v = r.dv.getFloat64(r.pos(), true); r.seek(r.pos() + 8); }
@@ -36,6 +36,14 @@ function value(bytes) {
     else r.skip(w);
   }
   return v;
+}
+
+// (most strings are a few plain letters: a decoder for each cost more than the rest of the tile)
+const utf8 = new TextDecoder();
+function text(b) {
+  if (b.length > 24) return utf8.decode(b);
+  let s = ''; for (let i = 0; i < b.length; i++) { if (b[i] > 127) return utf8.decode(b); s += String.fromCharCode(b[i]); }
+  return s;
 }
 
 // geometry commands -> rings of [x, y] (tile units)
@@ -58,29 +66,29 @@ export function ringArea(r) { let a = 0; for (let i = 0, j = r.length - 1; i < r
 export function decode(buf, want = null) {
   const r = reader(buf), layers = {};
   while (!r.end) {
-    const [f, w] = r.tag();
+    const f = r.tag(), w = r.wire;
     if (f !== 3) { r.skip(w); continue; }
     const lb = r.bytes(), L = reader(lb);
     let name = '', extent = 4096; const keys = [], vals = [], feats = [];
     while (!L.end) {
-      const [lf, lw] = L.tag();
+      const lf = L.tag(), lw = L.wire;
       if (lf === 1) name = L.string();
       else if (lf === 2) feats.push(L.bytes());
-      else if (lf === 3) keys.push(L.string());
+      else if (lf === 3) keys.push(L.bytes());
       else if (lf === 4) vals.push(L.bytes());
       else if (lf === 5) extent = L.varint();
       else L.skip(lw);
     }
     if (want && !want.includes(name)) continue;
-    const values = vals.map(value);
+    const values = vals.map(value), names = keys.map(text);       // (after the look at its name: a tile has a dozen layers nobody asked for)
     const features = feats.map((fb) => {
       const F = reader(fb); let type = 0, tags = [], geom = [];
       while (!F.end) {
-        const [ff, fw] = F.tag();
+        const ff = F.tag(), fw = F.wire;
         if (ff === 2) tags = F.packed(); else if (ff === 3) type = F.varint(); else if (ff === 4) geom = F.packed(); else F.skip(fw);
       }
       const props = {};
-      for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = values[tags[i + 1]];
+      for (let i = 0; i + 1 < tags.length; i += 2) props[names[tags[i]]] = values[tags[i + 1]];
       return { type, props, rings: rings(geom) };
     });
     layers[name] = { extent, features };
