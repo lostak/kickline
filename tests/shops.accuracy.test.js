@@ -1,0 +1,118 @@
+// Real shops by their real names on real maps (shops.js, facade.js planWalls): the right ones, on the right walls, each
+// with its own name on the sheet the walls read.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { shopKind, signName, shopsFromTiles, giveShops, SHOPS, OWN, BLANK } from '../src/shops.js';
+import { planWalls, buildingLook, signRows, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG } from '../src/facade.js';
+import { dressStreets } from '../src/dressing.js';
+import { makeFrame } from '../src/geo.js';
+import { tilesFor } from '../src/surround.js';
+import { lonToPx, latToPx } from '../src/geo.js';
+
+const box = (x0, z0, x1, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
+const house = (id, x0, x1, more = {}) => ({ id, pts: box(x0, 8, x1, 20), h: 13, kind: 'apartments', ...more });
+const toStreet = (mid, e) => e.nz < -0.9;          // the street is to the north, at z = 0
+const frontOf = (b) => { const p = planWalls(b, buildingLook(b), { street: toStreet }); return { p, bays: p.quads.filter((q) => q.row === ROW.shop) }; };
+
+test('what counts as a shop front', () => {
+  for (const [c, s, k] of [['cafe', 'cafe', 'food'], ['bar', 'pub', 'food'], ['fast_food', 'fast_food', 'food'], ['grocery', 'supermarket', 'grocer'], ['shop', 'convenience', 'grocer'], ['shop', 'bicycle', 'bike'], ['clothing_store', 'clothes', 'shop'], ['shop', 'books', 'shop'], ['bank', 'bank', 'shop'],
+    ['bicycle_parking', 'bicycle_parking', null], ['atm', 'atm', null], ['shop', 'vacant', null], ['parking', 'parking', null], ['place_of_worship', 'christian', null], ['bus', 'bus_stop', null], ['pitch', 'skateboard', null], [undefined, undefined, null]]) assert.equal(shopKind(c, s), k, `${c}/${s}`);
+});
+
+test('names as they are painted: no legal tail, no address, any script, never cut inside a word', () => {
+  const n = (name) => signName({ name });
+  assert.equal(n('Fong On'), 'Fong On'); assert.equal(n('  Joe\u00a0 Coffee (Broadway) '), 'Joe Coffee'); assert.equal(n('Cafe Nord - Copenhagen'), 'Cafe Nord'); assert.equal(n('Muster Optik GmbH'), 'Muster Optik'); assert.equal(n('7-Eleven'), '7-Eleven');
+  assert.equal(n('豊洲ラーメン'), '豊洲ラーメン'); assert.equal(n('Кафе'), 'Кафе'); assert.equal(n('The Very Long Named Bakery And Coffee House'), 'The Very Long Named Bakery');
+  for (const bad of ['', ' ', 'A', '-', '...', undefined, 5, 'Donaudampfschifffahrtsgesellschaftskapitaen']) assert.equal(signName({ name: bad }), null, String(bad));
+  assert.ok([...n('Anything Goes Here For A While Ok')].length <= SHOPS.LETTERS); assert.equal(signName({ 'name:latin': 'Kaffe' }), 'Kaffe');
+});
+
+test('read from the map tiles, in the right place, each once', () => {
+  const lat = 40.7107, lon = -73.9917, frame = makeFrame(lat, lon, 0.4), T = tilesFor(frame, 400).map((t) => ({ ...t, layers: { poi: { extent: 4096, features: [] } } }));
+  const put = (x, z, props, type = 1) => { const g = frame.toGeo(x, z); for (const t of T) { const px = lonToPx(g.lon, t.z) / 256, py = latToPx(g.lat, t.z) / 256, p = [Math.round((px - t.x) * 4096), Math.round((py - t.y) * 4096)]; if (p[0] > -300 && p[0] < 4400 && p[1] > -300 && p[1] < 4400) t.layers.poi.features.push({ type, props, rings: [[p]] }); } };
+  put(30, -20, { class: 'cafe', subclass: 'cafe', name: 'Tin Cup' }); put(-250, 200, { class: 'shop', subclass: 'books', name: 'Page One' }); put(10, 10, { class: 'atm', name: 'Cash' }); put(900, 0, { class: 'cafe', name: 'Too Far' }); put(5, 5, { class: 'cafe' });
+  const S = shopsFromTiles(T, frame, 420); assert.deepEqual(S.map((s) => s.name).sort(), ['Page One', 'Tin Cup']);
+  const c = S.find((s) => s.name === 'Tin Cup'); assert.ok(Math.hypot(c.x - 30, c.z + 20) < 0.6, `${c.x}, ${c.z}`); assert.equal(c.kind, 'food');
+  assert.deepEqual(shopsFromTiles(null, frame), []); assert.deepEqual(shopsFromTiles([{ layers: {} }], frame), []);
+});
+
+test('each goes to the building it is in, or stands just outside of, and gets a slot of its own', () => {
+  const A = house(1, 0, 16), B = house(2, 17, 33), C = house(3, 60, 70), far = house(4, 34, 40, { far: true });
+  const names = giveShops([A, B, C, far], [{ x: 20, z: 6, kind: 'food', name: 'Bao' }, { x: 4, z: 12, kind: 'shop', name: 'Ink' }, { x: 12, z: 12, kind: 'food', name: 'Bao' }, { x: 5, z: 13, kind: 'shop', name: 'INK' }, { x: 48, z: 12, kind: 'food', name: 'Nowhere' }]);
+  assert.deepEqual(names, ['Ink', 'Bao']); assert.deepEqual(A.shops.map((s) => [s.name, s.slot]), [['Ink', OWN], ['Bao', OWN + 1]]); assert.deepEqual(B.shops.map((s) => [s.name, s.slot]), [['Bao', OWN + 1]]);
+  assert.equal(C.shops, null); assert.equal(far.shops, null);
+  // the same whatever order the tiles come in; and no more names than the sheet holds
+  const many = Array.from({ length: 240 }, (_, i) => ({ x: (i % 30) * 0.5, z: 9 + (i % 9), kind: 'shop', name: `Shop ${i}` })), one = giveShops([A], many), two = giveShops([A], [...many].reverse());
+  assert.deepEqual(one, two); assert.equal(one.length, SHOPS.NAMES); assert.equal(A.shops.length, 240); assert.equal(A.shops.filter((s) => s.slot === BLANK).length, 240 - SHOPS.NAMES);
+  assert.ok(Math.max(...A.shops.filter((s) => s.slot !== BLANK).map((s) => s.slot)) === OWN + SHOPS.NAMES - 1 && SIGNS.length === OWN && OWN + SHOPS.NAMES <= SHEET[0] * SHEET[1] && OWN + SHOPS.NAMES <= BLANK);
+});
+
+test('on the street side, in the bay nearest its dot; the bays between have a blank board; the back is as it was', () => {
+  const b = house(7, 0, 26); giveShops([b], [{ x: 2, z: 9, kind: 'food', name: 'West' }, { x: 24, z: 9, kind: 'shop', name: 'East' }]);
+  const { p, bays } = frontOf(b), n = Math.round(26 / SHOP_BAY); assert.equal(bays.length, n); assert.ok(bays.every((q) => q.nz < -0.9), 'only the street side');
+  const at = (q) => (q.a.x + q.c.x) / 2, of = (name) => bays.find((q) => q.door === b.shops.find((s) => s.name === name).slot);
+  assert.ok(at(of('West')) < 6 && at(of('East')) > 20, `${at(of('West'))}, ${at(of('East'))}`); assert.equal(bays.filter((q) => q.door === BLANK).length, n - 2);
+  // the bays cover the front once, whole, and count on in step
+  const L = bays.reduce((s, q) => s + Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), 0); assert.ok(Math.abs(L - 26) < 1e-6); for (const q of bays) { assert.ok(Math.abs(q.u1 - q.u0 - 1) < 1e-6 && Math.abs(q.u0 - Math.round(q.u0)) < 1e-6); }
+  assert.deepEqual(p.units[0].shops.filter(Boolean).map((s) => s.name).sort(), ['East', 'West']);
+  // more shops than bays: each bay one name, none twice
+  const c = house(8, 0, 11); giveShops([c], ['A1', 'B2', 'C3', 'D4'].map((name, i) => ({ x: 1 + i, z: 9, kind: 'shop', name }))); const d = frontOf(c).bays.map((q) => q.door); assert.equal(d.length, 2); assert.equal(new Set(d).size, 2); assert.ok(!d.includes(BLANK));
+});
+
+test('a building with no shop on the map keeps the front it had', () => {
+  const plain = house(9, 0, 20), shop = house(10, 0, 20, { kind: 'shop' }), was = JSON.stringify([frontOf(plain).p.quads, frontOf(shop).p.quads]);
+  giveShops([plain, shop], []); assert.equal(JSON.stringify([frontOf(plain).p.quads, frontOf(shop).p.quads]), was); assert.equal(frontOf(plain).bays.length, 0); assert.equal(frontOf(shop).bays[0].door, 255, "the game's own names, as before");
+});
+
+test('the sheet: every name in its own cell, a row a step, nothing over its neighbour', () => {
+  const drawn = []; let row = -1;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect(x, y, w) { if (w > 600) { row++; } }, fillText(t, x, y, w) { drawn.push([t, row, x, w]); }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(row + 1) }) }) }) };
+  try {
+    const [C, R, cw, ch] = SHEET, names = Array.from({ length: SHOPS.NAMES }, (_, i) => `N${i}`), all = [...SIGNS, ...names], g = signRows(all, ...SHEET); let n = 0, r = g.next(); while (!r.done) { n++; r = g.next(); }
+    assert.equal(n, R); assert.equal(r.value.length, C * cw * R * ch); assert.ok(C * cw <= 2048 && R * ch <= 2048, 'no bigger than any phone takes');
+    for (const [t, y, x, w] of drawn) { assert.equal(y * C + (x - cw / 2) / cw, all.indexOf(t), t); assert.ok(w <= cw - 24); }
+    // the shader counts rows from the bottom of the picture: row 0 is the last lines
+    assert.equal(r.value[(R * ch - 1) * C * cw], 1); assert.equal(r.value[0], R); assert.equal(drawn.length, all.length);
+  } finally { delete globalThis.document; }
+});
+
+test('tables outside the café, crates outside the grocer, nothing in front of an empty shop but the odd planter', () => {
+  const roads = [{ hw: 4.5, pts: [{ x: -300, z: 1.2 }, { x: 300, z: 1.2 }], walk: { left: true, right: true } }], seen = { food: {}, grocer: {}, bike: {}, none: 0 };
+  const B = Array.from({ length: 40 }, (_, i) => ({ id: 500 + i * 13, pts: box(-200 + i * 10, 9.2, -190.5 + i * 10, 20), h: 13, kind: 'apartments' }));
+  giveShops(B, B.map((b, i) => ({ x: b.pts[0].x + 1, z: 10, kind: ['food', 'grocer', 'bike'][i % 3], name: `S${i}` })));
+  const D = dressStreets({ buildings: B, roads, max: 999 });
+  for (const q of D) { const b = B.find((c) => q.x > c.pts[0].x && q.x < c.pts[1].x); if (q.z < 7.5 || !b) continue; const u = planWalls(b, buildingLook(b), { street: toStreet }).units[0], i = Math.floor((u.e.tx > 0 ? q.x - u.e.a.x : u.e.a.x - q.x) / u.bay), s = u.shops[i]; if (s) seen[s.kind][q.t] = (seen[s.kind][q.t] || 0) + 1; else seen.none++; }
+  assert.ok(seen.food.cafe > 4 && !seen.food.stand, JSON.stringify(seen)); assert.ok(seen.grocer.stand > 3 && !seen.grocer.cafe, JSON.stringify(seen)); assert.ok(!seen.bike.cafe); assert.ok(seen.none < 10, JSON.stringify(seen));
+  assert.ok(D.filter((q) => q.t === 'rack').length > 5, 'bike racks by the bike shops');
+});
+
+test('on a hill each shop stands on its own street, and the wall is whole: no gap, no overlap, nothing buried', () => {
+  for (const h of [13, 9, 30, 4.6]) for (const kind of ['apartments', 'shop']) for (const rise of [0, 0.3, 0.9, 2.2, 4.1, 8]) for (const named of [false, true]) {
+    const b = { ...house(31, 0, 24), h, kind }; if (named) giveShops([b], [{ x: 3, z: 9, kind: 'food', name: 'Hill' }]); const ground = 2, look = buildingLook(b);
+    const opts = { street: toStreet, ground }, flat = planWalls(b, look, opts), p = planWalls(b, look, { ...opts, lift: (m, e) => (e.nz < -0.9 ? rise : 0) }), Q = p.quads.filter((q) => q.nz < -0.9);
+    const roof = Math.max(...flat.quads.map((q) => q.y1)), low = Math.min(...flat.quads.map((q) => q.y0)), shops = Q.filter((q) => q.row === ROW.shop), l = 24;
+    // the front is covered exactly once from the footing to the top
+    const area = Q.reduce((s, q) => s + Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) * (q.y1 - q.y0), 0); assert.ok(Math.abs(area - l * (roof - low)) < 1e-6, `${kind} ${h} up ${rise}: ${area} of ${l * (roof - low)}`);
+    for (const q of Q) assert.ok(q.y1 > q.y0 - 1e-9 && Number.isFinite(q.v0) && Number.isFinite(q.v1), JSON.stringify(q));
+    if (!shops.length) continue;
+    const lifted = rise > 0.4 && shops[0].y0 > low + 1e-6;
+    if (lifted) { for (const q of shops) { assert.ok(Math.abs(q.y0 - ground - rise) < 1e-6, 'the doorstep is at the pavement'); assert.ok(Math.abs(q.v0) < 1e-6); } assert.ok(p.units.every((u) => Math.abs(u.y - ground - rise) < 1e-6)); }
+    else assert.deepEqual(Q, flat.quads.filter((q) => q.nz < -0.9), 'flat, or no room: as before');
+    if (rise === 2.2 && h >= 9) assert.ok(lifted, `${kind} ${h}: lifted`);
+    // the other walls do not move, and no window is cut by the shop below it: rows of windows start on a whole floor
+    assert.deepEqual(p.quads.filter((q) => q.nz >= -0.9), flat.quads.filter((q) => q.nz >= -0.9));
+    for (const q of Q) if (q.row !== ROW.shop && !(q.flags & FLAG.blank) && lifted) { assert.ok(Math.abs(q.v0 - Math.round(q.v0)) < 1e-6, `${q.v0}`); assert.ok(q.y0 >= ground + rise + SHOP_H - 1e-6); }
+  }
+});
+
+test('where the map knows the shops, no made-up name stands among them', () => {
+  const B = [house(41, 0, 20, { kind: 'shop' }), house(42, 21, 40, { kind: 'shop' }), house(43, 41, 60)], five = Array.from({ length: SHOPS.KNOWN }, (_, i) => ({ x: 1 + i * 4, z: 9, kind: 'shop', name: `Real ${i}` }));
+  giveShops(B, five); const { p, bays } = frontOf(B[1]); assert.ok(bays.length > 2 && bays.every((q) => q.door === BLANK)); assert.deepEqual(p.units[0].shops, []); assert.equal(frontOf(B[2]).bays.length, 0, 'homes stay homes');
+  giveShops(B, five.slice(1)); assert.equal(frontOf(B[1]).bays[0].door, 255, 'a map with hardly any keeps the made-up ones');
+});
+
+test('a front the map draws in pieces still has one doorstep and one line of signs', () => {
+  const b = { id: 51, h: 13, kind: 'shop', pts: [{ x: 0, z: 8 }, { x: 7, z: 8.02 }, { x: 13, z: 8 }, { x: 24, z: 8 }, { x: 24, z: 20 }, { x: 0, z: 20 }] };
+  const p = planWalls(b, buildingLook(b), { street: toStreet, lift: (m) => m.x * 0.1 }), S = p.quads.filter((q) => q.row === ROW.shop); assert.ok(S.length > 1);
+  assert.equal(new Set(S.map((q) => q.y0.toFixed(6))).size, 1); assert.ok(Math.abs(S[0].y0 - 1.2) < 0.02, `${S[0].y0}`);
+});
