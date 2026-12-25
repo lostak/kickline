@@ -139,6 +139,10 @@ try {
   await Promise.all([A, B].map((p) => k(p, () => { const K = window.__kickline, i = setInterval(() => { if (K.got.length) return clearInterval(i); K.crew.land('Kickflip', K.s.pos); }, 600); })));
   for (const p of [A, B]) { await p.waitForFunction(() => window.__kickline.got.length, null, { timeout: 30000 }); const [name, who, same, toast, bubble, inLine, stat] = await k(p, () => window.__kickline.got[0]); assert.equal(name, 'Doubles'); assert.ok(same && inLine && stat >= 1, JSON.stringify([same, inLine, stat])); assert.equal(toast.startsWith(`Doubles with ${who}: the same trick! +`), true, toast); assert.equal(bubble, 'Doubles! Kickflip'); }
 
+  // a high five: rolling along side by side, a hand each, and both phones count it
+  for (const [p, off] of [[A, 0], [B, 1.2]]) await k(p, (off) => { const K = window.__kickline, st = K.level.spot.start, x = st.x + off, z = st.z; K.combo.bail(); window.__pin = setInterval(() => { Object.assign(K.s.pos, { x, y: K.level.world.height(x, z), z }); Object.assign(K.s.vel, { x: 0, y: 0, z: 2 }); K.s.bail = 0; }, 8); }, off);
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.prog.stat('fives') >= 1, null, { timeout: 60000 }); for (const p of [A, B]) await k(p, () => clearInterval(window.__pin));
+
   // options: only the leader has the pickers; members see them read-only
   await A.selectOption('#ptyMode', 'points');
   await A.selectOption('#ptyLen', '1');
@@ -302,6 +306,9 @@ try {
 
   // a third player at phone size: lands in the same park, every party control fits and answers a tap
   // (a third tab of the same browser at phone size: BroadcastChannel only reaches tabs of one profile)
+  // (three games drawn in software on one small machine: the newest once got no turn at all for a minute and was taken for
+  // gone. The first two draw a picture every 1.5 s from here on; everything else in them goes on as ever)
+  for (const p of [A, B]) await k(p, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let last = -1e9; S.render = (...a) => { const t = performance.now(); if (t - last > 1500) { last = t; draw(...a); } }; });
   const C = await ctx.newPage();
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
   await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD

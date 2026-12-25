@@ -11,7 +11,7 @@ export function encodeState(s, t) {
   const f = s.flip ? [r2(an.roll || 0), r2(an.yaw || 0), r2(an.pitch || 0), r3(Math.min(1, s.flip.t / s.flip.dur)), r2(arc.roll || 0), r2(arc.pitch || 0), String(s.flip.spec.name || '').slice(0, 24)] : 0;
   return [
     Math.round(t), r2(s.pos.x), r3(s.pos.y), r2(s.pos.z), r2(s.vel.x), r2(s.vel.y), r2(s.vel.z), r3(s.yaw),
-    (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0) | (s.walk ? 16 : 0) | (s.air && s.air.hippie && !s.grounded ? 32 : 0) | (s.tow ? 64 : 0),
+    (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0) | (s.walk ? 16 : 0) | (s.air && s.air.hippie && !s.grounded ? 32 : 0) | (s.tow ? 64 : 0) | (s.tuck ? 128 : 0),
     r2(s.crouch || 0), r2(s.pushPhase || 0), f,
     s.grind ? [s.grind.name, s.grind.kind === 'slide' ? 1 : 0, r2(s.grind.bal || 0)] : 0,
     s.manual ? [s.manual.name, r2(s.manual.bal || 0)] : 0,
@@ -34,7 +34,7 @@ export function decodeState(a) {
   const dur = num(fdur) > 0 ? fdur : 0.5;
   return {
     t: num(t), pos: { x: num(x), y: num(y), z: num(z) }, vel: { x: num(vx), y: num(vy), z: num(vz) }, yaw: num(yaw),
-    grounded: !!(fl & 1), bail: fl & 2 ? 1 : 0, switchStance: !!(fl & 4), walk: fl & 16 ? {} : null, air: fl & 32 ? { hippie: true, t: 0.3 } : null, tow: fl & 64 ? { t: 1 } : null,
+    grounded: !!(fl & 1), bail: fl & 2 ? 1 : 0, switchStance: !!(fl & 4), walk: fl & 16 ? {} : null, air: fl & 32 ? { hippie: true, t: 0.3 } : null, tow: fl & 64 ? { t: 1 } : null, tuck: !!(fl & 128),
     grab: str(grab) ? { name: str(grab) } : fl & 8 && !lipName ? {} : null,
     lip: lipName ? { name: lipName } : null,
     crouch: num(crouch), pushPhase: num(push),

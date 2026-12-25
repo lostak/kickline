@@ -28,6 +28,10 @@ export const ACHIEVEMENTS = [
   A('flat-10', 'Flatlander', 'Do 10 flatland tricks: get into a manual and go from there.', 'flats', 10, 250),
   A('flat-250', 'Parking Lot Legend', 'Do 250 flatland tricks.', 'flats', 250, 900),
   A('doubles-1', 'In Sync', 'Doubles: land a trick next to a friend as they land theirs.', 'doubles', 1, 200),
+  A('hill-1', 'Hill Bomber', 'A Hill Bomb of 10 meters down or more.', 'hillDrop', 10, 250),
+  A('hill-60', 'Terminal', 'Reach 60 km/h on a hill, and get to the bottom of it.', 'hillTop', 60, 900),
+  A('fives-1', 'Up High', 'High five a friend: roll past them, close.', 'fives', 1, 150),
+  A('fives-100', 'Hand Stings', 'High five friends 100 times.', 'fives', 100, 900),
   A('doubles-50', 'Mirror Image', 'Land 50 doubles.', 'doubles', 50, 900),
   A('grab-50', 'Grabby', 'Land 50 grabs.', 'grabs', 50, 300, 'hat-cap'),
   A('spin-540', 'Five-Forty', 'Land a 540 or bigger.', 'bestSpin', 540, 400),
@@ -152,8 +156,8 @@ export const SELF = [
 export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white', skin: 'skin-4', hair: 'hair-short', dye: 'dye-black' };
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
-const COUNTERS = ['doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
-const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive'];
+const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
+const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;

@@ -8,6 +8,7 @@ import { riderGeo, tint, EYE } from '../rider.js';
 import { lampAll } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
 import { CHALK, DOODLES, strip } from './chalk.js';
+import { Sheet } from './screen.js';
 
 const SEE = 62, ITEM_SEE = 80, BUBBLE_MS = 3600;
 const LIME = 0xc8ff2e;
@@ -230,6 +231,12 @@ export class StoryView {
   // the rain (or Teo's brush) takes the chalk with it over `dur` seconds; false: it is all there again
   washOff(wash, dur = 6) { this.wash = wash ? { t: 0, dur } : null; if (this.chalk && !wash) this.chalk.material.opacity = 0.92; }
   fall(dt) { if (this.wash && this.chalk) { this.wash.t += dt; this.chalk.material.opacity = 0.92 * Math.max(0, 1 - this.wash.t / (this.wash.dur * 0.85)); } }
+  // the sheet on the lot (screen.js), from when it hangs there; what: Reel.at(), or null
+  film(up, what, p) {
+    if (!up) { if (this.sheet) this.sheet.root.visible = false; return; }
+    if (!this.sheet) { this.sheet = new Sheet(this.world); this.root.add(this.sheet.root); }
+    this.sheet.show(what, !!this.dark, p);
+  }
   // the pigeon: on the pavement at home, or a little over head height on the way somewhere
   fly(id, dt, p, ride) {
     const c = this.cast[id], a = ride || { x: c.at[0], z: c.at[1], yaw: c.yaw + 0.5 * Math.sin(this.t * 0.4) }, d = Math.hypot(a.x - p.x, a.z - p.z);
@@ -270,7 +277,7 @@ export class StoryView {
         s.yaw = wrapAngle(s.yaw + Math.sign(e) * Math.min(Math.abs(e), dt * Math.min(3.2, 0.4 + Math.abs(e) * 3)));
       }
       // somebody you talk to at night: enough light on them to see who it is
-      const lit = !!this.dark && o.face === id;
+      const lit = !!this.dark && (o.face === id || !!o.lit);
       if (lit !== !!q.lit) { q.lit = lit; q.sk.root.traverse((m) => { const M = m.material; if (!m.isMesh || !M || !M.emissive || M.isMeshBasicMaterial || M.emissiveMap) return; if (!M.userData.own) M.userData.own = { c: M.emissive.clone(), i: M.emissiveIntensity }; if (lit) { if (M === q.sk.matte) M.emissive.set(this.cast[id].look.skin); else M.emissive.copy(M.color); M.emissiveIntensity = 0.2; } else { M.emissive.copy(M.userData.own.c); M.emissiveIntensity = M.userData.own.i; } }); }
       if (q.kit) {
         // it stands at their elbow, the light going round; or it goes in front of them, if it is one to push
@@ -288,7 +295,7 @@ export class StoryView {
         const age = now - q.said; if (age > BUBBLE_MS || o.talking) this.hush(q);
         else { const k = Math.min(1, age / 140); q.bubble.material.opacity = Math.min(k, (BUBBLE_MS - age) / 500); q.bubble.position.set(0, (q.mark ? 3.35 : 2.8), 0); }
       }
-      q.sk.update({ ...s, time: now / 1000 }, dt, this.world);
+      q.sk.update({ ...s, time: now / 1000, five: o.five ? o.five('@' + id) : null }, dt, this.world);
     }
     const near = (m, r) => (m.position.x - p.x) ** 2 + (m.position.z - p.z) ** 2 < r * r;
     this.items.forEach((m, i) => { if (!m.userData.on) return; m.visible = near(m, ITEM_SEE); m.rotation.y = this.t * 2 + i; });

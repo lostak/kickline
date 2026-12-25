@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pavingPlan, pavingMask, roadbed, PAVE, UNDER_ROAD, ROAD_BEND } from '../src/paving.js';
+import { pavingPlan, pavingMask, roadbed, alongRoads, PAVE, UNDER_ROAD, ROAD_BEND } from '../src/paving.js';
 
 const box = (x0, z0, x1, z1, o = {}) => ({ pts: [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], ...o });
 const street = { hw: 4, pts: [{ x: 0, z: -100 }, { x: 0, z: 100 }] };
@@ -83,4 +83,9 @@ test('flat land, and land with no street on it, costs nothing more', () => {
 test('the ground is drawn with it: the mask in the shader, the finer tiles in the mesh', () => {
   const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
   assert.match(src, /texture2D\(uPave, \(vWp\.xz \+ uPaveR\.x\) \* uPaveR\.y\)/); assert.match(src, /laid\.res\(x0, z0, T,/); assert.match(src, /y - UNDER_ROAD/);
+});
+
+test('along a road: from its edge out to the pad, either side, past a bend too, and nowhere without roads', () => {
+  const by = alongRoads([{ hw: 4, pts: [{ x: 0, z: 0 }, { x: 60, z: 0 }, { x: 60, z: 60 }] }], 5); for (const [x, z, yes] of [[30, 6, 1], [30, -8.5, 1], [30, 12, 0], [68, 30, 1], [50, 30, 0], [62, -6, 1], [-20, 0, 0]]) assert.equal(!!by(x, z), !!yes, `${x},${z}`);
+  assert.ok(!alongRoads()(0, 0));
 });

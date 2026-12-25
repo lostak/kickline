@@ -1,6 +1,7 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
 import { CURB, findCurb } from './curb.js';
+import { hillStep, tucks, windOf } from './hill.js';
 import { NATAS, POST_ID, postNear, postPull, startRate, startSide, natasName } from './natas.js';
 import { FLAT, flatMove, poseNamed } from './flatland.js';
 import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS, HIPPIE_OVER } from './tricks.js';
@@ -101,6 +102,8 @@ export function step(world, s, inp, dt) {
   else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
+  if (!s.grounded || s.bail > 0) s.tuck = false;
+  if (hillStep(s, inp, dt, ev)) startBail(s, ev, 'Speed wobble');
   softEdge(world, s, dt, ev);
   if (inp.ollie && !s.prevOllie) s.ollieAt = s.time;
   s.prevOllie = inp.ollie;
@@ -266,7 +269,8 @@ function groundStep(world, s, inp, dt, ev) {
     const over = p.auto ? p.time >= p.auto : !inp.slide || Math.abs(sp) < 0.8;
     if (over) { s.powerslide = null; s.slideCool = SLIDE_COOLDOWN; ev.push({ type: 'slideEnd', name: p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: p.save ? 100 : 150 }); }
   }
-  sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + 0.004 * sp * sp) * dt);
+  s.tuck = tucks(s, inp, Math.abs(sp), n.y);     // out of the wind (hill.js)
+  sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + windOf(s.tuck) * sp * sp) * dt);
   const drag = s.manual && s.manual.drag; if (drag && Math.abs(sp) > FLAT.slow) sp -= Math.sign(sp) * Math.min(drag * dt, Math.abs(sp) - FLAT.slow);
   // stopped: pushing always goes the way the board points, so you're back to regular
   s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : Math.abs(sp) < 0.05 ? false : s.switchStance;
@@ -292,7 +296,7 @@ function groundStep(world, s, inp, dt, ev) {
     fireBufferedFlip(s);
     s.pos.y += 0.02;
     return;
-  } else { s.charge = 0; s.crouch *= Math.exp(-8 * dt); s.bone = false; }
+  } else { s.charge = 0; s.crouch = s.tuck ? s.crouch + (0.85 - s.crouch) * (1 - Math.exp(-5 * dt)) : s.crouch * Math.exp(-8 * dt); s.bone = false; }
 
   moveGrounded(world, s, n, dt, ev);
 }

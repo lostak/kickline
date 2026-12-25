@@ -48,13 +48,15 @@ export function treeMix(lat, lon) {
   return Math.abs(lat) < 15 ? { palm: 0.3, pine: 0 } : { palm: 0, pine: 0.08 };
 }
 // The kind of one tree: what the map says, else by region (u: 0..1, fixed per tree). A palm's crown is
-// small, so only small crowns in the photo can be palms, and the widest are never conifers.
-export function treeKind(t, mix, u) {
+// small, so only small crowns in the photo can be palms, and the widest are never conifers. street: it stands along a
+// road, where cities plant broad crowns you can walk under (STREET_PINE: the share of the conifers that is left there).
+export const STREET_PINE = 0.15, STREET_TREE = 5;      // STREET_TREE: m from the edge of the road
+export function treeKind(t, mix, u, street = false) {
   if (t.sp) return t.sp;
   if (!mix) return 'broad';
   const r = t.r || 2.4;
   if (r <= 3.2 && u < mix.palm) return 'palm';
-  return r <= 4.2 && u > 1 - mix.pine ? 'pine' : 'broad';
+  return r <= 4.2 && u > 1 - mix.pine * (street ? STREET_PINE : 1) ? 'pine' : 'broad';
 }
 
 // How a tree of a kind stands: stem (m to the crown's middle), crown half-width and half-height, trunk
