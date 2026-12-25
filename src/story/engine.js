@@ -24,6 +24,7 @@ import { atPiece, kitById, read, write } from '../pieces.js';
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
 // (`cut` { x, z, yaw }: you are put there, behind a fade, when that step begins)
 // (a mission's `mood`: the light it is played in, whatever the city's own is)
+// (`reel`: a name for the take, on a step: Pim's camera runs while you skate it, reel.js)
 // and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (the id of a spot or a street spot: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
@@ -31,9 +32,10 @@ export const GROUPS = {
   '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i, '@slappy': /^slappy/i, '@wallplant': /wallplant/i,
   '@hippie': /^hippie jump/i, '@bar': /^over a rail/i,
   '@bench': /^over a bench/i,
+  '@flat': /^(one-foot manual|casper|railstand|handstand|space walk)/i, '@pivot': /^pivot/i,
   '@natas': /^natas spin/i, '@natas720': /^natas spin (720|900|1\d{3})/i,
 };
-export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@hippie': 'A hippie jump', '@bar': 'A rail', '@bench': 'Over a bench', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
+export const GROUP_LABEL = { '@flat': 'Any flatland trick', '@pivot': 'A pivot', '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@hippie': 'A hippie jump', '@bar': 'A rail', '@bench': 'Over a bench', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
 export function meets(trick, goal) {
   if (goal === '@flip') return !!(trick.flips && trick.flips.length);
   const g = GROUPS[goal];

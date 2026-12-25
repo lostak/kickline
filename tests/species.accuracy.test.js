@@ -1,7 +1,7 @@
 // Which tree stands where, and how it stands (src/species.js), and what buildTrees makes of it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { speciesOf, treeHeight, treeMix, treeKind, treeShape, palmGeometry, pineGeometry } from '../src/species.js';
+import { speciesOf, treeHeight, treeMix, treeKind, STREET_PINE, treeShape, palmGeometry, pineGeometry } from '../src/species.js';
 import { Scene3D } from '../src/render.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -19,6 +19,8 @@ test('by region: palms at Venice Beach and in Dubai, none in Oslo or New York; c
   const mix = { palm: 0.4, pine: 0.2 }, n = { palm: 0, pine: 0, broad: 0 };
   for (let i = 0; i < 1000; i++) n[treeKind({ r: 2.4 }, mix, i / 1000)]++;
   assert.deepEqual([n.palm, n.pine], [400, 199]);
+  // along a street: palms as before, conifers a rare thing, and one the map names stays what it is
+  const st = { palm: 0, pine: 0, broad: 0 }; for (let i = 0; i < 1000; i++) st[treeKind({ r: 2.4 }, mix, i / 1000, true)]++; assert.equal(st.palm, 400); assert.ok(Math.abs(st.pine - 200 * STREET_PINE) <= 1, `${st.pine}`); assert.equal(treeKind({ sp: 'pine' }, mix, 0, true), 'pine');
   assert.equal(treeKind({ r: 2.4, sp: 'pine' }, mix, 0), 'pine'); assert.equal(treeKind({ r: 5 }, mix, 0), 'broad'); assert.equal(treeKind({ r: 5 }, mix, 0.99), 'broad'); assert.equal(treeKind({}, null, 0), 'broad');
 });
 

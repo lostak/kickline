@@ -48,7 +48,7 @@ test('whoever leads: steady, waits for you, and is lost only after a while out o
 test('every ride behind somebody can be ridden by a plain rider, without cutting across a wall', () => {
   const h = solidHeights(world); let n = 0;
   for (const m of [...BOOK.missions, ...BOOK.jobs]) for (const st of m.stages) if (st.type === 'follow') { const q = followRide(world, h, new Run({ stages: [st] })); assert.equal(q.why, 'done', `${m.id} ${JSON.stringify(q)}`); assert.ok(q.far < st.lose * 0.6, `${m.id}: never far behind for long (${q.far.toFixed(1)} s)`); n++; }
-  assert.equal(n, 5);
+  assert.equal(n, 7);
 });
 test('the new goals read the names the game really gives', () => {
   for (const [g, yes, no] of [['@stairs', ['Down 5 stairs', 'Up 3 stairs'], ['5 m gap', 'Over a bench']], ['@table', ['Over a lunch table'], ['Over a bench', 'Over a café table']], ['@gap', ['4 m gap', '13 ft gap'], ['3 m drop']], ['@plant', ['Invert', 'Eggplant', 'Fakie Andrecht', 'Ho-Ho'], ['Axle Stall', 'Fastplant']]]) { for (const t of yes) assert.ok(meets({ name: t }, g), t); for (const t of no) assert.ok(!meets({ name: t }, g), t); }

@@ -74,7 +74,7 @@ test('it rains until the last step of the last mission, then the sun comes out; 
   const log = new StoryLog(BOOK, null); for (const c of CHAPTERS.slice(0, 7)) for (const m of c.missions) log.finish(m.id);
   assert.equal(storySky({ next: CHAPTERS[6].missions[0] }).rain, 0); let n = 0;
   for (const m of C.missions) { assert.equal(log.next(), m); assert.ok(storySky({ next: m }).rain > 0.4, m.id); m.stages.forEach((st, i) => { const w = storySky({ run: new Run(m, i), next: m }), last = m.finale && i === m.stages.length - 1; assert.equal(w.rain > 0, !last); assert.equal(w.grey, last ? 0.1 : 1); assert.equal(w.bow, last ? 1 : 0); n++; }); log.finish(m.id); }
-  assert.ok(n > 15 && log.finished); assert.deepEqual(storySky({ next: log.next() }), { rain: 0, grey: 0, bow: 0 }, 'and dry after');
+  assert.ok(n > 15 && log.next() === CHAPTERS[8].missions[0]); assert.deepEqual(storySky({ next: log.next() }), { rain: 0, grey: 0, bow: 0 }, 'and dry after');
   assert.equal(storySky({ run: new Run(M('job-puddles')), next: null }).rain, 0.8); assert.equal(storySky({ run: new Run(M('job-on-the-line')), next: C.missions[5] }).rain, 0);
   assert.equal(storySky({ next: C.missions[0], how: 'clear' }).rain, 0); assert.equal(storySky({ next: null, how: 'rain' }).rain, 0.85); assert.equal(storySky({ shot: { rain: true }, how: 'clear' }).rain, 0.85, 'a picture is as it was drawn'); for (const s of C.ending.shots) assert.ok(s.mood === 'golden' && s.bow > 0.5, 'low sun, or there is no rainbow');
 });

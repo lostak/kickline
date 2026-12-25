@@ -1,4 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
+import { Fives, FIVE } from './highfive.js';
 import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
@@ -318,6 +319,21 @@ crew.onDoubles = (h) => {
   const t = combo.add({ name: h.name, points: h.points }); if (t) sheet.push(g.time, { name: h.name, points: t.points });
   toast(h.same ? `${h.name} with ${h.who}: the same trick! +${fmt(t.points)}` : `${h.name} with ${h.who} +${fmt(t.points)}`, 'good', 2200); sound.goal();
 };
+// high fives (highfive.js): with whoever is in the session, and in story mode with the people standing about
+const fives = new Fives();
+function fiveTick(dt, view) {
+  const all = crew.liveGhosts(level.world), them = all.map((o) => ({ id: o.id, s: o.s })); if (story && story.on && !story.frozen) them.push(...story.standing());
+  for (const id of fives.tick(s, them, g.time, dt)) { if (id[0] !== '@') crew.session.five(id); gotFive(id); }
+  view.five = fives.mine();
+}
+function gotFive(id) {
+  sound.slap(); if (navigator.vibrate) try { navigator.vibrate(25); } catch { /* not allowed */ }
+  if (id[0] === '@') return; prog.add('fives'); if (s.bail > 0) return;
+  const p = crew.session && crew.session.peers.get(id), t = combo.add({ name: 'High Five', points: FIVE.points }); if (t) sheet.push(g.time, { name: 'High Five', points: t.points });
+  toast(`High five with ${p ? p.name : 'a friend'}! +${fmt(t ? t.points : FIVE.points)}`, 'good', 1800);
+}
+crew.five = (id) => fives.pose(id);
+crew.onFive = (id) => { const o = g.view === 'play' && s && level && crew.liveGhosts(level.world).find((q) => q.id === id); if (o && fives.told(id, s, o.s, g.time)) gotFive(id); };
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
 const sound = new Sound().bindPage();
 if (PORTAL) {
@@ -1789,6 +1805,7 @@ addEventListener('hashchange', fromHash);
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
+    five: (id) => fives.pose(id),
     store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), build: buildFor, building: () => !!maker && maker.on, holding: () => tow && tow.car,
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
@@ -1880,6 +1897,7 @@ function frame(now) {
       sound.tick();                                  // renew the loop leases; they fade if frames stop
       // (put somewhere else by the story: the camera starts from there, not from where you were this frame)
       if (story && story.on && story.tick(dt)) view = Object.assign(Object.create(s), { pos: { ...s.pos }, yaw: s.yaw });
+      fiveTick(dt, view);
       if (!(story && story.on && story.camera(dt))) updatePlayCamera(dt, view, inp);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
@@ -1916,6 +1934,7 @@ function frame(now) {
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
       tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal;
+      if (story && story.on) story.shoot(scene.renderer.domElement);
       if (clipper && clipper.on && g.replay) clipper.frame(g.replay.t, g.replay.end);
       if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }
     } else autoCap.light(raw);                       // a skipped draw: the refresh interval itself

@@ -100,6 +100,8 @@ export function pavingMask(quads, R, n = 1024, px = new Uint8Array(n * n)) {
  * there, as fine as the bend asks for, and lies a little lower under the road, where nobody sees it. (What you roll on is the true height, not the mesh.)
  */
 export const UNDER_ROAD = 0.1, ROAD_BEND = 0.03;
+// is this within `pad` m of the edge of a road?
+export const alongRoads = (roads = [], pad = 5) => makeBlocker({ segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad }))) });
 export function roadbed(roads = [], base = null) {
   const seg = (pad) => roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad })));
   const on = makeBlocker({ segs: seg(-0.3) }), by = makeBlocker({ segs: seg(5) });

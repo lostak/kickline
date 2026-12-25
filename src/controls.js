@@ -71,6 +71,10 @@ const M = {
   storyHold: (c) => c.touch ? 'Ride up to the back bumper and hold GRAB' : 'Ride up to the back bumper and hold K',
   storyWall: (c) => c.touch ? 'Ollie straight at the wall, then tap OLLIE again as you get there' : 'Ollie straight at the wall, then tap Space again as you get there',
   storyGreen: (c) => c.touch ? 'SPECIAL by a curb. OLLIE at a wall, and OLLIE again as you reach it' : 'I by a curb. Space at a wall, and Space again as you reach it',
+  storyFlat: (c) => c.touch ? 'Hold GRAB for a manual, then hold POSE with the stick any way' : 'Hold K for a manual, then I with a direction',
+  storyFlatMore: (c) => c.touch ? 'In a manual: POSE with the stick up, down, left or right, and PIVOT' : 'In a manual: I with W, A, S or D for four different ones, and L to pivot',
+  storyCave: (c) => c.touch ? 'Tap WALK, run, then HOP and HOP again in the air' : 'E to step off, run, then Space and Space again in the air',
+  storyDrop: (c) => c.touch ? 'Walk up something taller than your waist, HOP off it, and HOP again in the air' : 'Walk up something taller than your waist, hop off it with Space, and Space again in the air',
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',
 };
 export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }

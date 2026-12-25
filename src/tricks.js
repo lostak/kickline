@@ -265,6 +265,7 @@ export function moveBook() {
   add('On foot', 'the same off something high', ACID_DROP);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
+  rows.push({ group: 'With a friend', input: 'roll past each other, close', name: 'High Five', pts: 250 }, { group: 'With a friend', input: 'land a trick at the same time, side by side', name: 'Doubles', pts: 450 });
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });
   rows.push({ group: 'Doubles', input: 'same flip input twice in one air', name: 'Double / Triple …', pts: 0 });
   return rows;

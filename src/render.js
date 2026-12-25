@@ -2,12 +2,12 @@
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
-import { pavingPlan, pavingMask, roadbed, UNDER_ROAD } from './paving.js';
+import { pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
-import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
+import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import { Weather, WET, rainMesh } from './rain.js';
@@ -1281,8 +1281,8 @@ export class Scene3D {
       this.L.add(new THREE.Mesh(roofGeometry(P.roofs), roofMat));
     }
     if (S.trees && S.trees.length) {
-      const mix = this.treeMix || S.treeMix, byKind = { broad: [], palm: [], pine: [] };
-      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z); byKind[treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1)].push([p, h]); } }
+      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), byKind = { broad: [], palm: [], pine: [] };
+      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z); byKind[treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, street(p.x, p.z))].push([p, h]); } }
       const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 5), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
       const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.palm.length + byKind.pine.length); let ti = 0;
@@ -1328,12 +1328,12 @@ export class Scene3D {
     const trunkMat = matOf('broad');
     const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
-    const S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
+    const street = alongRoads(geo.roads || [], STREET_TREE), S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
     for (let t of T) {
       (this.planted ||= []).push(t);
       // nothing grows in the river: dark water in a photo can pass for a tree top
       if (w.water && w.water(t.x, t.z) > -0.5) continue;
-      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
+      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1, street(t.x, t.z)), to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
       const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring;
@@ -2985,6 +2985,8 @@ export function buildSkater(look = {}) {
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
     if (flatOn && fl.up > 1e-3) for (let i = 0; i < 2; i++) reachFor(i, vHold.set(0.03, DECK + 0.03, i ? 0.24 : -0.24).applyMatrix4(board.matrix), Math.min(1, fl.up * 3.5));
     if (tw > 0) reachFor(1, vT.set(0, TOW.high, TOW.reach), tw);
+    // a hand up for somebody going by (highfive.js), by whichever arm is nearer to them
+    else if (s.five) { root.updateWorldMatrix(false, false); tilt.updateMatrix(); vT.copy(s.five.at).applyMatrix4(mArm.copy(root.matrixWorld).multiply(tilt.matrix).invert()); reachFor(vT.z >= 0 ? 1 : 0, vT, s.five.w); }
     const pushing = pw > 0.001;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], f = footT[i];
@@ -3171,6 +3173,7 @@ function deckPattern(kind, color) {
   x.fillStyle = 'rgba(0,0,0,.75)';
   if (kind === 'checker') for (let i = 0; i < 4; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) x.fillRect(i * 8, j * 8, 8, 8);
   if (kind === 'six') ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { x.fillStyle = q; x.fillRect(0, Math.round(i * 128 / 6), 32, 22); });
+  if (kind === 'film') { x.fillStyle = '#17181f'; x.fillRect(0, 0, 32, 128); x.fillStyle = '#e9ecff'; for (let j = 3; j < 128; j += 8) { x.fillRect(2, j, 3, 4); x.fillRect(27, j, 3, 4); } for (let j = 0; j < 4; j++) { x.fillStyle = color; x.fillRect(8, 2 + j * 32, 16, 28); x.fillStyle = 'rgba(20,22,40,.8)'; x.fillRect(8, 20 + j * 32, 16, 10); x.beginPath(); x.arc(12 + j * 2.6, 18 + j * 32 - (j % 3) * 3, 2.4, 0, 7); x.fill(); } }
   if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
   if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
   if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }

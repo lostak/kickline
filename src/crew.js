@@ -37,6 +37,7 @@ export class Crew {
     this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
     this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {};
+    this.onFive = () => {};                  // a friend says you two high fived (highfive.js)
     this.onDoubles = () => {};               // you and a friend landed a trick together (net/doubles.js)
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
     this.onPick = onPick || (() => {});       // the leader wants to pick a park: show the globe
@@ -193,7 +194,7 @@ export class Crew {
     let code = invite;
     if (!code && visibility === 'private') { const s = await this.b.createSession({ parkKey: place.key, parkName: place.name, lat: place.lat, lon: place.lon, visibility: 'private' }); code = s.invite_code; }
     this.counted = false;
-    this.session = new Session(this.transport(true), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what), onDoubles: (h) => this.onDoubles(h) });
+    this.session = new Session(this.transport(true), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what), onDoubles: (h) => this.onDoubles(h), onFive: (id) => this.onFive(id) });
     this.info = { invite: code, place };
     try { await this.session.join(); } catch (e) { this.session = null; this.toast('Could not join: ' + e.message, 'bad'); return; }
     this.wantLobby(); this.lobbySpot();
@@ -273,7 +274,7 @@ export class Crew {
     if (this.session && this.session.room === room) return;
     this.leave(true);
     this.counted = false;
-    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, friends: true, onChange: (what) => this.changed(what), onDoubles: (h) => this.onDoubles(h) });
+    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, friends: true, onChange: (what) => this.changed(what), onDoubles: (h) => this.onDoubles(h), onFive: (id) => this.onFive(id) });
     this.session = ses; this.info = { party: true, place: p.place };
     try { await ses.join(); } catch (e) { if (this.session === ses) { this.session = null; this.info = null; } this.toast('Could not connect to the party here: ' + e.message, 'bad'); }
     this.render();
@@ -746,7 +747,7 @@ export class Crew {
     }
     // (a rider coasting through a gap in their updates is kept on top of the ground)
     this.lastWorld = world;
-    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.extra ? [...this.liveGhosts(world), this.extra] : this.liveGhosts(world), dt, world);
+    if (this.session && this.scene && this.scene.updateGhosts) { const L = this.liveGhosts(world); for (const o of L) o.s.five = this.five ? this.five(o.id) : null; this.scene.updateGhosts(this.extra ? [...L, this.extra] : L, dt, world); }
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a trick landed: said out loud only with somebody close enough to have landed one too (net/doubles.js)

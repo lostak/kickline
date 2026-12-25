@@ -50,7 +50,7 @@ export class Session {
     this.board = new Map();          // id → { name, best, total } for this session
     this.street = new StreetShare({ id: me.id, clock: () => this.clock() });   // the cars and people everybody sees
     this.builds = new Map(); this.buildText = ''; this.buildAt = 0; this.buildV = 0; this.bests = new Map(); this.buildBest = 0; this.lines = new Map(); this.lineV = 0; this.lineAt = 0; this.lineText = '';      // what the others have built here (pieces.js text), and mine
-    this.doubles = new Doubles(me.id); this.onDoubles = opts.onDoubles || (() => {});      // tricks landed side by side
+    this.doubles = new Doubles(me.id); this.onDoubles = opts.onDoubles || (() => {}); this.onFive = opts.onFive || (() => {});      // tricks landed side by side
     this.jam = null;                 // { start, end, by, scores: Map id → { name, pts }, over }
     this.now = opts.now || (() => Date.now());
     this.onChange = opts.onChange || (() => {});
@@ -121,6 +121,8 @@ export class Session {
       // a friend's best line where they are (ghostline.js reads it, and turns away what it can't)
       if (!this.friends || typeof m.t !== 'string' || !/^[\w-]{40,1500}$/.test(m.t) || !/^[\w-]{0,210}$/.test(m.p ?? '') || typeof m.k !== 'string' || m.k.length > 80 || !scoreOf(m.v)) return;
       this.lines.set(from, [m.v, m.t, m.p || '', m.k]); this.lineV++;
+    } else if (m.type === 'five') {
+      if (m.w === this.me.id && this.peers.has(from)) this.onFive(from);        // they got my hand (highfive.js)
     } else if (m.type === 'land') {
       if (this.peers.has(from)) this.together(this.doubles.hear(from, m, this.clock()));
     } else if (m.type === 'combo') {
@@ -203,6 +205,7 @@ export class Session {
     if (!this.joined || !this.peers.size) return [];
     const { hits, msg } = this.doubles.land(name, this.clock(), x, z); if (msg) this.t.send(msg); for (const h of hits) this.together(h); return hits;
   }
+  five(id) { if (this.joined && this.peers.has(id)) this.t.send({ type: 'five', w: id }); }
   together(h) { const p = h && this.peers.get(h.id); if (!p) return; this.bubble(p, h.same ? `${h.name}! ${h.trick}` : `${h.name}!`, false); this.onDoubles({ ...h, who: p.name }); }
   combo(text, pts) { this.score(this.me.id, this.me.name, pts); this.addFeed({ name: this.me.name, text, pts, self: true }); if (this.joined) this.t.send({ type: 'combo', text, pts }); }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, react: true, self: true }); if (this.joined) this.t.send({ type: 'react', e }); }

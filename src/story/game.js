@@ -17,6 +17,8 @@ import { storySky } from './sky.js';
 import { Been, beenFrom, canJump } from './been.js';
 import { landing } from '../teleport.js';
 import { pocketAt } from '../pocketspots.js';
+import { Reel, framed } from './reel.js';
+import { snap } from './screen.js';
 import { StoryBus, atBay } from './storybus.js';
 import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
 
@@ -37,7 +39,7 @@ export { atBay };
 const named = (id) => CAST[id].the || CAST[id].name;
 
 export class StoryGame {
-  constructor(d) { this.d = d; this.coach = new StoryBus(); this.log = new StoryLog(BOOK, d.store.get('story', null)); this.on = false; this.gifts(); addStyles(); }
+  constructor(d) { this.d = d; this.coach = new StoryBus(); this.reel = new Reel(); this.filmT = 0; this.log = new StoryLog(BOOK, d.store.get('story', null)); this.on = false; this.gifts(); addStyles(); }
   // gear already earned is unlocked again if the Locker's save was lost
   gifts() {
     const { log, d } = this, give = (id) => d.prog.best('story-' + id, 1);
@@ -113,6 +115,26 @@ export class StoryGame {
   weather(how) {
     const now = !!this.newSky, c = this.cine; this.newSky = false;
     return { ...storySky({ shot: c && c.shots[Math.min(Math.max(0, c.i), c.shots.length - 1)], run: this.run, next: this.log.next(), how }), now };
+  }
+
+  // Pim's camera (reel.js): right after the game's picture is drawn
+  shoot(canvas) {
+    const { run, reel } = this, tag = run && !run.over && run.live && !this.frozen && run.st.reel;
+    if (!tag) { if (this.on && reel.on && !this.frozen) reel.stop(); return; }
+    reel.roll(tag, run.t, () => {
+      const q = run.st.type === 'follow' && run.rider(); if (!q) return snap(canvas);
+      const c = this.d.scene.camera, v = c.position.clone(), W = canvas.width, H = canvas.height, me = this.d.s().pos, y = this.world.height(q.x, q.z), on = (x, y, z) => { v.set(x, y, z).project(c); return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, z: v.z }; };
+      const foot = on(q.x, y, q.z), head = on(q.x, y + 1.8, q.z), you = on(me.x, me.y + 1, me.z); return foot.z > 1 || foot.x < 0 || foot.x > W ? null : snap(canvas, framed(W, H, foot, head, you.z > 1 ? null : you.x));
+    });
+  }
+  // who is standing about near enough to high five (highfive.js): not whoever you are riding with, and nobody without hands
+  standing() { if (!this.view) return []; const L = []; for (const [id, q] of this.view.people) if (q.sk.root.visible && !q.riding && q.s.walk) L.push({ id: '@' + id, s: q.s }); return L; }
+  // the sheet: the ending's own film, what the camera sees while it runs, and otherwise at night whatever was filmed, over and over
+  showing(dt, p) {
+    const { cine: c, reel, log } = this, q = c && c.shots[Math.min(Math.max(0, c.i), c.shots.length - 1)]; this.filmT += dt;
+    if (q && q.film && this.film !== q.film) { this.film = q.film; this.filmT = 0; } else if (!c) this.film = null;
+    const live = this.run && this.run.st.reel === 'you' && reel.pics('you').at(-1), on = this.film ? reel.at(this.film, this.filmT) : live ? { pic: live } : this.view.dark ? (reel.count && log.has('saturday-night') ? reel.at('all', this.filmT, true) : { card: true }) : null;
+    this.view.film(log.has('dont-look-round'), on, c ? { x: 75.5, z: 170 } : p);
   }
 
   // where people wait for the mission that is up next, when that isn't at home
@@ -383,7 +405,8 @@ export class StoryGame {
     if (this.run && this.rival && !this.cutting) this.lead(this.run);
     if (this.run && this.crew && !this.fading) this.follow(dt);
     const riders = this.riders;
-    if (this.view) view.update(dt, p, { marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
+    if (this.view) view.update(dt, p, { five: this.d.five, marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, lit: !!(this.cine && this.cine.shots[Math.min(Math.max(0, this.cine.i), this.cine.shots.length - 1)].lit), face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
+    if (this.view) this.showing(dt, p);
     if ((this.hudT -= dt) <= 0) this.hud();
     this.pointer();
     const j = this.jumped; this.jumped = false; return j;
