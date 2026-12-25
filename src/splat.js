@@ -8,7 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { rain } from './erosion.js';
 
-export const SPLAT = { N: 256, SIZE: 1.6, BIG: 3.3, NEAR: [16, 75], DEEP: 0.022, EDGE: 0.16 };      // points; metres a tile; the larger look; seen from .. to m off; how high the relief stands (m); how sharp the change is
+export const SPLAT = { N: 256, SIZE: 1.6, BIG: 7.3, NEAR: [16, 75], DEEP: 0.022, EDGE: 0.16 };      // points; metres a tile; the larger look; seen from .. to m off; how high the relief stands (m); how sharp the change is
 export const LAYERS = ['grass', 'soil', 'gravel', 'sand'];
 
 /** The tile: 4 bytes a point, each layer spread over 0..255 with its middle at 128. A bit at a time (a generator) */
@@ -56,7 +56,7 @@ export const SPLAT_GLSL = `
 uniform sampler2D uSplat; float kRelief = 0.0;
 vec4 kMixed(vec4 share, vec4 high) { vec4 s = share + 0.55 * high - 9.0 * step(share, vec4(0.001)), b = max(s - max(max(s.x, s.y), max(s.z, s.w)) + ${f(SPLAT.EDGE)}, 0.0); return b / (b.x + b.y + b.z + b.w); }
 vec3 kSplat(vec4 share, vec2 p, float near) {
-  vec4 a = texture2D(uSplat, p / ${f(SPLAT.SIZE)}), b = texture2D(uSplat, mat2(0.8, 0.6, -0.6, 0.8) * p / ${f(SPLAT.BIG)}), h = 0.68 * a + 0.32 * b;
+  vec4 a = texture2D(uSplat, p / ${f(SPLAT.SIZE)}, -1.6), b = texture2D(uSplat, mat2(0.8, 0.6, -0.6, 0.8) * p / ${f(SPLAT.BIG)}, -1.6), h = a * vec4(0.55, 0.8, 0.88, 0.85) + b * vec4(0.45, 0.2, 0.12, 0.15);      // (tufts of a hand's width in the grass; large stones would look like slabs)
   vec4 w = kMixed(share, h); float v = dot(w, h) - 0.5, t = dot(w, b) - 0.5;
   kRelief = max(0.0, near * 3.0 - 2.0) * ${f(SPLAT.DEEP)} * dot(w, a * vec4(0.6, 0.7, 1.0, 0.35));
   // grass is yellower at its tips, soil darker in its hollows, every stone its own gray
