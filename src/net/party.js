@@ -21,7 +21,7 @@ import { newGame, report, expire, drop, standings, cleanGame, phaseMs, canGo, MI
 export const PARTY_MAX = 8;
 export const LENGTHS = [0, 1, 2, 3, 5, 10];          // minutes; 0 = no time limit
 export const MODES = {
-  free: { name: 'Free skate', short: 'Free skate', desc: 'Just skate together. Points are tallied for fun.', unit: 'pts' },
+  free: { name: 'Free skate', short: 'Free skate', desc: 'Just skate together. Points are tallied for fun, and tricks landed side by side pay Doubles.', unit: 'pts' },
   points: { name: 'Most points', short: 'Points', desc: 'Every banked combo adds up. Highest total wins.', unit: 'pts' },
   line: { name: 'Best line', short: 'Best line', desc: 'Only your single best banked combo counts.', unit: 'pts' },
   tricks: { name: 'Trick hunt', short: 'Trick hunt', desc: 'Most different tricks landed in banked combos.', unit: 'tricks' },
