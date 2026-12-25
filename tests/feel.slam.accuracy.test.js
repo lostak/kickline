@@ -11,7 +11,7 @@ const w = createWorld();
 const DT = 1 / 120;
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} ${a} vs ${b} (±${tol})`);
 const wp = (o) => o.getWorldPosition(new THREE.Vector3());
-const headOf = (sk) => sk.parts.torso.children.find((m) => m.geometry && m.geometry.type === 'SphereGeometry' && Math.abs(m.position.y - 0.7) < 1e-6);
+const headOf = (sk) => sk.parts.head;
 
 // ride at `speed` along +z (or fakie along -z), then slam; draw at 60 fps with physics at 120 Hz
 function slamAt(speed, fakie = false) {

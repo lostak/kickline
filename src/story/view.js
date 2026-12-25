@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { fuse } from '../fuse.js';
 import { buildSkater, nameTag, speechBubble } from '../render.js';
+import { riderGeo, EYE } from '../rider.js';
 import { lampAll } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
 import { CHALK, DOODLES, strip } from './chalk.js';
@@ -85,17 +86,16 @@ function cart(p) {
 // mouth that moves with the words, hair under the hat. The head faces +x.
 const dot = (r, hex, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45 })); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
 function face(sk, look) {
-  const torso = sk.parts.torso, head = torso.children.find((c) => c.position.y === 0.7), g = new THREE.Group(); g.position.y = 0.7;
-  head.material.color.set(look.skin);                             // (the hands and neck share it)
-  const eyes = [-1, 1].map((z) => { const e = new THREE.Group(); e.position.set(0.1, 0.004, z * 0.042); e.add(dot(0.021, 0xf7f4ee, 0, 0, 0, 0.55, 1.1, 1), dot(0.0125, 0x1b1a22, 0.0075, 0, 0, 0.6, 1.15, 1)); g.add(e); return e; });
+  const g = new THREE.Group();
+  sk.skin.color.set(look.skin);                             // (the hands and neck share it)
+  const eyes = [-1, 1].map((z) => { const e = new THREE.Group(); e.position.set(EYE.x - 0.0035, EYE.y, z * EYE.z); e.add(dot(0.02, 0xf7f4ee, 0, 0, 0, 0.55, 0.66, 1), dot(0.0095, 0x1b1a22, 0.0085, -0.0005, 0, 0.45, 1.05, 1)); g.add(e); return e; });
   const brows = [-1, 1].map((z) => { const b = dot(0.024, look.hair, 0.106, 0.036, z * 0.044, 0.35, 0.22, 1); b.rotation.x = z * (look.brow || 0); g.add(b); return b; });
-  g.add(dot(0.017, look.skin, 0.115, -0.022, 0, 0.9, 1.05, 0.85));
+  g.add(new THREE.Mesh(riderGeo.nose(), sk.skin));
   const mouth = dot(0.026, 0x5a2320, 0.098, -0.063, 0, 0.4, 0.2, 1); g.add(mouth);
-  const hair = dot(0.124, look.hair, -0.036, 0.008, 0, 0.92, look.long ? 1.45 : 0.98, 1.02); if (look.long) hair.position.y = -0.03; g.add(hair);
-  if (look.beard) g.add(dot(0.075, look.hair, 0.045, -0.085, 0, 0.8, 0.75, 1));
-  if (look.beard) mouth.position.x = 0.106;
+  g.add(new THREE.Mesh(riderGeo.hair(look.long), new THREE.MeshStandardMaterial({ color: look.hair, roughness: 0.9 })));
+  if (look.beard) g.add(new THREE.Mesh(riderGeo.beard(), new THREE.MeshStandardMaterial({ color: look.hair, roughness: 0.95 })));
   if (look.glasses) for (const z of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0045, 6, 18), new THREE.MeshStandardMaterial({ color: 0x17171c, roughness: 0.3 })); r.position.set(0.116, 0.003, z * 0.043); r.rotation.y = Math.PI / 2; g.add(r); }
-  torso.add(g);
+  sk.parts.head.add(g);
   return { eyes, mouth, brows, blink: Math.random() * 3 };
 }
 
@@ -141,7 +141,7 @@ export class StoryView {
   person(id) {
     let q = this.people.get(id);
     if (!q) {
-      const c = this.cast[id], sk = buildSkater({ deck: c.look.deck }); sk.setGear(lookOf(c.look)); const f = face(sk, c.look);
+      const c = this.cast[id], sk = buildSkater({ deck: c.look.deck, face: false }); sk.setGear(lookOf(c.look)); const f = face(sk, c.look);
       lampAll(sk.root); fuse(sk.root); this.root.add(sk.root);
       const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag); if (c.size) sk.root.scale.setScalar(c.size);
       const a = this.at(id), s = createSkater(this.world, { x: a.x, z: a.z, yaw: a.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };

@@ -44,7 +44,7 @@ test('a fused rider is the loose one, vertex for vertex, in every pose', () => {
   const casting = new Set(parts.filter((p) => p.casts).flatMap((p) => [].concat(p.o.material)));
   const F = fuse(sk.root);
   assert.equal(F.parts.length, parts.length);
-  assert.ok(draws === 43 && F.meshes.length === 11, `${draws} draws are now ${F.meshes.length}`);
+  assert.ok(draws === 46 && F.meshes.length === 11, `${draws} draws are now ${F.meshes.length}`);
   const poses = [state(), state({ yaw: 2.2, vel: { x: 5, y: 0, z: 2 } }), state({ grounded: false, pos: { x: 813, y: 4.4, z: -454 }, vel: { x: 1, y: 2, z: 6 }, air: { t: 0.2, popped: true, spin: 0 } }), state({ bail: 1, vel: { x: 1, y: 0, z: 2 } })];
   for (const [i, s] of poses.entries()) {
     if (i === 1) sk.setGear({ hat: { id: 'none', color: null } });          // bare head

@@ -3,6 +3,7 @@ import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { fuse, disposeFused } from './fuse.js';
+import { riderGeo, hatKind, lookYaw } from './rider.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -2286,8 +2287,6 @@ const WHEEL_GEO = (() => {
   for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; pts.push(new THREE.Vector2(0.008 + 0.024 * Math.max(0, Math.cos(a)) ** 0.5, 0.018 * Math.sin(a))); }
   return new THREE.LatheGeometry(pts, 14).rotateZ(Math.PI / 2);
 })();
-const SHOE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.75, 1); return g; })();
-const SOLE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.054, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.22, 1.02); return g; })();
 
 // How far a rider leans into a carve (radians, + = toward the turn centre on the +yaw side):
 // the angle that balances the turn's sideways pull (v·ω) against gravity, softened to half because
@@ -2396,6 +2395,7 @@ export function stepSlam(sl, dt, world, g = 12.5) {
 export const WALL_TILT = 1.22;
 export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(WALL_TILT), z: w.z * Math.sin(WALL_TILT) }; }
 
+export const HEAD_V = 7, HEAD_A = 60;                           // rad/s, rad/s²: how fast a head turns
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
@@ -2435,39 +2435,36 @@ export function buildSkater(look = {}) {
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
+  const add = (to, geo, mat, casts = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = casts; to.add(m); return m; };   // (shapes: rider.js)
   const legs = [];
   for (const z of [-0.1, 0.1]) {
     const hip = new THREE.Group(); hip.position.set(0, 0.86, z);
-    const th = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, THIGH - 0.08, 4, 8), pants); th.position.y = -THIGH / 2; th.castShadow = true; hip.add(th);
+    add(hip, riderGeo.thigh(), pants);
     const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
-    const sn = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, SHIN - 0.06, 4, 8), pants); sn.position.y = -SHIN / 2; sn.castShadow = true; knee.add(sn);
+    add(knee, riderGeo.shin(), pants);
     const foot = new THREE.Group(); tilt.add(foot);
-    const sh = new THREE.Mesh(SHOE_GEO, shoe); sh.position.set(0, 0.042, 0.03); sh.castShadow = true; foot.add(sh);
-    const so = new THREE.Mesh(SOLE_GEO, sole); so.position.set(0, 0.011, 0.03); foot.add(so);
+    add(foot, riderGeo.shoe(), shoe); add(foot, riderGeo.sole(), sole, false);
     body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
-  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 4, 10), hoodie); chest.position.y = 0.3; chest.scale.z = 1.25; chest.castShadow = true; torso.add(chest);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 8), skin); neck.position.y = 0.6; torso.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), skin); head.position.y = 0.7; head.scale.set(0.95, 1.08, 0.92); head.castShadow = true; torso.add(head);
-  // hood bunched behind the neck plus a ribbed hem make the hoodie read as one
-  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.045, 8, 14, Math.PI * 1.2), hoodie);
-  hood.rotation.set(Math.PI / 2, 0, Math.PI * 0.9); hood.position.set(-0.03, 0.58, 0); hood.castShadow = true; torso.add(hood);
-  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 12), hoodie); hem.scale.z = 1.25; hem.position.y = 0.05; torso.add(hem);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), pants); belt.scale.z = 1.25; belt.position.y = 0.01; torso.add(belt);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), beanie); cap.position.y = 0.72; torso.add(cap);
+  add(body, riderGeo.seat(), pants).position.y = 0.86;
+  add(torso, riderGeo.hoodie(), hoodie); add(torso, riderGeo.strings(), sole, false); add(torso, riderGeo.neck(), skin);
+  // the head turns on the neck (lookYaw); hair, brows and pupils share the grip tape's black, eyes the soles' white
+  const head = new THREE.Group(); head.position.y = 0.722; torso.add(head);
+  add(head, riderGeo.skull(), skin);
+  if (look.face !== false) { add(head, riderGeo.nose(), skin, false); add(head, riderGeo.whites(), sole, false); add(head, riderGeo.dark(), grip); }
+  const hats = {};
+  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie); if (k === 'helmet') add(h, riderGeo.straps(), grip, false); }
   // arms: shoulder -> upper arm -> elbow -> forearm -> hand, posed every frame by a spring toward a
   // target pose (riding, carving, pushing, air, flips, grinds, grabs), so they follow through and settle
   // instead of snapping. arms[0] is on the tail side, arms[1] on the nose side.
   const arms = [];
   for (const z of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(0, 0.5, z * 0.2);
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), hoodie); sh.castShadow = true; arm.add(sh);
-    const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.2, 4, 8), hoodie); up.position.y = -0.15; up.castShadow = true; arm.add(up);
+    add(arm, riderGeo.upperArm(), hoodie);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; arm.add(elbow);
-    const fo = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 4, 8), hoodie); fo.position.y = -0.13; fo.castShadow = true; elbow.add(fo);
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.04, 10), hoodie); cuff.position.y = -0.255; elbow.add(cuff);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), skin); hand.position.y = -0.31; hand.scale.set(0.9, 1.15, 0.7); hand.castShadow = true; elbow.add(hand);
+    add(elbow, riderGeo.foreArm(), hoodie);
+    const hand = add(elbow, riderGeo.hand(z), skin); hand.position.y = -0.31;
     arm.userData = { elbow, hand, side: z };
     torso.add(arm); arms.push(arm);
   }
@@ -2500,6 +2497,7 @@ export function buildSkater(look = {}) {
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
+  let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
   const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.68, 0.04);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
@@ -2664,6 +2662,15 @@ export function buildSkater(look = {}) {
       body.position.z *= 1 - walkW;
       torso.rotation.x *= 1 - walkW; torso.rotation.y = torso.rotation.y * (1 - walkW) + Math.sin(th) * 0.12 * Math.min(1, hvW) * walkW;
       torso.rotation.z += (-0.04 - 0.12 * runK - 0.35 * climbW - torso.rotation.z) * walkW;
+    }
+    // ---- head: the eyes go where you're going while the body stands across the board, and stay level when you crouch
+    {
+      const lk = bailT > 0 || (s.lip && plant) ? 0 : walkW > 0.5 ? 1 : Math.min(1, hvW / 1.5);
+      const want = lookYaw(body.rotation.y + torso.rotation.y, mir, lk), e = want - headA;
+      if (dt > 0) { headV += Math.max(-HEAD_A * dt, Math.min(HEAD_A * dt, Math.sign(e) * Math.min(HEAD_V, 12 * Math.abs(e), Math.sqrt(2 * HEAD_A * Math.abs(e))) - headV)); headA += headV * dt; }
+      head.quaternion.setFromEuler(eHead.set(-torso.rotation.x * 0.7, 0, -torso.rotation.z * 0.75)).multiply(qz.setFromAxisAngle(up, headA));
+      if (s.grab || s.flip) lookDown += (0.35 - lookDown) * Math.min(1, dt * 8); else lookDown *= Math.exp(-6 * dt);     // an eye on the board
+      if (lookDown > 1e-3) head.rotateZ(-lookDown);
     }
     // ---- arms: pick a target pose, then let the springs carry them there ----
     if (lastYaw === null) lastYaw = s.yaw;
@@ -2864,10 +2871,10 @@ export function buildSkater(look = {}) {
     if (look.wheels) paint(wheelMat, look.wheels);
     for (const [m, k] of [[hoodie, 'hoodie'], [pants, 'pants'], [shoe, 'shoes']]) if (look[k]) paint(m, look[k]);
     if (look.hat) {
-      cap.visible = !!look.hat.color;
+      const kind = hatKind(look.hat); for (const k in hats) hats[k].visible = k === kind;
+      beanie.roughness = kind === 'helmet' ? 0.35 : kind === 'crown' ? 0.3 : 0.8; beanie.metalness = kind === 'crown' ? 0.7 : 0;
       const c = look.hat.color === 'deck' ? (look.deck ? look.deck.color : deckCol) : look.hat.color;
       if (c) { beanie.color.set(c); beanie.emissive.set(c); beanie.emissiveIntensity = look.hat.glow || 0; }
-      cap.scale.set(1, look.hat.id === 'hat-helmet' ? 1.15 : 1, 1);
     }
   }
   function startSlam(s) {
@@ -2881,7 +2888,7 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
-  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, legs, arms, wheels, trucks }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, legs, arms, wheels, trucks }, skin, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)
