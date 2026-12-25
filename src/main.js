@@ -36,6 +36,7 @@ import { route, submitFor } from './keys.js';
 import { keepTaps } from './taps.js';
 import { landing } from './teleport.js';
 import { AreaMap } from './areamap.js';
+import { PocketTour } from './pocketspots.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
@@ -562,9 +563,29 @@ function endDaily() {
   portalBreak();
 }
 
+// ---------------- street spots (pocketspots.js): find them, make them yours ----------------
+let tour = null;
+function tourAt() {
+  const list = level.world.pockets; if (!list || g.mode === 'daily') { tour = null; return; }
+  if (!tour || tour.list !== list || tour.prog !== prog) tour = new PocketTour(list, prog);
+  const c = tour.at(s.pos.x, s.pos.z); if (!c) return;
+  const p = c.here;
+  if (!(story && story.on)) $('hSpot').textContent = p ? p.name : level.spot.name;
+  if (!p) return;
+  const n = prog.stat('pockets'), all = list.length;
+  if (c.found) { toast(`Found ${p.name} · ${n} of ${all} street spots`, 'good', 2600); sound.goal(); saveProgress(); syncProgress(); }
+  if (prog.d.pockets[p.id] !== 2 && !(story && story.run)) { clearTimeout(tourTip); tourTip = setTimeout(() => { if (tour && tour.here === p && prog.d.pockets[p.id] !== 2) toast(`Make it yours: ${p.goal.label.toLowerCase()}`, '', 3600); }, c.found ? 2700 : 300); }
+}
+let tourTip = 0;
+function owned(p) {
+  if (!p) return;
+  const n = prog.stat('owned'); toast(`${p.name} is yours · ${n} of ${tour.list.length}`, 'good', 3000); sound.goal(); saveProgress(); syncProgress();
+}
+
 // ---------------- events → score ----------------
 function handle(evs) {
   for (const ev of evs) {
+    if (tour && tour.here) owned(tour.event(ev, { rail: s.grind && s.grind.rail, y: s.pos.y }));
     if (tut && tut.event(ev)) tutDone();
     if (firstTip && ev.type === 'land' && ev.air && (ev.air.flips.length || ev.air.grabs.length)) tipOff();
     prog.event(ev);
@@ -632,6 +653,7 @@ function banked(res) {
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'bank', count: res.count });
   noteLine(res);
+  if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
 }
@@ -900,7 +922,7 @@ function openArea() {
   closeAll(); stopReplay(); open('area');
   $('areaTitle').textContent = level.key === 'city' ? 'Kickline City' : level.spot.name || level.name;
   areaNote();
-  const show = () => area.open({ world: level.world, geo: level.geo, town: level.town, spot: level.spot, city: level.key === 'city', me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, riders: crew.session ? scene.ghostSpots() : [], mark: g.check });
+  const show = () => area.open({ world: level.world, geo: level.geo, town: level.town, spot: level.spot, city: level.key === 'city', me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, riders: crew.session ? scene.ghostSpots() : [], mark: g.check, found: prog.d.pockets });
   show();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!$('area').classList.contains('hide')) area.soon(); });
 }
@@ -1526,7 +1548,7 @@ function frame(now) {
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
       replays.push(snapRide(view, g.time));            // the last few seconds, for an instant replay (Z)
       banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
-      updateLine(dt);
+      updateLine(dt); tourAt();
       g.sessionT += dt;
       if (g.daily && !g.daily.over) {
         g.daily.t -= dt;
@@ -1587,4 +1609,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get prog() { return prog; }, get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };

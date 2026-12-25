@@ -25,6 +25,7 @@ import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } fro
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { Cells } from './cells.js';
+import { spotMesh, spotMaterial } from './spotview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 export const COLORS = {
@@ -1358,9 +1359,11 @@ export class Scene3D {
   // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
   // frame once the spot is on screen: each brings shaders to compile, and all at once they held up the first picture.
   buildTown(town) {
-    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture'].map((f) => () => this[f](town));
+    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture', 'buildPockets'].map((f) => () => this[f](town));
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
   }
+  // the street spots between the parks (pocketspots.js)
+  buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   raiseTown() {
     const had = this.L.children.length;
     this.townSteps.shift()();
@@ -1755,7 +1758,7 @@ export class Scene3D {
       const path = new THREE.CurvePath();
       for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
       if (r.loop) path.add(new THREE.LineCurve3(pts[pts.length - 1], pts[0]));
-      const segs = Math.max(2, Math.min(200, Math.ceil(path.getLength() * 2)));
+      const segs = pts.length === 2 && !r.loop ? 1 : Math.max(2, Math.min(200, Math.ceil(path.getLength() * 2)));
       (r.kind === 'rail' ? glowG : steelG).push(new THREE.TubeGeometry(path, segs, radius, r.street ? 6 : 8, false));
       if (r.kind === 'rail') {
         // posts at each end (and along long street handrails)
