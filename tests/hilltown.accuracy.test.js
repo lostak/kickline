@@ -82,7 +82,7 @@ test('what is only looked at: steps that follow the slope, and a bridge that hol
 });
 
 test('on the menu everywhere, first of the fun maps in the app, and no name is taken twice', async () => {
-  const g = offlineGroups([...MADE, ...buildSpots()]); assert.equal(g.fun[0].id, 'fogline'); assert.ok(!g.parks.some((p) => p.id === 'fogline')); assert.ok(!buildSpots().some((s) => madePlace(s.id))); assert.equal(madePlace('harbor-plaza'), null);
+  const g = offlineGroups([...MADE, ...buildSpots()]); assert.match(g.fun[0].id, /^town-\d+$/); assert.equal(g.fun[1].id, 'fogline'); assert.ok(!g.parks.some((p) => p.id === 'fogline')); assert.ok(!buildSpots().some((s) => madePlace(s.id))); assert.equal(madePlace('harbor-plaza'), null);
   for (const m of MADE) { assert.ok(m.name && m.kind && m.blurb && !/\b[A-Z] key\b|press/i.test(m.blurb)); assert.equal(typeof await m.load(), 'function'); }
 });
 

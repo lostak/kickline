@@ -74,7 +74,7 @@ test('what is only looked at: mesas past the last house, cactus arms that go up,
 });
 
 test('on the menu with the fun maps, and the same place whatever the device', () => {
-  const g = offlineGroups([...MADE, ...buildSpots()]); assert.ok(g.fun.slice(0, 2).some((p) => p.id === 'dryfork')); assert.equal(madePlace('dryfork').name, DRY.name);
+  const g = offlineGroups([...MADE, ...buildSpots()]); assert.ok(g.fun.slice(0, 3).some((p) => p.id === 'dryfork')); assert.equal(madePlace('dryfork').name, DRY.name);
   const L = town(); assert.equal(L.spot.id, 'dryfork'); assert.equal(L.buildings.length, dryPlan().buildings.length); assert.equal(L.surround.water, null); assert.equal(buildDry({ far: 800 }).buildings.length, L.buildings.length);
 });
 

@@ -29,12 +29,19 @@ export const MADE_LAND = {
     { R: 26000, n: 257, seed: 5, h: (x, z) => { const d = Math.hypot(x, z); return (200 + 2100 * ridges(x / 8200, z / 8200, 61)) * smooth(5000, 17000, d + 3000 * (noise(x / 6000, z / 6000, 3) - 0.5)); }, drops: 0.8, crumble: 1, slope: 0.85 }] },
 };
 
+/** Which of them a place has. The town of the day (newtown.js) gets a range of its own every day, far off or near, high or low */
+export function landSpec(id) {
+  if (Object.hasOwn(MADE_LAND, id)) return MADE_LAND[id]; const m = /^town-(\d+)$/.exec(id || ''); if (!m) return null;
+  const n = +m[1], a = cell(n, 1, 91), b = cell(n, 2, 91), c = cell(n, 3, 91), wide = 5200 + 4200 * a, tall = 260 + 1900 * b * b, from = 1600 + 3600 * c, gap = cell(n, 4, 91) * 6.283;      // (and open country on one side)
+  return { r0: 1290, haze: 0, band: 0.03, reach: 1700, low: [0.14, 0.165, 0.075], squares: [{ R: 24000, n: 257, seed: 100 + n, h: (x, z) => { const d = Math.hypot(x, z), open = 0.5 + 0.5 * Math.cos(Math.atan2(z, x) - gap); return (40 + tall * ridges(x / wide, z / wide, 200 + n)) * smooth(from, from + 9000, d) * (1 - 0.85 * open * open); }, drops: 0.8, crumble: 1, slope: 0.85 }] };
+}
+
 /** The new land on top of what a made place knows of its own (base(x, z), m against the park), which stands `sea` m above the water */
 export const lieOf = (flat, base, sea) => (base ? { ...flat, sea: flat.sea + sea, at: (x, z) => { const near = Math.max(base(x, z), -sea), k = 1 - smooth(1600, 3200, Math.hypot(x, z)); return near * k + (sea ? -sea * (1 - k) : 0) + flat.at(x, z); } } : flat);
 
 /** The grids of one of them, for hills.js landOf, a bit at a time. fine: 1, or 2 for half the points each way (Low) */
 export function* madeLand(key, fine = 1) {
-  const M = MADE_LAND[key], out = [];
+  const M = landSpec(key), out = [];
   for (const S of M.squares) {
     const n = Math.round((S.n - 1) / fine) + 1, step = (2 * S.R) / (n - 1), g = new Float32Array(n * n);
     for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) g[j * n + i] = S.h(-S.R + i * step, -S.R + j * step); if (j % 6 === 5) yield; }

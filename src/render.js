@@ -28,7 +28,7 @@ import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { hillsMaterial, horizon, landOf } from './hills.js';
-import { MADE_LAND, madeLand, lieOf } from './madeland.js';
+import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky } from './sun.js';
@@ -760,7 +760,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = null; this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!MADE_LAND[this.landDue]) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = null; this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
@@ -1163,7 +1163,7 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo); return; }
+    if (level.geo.view === 'none') return; if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo); return; }
     const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
     this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
     if (this.farRing) this.farRing.position.y = sea - 0.6;
@@ -1199,13 +1199,15 @@ export class Scene3D {
     if (!r.value) return 0; const n = await this.raiseHills(r.value, (this.landOff || 0) - 0.8); if (n && this.farRing && !S.water) this.farRing.visible = false; return n;
   }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
+  // how long a frame may work on what can wait, ms: more where frames take long anyway, or it would never arrive there
+  share() { const now = performance.now(), v = Math.min(10, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
   growLand() {
-    if (!this.landWork) { const key = this.landDue, M = MADE_LAND[key], low = this.settings.quality === 'low', L = this.L, self = this; this.landWork = (function* () {
+    if (!this.landWork) { const key = this.landDue, M = landSpec(key), low = this.settings.quality === 'low', L = this.L, self = this; this.landWork = (function* () {
       const grids = yield* madeLand(key, low ? 2 : 1), base = self.world.far, flat = landOf(grids); if (!flat) return;
       const land = lieOf(flat, base, M.sea || 0), got = yield* horizon(land, { r0: M.r0, haze: M.haze, quality: self.settings.quality, lat: 38, month: 6, low: M.low, rock: M.rock, dry: !!M.strata, near: M.near || 0, water: !!M.sea });
       if (got && self.L === L) { if (M.reach) { self.reach = M.reach; self.lookFar(); } self.raiseHills(got, base ? -0.8 : -1, M.strata ? BANDS : null, M.band).then((n) => { const old = n && L.getObjectByName('mesas'); if (old) old.visible = false; }); }
     })(); }
-    const now = performance.now(), end = now + Math.min(10, Math.max(3.5, 0.08 * (now - (this.landAt || now)))); this.landAt = now; let r; do r = this.landWork.next();   // (a slow phone gets a twelfth of its frame, so it still arrives)
+    const end = performance.now() + this.share(); let r; do r = this.landWork.next();
     while (!r.done && performance.now() < end); if (r.done) { this.landWork = null; this.landDue = ''; }
   }
   async raiseHills({ pos, nor, col, idx }, up, strata = null, band = 0.019) {
@@ -2506,7 +2508,7 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves(); else if (growSplat()) {} else if (this.carsDue) this.growCars(); else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (this.landDue) this.growLand();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
