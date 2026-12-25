@@ -8,10 +8,12 @@ import { polyFeature } from '../world.js';
 import { msg } from '../controls.js';
 import { edgeSpot } from '../spectate.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from './book.js';
-import { StoryLog, Run, Trail, GROUP_LABEL, MEDALS } from './engine.js';
+import { StoryLog, Run, Trail, GROUP_LABEL, MEDALS, inZone, offLot } from './engine.js';
+import { kitById, read, write } from '../pieces.js';
 import { EASIER, easeOf, tuned } from './tune.js';
 import { StoryView } from './view.js';
 import { linesNow } from './chalk.js';
+import { storySky } from './sky.js';
 import { Been, beenFrom, canJump } from './been.js';
 import { landing } from '../teleport.js';
 import { pocketAt } from '../pocketspots.js';
@@ -26,6 +28,7 @@ export function registerGear() {
     ACHIEVEMENTS.push({ id: 'story-' + g.id, name: g.name, desc: how + '.', stat: 'story-' + g.id, goal: 1, xp: 50, gear: g.id });
   }
 }
+const BUILD = ' build';                 // (who is near: nobody, the lot)
 const FADE = 0.17, TALK_R = 9, NEAR_R = 4.4, CPS = 48, SEE_STICKER = 1.7;
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
@@ -90,7 +93,7 @@ export class StoryGame {
     const tap = (id, f) => { el(id).addEventListener('click', (e) => { e.stopPropagation(); this.d.sound.wake(this.d.settings.sound); f(e); }); };
     tap('stNext', () => this.next()); tap('stBox', () => this.next()); tap('stSkip', () => this.endTalk());
     tap('stCine', () => this.shot(1)); tap('stCineSkip', () => this.shot(99));
-    tap('stTalk', () => { if (this.near) this.meet(this.near); }); tap('stCard', () => this.openMap()); tap('tCity', () => this.openMap());
+    tap('stTalk', () => this.doNear()); tap('stCard', () => this.openMap()); tap('tCity', () => this.openMap());
     el('stMap').addEventListener('click', (e) => { if (e.target.id === 'stMap' || e.target.closest('[data-close]')) el('stMap').classList.add('hide'); });
     el('stMapC').addEventListener('click', (e) => this.mapTap(e));
     el('stSide').addEventListener('click', (e) => this.sideTap(e));
@@ -98,12 +101,19 @@ export class StoryGame {
     addEventListener('keydown', (e) => {
       if (!this.on || e.repeat) return;
       if (e.code === 'Enter' || (e.code === 'Space' && (this.talk || this.cine))) {
-        if (this.talk) this.next(); else if (this.cine) this.shot(1); else if (this.near && !this.frozen && !this.d.anyModal()) this.meet(this.near); else return;
+        if (this.talk) this.next(); else if (this.cine) this.shot(1); else if (this.near && !this.frozen && !this.d.anyModal()) this.doNear(); else return;
         e.preventDefault(); e.stopImmediatePropagation();
       }
     }, true);
   }
-  get frozen() { return this.on && !!(this.fading || this.talk || this.cine || this.count > 0 || this.card); }
+  get frozen() { return this.on && !!(this.fading || this.talk || this.cine || this.count > 0 || this.card || this.d.building()); }
+  // what you have put down for people so far, as text (make.js stands it up)
+  pieces() { return this.log.d.yard || ''; }
+  // what the sky does (sky.js). now: it changed while the screen was dark
+  weather(how) {
+    const now = !!this.newSky, c = this.cine; this.newSky = false;
+    return { ...storySky({ shot: c && c.shots[Math.min(Math.max(0, c.i), c.shots.length - 1)], run: this.run, next: this.log.next(), how }), now };
+  }
 
   // where people wait for the mission that is up next, when that isn't at home
   gather() { const m = this.log.next(); this.view.move(m && m.meet, this.homes()); }
@@ -139,7 +149,7 @@ export class StoryGame {
     const { run } = this, st = run.st, s = this.d.s();
     this.cp = st.start ? { ...st.start } : { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; this.shown = st.shows || null; this.rival = null; this.crew = null; this.view.move({ ...run.m.place, ...st.place }, this.homes());
     this.log.d.active = { id: run.m.id, stage: run.i };
-    this.lights(); this.sky();
+    this.lights(); this.sky(); if (run.i === 0) this.newSky = this.newSky || (this.fading && !this.fading.done);
     if (st.start) this.toLine(); else this.hud(true);
   }
   // a start line: you're put on it, 3, 2, 1
@@ -263,6 +273,14 @@ export class StoryGame {
   }
   banner(title, sub) { const w = el('stWin'); w.innerHTML = `<b>${title}</b><span>${sub}</span>`; w.classList.remove('off'); this.winT = 2.8; }
 
+  // ---------- building ----------
+  doNear() { if (this.near === BUILD) this.build(); else if (this.near) this.meet(this.near); }
+  // the piece in your hand; put it down and the step is done
+  build() {
+    const { run, d, world } = this; if (!run || this.frozen || run.st.type !== 'build') return; const st = run.st, K = kitById(st.k); this.armed = false;
+    d.build({ k: st.k, title: K.name, ok: (p) => offLot(world, st.zone, { yaw: 0, ...p, k: st.k }), done: (p) => { this.log.d.yard = write([...read(this.pieces()), p]); this.came(run.built(p.k), st); } });
+  }
+
   // ---------- people ----------
   // what tapping "Talk to" does with somebody
   meet(who) {
@@ -312,7 +330,7 @@ export class StoryGame {
     });
   }
   setShot(q) {
-    this.shown = q.show || null; this.chalk(q); this.view.weather(!!q.rain, !!q.wash, q.dur); el('stCine').classList.toggle('wet', !!q.rain);
+    this.shown = q.show || null; this.chalk(q); this.view.washOff(!!q.wash, q.dur); this.newSky = true; el('stCine').classList.toggle('wet', !!q.rain);
     this.setSky(q.mood || null); if (q.at) this.put({ ...this.world.spot(q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 });
   }
   play(shots, then) { el('stWin').classList.add('off'); this.cine = { shots, i: -1, t: 0, then }; document.body.classList.add('talking'); el('stCine').classList.remove('hide'); this.shot(1, true); }
@@ -320,7 +338,7 @@ export class StoryGame {
     const c = this.cine; if (!c || (this.fading && !first)) return;
     const go = () => {
       if (n > 1) while (c.i < c.shots.length) { const q = c.shots[++c.i]; if (q) this.setShot(q); } else c.i++;
-      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.weather(false); this.setSky(null); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
+      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.washOff(false); this.newSky = true; this.setSky(null); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
       const q = c.shots[c.i]; c.t = 0; this.setShot(q); el('stCine').children[0].innerHTML = q.title || ''; el('stCine').children[1].textContent = q.text;
     };
     if (first) go(); else this.fade(go);
@@ -377,7 +395,10 @@ export class StoryGame {
     for (const id of Object.keys(CAST)) { const a = this.view.at(id); if (!a.here || CAST[id].bus || (this.rival && this.rival.who === id) || (this.crew && this.crew.some((c) => c.who === id && c.pose))) continue; const r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
     const r = this.run, wants = near && (r ? r.st.type === 'talk' && r.st.who === near : log.mark(near)), show = near && s.grounded && (wants || !r) && (wants || nd < 5);
     if (!near || nd > 7) this.armed = true;
-    if (show !== !!this.near || (show && near !== this.near)) { this.near = show ? near : null; const b = el('stTalk'); b.classList.toggle('hide', !show); if (show) b.textContent = `Talk to ${CAST[near].name}`; }
+    if (r && r.st.type === 'build') {
+      const on = s.grounded && !s.grind && inZone(this.world, r.st.zone, p); if (on !== (this.near === BUILD) || (!on && this.near)) { this.near = on ? BUILD : null; const b = el('stTalk'); b.classList.toggle('hide', !on); if (on) b.textContent = `Put the ${kitById(r.st.k).name.toLowerCase()} down`; }
+      if (!on) this.armed = true; else if (this.armed && sp < 1.2 && s.bail <= 0) { this.build(); return; }
+    } else if (show !== !!this.near || (show && near !== this.near)) { this.near = show ? near : null; const b = el('stTalk'); b.classList.toggle('hide', !show); if (show) b.textContent = `Talk to ${CAST[near].name}`; }
     if (show && wants && this.armed && nd < NEAR_R && sp < 1.4 && s.bail <= 0) { this.meet(near); return; }
     this.sayT -= dt;
     if (near && nd < 8 && r && r.m.cheer && r.m.cheer[near] && !this.cheered.has(near)) { this.cheered.add(near); this.view.say(near, r.m.cheer[near]); this.blip(near, 2); } else if (near && !wants && nd < 7 && this.sayT < 0) { this.sayT = 22; this.gossip(near); }
@@ -430,7 +451,7 @@ export class StoryGame {
   // where to head: this step's place, or whoever has the next piece of the story
   aim() {
     const { run, log } = this, p = this.d.s().pos, at = (id) => this.view.at(id);
-    if (run) return run.target(p, at);
+    if (run) { const t = run.target(p, at, this.world); return t && ['trick', 'line', 'score', 'air'].includes(run.st.type) && inZone(this.world, run.st.zone, p) ? null : t; }
     const m = log.next(); return m ? at(m.giver) : null;
   }
   hud(now = false) {

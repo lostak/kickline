@@ -9,7 +9,7 @@ import { lampAll } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
 import { CHALK, DOODLES, strip } from './chalk.js';
 
-const SEE = 62, RAIN = 700, ITEM_SEE = 80, BUBBLE_MS = 3600;
+const SEE = 62, ITEM_SEE = 80, BUBBLE_MS = 3600;
 const LIME = 0xc8ff2e;
 const piece = (hex, extra) => ({ color: hex, ...extra });
 export const lookOf = (look) => ({ deck: piece(look.deck), wheels: piece('#f4f1e8'), hoodie: piece(look.hoodie), pants: piece(look.pants), hat: piece(look.hat), shoes: piece(look.shoes) });
@@ -126,6 +126,19 @@ function washer() {
   return { root: g, lamp, spin };
 }
 
+// Lou's machine: a tank of yellow, a box that guides the paint, an arm out in front to steer by, and the same orange light
+function liner() {
+  const g = new THREE.Group(), black = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.9 }), steel = 0x9aa0aa, yellow = 0xffd23f, mat = (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55 });
+  box(g, 0.5, 0.1, 1.05, 0, 0.3, 0, 0x2a2d35); const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.52, 20), mat('#ffd23f')); tank.position.set(0, 0.62, 0.12); g.add(tank);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.07, 20), mat('#e9e4d4')); lid.position.set(0, 0.91, 0.12); g.add(lid); box(g, 0.34, 0.26, 0.3, 0, 0.48, -0.32, 0x3a3f4b); box(g, 0.2, 0.14, 0.24, 0.36, 0.1, 0.05, yellow);
+  for (const x of [-1, 1]) box(g, 0.035, 0.62, 0.035, x * 0.2, 0.88, -0.66, steel).rotation.x = -0.45; box(g, 0.5, 0.045, 0.045, 0, 1.15, -0.8, 0x2a2d35);
+  box(g, 0.025, 0.025, 1.1, 0.36, 0.3, 0.9, steel); box(g, 0.02, 0.2, 0.02, 0.36, 0.2, 1.42, 0xff5a3c);
+  const wheel = new THREE.CylinderGeometry(0.17, 0.17, 0.07, 18), spin = []; for (const [x, z] of [[-0.29, -0.34], [0.29, -0.34], [0, 0.5]]) { const w = new THREE.Mesh(wheel, black); w.rotation.z = Math.PI / 2; w.position.set(x, 0.17, z); g.add(w); }
+  box(g, 0.035, 0.32, 0.035, -0.19, 0.76, -0.36, 0x2a2d35); const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.13, 14), new THREE.MeshStandardMaterial({ color: 0xff9a2e, emissive: 0xff8a1e, emissiveIntensity: 1, roughness: 0.3 })); lamp.position.set(-0.19, 0.98, -0.36); g.add(lamp);
+  return { root: g, lamp, spin, push: true };
+}
+const KITS = { washer, liner };
+
 export class StoryView {
   // homes: { id: { at, yaw } | null } (StoryLog.home), who lives where by now; null: not in the city
   constructor(scene3d, world, chapter, cast, props, homes) {
@@ -150,7 +163,7 @@ export class StoryView {
       lampAll(sk.root); fuse(sk.root); this.root.add(sk.root);
       const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag); if (c.size) sk.root.scale.setScalar(c.size);
       const a = this.at(id), s = createSkater(this.world, { x: a.x, z: a.z, yaw: a.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };
-      q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; if (c.kit === 'washer') { q.kit = washer(); lampAll(q.kit.root); this.root.add(q.kit.root); } this.people.set(id, q);
+      q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; if (KITS[c.kit]) { q.kit = KITS[c.kit](); lampAll(q.kit.root); this.root.add(q.kit.root); } this.people.set(id, q);
       sk.root.visible = false;
     }
     return q;
@@ -214,22 +227,9 @@ export class StoryView {
   }
   // paint you can still make out by street light
   night(on) { this.dark = on; if (this.chalk) this.chalk.material.emissiveIntensity = on ? 0.5 : 0; }
-  // rain in a picture of the story; wash: it takes the chalk with it over `dur` seconds
-  weather(rain, wash = false, dur = 6) {
-    this.wash = wash ? { t: 0, dur } : null; if (this.chalk && !wash) this.chalk.material.opacity = 0.92;
-    if (rain && !this.rain) {
-      const p = new Float32Array(RAIN * 6), g = new THREE.BufferGeometry(); for (let i = 0; i < RAIN; i++) { const x = (Math.random() - 0.5) * 24, y = Math.random() * 14, z = (Math.random() - 0.5) * 24; p.set([x, y, z, x + 0.05, y + 0.62, z], i * 6); }
-      g.setAttribute('position', new THREE.BufferAttribute(p, 3)); this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xcfdcf2, transparent: true, opacity: 0.4, depthWrite: false, fog: false })); this.rain.frustumCulled = false; this.root.add(this.rain);
-    }
-    if (this.rain) this.rain.visible = rain;
-  }
-  fall(dt) {
-    if (this.wash && this.chalk) { this.wash.t += dt; this.chalk.material.opacity = 0.92 * Math.max(0, 1 - this.wash.t / (this.wash.dur * 0.85)); }
-    if (!this.rain || !this.rain.visible) return;
-    const a = this.rain.geometry.attributes.position, p = a.array, c = this.s3.camera.position; this.rain.position.set(c.x, c.y - 6, c.z);
-    for (let i = 0; i < p.length; i += 6) { p[i + 1] -= 11 * dt; if (p[i + 1] < 0) p[i + 1] += 14; p[i + 4] = p[i + 1] + 0.62; }
-    a.needsUpdate = true;
-  }
+  // the rain (or Teo's brush) takes the chalk with it over `dur` seconds; false: it is all there again
+  washOff(wash, dur = 6) { this.wash = wash ? { t: 0, dur } : null; if (this.chalk && !wash) this.chalk.material.opacity = 0.92; }
+  fall(dt) { if (this.wash && this.chalk) { this.wash.t += dt; this.chalk.material.opacity = 0.92 * Math.max(0, 1 - this.wash.t / (this.wash.dur * 0.85)); } }
   // the pigeon: on the pavement at home, or a little over head height on the way somewhere
   fly(id, dt, p, ride) {
     const c = this.cast[id], a = ride || { x: c.at[0], z: c.at[1], yaw: c.yaw + 0.5 * Math.sin(this.t * 0.4) }, d = Math.hypot(a.x - p.x, a.z - p.z);
@@ -273,9 +273,9 @@ export class StoryView {
       const lit = !!this.dark && o.face === id;
       if (lit !== !!q.lit) { q.lit = lit; q.sk.root.traverse((m) => { const M = m.material; if (!m.isMesh || !M || !M.emissive || M.isMeshBasicMaterial || M.emissiveMap) return; if (!M.userData.own) M.userData.own = { c: M.emissive.clone(), i: M.emissiveIntensity }; if (lit) { if (M === q.sk.matte) M.emissive.set(this.cast[id].look.skin); else M.emissive.copy(M.color); M.emissiveIntensity = 0.2; } else { M.emissive.copy(M.userData.own.c); M.emissiveIntensity = M.userData.own.i; } }); }
       if (q.kit) {
-        // it stands at their elbow, the light going round
-        const k = q.kit, X = home.x + Math.cos(home.yaw) * 1.05 - Math.sin(home.yaw) * 0.35, Z = home.z - Math.sin(home.yaw) * 1.05 - Math.cos(home.yaw) * 0.35;
-        k.root.visible = !riding; k.root.position.set(X, this.world.height(X, Z), Z); k.root.rotation.y = home.yaw + 0.25; k.lamp.material.emissiveIntensity = (this.dark ? 5 : 0.9) * Math.max(0.12, Math.sin(this.t * 4.6)); if (this.dark) for (const b of k.spin) b.rotation.y = this.t * 7;
+        // it stands at their elbow, the light going round; or it goes in front of them, if it is one to push
+        const k = q.kit, on = riding && k.push, X = on ? a.x + Math.sin(a.yaw) * 1.35 : home.x + Math.cos(home.yaw) * 1.05 - Math.sin(home.yaw) * 0.35, Z = on ? a.z + Math.cos(a.yaw) * 1.35 : home.z - Math.sin(home.yaw) * 1.05 - Math.cos(home.yaw) * 0.35;
+        k.root.visible = !riding || !!on; k.root.position.set(X, this.world.height(X, Z), Z); k.root.rotation.y = on ? a.yaw : home.yaw + 0.25; k.lamp.material.emissiveIntensity = (this.dark ? 5 : 0.9) * Math.max(0.12, Math.sin(this.t * 4.6)); if (this.dark) for (const b of k.spin) b.rotation.y = this.t * 7;
       }
       const f = q.face, talk = o.speak === id; f.blink -= dt; if (f.blink < -0.13) f.blink = 1.6 + Math.random() * 3.4;
       for (const e of f.eyes) e.scale.y = f.blink < 0 ? 0.12 : 1;

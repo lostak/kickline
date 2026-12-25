@@ -9,7 +9,7 @@ import { track } from '../src/drive.js';
 import { GEAR, Progress, gearById } from '../src/progress.js';
 import { MESSAGES, msg } from '../src/controls.js';
 import { scoreAir, scoreGrind, scoreHold, fmt } from '../src/tricks.js';
-import { Run, StoryLog, Trail, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone } from '../src/story/engine.js';
+import { Run, StoryLog, Trail, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone, zoneAt } from '../src/story/engine.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from '../src/story/book.js';
 import { EASIER, TUNE, easeOf, tuned } from '../src/story/tune.js';
 import { heights, reach } from './storybot.js';
@@ -165,7 +165,7 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
     assert.ok(CAST[m.giver], m.id); if (m.after) { assert.ok(ids.has(m.after), m.id); assert.equal(chapterOf(m.after), chapterOf(m.id)); } if (m.gear) assert.ok(STORY_GEAR.some((g) => g.id === m.gear), m.gear);
     if (m.job) { assert.equal(m.medals.length, 3); assert.ok(m.medals[0] < m.medals[1] && m.medals[1] < m.medals[2]); assert.equal(medalFor(m, m.medals[2] + 0.01), null); const lim = m.stages.at(-1).time; if (lim) assert.equal(m.medals[2], lim, m.id + ': bronze is just finishing'); speech.push(m.ask, m.win); }
     for (const st of m.stages) {
-      if (st.zone) assert.ok(world.spot(st.zone) && inZone(world, st.zone, world.spot(st.zone).start), st.zone); if (st.who) assert.ok(CAST[st.who]);
+      if (st.zone) { const q = world.spot(st.zone), a = q ? q.start : { x: zoneAt(world, st.zone).center[0], z: zoneAt(world, st.zone).center[1] }; assert.ok(inZone(world, st.zone, a) && !inZone(world, st.zone, { x: a.x + 90, z: a.z + 90 }), st.zone); } if (st.who) assert.ok(CAST[st.who]);
       if (st.tip) for (const touch of [true, false]) assert.ok(MESSAGES.includes(st.tip) && msg(st.tip, { touch }).length < 110, st.tip);
       for (const g of st.list || []) if (g[0] === '@') assert.ok(GROUP_LABEL[g], g);
       speech.push(st.text, st.note || ''); for (const l of st.done || []) { assert.ok(CAST[l.who]); speech.push(l.text); } for (const l of st.lines || []) { assert.ok(CAST[l.who]); speech.push(l.text); }

@@ -30,12 +30,12 @@ function scene(LAT, LON, dx, dz, id) {
 
 test('the neighbourhood query starts with the park lookup, around the pin and wider by the slack, and the level gets the same buildings', async () => {
   const LAT = 47.61, LON = -122.33, { park, bld } = scene(LAT, LON, 30, -20, 8181);
-  let q1Done = null;
+  const TRIP = 800; let q1Done = null;      // (long, so that a slow machine building the level is never mistaken for a second trip)
   const run = (id) => withFetch(async (url, opts) => {
     if (!url.includes('/api/interpreter')) return new Response('', { status: 404 });
     const q = queryOf(opts);
-    if (q.includes('out geom tags;')) { await sleep(250); q1Done = performance.now(); return json({ elements: [park] }); }
-    if (q.includes('out geom tags 9000')) { await sleep(250); return json({ elements: bld }); }
+    if (q.includes('out geom tags;')) { await sleep(TRIP); q1Done = performance.now(); return json({ elements: [park] }); }
+    if (q.includes('out geom tags 9000')) { await sleep(TRIP); return json({ elements: bld }); }
     return json({ elements: [] });
   }, async (calls) => {
     const t0 = performance.now();
@@ -45,11 +45,11 @@ test('the neighbourhood query starts with the park lookup, around the pin and wi
   const { lv, calls, took } = await run('way/8181');
   const big = calls.filter((c) => c.url.includes('/api/interpreter') && queryOf(c.opts).includes('out geom tags 9000'));
   assert.equal(big.length, 1, 'one neighbourhood query');
-  assert.ok(big[0].t < q1Done - 200, 'asked while the lookup was still out');
+  assert.ok(big[0].t < q1Done - TRIP * 0.8, 'asked while the lookup was still out');
   const at = centreOf(queryOf(big[0].opts));
   assert.deepEqual([at.lat, at.lon], [LAT, LON], 'around the pin');
   assert.equal(at.r, Math.round(200 * 1.15 + PIN_SLACK), 'wider by the slack');
-  assert.ok(took < 250 + 250 + 150, `about one round trip, not two (${took.toFixed(0)} ms)`);
+  assert.ok(took < TRIP * 2, `about one round trip, not two (${took.toFixed(0)} ms)`);
   const ids = lv.buildings.map((b) => b.id).sort();
   assert.equal(lv.osmId, 'way/8181');
   assert.equal(lv.partial, false);

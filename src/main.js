@@ -953,9 +953,9 @@ function tickWeather(dt) {
   if (how === 'live' && real && now - sky.asked > RAIN.ask && !document.hidden) {
     sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then((w) => { if (!w) return; me.live = w; if (sky === me && g.view === 'play' && !/Open-Meteo/.test($('attrib').textContent)) $('attrib').insertAdjacentHTML('beforeend', ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>'); });
   }
-  const w = wanted({ how, at: sky.at, live: sky.live, city: !real, calm: !!(story && story.on) });
+  const tale = story && story.on ? story.weather(how) : null, w = tale || wanted({ how, at: sky.at, live: sky.live, city: !real });
   // (what it was like before you came shouldn't take long to show)
-  scene.stepWeather(sky.at < 14 && sky.live ? dt * 5 : dt, w, fresh); sound.rain(scene.weather.rain);
+  scene.stepWeather(sky.at < 14 && sky.live ? dt * 5 : dt, w, fresh || !!(tale && tale.now)); sound.rain(scene.weather.rain);
 }
 
 // ---------------- traffic (drive.js) ----------------
@@ -1079,8 +1079,9 @@ function spotLink() {
 }
 maker = new Maker({
   $, store, scene: () => scene, toast, level: () => (g.view === 'play' ? level : null), s: () => s, me: () => (crew.session ? crew.session.me.id : 'me'), session: () => (crew.session && crew.session.joined ? crew.session : null),
+  tale: () => (story && story.on ? story.pieces() : ''),
   hidden: () => !!((story && story.on) || g.mode === 'daily' || (tut && !tut.done)), road: carLanes, changed: () => { blocksV = null; },
-  made: () => { prog.add('built'); saveProgress(); sound.clack(); const L = g.line; if (g.mode === 'free' && level.spot.gates.length && !L.done && !L.off) { L.off = true; scene.setGates(level.spot.id, 999); } },
+  made: () => { prog.add('built'); saveProgress(); sound.clack(); if (tour && tour.here) owned(tour.built()); const L = g.line; if (g.mode === 'free' && level.spot.gates.length && !L.done && !L.off) { L.off = true; scene.setGates(level.spot.id, 999); } },
   share: (b) => { const url = spotLink(); b.dataset.label = 'Share'; copy(url, b, { title: 'Kickline', text: `Skate the spot I built at ${level.spot.name || 'this place'}`, url }); },
 });
 let blocksV = null;
@@ -1093,6 +1094,11 @@ function openBuild() {
   $('mkTip').textContent = msg('buildTip', CTL); maker.open(chase.yaw ?? s.yaw);
 }
 $('tBuild').onclick = openBuild;
+// a step of the story: put this down for somebody
+function buildFor(job) {
+  if (maker.on || !s.grounded || s.grind || s.bail > 0 || tow) return false; banked(combo.tick(0, true)); s.vel.x = s.vel.y = s.vel.z = 0; edges.clear(); dirOrder.length = 0; sound.grind(false); sound.scrape(false);
+  $('mkTip').textContent = job.tip || msg('buildTip', CTL); maker.open(chase.yaw ?? s.yaw, { ...job, done: (p) => { prog.add('built'); saveProgress(); sound.clack(); job.done(p); } }); return true;
+}
 // a drag on the picture looks round, a tap on the ground puts the piece there
 { let d = null; const c = $('c');
   c.addEventListener('pointerdown', (e) => { if (maker.on) d = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: e.timeStamp }; });
@@ -1672,7 +1678,7 @@ addEventListener('hashchange', fromHash);
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), holding: () => tow && tow.car,
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), build: buildFor, building: () => !!maker && maker.on, holding: () => tow && tow.car,
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });

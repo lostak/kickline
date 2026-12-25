@@ -31,8 +31,8 @@ function ride(p, { u, v, speed = 7, off = 0, pops = [], tour = null, secs = 6, p
   return { s, log, u: (s.pos.x - o[0]) * dx + (s.pos.z - o[1]) * dz };
 }
 
-test('eight of them, each clear of the parks, the buildings, the streets, the trees and each other', () => {
-  assert.equal(P.length, 8); assert.equal(new Set(P.map((p) => p.id)).size, 8); assert.equal(new Set(P.map((p) => p.name)).size, 8);
+test('nine of them, each clear of the parks, the buildings, the streets, the trees and each other', () => {
+  for (const n of [P.length, new Set(P.map((p) => p.id)).size, new Set(P.map((p) => p.name)).size]) assert.equal(n, 9);
   for (const p of P) {
     const b = p.bounds; assert.ok(Math.max(...b.map(Math.abs)) < W.size - 12, `${p.id} is well inside the city`);
     for (const s of W.spots) assert.ok(!over(b, ...s.bounds), `${p.id} on ${s.id}`);
@@ -131,17 +131,17 @@ test('every goal can be met with what is there, and says so plainly', () => {
   for (const p of P) { const G = p.goal; assert.ok(G.label.length < 52, `${p.id}: ${G.label}`); if (G.type === 'rail') assert.ok(p.rails.some((r) => r.tag === G.tag), p.id); if (G.type === 'edges') assert.ok(p.rails.length >= G.n); }
 });
 
-test('saves: two devices add up, old saves still load, and the rewards come at 8 of 8', () => {
+test('saves: two devices add up, old saves still load, and the rewards come at eight', () => {
   const a = freshProgress(), b = freshProgress(); a.pockets = { picnic: 2, 'dock-nine': 1 }; b.pockets = { picnic: 1, courtyard: 1 }; b.updated = 9;
   assert.deepEqual(mergeProgress(a, b).pockets, { picnic: 2, 'dock-nine': 1, courtyard: 1 }); assert.deepEqual(mergeProgress(b, a).pockets, mergeProgress(a, b).pockets);
   const old = freshProgress(); delete old.pockets; assert.deepEqual(mergeProgress(old, a).pockets, a.pockets); assert.equal(new Progress(old).stat('pockets'), 0);
-  const p = new Progress(freshProgress(), () => 1); for (const q of P.slice(1)) p.pocket(q.id, true); p.check(); assert.ok(p.has('pockets-3') && !p.has('pockets-8'));
+  const p = new Progress(freshProgress(), () => 1); for (const q of P.slice(1, 8)) p.pocket(q.id, true); p.check(); assert.ok(p.has('pockets-3') && !p.has('pockets-8'));
   p.pocket(P[0].id); p.check(); assert.ok(p.has('pockets-8') && !p.has('owned-8')); assert.ok(p.unlocked(gearById('shoes-curb')) && !p.unlocked(gearById('deck-brick')));
   p.pocket(P[0].id, true); p.check(); assert.ok(p.has('owned-8') && p.unlocked(gearById('deck-brick')));
-  for (const id of ['pockets-8', 'owned-8']) assert.equal(ACHIEVEMENTS.find((x) => x.id === id).goal, P.length);
+  for (const id of ['pockets-8', 'owned-8']) assert.equal(ACHIEVEMENTS.find((x) => x.id === id).goal, 8);
 });
 
-test('cheap to draw: a few thousand triangles for all eight, every face the right way out', () => {
+test('cheap to draw: a few thousand triangles for them all, every face the right way out', () => {
   const { pos, nor } = spotGeometry(P), n = pos.length / 9;
   assert.ok(n > 500 && n < 9000, `${n} triangles`);
   for (let i = 0; i < n; i++) {
@@ -150,4 +150,10 @@ test('cheap to draw: a few thousand triangles for all eight, every face the righ
   }
   // paving is under your wheels, not over them, and what stands on a lot is seen from above
   for (let i = 0; i < n; i++) if (nor[i * 9 + 1] > 0.999) { const c = [0, 1, 2].map((k) => (pos[i * 9 + k] + pos[i * 9 + 3 + k] + pos[i * 9 + 6 + k]) / 3); const g = Math.max(...[[0, 0], [0.1, 0], [-0.1, 0], [0, 0.1], [0, -0.1]].map(([dx, dz]) => W.height(c[0] + dx, c[2] + dz))); assert.ok(c[1] <= g + 0.35, `a surface floating at ${c}`); }
+});
+
+test('the empty lot is flat and bare, and yours when you build there and nowhere else', () => {
+  const p = spot('empty-lot'), { prog, tour } = fresh(), [x0, x1, z0, z1] = p.bounds; for (let x = x0 + 0.5; x < x1; x += 0.5) for (let z = z0 + 0.5; z < z1; z += 0.5) assert.ok(W.height(x, z) < 0.01, `something at ${x},${z}`);
+  assert.ok(x1 - x0 >= 15 && z1 - z0 >= 50); tour.at(...spot('picnic').center); assert.equal(tour.built(), null); tour.at(...p.center); assert.equal(tour.bank({ count: 9 }), null); assert.equal(prog.d.pockets['empty-lot'], 1);
+  assert.equal(tour.built(), p); assert.equal(prog.d.pockets['empty-lot'], 2); assert.equal(tour.built(), null, 'once');
 });
