@@ -7,7 +7,8 @@
 //   city = new Traffic(net, { count, seed })
 //   city.step(dt, { t, riders: [{ x, z, vx, vz }], focus: { x, z } })     every frame
 //   city.cars: [{ x, z, dx, dz, v, len, wid, h, suv, colour, brake, grow }]
-import { CAR, CAR_COLOURS, MAJOR, parkingSides, signalPhase } from './streetscape.js';
+import { CAR, MAJOR, parkingSides, signalPhase } from './streetscape.js';
+import { mixOf, pick } from './carkinds.js';
 
 // Where people drive on the left (boxes are enough: a park is never on a border river)
 const LEFT = [[49.8, 61, -11, 1.8], [30, 46, 129.5, 146], [24, 30, 122.9, 132], [-48, -9.9, 112, 179], [-35, -8, 11.5, 41], [-12, 5, 29, 42], [5.5, 28, 68, 92.6], [5, 20.4, 97.4, 105.6], [-11, 7.4, 95, 141], [22.1, 22.6, 113.8, 114.5], [17.6, 18.6, -78.5, -76], [35.4, 35.8, 14.1, 14.6], [34.5, 35.8, 32.2, 34.7], [12.9, 13.4, -59.7, -59.4], [10, 11.4, -62, -60.5]];
@@ -158,8 +159,8 @@ function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0
 
 // what car number i of a seed looks like (the same in everybody's game)
 export function carLook(seed, i) {
-  const r = rng((seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0), suv = r() < 0.33;
-  return { id: i, len: lerp(CAR.len[0], CAR.len[1], r()), wid: CAR.wid, h: suv ? CAR.h[1] : CAR.h[0], suv, colour: CAR_COLOURS[Math.floor(r() * CAR_COLOURS.length)], temper: 0.9 + r() * 0.22 };
+  const r = rng((seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0), u = r(), len = lerp(CAR.len[0], CAR.len[1], r());
+  return { id: i, len, wid: CAR.wid, ...pick(mixOf(seed), u, r()), temper: 0.9 + r() * 0.22 };
 }
 export class Traffic {
   constructor(net, { count = 18, seed = 1, focus = { x: 0, z: 0 } } = {}) {

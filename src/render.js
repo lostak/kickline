@@ -31,7 +31,7 @@ import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
 import { Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -291,20 +291,43 @@ function mergeParts(parts) {
 // sides leaning in above the belt line) plus the roof. dark: glasshouse, tyres, hubs and lamps, coloured
 // per vertex so it stays one draw call. Wheels are made elliptical here so they come out round on a
 // 1.5 m tall, 4.6 m long car. low: the old two-box car.
-// A tall one is an SUV: aPos and aNor are how far each corner moves for that (carview.js carMaterial does it).
+// The other kinds (carkinds.js) are the same corners elsewhere: how far each moves is kept beside it (carview.js MOVES),
+// and carMaterial does the moving.
 export function carGeometry(low = false) {
-  const make = low ? carBoxes : plainCar, g = make(false), tall = make(true);
-  for (const k of ['body', 'dark']) for (const [name, from] of [['aPos', 'position'], ['aNor', 'normal']]) { const a = g[k].attributes[from].array; g[k].setAttribute(name, new THREE.BufferAttribute(tall[k].attributes[from].array.map((v, i) => v - a[i]), 3)); }
+  const make = low ? carBoxes : plainCar, g = make(PLAIN.sedan), away = (a, from) => new THREE.BufferAttribute(a.map((v, i) => v - from[i]), 3);
+  for (const [kind, names] of Object.entries(CAR_MOVES)) { const k = make(PLAIN[kind]); for (const part of ['body', 'dark']) ['position', 'normal'].forEach((q, i) => g[part].setAttribute(names[i], away(k[part].attributes[q].array, g[part].attributes[q].array))); }
+  for (const part of ['body', 'dark']) indexed(g[part]);
   return g;
 }
-function plainCar(tall) {
+// Each kind in the unit car. wheel: how high its middle, and half of its height; arch: what it turns in; sill, tail and
+// nose: the outline under it, up the back and over the front (z, y); cab: the glass, from y to y, front and back at its
+// foot (z, z) and at the roof; roof: z to z; lamp: how high its lamps are against a sedan's; panel: a van's metal sides
+// (z, z, y, y); bed: a pickup's (z, z, y); box: the lower body on Low (y, y)
+const CAB = { tail: [[-0.5, 0.24], [-0.5, 0.5], [-0.48, 0.6], [-0.42, 0.655], [-0.33, 0.67]], nose: [[0.12, 0.68], [0.3, 0.655], [0.43, 0.62], [0.49, 0.56], [0.5, 0.45], [0.5, 0.25]] };
+const PLAIN = {
+  sedan: { wheel: 0.21, arch: 0.255, sill: 0.17, ...CAB, cab: [0.67, 0.97, 0.12, -0.33, -0.005, -0.235], roof: [-0.005, -0.235], lamp: 1, box: [0.2, 0.66] },
+  suv: { wheel: 0.21, arch: 0.255, sill: 0.17, ...CAB, cab: [0.67, 0.97, 0.13, -0.47, 0.012, -0.41], roof: [0.01, -0.41], lamp: 1, box: [0.2, 0.66] },
+  pickup: { wheel: 0.194, arch: 0.236, sill: 0.17, tail: [[-0.5, 0.24], [-0.5, 0.5], [-0.497, 0.59], [-0.47, 0.625], [-0.33, 0.63]], nose: [[0.12, 0.635], [0.3, 0.62], [0.43, 0.587], [0.49, 0.55], [0.5, 0.45], [0.5, 0.25]], cab: [0.62, 0.975, 0.17, -0.202, 0.03, -0.182], roof: [0.025, -0.182], lamp: 0.94, bed: [-0.21, -0.478, 0.64], box: [0.18, 0.62] },
+  van: { wheel: 0.16, arch: 0.195, sill: 0.14, tail: [[-0.5, 0.2], [-0.5, 0.42], [-0.497, 0.55], [-0.47, 0.575], [-0.33, 0.58]], nose: [[0.283, 0.58], [0.35, 0.558], [0.43, 0.51], [0.49, 0.455], [0.5, 0.38], [0.5, 0.2]], cab: [0.56, 0.975, 0.313, -0.49, 0.1, -0.47], roof: [0.095, -0.472], lamp: 0.83, panel: [0.0, -0.488, 0.57, 0.972], box: [0.15, 0.58] },
+};
+// what only one kind has: a box, or a speck inside the others
+const speck = (g) => { g.attributes.position.array.fill(0); for (let i = 1; i < g.attributes.position.count * 3; i += 3) g.attributes.position.array[i] = 0.4; return g; };
+// (a box's faces: +x, -x, top, bottom, +z, -z; the ones nobody can see are left out)
+const faces = (g, keep) => { g.setIndex(Array.from(g.index.array).filter((_, i) => keep.includes(Math.floor(i / 6)))); return g; };
+const vanSides = (K, wide = 0.835) => { const g = faces(new THREE.BoxGeometry(wide, 1, 1), [0, 1, 5]); if (!K.panel) return speck(g); const [a, b, lo, hi] = K.panel, p = g.attributes.position; g.scale(1, hi - lo, a - b).translate(0, (lo + hi) / 2, (a + b) / 2); for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) p.setX(i, p.getX(i) * 0.93); g.computeVertexNormals(); return g; };
+const truckBed = (K) => { const g = new THREE.PlaneGeometry(0.76, 1).rotateX(-Math.PI / 2); if (!K.bed) return speck(g); const [a, b, y] = K.bed; return g.scale(1, 1, a - b).translate(0, y, (a + b) / 2); };
+// a taxi's sign: a speck over the roof, and where its corners go is kept where the SUV's would be (carview.js OVER)
+const cabSign = (K) => { const g = faces(new THREE.BoxGeometry(0.33, 0.075, 0.033), [0, 1, 2, 4, 5]); if (K !== PLAIN.suv) { speck(g); return g.translate(0, 1.01 - 0.4, -0.09); } return g.translate(0, 1.028, -0.09); };
+const glassOf = (K, w, wide) => { const [lo, hi, f, b, tf, tb] = K.cab, g = new THREE.BoxGeometry(w, hi - lo, f - b).translate(0, (lo + hi) / 2, (f + b) / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > (lo + hi) / 2) { p.setX(i, p.getX(i) * wide); p.setZ(i, p.getZ(i) > (f + b) / 2 ? tf : tb); } g.computeVertexNormals(); return g; };
+let sides = null;                                                              // one way of cutting the side up, for all kinds
+function plainCar(K) {
   // side profile (z forward, y up), around the outline: under the car rearward, over the top forward
-  const prof = [[0.47, 0.17]];
+  const prof = [[0.47, K.sill]];
   for (const zc of [0.31, -0.31]) {
-    const rz = 0.092, ry = 0.255;
-    for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI; prof.push([zc + rz * Math.cos(a), 0.2 + ry * Math.sin(a) - (k === 0 || k === 6 ? 0.03 : 0)]); }
+    const rz = 0.092, ry = K.arch, wy = K.wheel - 0.01;
+    for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI; prof.push([zc + rz * Math.cos(a), wy + ry * Math.sin(a) - (k === 0 || k === 6 ? 0.03 : 0)]); }
   }
-  prof.push([-0.47, 0.17], [-0.5, 0.24], [-0.5, 0.5], [-0.48, 0.6], [-0.42, 0.655], [-0.33, 0.67], [0.12, 0.68], [0.3, 0.655], [0.43, 0.62], [0.49, 0.56], [0.5, 0.45], [0.5, 0.25]);
+  prof.push([-0.47, K.sill], ...K.tail, ...K.nose);
   const halfW = (y) => 0.5 - Math.max(0, y - 0.5) * 0.18;            // sides lean in above the belt line
   const pos = [];
   const tri = (a, b, c, want) => {
@@ -313,7 +336,7 @@ function plainCar(tall) {
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
   };
   const V = (x, z, y) => new THREE.Vector3(x, y, z);
-  const tris = THREE.ShapeUtils.triangulateShape(prof.map(([z, y]) => new THREE.Vector2(z, y)), []);
+  const tris = (sides = sides || THREE.ShapeUtils.triangulateShape(prof.map(([z, y]) => new THREE.Vector2(z, y)), []));
   for (const sd of [-1, 1]) for (const [a, b, c] of tris) {
     const P = [a, b, c].map((i) => V(sd * halfW(prof[i][1]), prof[i][0], prof[i][1]));
     tri(P[0], P[1], P[2], new THREE.Vector3(sd, 0, 0));
@@ -329,40 +352,33 @@ function plainCar(tall) {
   const shell = new THREE.BufferGeometry();
   shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   shell.computeVertexNormals();
-  const roof = new THREE.BoxGeometry(0.76, 0.03, tall ? 0.42 : 0.23).translate(0, 0.982, tall ? -0.2 : -0.12);
-  const body = mergeParts([shell, roof]);
+  const roof = new THREE.BoxGeometry(0.76, 0.03, K.roof[0] - K.roof[1]).translate(0, 0.982, (K.roof[0] + K.roof[1]) / 2);
+  const body = mergeParts([shell, roof, vanSides(K)]);
   // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
-  const cabin = new THREE.BoxGeometry(0.82, 0.3, tall ? 0.6 : 0.45).translate(0, 0.82, tall ? -0.17 : -0.105);
-  const cp = cabin.attributes.position;
-  for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.9) { cp.setX(i, cp.getX(i) * 0.92); cp.setZ(i, cp.getZ(i) > -0.1 ? (tall ? 0.012 : -0.005) : (tall ? -0.41 : -0.235)); }
-  cabin.computeVertexNormals();
-  const parts = [[cabin, CAR_TRIM.glass]];
+  const parts = [[glassOf(K, 0.82, 0.92), CAR_TRIM.glass], [truckBed(K), CAR_TRIM.bed], [cabSign(K), CAR_TRIM.sign]];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
-    parts.push([new THREE.CylinderGeometry(1, 1, 0.13, 8).rotateZ(Math.PI / 2).scale(1, 0.21, 0.068).translate(wx, 0.21, wz), CAR_TRIM.tyre]);
-    parts.push([new THREE.CircleGeometry(0.62, 6).rotateY(Math.sign(wx) * Math.PI / 2).scale(1, 0.21, 0.068).translate(wx + Math.sign(wx) * 0.067, 0.21, wz), CAR_TRIM.hub]);
+    parts.push([new THREE.CylinderGeometry(1, 1, 0.13, 8).rotateZ(Math.PI / 2).scale(1, K.wheel, 0.068).translate(wx, K.wheel, wz), CAR_TRIM.tyre]);
+    parts.push([new THREE.CircleGeometry(0.62, 6).rotateY(Math.sign(wx) * Math.PI / 2).scale(1, K.wheel, 0.068).translate(wx + Math.sign(wx) * 0.067, K.wheel, wz), CAR_TRIM.hub]);
   }
   for (const sx of [-1, 1]) {
-    parts.push([new THREE.BoxGeometry(0.2, 0.06, 0.02).translate(sx * 0.32, 0.5, 0.497), CAR_TRIM.head]);
-    parts.push([new THREE.BoxGeometry(0.17, 0.08, 0.02).translate(sx * 0.35, 0.53, -0.497), CAR_TRIM.tail]);
+    parts.push([new THREE.BoxGeometry(0.2, 0.06, 0.02).translate(sx * 0.32, 0.5 * K.lamp, 0.497), CAR_TRIM.head]);
+    parts.push([new THREE.BoxGeometry(0.17, 0.08, 0.02).translate(sx * 0.35, 0.53 * K.lamp, -0.497), CAR_TRIM.tail]);
   }
-  parts.push([new THREE.BoxGeometry(0.44, 0.07, 0.02).translate(0, 0.36, 0.502), CAR_TRIM.grille]);
+  parts.push([new THREE.BoxGeometry(0.44, 0.07, 0.02).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
   return { body, dark: mergeColoured(parts) };
 }
-const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023' };
-function carBoxes(tall) {
-  const mid = tall ? -0.16 : -0.06, cabin = new THREE.BoxGeometry(0.86, 0.33, tall ? 0.62 : 0.5).translate(0, 0.83, mid);
-  const p = cabin.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, mid + (p.getZ(i) - mid) * (tall ? 0.8 : 0.72)); }
-  cabin.computeVertexNormals();
-  const body = mergeParts([
-    new THREE.BoxGeometry(1, 0.46, 1).translate(0, 0.43, 0),
-    new THREE.BoxGeometry(0.8, 0.04, tall ? 0.5 : 0.37).translate(0, 1.0, mid),
+const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
+function carBoxes(K) {
+  const [lo, hi] = K.box, body = mergeParts([
+    faces(new THREE.BoxGeometry(1, hi - lo, 1), [0, 1, 2, 4, 5]).translate(0, (lo + hi) / 2, 0),
+    faces(new THREE.BoxGeometry(0.8, 0.04, K.roof[0] - K.roof[1]), [0, 1, 2, 4, 5]).translate(0, 0.98, (K.roof[0] + K.roof[1]) / 2), vanSides(K, 0.88),
   ]);
   const wheels = [];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
-    wheels.push([new THREE.CylinderGeometry(1, 1, 0.13, 5).rotateZ(Math.PI / 2).scale(1, 0.21, 0.068).translate(wx, 0.21, wz), CAR_TRIM.tyre]);
+    const tyre = new THREE.CylinderGeometry(1, 1, 0.13, 5), inner = tyre.groups[wx > 0 ? 1 : 2]; tyre.setIndex(Array.from(tyre.index.array).filter((_, i) => i < inner.start || i >= inner.start + inner.count));
+    wheels.push([tyre.rotateZ(Math.PI / 2).scale(1, K.wheel, 0.068).translate(wx, K.wheel, wz), CAR_TRIM.tyre]);
   }
-  return { body, dark: mergeColoured([[cabin, CAR_TRIM.glass], ...wheels]) };
+  return { body, dark: mergeColoured([[faces(glassOf(K, 0.86, 0.9), [0, 1, 4, 5]), CAR_TRIM.glass], [truckBed(K), CAR_TRIM.bed], [cabSign(K), CAR_TRIM.sign], ...wheels]) };
 }
 // mergeParts with a flat colour per part (vertex colours)
 function mergeColoured(parts) {

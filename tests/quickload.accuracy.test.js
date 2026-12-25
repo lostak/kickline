@@ -1,4 +1,5 @@
 // Shortcuts taken while a park loads and while its street moves must give exactly what the long way gives.
+import { KINDS, kindOf } from '../src/carkinds.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
@@ -89,7 +90,7 @@ test('cars on a hill: body, shadow, headlights and lamps sit where the car\'s ow
   const car = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(q.x, (f + b) / 2 + LIFT, q.z), got = new THREE.Matrix4();
   const is = (mesh, i, y, z, s) => { mesh.getMatrixAt(i, got); const want = car.clone().multiply(new THREE.Matrix4().makeTranslation(0, y, z)).scale(new THREE.Vector3(...s)); want.elements.forEach((v, k) => assert.ok(Math.abs(v - got.elements[k]) < 1e-5, `${k}: ${got.elements[k]} for ${v}`)); };
   is(V.body, 0, 0, 0, [0.9, 0.75, 2.2]); is(V.dark, 0, 0, 0, [0.9, 0.75, 2.2]); is(V.shade, 0, 0.025, 0, [1.8 * 0.65, 1, 4.4 * 0.57]); is(V.beam, 0, 0.05, 6.8, [4.4, 1, 9.4]);
-  is(V.lamps, 0, 0.75, 2.25, [2.25, 0.62, 1]); is(V.lamps, 1, 0.795, -2.25, [2.16, 0.5, 1]); assert.equal(V.lamps.count, 2);
+  const [front, back] = KINDS[kindOf(q)].lamp; is(V.lamps, 0, front, 2.25, [2.25, 0.62, 1]); is(V.lamps, 1, back, -2.25, [2.16, 0.5, 1]); assert.equal(V.lamps.count, 2);
 });
 
 test('people: right on the ground near you, and never more than a short step behind it far off', () => {

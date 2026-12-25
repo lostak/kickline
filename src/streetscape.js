@@ -2,6 +2,7 @@
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
 import { SIDEWALK_W } from './streets.js';
+import { KINDS, CAR_WID, pick } from './carkinds.js';
 import { hashStr, pointInPoly } from './geo.js';
 
 const H = (n) => hashStr(String(n)) >>> 0;
@@ -286,16 +287,15 @@ export function parkingSides(t, hw) {
   return { left, right };
 }
 
-export const CAR = { len: [4.4, 4.9], wid: 1.82, h: [1.45, 1.75] };
-const CAR_COLOURS = ['#e9e9e6', '#1d1f22', '#9aa0a6', '#5c6167', '#2b3a55', '#8e1c1c', '#c9c2b0', '#ffffff', '#3e4a3d', '#2d2f33'];
-export { CAR_COLOURS };
+export const CAR = { len: [4.4, 4.9], wid: CAR_WID, h: [KINDS.sedan.h, KINDS.suv.h] };
 
 /**
  * Cars parked along the curbs: 6 m slots, some empty (more on side streets than main roads), never in a
  * junction or its crosswalks, or across a driveway (cuts: per road [[s0, s1, side]]). Facing the way traffic drives on that side (right-hand traffic).
- * Returns [{ x, z, dx, dz (heading), len, wid, h, suv, colour }].
+ * mix: which kinds are common there (carkinds.js).
+ * Returns [{ x, z, dx, dz (heading), len, wid, h, kind, suv, colour }].
  */
-export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false } = {}) {
+export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false, mix = 'na' } = {}) {
   const cars = [];
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
@@ -321,11 +321,9 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         if (keepOut(x, z) || !ok(x, z)) continue;
         // facing the way traffic drives on that side; one-way roads all face the flow
         const f = ow ? ow : left ? -side : side;
-        const suv = (hsh >>> 7) % 3 === 0;
         cars.push({
           x, z, dx: p.dx * f, dz: p.dz * f,
-          len: CAR.len[0] + ((hsh >>> 3) % 6) / 10, wid: CAR.wid, h: suv ? CAR.h[1] : CAR.h[0], suv,
-          colour: CAR_COLOURS[(hsh >>> 9) % CAR_COLOURS.length],
+          len: CAR.len[0] + ((hsh >>> 3) % 6) / 10, wid: CAR.wid, ...pick(mix, ((hsh >>> 7) % 997) / 997, ((hsh >>> 17) % 991) / 991),
         });
       }
     }
