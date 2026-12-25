@@ -169,7 +169,7 @@ export function deckRails(decks = []) {
       for (let i = 1; i < L.length; i++) {
         const a = L[i - 1], b = L[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
         const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
-        const e = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+        const ex = a.x + dx * t - x, ez = a.z + dz * t - z, e = ex * ex + ez * ez;     // (squared: only the nearest matters)
         if (e < best) { best = e; bs = d.s[i - 1] + t * (d.s[i] - d.s[i - 1]); }
       }
       return d.at(bs).top;

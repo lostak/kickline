@@ -87,16 +87,21 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   let level = 0;
   if (terrain) level = terrain.sample(0, 0);
   const inPark = (x, z) => pointInPoly(x, z, poly);
+  // (asked for every corner of the ground, roads and walls: distances stay squared until the end, and past 12 m of
+  // the park's box there is nothing to work out, which is most of a map)
+  let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (const p of poly) { bx0 = Math.min(bx0, p.x - 12); bx1 = Math.max(bx1, p.x + 12); bz0 = Math.min(bz0, p.z - 12); bz1 = Math.max(bz1, p.z + 12); }
   const edgeDist = (x, z) => {
     let d = Infinity;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       const a = poly[j], b = poly[i], abx = b.x - a.x, abz = b.z - a.z;
       const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
-      d = Math.min(d, Math.hypot(x - a.x - abx * t, z - a.z - abz * t));
+      const dx = x - a.x - abx * t, dz = z - a.z - abz * t, e = dx * dx + dz * dz; if (e < d) d = e;
     }
-    return d;
+    return Math.sqrt(d);
   };
   const base = terrain ? (x, z) => {
+    if (x < bx0 || x > bx1 || z < bz0 || z > bz1) return terrain.sample(x, z) - level;
     if (inPark(x, z)) return 0;
     const t = Math.min(1, edgeDist(x, z) / 12);
     const k = t * t * (3 - 2 * t);
