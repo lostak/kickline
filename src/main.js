@@ -415,6 +415,8 @@ async function skatePlace(p, mode) {
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
     scene.setLevel(level);
+    await new Promise((r) => setTimeout(r));         // (building the park and its shaders are two waits, not one long one)
+    if (ctrl.signal.aborted) return;
     await scene.prepare();                           // shaders compile behind the loading screen
     if (ctrl.signal.aborted) return;
     startSpot(level.spot, mode);
