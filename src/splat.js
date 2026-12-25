@@ -42,11 +42,13 @@ export function splatTile(N, seed) { const g = splatWork(N, seed); let q; do q =
 /** How much of each layer shows, from how much there is of it and how high it stands there (the shader's kMixed, for the tests) */
 export function mixed(share, high, edge = SPLAT.EDGE) { const s = share.map((v, i) => (v > 0.001 ? v + 0.55 * high[i] : -9)), top = Math.max(...s) - edge, b = s.map((v) => Math.max(0, v - top)), all = b.reduce((a, v) => a + v, 0); return b.map((v) => v / all); }
 
+// ...until it is made: plain grain, as light, so that no lawn is ever flat
+const grain = (N) => { const r = rng(5), px = new Uint8Array(N * N * 4); for (let k = 0; k < px.length; k++) px[k] = 128 + 170 * (r() - 0.5); return px; };
 let tex = null, work = null;
 export function splatTexture() {
-  if (tex) return tex; const N = SPLAT.N; tex = new THREE.DataTexture(new Uint8Array(N * N * 4).fill(128), N, N, THREE.RGBAFormat); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true; work = splatWork(); return tex;
+  if (tex) return tex; const N = SPLAT.N; tex = new THREE.DataTexture(grain(N), N, N, THREE.RGBAFormat); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true; work = splatWork(); return tex;
 }
-/** The tile is even gray to begin with: a few ms of work on it, until it is done (once, for every place after) */
+/** The tile is plain grain to begin with: a few ms of work on it, until it is done (once, for every place after) */
 export function growSplat(ms = 3) { if (!work) return false; const end = performance.now() + ms; let q; do q = work.next(); while (!q.done && performance.now() < end); if (q.done) { work = null; tex.image.data.set(q.value); tex.needsUpdate = true; } return true; }
 const f = (v) => v.toFixed(4);
 /** For a shader that has NOISE2 and vWp: kSplat(share of each layer, point, how much of it to show) -> rgb: what to multiply the color by; kRelief: how high it stands there, for the light */
@@ -64,7 +66,7 @@ vec3 kSplat(vec4 share, vec2 p, float near) {
 `;
 /** Light on that relief: into the shader after its normal is known */
 export const RELIEF_GLSL = `
-  vec3 kx = dFdx(-vViewPosition), ky = dFdy(-vViewPosition); float khx = dFdx(kRelief), khy = dFdy(kRelief);
-  if (kRelief > 0.0) { vec3 k1 = cross(ky, normal), k2 = cross(normal, kx); float kd = dot(kx, k1); normal = normalize(abs(kd) * normal - sign(kd) * (khx * k1 + khy * k2)); }`;
+  float khx = dFdx(kRelief), khy = dFdy(kRelief);
+  if (abs(khx) + abs(khy) > 0.0) { vec3 kx = dFdx(-vViewPosition), ky = dFdy(-vViewPosition), k1 = cross(ky, normal), k2 = cross(normal, kx); float kd = dot(kx, k1); normal = normalize(abs(kd) * normal - sign(kd) * (khx * k1 + khy * k2)); }`;
 /** The tile, to a shader that uses the two (from onBeforeCompile) */
 export const withSplat = (sh) => { sh.uniforms.uSplat = { value: splatTexture() }; };

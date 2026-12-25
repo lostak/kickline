@@ -2535,7 +2535,7 @@ export class Scene3D {
   // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
   setRung(r) { this.rung = r || null; this.fitPost(this.settings.quality); if (this.softEdges) this.softEdges(); }
   // (shadows that soften with distance, penumbra.js: on High, until a device needs the time)
-  softEdges() { if (this.sun) this.sun.shadow.radius = this.settings.quality === 'high' && !(this.rung && !this.rung.bloom) ? -1 : 1; }
+  softEdges() { if (this.sun) this.sun.shadow.radius = this.settings.quality === 'high' && !(this.rung && (!this.rung.bloom || this.rung.pr < 1)) ? -1 : 1; }      // (a device that has begun to give up sharpness gets three's own)
   // the browser lost the graphics card and got it back: textures and shaders come back by themselves, pictures
   // drawn on the card (sky reflections, shadows, bloom) have to be drawn again
   regained() {

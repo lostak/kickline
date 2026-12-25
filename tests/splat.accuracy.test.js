@@ -25,9 +25,9 @@ test('the mix: shares add up, one alone is all of it, and half and half the high
   // as the grass gives way, stones come up one after another
   let was = -1; for (let s = 0; s <= 1.001; s += 0.05) { let n = 0; for (let k = 0; k < N * N; k += 37) n += mixed([1 - s, 0, s, 0], [0, 1, 2, 3].map((c) => px[k * 4 + c] / 255))[2]; assert.ok(n >= was - 1e-6); was = n; }
 });
-test('it is made in small bits, after the picture stands, and is even gray until then', () => {
+test('it is made in small bits, after the picture stands, and is plain grain, just as light, until then', () => {
   const g = splatWork(); let n = 0, q; do { q = g.next(); n++; } while (!q.done); assert.ok(n > 150, `${n} bits`); assert.deepEqual(q.value, px);
-  const t = splatTexture(); assert.ok(t.image.data.every((v) => v === 128)); let f = 0; while (growSplat(3)) f++; assert.ok(f > 1); assert.deepEqual(new Uint8Array(t.image.data), px); assert.equal(growSplat(), false); assert.equal(splatTexture(), t);
+  const t = splatTexture(); { const d = t.image.data; let m = 0, q = 0; for (const v of d) m += v; m /= d.length; for (const v of d) q += (v - m) ** 2; q = Math.sqrt(q / d.length); assert.ok(Math.abs(m - 128) < 1 && q > 40 && q < 60, `${m} ${q}`); } let f = 0; while (growSplat(3)) f++; assert.ok(f > 1); assert.deepEqual(new Uint8Array(t.image.data), px); assert.equal(growSplat(), false); assert.equal(splatTexture(), t);
 });
 test('the shader reads the tile twice and no more, and only grass, soil, gravel and sand take part, never paving', () => {
   assert.equal((SPLAT_GLSL.match(/texture2D\(uSplat/g) || []).length, 2); const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
