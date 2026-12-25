@@ -2,10 +2,11 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, broadShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadShape, bushShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
 import { Scene3D } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
+import { dressTiles, dressMeshes } from '../src/dressview.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const build = (trees, quality = 'high', geo = {}) => { const L = new THREE.Group(), ctx = Object.assign(Object.create(Scene3D.prototype), { world: { height: () => 1 }, settings: { quality }, L }); ctx.buildTrees({ trees, ...geo }); return ctx; };
@@ -57,7 +58,25 @@ test('cut into pieces, moved off the path or drowned: the leaves go with the tre
   const trees = forest(6000, 100), c = build(trees), cells = new Cells(), at = cam(0, 0); c.leaves.update(at); const before = placed(c.leaves.sets[0].o).map(String).sort();
   while (cells.step(c.L)); assert.ok(cells.pieces > 0); assert.ok(!c.leaves.sets[0].o.userData.cut); c.leaves.stale(); c.leaves.update(at); assert.deepEqual(placed(c.leaves.sets[0].o).map(String).sort(), before);
   c.drownTrees((x) => x); assert.ok(c.leaves.update(at), 'chosen again at once'); for (const { o } of c.leaves.sets) for (const [x] of placed(o)) assert.ok(x <= -0.5 + 1e-3, 'none left standing in the water');
-  c.addTrees = Scene3D.prototype.buildTrees; c.addTrees({ trees: [{ x: -1, z: 0.5, r: 2, sp: 'broad' }] }); assert.equal(c.L.children.filter((o) => o.name === 'leaves').length, 2, 'one set, however often trees arrive'); c.leaves.update(at); assert.ok(placed(c.leaves.sets[0].o).some(([x, z]) => Math.abs(x + 1) < 0.01 && Math.abs(z - 0.5) < 0.01), 'a late tree too');
+  c.addTrees = Scene3D.prototype.buildTrees; c.addTrees({ trees: [{ x: -1, z: 0.5, r: 2, sp: 'broad' }] }); assert.equal(c.L.children.filter((o) => o.name === 'leaves').length, 3, 'one set (two kinds of tree, and bushes), however often trees arrive'); c.leaves.update(at); assert.ok(placed(c.leaves.sets[0].o).some(([x, z]) => Math.abs(x + 1) < 0.01 && Math.abs(z - 0.5) < 0.01), 'a late tree too');
   NEAR_U.value.set(0, 0); assert.equal(build(trees, 'low').leaves, undefined); assert.ok(drawnFar(0, 0, at), 'and nothing is left out for them');
   assert.deepEqual(nearest([], 0, 0, 70), []);
+});
+
+test('bushes in planters and tubs: leaves over the plain one, where it stands, on the slope it stands on, only close by', () => {
+  const ground = (x) => x * 0.1, items = [{ t: 'planter', x: 5, z: 2, yaw: 0.7, k: 0.3, up: 0.12 }, { t: 'tub', x: -8, z: 3, yaw: 0, k: 0.6 }, { t: 'bench', x: 0, z: 0, yaw: 0, k: 0.5 }, { t: 'planter', x: 60, z: 0, yaw: 0, k: 0.9 }];
+  const bushes = []; dressMeshes(items, ground, new THREE.MeshBasicMaterial(), 0, 1, bushes); assert.equal(bushes.length, 4 + 2 + 4); assert.equal(dressTiles([items[2]], ground)[0].T.bushes.length, 0);
+  // the leaves hold the plain bush: every corner of it is inside, and they reach little further
+  const c = build([{ x: 30, z: 0, r: 2, sp: 'broad' }]); c.L.userData.bushes = bushes; c.leaves.stale(); c.leaves.update(cam(0, 0)); const B = c.leaves.bushes.o; assert.equal(B.count, 6, 'the far planter has none');
+  assert.ok(Math.abs(BUSH_U.value.x - BUSH.high) < 1e-6 && BUSH_U.value.y < BUSH_U.value.x);
+  const g = bushShape(), P = g.attributes.position, O = g.attributes.aOff, tub = dressTiles([items[1]], ground)[0].T; assert.ok(P.count / 3 <= 60, `${P.count / 3} triangles`);
+  for (let i = 0; i < B.count; i++) {
+    B.getMatrixAt(i, M); const at = new THREE.Vector3().setFromMatrixPosition(M), b = bushes.reduce((p, q) => (Math.hypot(q[0] - at.x, q[1] + q[3] * 0.72 - at.y, q[2] - at.z) < Math.hypot(p[0] - at.x, p[1] + p[3] * 0.72 - at.y, p[2] - at.z) ? q : p)); assert.ok(Math.hypot(b[0] - at.x, b[2] - at.z) < 1e-5);
+    let lo = 1e9, hi = -1e9, out = 0; for (let j = 0; j < P.count; j++) { const v = new THREE.Vector3(P.getX(j) + O.getX(j), P.getY(j) + O.getY(j), P.getZ(j) + O.getZ(j)).applyMatrix4(M); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); out = Math.max(out, Math.hypot(v.x - at.x, v.z - at.z)); }
+    assert.ok(hi > b[1] + b[3] * 1.45 && hi < b[1] + b[3] * 2.6, `top ${((hi - b[1]) / b[3]).toFixed(2)} r`); assert.ok(lo > b[1] - b[3] * 0.45, `foot ${((lo - b[1]) / b[3]).toFixed(2)} r`); assert.ok(out > b[3] && out < b[3] * 1.65, `${(out / b[3]).toFixed(2)} r wide`);
+    for (const k of [0, 1, 2]) assert.ok(Math.abs(B.instanceColor.array[i * 3 + k] - b[4 + k]) < 1e-6, 'its own green');
+  }
+  assert.ok(bushes[4][1] > ground(-8) + 0.5 && Math.min(...tub.pos.filter((_, i) => i % 3 === 1)) < bushes[4][1]);
+  // a street full of them: the nearest have leaves, and they begin where the last one still fits
+  c.L.userData.bushes = Array.from({ length: 400 }, (_, i) => [((i % 20) - 10), 0, Math.floor(i / 20) - 10, 0.3, 0, 0.1, 0]); c.leaves.stale(); c.leaves.update(cam(0, 0)); assert.equal(B.count, BUSH_MAX); assert.ok(BUSH_U.value.x > 0 && BUSH_U.value.x < 6); BUSH_U.value.set(0, 0); NEAR_U.value.set(0, 0);
 });

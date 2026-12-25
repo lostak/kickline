@@ -67,7 +67,7 @@ test('solid as high as it is drawn, on the paving or beside it, on a slope too',
 test('nothing is drawn below the ground, or outside what you bump into (a parasol is over your head)', () => {
   for (const t of Object.keys(KIT)) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
     const K = KIT[t], P = dressTiles([{ t, x: 0, z: 0, yaw: 0, k }])[0].T, n = P.idx.length / 3;
-    assert.ok(n > 10 && n < 420, `${t}: ${n} triangles`);
+    assert.ok(n > 10 && n < 560, `${t}: ${n} triangles`);
     for (let i = 0; i < P.pos.length; i += 3) { const [x, y, z] = P.pos.slice(i, i + 3); assert.ok(y > -0.001, `${t} below the ground`); if (y < 1.85) assert.ok(Math.abs(x) <= K.w / 2 + 0.09 && Math.abs(z) <= K.d / 2 + 0.09, `${t} sticks out: ${x.toFixed(2)}, ${z.toFixed(2)}`); if (y >= 1.85) assert.equal(t, 'cafe'); }
     for (let i = 0; i < P.nor.length; i += 3) assert.ok(Math.abs(Math.hypot(...P.nor.slice(i, i + 3)) - 1) < 0.02, `${t}: a normal`);
     // its faces look out: the winding agrees with the normal

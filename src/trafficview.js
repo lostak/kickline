@@ -1,6 +1,6 @@
 // Draws the moving traffic (drive.js): bodies, glass and wheels as instances like the parked cars, a soft
 // shadow under each, and lamps: headlight pools and glows after dark, brake lights day and night.
-// Four draw calls for every car together.
+// Four draw calls for every car together, and two more for the ones near you (carview.js), which have proper bodies.
 import * as THREE from '../vendor/three.module.min.js';
 
 const soft = (f, N = 32) => {
@@ -8,6 +8,7 @@ const soft = (f, N = 32) => {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = (j * N + i) * 4, v = Math.round(255 * Math.max(0, Math.min(1, f((i + 0.5) / N * 2 - 1, (j + 0.5) / N * 2 - 1)))); px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
   const t = new THREE.DataTexture(px, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 };
+export const CLOSE = 16;                     // moving cars near you, at most
 export const LIFT = 0.06;                    // the street's surface above the ground (render.js ROAD_LIFT)
 
 export class TrafficView {
@@ -28,6 +29,24 @@ export class TrafficView {
     const { X, Y, Z } = this, a = mesh.instanceMatrix.array; let o = i * 16;
     a[o++] = X.x * sx; a[o++] = X.y * sx; a[o++] = X.z * sx; a[o++] = 0; a[o++] = Y.x * sy; a[o++] = Y.y * sy; a[o++] = Y.z * sy; a[o++] = 0; a[o++] = Z.x * sz; a[o++] = Z.y * sz; a[o++] = Z.z * sz; a[o++] = 0;
     a[o++] = q.x + Y.x * up + Z.x * ahead; a[o++] = q.y + Y.y * up + Z.y * ahead; a[o++] = q.z + Y.z * up + Z.z * ahead; a[o] = 1;
+  }
+  // The proper bodies, once they are made: `kit` for the cars within kit.reach metres. Every car is in both sets of
+  // instances there, and the shader leaves out the one that is not for that distance.
+  wear({ body, dark, paint, trim, reach }) {
+    const inst = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, CLOSE); m.count = 0; m.visible = false; m.frustumCulled = false; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; };
+    this.close = { body: inst(body, paint), dark: inst(dark, trim), reach, names: [] }; return [this.close.body, this.close.dark];
+  }
+  // after update(): how far out the plain ones are hidden. eye: the camera
+  near(cars, eye) {
+    const C = this.close, n = this.body.count, r2 = (C.reach + 1) ** 2; let k = 0;
+    for (let i = 0; i < n && k < CLOSE; i++) {
+      const q = cars[i]; if ((q.x - eye.x) ** 2 + (q.z - eye.z) ** 2 > r2) continue;
+      const from = this.body.instanceMatrix.array.subarray(i * 16, i * 16 + 16); C.body.instanceMatrix.array.set(from, k * 16); C.dark.instanceMatrix.array.set(from, k * 16);
+      if (C.names[k] !== q.colour) { C.names[k] = q.colour; C.body.setColorAt(k, this.c.setStyle(q.colour)); C.body.instanceColor.needsUpdate = true; } k++;
+    }
+    for (const m of [C.body, C.dark]) { m.count = k; m.visible = k > 0; m.instanceMatrix.needsUpdate = true; }
+    // (more cars than fit: none of them hides, rather than leave one out)
+    return k < CLOSE ? C.reach : 0;
   }
   // height(x, z): the street there. night: 0 by day .. 1 after dark
   update(cars, height, night = 0) {

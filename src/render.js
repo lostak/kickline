@@ -28,8 +28,9 @@ import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { Leaves, NEAR_U, SWAP, broadShape, pineShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -289,8 +290,13 @@ function mergeParts(parts) {
 // sides leaning in above the belt line) plus the roof. dark: glasshouse, tyres, hubs and lamps, coloured
 // per vertex so it stays one draw call. Wheels are made elliptical here so they come out round on a
 // 1.5 m tall, 4.6 m long car. low: the old two-box car.
+// A tall one is an SUV: aPos and aNor are how far each corner moves for that (carview.js carMaterial does it).
 export function carGeometry(low = false) {
-  if (low) return carBoxes();
+  const make = low ? carBoxes : plainCar, g = make(false), tall = make(true);
+  for (const k of ['body', 'dark']) for (const [name, from] of [['aPos', 'position'], ['aNor', 'normal']]) { const a = g[k].attributes[from].array; g[k].setAttribute(name, new THREE.BufferAttribute(tall[k].attributes[from].array.map((v, i) => v - a[i]), 3)); }
+  return g;
+}
+function plainCar(tall) {
   // side profile (z forward, y up), around the outline: under the car rearward, over the top forward
   const prof = [[0.47, 0.17]];
   for (const zc of [0.31, -0.31]) {
@@ -322,12 +328,12 @@ export function carGeometry(low = false) {
   const shell = new THREE.BufferGeometry();
   shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   shell.computeVertexNormals();
-  const roof = new THREE.BoxGeometry(0.76, 0.03, 0.23).translate(0, 0.982, -0.12);
+  const roof = new THREE.BoxGeometry(0.76, 0.03, tall ? 0.42 : 0.23).translate(0, 0.982, tall ? -0.2 : -0.12);
   const body = mergeParts([shell, roof]);
   // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
-  const cabin = new THREE.BoxGeometry(0.82, 0.3, 0.45).translate(0, 0.82, -0.105);
+  const cabin = new THREE.BoxGeometry(0.82, 0.3, tall ? 0.6 : 0.45).translate(0, 0.82, tall ? -0.17 : -0.105);
   const cp = cabin.attributes.position;
-  for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.9) { cp.setX(i, cp.getX(i) * 0.92); cp.setZ(i, cp.getZ(i) > -0.1 ? -0.005 : -0.235); }
+  for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.9) { cp.setX(i, cp.getX(i) * 0.92); cp.setZ(i, cp.getZ(i) > -0.1 ? (tall ? 0.012 : -0.005) : (tall ? -0.41 : -0.235)); }
   cabin.computeVertexNormals();
   const parts = [[cabin, CAR_TRIM.glass]];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
@@ -342,14 +348,14 @@ export function carGeometry(low = false) {
   return { body, dark: mergeColoured(parts) };
 }
 const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023' };
-function carBoxes() {
-  const cabin = new THREE.BoxGeometry(0.86, 0.33, 0.5).translate(0, 0.83, -0.06);
+function carBoxes(tall) {
+  const mid = tall ? -0.16 : -0.06, cabin = new THREE.BoxGeometry(0.86, 0.33, tall ? 0.62 : 0.5).translate(0, 0.83, mid);
   const p = cabin.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, -0.06 + (p.getZ(i) + 0.06) * 0.72); }
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, mid + (p.getZ(i) - mid) * (tall ? 0.8 : 0.72)); }
   cabin.computeVertexNormals();
   const body = mergeParts([
     new THREE.BoxGeometry(1, 0.46, 1).translate(0, 0.43, 0),
-    new THREE.BoxGeometry(0.8, 0.04, 0.37).translate(0, 1.0, -0.06),
+    new THREE.BoxGeometry(0.8, 0.04, tall ? 0.5 : 0.37).translate(0, 1.0, mid),
   ]);
   const wheels = [];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
@@ -490,7 +496,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
   mat.customProgramCacheKey = () => 'foliage' + (near ? 1 : 0);
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = NEAR_U; sh.uniforms.uSkyK = SKY_K; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
+    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = kind === 'bush' ? BUSH_U : NEAR_U; sh.uniforms.uSkyK = SKY_K; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
     sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         if (aFol.z == 0.0) objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));`)
@@ -591,10 +597,10 @@ const NIGHT_SKY_GLSL = `
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : crownGeometry(0, 3)));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
-const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'pine' ? pineShape : broadShape)(farCrown(kind)));
+const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : (kind === 'pine' ? pineShape : broadShape)(farCrown(kind))));
 const wearLeaves = (S) => {
   const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
-  return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind)));
+  const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[S.settings.quality], list: () => L.userData.bushes || [] }));
 };
 // every drawn set of trees, whole or cut into pieces (cells.js)
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(...(o.userData.cut ? o.children : [o])); return out; };
@@ -679,10 +685,10 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0);
+    this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1243,8 +1249,8 @@ export class Scene3D {
     if (this.leafSteps) return;
     if ((!this.opening && !this.townSteps) || leavesMade()) return void wearLeaves(this);
     this.leafSteps = [() => warmLeaves(3), () => nearCrown('broad'), () => nearCrown('pine'), () => {
-      const v = wearLeaves(this); v.waiting = true; for (const { o } of v.sets) lampAll(o);
-      this.compileLate(v.sets.map((q) => q.o)).then(() => v.show()); return true;
+      const v = wearLeaves(this); v.waiting = true; for (const o of v.meshes) lampAll(o);
+      this.compileLate(v.meshes).then(() => v.show()); return true;
     }];
   }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
@@ -1338,8 +1344,14 @@ export class Scene3D {
   setTraffic(max) {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
     if (!max) return;
-    this.traffic = new TrafficView({ ...this.carKit(), max }); lampAll(this.traffic.root);
-    this.L.add(this.traffic.root);
+    this.traffic = new TrafficView({ ...this.carKit().moving, max }); lampAll(this.traffic.root);
+    this.L.add(this.traffic.root); if (this.carKit().near) this.carsDue = true;
+  }
+  // The proper bodies (carview.js), a little a frame once you are in: for the parked cars near you, and all that move
+  growCars() {
+    if (!warmCars()) return; this.carsDue = false; const near = this.carKit().near, reach = CAR_NEAR[this.settings.quality];
+    if (this.traffic && !this.traffic.close) for (const o of this.traffic.wear({ ...near(MOVING.near), reach })) lampAll(o);
+    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach)); for (const o of [v.body, v.dark]) lampAll(o); }
   }
   // People on the sidewalks (people.js, peopleview.js)
   setPeople(max) {
@@ -1349,16 +1361,17 @@ export class Scene3D {
     this.L.add(this.people.root);
   }
   drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = (x, z) => this.world.height(x, z)), this.camera.position); }
-  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); }
+  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {
     if (this.carParts) return this.carParts;
     const low = this.settings && this.settings.quality === 'low', g = carGeometry(low);
     // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
-    const paint = this.settings && this.settings.quality === 'high'
-      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
+    const paint = () => this.settings && this.settings.quality === 'high'
+      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.28 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
-    return (this.carParts = { body: g.body, dark: g.dark, paint, trim: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }) });
+    const trim = () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }), kit = (g, range) => ({ body: g.body, dark: g.dark, paint: carMaterial(paint(), range), trim: carMaterial(trim(), range) });
+    return (this.carParts = { far: kit(g, CAR_RANGE.far), moving: kit(g, MOVING.far), near: low ? null : (range) => kit(carShape(), range) });
   }
 
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
@@ -1367,7 +1380,7 @@ export class Scene3D {
     const C = geo.cars || [];
     if (!C.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
-    const g = Scene3D.prototype.carKit.call(this), paint = g.paint, dark = g.trim;
+    const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
@@ -1378,12 +1391,13 @@ export class Scene3D {
         q.setFromAxisAngle(up, Math.atan2(c.dx, c.dz));
         m.compose(new THREE.Vector3(c.x, w.height(c.x, c.z, true), c.z), q, new THREE.Vector3(c.wid, c.h, c.len));
         B.setMatrixAt(i, m); D.setMatrixAt(i, m);
-        B.setColorAt(i, col.setStyle(c.colour));
+        B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, m: m.clone(), colour: c.colour });
       });
       B.computeBoundingSphere(); D.computeBoundingSphere();
       B.castShadow = D.castShadow = !low; B.receiveShadow = true;
       this.L.add(B, D);
     }
+    if (kit.near) { this.carList = near; this.carsDue = true; }
   }
 
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
@@ -1446,7 +1460,7 @@ export class Scene3D {
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
-  buildDressing(geo, part = 0, of = 1) { const w = this.world, mat = trimMaterial(); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of)) this.L.add(m); }
+  buildDressing(geo, part = 0, of = 1) { const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   raiseTown() {
@@ -2154,12 +2168,12 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
-    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); }
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.nearCars) this.nearCars.update(this.camera); }
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)

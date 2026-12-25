@@ -69,8 +69,22 @@ try {
   });
   assert.equal(T.within, 0, 'nothing built on or against the start of Titan Mega');
   assert.ok(T.tris < 1000000, `only what is in view is drawn: ${T.tris} triangles (it was 1.65 million)`);
+  // Medium: the cars near you
+  await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', appQ: 3, autoRes: false, coached: true, cityMood: 'day' })));
+  await page.goto(`${origin}/package.json`); await play('harbor-plaza'); await page.waitForFunction(() => { const s = window.__kickline.scene; return s.townSteps.length === 0 && s.nearCars; }, null, { timeout: 90000 });
+  const C = await page.evaluate(() => {
+    const sc = window.__kickline.scene, cam = sc.camera, gl = sc.renderer.getContext(); window.requestAnimationFrame = () => 0;
+    // a parked car close by is the proper one and not the plain one as well; from up over the street further on it is the plain one
+    const count = (o) => { const was = o.map((m) => m.visible), all = shotOf(); o.forEach((m) => { m.visible = false; }); const less = shotOf(); o.forEach((m, i) => { m.visible = was[i]; }); let d = 0; for (let i = 0; i < all.length; i += 4) if (Math.abs(all[i] - less[i]) + Math.abs(all[i + 1] - less[i + 1]) + Math.abs(all[i + 2] - less[i + 2]) > 30) d++; return d / (all.length / 4); };
+    const shotOf = () => { sc.render(); const px = new Uint8Array(120 * 120 * 4); gl.readPixels((gl.drawingBufferWidth >> 1) - 60, (gl.drawingBufferHeight >> 1) - 60, 120, 120, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+    const N = sc.nearCars, q = sc.carList.find((c) => Math.hypot(c.x, c.z) < 120), near = [N.body, N.dark]; sc.people.root.visible = sc.traffic.root.visible = false;
+    const plain = []; sc.L.traverse((o) => { if (o.isInstancedMesh && !near.includes(o) && o.geometry.attributes.aPos) plain.push(o); });
+    const from = (d, up) => { const e = q.m.elements; cam.position.set(q.x + e[8] / 4.6 * d, up, q.z + e[10] / 4.6 * d); cam.lookAt(q.x, 0.7, q.z); cam.updateMatrixWorld(true); sc.render(); return { near: count(near), plain: count(plain) }; };
+    return { close: from(6, 1.6), away: from(45, 40) };
+  });
+  assert.ok(C.close.near > 0.3 && C.close.plain < 0.02, `a car close by is the detailed one: ${JSON.stringify(C)}`); assert.ok(C.away.near < 0.002 && C.away.plain > 0.002, `and the plain one from far away: ${JSON.stringify(C)}`);
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('city smoke ok', JSON.stringify({ lamps: +gain.toFixed(2), cars: S.cars, people: S.people, ...T }));
+  console.log('city smoke ok', JSON.stringify({ lamps: +gain.toFixed(2), cars: S.cars, people: S.people, ...T, near: +C.close.near.toFixed(2) }));
 } finally {
   await browser.close();
   srv.close();

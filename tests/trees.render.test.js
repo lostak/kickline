@@ -62,5 +62,5 @@ test('foliage shader: rounded normals, leaf clumps, wind and (near only) cut-out
 
 test('foliage: leaves on high and medium, plain crowns on low', () => {
   const trees = [{ x: 5, z: 5, r: 3 }, { x: 300, z: 0, r: 2 }], near = (q) => build(trees, q).filter((m) => m.name === 'leaves').map((m) => [m.material.userData.foliage.near, m.material.userData.foliage.kind]);
-  for (const q of ['high', 'medium']) assert.deepEqual(near(q), [[true, 'broad'], [true, 'pine']]); assert.deepEqual(near('low'), []);
+  for (const q of ['high', 'medium']) assert.deepEqual(near(q), [[true, 'broad'], [true, 'pine'], [true, 'bush']]); assert.deepEqual(near('low'), []);
 });
