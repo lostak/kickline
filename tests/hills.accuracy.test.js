@@ -37,3 +37,19 @@ test('snow and trees: higher toward the equator, snow lower in winter, on both h
   assert.ok(Math.abs(lines(39.7, 7).tree - 3500) < 150, 'Colorado'); assert.ok(Math.abs(lines(46.8, 7).tree - 2150) < 200, 'Mount Rainier'); assert.ok(lines(46.8, 7).snow < 3000 && lines(46.8, 1).snow < 2000); assert.ok(lines(39.7, 7).snow > 3800); assert.ok(lines(-43, 7).snow < lines(-43, 1).snow);
   const L = lines(46.8, 7), low = [0.12, 0.14, 0.07]; assert.deepEqual(landColor(50, 0, L, low), low); const top = landColor(4300, 0.3, L, low); assert.ok(Math.min(...top) > 0.6, 'white'); const cliff = landColor(3000, 1, L, low); assert.ok(Math.max(...cliff) < 0.5, 'too steep for snow');
 });
+
+test('sorted into slices, every triangle is there twice and the far ones still come first', async () => {
+  const { sliced, SLICES } = await import('../src/hills.js'); const pos = [], idx = []; for (let i = 0; i < 400; i++) { const a = i * 2.39996, r = 5000 - i * 10; idx.push(i * 3, i * 3 + 1, i * 3 + 2); for (const d of [0, 0.01, 0.02]) pos.push(Math.cos(a + d) * r, 0, Math.sin(a + d) * r); }
+  const S = sliced(pos, idx); assert.equal(S.from.length, 2 * SLICES + 1); assert.equal(S.idx.length, idx.length * 2); assert.deepEqual([...S.idx.slice(0, idx.length)].sort((a, b) => a - b), idx); assert.deepEqual(S.idx.slice(idx.length), S.idx.slice(0, idx.length));
+  for (let k = 0; k < SLICES; k++) { const part = S.idx.slice(S.from[k], S.from[k + 1]); for (let i = 3; i < part.length; i += 3) assert.ok(part[i] > part[i - 3]); }
+});
+
+test('no land you could see is left out, wherever you stand and look, and most of what you can\'t is', async () => {
+  const { inView, turnHills, sliced, SLICES } = await import('../src/hills.js'), T = await import('../vendor/three.module.min.js'); const r0 = 300, TAU = 2 * Math.PI, c = new T.PerspectiveCamera(65, 2.2, 0.1, 1e5), v = new T.Vector3(); let drawn = 0, n = 0;
+  for (let i = 0; i < 400; i++) {
+    const a = i * 2.4, r = 240 * Math.sqrt((i % 37) / 37), yaw = i * 0.77, pitch = ((i % 11) - 5) * 0.09; c.position.set(Math.cos(a) * r, 2, Math.sin(a) * r); c.lookAt(c.position.x + Math.cos(yaw) * Math.cos(pitch), 2 + Math.sin(pitch), c.position.z + Math.sin(yaw) * Math.cos(pitch)); c.updateMatrixWorld(true);
+    const mesh = { userData: { slices: { r0, from: Array.from({ length: 2 * SLICES + 1 }, (_, k) => k) } }, geometry: { setDrawRange(s, k) { this.s = s; this.k = k; } } }; turnHills(mesh, c); const { s, k } = mesh.geometry; assert.ok(s >= 0 && s + k <= 2 * SLICES); drawn += k; n++;
+    for (let j = 0; j < 720; j++) { const w = j / 720 * TAU; for (const d of [r0, 700, 9000]) for (const h of [-20, 5, 0.12 * d]) { v.set(Math.cos(w) * d, h, Math.sin(w) * d).project(c); if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) { const at = Math.floor(w / TAU * SLICES), off = (at - s + 2 * SLICES) % SLICES; assert.ok(off < k, `at ${w} from ${s} + ${k}`); } } }
+  }
+  assert.ok(drawn / n < SLICES * 0.62, `${drawn / n} of ${SLICES}`); assert.deepEqual(inView(400, 0, [], r0), [0, SLICES]); assert.ok(sliced([], []).from.every((q) => q === 0));
+});

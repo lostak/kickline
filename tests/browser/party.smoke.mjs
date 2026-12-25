@@ -211,7 +211,7 @@ try {
 
   // Race: both are put on the line, side by side, and held there; the same rings in both games; Bo gets home first and it says so
   await A.selectOption('#ptyMode', 'race'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'race', null, { timeout: 60000 }); assert.match(await crewText(A), /First one through them all wins/);
-  await A.click('#ptyStart'); for (const p of [A, B]) { await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'race' && r.phase === 'countdown' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000 }); await k(p, () => document.getElementById('crew').classList.add('hide')); }
+  await A.click('#ptyStart'); await Promise.all([A, B].map((p) => p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'race' && r.phase === 'countdown' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000, polling: 50 }))); for (const p of [A, B]) { await k(p, () => document.getElementById('crew').classList.add('hide')); }
   const line2 = await Promise.all([A, B].map((p) => k(p, () => { const { s, crew } = window.__kickline, r = crew.party.round.route; return { r, d: Math.hypot(s.pos.x - r[0][0], s.pos.z - r[0][1]), x: s.pos.x, z: s.pos.z }; })));
   assert.deepEqual(line2[0].r, line2[1].r); assert.ok(line2.every((q) => q.d < 3)); assert.ok(Math.hypot(line2[0].x - line2[1].x, line2[0].z - line2[1].z) > 0.8, 'side by side');
   for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });

@@ -412,7 +412,7 @@ export async function useSigns(names, later = () => new Promise((ok) => setTimeo
 
 // ---- the material ----
 export const WINDOW_GLOW = { value: 0 };
-export const FACADE_LITE = { value: false };          // Low quality: no furnished rooms behind the glass, plainer weathering
+export const FACADE_LITE = { value: false };          // Low quality: rooms behind the glass without furniture, plainer weathering
 // Lit windows far away: below FACADE_FAR_PX pixels per window the per-window on/off pick fades into the
 // street average (36% of windows on, mean brightness 0.775), so the total light stays the same.
 export const FACADE_FAR_PX = 2;
@@ -456,8 +456,11 @@ float fBars(float x, float n, float size, float half_, float w) { float d = abs(
 // the room behind the glass at q (metres from the middle of its bay), looking along s: walls, ceiling, floor, back
 #ifdef FACADE_LITE
 vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
-  float back = q.y + s.y * deep * 0.6;
-  return mix(vec3(0.5, 0.42, 0.34), vec3(0.80, 0.76, 0.68), smoothstep(-0.6, 0.9, back)) * (0.55 + 0.35 * seed);
+  // the same box as below, bare: floor, ceiling, side walls and back, darker the further in
+  vec2 t = max((room - q * sign(s + 1e-6)) / (abs(s) + 1e-3), 0.0); float d = min(deep, min(t.x, t.y));
+  vec3 wall = mix(vec3(0.86, 0.80, 0.70), vec3(0.62, 0.70, 0.74), seed), c = d == t.y ? (s.y > 0.0 ? vec3(1.15) : vec3(0.42, 0.30, 0.20)) : d == t.x ? wall * 0.8 : wall;
+  if (shop > 0.5 && shop < 2.5 && d != t.y && q.y + s.y * d + room.y < 1.1) c = mix(vec3(0.30, 0.18, 0.10), wall * 0.45, step(0.6, seed));      // a counter along the wall
+  return c * (1.0 - 0.07 * d) * (0.8 + 0.3 * seed);
 }
 #else
 vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {

@@ -1,4 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
+import './litelight.js';
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
@@ -14,10 +15,11 @@ import { SparkPool } from './sparks.js';
 import { Weather, WET, rainMesh } from './rain.js';
 import { Rainbow, bowOf } from './rainbow.js';
 import * as THREE from '../vendor/three.module.min.js';
+import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL } from './lots.js';
-import { SPLAT_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
+import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { layOf, roofingOn } from './roofing.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
@@ -27,7 +29,7 @@ import { featureBox, featureHeight, polyFeature } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
-import { hillsMaterial, horizon, landOf } from './hills.js';
+import { hillsMaterial, horizon, landOf, sliced, turnHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
@@ -44,6 +46,8 @@ import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { drawWorks } from './works.js';
 import { shareSky } from './skyfog.js';
 import { rayLight } from './rays.js';
+import { skyProbe, withPlain } from './skyprobe.js';
+import { Sight, makeGlare } from './glare.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -483,7 +487,7 @@ function groundDetail(mat, pave, relief = true) {
     prev(sh, r);
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + SPLAT_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL)).replace('#include <map_fragment>', `#include <map_fragment>
       { vec3 c0 = diffuseColor.rgb;
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
@@ -525,7 +529,7 @@ function lotsMaterial(plan, relief = true) {
     withNoise(sh); withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
     sh.uniforms.uLots = { value: tex }; sh.uniforms.uLotsR = { value: new THREE.Vector2(plan.half, 1 / (plan.half * 2)) };
     sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normal;');
-    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE2 + SPLAT_GLSL + LOTS_GLSL).replace('#include <map_fragment>', 'diffuseColor.rgb = kLots(vWp, distance(vWp, cameraPosition));');
+    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE2 + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + LOTS_GLSL).replace('#include <map_fragment>', 'diffuseColor.rgb = kLots(vWp, distance(vWp, cameraPosition));');
   };
   return mat;
 }
@@ -1008,10 +1012,15 @@ export class Scene3D {
     });
   }
   bakeDue() { if (this.envDue) { this.envDue = false; this.bakeEnvironmentNow(); } }
+  // what Low has in place of that picture: nine numbers a color (skyprobe.js)
+  skyLight() {
+    const u = this.sky.material.uniforms, rgb = (c, k = 1) => [c.r * k, c.g * k, c.b * k], h = this.hemi, S = { hor: rgb(u.hor.value), mid: rgb(u.mid.value), top: rgb(u.top.value), haze: rgb(u.haze.value), glow: rgb(u.glow.value), air: u.air.value.flatMap((v) => [v.x, v.y, v.z]), airK: u.airK.value };
+    this.skyMore = skyProbe(S, u.sunDir.value.toArray(), rgb(h.color, h.intensity), rgb(h.groundColor, h.intensity), u.cloud.value - 1);
+  }
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase;
-    if (this.settings && (this.settings.quality === 'low' || this.settings.noEnv)) { this.scene.environment = null; return; }
+    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); this.probe.visible = bare; this.hemi.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
       const es = new THREE.Scene();
@@ -1211,8 +1220,8 @@ export class Scene3D {
     while (!r.done && performance.now() < end); if (r.done) { this.landWork = null; this.landDue = ''; }
   }
   async raiseHills({ pos, nor, col, idx }, up, strata = null, band = 0.019) {
-    const L = this.L, g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex(idx); g.translate(0, up, 0);
-    const m = this.hills = new THREE.Mesh(g, hillsMaterial({ strata, band })); m.name = 'hills'; m.frustumCulled = false; m.renderOrder = GROUND_ORDER + 2; await this.compileLate([m]).catch(() => {}); if (this.L !== L) { g.dispose(); return 0; }
+    const L = this.L, g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); const cut = sliced(pos, idx); g.setIndex(cut.idx); g.translate(0, up, 0); let r0 = Infinity; for (let i = 0; i < pos.length; i += 3) r0 = Math.min(r0, Math.hypot(pos[i], pos[i + 2]));
+    const m = this.hills = new THREE.Mesh(g, hillsMaterial({ strata, band })); m.name = 'hills'; m.userData.slices = { from: cut.from, r0 }; m.frustumCulled = false; m.renderOrder = GROUND_ORDER + 2; await this.compileLate([m]).catch(() => {}); if (this.L !== L) { g.dispose(); return 0; }
     L.add(m); return idx.length / 3;
   }
   // what the open country round here looks like from above: the middling color of what is not grey in the wide photo
@@ -2061,7 +2070,8 @@ export class Scene3D {
     sky.renderOrder = SKY_ORDER;
     s.add(sky);
     this.sky = sky; shareSky(sky.material.uniforms);
-    this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15);
+    this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15); this.probe = new THREE.LightProbe(); this.probe.visible = false; s.add(this.probe);      // (Low: light from the sky's own colors, skyprobe.js)
+    this.glare = makeGlare(); s.add(this.glare.mesh); this.sight = new Sight();
     s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
     this.sun.position.set(-80, 40, -30);
@@ -2519,6 +2529,9 @@ export class Scene3D {
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    if (this.probe.visible && this.skyMore) { const h = this.hemi, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], this.probeSum || (this.probeSum = new Float32Array(27)))); }
+    if (this.hills && this.hills.visible) turnHills(this.hills, this.camera);
+    const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now;
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;
     try {
@@ -2531,6 +2544,11 @@ export class Scene3D {
   sunbeams() {
     const u = this.sky.material.uniforms, s = this.post.sun; if (!u.sunHue) return; s.dir.copy(u.sunDir.value); s.color.copy(u.sunHue.value);
     s.k = u.airK.value > 0 ? rayLight(Math.asin(Math.max(-1, Math.min(1, s.dir.y))) * 180 / Math.PI, Math.max(0, Math.min(1, u.cloud.value - 1))) : 0;
+  }
+  // the same light without that pass (Low, Medium, a phone that has given it up): one soft disc with beams (glare.js)
+  glow(dt) {
+    const u = this.sky.material.uniforms, d = u.sunDir.value, k = this.world && u.airK.value > 0 && !(this.post && this.post.rays) ? rayLight(Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, Math.max(0, Math.min(1, u.cloud.value - 1))) * (1 - 0.7 * this.weather.grey) : 0;
+    if (k < 0.01) { this.glare.mesh.visible = false; return; } const w = this.world; this.sight.look((x, z) => w.height(x, z), this.camera.position, [d.x, d.y, d.z], dt); this.glare.at(this.camera, d, u.sunHue.value, k, this.sight);
   }
   // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
   setRung(r) { this.rung = r || null; this.fitPost(this.settings.quality); if (this.softEdges) this.softEdges(); }

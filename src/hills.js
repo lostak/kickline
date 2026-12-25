@@ -93,3 +93,31 @@ export function hillsMaterial({ strata = null, band = 0.019 } = {}) {
   };
   return mat;
 }
+
+// ---- only what is ahead of you ----
+// The land lies all round, and three can only leave out whole things. So its triangles are sorted into slices like a cake, twice round,
+// and the run of slices in view is one stretch of them, whichever way you look: one draw, a third of the points.
+export const SLICES = 24;
+/** idx sorted by the way each triangle lies, once and then again; from[i]: where slice i starts (2 SLICES + 1 of them) */
+export function sliced(pos, idx) {
+  const n = SLICES, bins = Array.from({ length: n }, () => []), TAU = 2 * Math.PI;
+  for (let i = 0; i < idx.length; i += 3) { let x = 0, z = 0; for (let k = 0; k < 3; k++) { x += pos[idx[i + k] * 3]; z += pos[idx[i + k] * 3 + 2]; } bins[Math.floor(((Math.atan2(z, x) + TAU) % TAU) / TAU * n) % n].push(idx[i], idx[i + 1], idx[i + 2]); }
+  const out = [], from = [0]; for (let r = 0; r < 2; r++) for (const b of bins) { for (const v of b) out.push(v); from.push(out.length); } return { idx: out, from };      // (the order in a slice stays: far ones first)
+}
+/** The slices in view: [first, how many]. (x, z): where you are; ways: the four corners of the picture as directions [x, y, z]; r0: how far off the nearest land is */
+export function inView(x, z, ways, r0) {
+  const n = SLICES, all = [0, n], TAU = 2 * Math.PI; if (x * x + z * z > r0 * r0 * 0.9) return all;
+  let fx = 0, fz = 0; for (const w of ways) { fx += w[0]; fz += w[2]; } const l = Math.hypot(fx, fz); if (l < 0.8) return all; fx /= l; fz /= l; const mid = Math.atan2(fz, fx); let lo = 0, hi = 0;
+  for (const w of ways) {
+    const h = Math.hypot(w[0], w[2]), dx = w[0] / (h || 1), dz = w[2] / (h || 1); if (h < 0.15 || dx * fx + dz * fz < 0.2) return all;      // (looking up or down: everything)
+    // along this edge of the picture, from where the land begins to the end of the world
+    const b = x * dx + z * dz, t = -b + Math.sqrt(b * b + r0 * r0 - x * x - z * z); for (const a of [Math.atan2(dz, dx), Math.atan2(z + dz * t, x + dx * t)]) { const d = ((a - mid + 5 * Math.PI) % TAU) - Math.PI; lo = Math.min(lo, d); hi = Math.max(hi, d); }
+  }
+  const a = Math.floor((mid + lo) / TAU * n) - 1, b = Math.floor((mid + hi) / TAU * n) + 1; return b - a + 1 >= n ? all : [((a % n) + n) % n, b - a + 1];      // (one more to each side: a triangle lies where its middle is)
+}
+const corner = new THREE.Vector3(), WAYS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+/** Before each frame. mesh.userData.slices: { from, r0 } */
+export function turnHills(mesh, camera) {
+  const S = mesh.userData.slices; if (!S) return; const p = camera.position, ways = WAYS.map(([u, v]) => { corner.set(u, v, 0.5).unproject(camera).sub(p).normalize(); return [corner.x, corner.y, corner.z]; });
+  const [a, k] = inView(p.x, p.z, ways, S.r0); mesh.geometry.setDrawRange(S.from[a], S.from[a + k] - S.from[a]);
+}
