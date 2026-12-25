@@ -67,7 +67,7 @@ vec3 kSplat(vec4 share, vec2 p, float near) {
 /** The same for Low: one look at the tile instead of two, no blending by height, no relief */
 export const SPLAT_LITE_GLSL = `
 uniform sampler2D uSplat; float kRelief = 0.0;
-vec3 kSplat(vec4 share, vec2 p, float near) { vec4 w = share * (texture2D(uSplat, p / ${f(SPLAT.SIZE)}, -1.0) - 0.5); return max(1.0 + near * (w.x * vec3(1.35, 1.15, 0.8) + w.y * vec3(1.0, 1.05, 1.1) + w.z * vec3(1.15) + w.w * vec3(0.5, 0.52, 0.56)), vec3(0.12)); }
+vec3 kSplat(vec4 share, vec2 p, float near) { vec4 w = share * (texture2D(uSplat, p / ${f(SPLAT.SIZE)}, -1.0) - 0.5); return max(1.0 + near * (w.x * vec3(1.35, 1.15, 0.8) + w.y * vec3(1.0, 1.05, 1.1) + w.z * vec3(1.15) + w.w * vec3(0.28, 0.29, 0.31)), vec3(0.12)); }
 `;
 /** Light on that relief: into the shader after its normal is known */
 export const RELIEF_GLSL = `

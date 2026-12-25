@@ -2072,7 +2072,7 @@ export class Scene3D {
     s.add(sky);
     this.sky = sky; shareSky(sky.material.uniforms);
     this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15); this.probe = new THREE.LightProbe(); this.probe.visible = false; s.add(this.probe);      // (Low: light from the sky's own colors, skyprobe.js)
-    this.glare = makeGlare(); s.add(this.glare.mesh); this.sight = new Sight();
+    this.glare = null; this.sight = new Sight();
     s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
     this.sun.position.set(-80, 40, -30);
@@ -2549,7 +2549,10 @@ export class Scene3D {
   // the same light without that pass (Low, Medium, a phone that has given it up): one soft disc with beams (glare.js)
   glow(dt) {
     const u = this.sky.material.uniforms, d = u.sunDir.value, k = this.world && u.airK.value > 0 && !(this.post && this.post.rays) ? rayLight(Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, Math.max(0, Math.min(1, u.cloud.value - 1))) * (1 - 0.7 * this.weather.grey) : 0;
-    if (k < 0.01) { this.glare.mesh.visible = false; return; } const w = this.world; this.sight.look((x, z) => w.height(x, z), this.camera.position, [d.x, d.y, d.z], dt); this.glare.at(this.camera, d, u.sunHue.value, k, this.sight);
+    if (k < 0.01) { if (this.glare) this.glare.mesh.visible = false; return; }
+    // (made once the place stands: not one more shader before the first picture)
+    if (!this.glare) { if (this.opening || (this.townSteps && this.townSteps.length)) return; const g = this.glare = makeGlare(); g.ready = false; this.compileLate([g.mesh]).catch(() => {}).then(() => { this.scene.add(g.mesh); g.ready = true; }); }
+    if (!this.glare.ready) return; const w = this.world; this.sight.look((x, z) => w.height(x, z), this.camera.position, [d.x, d.y, d.z], dt); this.glare.at(this.camera, d, u.sunHue.value, k, this.sight);
   }
   // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
   setRung(r) { this.rung = r || null; this.fitPost(this.settings.quality); if (this.softEdges) this.softEdges(); }

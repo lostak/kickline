@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SPLAT, LAYERS, splatTile, splatWork, mixed, growSplat, splatTexture, SPLAT_GLSL } from '../src/splat.js';
+import { SPLAT, LAYERS, splatTile, splatWork, mixed, growSplat, splatTexture, SPLAT_GLSL, SPLAT_LITE_GLSL } from '../src/splat.js';
 
 const N = SPLAT.N, px = splatTile(), at = (c, x, y) => px[(((y % N) + N) % N * N + ((x % N) + N) % N) * 4 + c];
 test('the tile is the same every time, and every layer is as light as the next: nothing changes color as you come nearer', () => {
@@ -32,4 +32,9 @@ test('it is made in small bits, after the picture stands, and is plain grain, ju
 test('the shader reads the tile twice and no more, and only grass, soil, gravel and sand take part, never paving', () => {
   assert.equal((SPLAT_GLSL.match(/texture2D\(uSplat/g) || []).length, 2); const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
   assert.match(src, /kRelief \*= 1\.0 - gray/); assert.match(src, /kRelief \*= 1\.0 - pv/); assert.match(readFileSync(new URL('../src/lots.js', import.meta.url), 'utf8'), /kRelief \*= on\.r/);
+});
+
+test('Low looks at the tile once, has the same kinds in the same order and no relief', () => {
+  assert.equal((SPLAT_LITE_GLSL.match(/texture2D\(uSplat/g) || []).length, 1); assert.match(SPLAT_LITE_GLSL, /vec3 kSplat\(vec4 share, vec2 p, float near\)/); const kinds = (s) => ['w.x', 'w.y', 'w.z', 'w.w'].map((k) => s.indexOf(k + ' * vec3')); for (const s of [SPLAT_GLSL, SPLAT_LITE_GLSL]) { const k = kinds(s); assert.ok(k.every((v, i) => v > 0 && (!i || v > k[i - 1]))); }
+  assert.ok(!/kRelief = max/.test(SPLAT_LITE_GLSL)); const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'); assert.equal(src.split('relief ? SPLAT_GLSL : SPLAT_LITE_GLSL').length, 3);
 });
