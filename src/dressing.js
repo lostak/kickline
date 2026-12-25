@@ -3,7 +3,7 @@
 // Planned from the map alone (streets, buildings), so everyone on a street sees and hits the same things. Nothing
 // stands in the strip people walk along, in front of a shop's door, on a driveway or by a crossing. Benches and
 // planters have edges that grind. Pure (tests/dressing.accuracy.test.js); dressview.js draws it.
-import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG } from './facade.js';
+import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
 import { BLANK } from './shops.js';
 import { LANE } from './people.js';
 import { polyFeature } from './world.js';
@@ -21,7 +21,14 @@ export const KIT = {
   mail: { w: 0.55, d: 0.42, h: 1.25 },
   busstop: { w: 0.16, d: 0.12, h: 2.75 },       // the pole with the sign
   shelter: { w: 3.4, d: 0.8, h: 2.4 },
+  // front doors and yards (gardens.js). An item may bring its own w or d. flat: nothing to bump into
+  stoop: { w: 2, d: 1.3, h: STOOP_H, yard: true },
+  gwall: { w: 4, d: 0.24, h: 0.52, edge: true, yard: true },
+  hedge: { w: 4, d: 0.6, h: 0.95, yard: true },
+  picket: { w: 4, d: 0.09, h: 0.9, yard: true },
+  path: { w: 1.1, d: 3, h: 0.02, flat: true, yard: true },
 };
+export const CHEEK = 0.24;                // the low walls either side of a stoop
 export const CLEAR = 0.56;                // metres kept free each side of where people walk
 const FRONT = ['cafe', 'cafe', 'cafe', 'bench', 'planter', 'board', 'stand'], CURB = ['rack', 'rack', 'news', 'planter', 'mail'];
 // what a shop we know puts out: tables outside a café, crates outside a grocer's
@@ -30,7 +37,7 @@ const CURB_GAP = 0.14, WALL_GAP = 0.14, JUNCTION = 11;
 const NARROW = 4;                         // half a street's width: narrower ones keep their curbs free, to skate past the parked cars
 
 export function corners(q) {              // the footprint, on the ground
-  const { w, d } = KIT[q.t], c = Math.cos(q.yaw), s = Math.sin(q.yaw);         // yaw turns +z to face the street
+  const K = KIT[q.t], w = q.w || K.w, d = q.d || K.d, c = Math.cos(q.yaw), s = Math.sin(q.yaw);         // yaw turns +z to face the street
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => { const a = i * w / 2, b = k * d / 2; return { x: q.x + a * c + b * s, z: q.z - a * s + b * c }; });
 }
 
@@ -119,9 +126,17 @@ export function footing(items, height, bare) {
 export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
   const features = [], rails = [], g = base || (() => 0);
   for (const q of items) {
-    const K = KIT[q.t], C = corners(q); q.up = Math.max(...C.map((p) => lift(p.x, p.z)), lift(q.x, q.z));
-    const h = q.up + K.h; features.push(Object.assign(polyFeature(C, h, 'furniture'), { thing: q.t }));
+    const K = KIT[q.t], C = corners(q); if (K.flat) continue; q.up = Math.max(...C.map((p) => lift(p.x, p.z)), lift(q.x, q.z));
+    if (q.t === 'stoop') { for (const p of stoopParts(q)) { features.push(Object.assign(polyFeature(p.pts, q.up + p.h, 'yard'), { thing: 'stoop' })); if (p.edge) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [p.pts[0], p.pts[3]].map((v) => [v.x, g(v.x, v.z) + q.up + p.h, v.z]) }); } continue; }
+    const h = q.up + K.h; features.push(Object.assign(polyFeature(C, h, K.yard ? 'yard' : 'furniture'), { thing: q.t }));
     if (K.edge) for (const [a, b] of [[C[2], C[3]], [C[0], C[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + h, p.z]) });
   }
   return { features, rails };
+}
+
+// A stoop in its solid parts: the landing, two steps down from it, and a low wall either side (z: out from the door)
+export function stoopParts(q) {
+  const { d, h } = KIT.stoop, w = q.w || KIT.stoop.w, c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c }), W = w / 2, z0 = -d / 2, z1 = d / 2, tread = 0.3;
+  const part = (x0, x1, a, b, top, edge = false) => ({ pts: [P(x0, a), P(x1, a), P(x1, b), P(x0, b)], h: top, edge, box: [x0, x1, a, b] });
+  return [part(CHEEK - W, W - CHEEK, z0, z1 - 2 * tread, h), part(CHEEK - W, W - CHEEK, z1 - 2 * tread, z1 - tread, (h * 2) / 3), part(CHEEK - W, W - CHEEK, z1 - tread, z1, h / 3), part(-W, CHEEK - W, z0, z1, h + 0.1, true), part(W, W - CHEEK, z0, z1, h + 0.1, true)];
 }

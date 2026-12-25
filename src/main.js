@@ -991,7 +991,7 @@ function meetStreet(dt, inp, C, F) {
 }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {
-  const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop').map(footprint) });
+  const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop' && q.t !== 'path').map(footprint) });
   return { poles, free: (x, z) => !solid(x, z) };
 }
 function startFolk(L, geo) {

@@ -14,6 +14,7 @@ import { speciesOf, treeHeight } from './species.js';
 import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { dressStreets, dressSolids } from './dressing.js';
+import { frontYards } from './gardens.js';
 import { giveShops, shopsFromTiles } from './shops.js';
 import { stopsFromTiles, inBay } from './bus.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
@@ -225,13 +226,15 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   if (bridges.decks.length) world.ceiling = bridges.ceiling;
   // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
   // the end. Solid like the rest. Returns the list, for the drawing
-  const dress = (stops = []) => {
+  const dress = (stops = [], paths = []) => {
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
+    const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
     const items = dressStreets({
       buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate, reach: RAD - 12, max: RAD < RADIUS ? 160 : 300, stops, left: drivesLeft(lat, lon),
-      ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z),
-      keep: [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)],
+      ok, keep,
     });
+    // (paths null: not known in time, and a hedge across one would be worse than none)
+    if (paths) items.push(...frontYards({ buildings, roads: streets.roads, cuts: streets.cuts, ok, keep, taken: items, paths, climate, base, reach: RAD - 12, max: RAD < RADIUS ? 90 : 170 }));
     // nobody parks at a bus stop
     const poles = items.filter((q) => q.t === 'busstop'), off = cars.filter((c) => inBay(c, poles)); if (off.length) { world.drop(off.map((c) => solidCar.get(c))); cars.splice(0, cars.length, ...cars.filter((c) => !off.includes(c))); }
     const S = dressSolids(items, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) });
@@ -378,13 +381,13 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   }
   if (surround && surround.water) floodWorld(lvl.world, surround.water);
   // the shops by name, from the same tiles (they are nearly always here by now), and what stands outside them
-  let signs = [], stops = [];
+  let signs = [], stops = [], walks = tilesP ? null : [];
   if (tilesP) {
     let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt);
     if (signal && signal.aborted) throw new Error('aborted');
-    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); }
+    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); }
   }
-  const dressing = lvl.dress(stops);
+  const dressing = lvl.dress(stops, walks);
   const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed }));
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
