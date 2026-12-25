@@ -33,7 +33,7 @@ try {
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await page.goto(`${origin}/vendor/`).catch(() => {});
   await page.setContent('<canvas id="c" width="256" height="256"></canvas>');
-  if (process.env.FACADE_DBG) await page.evaluate(() => { window.__dbg = 1; });
+  if (process.env.FACADE_DBG) await page.evaluate((n) => { window.__dbg = n; }, +process.env.FACADE_DBG);
   const out = await page.evaluate(async (origin) => {
     const THREE = await import(origin + '/vendor/three.module.min.js');
     const R = await import(origin + '/src/render.js');
@@ -72,7 +72,20 @@ try {
       const apart = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n / (a.length / 4); };
       const near = Array.from({ length: 10 }, (_, k) => look(k, 7)), least = Math.min(...near.flatMap((a, i) => near.slice(i + 1).map((b) => apart(a, b)))); return { least, far: apart(look(5, 260), look(6, 260)) };
     };
-    if (!window.__dbg) { const near = measure(85), far = measure(600); return { near, far, shops: shops(false), lite: shops(true) }; }
+    // glass: the sky in the windows up high, the street's other side in the ones low down, brightest when that side has the sun
+    const glass = () => {
+      F.FACADE_LITE.value = false; F.WINDOW_GLOW.value = 0; scene.clear(); scene.fog = new THREE.Fog(0xb0c4de, 500, 5000);
+      const env = new THREE.Scene(), dome = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.25, 0.9), side: THREE.BackSide })); env.add(dome); scene.environment = new THREE.PMREMGenerator(renderer).fromScene(env).texture; scene.environmentIntensity = 0.2;
+      const G = F.newWalls(), b = 3.2, n = 12; F.pushPlan(G, [{ a: { x: -b * n / 2, z: 0 }, c: { x: b * n / 2, z: 0 }, y0: 0, y1: b * 14, u0: 0, u1: n, v0: 0, v1: 14, nx: 0, nz: 1, row: F.ROW.pair, bay: b, floor: b, bays: n, floors: 14, flags: 0, door: 255 }], { col: new THREE.Color(0.001, 0.001, 0.001), mat: F.MAT.stucco }, 7);
+      scene.add(new THREE.Mesh(F.wallGeometry(G), R.facadeMaterial())); const sun = new THREE.DirectionalLight(0xffffff, 3), fill = new THREE.DirectionalLight(0x7f8cff, 3); scene.add(sun, fill);
+      const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      const see = (y, from, to) => { sun.position.set(...from); fill.position.set(...to); cam.position.set(0, 1.7, 14); cam.lookAt(0, y, 0); renderer.render(scene, cam); gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, px); let r = 0, bl = 0; const each = []; for (let i = 0; i < px.length; i += 4) { r += lin(px[i]); bl += lin(px[i + 2]); each.push(lin(px[i])); } return { red: r / 65536, blue: bl / 65536, each }; };
+      const over = [0, 60, -40], away = [0, -50, -1], mirror = [0, 4.3, 14], beside = [9, 4.3, 11], brief = ({ red, blue }) => ({ red, blue });          // (mirror: where a light would have to be to flash in a window 6 m up)
+      const most = (a, b) => a.each.reduce((m, v, i) => Math.max(m, v - b.each[i]), 0);
+      return { high: brief(see(36, over, away)), low: brief(see(3, over, away)), dull: brief(see(3, away, away)), flash: most(see(6, mirror, away), see(6, beside, away)), fill: most(see(6, away, mirror), see(6, away, beside)) };
+    };
+    if (window.__dbg === 2) return glass();
+    if (!window.__dbg) { const near = measure(85), far = measure(600); return { near, far, shops: shops(false), lite: shops(true), glass: glass() }; }
     if (window.__dbg) return [40,85,150,300,600,1000,1900].map((d) => [d, measure(d)]);
   }, origin);
   if (process.env.FACADE_DBG) { console.log(JSON.stringify(out)); process.exit(0); }
@@ -86,5 +99,7 @@ try {
   assert.ok(out.far.mean > 2, `far facade still glows (${out.far.mean})`);
   assert.ok(out.far.mean > out.near.mean * 0.6 && out.far.mean < out.near.mean * 1.7, `far glow keeps about the near total (${out.near.mean} vs ${out.far.mean})`);
   assert.ok(out.shops.least > 0.02, `no two kinds of shop look alike (${out.shops.least})`); assert.equal(out.shops.far, 0, 'nothing of it far away'); assert.equal(out.lite.least, 0, 'Low draws none of it');
+  const g = out.glass; assert.ok(g.high.blue > g.high.red * 8, `the top windows show the sky ${JSON.stringify(g)}`); assert.ok(g.low.red > g.high.red * 3, `the low ones the walls across the street ${JSON.stringify(g)}`); assert.ok(g.low.red > g.dull.red * 1.5, `brighter with the sun on them ${JSON.stringify(g)}`);
+  assert.ok(g.flash > 0.5 && g.fill < 0.1, `the sun flashes in a window, the light that stands in for the sky's does not ${JSON.stringify(g)}`);
   console.log('facade smoke ok', JSON.stringify(out));
 } finally { await browser.close(); srv.close(); }

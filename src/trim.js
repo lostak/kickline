@@ -1,7 +1,7 @@
 // What stands out from a building's walls: cornices and parapets, awnings, fire escapes, balconies, window air
 // conditioners, rooftop gear, eaves and chimneys. Worked out as plain numbers from the wall plan (facade.js),
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
-import { MAT, ROW, FLAG, HEAD, SHOP_H, pick, opening } from './facade.js';
+import { MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, pick, opening } from './facade.js';
 import { builtIn } from './region.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
@@ -63,6 +63,24 @@ export function shopLedge(T, plan) {
     }
   }
 }
+
+// A tall building's way in: a steel and glass canopy over the doors, its two rods up to the wall, and the ledge over the
+// hall's glass. Returns how many. (planWalls says where the doors are, on a wall long enough to hold them)
+export const CANOPY = { half: 2.3, out: 1.9, y: 3.02, thick: 0.2 };
+export function entrances(T, plan) {
+  let count = 0;
+  for (const q of plan.quads) {
+    if (q.row !== ROW.lobby || q.flags & FLAG.blank) continue;
+    const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, at = (s, d, y) => [q.a.x + tx * s + q.nx * d, y, q.a.z + tz * s + q.nz * d];
+    quad(T, [at(0, 0.12, q.y1 - 0.16), at(l, 0.12, q.y1 - 0.16), at(l, 0.12, q.y1 + 0.1), at(0, 0.12, q.y1 + 0.1)], [q.nx, 0, q.nz], STEEL); quad(T, [at(0, 0.12, q.y1 + 0.1), at(l, 0.12, q.y1 + 0.1), at(l, 0, q.y1 + 0.1), at(0, 0, q.y1 + 0.1)], [0, 1, 0], STEEL); quad(T, [at(0, 0, q.y1 - 0.16), at(l, 0, q.y1 - 0.16), at(l, 0.12, q.y1 - 0.16), at(0, 0.12, q.y1 - 0.16)], [0, -1, 0], STEEL);
+    const m = (q.door + 0.5 - q.u0) * q.bay, { half, out, y, thick } = CANOPY; if (!(q.flags & FLAG.door) || m < half + 0.1 || m > l - half - 0.1) continue;
+    const y0 = q.y1 - LOBBY_H + y, c = at(m, out / 2, 0); block(T, c[0], c[2], tx, tz, half, out / 2, y0, y0 + thick, STEEL); quad(T, [at(m - half + 0.1, 0.02, y0 - 0.005), at(m + half - 0.1, 0.02, y0 - 0.005), at(m + half - 0.1, out - 0.1, y0 - 0.005), at(m - half + 0.1, out - 0.1, y0 - 0.005)], [0, -1, 0], [0.62, 0.58, 0.5]);
+    for (const s of [m - half + 0.25, m + half - 0.25]) for (const [u, v] of [[0.03, 0], [0, 0.03]]) quad(T, [at(s - u, out - 0.2, y0 + thick - v), at(s + u, out - 0.2, y0 + thick + v), at(s + u, 0.02, y0 + 1.6 + v), at(s - u, 0.02, y0 + 1.6 - v)], u ? [0, 1, 0] : [tx, 0, tz], STEEL);
+    count++;
+  }
+  return count;
+}
+const STEEL = [0.17, 0.175, 0.185];
 
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.55, 0.36, 0.06], [0.05, 0.05, 0.055], [0.40, 0.14, 0.04]], CREAM = [0.72, 0.68, 0.56];
 // Awnings over some of the shop windows, plain or striped, with a hanging edge. Returns how many.

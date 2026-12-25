@@ -50,11 +50,13 @@ test('no window is cut by a corner, the pavement or the roof: whole bays along, 
 });
 
 test('a round tower keeps its windows: its many short walls share one row of bays', () => {
-  const b = { id: 9, h: 60, pts: round(10, 48), kind: 'office' }, p = F.planWalls(b, F.buildingLook(b), {}), Q = p.quads;
-  assert.equal(Q.length, 48); assert.ok(Q.every((q) => !(q.flags & F.FLAG.blank)));
-  const by = Q.map((q) => [q.u0, q.u1]).sort((a, c) => a[0] - c[0]);
-  for (let i = 1; i < by.length; i++) assert.ok(Math.abs(by[i][0] - by[i - 1][1]) < 1e-6, 'each wall carries on where the last stopped');
-  assert.ok(whole(by[47][1]) && Math.abs(by[47][1] * Q[0].bay - 48 * 2 * 10 * Math.sin(Math.PI / 48)) < 1e-6);
+  const b = { id: 9, h: 60, pts: round(10, 48), kind: 'office' }, p = F.planWalls(b, F.buildingLook(b), {}); assert.equal(p.quads.length, 96);
+  for (const Q of [p.quads.filter((q) => q.row === F.ROW.lobby), p.quads.filter((q) => q.row !== F.ROW.lobby)]) {                     // the hall it stands on, and all above
+    assert.equal(Q.length, 48); assert.ok(Q.every((q) => !(q.flags & F.FLAG.blank)));
+    const by = Q.map((q) => [q.u0, q.u1]).sort((a, c) => a[0] - c[0]);
+    for (let i = 1; i < by.length; i++) assert.ok(Math.abs(by[i][0] - by[i - 1][1]) < 1e-6, 'each wall carries on where the last stopped');
+    assert.ok(whole(by[47][1]) && Math.abs(by[47][1] * Q[0].bay - 48 * 2 * 10 * Math.sin(Math.PI / 48)) < 1e-6);
+  }
 });
 
 test('a two-storey shop: a 4.2 m shop front on the street, windows above, plain sides', () => {
@@ -105,12 +107,25 @@ test('wall bytes: bay, floor and counts survive the trip to the graphics chip', 
   assert.ok(bytes / p.quads.length < 200, `${bytes / p.quads.length} bytes a wall (it was 264)`);
 });
 
+test('a tall building stands on a glass hall: all round, its doors on the street under a canopy, the floors above unmoved', () => {
+  const b = { id: 21, kind: 'office', h: 60, pts: [{ x: 0, z: 0 }, { x: 0, z: 24 }, { x: 30, z: 24 }, { x: 30, z: 0 }] }, look = F.buildingLook(b, 'city'), street = (m) => m.z > 23, plan = F.planWalls(b, look, { ground: 2, street });
+  const halls = plan.quads.filter((q) => q.row === F.ROW.lobby), above = plan.quads.filter((q) => q.row !== F.ROW.lobby); assert.equal(halls.length, 4); assert.equal(above.length, 4);
+  for (const q of halls) { assert.equal(q.y1, 2 + F.LOBBY_H); assert.equal(q.floor, F.LOBBY_H); assert.ok(q.bay > 4 && q.bay < 9, `${q.bay} m a pane`); assert.ok(Math.abs((q.u1 - q.u0) - Math.round(q.u1 - q.u0)) < 1e-6, 'whole bays'); }
+  for (const q of above) { assert.equal(q.y0, 2 + F.LOBBY_H); assert.equal(q.y1, 62); assert.ok(q.floor > 2.8 && q.floor < 3.9); assert.ok(Math.abs(q.floors * q.floor + F.HEAD - (60 - F.LOBBY_H)) < 1e-6, 'whole floors'); }
+  const door = halls.filter((q) => q.flags & F.FLAG.door); assert.equal(door.length, 1); assert.ok(door[0].nz > 0.99, 'on the street');
+  // the canopy: over the doors, out from the wall, higher than anybody riding under it
+  const M = T.newTrim(); assert.equal(T.entrances(M, plan), 1); const P = []; for (let i = 0; i < M.pos.length; i += 3) P.push(M.pos.slice(i, i + 3)); const out = P.filter((p) => p[2] > 24.3), mid = (door[0].door + 0.5 - door[0].u0) * door[0].bay, x = door[0].a.x + (door[0].c.x - door[0].a.x) / 30 * mid;
+  assert.ok(Math.min(...out.map((p) => p[1])) >= 5 && Math.max(...out.map((p) => p[2])) < 24 + T.CANOPY.out + 0.01); assert.ok(Math.abs((Math.min(...out.map((p) => p[0])) + Math.max(...out.map((p) => p[0]))) / 2 - x) < 0.01, 'over its doors'); assert.ok(M.nor.every(Number.isFinite));
+  // not under a shop's name, on a low house or far off in the skyline
+  for (const o of [{ ...b, h: 20 }, { ...b, far: true }, { ...b, shops: [{ x: 5, z: 24, slot: 1 }] }]) assert.ok(!F.planWalls(o, F.buildingLook(o, 'city'), { street }).quads.some((q) => q.row === F.ROW.lobby));
+});
+
 test('the shader splices land in this three.js, both qualities', () => {
   for (const lite of [false, true]) {
     F.FACADE_LITE.value = lite; const m = F.facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
     m.onBeforeCompile(sh);
     assert.equal(sh.uniforms.uGlow, F.WINDOW_GLOW); assert.equal(/^#define FACADE_LITE/.test(sh.fragmentShader), lite); assert.equal(m.customProgramCacheKey(), lite ? 'facade-lite' : 'facade');
-    for (const s of ['diffuseColor.rgb = kCol;', 'float roughnessFactor = mix(kRough', 'totalEmissiveRadiance += kGlow;', 'material.specularColorBlended = mix(']) assert.ok(sh.fragmentShader.includes(s), s);
+    for (const s of ['diffuseColor.rgb = kCol;', 'float roughnessFactor = mix(kRough', 'totalEmissiveRadiance += kGlow;', 'material.specularColorBlended = mix(', 'if (UNROLLED_LOOP_INDEX > 0) directLight.color *= 1.0 - kGlass;', 'radiance *= kSees;']) assert.ok(sh.fragmentShader.includes(s), s);
     assert.match(sh.vertexShader, /vFuv = uv/);
   }
   F.FACADE_LITE.value = false;

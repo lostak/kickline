@@ -98,8 +98,8 @@ test('what stands where: each kind known by its height, the mixes as many as the
 });
 
 test('a kind is told by height for width: parked or moving, the same for everyone', () => {
-  const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), src = (m) => { const sh = { uniforms: {}, vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>' }; m.onBeforeCompile(sh); return sh; };
-  const parts = [kit.far, kit.moving, kit.near(RANGE.near)].flatMap((k) => [k.paint, k.trim]); for (const m of parts) { const sh = src(m); assert.equal(sh.vertexShader, src(parts[0]).vertexShader, 'one shader for all'); for (const [i, [pos, nor]] of Object.values(MOVES).entries()) assert.ok(sh.vertexShader.includes(`${pos} * k${'ABC'[i]}`) && sh.vertexShader.includes(`${nor} * k${'ABC'[i]}`) && sh.vertexShader.includes(`attribute vec3 ${pos};`)); for (const v of [...Object.values(FROM), OVER]) assert.ok(sh.vertexShader.includes(v.toFixed(3))); }
+  const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), src = (m) => { const sh = { uniforms: {}, vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>', fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh); return sh; };
+  const parts = [kit.far, kit.moving, kit.near(RANGE.near)].flatMap((k) => [k.paint, k.trim]); for (const m of parts) { const sh = src(m); assert.equal(sh.vertexShader, src(parts[0]).vertexShader, 'one shader for all'); assert.ok(sh.fragmentShader.includes('radiance *= kShine') && THREE.ShaderChunk.lights_fragment_maps.includes('radiance += iblRadiance'), 'and all shine'); for (const [i, [pos, nor]] of Object.values(MOVES).entries()) assert.ok(sh.vertexShader.includes(`${pos} * k${'ABC'[i]}`) && sh.vertexShader.includes(`${nor} * k${'ABC'[i]}`) && sh.vertexShader.includes(`attribute vec3 ${pos};`)); for (const v of [...Object.values(FROM), OVER]) assert.ok(sh.vertexShader.includes(v.toFixed(3))); }
   assert.equal(src(kit.far.paint).uniforms.uCarAt, RANGE.far); assert.equal(src(kit.near(RANGE.near).paint).uniforms.uCarAt, RANGE.near); assert.equal(src(kit.moving.trim).uniforms.uCarAt, MOVING.far);
 });
 

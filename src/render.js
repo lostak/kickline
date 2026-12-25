@@ -30,7 +30,7 @@ import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
-import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -43,7 +43,7 @@ import { Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, p
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -1146,7 +1146,7 @@ export class Scene3D {
         crownEdge(T, plan, look, b, roof, para, !!b.far);
       }
       if (b.far) continue;
-      shopLedge(T, plan); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: y0, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: y0, climate: geo.climate });
       const H = hangings(plan, look, b, { ground: y0, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
@@ -1443,7 +1443,7 @@ export class Scene3D {
   // Buses (bus.js): one livery and one number a place, the same for everybody there
   busKit() {
     const P = this.realPlace, k = P ? Math.abs(Math.round(P.lat * 331) + Math.round(P.lon * 577)) : 22, S = busShape({ line: 2 + (k % 97), paint: LIVERY[k % LIVERY.length], left: !!P && drivesLeft(P.lat, P.lon) });
-    return { body: trimGeometry(S.body), glass: trimGeometry(S.glass), paint: trimMaterial(), pane: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true }) };
+    return { body: trimGeometry(S.body), glass: trimGeometry(S.glass), ...busMaterials() };
   }
   // The proper bodies (carview.js), a little a frame once you are in: for the parked cars near you, and all that move
   growCars() {

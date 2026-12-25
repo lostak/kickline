@@ -168,6 +168,43 @@ function* shape() {
 
 // The same material for near and far cars: it leaves out the ones at the other's distances, and shapes each kind.
 // (kA: an SUV, or for the corners over the roof a taxi; kB: a pickup; kC: a van)
+export const SHINE = 2.6;                                                     // the sky's own light is turned well down for what it falls on; paint and glass show the sky itself
+// A car shines: the whole sky on its roof, hood and glass, then the dark line of the street's walls, then the road
+const SHINES = `#include <lights_fragment_maps>
+      #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
+      { vec3 kR = reflect(-normalize(vViewPosition), normal); float kUp = (vec4(kR, 0.0) * viewMatrix).y;
+        float kShine = mix(mix(1.4, 0.35, smoothstep(-0.12, 0.02, kUp)), ${SHINE.toFixed(2)}, smoothstep(0.16, 0.3, kUp));
+        radiance *= kShine;
+        #ifdef USE_CLEARCOAT
+          clearcoatRadiance *= kShine;
+        #endif
+        #ifdef USE_FOG
+          float kEdge = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 5.0);
+          totalEmissiveRadiance += fogColor * vec3(0.40, 0.38, 0.36) * (1.0 - smoothstep(0.1, 0.3, kUp)) * (0.6 + 0.4 * step(kUp, 0.0)) * (0.055 + 0.6 * kEdge);
+        #endif
+      }
+      #endif`;
+export function shineOn(sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHINES); }
+// a bus's body, and its windows: lit from inside after dark (trafficview.js turns their colour), the street in them by day
+export function busMaterials() {
+  const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.38, metalness: 0, side: THREE.DoubleSide }), pane = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
+  paint.onBeforeCompile = shineOn; paint.customProgramCacheKey = () => 'bus';
+  pane.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vBusR;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 w = vec4(position, 1.0); vec3 n = normal;
+        #ifdef USE_INSTANCING
+          w = instanceMatrix * w; n = mat3(instanceMatrix) * n;
+        #endif
+        w = modelMatrix * w; vBusR = reflect(w.xyz - cameraPosition, normalize(mat3(modelMatrix) * n)); }`);
+    sh.fragmentShader = 'varying vec3 vBusR;\n' + sh.fragmentShader.replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+      { vec3 r = normalize(vBusR); float up = smoothstep(0.17, 0.2, r.y + 0.05 * sin(atan(r.z, r.x) * 9.0)); gl_FragColor.rgb += fogColor * mix(vec3(0.05, 0.047, 0.043), vec3(0.17, 0.24, 0.34), up) * step(vColor.r, 1.5); }
+      #endif
+      #include <fog_fragment>`);
+  };
+  pane.customProgramCacheKey = () => 'busglass';
+  return { paint, pane };
+}
 export function carMaterial(mat, range) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCarAt = range;
@@ -182,6 +219,7 @@ export function carMaterial(mat, range) {
         #ifdef USE_INSTANCING
           float kCar = distance(instanceMatrix[3].xz, cameraPosition.xz); if (kCar < uCarAt.x || kCar >= uCarAt.y) transformed = vec3(0.0);
         #endif`);
+    shineOn(sh);
   };
   mat.customProgramCacheKey = () => 'car';
   return mat;

@@ -19,6 +19,7 @@ const PALETTES = {
   industrial: ['#a9adb0', '#8f9aa3', '#b8b2a3', '#9fa59a', '#c2c0b8', '#7d8a96'],
   garage: ['#b5b0a6', '#c9c3b6', '#a9a49a'],
 };
+export const LOBBY_H = 5.2;                               // the ground floor of a tall building: a glass hall as high as a floor and a half
 export const BAY = 3.2, SHOP_H = 4.2, SHOP_BAY = 5.2;
 export const HEAD = 0.45;                                 // wall kept clear of windows under the roof line
 const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn less than this read as one front
@@ -44,6 +45,7 @@ export const ROWS = [
   { name: 'casement', kind: 0, hw: [0.23, 0.6], hh: [0.33, 1.02], nx: 2, ny: 3, bar: 0.026, set: 0.18, ledge: 1, trim: 1 },
   { name: 'small-panes', kind: 0, hw: [0.21, 0.52], hh: [0.32, 0.98], nx: 3, ny: 4, bar: 0.014, set: 0.12, ledge: 1, trim: 1 },
   { name: 'shutters', kind: 0, hw: [0.17, 0.52], hh: [0.35, 1.1], nx: 2, ny: 3, bar: 0.025, set: 0.2, ledge: 0, trim: 0.7, shut: 1 },
+  { name: 'lobby', kind: 1, hw: [0.47, 9], hh: [0.46, 9], nx: 3, ny: 1, bar: 0.035, set: 0.3, ledge: 0, trim: 0 },
   { name: 'sliding', kind: 0, hw: [0.4, 1.3], hh: [0.34, 1.05], nx: 2, ny: 1, bar: 0.028, set: 0.09, ledge: 0, trim: 0.35 },
 ];
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
@@ -168,7 +170,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     const i = (first + k) % n, e = E[i], p = E[(i + n - 1) % n];
     if (k && p.tx * e.tx + p.tz * e.tz > CORNER) chains[chains.length - 1].push(e); else chains.push([e]);
   }
-  const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + 1.5, base = split ? SHOP_H : 0;
+  const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + 1.5, lobby = !shop && !b.far && look.style === 'tower' && look.kind !== 'garage', base = split ? SHOP_H : lobby ? LOBBY_H : 0;
   const up = shop && !split ? { n: 1, floor: SHOP_H } : fitFloors(h, base, rh.floor);
   // the shops the map says are here (shops.js), each to the free bay nearest its dot, on the front nearest to it
   const named = b.shops && b.shops.length ? new Map() : null;
@@ -217,7 +219,11 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
           at += e.l; continue;
         }
       } else if (split) put(ground - foot, ground + SHOP_H, ground, look.row, bay, SHOP_H, bays, 1, no | FLAG.ground);
-      if (split) put(ground + SHOP_H, top, ground + SHOP_H, look.row, bay, up.floor, bays, up.n, no);
+      if (lobby) {                                                            // glass all round, two bays of the floors above to a pane
+        const n = Math.max(1, Math.round(bays / 2)), by = L / n;
+        put(ground - foot, ground + LOBBY_H, ground, ROW.lobby, by, LOBBY_H, n, 1, no | FLAG.ground | (door !== 255 ? FLAG.door : 0), door !== 255 ? n >> 1 : 255);
+        put(ground + LOBBY_H, top, ground + LOBBY_H, look.row, bay, up.floor, bays, up.n, no);
+      } else if (split) put(ground + SHOP_H, top, ground + SHOP_H, look.row, bay, up.floor, bays, up.n, no);
       else if (!front) put(ground - foot, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0), door);
       at += e.l;
     }
@@ -396,6 +402,8 @@ export const FACADE_AVG_BRIGHT = 0.775;
 export const FACADE_AVG_ON = 0.36 * FACADE_AVG_BRIGHT;
 export const FACADE_ROOM = 0.24;                    // what the bars, blinds, furniture and far corners leave of a lit window's light
 
+export const GLASS_STREET = 13;                     // m to the walls a window gives back, at the least (up to 8 more, by building)
+export const GLASS_GIVES = 2.4;                     // the sky's own light is turned well down for the walls it falls on; glass shows the sky itself
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
@@ -439,7 +447,13 @@ vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
   vec3 c = d == t.y ? (s.y > 0.0 ? vec3(1.15) : vec3(0.42, 0.30, 0.20)) : d == t.x ? wall * 0.8 : wall;
   if (d != t.y) {
     float along = d == t.x ? d : h.x, up = h.y + room.y;
-    if (shop > 0.5) {
+    if (shop > 2.5) {                                                       // a hall: walls of polished stone in slabs, lifts at the back, a long desk before them
+      vec3 slab = seed < 0.35 ? vec3(0.78, 0.74, 0.66) : seed < 0.7 ? vec3(0.42, 0.44, 0.46) : vec3(0.50, 0.33, 0.20);
+      vec2 g = fract(vec2(along / 1.3, up / 1.3)); c = slab * (0.9 + 0.25 * fH(floor(vec2(along / 1.3, up / 1.3)) + seed * 40.0)) * (1.0 - 0.35 * step(min(g.x, g.y), 0.02));
+      if (d == deep) {
+        float lx = (fract(h.x / 2.1) - 0.5) * 2.1, lift = step(abs(lx), 0.55) * step(up, 2.3) * step(abs(h.x), 4.2); c = mix(c, vec3(0.62, 0.63, 0.64) * (0.75 + 0.3 * smoothstep(0.0, 0.5, abs(lx))) * step(0.014, abs(lx)), lift); c += vec3(0.9, 0.6, 0.25) * step(abs(lx), 0.12) * step(abs(up - 2.5), 0.05) * step(abs(h.x), 4.2);
+        c = mix(c, seed < 0.5 ? vec3(0.16, 0.09, 0.05) : vec3(0.72, 0.70, 0.66), step(abs(h.x), 1.5) * step(up, 1.12)); }
+    } else if (shop > 0.5) {
       float g0 = fH(vec2(seed * 91.0, 2.0));
       if (g0 < 0.55 && shop < 1.5) {                                                   // shelves of stock, in one shop's few colours
         vec2 k = vec2(floor(along * 4.0), floor(up * 2.2)); float g = fH(k + seed * 31.0), f = fract(up * 2.2), a = fract(along * 4.0);
@@ -537,13 +551,13 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
 const FRAG_COLOR = `
   vec2 kSz = vFb.xy, kM = vFuv * kSz, kFw = max(fwidth(kM), vec2(1e-4)), kCell = floor(vFuv), kP = (vFuv - kCell - 0.5) * kSz;
   float kSeed = vFc.a, kKind = floor(vFa.x), kLedge = fract(vFa.x) * 2.0, kFlags = vFa.z + 0.5;
-  bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0;
+  bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0;
   vec4 kT = texture(uWallTex, vec3(kM * 0.5, vFa.y));
   // the wall: its material, uneven weathering, rain streaks, splash and grime at the foot
   #ifdef FACADE_LITE
   float kWea = 0.5, kStr = fN(vec2(kM.x * 1.9, kM.y * 0.14) + kSeed * 57.0);
   #else
-  float kWea = fN(kM * vec2(0.31, 0.13) + kSeed * 91.0), kStr = fN(vec2(kM.x * 2.7, kM.y * 0.12) + kSeed * 57.0);
+  float kWea = fN(kM * vec2(0.31, 0.13) + kSeed * 91.0), kNigh = 1.0 - smoothstep(0.12, 0.25, kFw.x), kStr = 0.5; if (kNigh > 0.0) kStr = mix(0.5, fN(vec2(kM.x * 2.7, kM.y * 0.12) + kSeed * 57.0), kNigh);      // (streaks: none to see from afar)
   #endif
   vec3 kWall = vFc.rgb * (kT.r * 1.992) * (0.84 + 0.26 * kWea) * (0.95 + 0.09 * kStr);
   if (vFa.y < 0.5) {                                                       // mortar is grey whatever the brick, and no two bricks quite match
@@ -587,13 +601,14 @@ const FRAG_COLOR = `
       else if (kCell.y < vFb.w - 1.0) kO = vec2(0.0);
       else kCy = kSz.y * 0.22;
     } else if (kKind == 4.0) { kCy = kO.y - kSz.y * 0.5; kRoll = 2.0; if (kCell.y > 0.5) kO = vec2(0.0); }
+    else if (kLobby) { kO.y = 2.44; kCy = -0.12; }
     else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, 1.18); kCy = 1.18 + (kFlags >= 8.0 ? ${f2(STOOP_H)} : 0.0) - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.35; }
     vec2 kQ = kP - vec2(0.0, kCy);
     float kPx = 2.0 * min(kO.x / kFw.x, kO.y / kFw.y);                     // the window's size on screen, pixels
     float kNear = kO.x < 0.01 ? 0.0 : smoothstep(${f2(FACADE_FAR_PX)}, ${f2(FACADE_FAR_PX * 2.5)}, kPx * (kKind == 1.0 ? 0.6 : 1.0));
     float kShare = min(1.0, 2.0 * kO.x / kSz.x) * min(1.0, 2.0 * kO.y / kSz.y) * step(kRoll, 0.5);
     float kBright = 0.55 + 0.45 * kR2; vec2 kPick = kKind == 1.0 ? vec2(floor(kCell.x / 3.0), kCell.y) : kCell;   // offices light up by the room
-    float kLit = kShop > 0.5 ? 0.8 : step(0.64, fH(kPick + kSeed * 199.0 + 17.0)) * kBright;
+    float kLit = kShop > 0.5 || kLobby ? 0.8 : step(0.64, fH(kPick + kSeed * 199.0 + 17.0)) * kBright;
     vec3 kTint = kKind == 1.0 ? (kSeed < 0.3 ? vec3(0.055, 0.085, 0.12) : kSeed < 0.55 ? vec3(0.05, 0.095, 0.095) : kSeed < 0.75 ? vec3(0.11, 0.09, 0.065) : vec3(0.10, 0.11, 0.125)) : vec3(0.045, 0.055, 0.065);
     vec3 kWarm = mix(vec3(1.0, 0.70, 0.40), vec3(0.95, 0.92, 0.82), kKind == 1.0 ? 0.75 : step(0.8, kR3));
     kWarm *= kKind == 1.0 ? 0.42 : 0.62;                                  // (offices keep fewer lamps on than their glass would show)
@@ -637,20 +652,24 @@ const FRAG_COLOR = `
           float bars = max(fBars(g01.x, kNxy.x, 2.0 * kO.x, kBar, kFw.x), fBars(g01.y, kNxy.y, 2.0 * kO.y, kBar, kFw.y));
           bars = max(bars, 1.0 - fBox(q, kO - (kKind == 1.0 ? 0.03 : 0.065), kFw));
           vec3 frame = kTrim;
+          if (kLobby) {                                                    // a rail right across at door height; at the entrance two pairs of glass doors, their handles bright
+            float up = kM.y; bars = max(bars, clamp(0.5 - (abs(up - 2.62) - 0.05) / kFw.y, 0.0, 1.0)); frame = vec3(0.10, 0.105, 0.11);
+            if (abs(kCell.x - vFa.w) < 0.5 && up < 2.62) { float x = abs(abs(q.x) - 0.95); bars = max(bars * step(1.86, abs(q.x)), max(clamp(0.5 - (abs(x - 0.9) - 0.04) / kFw.x, 0.0, 1.0), max(clamp(0.5 - (x - 0.022) / kFw.x, 0.0, 1.0), step(up, 0.12)))); float hd = fBox(vec2(x - 0.1, up - 1.1), vec2(0.018, 0.32), kFw); bars = max(bars, hd); frame = mix(frame, vec3(0.6), hd); }
+          }
           if (kDoor > 0.5 && kShop < 0.5) {                                // a front door: painted leaf, glass in its upper half
             frame = kR2 < 0.25 ? vec3(0.16, 0.02, 0.02) : kR2 < 0.5 ? vec3(0.02, 0.05, 0.09) : kR2 < 0.75 ? vec3(0.02, 0.07, 0.045) : vec3(0.13, 0.065, 0.03);
             vec2 pn = vec2(kO.x > 0.7 ? abs(q.x) - 0.42 : q.x, q.y - 0.25); bars = 1.0 - fBox(pn, vec2(kO.x > 0.7 ? 0.26 : 0.28, 0.62), kFw);
             frame *= 1.0 - 0.5 * (fBox(vec2(pn.x, q.y + 0.78), vec2(0.28, 0.24), kFw) - fBox(vec2(pn.x, q.y + 0.78), vec2(0.25, 0.21), kFw));
           }
           vec2 rq = q + vec2(kP.x - kQ.x, kCy); if (kDoor > 0.5) rq.x = q.x;
-          vec3 room = vec3(0.0); if (seen * (1.0 - bars) > 0.0) room = fRoom(clamp(rq, -kSz * 0.5, kSz * 0.5), kS, kSz * 0.5, kShop > 0.5 ? 5.0 : 3.6, kR1, kShop * (kSells > 0.5 && kSells < 3.5 || kSells > 7.5 ? 2.0 : 1.0));
+          vec3 room = vec3(0.46, 0.42, 0.36); float kIndoors = kShop > 0.5 || kLobby ? 1.0 : smoothstep(16.0, 24.0, kPx); if (kIndoors * seen * (1.0 - bars) > 0.0) room = mix(room, fRoom(clamp(rq, -kSz * 0.5, kSz * 0.5) + vec2(kLobby ? (kCell.x - vFa.w) * kSz.x : 0.0, 0.0), kS, vec2(kLobby ? 1e4 : kSz.x * 0.5, kSz.y * 0.5), kShop > 0.5 ? 5.0 : kLobby ? 7.0 : 3.6, kLobby ? kSeed : kR1, kLobby ? 3.0 : kShop * (kSells > 0.5 && kSells < 3.5 || kSells > 7.5 ? 2.0 : 1.0)), kIndoors);
           float kDay = 0.17;
           #ifndef FACADE_LITE
           // (near enough to make them out)
           if (kShop > 0.5 && kPx > 26.0 && seen * (1.0 - bars) > 0.0) { vec4 st = fStock(room, rq + vec2(0.0, kSz.y * 0.5), kS, kSz.x * 0.5, kR1, kSells, kFw); float k = smoothstep(26.0, 60.0, kPx); room = mix(room, st.rgb, k); kDay = 0.17 + 0.34 * st.a * k; }
           #endif
-          in3 = room * (kShop > 0.5 ? kDay : 0.075); em = room * kWarm * kLit * uGlow * (kShop > 0.5 ? 0.85 : 1.15) + kShop * room * 0.045; gl = 1.0;
-          if (kShop < 0.5 && kDoor < 0.5) {                                // blinds part way down, or curtains drawn back
+          in3 = room * (kShop > 0.5 ? kDay : kLobby ? 0.3 : 0.075); em = room * kWarm * kLit * uGlow * (kShop > 0.5 ? 0.85 : 1.15) + kShop * room * 0.045; gl = 1.0;
+          if (kShop < 0.5 && kDoor < 0.5 && !kLobby) {                     // blinds part way down, or curtains drawn back
             vec2 b = q + kS * 0.07; float cover = 0.0; vec3 cl = mix(vec3(0.78, 0.74, 0.65), vec3(0.62, 0.64, 0.66), step(0.5, kR1));
             if (kR3 < (kKind == 1.0 ? 0.3 : 0.42)) { cover = clamp(0.5 + (b.y - kO.y * (0.9 - 2.0 * fract(kR3 * 23.0) * 0.8)) / kFw.y, 0.0, 1.0); cl *= 0.86 + 0.14 * smoothstep(0.2, 0.5, abs(fract(b.y * 14.0) - 0.5)) * step(kFw.y, 0.04); }
             else if (kR3 < 0.72 && kKind == 0.0) { cover = clamp(0.5 + (abs(b.x) - kO.x * (0.45 + 0.4 * fract(kR3 * 17.0))) / kFw.x, 0.0, 1.0); cl *= 0.72 + 0.28 * sin(b.x * 46.0) * step(kFw.x, 0.05); cl = mix(cl, cl * vec3(0.8, 0.45, 0.35), step(0.8, kR2)); }
@@ -671,15 +690,45 @@ const FRAG_COLOR = `
   }
   diffuseColor.rgb = kCol;`;
 const FRAG_SPEC = `#include <lights_physical_fragment>
-  // glass gives back the sky, more so the flatter you look along it, and the roofs across the street below that
-  { vec3 kN3 = vec3(-vFt.y, 0.0, vFt.x), kR = reflect(normalize(vFv), kN3 * -sign(dot(vFv, kN3)));
+  // glass gives back the sky, more so the flatter you look along it, and below its roofs the other side of the street:
+  // walls with windows of their own, in the sun when this side is in the shade. No two panes hang quite true
+  float kSees = 1.0;
+  if (kGlass > 0.003) { vec3 kN3 = vec3(-vFt.y, 0.0, vFt.x); kN3 *= -sign(dot(vFv, kN3)); vec3 kV3 = normalize(vFv);
+    float kFr = pow(1.0 - clamp(-dot(kV3, kN3), 0.0, 1.0), 5.0);
+    #ifdef FACADE_LITE
+    vec3 kR = reflect(kV3, kN3);
     float kAz = atan(kR.z, kR.x) * 7.0, kRoofs = 0.10 + 0.22 * fH(vec2(floor(kAz), 5.0));
-    float kSky = mix(0.22, 1.0, smoothstep(kRoofs - 0.02, kRoofs + 0.02, kR.y));
-    vec3 kF0 = (kKind == 1.0 ? vec3(0.34) + kTintF * 1.6 : vec3(0.10)) * kSky;
-    material.specularColor = mix(material.specularColor, kF0, kGlass); material.specularColorBlended = mix(material.specularColorBlended, kF0, kGlass); material.specularF90 = mix(material.specularF90, kSky, kGlass);
+    float kSky = mix(0.22, 1.0, smoothstep(kRoofs - 0.02, kRoofs + 0.02, kR.y)), kGive = 1.0;
+    #else
+    vec2 kPane = kCell + floor((vFuv - kCell) * 2.0) * 0.5 + kSeed * 37.0, kHang = (fract(fH(kPane) * vec2(1.0, 57.0)) - 0.5) * (kKind == 0.0 ? 0.014 : kKind == 1.0 && !kLobby ? 0.01 : 0.004) + vec2(0.0018, 0.0014) * sin(kM.yx * vec2(1.9, 2.6) + kSeed * 40.0);
+    vec3 kNg = normalize(kN3 + vec3(vFt.x * kHang.x, kHang.y, vFt.y * kHang.x)), kR = reflect(kV3, kNg);
+    float kWide = ${f2(GLASS_STREET)} + 8.0 * fract(kSeed * 5.7), kGo = kWide / max(dot(kR, kN3), 0.04); vec2 kHit = vec2(kM.x + dot(kR.xz, vFt) * kGo, kM.y + kR.y * kGo);
+    float kLot = kHit.x / 13.0 + kSeed * 19.0, kNo = fH(vec2(floor(kLot), 3.0 + floor(kSeed * 50.0))), kTop = kKind == 1.0 ? 14.0 + 34.0 * kNo : 7.0 + 3.4 * floor(kNo * 4.0);
+    float kSoft = kGo * 0.004 + 0.05, kOver = smoothstep(kTop - kSoft, kTop + kSoft, kHit.y), kSky = mix(0.12, 1.0, kOver), kGive = ${f2(GLASS_GIVES)};
+    vec3 kIn = vec3(0.0);
+    if (kOver < 1.0) {
+    vec3 kOpp = kNo < 0.3 ? vec3(0.36, 0.17, 0.11) : kNo < 0.6 ? vec3(0.52, 0.46, 0.37) : kNo < 0.8 ? vec3(0.42, 0.42, 0.41) : vec3(0.30, 0.20, 0.13);
+      vec2 kFl = vec2(kHit.x / 2.9, kHit.y / 3.4), kPx2 = kFw * vec2(2.2 * max(1.0, 1.0 / max(-dot(kV3, kN3), 0.05)) / 2.9, 2.2 / 3.4), kWn = abs(fract(kFl) - vec2(0.5, 0.55)) - vec2(0.21, 0.27);
+    float kHole = clamp(0.5 - kWn.x / max(kPx2.x, 0.02), 0.0, 1.0) * clamp(0.5 - kWn.y / max(kPx2.y, 0.02), 0.0, 1.0) * step(kHit.y, kTop - 0.7); kHole = mix(kHole, 0.23, smoothstep(0.3, 0.9, max(kPx2.x, kPx2.y)));
+    kOpp = mix(kOpp, vec3(0.05, 0.06, 0.07), kHole); if (kHit.y < 0.0) kOpp = vec3(0.22);
+    if (uGlow > 0.01) kIn = vec3(1.0, 0.72, 0.42) * uGlow * kHole * step(0.6, fH(floor(kFl) + 11.0)) * 0.5;
+    vec3 kSun = vec3(0.0);
+    #if NUM_DIR_LIGHTS > 0
+      vec3 kTo = (vec4(directionalLights[0].direction, 0.0) * viewMatrix).xyz; float kFace = max(-dot(kTo, kN3), 0.0);
+      kSun = directionalLights[0].color * kFace * smoothstep(-1.5, 1.5, kHit.y - 10.0 + kWide * kTo.y / max(kFace, 0.05)) * 0.3183;
+    #endif
+    #ifdef USE_FOG
+      kIn += kOpp * (kSun + fogColor * 0.42);
+    #endif
+    }
+    #endif
+    vec3 kF0 = (kKind == 1.0 && !kLobby ? vec3(0.34) + kTintF * 1.6 : vec3(0.10)) * kSky;
+    #ifndef FACADE_LITE
+      totalEmissiveRadiance += kIn * kGlass * (1.0 - kOver) * (kKind == 1.0 && !kLobby ? vec3(0.24) + kTintF : vec3(0.10)) * (1.0 + 4.0 * kFr);
+    #endif
+    material.specularColor = mix(material.specularColor, kF0, kGlass); material.specularColorBlended = mix(material.specularColorBlended, kF0, kGlass); material.specularF90 = mix(material.specularF90, kSky, kGlass); kSees = mix(1.0, kGive, kGlass);
     #ifndef USE_ENVMAP
       #ifdef USE_FOG
-        float kFr = pow(1.0 - clamp(abs(dot(normalize(vFv), kN3)), 0.0, 1.0), 5.0);
         totalEmissiveRadiance += fogColor * vec3(0.72, 0.86, 1.05) * kGlass * kSky * (kF0 + (1.0 - kF0) * kFr) * 0.3;
       #endif
     #endif
@@ -700,6 +749,12 @@ export function facadeMaterial(doubleSide = false) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 kNw = vec3(vFt.x * kBump.x, kBump.y, vFt.y * kBump.x); normal = normalize(normal + mat3(viewMatrix) * kNw * (1.0 - kGlass)); }`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kGlow;')
+      // (the soft light that only stands in for the sky's makes no glint, and the sky's picture shows at full)
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$& if (UNROLLED_LOOP_INDEX > 0) directLight.color *= 1.0 - kGlass;'))
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
+          radiance *= kSees;
+        #endif`)
       .replace('#include <lights_physical_fragment>', FRAG_SPEC.replace(/kTintF/g, '(kSeed < 0.3 ? vec3(0.02, 0.06, 0.12) : kSeed < 0.55 ? vec3(0.0, 0.07, 0.07) : kSeed < 0.75 ? vec3(0.12, 0.08, 0.02) : vec3(0.08))'));
   };
   return mat;
