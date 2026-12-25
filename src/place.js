@@ -392,11 +392,12 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
   // first frame drawn) they're read after it instead of before you can skate, and arrive in `later`
-  // with the same photo (nothing to swap)
+  // with the same photo (nothing to swap). Started on the quick photo: the same wait, or a sharp one landing
+  // while the park is being built would have its trees read before you can skate after all
   const deferTrees = sharp && treesAfter;
   const trees = sharp && !deferTrees ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
   const later = deferTrees ? Promise.resolve(treesAfter).then(() => ({ imagery, trees: canopyTrees(lvl, imagery, radius) })).catch(() => null)
-    : imagery && imagery.quick ? imageryP.then((full) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
+    : imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(([full]) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
   return { ...lvl, trees, signs, dressing, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
