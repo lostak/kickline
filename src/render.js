@@ -1193,7 +1193,7 @@ export class Scene3D {
     const crownOf = (kind, ring) => (kind === 'palm' ? once('palm' + ring, () => palmGeometry(ring === 1 || low)) : farCrown(kind));
     const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
-    const groups = new Map(), stems = new Map();         // crowns by kind, trunks (all kinds alike) by slice: fewer draws
+    const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
     const S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
     for (let t of T) {
@@ -1203,7 +1203,7 @@ export class Scene3D {
       const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
-      const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring * SECT + slice(t, SECT);
+      const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring;
       if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
       if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
       const e = { t, h, kind, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null) };
