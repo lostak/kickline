@@ -9,6 +9,7 @@ import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCross
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
 import { createWorld, buildSpots } from './world.js';
+import { MADE, madePlace } from './made.js';
 import { createCity } from './citystreets.js';
 import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
 import { treeMix } from './species.js';
@@ -30,7 +31,8 @@ import { RaceView, turnTo } from './raceview.js';
 import { TagView } from './tagview.js';
 import { TAG, nearest, safe } from './net/tag.js';
 import { leftOf, mmss } from './net/keep.js';
-import { planRace, raceRead, raceTime, slot } from './net/race.js';
+import { isLoop, planRace, raceRead, raceTime, slot } from './net/race.js';
+import { planDownhill } from './net/downhill.js';
 import { edgeKey } from './net/own.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
@@ -222,7 +224,7 @@ if (!APP) $('c').addEventListener('webglcontextrestored', () => {
 const crew = new Crew({
   scene,
   toast: (t, c, ms) => toast(t, c, ms),
-  getPlace: () => !level ? null : level.key === 'city' ? { key: 'city:' + level.spot.id, name: level.spot.name, lat: 0, lon: 0 } : { key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon },
+  getPlace: () => !level ? null : level.key === 'city' ? { key: 'city:' + level.spot.id, name: level.spot.name, lat: 0, lon: 0 } : { key: level.key, name: level.spot.name || level.name, lat: level.lat || 0, lon: level.lon || 0 },
   onFeed: (it) => {
     const f = $('feed');
     f.insertAdjacentHTML('afterbegin', `<div class="them"><b>${esc(it.name)}</b> ${esc(it.text)}${it.pts ? ` +${fmt(it.pts)}` : ''}</div>`);
@@ -242,7 +244,11 @@ const crew = new Crew({
   onParty: () => setHash(g.hash || ''),
   // Own the spot: the edges somebody owns, in their colour
   onOwned: () => paintOwned(),
-  onRace: () => (g.view === 'play' && level && s ? planRace(level.world, s.pos) : null),
+  // (where there is a hill, down its streets more often than not; a phone's map of a real place ends sooner than a computer's)
+  onRace: () => {
+    if (g.view !== 'play' || !level || !s) return null; const W = level.world, down = level.made || Math.random() < 0.65 ? planDownhill(W, level.town ? level.town.roads : level.geo ? level.geo.roads : [], { near: s.pos, size: level.made ? W.size : Math.min(W.size, RADIUS_LITE) }) : null;
+    return down || planRace(W, s.pos);
+  },
   // "Skating now" on the globe: load that park and join its open session
   onJoinOpen: (r) => {
     const here = crew.getPlace();
@@ -269,10 +275,10 @@ function raceTick() {
     if (fresh || Math.hypot(s.pos.x - to.x, s.pos.z - to.z) > 0.5) { combo.bail(); s.walk = null; s.powerslide = null; placeSkater(level.world, s, { ...to, speed: 0 }); chase.reset(); prevPose = stillView = null; }
     s.vel.x = s.vel.z = 0; const n = Math.ceil(wait / 1000); if (n !== race.said && n <= 3) sound.gate(); race.said = n;
   }
-  const last = r.route.length - 1, n = p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`Home in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
+  const last = r.route.length - 1, down = !isLoop(r.route), end = down ? 'Finish' : 'Home', n = p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`${down ? 'Down' : 'Home'} in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
   const done = raceRead(p.mine.race).n; raceView.set(r.route, done, h);
-  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, back to here</span>`; else if (done >= last) txt = '<b>Home</b><span>Waiting for the others</span>'; else {
-    const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? 'Home' : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>`;
+  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, ${down ? 'all the way down the hill' : 'back to here'}</span>`; else if (done >= last) txt = `<b>${end}</b><span>Waiting for the others</span>`; else {
+    const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? end : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>`;
   }
   if (txt !== race.txt) raceHud.innerHTML = race.txt = txt;
 }
@@ -425,7 +431,7 @@ function renderPanel() {
     }).join('')}</div></details>`;
   }).join('');
   // special maps and the rest of Kickline City: hand-built, original, work offline
-  const cityList = buildSpots();
+  const cityList = [...MADE, ...buildSpots()];
   const cityBtn = (c) => {
     const best = stats.best[c.id];
     return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
@@ -579,7 +585,10 @@ async function skatePlace(p, mode) {
 }
 $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').classList.add('hide'); if (g.view !== 'play') globeUp(); };
 
+// (a town of its own, made.js, takes a moment: then this returns a promise)
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
+  const town = madePlace(spotId); if (town) return openMade(town, mode);
+  if (g.loadCtrl) g.loadCtrl.abort();
   sw.check(6000);
   if (!city) city = { ...createCity(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
   level = city;
@@ -588,6 +597,30 @@ function openCity(spotId = 'harbor-plaza', mode = 'free') {
   const sp = city.world.spot(spotId) || city.world.spots[0];
   startSpot(sp, mode);
   crew.arrived({ key: 'city:' + sp.id, name: sp.name, lat: 0, lon: 0, spot: sp.id }, mode);
+}
+const byHand = () => level.key === 'city' || !!level.made;       // (not a real place: a name to go by, no spot on the globe)
+async function openMade(town, mode) {
+  if (g.loadCtrl) g.loadCtrl.abort();
+  const ctrl = new AbortController(), off = () => ctrl.signal.aborted, turn = (ms = 30) => new Promise((r) => setTimeout(r, ms)); g.loadCtrl = ctrl;
+  globe.quiet();
+  const say = (t, w) => { $('lStep').textContent = t; $('lBar').style.width = w + '%'; };
+  $('loading').classList.remove('hide'); $('lTitle').textContent = town.name; say('Laying out the streets…', 12);
+  try {
+    const build = await town.load(); await turn(); if (off()) return;
+    const lite = coarse || settings.quality === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
+    const key = 'city:' + town.id, { world, spot, frame, lat, lon, ...geo } = lv; prog.visit(key);
+    level = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
+    say('Pouring concrete…', 70); await turn();
+    await useSigns(lv.signs); if (off()) return;
+    scene.setLevel(level); say('Letting the fog in…', 92); await turn(0); if (off()) return;
+    await scene.prepare(); if (off()) return;
+    startSpot(level.spot, mode);
+    crew.arrived({ key, name: town.name, lat: 0, lon: 0, spot: town.id }, mode); sw.check(6000);
+  } catch (e) {
+    if (off()) return; console.error('Kickline: could not load', town.name, e && e.stack || e);
+    $('lStep').textContent = 'Could not open this map (' + (e.message || 'error') + '). Try again, or pick another.'; globeUp(); return;
+  }
+  $('loading').classList.add('hide');
 }
 // a party member goes where the leader went
 function followParty(pl) {
@@ -624,9 +657,9 @@ function startSpot(sp, mode) {
   }
   scene.setGates(sp.id, mode === 'free' ? 0 : 999);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : level.key === 'city' ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
-  $('hSpot').textContent = level.key === 'city' ? sp.name : level.spot.name;
-  $('hNotes').textContent = level.key === 'city' ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
+  $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
+  $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
   goalCard.start(performance.now());
   renderGoals();
@@ -637,7 +670,7 @@ function startSpot(sp, mode) {
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
-  setHash(mode === 'daily' || mode === 'story' ? mode : level.key === 'city' ? sp.id : featured(level.key) ? level.key : '');
+  setHash(mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
   if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
@@ -646,7 +679,7 @@ function restart() { if (story && story.on) return story.restart(); if (liner.ru
 function saveBest() {
   if (!level || !level.spot || g.mode === 'daily' || g.mode === 'story' || !combo) return;
   combo.bank();
-  const id = level.key === 'city' ? level.spot.id : level.key;
+  const id = byHand() ? level.spot.id : level.key;
   if (combo.score > (stats.best[id] || 0)) { stats.best[id] = combo.score; store.set('stats', stats); }
 }
 
@@ -829,7 +862,7 @@ function updateLine(dt) {
     scene.setGates(sp.id, L.next);
     if (L.next >= sp.gates.length) {
       L.done = true;
-      const id = level.key === 'city' ? sp.id : level.key;
+      const id = byHand() ? sp.id : level.key;
       const best = stats.lines[id];
       if (!best || L.t < best) { stats.lines[id] = L.t; store.set('stats', stats); }
       toast(`Line done ${clock(L.t)}${!best || L.t < best ? ' · new best' : ` · best ${clock(best)}`}`, 'good');
@@ -1150,7 +1183,7 @@ liner = new Lineup({
   pieces: () => maker.text(), up: (t) => !!maker.yard && standing(t, maker.yard.up),
   place: (at) => { toolSheet(false); if (tow) letGo(); if (watch.on) endWatch(); stopReplay(); firstTip = false; putAt(at); },
   won: (l) => { sound.goal(); if (!l.mine) { prog.add('lineBeaten'); saveProgress(); } },
-  link: APP ? null : (l) => { const k = parkKeyNow(); return linkFor(`line/${encodeURIComponent(k)}/${level.key === 'city' ? '' : `${level.lat.toFixed(5)},${level.lon.toFixed(5)}`}/${encodeURIComponent((level.spot.name || '').slice(0, 40))}/${l.text}${l.pieces ? '/' + l.pieces : ''}`); }, copy: (...a) => copy(...a),
+  link: APP ? null : (l) => { const k = parkKeyNow(); return linkFor(`line/${encodeURIComponent(k)}/${byHand() ? '' : `${level.lat.toFixed(5)},${level.lon.toFixed(5)}`}/${encodeURIComponent((level.spot.name || '').slice(0, 40))}/${l.text}${l.pieces ? '/' + l.pieces : ''}`); }, copy: (...a) => copy(...a),
 });
 let blocksV = null;
 const pieceBlocks = () => blocksV || (blocksV = maker.yard ? maker.yard.blocks() : []);
@@ -1327,7 +1360,7 @@ async function copy(text, btn, data = null) {
   setTimeout(() => { btn.textContent = btn.dataset.label || 'Copy'; }, 1600);
 }
 function placeLink() {
-  if (level.key === 'city') return linkFor(level.spot.id);
+  if (byHand()) return linkFor(level.spot.id);
   if (featured(level.key)) return linkFor(level.key);
   return `https://www.openstreetmap.org/?mlat=${level.lat.toFixed(5)}&mlon=${level.lon.toFixed(5)}#map=19/${level.lat.toFixed(5)}/${level.lon.toFixed(5)}`;
 }
@@ -1774,7 +1807,7 @@ function setHash(h) {
 }
 // load a park from its key (a Kickline City spot, a mapped OSM park, a featured park), then `after`
 function skateKey(key, lat, lon, name, after) {
-  if (key.startsWith('city:')) { openCity(key.slice(5)); return after(); }
+  if (key.startsWith('city:')) { const wait = openCity(key.slice(5)); return wait ? wait.then(() => { if (g.view === 'play') after(); }) : after(); }
   const isOsm = /^(way|node|relation)\//.test(key);
   return skatePlace({ id: isOsm ? key : null, osm: isOsm, name: name || 'Session', lat, lon, ...(featured(key) ? trip(featured(key)) : {}) }, 'free').then(() => { if (g.view === 'play') after(); });
 }
@@ -1795,20 +1828,20 @@ function fromHash() {
   if (sp) {
     // a spot somebody built: the park first, then what they put there
     const un = (t) => { try { return decodeURIComponent(t); } catch { return ''; } }, k = un(sp[1]), [lat, lon] = (sp[2] || '').split(',').map(Number); if (!k || (!k.startsWith('city:') && !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180))) return;
-    maker.gift = { key: k.startsWith('city:') ? 'city' : k, text: sp[4], to: sp[5] }; return skateKey(k, lat, lon, un(sp[3]).slice(0, 40), () => {});
+    maker.gift = { key: k.startsWith('city:') && !madePlace(k.slice(5)) ? 'city' : k, text: sp[4], to: sp[5] }; return skateKey(k, lat, lon, un(sp[3]).slice(0, 40), () => {});
   }
   const ln = !APP && /^line\/([^/]{1,80})\/(-?[\d.]+,-?[\d.]+)?\/([^/]{0,160})\/([\w-]{40,1500})(?:\/([\w-]{7,210}))?$/.exec(h);
   if (ln) {
     // a line somebody sent: the park, what it was skated on, and then you're at its start
     const un = (t) => { try { return decodeURIComponent(t); } catch { return ''; } }, k = un(ln[1]), [lat, lon] = (ln[2] || '').split(',').map(Number); if (!k || (!k.startsWith('city:') && !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180))) return;
     if (!liner.sent(k, ln[4], ln[5])) return toast('That line did not come through whole. Ask for the link again', 'bad', 3600);
-    if (ln[5]) maker.gift = { key: k.startsWith('city:') ? 'city' : k, text: ln[5] }; return skateKey(k, lat, lon, un(ln[3]).slice(0, 40), () => {});
+    if (ln[5]) maker.gift = { key: k.startsWith('city:') && !madePlace(k.slice(5)) ? 'city' : k, text: ln[5] }; return skateKey(k, lat, lon, un(ln[3]).slice(0, 40), () => {});
   }
   if (featured(h)) return skatePlace(trip(featured(h)), 'free');
   if (h === 'story' && storyMod) return openStory();
   if (h === 'city') return openCity();
   const cw = createWorld();
-  if (cw.spot(h)) return openCity(h);
+  if (cw.spot(h) || madePlace(h)) return openCity(h);
 }
 addEventListener('hashchange', fromHash);
 

@@ -117,3 +117,20 @@ export function roadbed(roads = [], base = null) {
   };
   return { on, any, res };
 }
+
+/**
+ * A long slab of sidewalk is flat from corner to corner; over a rise in the land its middle was under the grass. So where the land bends more than SLAB_BEND
+ * under one it is laid in pieces no longer than SLAB. q: { pts: four corners, h, hs (a height for each corner), kind }. Returns the pieces, or [q].
+ */
+export const SLAB = 2.5, SLAB_BEND = 0.012;
+export function followLand(q, base) {
+  const P = q.pts; if (P.length !== 4) return [q];
+  const len = (a, b) => Math.hypot(b.x - a.x, b.z - a.z), turn = len(P[0], P[1]) + len(P[2], P[3]) < len(P[1], P[2]) + len(P[3], P[0]) ? 1 : 0, id = [0, 1, 2, 3].map((i) => (i + turn) % 4), [a, b, c, d] = id.map((i) => P[i]);
+  const l = Math.max(len(a, b), len(d, c)), n = Math.ceil(l / SLAB); if (n < 2) return [q];
+  const on = (p, r, t) => ({ x: p.x + (r.x - p.x) * t, z: p.z + (r.z - p.z) * t }), ya = base(a.x, a.z), yb = base(b.x, b.z), yc = base(c.x, c.z), yd = base(d.x, d.z); let bend = 0;
+  for (let i = 1; i < n; i++) { const t = i / n, p = on(a, b, t), r = on(d, c, t); bend = Math.max(bend, Math.abs(base(p.x, p.z) - ya - (yb - ya) * t), Math.abs(base(r.x, r.z) - yd - (yc - yd) * t)); }
+  if (bend < SLAB_BEND) return [q];
+  const H = q.hs ? id.map((i) => q.hs[i]) : null, out = [];
+  for (let i = 0; i < n; i++) { const t = i / n, u = (i + 1) / n, piece = { ...q, pts: [on(a, b, t), on(a, b, u), on(d, c, u), on(d, c, t)] }; if (H) piece.hs = [H[0] + (H[1] - H[0]) * t, H[0] + (H[1] - H[0]) * u, H[3] + (H[2] - H[3]) * u, H[3] + (H[2] - H[3]) * t]; out.push(piece); }
+  return out;
+}

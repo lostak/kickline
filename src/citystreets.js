@@ -13,6 +13,7 @@ import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
 import { dressStreets, dressSolids } from './dressing.js';
 import { frontYards } from './gardens.js';
+import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
 import { madeUpStops, inBay } from './bus.js';
 
@@ -80,7 +81,10 @@ export function createCity() {
   const paved = new World([], { size: SIZE * 1.5, extra: streets.features }), stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
   const offPocket = (x, z) => !pockets.some(({ bounds: b }) => x > b[0] - 1 && x < b[1] + 1 && z > b[2] - 1 && z < b[3] + 1);
   const ok = (x, z) => curbside(x, z) && offPocket(x, z), keep = [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)];
-  const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops: madeUpStops(roads), ok, keep });
+  // work on the buildings (works.js): posts on the sidewalk, and decks over it
+  const stops = madeUpStops(roads), works = chooseWorks(blocks.near, { roads, cuts: streets.cuts, keep: [...keep, ...stand(stops, 5)], climate: 'city', ok, ground: (x, z) => paved.height(x, z), reach: SIZE * 1.4, max: 6 });
+  for (const w of works) for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } extra.push(...worksSolids(works));
+  const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops, ok, keep });
   dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160 }));
   // cars along the curbs, but nobody parks at a bus stop
   const poles = dressing.filter((q) => q.t === 'busstop'), cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside }).filter((c) => !inBay(c, poles));
@@ -109,7 +113,7 @@ export function createCity() {
   const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
-  world.pockets = pockets; world.lots = lots;
+  world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
   const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, region: 'na', settled: true };
   return { world, blocks, town };
 }

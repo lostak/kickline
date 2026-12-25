@@ -119,7 +119,7 @@ for (const [n, res, K] of [[41, 0.25, 10], [25, 10 / 24, 4], [21, 0.5, 4], [17, 
   };
   assert.ok(plane < all * 0.45); check(mesh(() => 0), () => 0, plane);
   // dropping the unused points moves no triangle, and leaves only points in use
-  const full = mesh(() => 0), lean = dropUnused(full), at = (d, k, q, m) => d[q].slice(d.idx[k] * m, d.idx[k] * m + m);
+  const full = mesh(() => 0), lean = dropUnused(full), at = (d, k, q, m) => [...d[q].slice(d.idx[k] * m, d.idx[k] * m + m)].map(Math.fround);
   for (let k = 0; k < full.idx.length; k++) for (const [q, m] of [['pos', 3], ['nor', 3], ['uv', 2], ['wood', 1]]) assert.deepEqual(at(lean, k, q, m), at(full, k, q, m));
   assert.equal(new Set(lean.idx).size, lean.pos.length / 3); assert.ok(lean.pos.length < full.pos.length * 0.55, `${lean.pos.length / 3} of ${full.pos.length / 3} points`);
   const ramp = (x) => x * 0.5; check(mesh(ramp), ramp, plane);

@@ -131,11 +131,8 @@ export function flatPatches(d, base, n, K = 10) {
 
 // ...and without the points no triangle uses any more: most of them, and each one costs memory on the graphics chip
 export function dropUnused(d) {
-  const to = new Int32Array(d.pos.length / 3).fill(-1), out = { pos: [], nor: [], uv: [], wood: [], idx: new Array(d.idx.length) }; let n = 0;
-  for (let k = 0; k < d.idx.length; k++) {
-    const p = d.idx[k];
-    if (to[p] < 0) { to[p] = n++; out.pos.push(d.pos[p * 3], d.pos[p * 3 + 1], d.pos[p * 3 + 2]); out.nor.push(d.nor[p * 3], d.nor[p * 3 + 1], d.nor[p * 3 + 2]); out.uv.push(d.uv[p * 2], d.uv[p * 2 + 1]); out.wood.push(d.wood[p]); }
-    out.idx[k] = to[p];
-  }
-  return out;
+  const to = new Int32Array(d.pos.length / 3).fill(-1), from = new Int32Array(to.length), idx = new Uint32Array(d.idx.length); let n = 0;
+  for (let k = 0; k < idx.length; k++) { const p = d.idx[k]; if (to[p] < 0) { from[n] = p; to[p] = n++; } idx[k] = to[p]; }
+  const some = (A, w) => { const o = new Float32Array(n * w); for (let i = 0, j = 0; i < n; i++) for (let c = 0, p = from[i] * w; c < w; c++) o[j++] = A[p + c]; return o; };
+  return { pos: some(d.pos, 3), nor: some(d.nor, 3), uv: some(d.uv, 2), wood: some(d.wood, 1), idx };
 }

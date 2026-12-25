@@ -1,6 +1,6 @@
 // Post-processing for High quality: soft bloom (sun glow, lit windows, glowing gear) plus a gentle
 // grade (a touch of saturation and a vignette). Core three.js only, no addons: the scene renders
-// into an HDR target, bright parts are blurred at quarter and eighth resolution, and one composite
+// into an HDR target, bright parts are blurred at a quarter and a sixteenth of the resolution, and one composite
 // pass adds them back before tone mapping. Off on Medium and Low, where it would cost frames.
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -10,11 +10,14 @@ const BRIGHT = `uniform sampler2D tex; uniform float th; varying vec2 vUv;
 void main() { vec3 c = texture2D(tex, vUv).rgb; float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   gl_FragColor = vec4(c * smoothstep(th, th * 1.8, l), 1.0); }`;
 
-const BLUR = `uniform sampler2D tex; uniform vec2 dir; varying vec2 vUv;
-void main() { vec3 s = texture2D(tex, vUv).rgb * 0.2270;
-  s += (texture2D(tex, vUv + dir * 1.3846).rgb + texture2D(tex, vUv - dir * 1.3846).rgb) * 0.3162;
-  s += (texture2D(tex, vUv + dir * 3.2308).rgb + texture2D(tex, vUv - dir * 3.2308).rgb) * 0.0703;
+// Five reads: a pixel and two either side of it (a row or a column of nine, two at a time), or with FOUR the four round a
+// corner, which makes one pixel of four by four. One shader for both: every one more is a wait before the first picture.
+const BLUR = `uniform sampler2D tex; uniform vec2 dir; uniform vec2 far; uniform vec3 w; varying vec2 vUv;
+void main() { vec3 s = texture2D(tex, vUv).rgb * w.x;
+  s += (texture2D(tex, vUv + dir).rgb + texture2D(tex, vUv - dir).rgb) * w.y;
+  s += (texture2D(tex, vUv + far).rgb + texture2D(tex, vUv - far).rgb) * w.z;
   gl_FragColor = vec4(s, 1.0); }`;
+export const NINE = { near: 1.3846, far: 3.2308, w: [0.2270, 0.3162, 0.0703] }, FOUR = [0, 0.25, 0.25];
 
 // The scene may be drawn at fewer pixels than the canvas has (Post.scale, from perf.js rungs): nearly all of a
 // frame's cost goes with their number. It is brought up to size with a sharpened cubic in five reads (the
@@ -86,7 +89,7 @@ export class Post {
     this.a2 = new THREE.WebGLRenderTarget(1, 1, opt); this.c2 = new THREE.WebGLRenderTarget(1, 1, opt);
     const mk = (fs, u, tm = false) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped: tm });
     this.bright = mk(BRIGHT, { tex: { value: null }, th: { value: 1.6 } });
-    this.blur = mk(BLUR, { tex: { value: null }, dir: { value: new THREE.Vector2() } });
+    this.blur = mk(BLUR, { tex: { value: null }, dir: { value: new THREE.Vector2() }, far: { value: new THREE.Vector2() }, w: { value: new THREE.Vector3() } });
     this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 }, res: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) } }, true);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.bright);
     this.quad.frustumCulled = false;
@@ -123,21 +126,24 @@ export class Post {
     this.comp.uniforms.res.value.set(w, h, w === this.size.x && h === this.size.y ? 1 : 0);
     if (w !== this.w || h !== this.h) {
       this.w = w; this.h = h; this.main.setSize(w, h);
-      const w4 = Math.max(1, w >> 2), h4 = Math.max(1, h >> 2), w8 = Math.max(1, w >> 3), h8 = Math.max(1, h >> 3);
-      this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w8, h8); this.c2.setSize(w8, h8);
+      const w4 = Math.max(1, w >> 2), h4 = Math.max(1, h >> 2), w16 = Math.max(1, w >> 4), h16 = Math.max(1, h >> 4);
+      this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w16, h16); this.c2.setSize(w16, h16);
     }
     r.setRenderTarget(this.main); r.render(scene, camera);
     if (this.bloom) this.glow();
-    const cu = this.comp.uniforms; cu.tex.value = this.main.texture; cu.b1.value = this.a1.texture; cu.b2.value = this.c2.texture;
+    const cu = this.comp.uniforms; cu.tex.value = this.main.texture; cu.b1.value = this.a1.texture; cu.b2.value = this.a2.texture;
     this.pass(this.comp, null);
+  }
+  spread(from, to, x, y, w = NINE.w) {
+    const u = this.blur.uniforms, px = x / from.width, py = y / from.height, box = w === FOUR; u.tex.value = from.texture; u.w.value.set(...w);
+    u.dir.value.set(px, py).multiplyScalar(box ? 1 : NINE.near); u.far.value.set(px, box ? -py : py).multiplyScalar(box ? 1 : NINE.far); this.pass(this.blur, to);
   }
   glow() {
     this.bright.uniforms.tex.value = this.main.texture; this.pass(this.bright, this.a1);
-    const bl = this.blur.uniforms;
-    bl.tex.value = this.a1.texture; bl.dir.value.set(1 / this.a1.width, 0); this.pass(this.blur, this.c1);
-    bl.tex.value = this.c1.texture; bl.dir.value.set(0, 1 / this.a1.height); this.pass(this.blur, this.a1);
-    bl.tex.value = this.a1.texture; bl.dir.value.set(2 / this.a2.width, 0); this.pass(this.blur, this.a2);
-    bl.tex.value = this.a2.texture; bl.dir.value.set(0, 2 / this.a2.height); this.pass(this.blur, this.c2);
+    this.spread(this.a1, this.c1, 1, 0); this.spread(this.c1, this.a1, 0, 1);
+    // the wide glow at a sixteenth, a pixel at a time: at an eighth, two pixels at a time, a bright window's came out in squares
+    this.spread(this.a1, this.a2, 1, 1, FOUR);
+    this.spread(this.a2, this.c2, 1, 0); this.spread(this.c2, this.a2, 0, 1);
   }
   dispose() { for (const t of [this.main, this.a1, this.c1, this.a2, this.c2]) t.dispose(); for (const m of [this.bright, this.blur, this.comp]) m.dispose(); this.quad.geometry.dispose(); }
 }

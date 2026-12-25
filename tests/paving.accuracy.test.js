@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pavingPlan, pavingMask, roadbed, alongRoads, PAVE, UNDER_ROAD, ROAD_BEND } from '../src/paving.js';
+import { pavingPlan, pavingMask, roadbed, alongRoads, PAVE, UNDER_ROAD, ROAD_BEND, followLand, SLAB } from '../src/paving.js';
 
 const box = (x0, z0, x1, z1, o = {}) => ({ pts: [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], ...o });
 const street = { hw: 4, pts: [{ x: 0, z: -100 }, { x: 0, z: 100 }] };
@@ -88,4 +88,20 @@ test('the ground is drawn with it: the mask in the shader, the finer tiles in th
 test('along a road: from its edge out to the pad, either side, past a bend too, and nowhere without roads', () => {
   const by = alongRoads([{ hw: 4, pts: [{ x: 0, z: 0 }, { x: 60, z: 0 }, { x: 60, z: 60 }] }], 5); for (const [x, z, yes] of [[30, 6, 1], [30, -8.5, 1], [30, 12, 0], [68, 30, 1], [50, 30, 0], [62, -6, 1], [-20, 0, 0]]) assert.equal(!!by(x, z), !!yes, `${x},${z}`);
   assert.ok(!alongRoads()(0, 0));
+});
+
+test('a long slab of sidewalk follows the land: over a rise it is laid in pieces, on the flat and on an even slope it stays whole', () => {
+  const q = { kind: 'sidewalk', h: 0.14, pts: [{ x: 0, z: 0 }, { x: 0, z: 2.2 }, { x: 20, z: 2.2 }, { x: 20, z: 0 }] }, hump = (x) => 0.5 * Math.sin((x / 20) * Math.PI);
+  assert.deepEqual(followLand(q, () => 3), [q]); assert.deepEqual(followLand(q, (x, z) => 0.08 * x + 0.02 * z), [q]);
+  for (const base of [hump, (x) => -hump(x)]) {
+    const P = followLand(q, base); assert.equal(P.length, 8); let area = 0;
+    for (const p of P) {
+      const [a, b, c, d] = p.pts; area += Math.abs((c.x - a.x) * (d.z - b.z) - (d.x - b.x) * (c.z - a.z)) / 2; assert.equal(p.h, 0.14); assert.equal(p.kind, 'sidewalk'); assert.ok(Math.hypot(b.x - a.x, b.z - a.z) <= SLAB + 1e-9);
+      for (const t of [0.25, 0.5, 0.75]) { const x = a.x + (b.x - a.x) * t, y = base(a.x) + (base(b.x) - base(a.x)) * t; assert.ok(Math.abs(y - base(x)) < 0.02, `${y - base(x)} m off the land`); }
+    }
+    assert.ok(Math.abs(area - 44) < 1e-6, `${area} m2`);
+    for (let i = 1; i < P.length; i++) assert.ok(P[i].pts[0].x === P[i - 1].pts[1].x && P[i].pts[3].x === P[i - 1].pts[2].x, 'no gap between two');
+  }
+  // a ramp keeps its slope, and a shape that isn't a slab is left alone
+  const r = followLand({ ...q, hs: [0, 0.14, 0.14, 0] }, hump); assert.ok(r.every((p) => p.hs.length === 4 && p.hs.every((v) => v === 0 || v === 0.14))); assert.equal(followLand({ ...q, pts: q.pts.slice(0, 3) }, hump).length, 1); assert.equal(followLand({ ...q, pts: q.pts.map((p) => ({ x: p.x / 10, z: p.z })) }, (x) => x * x).length, 1);
 });

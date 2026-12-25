@@ -28,7 +28,7 @@ export const MODES = {
   air: { name: 'Big air', short: 'Big air', desc: 'Your highest single air, in meters above where you took off.', unit: 'm' },
   skate: { name: 'Game of S.K.A.T.E.', short: 'S.K.A.T.E.', desc: 'One sets a trick, everyone else has to land the same one. Miss and take a letter. Last one in wins.', unit: 'letters' },
   own: { name: 'Own the spot', short: 'Own the spot', desc: 'Grind something in a line and bank it: it turns your color. Somebody banks a bigger line on it, and it\'s theirs. Most spots wins.', unit: 'spots' },
-  race: { name: 'Race', short: 'Race', desc: 'Everyone from one line, through the rings around the park and home again. First one back wins. A new way round every time.', unit: 'rings' },
+  race: { name: 'Race', short: 'Race', desc: 'Everyone from one line, through the rings around the park and home again, or straight down the streets where there is a hill. First one through them all wins. A new way every time.', unit: 'rings' },
   tag: { name: 'Tag', short: 'Tag', desc: 'One of you is it, and pushes a little faster. Touch somebody and it\'s them. Nobody can be tagged on a rail. Longest free wins.', unit: 's' },
   keep: { name: 'Keep it alive', short: 'Keep it alive', desc: 'All of you against one clock. Every line anybody banks puts time back on it, a slam takes 2 seconds off, and it gets harder. How long can you last?', unit: 's' },
   slam: { name: 'Slam contest', short: 'Slams', desc: 'Bail on purpose. The hardest slam (fastest when it went wrong) wins.', unit: 'km/h' },
