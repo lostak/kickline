@@ -49,6 +49,8 @@ try {
     // the sky's clouds drift with performance.now(): hold the clock still so frames compare exactly
     const realNow = performance.now.bind(performance), t0 = realNow(); performance.now = () => t0;
     const out = { size: [W, H], shadows: R.shadowMap.enabled && S.sun.castShadow, enabled: C.enabled, steps: [] };
+    // (big meshes are cut into pieces one a frame as well: a cut between the two frames is not a shadow error)
+    while (S.cells.step(S.L)); S.render();
     const root = S.skater.root, p0 = root.position.clone();
     for (const dx of [0, 0.5, 1.1, 1.9]) {
       root.position.set(p0.x + dx, p0.y, p0.z - dx * 0.4); root.updateMatrixWorld(true);

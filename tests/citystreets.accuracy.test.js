@@ -61,7 +61,7 @@ test('lamps, signals, signs, hydrants and trees are off the road, off the spots 
     assert.ok(list.length >= 10, `${name}: ${list.length}`);
     for (const p of list) { assert.ok(!spotAt(p.x, p.z), `${name} on a spot`); assert.ok(toRoad(p.x, p.z) > 0.1, `${name} on the road`); assert.ok(!walls(p.x, p.z, name === 'trees' ? 3 : 0), `${name} in a wall`); }
   }
-  for (const c of T.cars) { assert.ok(!spotAt(c.x, c.z)); assert.ok(toRoad(c.x, c.z) < 0, 'parked at the curb, on the street'); }
+  for (const c of T.cars) { assert.ok(!spotAt(c.x, c.z)); assert.ok(c.lot ? toRoad(c.x, c.z) > 3 : toRoad(c.x, c.z) < 0, 'parked at the curb, on the street, or in a car park off it'); }
 });
 
 test('two minutes of traffic: cars keep moving, on the streets, never across a spot', () => {

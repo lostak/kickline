@@ -10,6 +10,7 @@ import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
+import { LOTS_GLSL } from './lots.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -426,6 +427,23 @@ function groundDetail(mat) {
           vec3 paved = c0 * (0.9 + 0.18 * grit) * (0.94 + 0.12 * kN(p * 2.3));
           diffuseColor.rgb = mix(c0, mix(paved, grass, green), near * (1.0 - vConc));
         } }`);
+  };
+  return mat;
+}
+
+// The ground between the app city's streets and houses, by its plan (lots.js): lawns, courtyards, car parks.
+function lotsMaterial(plan) {
+  const tex = new THREE.DataTexture(plan.px, plan.n, plan.n, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  mat.userData.lots = tex;
+  mat.addEventListener('dispose', () => tex.dispose());
+  mat.customProgramCacheKey = () => 'lots';
+  mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
+    sh.uniforms.uLots = { value: tex }; sh.uniforms.uLotsR = { value: new THREE.Vector2(plan.half, 1 / (plan.half * 2)) };
+    sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normal;');
+    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE2 + LOTS_GLSL).replace('#include <map_fragment>', 'diffuseColor.rgb = kLots(vWp, distance(vWp, cameraPosition));');
   };
   return mat;
 }
@@ -1715,7 +1733,8 @@ export class Scene3D {
     const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
     const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
     // (with streets drawn on it, what's between them is paving, not one endless road)
-    const asphalt = withAO(new THREE.MeshStandardMaterial(this.townLit ? { map: concreteTex(), color: 0xa39d92, roughness: 0.95 } : { map: asphaltTex(), roughness: 0.95 }), this.ao);
+    const plan = this.townLit && this.world.lots;
+    const asphalt = withAO(plan ? lotsMaterial(plan) : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
     const flatA = [], flatC = [], parts = new Map();
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
@@ -1764,7 +1783,7 @@ export class Scene3D {
       const dm = add(g, park); dm.castShadow = true;
     }
     // far ground beyond the city so the horizon isn't a cliff
-    const far = new THREE.Mesh(new THREE.RingGeometry(w.size * 0.98, 1600, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x24222c, roughness: 1 }));
+    const far = new THREE.Mesh(new THREE.RingGeometry(w.size * 0.98, 1600, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: plan ? 0x5d5f55 : 0x24222c, roughness: 1 }));
     far.position.y = -0.02; this.L.add(far);
   }
 
