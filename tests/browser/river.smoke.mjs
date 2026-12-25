@@ -36,6 +36,8 @@ const glide = (p, to, v = 14) => k(p, ([to, v]) => { const { s, level } = window
 try {
   {
     const { ctx, page } = await open('', '#dryfork', { tutorial: { v: true }, settings: { quality: process.env.RIVER_Q || 'low', autoRes: false, cityMood: 'golden' } }, process.env.RIVER_LAND ? { width: 915, height: 412 } : { width: 412, height: 915 }); await inTown(page, 'dryfork');
+    // (it is the water that is looked at here, not the picture: one frame in eight is drawn, or a machine with no GPU is at it all day)
+    if (!SHOTS) await k(page, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let n = 0; S.render = () => { if (n++ % 8 === 0) draw(); }; });
     const chip = page.locator('#riverChip'); await chip.waitFor({ state: 'visible' }); assert.equal(await chip.textContent(), 'Outrun the river'); await shot(page, 'chip'); assert.equal(await k(page, () => window.__kickline.river.water), null, 'no water until somebody asks for it');
     await chip.click(); await hud(page, '^[123]Stage 1'); assert.ok(await k(page, () => { const { s, level } = window.__kickline; return Math.hypot(s.pos.x - level.geo.course.wet.x(-226), s.pos.z + 226) < 1; }), 'on the line'); assert.ok(await chip.isHidden()); await shot(page, 'wait');
     await hud(page, 'The river is \\d+ m behind you'); await glide(page, 100, 9); await page.waitForTimeout(3000); await shot(page, 'run');
