@@ -52,11 +52,15 @@ async function setup(ctx, name) {
   }, name);
 }
 const T = 60000;
+// Nobody looks at the pictures here: once a page is up it draws one a second, and the street runs at its full pace. With every
+// frame drawn, the news of a tab on a crowded runner came too far apart to compare for a whole minute (seen Dec 25 2026).
+const SLOW = () => { const S = window.__kickline.scene, draw = S.render.bind(S); let last = 0; S.render = (...a) => { const t = performance.now(); if (t - last > 1000) { last = t; draw(...a); } }; };
 try {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
   await setup(ctx, 'Ana');
   const A = await open(ctx, '#coleman', 'Ana');
   await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.b, null, { timeout: 90000 });
+  await k(A, SLOW);
   await k(A, () => document.getElementById('tCrew').click());
   await A.waitForFunction(() => document.getElementById('ptyNew'), null, { timeout: 20000 });
   await k(A, () => document.getElementById('ptyNew').click());
@@ -66,6 +70,7 @@ try {
   const B = await open(ctx, `#party/${code}`, 'Bo');
   await B.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.session, null, { timeout: 90000 });
 
+  await k(B, SLOW);
   // Ana was here first: her game runs the street, Bo's follows it
   await B.waitForFunction(() => window.__kickline.street && window.__kickline.street.from, null, { timeout: T });
   await A.waitForFunction(() => window.__kickline.street && window.__kickline.street.from === null, null, { timeout: T });
