@@ -44,9 +44,9 @@ test('no cap (0) draws every refresh; a stall resyncs instead of bursting to cat
   assert.equal(c2.ok(516.7, 60), true);
 });
 
-test('the res scaler reads capped frames in 60 fps terms: a GPU keeping up with a 30 cap never lowers resolution, a slow one still does', async () => {
-  const { ResScaler, capOf } = await import('../src/perf.js');
-  const keep = new ResScaler(), slow = new ResScaler();
+test('Fit reads capped frames in 60 fps terms: a GPU keeping up with a 30 cap never lowers resolution, a slow one still does', async () => {
+  const { Fit, capOf } = await import('../src/perf.js');
+  const keep = new Fit(), slow = new Fit();
   let dropsKeep = 0, dropsSlow = 0;
   for (let i = 0; i < 300; i++) {                     // 10 s at a 30 fps cap
     if (keep.sample(capOf(33.4, 30)) != null) dropsKeep++;

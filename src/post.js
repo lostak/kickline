@@ -16,10 +16,38 @@ void main() { vec3 s = texture2D(tex, vUv).rgb * 0.2270;
   s += (texture2D(tex, vUv + dir * 3.2308).rgb + texture2D(tex, vUv - dir * 3.2308).rgb) * 0.0703;
   gl_FragColor = vec4(s, 1.0); }`;
 
-const COMPOSITE = `uniform sampler2D tex; uniform sampler2D b1; uniform sampler2D b2; uniform float strength; uniform float sat; uniform float vig;
+// The scene may be drawn at fewer pixels than the canvas has (Post.scale, from perf.js rungs): nearly all of a
+// frame's cost goes with their number. It is brought up to size with a sharpened cubic in five reads (the
+// texture unit blends), on colours pressed into 0..1 so a bright sky doesn't bleed over a dark rail, and kept
+// within what was read so that no edge rings. Same method as Dirtline's. TENSION 0.5 is Catmull-Rom; more is crisper.
+export const UPSCALE = { TENSION: 0.72, MOST: 1.5 };          // MOST: the canvas is at most this much finer than the scene
+export const cubicWeights = (f, a = UPSCALE.TENSION) => [-a * f + 2 * a * f * f - a * f ** 3, 1 + (a - 3) * f * f + (2 - a) * f ** 3, a * f + (3 - 2 * a) * f * f + (a - 2) * f ** 3, -a * f * f + a * f ** 3];
+const SCENE_AT = `uniform vec3 res;
+vec3 press(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 sceneAt(vec2 at) {
+  if (res.z > 0.5) return texture2D(tex, at).rgb;             // drawn at the canvas's own size
+  vec2 p = at * res.xy, q = floor(p - 0.5) + 0.5, f = p - q; const float a = ${UPSCALE.TENSION.toFixed(3)};
+  vec2 w0 = f * (-a + f * (2.0 * a - a * f)), w1 = 1.0 + f * f * (a - 3.0 + (2.0 - a) * f), w2 = f * (a + f * (3.0 - 2.0 * a + (a - 2.0) * f)), w3 = f * f * a * (f - 1.0), w = w1 + w2;
+  vec2 t0 = (q - 1.0) / res.xy, t1 = (q + w2 / w) / res.xy, t3 = (q + 2.0) / res.xy;
+  vec3 m = press(texture2D(tex, t1).rgb), n = press(texture2D(tex, vec2(t1.x, t0.y)).rgb), s = press(texture2D(tex, vec2(t1.x, t3.y)).rgb), l = press(texture2D(tex, vec2(t0.x, t1.y)).rgb), r = press(texture2D(tex, vec2(t3.x, t1.y)).rgb);
+  float wm = w.x * w.y, wn = w.x * w0.y, ws = w.x * w3.y, wl = w0.x * w.y, wr = w3.x * w.y;
+  vec3 c = (m * wm + n * wn + s * ws + l * wl + r * wr) / (wm + wn + ws + wl + wr);
+  c = clamp(c, min(m, min(min(n, s), min(l, r))), max(m, max(max(n, s), max(l, r))));
+  return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.002);
+}`;
+// A device that can't hold 60 also gets a scene picture of half the bytes (11 bits of red and green, 10 of blue,
+// no alpha). Colours are cut off, not rounded, on their way in: the average half step lost is given back here.
+export const ROUND = [6, 6, 5].map((bits) => 1 + 0.5 / 2 ** bits * Math.LN2);
+export function canPack(renderer) {
+  try { const gl = renderer.getContext(); if (!renderer.extensions.has('EXT_color_buffer_float')) return false; return Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES) || []).includes(4); } catch (e) { return false; }
+}
+const PACKED = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' }, FULL = { format: THREE.RGBAFormat, type: THREE.HalfFloatType, internalFormat: null };
+
+const COMPOSITE = `uniform sampler2D tex; uniform sampler2D b1; uniform sampler2D b2; uniform float strength; uniform float sat; uniform float vig; uniform vec3 gain;
 varying vec2 vUv;
+${SCENE_AT}
 void main() {
-  vec3 c = texture2D(tex, vUv).rgb + (texture2D(b1, vUv).rgb * 0.6 + texture2D(b2, vUv).rgb * 0.8) * strength;
+  vec3 c = sceneAt(vUv) * gain; if (strength > 0.0) c += (texture2D(b1, vUv).rgb * 0.6 + texture2D(b2, vUv).rgb * 0.8) * strength;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, sat), 0.0);
   vec2 d = vUv - 0.5; c *= 1.0 - vig * smoothstep(0.35, 0.85, length(d * vec2(1.15, 1.0)));
   gl_FragColor = vec4(c, 1.0);
@@ -59,39 +87,57 @@ export class Post {
     const mk = (fs, u, tm = false) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped: tm });
     this.bright = mk(BRIGHT, { tex: { value: null }, th: { value: 1.6 } });
     this.blur = mk(BLUR, { tex: { value: null }, dir: { value: new THREE.Vector2() } });
-    this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 } }, true);
+    this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 }, res: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) } }, true);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.bright);
     this.quad.frustumCulled = false;
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
     this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.size = new THREE.Vector2(); this.w = 0; this.h = 0;
+    this.scale = 1; this.bloom = true; this.grade = true; this.mood = null;
   }
+  // edge smoothing: 4 samples a pixel, or 2 on a device that needs the time (perf.js rungs), and then packed too
+  setSamples(n, packed = false) {
+    const m = this.main; packed = packed && canPack(this.r);
+    if (m.samples === n && !!this.packed === packed) return;
+    m.dispose(); m.samples = n; this.packed = packed;
+    Object.assign(m.texture, packed ? PACKED : FULL);
+    this.comp.uniforms.gain.value.set(...(packed ? ROUND : [1, 1, 1]));
+  }
+  // bloom: the glow passes. grade: High's own colours; off = the plain picture (Medium, Low) with its edges smoothed here
+  use({ scale = 1, bloom = true, grade = true } = {}) { this.scale = scale; this.bloom = bloom; this.grade = grade; this.setMood(this.mood); }
   setMood(m) {
     // day: only the sun and hot highlights bloom; dusk: windows and glowing gear do too
-    const k = POST_MOODS[m] || POST_MOODS.dusk;
+    this.mood = m;
+    const k = POST_MOODS[m] || POST_MOODS.dusk, u = this.comp.uniforms;
     this.bright.uniforms.th.value = k.th;
-    this.comp.uniforms.strength.value = k.strength;
-    this.comp.uniforms.sat.value = k.sat;
+    u.strength.value = this.bloom ? k.strength : 0;
+    u.sat.value = this.grade ? k.sat : 1; u.vig.value = this.grade ? 0.22 : 0;
   }
+  // build the passes' own shaders ahead of the first frame
+  warm() { for (const m of [this.bright, this.blur, this.comp]) { this.quad.material = m; this.r.setRenderTarget(m === this.comp ? null : this.a1); this.r.compile(this.qs, this.qc); } }
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
   render(scene, camera) {
     const r = this.r;
     r.getDrawingBufferSize(this.size);
-    const w = Math.max(1, this.size.x | 0), h = Math.max(1, this.size.y | 0);
+    const w = Math.max(1, Math.round(this.size.x * this.scale)), h = Math.max(1, Math.round(this.size.y * this.scale));
+    this.comp.uniforms.res.value.set(w, h, w === this.size.x && h === this.size.y ? 1 : 0);
     if (w !== this.w || h !== this.h) {
       this.w = w; this.h = h; this.main.setSize(w, h);
       const w4 = Math.max(1, w >> 2), h4 = Math.max(1, h >> 2), w8 = Math.max(1, w >> 3), h8 = Math.max(1, h >> 3);
       this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w8, h8); this.c2.setSize(w8, h8);
     }
     r.setRenderTarget(this.main); r.render(scene, camera);
+    if (this.bloom) this.glow();
+    const cu = this.comp.uniforms; cu.tex.value = this.main.texture; cu.b1.value = this.a1.texture; cu.b2.value = this.c2.texture;
+    this.pass(this.comp, null);
+  }
+  glow() {
     this.bright.uniforms.tex.value = this.main.texture; this.pass(this.bright, this.a1);
     const bl = this.blur.uniforms;
     bl.tex.value = this.a1.texture; bl.dir.value.set(1 / this.a1.width, 0); this.pass(this.blur, this.c1);
     bl.tex.value = this.c1.texture; bl.dir.value.set(0, 1 / this.a1.height); this.pass(this.blur, this.a1);
     bl.tex.value = this.a1.texture; bl.dir.value.set(2 / this.a2.width, 0); this.pass(this.blur, this.a2);
     bl.tex.value = this.a2.texture; bl.dir.value.set(0, 2 / this.a2.height); this.pass(this.blur, this.c2);
-    const cu = this.comp.uniforms; cu.tex.value = this.main.texture; cu.b1.value = this.a1.texture; cu.b2.value = this.c2.texture;
-    this.pass(this.comp, null);
   }
   dispose() { for (const t of [this.main, this.a1, this.c1, this.a2, this.c2]) t.dispose(); for (const m of [this.bright, this.blur, this.comp]) m.dispose(); this.quad.geometry.dispose(); }
 }

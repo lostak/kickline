@@ -137,7 +137,7 @@ test('real sky: applying the same sky again (settings re-applied on entering a p
 test('prepare: bakes the sky lighting first, then compiles; a driver that never finishes holds the start back at most maxMs', async () => {
   const { Scene3D } = await import('../src/render.js');
   const order = [];
-  const mk = (compile) => Object.assign(Object.create(Scene3D.prototype), { envDue: true, bakeEnvironmentNow() { order.push('bake'); }, scene: {}, camera: {}, renderer: { info: { programs: [1, 2, 3] }, compileAsync: () => { order.push('compile'); return compile(); } } });
+  const mk = (compile) => Object.assign(Object.create(Scene3D.prototype), { envDue: true, bakeEnvironmentNow() { order.push('bake'); }, scene: {}, camera: {}, renderer: { rt: null, getRenderTarget() { return this.rt; }, setRenderTarget(t) { this.rt = t; }, info: { programs: [1, 2, 3] }, compileAsync: () => { order.push('compile'); return compile(); } } });
   const ok = mk(() => Promise.resolve());
   assert.equal(await ok.prepare(), true);
   assert.deepEqual(order, ['bake', 'compile'], 'environment map exists before programs are keyed');
@@ -148,4 +148,12 @@ test('prepare: bakes the sky lighting first, then compiles; a driver that never 
   assert.ok(Date.now() - t0 < 500, 'gave up after the cap');
   const broken = mk(() => { throw new Error('lost context'); });
   assert.equal(await broken.prepare(60), true, 'a throwing compile never blocks the start');
+});
+
+test('prepare: with High\'s last pass on, shaders are built for the picture it draws into, not for the canvas', async () => {
+  const { Scene3D } = await import('../src/render.js');
+  const main = {}, seen = [], renderer = { rt: null, getRenderTarget() { return this.rt; }, setRenderTarget(t) { this.rt = t; }, info: { programs: [] }, compileAsync() { seen.push(this.rt); return Promise.resolve(); } };
+  const sc = Object.assign(Object.create(Scene3D.prototype), { envDue: false, scene: {}, camera: {}, renderer, post: { main, warm() { seen.push('passes'); renderer.rt = main; } } });
+  assert.equal(await sc.prepare(), true);
+  assert.equal(seen[0], main); assert.equal(seen[1], 'passes'); assert.equal(renderer.rt, null, 'and the canvas is drawn to again');
 });

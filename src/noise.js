@@ -1,0 +1,44 @@
+// The random grain behind every drawn surface (concrete, asphalt, grass, leaves, clouds), read from one
+// small texture. It used to be worked out per pixel with sin(): 16 of them for a patch of concrete, up to
+// 48 for a pixel of leaves. A bilinear read gives the same smooth value noise in one step (the texture
+// unit does the four-corner blend), and the grain no longer depends on how exactly a phone works out sin().
+// R holds 256 x 256 random values; G holds R moved by (37, 17), so two neighbouring slices of 3D noise come
+// back from a single read. No mipmaps: the callers fade their own detail with distance, as before.
+import * as THREE from '../vendor/three.module.min.js';
+import { rng } from './daily.js';
+
+export const NOISE_N = 256, SLICE = [37, 17];
+
+export function noisePixels(seed = 4711) {
+  const N = NOISE_N, r = rng(seed), v = new Uint8Array(N * N), px = new Uint8Array(N * N * 2);
+  for (let i = 0; i < v.length; i++) v[i] = Math.floor(r() * 256);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const o = y * N + x;
+    px[o * 2] = v[o]; px[o * 2 + 1] = v[((y + SLICE[1]) % N) * N + ((x + SLICE[0]) % N)];
+  }
+  return px;
+}
+
+let tex = null;
+export function noiseTexture() {
+  if (tex) return tex;
+  tex = new THREE.DataTexture(noisePixels(), NOISE_N, NOISE_N, THREE.RGFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false; tex.needsUpdate = true;
+  return tex;
+}
+
+// kH: a random number per whole-number cell. kN: smooth 2D noise. Both 0..1, like the old ones. A cell's
+// 256-wide block is nudged by which block it is, so fine grit doesn't repeat in straight lines.
+export const NOISE2 = `
+uniform sampler2D uKNoise;
+float kH(vec2 p){ ivec2 i = ivec2(p); i += (i.yx >> 8) * 57; return texelFetch(uKNoise, i & 255, 0).r; }
+float kN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return textureLod(uKNoise, (i + f + 0.5) / 256.0, 0.0).r; }
+`;
+export const NOISE3 = `
+uniform sampler2D uKNoise;
+float kN3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec2 g = textureLod(uKNoise, (i.xy + vec2(${SLICE[0]}.0, ${SLICE[1]}.0) * i.z + f.xy + 0.5) / 256.0, 0.0).rg; return mix(g.x, g.y, f.z); }
+`;
+// hand the texture to a shader that uses the functions above (from onBeforeCompile)
+export const withNoise = (sh) => { sh.uniforms.uKNoise = { value: noiseTexture() }; };

@@ -348,7 +348,7 @@ export class Garage {
     const coarse = this.h.coarse;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
-    r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     this.pr = Math.min(window.devicePixelRatio || 1, coarse ? 1.6 : 2);
     r.setPixelRatio(this.pr);
     const S = this.scene = new THREE.Scene();

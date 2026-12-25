@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, Z_STEPS } from '../src/shadowcache.js';
+import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, SLICE_LAYER, SLICE_TRIS, FAR_JUMP, Z_STEPS } from '../src/shadowcache.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const OFFSETS = [new THREE.Vector3(-80, 40, -30), new THREE.Vector3(35, 75, -45)];   // dusk, day
@@ -251,4 +251,34 @@ test('an old unrelated GL error is drained first, and checks stop after a few fr
   assert.equal(cache.checks, 0, 'no getError (a GPU sync) once the copies proved fine');
   R.glErrors = [1282, 1282]; cache.prepare();
   assert.equal(cache.enabled, true);
+});
+
+test('when the box moves on, the next cache is drawn a slice a frame and swapped in when it is whole', () => {
+  const { R, cache, sun, level } = rig();
+  // three heavy casters: a slice each
+  for (const n of ['a', 'b', 'c']) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SLICE_TRIS * 9 * 0.8), 3)); const m = new THREE.Mesh(g); m.name = n; m.castShadow = true; m.frustumCulled = false; level.add(m); }
+  cache.prepare(); const cam = sun.shadow.camera, before = cam.position.clone(), old = cache.cache;
+  sun.position.x += 4; sun.target.position.x += 4; sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+  cache.slide(); const drawn = [];
+  for (let f = 0; f < 3; f++) {
+    R.log.length = 0; assert.equal(cache.prepare(), true);
+    assert.equal(R.log.some((l) => l.pass === 'static'), false, 'the level is never redrawn in one go');
+    const s = R.log.filter((l) => l.rt === cache.next || l.rt === old && f === 2 || l.rt === cache.cache).filter((l) => l.pass === 'overlay');
+    assert.equal(s.length, 1, 'one slice a frame'); drawn.push(...s[0].drawn); assert.equal(s[0].autoClear, f === 0, 'wiped once, before the first slice');
+    if (f < 2) { assert.equal(cache.cache, old, 'the old picture stays up'); assert.ok(cam.position.distanceTo(before) < 1e-6, 'and so does its camera'); }
+  }
+  assert.deepEqual(drawn.sort(), ['a', 'b', 'c', 'ground', 'wall'], 'every caster once, the rider in none');
+  assert.notEqual(cache.cache, old); assert.ok(Math.abs(cam.position.x - before.x - 4) < 1e-6, 'the camera moves with its picture');
+  assert.equal(cache.stats.refreshes, 1); assert.equal(cache.stats.swaps, 1);
+  level.traverse((o) => assert.equal(o.layers.isEnabled(SLICE_LAYER), false, 'slice layer cleaned up'));
+  R.log.length = 0; cache.prepare(); assert.equal(R.log.filter((l) => l.pass === 'overlay').length, 1, 'then only the rider again');
+});
+
+test('a teleport redraws at once, and moving on during a slide starts the next one', () => {
+  const { cache, sun } = rig();
+  cache.prepare(); const by = (d) => { sun.position.x += d; sun.target.position.x += d; sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); cache.slide(); };
+  by(FAR_JUMP * 2); cache.prepare(); assert.equal(cache.stats.refreshes, 2, 'no old shadows after a jump'); assert.equal(cache.job, null);
+  by(4); cache.prepare(); assert.equal(cache.stats.refreshes, 2); assert.equal(cache.stats.swaps, 1);
+  by(4); cache.due = false; cache.begin(cache.root()); by(4); cache.prepare(); assert.equal(cache.stats.swaps, 2); cache.prepare(); assert.equal(cache.stats.swaps, 3);
+  assert.ok(Math.abs(sun.shadow.camera.position.x - sun.position.x) < 1e-6, 'it catches up with the rider');
 });
