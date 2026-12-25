@@ -109,7 +109,7 @@ body.touch #combo{width:min(calc(100vw - 172px - var(--sal,0px) - var(--sar,0px)
 #tut .tut-b{display:flex;gap:8px}#tut .tut-h .btn{padding:4px 10px;font-size:12px}
 #tut p{margin:6px 0 8px;font-size:16px;line-height:1.4}#tut kbd{background:rgba(255,255,255,.14);border-radius:5px;padding:1px 6px;font:700 13px Manrope}
 .tut-dots{display:flex;gap:6px}.tut-dots i{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.15)}.tut-dots i.on{background:var(--lime)}.tut-dots i.now{background:rgba(200,255,46,.45)}
-#tut.flash{animation:tutf .5s}#touch .tut-hi{box-shadow:0 0 0 3px var(--lime),0 0 22px rgba(200,255,46,.6)}@keyframes tutf{0%{box-shadow:0 0 0 0 rgba(200,255,46,.8)}100%{box-shadow:0 0 0 14px rgba(200,255,46,0)}}
+#tut.slim p{display:none}#lineRows{margin:0 0 12px}#lineRows>div{display:flex;align-items:center;gap:8px;height:54px}#lineRows>div .btn{height:40px;padding:0 14px}#tut .tut-b .btn{min-width:56px;min-height:34px}#lineRows .ln{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}#lineRows b{color:var(--lime);width:auto}#tut.flash{animation:tutf .5s}#touch .tut-hi{box-shadow:0 0 0 3px var(--lime),0 0 22px rgba(200,255,46,.6)}@keyframes tutf{0%{box-shadow:0 0 0 0 rgba(200,255,46,.8)}100%{box-shadow:0 0 0 14px rgba(200,255,46,0)}}
 /* instant replay: letterbox bars, a tag, the live HUD out of the way */
 #rBars,#rTag{display:none}
 body.replaying #rBars{display:block;position:absolute;inset:0}
@@ -360,7 +360,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 /* Kickline Offline (Android app, src/appmode.js): Kickline City only */
 .appupd{display:none}.appmode .appupd:not(.hide){margin:8px 0 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.appupd .btn{padding:0 14px;font-size:14px}
 #brand .app{display:none}.appmode #brand .app{display:block}.appmode #brand .web{display:none}
-.appmode #globe,.appmode #search,.appmode #dailyCard,.appmode #secCity,.appmode #secFeatured,.appmode #spotList,.appmode #hint,.appmode #liveCard,.appmode #partyCard,.appmode #attrib,.appmode #tCrew,.appmode #tLink,.appmode #tBoard,.appmode #reactBar,.appmode #watchBar,.appmode #riderPop,.appmode #edgeRiders{display:none!important}
+.appmode #globe,.appmode #search,.appmode #dailyCard,.appmode #secCity,.appmode #secFeatured,.appmode #spotList,.appmode #hint,.appmode #liveCard,.appmode #partyCard,.appmode #attrib,.appmode #tCrew,.appmode #tLink,.appmode #reactBar,.appmode #watchBar,.appmode #riderPop,.appmode #edgeRiders{display:none!important}
 @media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
 /* game portal builds (src/portal.js): featured parks + Kickline City, no place search; no text selection or callouts on phones (CrazyGames mobile rule) */
 #brand .portal{display:none}.portal #brand .portal{display:block}.portal #brand .web{display:none}

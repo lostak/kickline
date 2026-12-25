@@ -744,7 +744,7 @@ export class Crew {
     }
     // (a rider coasting through a gap in their updates is kept on top of the ground)
     this.lastWorld = world;
-    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.liveGhosts(world), dt, world);
+    if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.extra ? [...this.liveGhosts(world), this.extra] : this.liveGhosts(world), dt, world);
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a banked combo: to the park feed, and to the party round if one is live

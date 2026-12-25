@@ -48,7 +48,7 @@ export class Session {
     this.feed = [];                  // { name, text, pts, at }
     this.board = new Map();          // id → { name, best, total } for this session
     this.street = new StreetShare({ id: me.id, clock: () => this.clock() });   // the cars and people everybody sees
-    this.builds = new Map(); this.buildText = ''; this.buildAt = 0; this.buildV = 0; this.bests = new Map(); this.buildBest = 0;      // what the others have built here (pieces.js text), and mine
+    this.builds = new Map(); this.buildText = ''; this.buildAt = 0; this.buildV = 0; this.bests = new Map(); this.buildBest = 0; this.lines = new Map(); this.lineV = 0; this.lineAt = 0; this.lineText = '';      // what the others have built here (pieces.js text), and mine
     this.jam = null;                 // { start, end, by, scores: Map id → { name, pts }, over }
     this.now = opts.now || (() => Date.now());
     this.onChange = opts.onChange || (() => {});
@@ -85,11 +85,11 @@ export class Session {
   syncPeers(list) {
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
-    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); if (this.builds.delete(id)) this.buildV++; if (this.bests.delete(id)) this.buildV++; this.gone.set(id, this.clock()); changed = true; }
+    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); if (this.builds.delete(id)) this.buildV++; if (this.bests.delete(id)) this.buildV++; if (this.lines.delete(id)) this.lineV++; this.gone.set(id, this.clock()); changed = true; }
     for (const p of list) {
       this.gone.delete(p.id);
       const cur = this.peers.get(p.id);
-      if (!cur) { this.peers.set(p.id, { ...p, interp: new Interp() }); changed = true; this.buildAt = 0; }
+      if (!cur) { this.peers.set(p.id, { ...p, interp: new Interp() }); changed = true; this.buildAt = 0; this.lineAt = 0; }
       else if (cur.name !== p.name || cur.color !== p.color || cur.look !== p.look) { Object.assign(cur, { name: p.name, color: p.color, look: p.look }); changed = true; }
     }
     // transports repeat the peer list as a heartbeat: only tell the UI when it actually changed
@@ -115,6 +115,10 @@ export class Session {
       if (b !== (this.bests.get(from) || 0)) { if (b) this.bests.set(from, b); else this.bests.delete(from); this.buildV++; }
       if ((this.builds.get(from) || '') === m.p) return;
       if (m.p) this.builds.set(from, m.p); else this.builds.delete(from); this.buildV++;
+    } else if (m.type === 'line') {
+      // a friend's best line where they are (ghostline.js reads it, and turns away what it can't)
+      if (!this.friends || typeof m.t !== 'string' || !/^[\w-]{40,1500}$/.test(m.t) || !/^[\w-]{0,210}$/.test(m.p ?? '') || typeof m.k !== 'string' || m.k.length > 80 || !scoreOf(m.v)) return;
+      this.lines.set(from, [m.v, m.t, m.p || '', m.k]); this.lineV++;
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);
       const name = p ? p.name : 'Someone';
@@ -179,6 +183,11 @@ export class Session {
     if (!this.friends || !this.joined || !this.peers.size) return false;
     if (text === this.buildText && best === this.buildBest ? (!text && !best) || (this.buildAt && now - this.buildAt < BUILD_AGAIN) : now - this.buildAt < 400) return false;
     this.buildText = text; this.buildBest = best; this.buildAt = now; this.t.send({ type: 'build', p: text, ...(best ? { b: best } : {}) }); return true;
+  }
+  // My best line here, for friends to skate behind: said when it changes and to anybody new. e = [value, text, pieces, park]
+  shareLine(e, now = this.clock()) {
+    if (!e || !this.friends || !this.joined || !this.peers.size || (e[1] === this.lineText && this.lineAt) || now - this.lineAt < 2000) return false;
+    this.lineText = e[1]; this.lineAt = now; this.t.send({ type: 'line', v: e[0], t: e[1], ...(e[2] ? { p: e[2] } : {}), k: e[3] }); return true;
   }
   // Where the cars and people are, for riders with a direct link (the relay's budget is for riders).
   shareStreet(cars, folk, seeds, since, now = this.clock()) {

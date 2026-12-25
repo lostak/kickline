@@ -2226,7 +2226,7 @@ export class Scene3D {
         gh.name = g.name || gh.name; gh.lag = lag;
         gh.tag = nameTag(gh.name || 'Skater', g.color || '#58c4ff', lag); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0);
       }
-      if (g.look !== gh.look) { gh.look = g.look; gh.sk.setGear(lookFromIds(g.look)); }
+      if (g.look !== gh.look) { gh.look = g.look; gh.sk.setGear(lookFromIds(g.look)); if (g.air) seeThrough(gh.sk.root, g.color); }
       // a reaction or chat line over their head: pops in, fades out over the last 0.6 s
       const bb = g.bubble;
       if (bb && (!gh.bubble || gh.bubbleN !== bb.n)) {
@@ -2271,7 +2271,7 @@ export class Scene3D {
   // the riders drawn right now: id and the middle of their body (for tapping them)
   ghostSpots() {
     if (!this.ghosts) return [];
-    return [...this.ghosts.entries()].filter(([, gh]) => gh.sk.root.visible !== false).map(([id, gh]) => { const p = gh.sk.root.position; return { id, name: gh.name, color: gh.color, pos: { x: p.x, y: p.y + 1.0, z: p.z }, tag: { x: p.x, y: p.y + 2.3, z: p.z } }; });
+    return [...this.ghosts.entries()].filter(([id, gh]) => id[0] !== '~' && gh.sk.root.visible !== false).map(([id, gh]) => { const p = gh.sk.root.position; return { id, name: gh.name, color: gh.color, pos: { x: p.x, y: p.y + 1.0, z: p.z }, tag: { x: p.x, y: p.y + 2.3, z: p.z } }; });
   }
   followShadow(p) {
     const o = this.sunOffset || new THREE.Vector3(-80, 40, -30), sc = this.sun.shadow.camera;
@@ -2344,6 +2344,16 @@ export class Scene3D {
 }
 
 // ---------- skater model ----------
+// The skater of a line you skate behind (lineup.js): there, but not in your way. Its own nearest surface only (the
+// depth goes down first), so no arm shows through a chest; and a little of its own light, in its color.
+const DEEP = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
+function seeThrough(root, color) {
+  const r = root.userData.rider; if (!r) return; const c = new THREE.Color(color);
+  for (const m of r.meshes) {
+    if (!m.userData.deep) { m.userData.deep = new THREE.Mesh(m.geometry, DEEP); m.userData.deep.renderOrder = 6; root.add(m.userData.deep); m.renderOrder = 7; m.castShadow = false; }
+    m.material.transparent = true; m.material.opacity = 0.62; m.material.depthWrite = false; if (m.material.emissive) { m.material.emissive.copy(c); m.material.emissiveIntensity = 0.3; } m.material.needsUpdate = true;
+  }
+}
 export function nameTag(text, color, lag = false) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
   const g = cv.getContext('2d');
