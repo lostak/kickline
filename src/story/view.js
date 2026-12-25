@@ -2,6 +2,7 @@
 // rings of a route, things to pick up, stickers, and whoever is riding: a rival, friends behind you, a pigeon. Everything far away is hidden, so
 // most frames draw one or two of these.
 import * as THREE from '../../vendor/three.module.min.js';
+import { fuse } from '../fuse.js';
 import { buildSkater, nameTag, speechBubble } from '../render.js';
 import { lampAll } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
@@ -84,13 +85,13 @@ export class StoryView {
   constructor(scene3d, world, chapter, cast, props, homes) {
     this.homes = homes; this.s3 = scene3d; this.world = world; this.root = new THREE.Group(); this.cast = cast; this.people = new Map(); this.t = 0;
     for (const p of props) { const g = p.kind === 'van' ? van(p) : cart(p); g.position.set(p.x, world.height(p.x + p.hx + 1, p.z), p.z); g.userData.prop = p; this.root.add(g); }
-    const glow = (o = {}) => new THREE.MeshBasicMaterial({ color: LIME, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, ...o });
+    const glow = (o = {}) => new THREE.MeshBasicMaterial({ color: LIME, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, ...o });
     this.beam = new THREE.Mesh(beamGeometry(), glow({ vertexColors: true, opacity: 0.55 })); this.beam.visible = false; this.beam.renderOrder = 12; this.root.add(this.beam);
     const ring = new THREE.TorusGeometry(2.4, 0.07, 8, 44);
     this.rings = [0, 1].map((i) => { const m = new THREE.Mesh(ring, glow({ opacity: i ? 0.3 : 0.95 })); m.visible = false; this.root.add(m); return m; });
     this.itemGeo = new THREE.OctahedronGeometry(0.26); this.itemMat = new THREE.MeshStandardMaterial({ color: 0xffd84d, emissive: 0xffb020, emissiveIntensity: 0.7, roughness: 0.3, metalness: 0.4 });
     this.items = [];
-    const sg = new THREE.CircleGeometry(0.34, 24), sm = new THREE.MeshBasicMaterial({ map: stickerTexture(), side: THREE.DoubleSide, transparent: true });
+    const sg = new THREE.CircleGeometry(0.34, 24), sm = new THREE.MeshBasicMaterial({ map: stickerTexture(), side: THREE.DoubleSide, forceSinglePass: true, transparent: true });
     this.stickers = chapter.stickers.map(([x, z]) => { const m = new THREE.Mesh(sg, sm); m.position.set(x, world.height(x, z) + 0.95, z); m.visible = false; this.root.add(m); return m; });
     lampAll(this.root);
     scene3d.scene.add(this.root);
@@ -100,8 +101,8 @@ export class StoryView {
     let q = this.people.get(id);
     if (!q) {
       const c = this.cast[id], sk = buildSkater({ deck: c.look.deck }); sk.setGear(lookOf(c.look)); const f = face(sk, c.look);
+      lampAll(sk.root); fuse(sk.root); this.root.add(sk.root);
       const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag);
-      lampAll(sk.root); this.root.add(sk.root);
       const a = this.at(id), s = createSkater(this.world, { x: a.x, z: a.z, yaw: a.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };
       q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; this.people.set(id, q);
       sk.root.visible = false;

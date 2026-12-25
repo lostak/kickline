@@ -55,6 +55,7 @@ export class ShadowCache {
     this.enabled = true;
     this.dirty = true;
     this.cache = null; this.map = null; this.sig = '';
+    this.muted = [];
     this.rects = [];                  // texel boxes the movers covered in the last overlay
     this.depth = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
     this.stats = { refreshes: 0, frames: 0 };
@@ -76,12 +77,17 @@ export class ShadowCache {
     return `${L.uuid}:${tris}`;             // (not how many meshes: cells.js cuts them up while you skate)
   }
 
-  // Moving casters: anything casting outside the level.
+  // Moving casters: anything casting outside the level. A fused rider (fuse.js) casts as one mesh;
+  // the ones it is seen as only cast when three draws the shadows itself (`muted`: not in the level's pass).
   movers(L) {
-    const out = [];
+    const out = []; this.muted = [];
     for (const c of this.scene.children) {
       if (c === L || !c.visible) continue;
-      c.traverseVisible((o) => { if (o.castShadow && (o.isMesh || o.isLine || o.isPoints)) out.push(o); });
+      c.traverseVisible((o) => {
+        if (o.userData.caster) { out.push(o); return; }
+        if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints)) return;
+        if (o.userData.fused) this.muted.push(o); else out.push(o);
+      });
     }
     return out;
   }
@@ -93,6 +99,7 @@ export class ShadowCache {
     const R = this.renderer, L = this.light, sh = L.shadow;
     if (!this.enabled || !R.shadowMap.enabled || !L.castShadow) return this.off();
     try {
+      if (this.scene.matrixWorldAutoUpdate) this.scene.updateMatrixWorld();      // everything where it is this frame
       const level = this.root(), sig = this.signature(level), dyn = this.movers(level);
       const stale = this.dirty || !sh.map || sh.map !== this.map || sig !== this.sig || !this.cache
         || this.cache.width !== sh.map.width || this.cache.height !== sh.map.height;
@@ -126,7 +133,7 @@ export class ShadowCache {
   // An extra bit on the shadow camera's layers makes three test casters against those (layer 0).
   refresh(dyn, sig) {
     const R = this.renderer, L = this.light, sh = L.shadow, S = this.scene, cam = this.camera;
-    const was = dyn.map((o) => o.castShadow);
+    const still = [...dyn, ...this.muted], was = still.map((o) => o.castShadow);
     const prev = { rt: R.getRenderTarget(), auto: R.autoClear, bg: S.background, cam: cam.layers.mask, sc: sh.camera.layers.mask, light: L.layers.mask };
     if (this.byDraw && sh.map && this.cache && this.cache.width === sh.mapSize.x && this.cache.height === sh.mapSize.y) {
       // the level goes straight into the cache, all slices at once, and is drawn over from there
@@ -135,7 +142,7 @@ export class ShadowCache {
       return;
     }
     if (!this.probe) this.probe = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-    for (const o of dyn) o.castShadow = false;
+    for (const o of still) o.castShadow = false;
     try {
       sh.needsUpdate = true;
       sh.camera.layers.mask = 1 | (1 << PROBE_LAYER);
@@ -144,7 +151,7 @@ export class ShadowCache {
       R.setRenderTarget(this.probe);
       R.render(S, cam);
     } finally {
-      dyn.forEach((o, i) => { o.castShadow = was[i]; });
+      still.forEach((o, i) => { o.castShadow = was[i]; });
       cam.layers.mask = prev.cam; sh.camera.layers.mask = prev.sc; L.layers.mask = prev.light;
       S.background = prev.bg; R.autoClear = prev.auto; R.setRenderTarget(prev.rt);
     }
@@ -280,21 +287,25 @@ export class ShadowCache {
   // Draw the moving casters into the shadow map on top of the cached level depth.
   overlay(dyn) { if (dyn.length) this.draw(dyn, this.light.shadow.camera, this.light.shadow.map, this.depth, DYN_LAYER, false); }
 
-  // Draw these meshes, and nothing else, as depth into a target.
+  // Draw these meshes, and nothing else, as depth into a target. They are drawn from a list of their own,
+  // not from the scene: three keeps its lights per scene, and a pass of the scene without its sun made it
+  // look up the shader of every single material again in the real pass (a third of the processor's work).
   draw(list, cam, target, mat, layer, clear) {
-    const R = this.renderer, S = this.scene;
-    const prev = { rt: R.getRenderTarget(), auto: R.autoClear, ov: S.overrideMaterial, bg: S.background, mask: cam.layers.mask };
+    const R = this.renderer, prev = { rt: R.getRenderTarget(), auto: R.autoClear, mask: cam.layers.mask };
+    const S = this.only || (this.only = Object.assign(new THREE.Scene(), { matrixWorldAutoUpdate: false }));
     for (const o of list) o.layers.enable(layer);
     try {
+      const bit = 1 << layer, under = (o) => { for (let p = o.parent; p; p = p.parent) if (p.isMesh && p.layers.mask & bit) return true; return false; };
+      S.children = list.filter((o) => !under(o));           // (what hangs under a listed mesh comes with it)
       cam.layers.set(layer);
-      S.overrideMaterial = mat; S.background = null;
+      S.overrideMaterial = mat;
       R.autoClear = clear;
       R.setRenderTarget(target);
       R.render(S, cam);
     } finally {
+      S.children = [];
       for (const o of list) o.layers.disable(layer);
       cam.layers.mask = prev.mask;
-      S.overrideMaterial = prev.ov; S.background = prev.bg;
       R.autoClear = prev.auto;
       R.setRenderTarget(prev.rt);
     }

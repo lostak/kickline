@@ -2,6 +2,7 @@
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
+import { fuse, disposeFused } from './fuse.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -1027,11 +1028,13 @@ export class Scene3D {
     const rm = new THREE.Mesh(roofGeometry(roofs), new THREE.MeshStandardMaterial({ ...(photo ? { map: this.imageryTex(photo.canvas, 8) } : { vertexColors: true }), roughness: 0.9, side: THREE.DoubleSide }));
     rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
-    this.buildHung(hung, gear, tm);
+    this.buildHung(hung, gear);
   }
 
   // Fire escapes, balconies, window air conditioners and rooftop units: one shape each, repeated
-  buildHung(hung, gear, mat) {
+  // (a material of their own: one shared by repeated and plain meshes is looked up again at every switch)
+  buildHung(hung, gear) {
+    const mat = trimMaterial();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), low = this.settings && this.settings.quality === 'low';
     const near = (a) => (a.length > 0 ? a.slice().sort((c, d) => c.x * c.x + c.z * c.z - d.x * d.x - d.z * d.z) : a);
     for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
@@ -1629,8 +1632,9 @@ export class Scene3D {
     s.add(this.sun, this.sun.target);
     this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.set(60, 50, 80); s.add(this.rim);
     this.skater = buildSkater();
-    s.add(this.skater.root);
     lampAll(this.skater.root);
+    fuse(this.skater.root);
+    s.add(this.skater.root);
     // grind sparks: one pooled Points draw, additive, never allocates while skating
     this.sparks = new SparkPool();
     const sg = new THREE.BufferGeometry();
@@ -1647,7 +1651,7 @@ export class Scene3D {
     // forward arrow on the ground, so you always know which way you'll roll
     const sh = new THREE.Shape();
     sh.moveTo(0, 1.55); sh.lineTo(0.38, 0.95); sh.lineTo(0.14, 0.95); sh.lineTo(0.14, 0.6); sh.lineTo(-0.14, 0.6); sh.lineTo(-0.14, 0.95); sh.lineTo(-0.38, 0.95); sh.closePath();
-    this.arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    this.arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     this.arrow.renderOrder = 2;
     s.add(this.arrow);
     this.headingA = 0;
@@ -2000,8 +2004,8 @@ export class Scene3D {
       if (!gh) {
         const sk = buildSkater({ deck: g.color || 0x58c4ff, hoodie: 0x3a4a8a });
         const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
+        lampAll(sk.root); fuse(sk.root);
         sk.root.add(tag); tag.position.set(0, 2.3, 0);
-        lampAll(sk.root);
         this.scene.add(sk.root);
         gh = { sk, tag, name: g.name, color: g.color || '#58c4ff' };
         this.ghosts.set(g.id, gh);
@@ -2031,9 +2035,9 @@ export class Scene3D {
       }
       gh.sk.update({ ...g.s, time: performance.now() / 1000 }, dt, world || this.world);
     }
-    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); disposeTag(gh.tag); disposeTag(gh.bubble); this.ghosts.delete(id); }
+    for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); disposeFused(gh.sk.root); disposeTag(gh.tag); disposeTag(gh.bubble); this.ghosts.delete(id); }
   }
-  clearGhosts() { if (this.ghosts) { for (const gh of this.ghosts.values()) this.scene.remove(gh.sk.root); this.ghosts.clear(); } }
+  clearGhosts() { if (this.ghosts) { for (const gh of this.ghosts.values()) { this.scene.remove(gh.sk.root); disposeFused(gh.sk.root); } this.ghosts.clear(); } }
 
   pulse(t) {
     for (const list of Object.values(this.gates)) for (const m of list) {
@@ -2073,9 +2077,13 @@ export class Scene3D {
     if (this.L) { this.cells.step(this.L); this.cells.cull(this.camera); }
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
-    this.shadowCache.prepare();
-    if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
-    this.renderer.render(this.scene, this.camera);
+    // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
+    this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;
+    try {
+      this.shadowCache.prepare();
+      if (this.post) { try { this.post.render(this.scene, this.camera); return; } catch (e) { this.post.dispose(); this.post = null; this.renderer.setRenderTarget(null); } }
+      this.renderer.render(this.scene, this.camera);
+    } finally { this.scene.matrixWorldAutoUpdate = true; }
   }
   // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
   setRung(r) { this.rung = r || null; this.fitPost(this.settings.quality); }

@@ -18,7 +18,7 @@ export class TrafficView {
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     // (white in the texture darkens: multiply by one minus it)
     this.shade = inst(flat, new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: soft((x, z) => 0.62 * Math.min(1, 1.9 * (1 - Math.abs(x) ** 3)) * Math.min(1, 2.4 * (1 - Math.abs(z) ** 3))), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), max, 4);
-    const glow = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    const glow = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
     this.beam = inst(flat, glow(soft((x, z) => { /* brightest at the bumper */ const u = (1 - z) / 2, w = 0.35 + 0.65 * u; return 0.75 * (1 - u) ** 1.3 * Math.min(1, u * 7) * Math.max(0, 1 - (x / w) ** 2); })), max, 5);
     this.lamps = inst(new THREE.PlaneGeometry(1, 1), glow(soft((x, y) => { const p = (c) => Math.max(0, 1 - Math.hypot((x - c) * 2.4, y)); return Math.max(p(-0.6), p(0.6)) ** 2 * 1.3; })), max * 2, 6);
     this.m = new THREE.Matrix4(); this.k = new THREE.Matrix4(); this.X = new THREE.Vector3(); this.Y = new THREE.Vector3(); this.Z = new THREE.Vector3(); this.c = new THREE.Color(); this.S = new THREE.Vector3(); this.names = [];

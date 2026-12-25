@@ -60,9 +60,9 @@ try {
       out.steps.push(diff(cached, full));
     }
     // the rider's shadow is really drawn by the overlay: turning it off changes the frame
-    const parts = []; root.traverse((o) => { if (o.isMesh && o.castShadow) parts.push(o); });
+    const caster = root.userData.rider.caster;
     S.render(); const withRider = grab();
-    parts.forEach((o) => { o.castShadow = false; }); S.render(); const without = grab(); parts.forEach((o) => { o.castShadow = true; });
+    caster.visible = false; S.render(); const without = grab(); caster.visible = true;
     out.riderShadow = diff(withRider, without);
     // standing still: no level redraws; moving the box a full grid step: exactly one
     root.position.copy(p0); S.render();
