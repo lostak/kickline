@@ -2,7 +2,7 @@
 // the ground as it slopes, and everything within a 64 m square is one mesh, so only the squares in view and near
 // enough to make out are drawn. The colours are in the corners: the caller brings the material (the buildings' trim).
 import * as THREE from '../vendor/three.module.min.js';
-import { stoopParts, KIT } from './dressing.js';
+import { stoopParts, porchParts, PORCH, KIT } from './dressing.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
@@ -61,6 +61,27 @@ const DRAW = {
     stoopParts(q).forEach((p, i) => { const [a, b, z0, z1] = p.box, w = Math.abs(b - a); P.box((a + b) / 2, 0, (z0 + z1) / 2, w, p.h, z1 - z0, i > 2 ? c : STONE.map((v) => v * (1 - 0.06 * i))); });
     // a thin iron rail up one side of some
     if (k > 0.6) { const x = (q.w || KIT.stoop.w) / 2 - 0.12, h = KIT.stoop.h + 0.1; for (const z of [-0.5, 0.05, 0.55]) P.box(x, h, z, 0.03, 0.62, 0.03, IRON); P.box(x, h + 0.62, 0.02, 0.045, 0.03, 1.2, IRON); }
+  },
+  porch(P, k, q) {
+    const trim = k < 0.65 ? PALE : k < 0.85 ? q.col.map((v) => v * 0.9 + 0.05) : WOOD, deck = k * 5 % 1 < 0.5 ? [0.27, 0.27, 0.27] : [0.3, 0.2, 0.13], h = KIT.porch.h, w0 = q.w || KIT.porch.w, W = w0 / 2, z0 = -KIT.porch.d / 2, front = KIT.porch.d / 2 - 0.6, y1 = q.top || h + PORCH.room, y0 = y1 - PORCH.drop;
+    for (const p of porchParts(q)) {
+      const [a, b, c, e] = p.box, x = (a + b) / 2, z = (c + e) / 2, w = b - a, d = e - c;
+      if (p.what === 'deck') { P.box(x, 0, z - 0.03, w - 0.06, h - 0.06, d - 0.06, trim.map((v) => v * 0.45)); P.box(x, h - 0.06, z, w, 0.06, d, deck, { under: true }); }
+      else if (p.what === 'step') P.box(x, 0, z, w, p.h, d, deck.map((v) => v * 0.95));
+      else if (p.what === 'post') { P.box(x, h, z, w, y0 - h - 0.1, d, trim); P.box(x, h, z, w + 0.05, 0.12, d + 0.05, trim); }
+      else {
+        // a railing: top and bottom bars, and thin uprights with air between them
+        const L = Math.max(w, d), n = Math.max(2, Math.round(L / 0.16)), on = w > d; P.box(x, h + 0.79, z, on ? w : 0.09, 0.06, on ? 0.09 : d, trim, { under: true }); P.box(x, h + 0.1, z, on ? w : 0.05, 0.05, on ? 0.05 : d, trim);
+        for (let i = 0; i < n; i++) { const t = ((i + 0.5) / n - 0.5) * L; if (on) P.bar([x + t, h + 0.14], [x + t, h + 0.8], 0.035, trim, z); else for (const s of [-1, 1]) P.face([[x + s * 0.012, h + 0.14, z + t + s * 0.018], [x + s * 0.012, h + 0.14, z + t - s * 0.018], [x + s * 0.012, h + 0.8, z + t - s * 0.018], [x + s * 0.012, h + 0.8, z + t + s * 0.018]], [s, 0, 0], trim); }
+      }
+    }
+    // the beam on the posts and the roof over it, falling to the front, a little past the edge all round
+    P.box(0, y0 - 0.12, front - 0.13, w0 - 0.06, 0.16, 0.16, trim, { under: true });
+    const X = W + 0.12, zf = front + 0.2, tar = k * 9 % 1 < 0.5 ? [0.075, 0.07, 0.07] : [0.12, 0.075, 0.055], t = 0.1, yf = y0 - 0.02, n = Math.hypot(y1 - yf, zf - z0), N = [0, (zf - z0) / n, (y1 - yf) / n];
+    P.face([[-X, yf + t, zf], [X, yf + t, zf], [X, y1, z0], [-X, y1, z0]], N, tar); P.face([[-X, y1 - t, z0], [X, y1 - t, z0], [X, yf, zf], [-X, yf, zf]], N.map((v) => -v), trim.map((v) => v * 0.6)); P.face([[-X, yf, zf], [X, yf, zf], [X, yf + t, zf], [-X, yf + t, zf]], [0, 0, 1], trim);
+    P.face([[X, yf, zf], [X, y1 - t, z0], [X, y1, z0], [X, yf + t, zf]], [1, 0, 0], trim); P.face([[-X, y1 - t, z0], [-X, yf, zf], [-X, yf + t, zf], [-X, y1, z0]], [-1, 0, 0], trim);
+    // something to sit on: a chair or a swing's worth of bench by the wall, on the wider side of the door
+    if (w0 > 4.2 && k * 13 % 1 < 0.6) { const s = (q.door || 0) > 0 ? -1 : 1, x = s * (W - 1.0), z = z0 + 0.42; P.box(x, h + 0.38, z, 1.1, 0.06, 0.48, WOOD, { under: true }); P.box(x, h + 0.44, z - 0.24, 1.1, 0.5, 0.05, WOOD); for (const i of [-0.5, 0.5]) P.box(x + i, h, z, 0.06, 0.4, 0.42, WOOD); }
   },
   gwall(P, k, q) { const c = k < 0.35 ? STONE : q.col; P.box(0, 0, 0, q.w, 0.46, 0.2, c.map((v) => v * 0.9)); P.box(0, 0.46, 0, q.w, 0.06, 0.24, STONE, { under: true }); },
   hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.95)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.4, 0, 0.42, k); },

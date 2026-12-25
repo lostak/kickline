@@ -35,6 +35,7 @@ export function snapRide(s, t) {
   if (s.grind) f.grind = { ...prim(s.grind), rail: { kind: s.grind.rail && s.grind.rail.kind } };
   if (s.manual) f.manual = prim(s.manual);
   if (s.lip) f.lip = prim(s.lip);
+  if (s.tow) f.tow = prim(s.tow);
   if (s.wallride) f.wallride = { ...prim(s.wallride), w: s.wallride.w ? { x: s.wallride.w.x, y: s.wallride.w.y || 0, z: s.wallride.w.z } : { x: 0, y: 0, z: 1 } };
   if (s.wallplant) f.wallplant = { t: s.wallplant.t, w: { x: s.wallplant.w.x, y: 0, z: s.wallplant.w.z } };
   if (s.powerslide) f.powerslide = prim(s.powerslide);

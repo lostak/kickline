@@ -1,23 +1,23 @@
-// Front doors and front yards: a stoop up to the door where the street is close, and where a house stands back, a path
-// to it between hedges, low walls or a picket fence along the sidewalk. Which, depends on where in the world it is
+// Front doors and front yards: a stoop up to the door where the street is close, and where a house stands back, a porch
+// across the front of it, a path to it between hedges, low walls or a picket fence along the sidewalk. Which, depends on where in the world it is
 // (region.js). Stoops and walls are solid and grind like any ledge; nothing narrows the sidewalk. The same map gives
 // the same yards to everyone. Pure (tests/gardens.accuracy.test.js); dressview.js draws them, dressing.js makes them solid.
 import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
-import { KIT, CLEAR, corners, streetNear } from './dressing.js';
+import { KIT, CLEAR, PORCH, corners, streetNear } from './dressing.js';
 import { LANE } from './people.js';
 import { SIDEWALK_W } from './streets.js';
 import { makeBlocker } from './canopy.js';
 
-// stoop: share of the doors near the street that have one; the rest: what stands along a front yard, as [kind, share up to]
+// stoop: share of the doors near the street that have one; porch: of the houses with room for one; the rest: what stands along a front yard, as [kind, share up to]
 export const YARDS = {
-  brick: { stoop: 0.8, line: [['picket', 0.2], ['hedge', 0.45], ['gwall', 0.6]] },
-  city: { stoop: 0.8, line: [['hedge', 0.35], ['gwall', 0.65]] },
-  mixed: { stoop: 0.45, line: [['picket', 0.3], ['hedge', 0.6], ['gwall', 0.7]] },
+  brick: { stoop: 0.8, porch: 0.6, line: [['picket', 0.2], ['hedge', 0.45], ['gwall', 0.6]] },
+  city: { stoop: 0.8, porch: 0.4, line: [['hedge', 0.35], ['gwall', 0.65]] },
+  mixed: { stoop: 0.45, porch: 0.45, line: [['picket', 0.3], ['hedge', 0.6], ['gwall', 0.7]] },
   oldbrick: { stoop: 0.5, line: [['gwall', 0.5], ['hedge', 0.85]] },
   euro: { stoop: 0.3, line: [['hedge', 0.4], ['gwall', 0.6], ['picket', 0.7]] },
   med: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] },
-  dry: { stoop: 0.3, line: [['gwall', 0.4], ['hedge', 0.6]] },
-  tropic: { stoop: 0.3, line: [['gwall', 0.6], ['hedge', 0.75]] },
+  dry: { stoop: 0.3, porch: 0.4, line: [['gwall', 0.4], ['hedge', 0.6]] },
+  tropic: { stoop: 0.3, porch: 0.55, line: [['gwall', 0.6], ['hedge', 0.75]] },
   asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] },
 };
 const BACK = 0.3;                  // from the back of the sidewalk to what stands there
@@ -47,7 +47,13 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     const back = e.d - e.r.hw; if (back > DEEP[1]) continue;
     // the ground at the door has to be where the walls start, or the steps wouldn't meet it
     let foot = Infinity; for (const p of plan.ring) foot = Math.min(foot, g(p.x, p.z)); let out_ = 0;
-    if (pick(b.id, 61) < Y.stoop && plan.floor > STOOP_H + 2.45 && Math.abs(g(dx + w.nx, dz + w.nz) - foot) < 0.1) {
+    // a porch as wide as the house has room for, the steps at the door; its roof goes under the floor above
+    const pw = Math.min(l - 0.3, 3.3 + 3.2 * pick(b.id, 66)), top = Math.min(plan.floor, b.h) - 0.05;
+    if (look.style === 'house' && pick(b.id, 67) < (Y.porch || 0) && pw >= 3 && top >= STOOP_H + PORCH.room && back - SIDEWALK_W > KIT.porch.d + 0.7) {
+      const at = Math.max(pw / 2 + 0.15, Math.min(l - pw / 2 - 0.15, m)), D = KIT.porch.d / 2 + 0.01, q = { t: 'porch', x: w.a.x + tx * at + w.nx * D, z: w.a.z + tz * at + w.nz * D, yaw, w: pw, door: (m - at) * (tx * w.nz - tz * w.nx), top, k: pick(b.id, 62), col: [look.col.r, look.col.g, look.col.b] };
+      const L = Math.abs(q.door) < pw / 2 - PORCH.steps / 2 - 0.1 && corners(q).every((p) => Math.abs(g(p.x, p.z) - foot) < 0.12) && clear(q); if (L) { for (const v of L) note(...v); out.push(q); b.stoop = true; out_ = KIT.porch.d; }
+    }
+    if (!out_ && pick(b.id, 61) < Y.stoop && plan.floor > STOOP_H + 2.45 && Math.abs(g(dx + w.nx, dz + w.nz) - foot) < 0.1) {
       const q = { t: 'stoop', x: dx + w.nx * (KIT.stoop.d / 2 + 0.01), z: dz + w.nz * (KIT.stoop.d / 2 + 0.01), yaw, w: look.style === 'house' ? 2 : 2.7, k: pick(b.id, 62), col: [look.col.r, look.col.g, look.col.b] }, L = clear(q);
       if (L) { for (const v of L) note(...v); out.push(q); b.stoop = true; out_ = KIT.stoop.d; }
     }

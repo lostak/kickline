@@ -24,7 +24,7 @@ import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
-import { drivesLeft } from './drive.js';
+import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
@@ -2531,7 +2531,7 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
-  let hipY = 0, bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let hipY = 0, bailT = 0, pushW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
@@ -2580,6 +2580,17 @@ export function buildSkater(look = {}) {
     qa.copy(L.hip.quaternion).invert(); vS.applyQuaternion(qa);
     L.knee.quaternion.setFromUnitVectors(NEG_Y, vS);
   }
+  // an arm put on a point (tilt space), by weight w over whatever pose it is in: the elbow bends as much as the distance
+  // asks and hangs down; out of reach, the arm is straight and points at it
+  function reachFor(i, at, w) {
+    const A = arms[i], a = 0.3, b = 0.34; torso.updateMatrix(); vS.copy(at).applyMatrix4(bodyInv).applyMatrix4(mArm.copy(torso.matrix).invert()).sub(A.position);
+    const D = Math.min(a + b - 1e-3, Math.max(0.12, vS.length())), e = Math.acos(Math.max(-1, Math.min(1, (D * D - a * a - b * b) / (2 * a * b))));
+    vS.normalize(); vK.set(b * Math.sin(e), -a - b * Math.cos(e), 0).normalize(); qa.setFromUnitVectors(vK, vS);
+    // (turned about its own line until the elbow is the lowest it can be)
+    vP.set(0, -1, 0).applyQuaternion(qa); vP.addScaledVector(vS, -vP.dot(vS)); vD.set(0, -1, 0).addScaledVector(vS, vS.y); if (vP.lengthSq() > 1e-6 && vD.lengthSq() > 1e-6) qa.premultiply(qArm.setFromUnitVectors(vP.normalize(), vD.normalize()));
+    A.quaternion.slerp(qa, w); const el = A.userData.elbow; el.rotation.z += (e - el.rotation.z) * w;
+  }
+  const mArm = new THREE.Matrix4(), qArm = new THREE.Quaternion();
   const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
   function update(s, dt, world) {
@@ -2661,7 +2672,9 @@ export function buildSkater(look = {}) {
     // body: knees tuck for grabs and flips, eased so airs look caught rather than snapped
     const plant = !!(s.lip && isPlant(s.lip.name)); if (plant) plantN = s.lip.name;
     tuckW += (((s.grab ? 0.85 : plant ? PLANT_TUCK[plantN] : s.flip ? 0.5 : hip ? 0.8 : 0)) - tuckW) * Math.min(1, dt * 12);
-    const c = plant ? tuckW : Math.max(s.crouch || 0, tuckW);
+    // holding on to a car: down low, turned to it, a hand on its bumper (put there exactly further down)
+    towW += Math.max(-5 * dt, Math.min(5 * dt, (s.tow && !(s.bail > 0) ? 1 : 0) - towW)); const tw = towW * towW * (3 - 2 * towW);
+    const c = plant ? tuckW : Math.max(s.crouch || 0, tuckW, 0.95 * tw);
     body.position.y = (s.grind ? gp.dy : (board.position.y - hipY) * 0.3) - c * 0.28;
     body.position.z = s.grind || lipP ? gp.dz * 0.85 : 0;
     torso.rotation.set(0, 0, -0.15 - c * 0.35);
@@ -2685,6 +2698,7 @@ export function buildSkater(look = {}) {
     torso.rotation.x = 0.18 * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
+    if (tw > 0) { body.rotation.y -= 0.62 * tw; body.position.y -= 0.14 * tw; body.position.z -= 0.1 * tw; torso.rotation.y -= 0.35 * tw; }
     // on foot: turn to face the way you walk, stand on the ground (not the deck), bob with each step
     walkW += ((s.walk ? 1 : 0) - walkW) * Math.min(1, dt * 9);
     const hvW = Math.hypot(s.vel.x, s.vel.z);
@@ -2738,6 +2752,7 @@ export function buildSkater(look = {}) {
       T[0] = [1.05, 0, 0.25 + 0.9 * b, 0.3]; T[1] = [-1.05, 0, 0.25 - 0.9 * b, 0.3];
     }
     if (s.manual) { const b = s.manual.bal || 0; T[0] = [1.15 + 0.4 * b, 0, 0.3, 0.3]; T[1] = [-1.15 + 0.4 * b, 0, 0.3, 0.3]; }
+    if (s.tow) T[0] = [0.95, 0, -0.35 + tm * 2, 0.45];                         // (the other arm out behind)
     if (s.powerslide) { T[0] = [0.95, 0, -0.35, 0.5]; T[1] = [-0.75, 0, 0.55, 0.6]; }
     if (s.lip && !plant) T[0] = [0, 0, -1.6, 0.15];
     if (plant || plantW > 0.3) {                                           // one hand on the lip, the other on the board
@@ -2823,6 +2838,7 @@ export function buildSkater(look = {}) {
       if (climbW > 0.01) board.position.y += 0.35 * climbW;
     }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
+    if (tw > 0) reachFor(1, vT.set(0, TOW.high, TOW.reach), tw);
     const pushing = pw > 0.001;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], f = footT[i];

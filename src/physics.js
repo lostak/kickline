@@ -75,7 +75,7 @@ export function emptyInput() {
 // Advance by dt seconds. inp.ollie is "held"; release pops.
 export function step(world, s, inp, dt) {
   const ev = [];
-  s.time += dt;
+  s.time += dt; s.tow = null;       // (holding on to a car is drive.js towStep's, and never lasts past it)
   s.dir = inp.dir || 'n';
   if (s.railCooldown > 0) s.railCooldown -= dt;
   // one powerslide per press of Shift: holding it (down a bowl wall, or pushing back up to speed)
