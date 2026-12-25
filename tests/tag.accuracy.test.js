@@ -60,6 +60,12 @@ async function party(names = ['ana', 'kai', 'wen'], minutes = 2) {
 }
 const same = (a) => assert.equal(new Set(a.map((x) => JSON.stringify(x))).size, 1, JSON.stringify(a));
 
+test('stopped early: the same whole seconds on every phone, though the news took a moment longer to reach one', async () => {
+  const G = await party(); G.L.startRound(); G.part(); G.go(ROUND_LEAD + 9000); G.P.kai.round.start += 40; while (G.L.roundState().elapsed % 1000) G.go(250);
+  const el = G.L.roundState().elapsed; G.L.endRound(); assert.ok(Math.abs(G.P.kai.round.end - G.P.kai.round.start - el) >= 40, 'its own clock says a second less'); G.go(GRACE + 1000);
+  const T = G.all.map((p) => p.results().map((r) => [r.id, r.value]).sort()); same(T); assert.equal(Math.max(...T[0].map((r) => r[1])), el / 1000);
+});
+
 test('three phones: a touch is one for all, the table is the same for all, and the longest free wins', async () => {
   const G = await party(); assert.match(MODES.tag.desc, /rail/); assert.ok(G.L.startRound()); same(G.its()); const first = G.its()[0];
   G.meet('ana', 'kai'); assert.equal(G.look('ana'), null, 'not in the countdown'); assert.equal(G.look('kai'), null); G.part(); G.go(ROUND_LEAD + 10000); same(G.its()); assert.equal(G.its()[0], first);
