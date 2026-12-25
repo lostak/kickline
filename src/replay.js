@@ -29,6 +29,7 @@ export function snapRide(s, t) {
     walk: s.walk ? { v: s.walk.v || 0, air: !!s.walk.air, climb: s.walk.climb || 0 } : null,
   };
   if (s.air) f.air = { ...prim(s.air), nf: s.air.flips ? s.air.flips.length : 0, ng: s.air.grabs ? s.air.grabs.length : 0 };
+  if (s.air && s.air.board) f.air.board = { ...s.air.board };
   if (s.flip) f.flip = { t: s.flip.t, dur: s.flip.dur, spec: s.flip.spec };
   if (s.grab) f.grab = prim(s.grab);
   if (s.grind) f.grind = { ...prim(s.grind), rail: { kind: s.grind.rail && s.grind.rail.kind } };

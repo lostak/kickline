@@ -56,7 +56,7 @@ export const ACHIEVEMENTS = [
   A('owned-8', 'Own the Block', 'Make all 8 street spots yours.', 'owned', 8, 1500, 'deck-brick'),
   A('book-20', 'Bag of Tricks', 'Land 20 different tricks from the trick book.', 'book', 20, 300),
   A('book-45', 'Deep Bag', 'Land 45 different tricks from the trick book.', 'book', 45, 900, 'pants-ink'),
-  A('book-69', 'Every Trick in the Book', 'Land all 72 tricks in the trick book.', 'book', 72, 3000, 'deck-book'),
+  A('book-69', 'Every Trick in the Book', 'Land all 73 tricks in the trick book.', 'book', 73, 3000, 'deck-book'),
   A('stairs-7', 'Down a Seven', 'Clear 7 stairs in one go.', 'bestStairs', 7, 400),
   A('stairs-12', 'El Toro Dreams', 'Clear 12 stairs in one go.', 'bestStairs', 12, 1000),
   A('cars-1', 'Hood Ornament', 'Jump over a car.', 'cars', 1, 300),

@@ -691,6 +691,7 @@ function handle(evs) {
       case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'wallPlant': addTrick({ name: ev.name, points: Math.round(ev.pts * (1 + 0.5 * (ev.nth - 1))) }); sound.stall(); chase.kick(3); break;
       case 'plantOff': sound.pop(); break;
+      case 'over': addTrick({ name: ev.name, points: ev.pts }); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
       case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'lipStart': g.live = ev.name; combo.hold = true; sound.stall(); break;
