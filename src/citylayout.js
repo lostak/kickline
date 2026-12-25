@@ -62,11 +62,10 @@ function block(id, x, z, sx, sz, h) {
   return { id, x, z, sx, sz, h, pts, kind, roof: 'flat' };
 }
 
-// Things on a flat roof: AC units on everything, a water tank on mid-rise blocks, a setback crown on
-// tall towers. Deterministic per building. Returned in world space: { ac: [[x,y,z,sx,sy,sz]], tanks:
-// [[x,y,z,r,h]], crowns: [[x,y,z,sx,h,sz,building]], masts: [[x,y,z,h]] }
+// Things on a flat roof: AC units on everything, a setback crown on tall towers (water tanks: tanks.js).
+// Deterministic per building. Returned in world space: { ac: [[x,y,z,sx,sy,sz]], crowns: [[x,y,z,sx,h,sz,building]], masts: [[x,y,z,h]] }
 export function rooftops(blocks) {
-  const ac = [], tanks = [], crowns = [], masts = [];
+  const ac = [], crowns = [], masts = [];
   for (const b of blocks) {
     const r = rng(b.id * 97 + 13);
     const top = b.h;
@@ -82,12 +81,8 @@ export function rooftops(blocks) {
       const px = b.x + (r() - 0.5) * Math.max(0, b.sx - sx - 1.6), pz = b.z + (r() - 0.5) * Math.max(0, b.sz - sz - 1.6);
       ac.push([px, top + sy / 2, pz, sx, sy, sz]);
     }
-    if (!b.far && b.h >= 14 && b.h < 45 && r() < 0.55) {
-      const rad = 1.4 + r() * 0.6, th = 3 + r() * 1.5;
-      tanks.push([b.x + (r() - 0.5) * (b.sx - 4), top + 2.2, b.z + (r() - 0.5) * (b.sz - 4), rad, th]);
-    }
   }
-  return { ac, tanks, crowns, masts };
+  return { ac, crowns, masts };
 }
 
 // height of the ground or the building over (x, z): what the light bake marches over. Buckets keep it

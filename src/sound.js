@@ -14,6 +14,7 @@ export const GRIND_TONE = {
   rail: { freq: 2600, q: 6, gain: 0.12 },     // round or square metal rail: a bright ring
   coping: { freq: 1700, q: 4, gain: 0.13 },   // steel pool coping: lower, rattly
   ledge: { freq: 1100, q: 2.2, gain: 0.15 },  // waxed concrete or granite ledge: wide, gritty
+  post: { freq: 700, q: 3, gain: 0.07 },      // the middle of the board turning on a hydrant: a low, dry creak
 };
 const LOOPS = ['roll', 'grind', 'scrape', 'wind'];
 const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1, cars: 0.15 };

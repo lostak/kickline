@@ -4,7 +4,7 @@ import { track, at } from '../drive.js';
 
 export const CHALK = { step: 0.4, width: 0.26, round: 4.5, lift: 0.06, jump: 0.45, doodle: 2.6, foot: 0.27 };
 // the drawings beside a line, by their place in the picture they come from (view.js, chalkTexture)
-export const DOODLES = ['arrow', 'sandwich', 'flip', 'star', 'pigeon', 'rain', 'shoe', 'moon', 'wave'];
+export const DOODLES = ['arrow', 'sandwich', 'flip', 'star', 'pigeon', 'rain', 'shoe', 'moon', 'wave', 'round'];
 
 // The points [x, z], joined up, with the corners taken the way a board takes them: [{ x, z }]
 export function rounded(pts, r = CHALK.round) {
