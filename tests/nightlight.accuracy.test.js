@@ -88,7 +88,7 @@ test('every lit material gets the lamps once, keeps its own look, and different 
   const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BufferGeometry(), a), new THREE.Mesh(new THREE.BufferGeometry(), [b, basic]));
   lampAll(g); lampAll(g);
   const sh = { uniforms: {}, fragmentShader: 'void main(){\n#include <lights_fragment_end>\n}' }; b.onBeforeCompile(sh);
-  assert.equal(sh.fragmentShader.split('uLampK > 0.0').length, 2, 'once'); assert.ok(sh.fragmentShader.endsWith('//tint'));
+  assert.equal(sh.fragmentShader.split('float kLn =').length, 2, 'once'); assert.ok(sh.fragmentShader.endsWith('//tint'));
   assert.equal(sh.uniforms.uLampK, LAMPS.k);
   assert.notEqual(a.customProgramCacheKey(), b.customProgramCacheKey()); assert.ok(!basic.userData.lamps);
   const c = new THREE.MeshStandardMaterial(); withLamps(c); assert.equal(a.customProgramCacheKey(), c.customProgramCacheKey());

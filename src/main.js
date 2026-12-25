@@ -39,6 +39,7 @@ import { seedFor, mixAt } from './carkinds.js';
 import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML } from './geodata.js';
+import { RAIN, wanted, fetchWeather } from './rain.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
 import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
@@ -157,6 +158,7 @@ if (APP) {
   if (urlQuality() && !recovered) settings.quality = urlQuality();       // (the emulator check asks for one)
 }
 if (settings.realSun === undefined) settings.realSun = true;
+if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
@@ -939,6 +941,20 @@ function readInput(dt = 0) {
   });
 })();
 
+// ---------------- weather (rain.js) ----------------
+// What is up there now: Settings, the real place's own weather, or a shower passing through the city.
+let sky = { level: null, at: 0, live: null, asked: 0 };
+function tickWeather(dt) {
+  const L = level; if (!L) return; const how = settings.weather, real = !!L.geo && Number.isFinite(L.lat) && Number.isFinite(L.lon) && NET.weather !== false, now = performance.now();
+  const fresh = sky.level !== L; if (fresh) sky = { level: L, at: 0, live: null, asked: -1e9 }; sky.at += dt;
+  if (how === 'live' && real && now - sky.asked > RAIN.ask && !document.hidden) {
+    sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then((w) => { if (!w) return; me.live = w; if (sky === me && g.view === 'play' && !/Open-Meteo/.test($('attrib').textContent)) $('attrib').insertAdjacentHTML('beforeend', ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>'); });
+  }
+  const w = wanted({ how, at: sky.at, live: sky.live, city: !real, calm: !!(story && story.on) });
+  // (what it was like before you came shouldn't take long to show)
+  scene.stepWeather(sky.at < 14 && sky.live ? dt * 5 : dt, w, fresh); sound.rain(scene.weather.rain);
+}
+
 // ---------------- traffic (drive.js) ----------------
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
 let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
@@ -1182,7 +1198,7 @@ function renderKeys() {
 }
 
 function bindSettings() {
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun', sCars: 'traffic' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun', sWeather: 'weather', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
@@ -1729,7 +1745,7 @@ function frame(now) {
       else if (settings.autoRes !== false) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
-      scene.render(); lastDraw = now; steady = !modal;
+      tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal;
       if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }
     } else autoCap.light(raw);                       // a skipped draw: the refresh interval itself
   } else autoCap.light(raw);

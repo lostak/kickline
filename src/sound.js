@@ -16,14 +16,14 @@ export const GRIND_TONE = {
   ledge: { freq: 1100, q: 2.2, gain: 0.15 },  // waxed concrete or granite ledge: wide, gritty
   post: { freq: 700, q: 3, gain: 0.07 },      // the middle of the board turning on a hydrant: a low, dry creak
 };
-const LOOPS = ['roll', 'grind', 'scrape', 'wind'];
-const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1, cars: 0.15 };
+const LOOPS = ['roll', 'grind', 'scrape', 'wind', 'rain'];
+const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1, cars: 0.15, rain: 0.4 };
 
 // deck thock pitch (Hz): bigger drops land lower and heavier
 export const landThock = (impact) => Math.round(Math.max(70, 150 - Math.max(0, impact) * 5));
 
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0, cars: 0 }; }
+  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0, cars: 0, rain: 0 }; }
 
   wake(enabled) {
     this.on = enabled;
@@ -45,6 +45,7 @@ export class Sound {
       this.scrapeG = this.loop(900, 'bandpass', 0);       // powerslide: urethane scrubbing
       [this.carsG, this.carsF] = this.loop(180, 'lowpass', 0, true);      // traffic going by
       this.windG = this.loop(700, 'highpass', 0);         // rushing air on big airs
+      this.rainG = this.loop(2100, 'highpass', 0);        // a steady hiss, however hard it rains
     } catch { this.ctx = null; }
   }
 
@@ -113,6 +114,7 @@ export class Sound {
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
   }
 
+  rain(k) { this.set('rain', 0.055 * k); }
   // wheels: louder and brighter the faster you roll (a low hum crawling, a hiss at speed)
   roll(speed) {
     this.set('roll', Math.min(0.35, speed / 30));

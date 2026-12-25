@@ -9,6 +9,7 @@ import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
+import { Weather, WET, rainMesh } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
@@ -642,6 +643,7 @@ export function skyMoved(a, b) {
 }
 
 // how lit Kickline City's street lamps are in each of its lights
+const tmpC = new THREE.Color(), lumOf = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 export const cityLamps = (mood) => ({ day: 0, golden: 0, night: 1 }[mood] ?? 0.7);
 
 // can this device draw into the brighter-than-white picture High needs? Asked on a canvas of its own, before the real one is made
@@ -663,6 +665,7 @@ export class Scene3D {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(COLORS.fog, 90, 520);
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
+    this.weather = new Weather(); this.lampBase = 0;
     this.build();
     this.L = null;
     this.cells = new Cells();
@@ -800,12 +803,39 @@ export class Scene3D {
     if (this.post && changed) this.post.setMood(k.mood);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * k.lamps;
     WINDOW_GLOW.value = 1.4 * k.lamps;
-    if (this.setLamps) this.setLamps(k.lamps);
+    if (this.setLamps) this.setLamps(this.lampBase = k.lamps);
+    if (this.keepSky) this.keepSky();
     // The sun creeps on every minute while you play. Its reflections are baked again only once the sky has
     // changed enough to see, and its shadows follow a slice a frame (shadowcache.js): neither is a hitch.
     if (changed || skyMoved(this.envSky, k)) { this.envSky = k; this.bakeEnvironment(); }
     else if (this.scene.environment) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     if (this.shadowCache) { if (this.skyLive && !changed) this.shadowCache.slide(); else this.shadowCache.invalidate(); }
+  }
+
+  // The sky as it would be without a cloud in it, and the weather over that (rain.js): greyer, dimmer, closer.
+  keepSky() {
+    const u = this.sky.material.uniforms, f = this.scene.fog, c = (v) => v.value.clone();
+    this.clearSky = { top: c(u.top), mid: c(u.mid), hor: c(u.hor), lit: c(u.cloudLit), haze: c(u.haze), cloud: u.cloud.value, stars: u.stars.value, moon: u.moonPh.value.z, fog: f.color.clone(), near: f.near, far: f.far, hemi: this.hemi.color.clone(), hemiI: this.hemiBase, sunI: this.sun.intensity };
+    this.greyed = false; this.lampNow = this.lampBase; this.greyOver();
+  }
+  greyOver() {
+    const g = this.weather.grey, r = this.weather.rain, b = this.clearSky; if (!b || (!g && !this.greyed)) return;
+    this.greyed = g > 0; const u = this.sky.material.uniforms, f = this.scene.fog, L = (0.6 * lumOf(b.mid) + 0.4 * lumOf(b.hor)) * (1 - 0.3 * r), grey = (k) => tmpC.setRGB(0.93 * k * L, 0.98 * k * L, 1.08 * k * L), over = (to, from, k, w = 0.94) => to.copy(from).lerp(grey(k), g * w);
+    over(u.top.value, b.top, 0.62); over(u.mid.value, b.mid, 0.8); over(u.hor.value, b.hor, 0.95); over(u.haze.value, b.haze, 0.95); over(f.color, b.fog, 0.95); over(u.cloudLit.value, b.lit, 1.15); over(this.hemi.color, b.hemi, 1 / Math.max(L, 0.05), 0.6);
+    u.cloud.value = b.cloud + (2 - b.cloud) * g; u.stars.value = b.stars * (1 - g); u.moonPh.value.z = b.moon * (1 - g);
+    f.near = b.near * (1 - 0.45 * g); f.far = b.far * (1 - 0.15 * g - 0.3 * r);
+    this.sun.intensity = b.sunI * (1 - 0.8 * g); this.hemiBase = b.hemiI * (1 + 0.1 * g); this.hemi.intensity = this.hemiBase * (this.scene.environment ? ENV_HEMI : 1);
+    // under a dark sky the street lamps come on early
+    const lamps = Math.max(this.lampBase, 0.5 * g * Math.min(1, r * 3)); if (this.setLamps && lamps !== this.lampNow) { this.lampNow = lamps; this.setLamps(lamps); if (this.lampGlass && lamps > this.lampBase) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * lamps; }
+    // (what shiny things reflect: made again when the sky has changed a good deal, not every frame)
+    if (Math.abs(g - (this.envGrey || 0)) > 0.45 || ((g === 0 || g === 1) && g !== (this.envGrey || 0))) { this.envGrey = g; this.bakeEnvironment(); }
+  }
+  /** The weather a moment on: w as rain.js wanted() gives it; now: at once. */
+  stepWeather(dt, w, now = false) {
+    const W = this.weather, was = W.grey * 1000 + W.rain; if (now) W.now(w); else W.step(dt, w);
+    WET.k.value.set(W.wet, W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain !== was) this.greyOver();
+    if (W.rain > 0.01 && !this.rainFall) { this.rainFall = rainMesh(this.settings.quality); this.scene.add(this.rainFall); }
+    if (this.rainFall) this.rainFall.visible = W.rain > 0.01;
   }
 
   // a light of its own for a while (a story at night), whatever the city is set to; null: back to that
@@ -856,8 +886,9 @@ export class Scene3D {
       this.renderer.toneMappingExposure = 1.05;
     }
     if (u.haze) { u.haze.value.copy(this.scene.fog.color); u.stars.value = this.isCity && m === 'night' ? 0.8 : 0; u.glow.value.setRGB(0, 0, 0); u.moonPh.value.set(0, 1, 0); }
-    if (this.setLamps) this.setLamps(this.isCity && this.townLit ? cityLamps(m) : 0);
+    if (this.setLamps) this.setLamps(this.lampBase = this.isCity && this.townLit ? cityLamps(m) : 0);
     this.mood = m; this.hemiBase = this.hemi.intensity;
+    if (this.keepSky) this.keepSky();
     if (this.isCity && this._ao && this.world === this._ao.world) this.cityAO(this.world);
     if (this.lampGlass) this.lampGlass.emissiveIntensity = { day: 0.05, golden: 0.8 }[m] ?? 2.2;
     WINDOW_GLOW.value = { day: 0, golden: 0.12, night: 1.8 }[m] ?? 1.4;
@@ -905,7 +936,7 @@ export class Scene3D {
       // a dim ground half, so reflections below the horizon aren't sky-blue
       const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.mood === 'day' ? 0x6f6a60 : 0x2a2230 }));
       ground.position.y = -40; es.add(ground);
-      const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = su.stars.value = 0;
+      const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = cloud > 1 ? cloud : 0; su.stars.value = 0;
       const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
       su.cloud.value = cloud; su.stars.value = stars;
       ground.geometry.dispose(); ground.material.dispose();
@@ -1402,10 +1433,10 @@ export class Scene3D {
   setPeople(max) {
     if (this.people) { this.L.remove(this.people.root); this.people = null; }
     if (!max) return;
-    this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); lampAll(this.people.root);
+    this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))), this.camera.position); }
+  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))), this.camera.position, this.weather.rain); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {
@@ -1739,13 +1770,14 @@ export class Scene3D {
         void main(){
           float h = clamp(vP.y, 0., 1.);
           vec3 c = mix(hor, mid, smoothstep(0., .18, h)); c = mix(c, top, smoothstep(.18, .7, h));
-          float sd = max(dot(vP, sunDir), 0.);
+          float over = clamp(cloud - 1.0, 0.0, 1.0);                                              // full cloud: no sun in it (rain.js)
+          float sd = max(dot(vP, sunDir), 0.) * (1.0 - over);
           c += vec3(1., .75, .45) * (pow(sd, 180.) * 1.4 + pow(sd, 10.) * 0.18) * (1.0 - stars);
           if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.7, glow.r * 4.0));
           if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
-            float d = fbm(uv) ; float k = smoothstep(0.55 - cloud * 0.18, 0.85, d) * smoothstep(0.0, 0.12, vP.y);
+            float d = fbm(uv) ; float k = mix(smoothstep(0.55 - min(cloud, 1.0) * 0.18, 0.85, d), 0.35 + 0.65 * d, over) * smoothstep(0.0, 0.12, vP.y);
             vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), pow(sd, 3.0)) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
             vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
             c = mix(c, shade, k * 0.85);
@@ -2209,8 +2241,9 @@ export class Scene3D {
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.nearCars) this.nearCars.update(this.camera); }
+    if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
-    if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;
     try {
