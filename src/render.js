@@ -15,7 +15,7 @@ import { LOTS_GLSL } from './lots.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
-import { forward, rideNormal } from './physics.js';
+import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
@@ -2473,9 +2473,9 @@ export function buildSkater(look = {}) {
   // slams: the board shoots off on its own (thrown on, bouncing, spinning, rolling out) while the
   // rider goes down toward where they were heading; both come back together when you get up
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
-  const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
+  const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
-  let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
   const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.68, 0.04);
@@ -2743,6 +2743,11 @@ export function buildSkater(look = {}) {
       body.quaternion.premultiply(qa);
       body.position.y -= 0.12 * wallW;
     }
+    // wallplant: the back foot reaches out and stands on the wall while the rest of you comes round, leaning off it
+    const wp = s.wallplant, wpT = wp ? Math.sin(Math.PI * Math.min(1, 0.25 + 0.6 * wp.t / PLANT.time)) : 0;
+    wpW += Math.max(-dt * 8, Math.min(dt * 14, wpT - wpW));
+    if (wp) { const c = Math.cos(s.yaw), q = Math.sin(s.yaw); wallAt.set(-wp.w.x * c + wp.w.z * q, 0, -wp.w.x * q - wp.w.z * c); }
+    if (wpW > 1e-3) { qa.setFromUnitVectors(Y_AX, vWall.set(-wallAt.x * 0.38, 1, -wallAt.z * 0.38).normalize()); qWall.identity().slerp(qa, wpW); body.quaternion.premultiply(qWall); }
     if (walkW > 1e-3) {
       // the board under your arm: on its side by your hip, grip toward you, wheels out
       board.position.lerp(vCarry, walkW);
@@ -2777,6 +2782,7 @@ export function buildSkater(look = {}) {
     boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
     if (s.bone) boneBack = s.bone === 'd'; const boneLeg = boneBack ? pushLeg : 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
+    if (wpW > 1e-3) { footT[pushLeg].lerp(tmp.set(wallAt.x * 0.42, DECK + 0.42, wallAt.z * 0.42), wpW); body.position.y -= 0.06 * wpW; }
     if (walkW > 1e-3) {
       // gait (walk.js gaitFoot): planted feet move back at your speed, swinging feet lift with the knee
       // bent and plant ahead; feet a little under the hips. Climbing: knees come up high in turn.
@@ -2801,7 +2807,8 @@ export function buildSkater(look = {}) {
       const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
       L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)) * (1 - walkW), 0, 'YXZ');
       qa.setFromEuler(L.foot.rotation);
-      if (onBoard && !(back && pushing) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
+      if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
+      if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
       if (walkW > 1e-3) L.foot.rotateX(tips[i] * walkW);

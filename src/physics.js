@@ -1,6 +1,7 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
-import { WALLRIDE, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS } from './tricks.js';
+import { CURB, findCurb } from './curb.js';
+import { WALLRIDE, WALLPLANT, SLAPPY, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS } from './tricks.js';
 
 export const HEAD_ROOM = 1.8;       // m from your feet to the top of your head (what meets a deck overhead)
 export const G = 12.5;            // arcade gravity (m/s²)
@@ -93,11 +94,13 @@ export function step(world, s, inp, dt) {
   }
 
   if (s.lip) lipStep(world, s, inp, dt, ev);
+  else if (s.wallplant) plantStep(s, dt, ev);
   else if (s.wallride) wallStep(world, s, inp, dt, ev);
   else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
   softEdge(world, s, dt, ev);
+  if (inp.ollie && !s.prevOllie) s.ollieAt = s.time;
   s.prevOllie = inp.ollie;
   return ev;
 }
@@ -228,7 +231,8 @@ function groundStep(world, s, inp, dt, ev) {
   if (inp.press === 'shove' && s.time - s.lastVertLand < 0.4) {
     s.yaw = wrapAngle(s.yaw + Math.PI); s.lastVertLand = -9;
     ev.push({ type: 'revert' });
-  } else if (inp.press && inp.press !== 'grab') bufferFlip(s, inp);
+  } else if (inp.press === 'special' && !inp.ollie && !s.manual && trySlappy(world, s, inp, ev)) return;
+  else if (inp.press && inp.press !== 'grab') bufferFlip(s, inp);
   // pushing comes in strokes: the foot is on the ground for the first 45% of each 0.62 s cycle
   const canPush = !s.manual && Math.abs(sp) < PUSH_MAX && n.y > 0.9;
   if ((inp.push && canPush) || (s.pushPhase > 0 && s.pushPhase < 1)) {
@@ -375,7 +379,7 @@ function airMove(world, s, dt, ev, bailing) {
   if (s.pos.y > h) return;
   if (h - prev.y > 0.45) {                         // flew into the side of something
     s.pos.x = prev.x; s.pos.z = prev.z;
-    if (!bailing && tryWallride(world, s, prev, ev)) return;
+    if (!bailing && (tryWallride(world, s, prev, ev) || tryWallplant(world, s, ev))) return;
     const e = 0.2, x = s.pos.x + s.vel.x * dt * 2, z = s.pos.z + s.vel.z * dt * 2;
     const gx = world.height(x + e, z) - world.height(x - e, z);
     const gz = world.height(x, z + e) - world.height(x, z - e);
@@ -393,6 +397,58 @@ function airMove(world, s, dt, ev, bailing) {
   }
   land(world, s, h, ev, bailing);
 }
+
+// ---------- wallplants ----------
+// Fly at a wall head on and press OLLIE as you reach it: a foot goes on the wall, you turn round on it and push off,
+// up and away. Any building will do. Another wall in the same air is fine, the same one again isn't.
+//   early: s before the wall the press still counts; up, out: m/s you leave with (out: or `keep` of what you came with)
+export const PLANT = { time: 0.2, early: 0.3, up: 3.7, out: 3.1, keep: 0.62, minInto: 2, most: 4 };
+function tryWallplant(world, s, ev) {
+  const a = s.air, ago = s.time - (s.ollieAt ?? -9);
+  if (!a || a.vert || s.flip || (a.plants || 0) >= PLANT.most || ago > PLANT.early || ago >= a.t) return false;    // (a press of its own, not the ollie's)
+  const w = wallNormalAt(world, s.pos.x + s.vel.x / 60, s.pos.z + s.vel.z / 60, s.vel.x, s.vel.z);
+  if (!w) return false;
+  const into = -dot(v3(s.vel.x, 0, s.vel.z), w);
+  if (into < PLANT.minInto || (a.plantW && dot(a.plantW, w) > 0.7)) return false;
+  if (world.height(s.pos.x - w.x * 0.45, s.pos.z - w.z * 0.45) < s.pos.y + 0.7) return false;      // (a wall, not a ledge)
+  endGrab(s); s.lastRail = -1; s.flipQueue = null; s.ollieAt = -9;
+  const push = Math.max(PLANT.out, into * PLANT.keep), off = v3((s.vel.x + w.x * into) * 0.8 + w.x * push, 0, (s.vel.z + w.z * into) * 0.8 + w.z * push);
+  // you leave rolling the way the board points: nose first if you came in nose first
+  const back = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z >= 0 ? 0 : Math.PI;
+  s.wallplant = { w, t: 0, off, yaw: s.yaw, turn: wrapAngle(Math.atan2(off.x, off.z) + back - s.yaw), x: s.pos.x, z: s.pos.z };
+  a.plants = (a.plants || 0) + 1; a.plantW = w;
+  ev.push({ type: 'wallPlant', name: WALLPLANT.name, pts: WALLPLANT.pts, nth: a.plants });
+  return true;
+}
+function plantStep(s, dt, ev) {
+  const P = s.wallplant, w = P.w; P.t = Math.min(PLANT.time, P.t + dt);
+  const k = P.t / PLANT.time, e = k * k * (3 - 2 * k);
+  // the board comes round on the foot, a little off the face
+  s.pos.x = P.x + w.x * WALL_GAP * e; s.pos.z = P.z + w.z * WALL_GAP * e; s.pos.y += 0.35 * dt;
+  s.yaw = wrapAngle(P.yaw + P.turn * e); s.vel = v3(P.off.x * 0.2, 0.35, P.off.z * 0.2);
+  s.air.t += dt; s.air.maxY = Math.max(s.air.maxY, s.pos.y);
+  if (k < 1) return;
+  s.vel = v3(P.off.x, PLANT.up, P.off.z); s.wallplant = null; s.air.popped = true;
+  ev.push({ type: 'plantOff' });
+}
+
+// ---------- slappies ----------
+// SPECIAL as you roll along a curb: the trucks climb onto its edge without an ollie (curb.js finds it).
+function trySlappy(world, s, inp, ev) {
+  if (Math.hypot(s.vel.x, s.vel.z) < 2 || s.powerslide) return false;
+  const rail = findCurb((x, z) => world.height(x, z), s.pos, s.vel); if (!rail) return false;
+  let best = null;
+  for (let i = 0; i < segCount(rail); i++) { const { a, b } = segOf(rail, i), { t, q } = closestOnSeg(s.pos, a, b), d = Math.hypot(s.pos.x - q.x, s.pos.z - q.z); if (!best || d < best.d) best = { i, t, q, d, a, b }; }
+  const dir = norm(sub(best.b, best.a)), dirH = norm(v3(dir.x, 0, dir.z)), gt = GRINDS[inp.dir] || GRINDS.n, along = s.vel.x * dirH.x + s.vel.z * dirH.z, sgn = along >= 0 ? 1 : -1;
+  if (railAhead(rail, best.i, best.t, sgn) < CURB.shortest * 0.6) return false;
+  s.grind = { rail, seg: best.i, t: best.t, sgn, speed: Math.max(2.5, Math.abs(along)), bal: grindEntryBal(s.vel, s.yaw, dirH, sgn, 'straight') * 0.6, time: 0, kind: 'straight', name: `${SLAPPY.name} ${gt.name}`, pts: gt.pts + SLAPPY.pts, side: '' };
+  const ry = Math.atan2(dirH.x * sgn, dirH.z * sgn); s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
+  s.curb = rail; s.pos = v3(best.q.x, best.q.y, best.q.z); s.grounded = false; s.pushPhase = 0; s.flipBuf = null; s.charge = 0; s.crouch = 0;
+  ev.push({ type: 'grindStart', name: s.grind.name, side: '', rail: 'ledge', air: null, height: 0 });
+  return true;
+}
+// what there is to lock on to near you: the place's rails, and the curb you just popped off
+const railsBy = (world, s) => { const r = world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails; return s.curb && !s.grounded ? [...r, s.curb] : r; };
 
 // ---------- wallrides ----------
 // Ollie into a wall at a shallow angle with some speed and the wheels catch it: you roll along the
@@ -498,7 +554,7 @@ function land(world, s, h, ev, bailing) {
   const impact = -dot(s.vel, n);
   s.vel = tangent(s.vel, n);
   s.grounded = true;
-  s.flipBuf = null; s.lastRail = -1;
+  s.flipBuf = null; s.lastRail = -1; s.curb = null;
   const a = s.air; s.air = null;
   if (bailing) return;
   const f = norm(tangent(forward(s.yaw), n));
@@ -568,7 +624,7 @@ function startBail(s, ev, reason, air = s.air) {
   // going for something (a flip, grab, spin, grind), or just a trip over a kerb?
   const a = air, tried = !!(s.grind || s.flip || s.grab || s.lip || s.wallride || (a && ((a.flips || []).length || (a.grabs || []).length || Math.abs(a.spin || 0) > 1.2)));
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
-  s.bail = 1.5; s.grind = null; s.wallride = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
+  s.bail = 1.5; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
@@ -637,7 +693,7 @@ function railAhead(rail, i, t, sgn) {
 // (only on the way down from an ollie, only for rails and ledges, and never faster than the drift it takes)
 function railPull(world, s, dt) {
   const hv = Math.hypot(s.vel.x, s.vel.z); if (hv < 2 || s.vel.y > 1 || !s.air || !s.air.popped) return;
-  for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
+  for (const rail of railsBy(world, s)) {
     if (rail.kind === 'coping' || railShut(s, rail)) continue;
     for (let i = 0; i < segCount(rail); i++) {
       const { a, b } = segOf(rail, i), d = norm(v3(b.x - a.x, 0, b.z - a.z)), line = (s.vel.x * d.x + s.vel.z * d.z) / hv;
@@ -650,7 +706,7 @@ function railPull(world, s, dt) {
 }
 
 function tryGrind(world, s, prev, ev) {
-  for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
+  for (const rail of railsBy(world, s)) {
     if (railShut(s, rail)) continue;
     const again = sameRail(s, rail);
     for (let i = 0; i < segCount(rail); i++) {
@@ -807,7 +863,7 @@ export function placeSkater(world, s, at) {
   s.pos = v3(at.x, world.height(at.x, at.z), at.z);
   s.yaw = at.yaw || 0;
   s.vel = scale(forward(s.yaw), at.speed || 0);
-  s.grounded = true; s.air = null; s.grind = null; s.wallride = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
+  s.grounded = true; s.air = null; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
   s.lastRail = -1; s.railCooldown = 0; s.flipBuf = null;
 }
 

@@ -42,11 +42,26 @@ try {
   assert.ok(A.bail <= 0 && A.tricks.some(([n]) => /Kickflip/.test(n)) && A.tricks.some(([n, p]) => n === 'Down 5 stairs' && p === 480), JSON.stringify(A)); assert.ok(A.book.includes('Kickflip')); assert.equal(A.stairs, 5); assert.match(A.toast, /New trick: Kickflip/);
   const list = await page.evaluate(() => { const m = document.getElementById('moves'); m.classList.remove('hide'); const r = { count: document.getElementById('moveCount').textContent, got: [...document.querySelectorAll('#moveList tr.got td:first-child')].map((e) => e.textContent) }; return r; });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/book.png` });
-  assert.match(list.count, /^\d+ of 69 landed$/); assert.ok(list.got.includes('Kickflip') && !list.got.includes('Heelflip'), JSON.stringify(list)); await page.evaluate(() => document.getElementById('moves').classList.add('hide'));
+  assert.match(list.count, /^\d+ of 71 landed$/); assert.ok(list.got.includes('Kickflip') && !list.got.includes('Heelflip'), JSON.stringify(list)); await page.evaluate(() => document.getElementById('moves').classList.add('hide'));
   await page.evaluate(() => { put(10, 2, Math.PI / 2, 11.5); let on = false; drive((s) => { if (!on && s.air && s.air.vert && s.vel.y < 2.5) { key('KeyW', true); key('KeyA', true); key('KeyI', true); on = true; } return on; }); });
   await wait(page, () => window.__kickline.s.lip && window.__kickline.s.lip.t > 0.7); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plant.png` });
   const B = await page.evaluate(() => { const k = window.__kickline, p = k.scene.skater.parts, V = k.scene.camera.position.clone(), y = (o) => o.getWorldPosition(V).y; const r = { lip: k.s.lip && k.s.lip.name, over: y(p.board) - y(p.legs[0].hip) }; for (const c of ['KeyI', 'KeyW', 'KeyA']) key(c, false); return r; });
   assert.equal(B.lip, 'Invert'); assert.ok(B.over > 0.05, `feet over your head: ${B.over}`); await wait(page, () => window.__kickline.combo.tricks.some((t) => t.name === 'Invert') || window.__kickline.combo.score > 0);
   await wait(page, () => window.__kickline.s.grounded); assert.ok((await page.evaluate(() => window.__kickline.s.bail)) <= 0, 'and rides away');
+  // the city itself: a slappy on a street's curb, then off a building's wall with a foot
+  await page.evaluate(async () => {
+    const K = window.__kickline, W = K.world, { findCurb } = await import('/src/curb.js'); for (const c of ['KeyW', 'KeyA', 'KeyI']) key(c, false); let at = null;
+    for (const r of K.level.town.roads) for (let i = 1; i < r.pts.length && !at; i++) { const p = r.pts[i - 1], q = r.pts[i], L = Math.hypot(q.x - p.x, q.z - p.z), dx = (q.x - p.x) / L, dz = (q.z - p.z) / L;
+      for (let m = 16; m < L - 40 && !at; m += 5) { const x = p.x + dx * m - dz * (r.hw - 0.4), z = p.z + dz * m + dx * (r.hw - 0.4), c = Math.abs(x) < 200 && Math.abs(z) < 200 && findCurb((a, b) => W.height(a, b), { x, y: 0, z }, { x: dx * 7, y: 0, z: dz * 7 }); if (c && Math.hypot(c.pts.at(-1)[0] - x, c.pts.at(-1)[2] - z) > 25) at = [x, z, Math.atan2(dx, dz)]; } }
+    put(...at, 7); let n = 0; drive(() => { if (++n === 2) key('KeyI', true); if (n === 3) key('KeyI', false); return n > 3; });
+  });
+  await wait(page, () => window.__kickline.s.grind && window.__kickline.s.grind.time > 0.3); const C = await page.evaluate(() => { const g = window.__kickline.s.grind; return { slappy: g.name, curb: g.rail.curb }; });
+  assert.deepEqual(C, { slappy: 'Slappy 50-50 Grind', curb: true }); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/slappy.png` });
+  await page.evaluate(() => {
+    const K = window.__kickline, W = K.world, b = K.level.blocks.near.filter((q) => q.h > 8).find((q) => [1, 2, 3, 4, 5, 6].every((d) => [-1, 0, 1].every((e) => W.height(q.x + e, q.z + q.sz / 2 + d) < 0.01))), wall = b.z + b.sz / 2;
+    window.key('Space', false); K.s.wallplant = null; put(b.x, wall + 5, Math.PI, 6.5); let k = 0; drive((s) => { if (k === 0) { key('Space', true); k = 1; } else if (k === 1 && s.pos.z < wall + 3.4) { key('Space', false); k = 2; } else if (k === 2 && s.air && s.pos.z < wall + 1.1) { key('Space', true); k = 3; } else if (k === 3 && s.air && s.air.plants) { key('Space', false); k = 4; } return k === 4 || s.bail > 0; });
+  });
+  await wait(page, () => window.__kickline.combo.tricks.some((t) => t.name === 'Wallplant') || window.__kickline.s.bail > 0); await wait(page, () => window.__kickline.s.grounded);
+  const D = await page.evaluate(() => { const k = window.__kickline; return { bail: k.s.bail, away: k.s.vel.z > 1, book: ['Slappy', 'Wallplant'].filter((t) => k.prog.d.book[t]) }; }); assert.ok(D.bail <= 0 && D.away, JSON.stringify(D)); assert.ok(D.book.includes('Wallplant'), JSON.stringify(D));
   assert.deepEqual(errors, [], 'no page errors'); console.log('tricks smoke ok', JSON.stringify({ ...A, ...list, ...B }));
 } finally { await browser.close(); srv.close(); }
