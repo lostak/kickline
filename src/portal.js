@@ -32,8 +32,8 @@ export const isPortal = (loc, win) => !!portalName(loc, win);
 export const LANDING = 'kicker-canyon';
 
 // What a build may reach. geodata.setNetPolicy takes one of these.
-export const WEB_POLICY = Object.freeze({ overpass: true, nominatim: true, esri: true, world: true, land: null, accounts: true, serviceWorker: true, lidar: true });
-export const PORTAL_POLICY = Object.freeze({ overpass: false, nominatim: false, esri: false, world: false, land: LANDING, accounts: false, serviceWorker: false, lidar: true });
+export const WEB_POLICY = Object.freeze({ overpass: true, nominatim: true, esri: true, world: true, land: null, accounts: true, serviceWorker: true, lidar: true, weather: true });
+export const PORTAL_POLICY = Object.freeze({ overpass: false, nominatim: false, esri: false, world: false, land: LANDING, accounts: false, serviceWorker: false, lidar: true, weather: false });
 export const policyFor = (portal) => (portal ? PORTAL_POLICY : WEB_POLICY);
 
 // Portal names shown in-game (CrazyGames usernames can hold spaces, dots and other characters our

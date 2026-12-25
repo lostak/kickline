@@ -8,6 +8,7 @@
 // pick up the same pools of light, and lose it above the lamp heads.
 import * as THREE from '../vendor/three.module.min.js';
 import { pointInPoly } from './geo.js';
+import { WET_HEAD, WET_BODY, wetUniforms } from './rain.js';
 
 export const ARM = 1.78;             // m from the pole to the lamp head, over the road (render.js lampGeometry)
 export const WARM = [1.0, 0.71, 0.42], WHITE = [0.86, 0.93, 1.0];     // street lamps; park floodlights
@@ -99,18 +100,21 @@ export function setLightField(f) {
 }
 
 const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\n';
-const BODY = `#include <lights_fragment_end>
-{ if (uLampK > 0.0) {
-    vec3 kLw = cameraPosition - vViewPosition * mat3(viewMatrix);          // where this pixel is in the world
+const BODY = (wet) => `#include <lights_fragment_end>
+if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
+  vec3 kLw = cameraPosition - vViewPosition * mat3(viewMatrix);            // where this pixel is in the world
+  float kLn = (normal * mat3(viewMatrix)).y;                                // faces up, sideways or down
+  if (uLampK > 0.0) {
     vec2 kLuv = (kLw.xz + uLampBox.x) * uLampBox.y;
     if (kLuv.x > 0.0 && kLuv.x < 1.0 && kLuv.y > 0.0 && kLuv.y < 1.0) {
       vec4 kLs = texture2D(uLampTex, kLuv);
       float kLup = kLw.y - (uLampBox.z + kLs.a * uLampBox.w);              // height above the ground
-      float kLn = (normal * mat3(viewMatrix)).y;                            // faces up, sideways or down
       float kLf = kLn > 0.0 ? mix(0.42, 1.0, kLn) : mix(0.42, 0.08, -kLn);
       reflectedLight.directDiffuse += diffuseColor.rgb * kLs.rgb * kLs.rgb * (uLampK * kLf * (1.0 - smoothstep(4.0, 8.5, kLup)));
     }
-  } }`;
+  }
+  ${wet ? WET_BODY : ''}
+}`;
 // Adds the light field to a lit material (once), on top of any shader changes it already has.
 export function withLamps(mat) {
   if (!mat || !(mat.isMeshStandardMaterial || (mat.userData.foliage && mat.isMeshLambertMaterial)) || mat.userData.lamps) return mat;
@@ -120,7 +124,8 @@ export function withLamps(mat) {
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
     sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box;
-    sh.fragmentShader = HEAD + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY);
+    const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
+    sh.fragmentShader = HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
   };
   mat.customProgramCacheKey = () => (own ? 'lamps|' + own.call(mat) : sig);
   return mat;

@@ -91,10 +91,11 @@ bool has(float bit) { return mod(floor(aWalk.w / bit), 2.0) > 0.5; }
 vec2 spin(vec2 q, float a) { float c = cos(a), s = sin(a); return vec2(q.x * c + q.y * s, q.y * c - q.x * s); }   // (y, z), a > 0 swings the bottom forward
 void limbs(inout vec3 q, inout vec3 m) {
   if (aPart < 0.5) return;
-  float right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, ph = aWalk.x + right * 3.14159265, amp = aWalk.y;
-  if (aPart > 6.5) { float e = 0.16 + amp * (0.22 + 0.24 * max(0.0, -sin(ph))) + aWalk.z * 0.5; q.yz = spin(q.yz - vec2(${f(ELBOW)}, 0.0), e) + vec2(${f(ELBOW)}, 0.0); m.yz = spin(m.yz, e); }   // the elbow, most as the hand comes forward
+  float right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, held = right > 0.5 && has(64.0) ? 1.0 : 0.0, ph = aWalk.x + right * 3.14159265, amp = aWalk.y;
+  if (aPart > 6.5) { float e = 0.16 + amp * (0.22 + 0.24 * max(0.0, -sin(ph))) + aWalk.z * 0.5; e = mix(e, 1.9, held); q.yz = spin(q.yz - vec2(${f(ELBOW)}, 0.0), e) + vec2(${f(ELBOW)}, 0.0); m.yz = spin(m.yz, e); }   // the elbow, most as the hand comes forward
   if (aPart > 4.5) {
-    float a = -${f(SWING * 0.8)} * amp * sin(ph) + aWalk.z * 2.1;                       // arms swing against the legs; up when startled
+    float a = -${f(SWING * 0.8)} * amp * sin(ph) + aWalk.z * 2.1;                       // arms swing against the legs; up when startled; one holds an umbrella (rain.js)
+    a = mix(a, 0.2 + 0.03 * sin(ph), held);
     q.yz = spin(q.yz - vec2(${f(SHOULDER)}, 0.0), a) + vec2(${f(SHOULDER)}, 0.0); m.yz = spin(m.yz, a); return;
   }
   float hip = ${f(SWING / Math.asin(EVEN))} * amp * asin(${f(EVEN)} * sin(ph)) + ${f(CARRY)} * amp * pow(max(0.0, cos(ph)), 2.0), knee = ${f(KNEE)} * amp * pow(max(0.0, cos(ph)), 1.5);
@@ -119,6 +120,16 @@ vec3 worn() {
   if (aSlot < 6.5) return has(4.0) ? aTop : aSkin; return aSlot < 7.5 ? aLegs * 1.25 + 0.02 : mix(aLegs, aTop, 0.3);
 }
 `;
+// An umbrella in their right hand, up in the rain: eight panels between ribs, a shaft and a handle; coat: 1 takes its colour
+export const BROLLY = { x: -0.15, z: 0.28, hand: 1.2, top: 2.2, r: 0.56, share: 6 };       // (share: of 8 people, how many have one with them)
+const CLOTHS = ['#1b1d22', '#1b1d22', '#23304f', '#7a1f24', '#2f5b4a', '#c9a227'];
+export function brollyGeometry() {
+  const pos = [], nor = [], col = [], { x, z, hand, top, r } = BROLLY, tri = (a, b, c, k) => { const u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; for (const p of [a, b, c]) { pos.push(...p); nor.push(...n.map((v) => v / l)); col.push(k, k, k); } };
+  const at = (i, q, y) => [x + Math.cos(i / 8 * 6.28319) * q, y, z + Math.sin(i / 8 * 6.28319) * q];
+  for (let i = 0; i < 8; i++) { const k = i % 2 ? 1 : 0.9, a = at(i, r * 0.6, top - 0.08), b = at(i + 1, r * 0.6, top - 0.08), m = at(i + 0.5, r * 0.93, top - 0.235); tri([x, top, z], b, a, k); tri(a, b, m, k); tri(a, m, at(i, r, top - 0.27), k); tri(b, at(i + 1, r, top - 0.27), m, k); }
+  for (let i = 0; i < 4; i++) { const P = (j, y, q) => [x + Math.cos((j + 0.5) * 1.5708) * q, y, z + Math.sin((j + 0.5) * 1.5708) * q]; for (const [y0, y1, q, k] of [[hand, top + 0.06, 0.009, 0.25], [hand - 0.1, hand + 0.04, 0.018, 0.12]]) { tri(P(i, y0, q), P(i, y1, q), P(i + 1, y1, q), k); tri(P(i, y0, q), P(i + 1, y1, q), P(i + 1, y0, q), k); } }
+  const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); return g;
+}
 export const FAR = 35, HOP = 0.15;              // m
 export class PeopleView {
   constructor({ max, low = false }) {
@@ -143,18 +154,26 @@ export class PeopleView {
     this.root.add(this.mesh, this.shade); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.who = []; this.feet = [];
   }
   // from: where it is seen from. Somebody far off gets the ground under their feet looked up every HOP metres, not every frame
-  update(folk, height, from = null) {
+  update(folk, height, from = null, rain = 0) {
+    const wet = rain > 0.1; if (wet && !this.brolly) this.addBrollies(); let up = 0;
     const n = Math.min(this.max, folk.length), { m, c } = this; let dressed = false;
     for (let i = 0; i < n; i++) {
       const w = folk[i], s = w.scale, y = this.ground(i, w, height, from), bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       this.mesh.setMatrixAt(i, m);
+      const own = wet && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
       m.set(0.75, 0, 0, w.x, 0, 1, 0, y + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
-      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look));
+      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0));
       if (this.who[i] !== w) { this.who[i] = w; dressed = true; for (const k in this.wear) { c.setStyle(w.look[k]); this.wear[k].setXYZ(i, c.r, c.g, c.b); } }
     }
     this.mesh.count = this.shade.count = n; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = true;
     if (dressed) for (const k in this.wear) this.wear[k].needsUpdate = true;
+    if (this.brolly) { this.brolly.count = up; this.brolly.visible = up > 0; if (up) this.brolly.instanceMatrix.needsUpdate = this.brolly.instanceColor.needsUpdate = true; }
+  }
+  // (made the first time it rains)
+  addBrollies() {
+    const b = this.brolly = new THREE.InstancedMesh(brollyGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6 }), this.max); b.setColorAt(0, this.c.setRGB(1, 1, 1));
+    b.instanceMatrix.setUsage(THREE.DynamicDrawUsage); b.frustumCulled = false; b.count = 0; b.name = 'brollies'; if (this.lit) this.lit(b); this.root.add(b);
   }
   ground(i, w, height, from) {
     const l = this.feet[i] || (this.feet[i] = { w: null, x: 0, z: 0, y: 0 });

@@ -69,6 +69,22 @@ try {
   });
   assert.equal(T.within, 0, 'nothing built on or against the start of Titan Mega');
   assert.ok(T.tris < 1000000, `only what is in view is drawn: ${T.tris} triangles (it was 1.65 million)`);
+  // rain: held on it is wet, drops fall and the first drop never stalls the game; held clear it is dry again. The app asks nobody for the weather.
+  const asked = []; page.on('request', (r) => { if (/open-meteo/.test(r.url())) asked.push(r.url()); });
+  await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'high', appQ: 3, autoRes: false, coached: true, cityMood: 'golden', weather: 'live' })));
+  await page.goto(`${origin}/package.json`); await play('harbor-plaza'); await page.waitForFunction(() => window.__kickline.scene.townSteps.length === 0, null, { timeout: 90000 });
+  const W = await page.evaluate(() => {
+    const sc = window.__kickline.scene, gl = sc.renderer.getContext(), px = new Uint8Array(4); window.requestAnimationFrame = () => 0;
+    const draw = () => { sc.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return { rain: !!(sc.rainFall && sc.rainFall.visible), programs: sc.renderer.info.programs.length }; };
+    const top = () => { const h = sc.renderer.domElement; sc.render(); const q = new Uint8Array(4); gl.readPixels(h.width >> 1, h.height - 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, q); return [...q]; };
+    const go = (w, s) => { let worst = 0; for (let i = 0; i < s * 10; i++) { const t = performance.now(); sc.stepWeather(0.1, w); worst = Math.max(worst, performance.now() - t); } return worst; };
+    const dry = draw(), blue = top(), still = { ...sc.weather }, stall = go({ rain: 0.85, grey: 1 }, 60), wet = draw(), grey = top(), at = { ...sc.weather }; go({ rain: 0, grey: 0 }, 140); const after = draw();
+    return { dry, blue, still, stall, wet, grey, at, after, last: { ...sc.weather }, back: top() };
+  });
+  assert.equal(W.still.rain, 0, 'dry when you get there'); assert.equal(W.at.wet, 1); assert.ok(W.at.rain > 0.8, JSON.stringify(W.at));
+  assert.ok(W.wet.rain && !W.dry.rain, 'drops fall'); assert.ok(W.wet.programs <= W.dry.programs + 2, `the wet look is no new shader for every material: ${JSON.stringify(W)}`);
+  assert.equal(W.after.rain, false, 'and none once it is over'); assert.deepEqual([W.last.rain, W.last.wet, W.last.grey], [0, 0, 0]); assert.ok(W.back.every((v, i) => Math.abs(v - W.blue[i]) < 9), `the sky is as it was, but for the drifting clouds: ${W.back} was ${W.blue}`);
+  assert.ok(W.blue[2] - W.blue[0] > W.grey[2] - W.grey[0] + 8, `the sky goes grey: ${W.blue} then ${W.grey}`); assert.ok(W.stall < 250, `coming on to rain takes no pause: ${W.stall.toFixed(0)} ms`); assert.deepEqual(asked, [], 'the app asks nobody');
   // Medium: the cars near you
   await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', appQ: 3, autoRes: false, coached: true, cityMood: 'day' })));
   await page.goto(`${origin}/package.json`); await play('harbor-plaza'); await page.waitForFunction(() => { const s = window.__kickline.scene; return s.townSteps.length === 0 && s.nearCars; }, null, { timeout: 90000 });
@@ -86,7 +102,7 @@ try {
   });
   assert.ok(C.close.near > 0.3 && C.close.plain < 0.02, `a car close by is the detailed one: ${JSON.stringify(C)}`); assert.ok(C.away.near < 0.002 && C.away.plain > 0.002, `and the plain one from far away: ${JSON.stringify(C)}`);
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('city smoke ok', JSON.stringify({ lamps: +gain.toFixed(2), cars: S.cars, people: S.people, ...T, near: +C.close.near.toFixed(2) }));
+  console.log('city smoke ok', JSON.stringify({ lamps: +gain.toFixed(2), rainStall: Math.round(W.stall), cars: S.cars, people: S.people, ...T, near: +C.close.near.toFixed(2) }));
 } finally {
   await browser.close();
   srv.close();
