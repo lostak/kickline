@@ -23,6 +23,8 @@ import { Globe } from './globe.js';
 import { startSW } from './swclient.js';
 import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
+import { OwnView } from './ownview.js';
+import { edgeKey } from './net/own.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { footNet, pavement, People, bump } from './people.js';
@@ -184,7 +186,7 @@ if (!APP) $('c').addEventListener('webglcontextrestored', () => {
 // crew: profile, live sessions and ghost riders
 const crew = new Crew({
   scene,
-  toast: (t, c) => toast(t, c),
+  toast: (t, c, ms) => toast(t, c, ms),
   getPlace: () => !level ? null : level.key === 'city' ? { key: 'city:' + level.spot.id, name: level.spot.name, lat: 0, lon: 0 } : { key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon },
   onFeed: (it) => {
     const f = $('feed');
@@ -203,6 +205,8 @@ const crew = new Crew({
   onFollow: (pl) => followParty(pl),
   onPick: () => showGlobe(),
   onParty: () => setHash(g.hash || ''),
+  // Own the spot: the edges somebody owns, in their colour
+  onOwned: () => paintOwned(),
   // "Skating now" on the globe: load that park and join its open session
   onJoinOpen: (r) => {
     const here = crew.getPlace();
@@ -211,6 +215,12 @@ const crew = new Crew({
   },
   inPark: () => g.view === 'play',
 });
+const ownView = new OwnView(scene.scene);
+function paintOwned() {
+  const c = g.view === 'play' && level ? crew.ownColors() : new Map(), list = [];
+  if (c.size) for (const r of level.world.rails) { const key = edgeKey(r), color = c.get(key); if (color) list.push({ key, color, pts: r.pts }); }
+  ownView.set(list);
+}
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
@@ -608,8 +618,8 @@ function handle(evs) {
       case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); cleared(ev); break;
       case 'grindStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
-        g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
-      case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); break;
+        if (s.grind) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
+      case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) { addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); combo.onRail(ev.on); } break;
       case 'wallStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.clack(); break;
