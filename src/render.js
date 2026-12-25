@@ -31,6 +31,8 @@ import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
 import { drawBay } from './bayview.js';
+import { drawDesert } from './desertview.js';
+import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { drawWorks } from './works.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
@@ -64,7 +66,7 @@ export const COLORS = {
 };
 
 function overlaps(f, x0, z0, T) {
-  const b = featureBox(f);
+  const b = featureBox(f); if (f.near && !f.near(x0, z0, T)) return false;
   return b[0] <= x0 + T && b[1] >= x0 && b[2] <= z0 + T && b[3] >= z0;
 }
 
@@ -738,7 +740,7 @@ export class Scene3D {
     this.L = new THREE.Group();
     this.scene.add(this.L);
     this.isCity = !level.geo; this.byHand = !level.geo || !!level.made; this.climate = level.geo ? level.geo.climate : 'city'; this.tankTown = !!level.geo && isTankTown(level.lat, level.lon);
-    this.setMood(!this.byHand ? 'day' : (this.settings.cityMood || 'dusk'));
+    this.clearAir = (level.geo && level.made && level.geo.clear) || 1; this.setMood(!this.byHand ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
       this.buildGeoGround(level.geo); this.buildPlaza();
       this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo);
@@ -908,6 +910,7 @@ export class Scene3D {
       this.rim.intensity = 0.6;
       this.renderer.toneMappingExposure = 1.05;
     }
+    if (this.clearAir > 1) { this.scene.fog.near *= this.clearAir; this.scene.fog.far = Math.min(1950, this.scene.fog.far * this.clearAir); }      // (dry air: you see further)
     if (u.haze) { u.haze.value.copy(this.scene.fog.color); u.stars.value = this.byHand && m === 'night' ? 0.8 : 0; u.glow.value.setRGB(0, 0, 0); u.moonPh.value.set(0, 1, 0); }
     if (this.setLamps) this.setLamps(this.lampBase = this.byHand && (this.townLit || !this.isCity) ? cityLamps(m) : 0);
     this.mood = m; this.hemiBase = this.hemi.intensity;
@@ -1030,7 +1033,7 @@ export class Scene3D {
     const builtTile = (x0, z0) => {
       for (let a = x0; a < x0 + T; a += w.cell) for (let b = z0; b < z0 + T; b += w.cell) {
         const c = w.cellAt(a + 0.01, b + 0.01);
-        for (const f of c.neg) if (overlaps(f, x0, z0, T)) return true;
+        for (const f of c.neg) if (f.type !== 'wash' && overlaps(f, x0, z0, T)) return true;
         for (const f of c.pos) if (f.type !== 'box' && f.type !== 'poly' && !f.street && overlaps(f, x0, z0, T)) return true;
       }
       return false;
@@ -1048,36 +1051,41 @@ export class Scene3D {
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed(geo.roads, w.base);
+    // (a concrete river is drawn along its own shape, washmesh.js, and the land cut off along the top of it)
+    const washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
-      const x0 = i * T, z0 = j * T;
+      const x0 = i * T, z0 = j * T, dug = washes.filter((f) => f.near(x0, z0, T));
       const dist = Math.hypot(Math.max(0, Math.abs(x0 + T / 2) - T / 2), Math.max(0, Math.abs(z0 + T / 2) - T / 2));
       if (w.round && dist > w.size + 12) continue;     // the skirt covers beyond the edge
       const built = builtTile(x0, z0);
       const lid = !built && w.surf.some((f) => f.bx0 <= x0 + T && f.bx1 >= x0 && f.bz0 <= z0 + T && f.bz1 >= z0);
-      const res = built || lid ? fine : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5), under = !built && !lid && laid.any(x0, z0, T);
+      const res = built || lid ? fine : dug.length ? Math.min(2.5, laid.res(x0, z0, T, 2.5)) : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5), under = !built && !lid && laid.any(x0, z0, T);
       const n = Math.round(T / res) + 1, base = pos.length / 3;
       // Heights first, with a row more all round where nothing is built: which way the ground faces is then read off
       // the points on either side (up: what stands on the land there). Asked five times a point, it was half of a level's building time.
       const m = n + 2, Y = new Float64Array(m * m), up = built ? new Uint8Array(m * m) : null, rim = built || lid ? 1 : 0;
       for (let a = rim; a < m - rim; a++) for (let b = rim; b < m - rim; b++) {
         if ((a === 0 || a === m - 1) && (b === 0 || b === m - 1)) continue;
-        const x = x0 + (a - 1) * res, z = z0 + (b - 1) * res, k = a * m + b; Y[k] = hb(x, z); if (built && Math.abs(Y[k] - nat(x, z)) > 0.02) up[k] = 1;
+        const x = x0 + (a - 1) * res, z = z0 + (b - 1) * res, k = a * m + b; Y[k] = dug.length && dug.some((f) => f.at(x, z).d < f.wide) ? nat(x, z) : hb(x, z); if (built && Math.abs(Y[k] - nat(x, z)) > 0.02) up[k] = 1;
       }
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
         const x = x0 + a * res, z = z0 + b * res, k = (a + 1) * m + b + 1, y = Y[k], close = lid || (built && (!a || !b || a === n - 1 || b === n - 1 || up[k] || up[k - 1] || up[k + 1] || up[k - m] || up[k + m]));
         pos.push(x, under && laid.on(x, z) ? y - UNDER_ROAD : y, z);
-        const e = close ? 0.05 : res, nx = close ? hb(x - e, z) - hb(x + e, z) : Y[k - m] - Y[k + m], nz = close ? hb(x, z - e) - hb(x, z + e) : Y[k - 1] - Y[k + 1], l = Math.hypot(nx, 2 * e, nz);
+        const e = close ? 0.05 : res, nx = close && !dug.length ? hb(x - e, z) - hb(x + e, z) : Y[k - m] - Y[k + m], nz = close && !dug.length ? hb(x, z - e) - hb(x, z + e) : Y[k - 1] - Y[k + 1], l = Math.hypot(nx, 2 * e, nz);
         nor.push(nx / l, (2 * e) / l, nz / l);
         const t = uvOf(x, z); uv.push(t[0], t[1]);
         conc.push(built && up[k] ? 1 : inPark(x, z) ? 0.6 : 0);
       }
       // the flat of a finely cut tile, most of it, in big triangles
+      const cutFrom = idx.length;
       if (built || lid) flatPatches(raw, base, n, 4);
       else for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
         const p = base + a * n + b;
         idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n);
       }
+      for (const f of dug) cut(idx, cutFrom, (p) => washEdge(f, pos[p * 3], pos[p * 3 + 2]), mix);
     }
+    if (washes.length) layWashes(raw, washes, { base: nat, uv: uvOf });
     const g = new THREE.BufferGeometry(), lean = dropUnused(raw);
     g.setAttribute('position', new THREE.Float32BufferAttribute(lean.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(lean.nor, 3));
@@ -1097,6 +1105,7 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
+    if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo); return; }
     const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
     this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
     if (this.farRing) this.farRing.position.y = sea - 0.6;
@@ -1214,7 +1223,7 @@ export class Scene3D {
     const rm = new THREE.Mesh(roofGeometry(roofs), new THREE.MeshStandardMaterial({ ...(photo ? { map: this.imageryTex(photo.canvas, 8) } : { vertexColors: true }), roughness: 0.9, side: THREE.DoubleSide }));
     rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
-    this.buildCranes(); this.buildHung(hung, gear); this.muralsDue = murals.length ? murals : null;
+    this.buildCranes(); this.buildHung(hung, gear); if (geo.paints) murals.push(...geo.paints); this.muralsDue = murals.length ? murals : null;
     // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
     const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
   }
@@ -1707,7 +1716,7 @@ export class Scene3D {
     const B = geo.bridges;
     if (!B || !B.decks || !B.decks.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
-    const ground = (x, z) => (w.base ? w.base(x, z) : 0);
+    const ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0);
     const R = w.size + 60;
     const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [];
     for (const d of B.decks) {
@@ -2026,7 +2035,8 @@ export class Scene3D {
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
       const mat = mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
-      by.get(mat).push(new THREE.BoxGeometry(f.x1 - f.x0, f.h, f.z1 - f.z0).translate((f.x0 + f.x1) / 2, f.h / 2, (f.z0 + f.z1) / 2));
+      const y0 = f.y0 || 0;      // (what it stands on: the floor of a concrete river)
+      by.get(mat).push(new THREE.BoxGeometry(f.x1 - f.x0, f.h - y0, f.z1 - f.z0).translate((f.x0 + f.x1) / 2, (f.h + y0) / 2, (f.z0 + f.z1) / 2));
     }
     for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
   }

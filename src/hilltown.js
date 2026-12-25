@@ -55,7 +55,7 @@ export function bayShape() {
 }
 
 const PASTEL = ['#e9dcc3', '#c9d8dc', '#e3b9a4', '#f0ead9', '#b9cbb4', '#d8c4dc', '#f1d9a0', '#a9bfd1', '#e8cfc8', '#d5dfc4', '#8fa9b8', '#c98f7a', '#f4f1e8', '#b6a3c4', '#dcb878'];
-const rect = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
+export const rect = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
 
 /** The town as map elements in metres: { roads, buildings, steps, walls, trees, paths } */
 export function townPlan() {
@@ -129,8 +129,8 @@ export function farTown(R = TOWN.far) {
 }
 
 // ---- the pictures of the ground: what an air photo would be in a real place ----
-const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
-function sheet(half, n, canvas) {
+export const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+export function sheet(half, n, canvas) {
   const cv = canvas(n, n), g = cv.getContext('2d'), k = n / (2 * half), at = (v) => (v + half) * k;
   const poly = (pts, fill) => { g.fillStyle = fill; g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](at(p.x), at(p.z))); g.closePath(); g.fill(); };
   const line = (pts, w, stroke) => { g.strokeStyle = stroke; g.lineWidth = w * k; g.lineJoin = 'round'; g.lineCap = 'butt'; g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](at(p.x), at(p.z))); g.stroke(); };

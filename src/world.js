@@ -220,6 +220,7 @@ export function featureHeight(f, x, z) {
       if (f.pts && !pointInPolyXZ(x, z, f.pts)) return null;
       return f.grid.sample(x, z) - f.level;
     }
+    case 'wash': return washHeight(f, x, z);
     case 'ditch': {
       if (z < f.z0 || z > f.z1) return null;
       const k = Math.min(1, (z - f.z0) / f.ease, (f.z1 - z) / f.ease);
@@ -228,6 +229,29 @@ export function featureHeight(f, x, z) {
     }
   }
   return null;
+}
+
+/**
+ * A concrete river: a flat floor `half` wide either side of a line that winds, a round foot of radius R and straight banks
+ * at `lean` (radians) up to the street. line: [{ x, z, D }], D metres deep there; it may step down along the way.
+ */
+export function wash(line, { half, R = 5, lean = 0.6 }) {
+  const n = line.length - 1, foot = R * Math.sin(lean), rise = R * (1 - Math.cos(lean)), tan = Math.tan(lean), deep = Math.max(...line.map((p) => p.D)), wide = half + foot + (deep - rise) / tan;
+  const xs = line.map((p) => p.x), zs = line.map((p) => p.z), S = 16, grid = new Map(), key = (i, j) => i * 65536 + j;
+  for (let i = 0; i < n; i++) { const a = line[i], b = line[i + 1]; for (let u = Math.floor((Math.min(a.x, b.x) - wide) / S); u <= Math.floor((Math.max(a.x, b.x) + wide) / S); u++) for (let v = Math.floor((Math.min(a.z, b.z) - wide) / S); v <= Math.floor((Math.max(a.z, b.z) + wide) / S); v++) { const k = key(u, v); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } }
+  // the nearest point of the line: how far off, and how deep it is there
+  const at = (x, z) => {
+    let best = Infinity, D = 0; for (const i of grid.get(key(Math.floor(x / S), Math.floor(z / S))) || []) { const a = line[i], b = line[i + 1], ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))), q = (x - a.x - ex * t) ** 2 + (z - a.z - ez * t) ** 2; if (q < best) { best = q; D = a.D + (b.D - a.D) * t; } }
+    return { d: Math.sqrt(best), D };
+  };
+  return { type: 'wash', line, half, R, lean, foot, rise, tan, wide, at, bx0: Math.min(...xs) - wide, bx1: Math.max(...xs) + wide, bz0: Math.min(...zs) - wide, bz1: Math.max(...zs) + wide, near: (x0, z0, T) => at(x0 + T / 2, z0 + T / 2).d < wide + T * 0.75 };
+}
+/** m from the middle of it to the top of the bank, where it is D deep */
+export const washWide = (f, D) => f.half + f.foot + (D - f.rise) / f.tan;
+function washHeight(f, x, z) {
+  if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
+  const { d, D } = f.at(x, z), u = d - f.half; if (u <= 0) return -D;
+  const h = u < f.foot ? f.R - Math.sqrt(f.R * f.R - u * u) : f.rise + (u - f.foot) * f.tan; return h < D ? h - D : null;
 }
 
 function pointInPolyXZ(x, z, p) {
@@ -276,8 +300,8 @@ export class World {
     for (const f of this.features) if (f.type === 'box' && f.grind) this.rails.push(...ledgeRails(f));
     this.rails.forEach((r, i) => { r.id = i; });
     this.surf = this.features.filter((f) => f.type === 'surface');
-    this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch' || f.type === 'pool');
-    this.pos = this.features.filter((f) => f.type !== 'surface' && f.type !== 'bowl' && f.type !== 'ditch' && f.type !== 'pool');
+    this.neg = this.features.filter((f) => f.type === 'bowl' || f.type === 'ditch' || f.type === 'pool' || f.type === 'wash');
+    this.pos = this.features.filter((f) => f.type !== 'surface' && f.type !== 'bowl' && f.type !== 'ditch' && f.type !== 'pool' && f.type !== 'wash');
     // Spatial grid so a height lookup only tests features near the point (cities have thousands).
     this.cell = CELL;
     this.grid = new Map();
@@ -287,6 +311,7 @@ export class World {
       const b = featureBox(f);
       const i0 = Math.floor(b[0] / CELL), i1 = Math.floor(b[1] / CELL), j0 = Math.floor(b[2] / CELL), j1 = Math.floor(b[3] / CELL);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        if (f.near && !f.near(i * CELL, j * CELL, CELL)) continue;       // (a long thing that winds: only where it is)
         const k = i * 65536 + j;
         let c = this.grid.get(k);
         if (!c) { c = { surf: [], neg: [], pos: [] }; this.grid.set(k, c); }

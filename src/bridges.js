@@ -8,7 +8,7 @@
 // shared ends; a network that crosses a street, railway, building or the park is an OVERPASS: its
 // underside clears the ground by CLEAR(layer) (5.2 m for layer 1, +2.4 m a layer), rising from its
 // free ends at GRADE after an abutment step, as viaducts do. A network over nothing (a creek, a
-// gully) is a plain crossing: its deck runs straight between its banks. Where an overpass deck is too
+// gully) is a plain crossing: its deck runs straight between its banks, with a way under it where there is room (PASS). Where an overpass deck is too
 // low to ride under (CLEAR_MIN), it is solid ground to the game (an embankment), not a ceiling.
 //
 // Riding over them. The world has one height at a point, so a deck is a second one: topsOf(decks) answers
@@ -21,6 +21,8 @@ export const GRADE = 0.08;           // a viaduct's rise from its free ends (8 %
 export const ABUT = 3.5;             // the step at an overpass's free end (the embankment it lands on)
 export const EMB_GRADE = 0.07;       // the approach embankment's slope beyond the free end
 export const CLEAR_MIN = 4.2;        // lower than this under the deck: solid, not something to ride under
+export const PASS = 3;               // ...and under a plain crossing, where nothing but you goes through
+const room = (d) => (d.over ? CLEAR_MIN : PASS);
 export const DECK_T = { road: 1.3, rail: 1.1, foot: 0.6 };
 export const PARAPET = { road: 1.0, rail: 0.6, foot: 1.1 };
 export const SPAN = { road: 30, rail: 24, foot: 18 };
@@ -97,10 +99,10 @@ const crossesLine = (line, pts) => { for (let i = 1; i < line.length; i++) for (
 /**
  * around: Overpass elements; local(el): its points in the level frame; base(x,z): ground height;
  * roads: the ground streets (streets.js, local points); poly: the park outline; buildings: [{pts}];
- * radius: how far to build. clearOk(x,z): extra test for pier spots (e.g. not inside the park's
+ * floor(x,z): the ground with what is dug into it (a concrete river); radius: how far to build. clearOk(x,z): extra test for pier spots (e.g. not inside the park's
  * features). Returns { decks, piers, solids, ceiling(x,z) } (see the bottom).
  */
-export function buildBridges({ around, local, base = () => 0, roads = [], poly = null, buildings = [], radius = 400, clearOk = () => true }) {
+export function buildBridges({ around, local, base = () => 0, floor = base, roads = [], poly = null, buildings = [], radius = 400, clearOk = () => true }) {
   // 1. the bridge ways, in local metres, clipped to what can be seen from the play area
   const ways = [];
   for (const el of around) {
@@ -218,7 +220,7 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
           if (d < dmin) { dmin = d; kmin = k; }
         });
         const g = base(p.x, p.z), ref = sw ? sh / sw : g;
-        if (!over) return Math.max(ref, g + 0.05);
+        if (!over) return Math.max(ref, g + LEVEL);
         const rise = kmin < 0 ? C + DECK_T[w.kind] : Math.min(C + DECK_T[w.kind], abut[kmin] + GRADE * dmin);
         return Math.max(ref, g + rise);
       });
@@ -248,9 +250,9 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
         if (s + d >= L) { const k = (L - s) / (d || 1); line.push({ x: q.x + (p.x - q.x) * k, z: q.z + (p.z - q.z) * k }); tp.push(base(line[line.length - 1].x, line[line.length - 1].z)); break; }
         s += d; line.push(p); tp.push(Math.max(base(p.x, p.z), top - rise * (s / L)));
       }
-      if (line.length > 1) decks.push(deckOf({ id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over }, base));
+      if (line.length > 1) decks.push(deckOf({ id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over }, floor));
     }
-    for (const w of net) decks.push(deckOf({ id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over, tags: w.tags, raw: w.raw }, base));
+    for (const w of net) decks.push(deckOf({ id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over, tags: w.tags, raw: w.raw }, floor));
   }
 
   // 7. piers: a bent (one column, or two under a wide deck) every SPAN metres where the deck is high
@@ -352,7 +354,7 @@ function ceilingOf(decks) {
   for (const d of decks) for (let i = 1; i < d.line.length; i++) {
     // too low to pass under: a solid wall the rider stands on (step 8), not a roof (a "ceiling" under
     // the rider's feet would pull the camera into the ground)
-    if (d.over && Math.min(d.under[i - 1], d.under[i]) < CLEAR_MIN) continue;
+    if (Math.min(d.under[i - 1], d.under[i]) < room(d)) continue;
     const a = d.line[i - 1], b = d.line[i], pad = d.hw;
     const seg = { a, b, d, i };
     for (let gx = Math.floor((Math.min(a.x, b.x) - pad) / CELL); gx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL); gx++)
@@ -384,6 +386,7 @@ function ceilingOf(decks) {
  * one over their head). Its edges are the parapets, but not where another deck joins on. Without an eye only what is
  * solid from the ground up answers: a low deck, an approach.
  */
+const LEVEL = 0.05, EASE = 1.6;
 export function topsOf(decks) {
   // which way the road goes on from p towards q; and, where a deck ends, from its end along the one that joins on there
   const go = (p, q) => (p && q ? { x: q.x - p.x, z: q.z - p.z } : null);
@@ -393,7 +396,9 @@ export function topsOf(decks) {
     const n = d.line.length - 1;
     for (let i = 1; i <= n; i++) {
       const a = d.line[i - 1], b = d.line[i], abx = b.x - a.x, abz = b.z - a.z, pad = d.hw;
-      const q = { ax: a.x, az: a.z, abx, abz, ll: abx * abx + abz * abz || 1, hw: d.hw, y0: d.top[i - 1], dy: d.top[i] - d.top[i - 1], para: PARAPET[d.kind], solid: !(Math.min(d.under[i - 1], d.under[i]) >= CLEAR_MIN), before: i > 1 ? go(a, d.line[i - 2]) : joined(d, a), after: i < n ? go(b, d.line[i + 1]) : joined(d, b) };
+      const q = { ax: a.x, az: a.z, abx, abz, ll: abx * abx + abz * abz || 1, hw: d.hw, y0: d.top[i - 1], dy: d.top[i] - d.top[i - 1], para: PARAPET[d.kind], solid: !(Math.min(d.under[i - 1], d.under[i]) >= room(d)), before: i > 1 ? go(a, d.line[i - 2]) : joined(d, a), after: i < n ? go(b, d.line[i + 1]) : joined(d, b) };
+      // (a crossing level with the street stands LEVEL off it, for the eye; wheels take that in a stride, not as a kicker)
+      if (!d.over && !d.ramp) { q.la = i === 1 && !q.before; q.lb = i === n && !q.after; }
       for (let gx = Math.floor((Math.min(a.x, b.x) - pad) / CELL); gx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL); gx++)
         for (let gz = Math.floor((Math.min(a.z, b.z) - pad) / CELL); gz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL); gz++) { const k = gx * 65536 + gz; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
     }
@@ -407,7 +412,7 @@ export function topsOf(decks) {
       if (!square) { const e = raw < 0 ? q.before : q.after; if (!e || (x - q.ax - q.abx * t) * e.x + (z - q.az - q.abz * t) * e.z > 0) continue; }
       const o = Math.hypot(x - q.ax - q.abx * t, z - q.az - q.abz * t); if (o > q.hw) continue;
       if (square) on = true;
-      const y = q.y0 + q.dy * t; if (!q.solid && !(eye > y - REACH)) continue;
+      let y = q.y0 + q.dy * t; if (q.la || q.lb) { const l = Math.sqrt(q.ll), e = Math.min(q.la ? l * t : 9, q.lb ? l * (1 - t) : 9); if (e < EASE) y -= LEVEL * (1 - e / EASE); } if (!q.solid && !(eye > y - REACH)) continue;
       if (o > q.hw - PARA_W) { if (y + q.para > wall) { wall = y + q.para; foot = y; } } else if (!square) bend = Math.max(bend, y); else if (y > road) road = y;
     }
     const top = road > -Infinity ? road : on ? -Infinity : bend; if (top === -Infinity) return wall === -Infinity ? null : wall;
@@ -458,7 +463,7 @@ export function bridgeDeckGeometry(d, ground) {
   for (let i = 0; i < n - 1; i++) {
     const j = i + 1, seg = Math.hypot(L[j].x - L[i].x, L[j].z - L[i].z);
     const ti = d.top[i], tj = d.top[j];
-    const low = d.ramp || !d.over || d.under[i] < CLEAR_MIN || d.under[j] < CLEAR_MIN;
+    const low = d.ramp || d.under[i] < room(d) || d.under[j] < room(d);
     // road surface: two strips (left half, right half), uv across in metres like the street ribbons
     for (const [o0, o1] of [[-hi, 0], [0, hi]]) {
       const a = at(i, o0, ti), b = at(i, o1, ti), c = at(j, o1, tj), e = at(j, o0, tj);

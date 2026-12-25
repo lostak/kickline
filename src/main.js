@@ -271,10 +271,11 @@ function raceTick() {
   if (!on) { if (race.id) { race.id = null; raceView.set(null); raceHud.classList.add('hide'); } return; }
   const wait = r.start - p.now(), fresh = race.id !== r.id;
   if (fresh) { race.id = r.id; race.txt = ''; race.said = 0; raceHud.classList.remove('hide'); if (g.replay) stopReplay(); }
-  if (wait > 0) {
+  // (a phone that was busy all through the countdown, or came in late, still starts from the line)
+  if (wait > 0 || (fresh && !raceRead(p.mine.race).n)) {
     const at = slot(r.route, Math.max(0, p.members().findIndex((m) => m.you))), y = h(...r.route[0]), to = Math.abs(h(at.x, at.z) - y) < 0.3 ? at : { ...at, x: r.route[0][0], z: r.route[0][1] };
     if (fresh || Math.hypot(s.pos.x - to.x, s.pos.z - to.z) > 0.5) { combo.bail(); s.walk = null; s.powerslide = null; placeSkater(level.world, s, { ...to, speed: 0 }); chase.reset(); prevPose = stillView = null; }
-    s.vel.x = s.vel.z = 0; const n = Math.ceil(wait / 1000); if (n !== race.said && n <= 3) sound.gate(); race.said = n;
+    if (wait > 0) { s.vel.x = s.vel.z = 0; const n = Math.ceil(wait / 1000); if (n !== race.said && n <= 3) sound.gate(); race.said = n; }
   }
   const last = r.route.length - 1, down = !isLoop(r.route), end = down ? 'Finish' : 'Home', n = p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`${down ? 'Down' : 'Home'} in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
   const done = raceRead(p.mine.race).n; raceView.set(r.route, done, h);
@@ -613,7 +614,7 @@ async function openMade(town, mode) {
     const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
     say('Pouring concrete…', 70); await turn();
     await useSigns(lv.signs); if (off()) return;
-    level = next; scene.setLevel(level); say('Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen) await turn(0); if (off()) return;
+    level = next; scene.setLevel(level); say(town.last || 'Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen)
     await scene.prepare(); if (off()) return;
     startSpot(level.spot, mode);
     crew.arrived({ key, name: town.name, lat: 0, lon: 0, spot: town.id }, mode); sw.check(6000);
@@ -1812,8 +1813,9 @@ function skateKey(key, lat, lon, name, after) {
   const isOsm = /^(way|node|relation)\//.test(key);
   return skatePlace({ id: isOsm ? key : null, osm: isOsm, name: name || 'Session', lat, lon, ...(featured(key) ? trip(featured(key)) : {}) }, 'free').then(() => { if (g.view === 'play') after(); });
 }
-function fromHash() {
-  const h = location.hash.slice(1);
+// (the address the change was to: by the time it is heard of, a place that just finished loading may have put its own there)
+function fromHash(e) {
+  const h = (e && e.newURL ? new URL(e.newURL).hash : location.hash).slice(1);
   if (!h) return;
   if (h === 'daily') return skatePlace(trip(featured(daily.spotId)), 'daily');
   const sk = parseSkaterHash('#' + h);

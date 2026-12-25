@@ -93,3 +93,9 @@ test('everybody in a session sees the same car up there', () => {
   let now = 0; const a = new StreetShare({ id: 'a', clock: () => now }), b = new StreetShare({ id: 'b', clock: () => now }), car = { id: 1, x: 0, z: 0, dx: 1, dz: 0, v: 10, up: true, brake: false };
   for (let i = 0; i < 12; i++) { now = i * 200; car.x = i * 2; b.receive(JSON.parse(JSON.stringify(a.pack([car], [], [1, 2], now, -5000))), 'a'); b.lead(now, now); b.step(0.2, now); } assert.equal(b.cars.length, 1); assert.equal(b.cars[0].up, true);
 });
+
+test('a crossing level with the street is not a kicker: your wheels stay down on to it and off again', () => {
+  const { w, B } = over([way(1, { highway: 'residential', bridge: 'yes' }, [[-20, 0], [20, 0]])], { roads: [street([[-90, 0], [-20, 0]]), street([[20, 0], [90, 0]])] }), d = B.decks[0]; assert.ok(!d.over && Math.abs(d.at(20).top - 0.05) < 1e-6);
+  for (const speed of [4, 9, 13]) { const { s, path } = ride(w, -45, 1, 45, { speed }); assert.ok(!(s.bail > 0) && s.pos.x >= 45); assert.ok(Math.max(...path.map((p) => p[1])) < 0.08, `${speed} m/s: ${Math.max(...path.map((p) => p[1]))} up`); }
+  near(w.height(0, 1, false, 0.1), 0.05, 1e-6, 'the deck'); near(w.height(-19.99, 1, false, 0.1), 0, 1e-3, 'where it starts');
+});
