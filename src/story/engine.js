@@ -3,6 +3,7 @@
 // are in chapter1.js, the glue to the game in game.js.
 import { trickMatches } from '../daily.js';
 import { track, at } from '../drive.js';
+import { rounded } from './chalk.js';
 
 // ---------- what a step can ask for ----------
 //   talk   { who }                       speak to somebody
@@ -10,6 +11,7 @@ import { track, at } from '../drive.js';
 //   get    { items: [[x, z], ...] }      pick things up, any order
 //   gates  { pts: [[x, z, r?, y?]...] }  through each in turn (fly: true checks the height too)
 //   race   { pts, rival: { who, v } }    the same, before the rival gets to the end
+//   follow { pts, lead: { who, v }, r, lose }  stay within r metres of somebody all the way (out of reach for `lose` s: they're gone)
 //   trick  { list: [name...] | name, n } land each once, or one of them n times
 //   line   { count | points }            one banked line
 //   score  { n }                         points banked since the step began
@@ -19,8 +21,9 @@ import { track, at } from '../drive.js';
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
+  '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i,
 };
-export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip' };
+export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant' };
 export function meets(trick, goal) {
   if (goal === '@flip') return !!(trick.flips && trick.flips.length);
   const g = GROUPS[goal];
@@ -36,10 +39,15 @@ export function inZone(world, zone, p) {
 
 // A rival's place on their line t seconds after the start: up to speed over the first 1.5 s, then steady.
 export function rivalAt(tr, v, t) {
-  const s = t <= 0 ? 0 : t < 1.5 ? (v * t * t) / 3 : v * (t - 0.75), d = Math.min(tr.len, s);
-  const p = at(tr, d), a = at(tr, Math.max(0, d - 1.6)), b = at(tr, Math.min(tr.len, d + 1.6));
-  return { x: p.x, z: p.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), v: s >= tr.len ? 0 : t < 1.5 ? (v * t) / 1.5 : v, done: s >= tr.len };
+  const s = t <= 0 ? 0 : t < 1.5 ? (v * t * t) / 3 : v * (t - 0.75);
+  return onLine(tr, s, t < 1.5 ? (v * t) / 1.5 : v);
 }
+function onLine(tr, s, v) {
+  const d = Math.min(tr.len, s), p = at(tr, d), a = at(tr, Math.max(0, d - 1.6)), b = at(tr, Math.min(tr.len, d + 1.6));
+  return { x: p.x, z: p.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), v: s >= tr.len ? 0 : v, done: s >= tr.len };
+}
+// Somebody you follow: AHEAD metres in front at the start, and they ease off when you drop back
+export const AHEAD = 6, EASE_OFF = 0.55;
 // how long a rival takes over the whole line
 export const rivalTime = (tr, v) => tr.len / v + 0.75;
 
@@ -70,8 +78,17 @@ export class Run {
   begin() {
     const st = this.st;
     this.t = 0; this.n = 0; this.got = []; this.why = null; this.live = !st.start; this.over = false;
-    this.track = st.type === 'race' ? track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]) : null;
+    this.track = st.type === 'race' ? track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]) : st.type === 'follow' ? track(rounded([[st.start.x, st.start.z], ...st.pts])) : null;
+    this.d = AHEAD; this.v = 0; this.far = 0;
   }
+  // whoever rides this step ahead of you or against you: { who, x, z, yaw, v }, or null
+  rider() {
+    const st = this.st;
+    if (st.type === 'race') return { who: st.rival.who, ...rivalAt(this.track, st.rival.v, this.live ? this.t : 0) };
+    return st.type === 'follow' ? { who: st.lead.who, ...onLine(this.track, this.d, this.v) } : null;
+  }
+  // out of their reach: the seconds left to get back to them, else null
+  get losing() { return this.st.type === 'follow' && this.far > 0 ? Math.max(0, this.st.lose - this.far) : null; }
   next() {
     this.total += this.t;
     if (this.i + 1 >= this.m.stages.length) { this.over = true; return 'done'; }
@@ -121,6 +138,13 @@ export class Run {
       if (near(q, q[2] || GATE_R) && (q[3] === undefined || Math.abs(p.y + 1 - q[3]) < 4)) return ++this.n >= st.pts.length ? this.next() : 'tick';
       if (st.type === 'race' && rivalAt(this.track, st.rival.v, this.t).done) return this.fail('beaten');
     }
+    if (st.type === 'follow') {
+      const q = this.rider(), gap = Math.hypot(p.x - q.x, p.z - q.z), slack = st.r * 0.55, k = gap < slack ? 1 : Math.max(EASE_OFF, 1 - (gap - slack) / st.r), v = st.lead.v * k;
+      this.v += Math.max(-3 * dt, Math.min(3 * dt, v - this.v)); this.d = Math.min(this.track.len, this.d + this.v * dt);
+      this.far = gap > st.r ? this.far + dt : Math.max(0, this.far - 2 * dt);
+      if (this.far >= st.lose) return this.fail('lost');
+      if (this.d >= this.track.len && gap < st.r * 0.6) return this.next();
+    }
     if (st.time && this.t >= st.time) return this.fail('late');
     return null;
   }
@@ -131,6 +155,7 @@ export class Run {
     if (st.type === 'talk') return places(st.who);
     if (st.type === 'go') return q(st.to);
     if (st.type === 'gates' || st.type === 'race') return q(st.pts[Math.min(this.n, st.pts.length - 1)]);
+    if (st.type === 'follow') return this.rider();
     if (st.type === 'get') return st.items.filter((_, i) => !this.got.includes(i)).map(q).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
     return null;
   }
@@ -140,6 +165,7 @@ export class Run {
     if (st.type === 'trick') { const of = st.list ? st.list.length : st.n || 1; return of > 1 ? `${st.list ? this.got.length : this.n}/${of}` : ''; }
     if (st.type === 'get') return st.items.length > 1 ? `${this.got.length}/${st.items.length}` : '';
     if (st.type === 'gates' || st.type === 'race') return `${this.n}/${st.pts.length}`;
+    if (st.type === 'follow') return `${Math.floor(100 * this.d / this.track.len)}%`;
     if (st.type === 'score') return `${fmt(this.n)} / ${fmt(st.n)}`;
     if (st.type === 'air') return (st.n || 1) > 1 ? `${this.n}/${st.n}` : '';
     return '';

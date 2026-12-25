@@ -12,7 +12,7 @@ export const OVER = {
   gap: 2, air: 0.25,       // the shortest gap; and the shortest flight worth looking at, s
 };
 const THINGS = {
-  car: ['Over a parked car', 500], bench: ['Over a bench', 250], cafe: ['Over a café table', 350], planter: ['Over a planter', 200], tub: ['Over a flower tub', 200],
+  car: ['Over a parked car', 500], bench: ['Over a bench', 250], table: ['Over a lunch table', 350], cafe: ['Over a café table', 350], planter: ['Over a planter', 200], tub: ['Over a flower tub', 200],
   board: ['Over a sandwich board', 300], stand: ['Over a market stand', 400], rack: ['Over a bike rack', 400], news: ['Over the news boxes', 450], mail: ['Over a mailbox', 450],
 };
 export const MOVING = ['Over a moving car', 900];

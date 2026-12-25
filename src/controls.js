@@ -56,6 +56,10 @@ const M = {
   storyPool: (c) => c.touch ? 'Drop in and hold the stick up on the way down each wall for speed' : 'Drop in and hold W on the way down each wall for speed',
   storyCoping: (c) => c.touch ? 'Ride up to the lip and hold SPECIAL as you reach it' : 'Ride up to the lip and hold I as you reach it',
   storyManual: (c) => c.touch ? 'Hold GRAB on flat ground for the manual' : 'Hold K on flat ground for the manual',
+  storyStairs: (c) => c.touch ? 'Roll at the top step and let go of OLLIE just before it' : 'Roll at the top step and let go of Space just before it',
+  storyTable: (c) => c.touch ? 'Take the little ramp and let go of OLLIE at the top' : 'Take the little ramp and let go of Space at the top',
+  storyPlant: (c) => c.touch ? 'Ride up to the lip with the stick in a top corner and hold SPECIAL' : 'Ride up to the lip holding W and A, then hold I',
+  storyFoot: (c) => c.touch ? 'Hold OLLIE, hold GRAB, let go of OLLIE. Stick up or down: the other two' : 'Hold Space, hold K, let go of Space. Add W or S for the other two',
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',
 };
 export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }

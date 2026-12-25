@@ -21,7 +21,7 @@ export const CHAPTER3 = {
     shots: [
       { a: [197.5, 7.4, -149.5], b: [197.5, 5.6, -151.4], la: [197.5, 1.2, -164], lb: [197.5, 1.2, -164], you: [201.6, -164.2, 0], text: 'Skyway to Titan, in {time}. One push. No stopping.', dur: 6 },
       { a: [199.2, 1.8, -158.4], b: [198.2, 1.7, -158.6], la: [195.6, 1.3, -160.6], lb: [195.6, 1.3, -160.4], text: 'Pim checked the camera. The battery had died at the plaza. Nobody minded.', dur: 6.5 },
-      { a: [-236, 92, 238], b: [-196, 70, 196], la: [0, 0, 0], lb: [10, 0, -10], text: 'Five friends drew a single line across a whole city. It took six to skate it.', dur: 8, title: '<small>The end</small>Kickline' },
+      { a: [-236, 92, 238], b: [-196, 70, 196], la: [0, 0, 0], lb: [10, 0, -10], text: 'Five friends drew a single line across a whole city. It took six to skate it.', dur: 8, title: '<small>The end</small>Of the line' },
     ],
     card: 'The Kickline deck is in your Locker. The whole line is yours now: skate it again from the map whenever you like.',
   },

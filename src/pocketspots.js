@@ -52,7 +52,7 @@ export class Pocket {
     if (rail) { const m = (v0 + v1) / 2; this.rail('rail', [[u - 0.7, h + HAND, m], [u, h + HAND, m], [end + TREAD / 2, HAND, m], [end + TREAD / 2 + 0.8, HAND, m]], 'hand'); }
     return end;
   }
-  bench(u, v, along = true) { const a = along ? 1 : 0.24, b = along ? 0.24 : 1; this.block(u - a, u + a, v - b, v + b, 0.46, 'plank', 'all', 0.37);
+  bench(u, v, along = true) { const a = along ? 1 : 0.24, b = along ? 0.24 : 1; this.block(u - a, u + a, v - b, v + b, 0.46, 'plank', 'all', 0.37).as('bench');
     const [x0, x1, z0, z1] = this.rect(u - a, u + a, v - b, v + b); this.look.push({ t: 'feet', x0, x1, z0, z1, h: 0.37 }); return this; }
   // a low wall of earth with something growing in it
   planter(u0, u1, v0, v1, h = 0.48, tree = false) {
@@ -61,8 +61,10 @@ export class Pocket {
     if (tree) { const [x, z] = this.at((u0 + u1) / 2, (v0 + v1) / 2); this.trees.push({ x, z, r: 1.7 }); }
     return this;
   }
+  // the block just made is something to jump over, by name (over.js)
+  as(thing) { this.features[this.features.length - 1].thing = thing; return this; }
   table(u, v) {
-    this.block(u - 0.95, u + 0.95, v - 0.38, v + 0.38, 0.74, 'plank', 'u', 0.66, 'table');
+    this.block(u - 0.95, u + 0.95, v - 0.38, v + 0.38, 0.74, 'plank', 'u', 0.66, 'table').as('table');
     for (const s of [-1, 1]) this.block(u - 0.95, u + 0.95, v + s * 0.72 - 0.14, v + s * 0.72 + 0.14, 0.44, 'plank', '', 0.38);
     const [x0, x1, z0, z1] = this.rect(u - 0.95, u + 0.95, v - 0.86, v + 0.86); this.look.push({ t: 'legs', x0, x1, z0, z1, alongX: this.turn % 2 === 0 });
     return this;

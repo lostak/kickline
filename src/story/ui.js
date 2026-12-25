@@ -29,6 +29,7 @@ body.touch #stTalk{bottom:calc(236px + var(--sab))}
 #stCine{position:fixed;inset:0;z-index:13;pointer-events:auto;cursor:pointer}#stCine::before,#stCine::after{content:"";position:absolute;left:0;right:0;height:calc(6vh + var(--sat));background:#05060c}#stCine::before{top:0}#stCine::after{bottom:0;height:calc(6vh + var(--sab))}
 #stCine p{position:absolute;left:50%;bottom:calc(6vh + 28px + var(--sab));transform:translateX(-50%);width:min(620px,86vw);text-align:center;margin:0;font:600 clamp(19px,2.6vw,25px)/1.4 Manrope;text-shadow:0 2px 14px #000,0 0 3px #000}
 #stCine h2{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);text-align:center;width:90vw;font-size:clamp(44px,9vw,84px);text-shadow:0 4px 30px rgba(0,0,0,.65)}#stCine h2 small{display:block;font:700 clamp(16px,2.2vw,20px) Manrope;color:var(--lime);margin-bottom:8px}
+#stCine.wet{background:rgba(38,50,74,.5)}
 #stCine button{position:absolute;right:calc(14px + var(--sar));top:calc(6vh + 12px + var(--sat));z-index:1}
 #stWin{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center;width:min(90vw,520px);text-shadow:0 2px 16px rgba(0,0,0,.8);transition:opacity .4s}#stWin.off{opacity:0}
 #stWin b{display:block;font:700 clamp(28px,6vw,46px)/1.05 "Chakra Petch",sans-serif;color:var(--lime)}#stWin span{font-weight:700;font-size:15px}

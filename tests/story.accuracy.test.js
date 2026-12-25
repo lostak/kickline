@@ -83,7 +83,7 @@ test('a save from Chapter One alone carries straight on into Chapter Two', () =>
   assert.equal(log.percent(two), 0); const one = log.percent(CHAPTER); assert.equal(one, Math.round(60 + 0 + 1.5));
   for (const m of two.missions) { assert.equal(log.next().id, m.id); log.finish(m.id); } assert.equal(log.percent(two), 70); assert.equal(log.percent(CHAPTER), one);
   for (const j of two.jobs) log.finish(j.id, 1); assert.equal(log.percent(two), 100);
-  assert.equal(chapterOf(log.next().id), CHAPTERS[2]); for (const m of CHAPTERS[2].missions) log.finish(m.id); assert.ok(log.finished); assert.equal(log.percent(CHAPTERS[2]), 70);
+  assert.equal(chapterOf(log.next().id), CHAPTERS[2]); for (const c of CHAPTERS.slice(2)) { assert.equal(chapterOf(log.next().id), c); for (const m of c.missions) log.finish(m.id); assert.equal(log.percent(c), 70); } assert.ok(log.finished);
 });
 test('an easier try: more time, a slower rival, a lower score, and nothing else changes', () => {
   const m = { id: 'x', medals: [1, 2, 3], stages: [{ type: 'gates', pts: [[1, 1]], time: 50, slip: 4 }, { type: 'race', pts: [[1, 1]], rival: { who: 'ines', v: 7.2 } }, { type: 'score', n: 4000, text: 'Bank 4,000 points here' }, { type: 'talk', who: 'pim' }] }, e = tuned(m, 1.2);
@@ -142,9 +142,9 @@ test('a parked van is solid while the story runs and gone after', () => {
   assert.ok(w.height(p.x, p.z) >= p.h); f.h = 0; assert.equal(w.height(p.x, p.z), was);
 });
 test('rivals race over open ground, not through walls (a pigeon clears a parked car)', () => {
-  for (const m of ALL) for (const st of m.stages) if (st.type === 'race') {
-    const tr = track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]); let y = null;
-    for (let t = 0; t < rivalTime(tr, st.rival.v); t += 0.03) { const a = rivalAt(tr, st.rival.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < (CAST[st.rival.who].bird ? 2 : 0.75), `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
+  for (const m of ALL) for (const st of m.stages) if (st.type === 'race' || st.type === 'follow') {
+    const q = new Run({ stages: [st] }), tr = q.track, who = st.rival || st.lead; let y = null;
+    for (let t = 0; t < rivalTime(tr, who.v); t += 0.03) { const a = rivalAt(tr, who.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < (CAST[who.who].bird ? 2 : 0.75), `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
   }
 });
 test('from one ring you can skate straight at the next: no building or ramp wall in between', () => {
@@ -174,7 +174,7 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
   }
   for (const c of CHAPTERS) {
     assert.ok(c.missions.at(-1).finale && c.missions.filter((m) => m.finale).length === 1); assert.ok(STORY_GEAR.some((g) => g.id === JOB_GEAR[c.id]));
-    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (const v of [q.a, q.b]) assert.ok(v[1] > world.height(v[0], v[2]) + 0.3, 'the camera is above ground: ' + q.text); }
+    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (let i = 0; i <= 20; i++) { const v = q.a.map((c, k) => c + (q.b[k] - c) * i / 20); assert.ok(v[1] > world.height(v[0], v[2]) + 0.3, 'the camera is above ground, all the way: ' + q.text); } }
   }
   for (const c of Object.values(CAST)) speech.push(...c.idle);
   assert.equal(new Set(STORY_GEAR.map((g) => g.id)).size, STORY_GEAR.length);
