@@ -33,6 +33,7 @@ import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { footNet, pavement, People, bump } from './people.js';
 import { makeBlocker } from './canopy.js';
+import { corners as footprint } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
 import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
@@ -987,11 +988,16 @@ function meetStreet(dt, inp, C, F) {
   if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
   handle(knock(s, c.v > 2 ? `Hit by a ${c.bus ? 'bus' : 'car'}` : `Ran into a ${c.bus ? 'bus' : 'car'}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
+// where people wait for a bus, and what stands in the way there
+function waiting(geo) {
+  const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop').map(footprint) });
+  return { poles, free: (x, z) => !solid(x, z) };
+}
 function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high); return; }
   const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
   const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
-  folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos });
+  folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos, ...waiting(geo) });
   scene.setPeople(FOLK.high);
 }
 // Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)

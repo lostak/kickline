@@ -104,9 +104,15 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     const way = /^(yes|1)$/.test((r.r.tags || {}).oneway || '') || r.d < 1 ? (left ? -1 : 1) : r.side, ox = -r.dz * way, oz = r.dx * way; if (!(r.r.walk && (way > 0 ? r.r.walk.right : r.r.walk.left))) continue;
     const go = left ? -way : way, dx = r.dx * go, dz = r.dz * go, yaw = Math.atan2(ox, oz), D = r.r.hw + CURB_GAP + KIT.busstop.d / 2;       // (dx, dz: the way the buses go on that side)
     if (out.some((q) => q.t === 'busstop' && Math.hypot(q.x - p.x, q.z - p.z) < 25 && Math.sin(q.yaw) * ox + Math.cos(q.yaw) * oz > 0)) continue;
-    for (const m of [0, 3, -3, 6, -6, 9, -9]) { const x = r.x + dx * m, z = r.z + dz * m; if (!put('busstop', x + ox * D, z + oz * D, yaw, pick(Math.round(p.x * 7 + p.z), 53))) continue; const E = r.r.hw + LANE + CLEAR + 0.02 + KIT.shelter.d / 2; for (const b of [2.6, 4.2, -2.6]) if (put('shelter', x + ox * E - dx * b, z + oz * E - dz * b, yaw + Math.PI, 0.5)) break; break; }
+    for (const m of [0, 3, -3, 6, -6, 9, -9]) { const x = r.x + dx * m, z = r.z + dz * m; if (!put('busstop', x + ox * D, z + oz * D, yaw, pick(Math.round(p.x * 7 + p.z), 53))) continue; const pole = out[out.length - 1]; pole.left = left; pole.shelter = null; const E = r.r.hw + LANE + CLEAR + 0.02 + KIT.shelter.d / 2; for (const b of [2.6, 4.2, -2.6]) if (put('shelter', x + ox * E - dx * b, z + oz * E - dz * b, yaw + Math.PI, 0.5)) { pole.shelter = b; break; } break; }
   }
   return out;
+}
+
+// Where people on foot stand: as `height` says, but on the sidewalk under a shelter's roof, not on top of it
+export function footing(items, height, bare) {
+  const S = (items || []).filter((q) => q.t === 'shelter').map((q) => ({ x: q.x, z: q.z, up: q.up || 0, c: Math.cos(q.yaw), s: Math.sin(q.yaw) })), W = KIT.shelter.w / 2 + 0.1, D = KIT.shelter.d / 2 + 0.2;
+  return (x, z) => { for (const q of S) { const ex = x - q.x, ez = z - q.z; if (Math.abs(ex) < 2.5 && Math.abs(ez) < 2.5 && Math.abs(ex * q.c - ez * q.s) < W && Math.abs(ex * q.s + ez * q.c) < D) return bare(x, z) + q.up; } return height(x, z); };
 }
 
 // What the board and the rider meet: { features, rails }. lift(x, z): how much paving there is on the bare ground

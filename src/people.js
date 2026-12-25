@@ -11,6 +11,7 @@ import { offset, track, at } from './drive.js';
 import { SIDEWALK_W } from './streets.js';
 import { pathPieces } from './paths.js';
 import { signalPhase } from './streetscape.js';
+import { makeStops, fillStops, maybeWait, seat, aboard, stepTrip, endTrip, TRIP } from './riders.js';
 
 export const LANE = SIDEWALK_W * 0.52;       // how far from the curb people walk, metres
 export const STRIDE = 1.42;                  // two steps, metres, at a normal stroll
@@ -83,18 +84,19 @@ export function personLook(seed, i) {
 export const pavement = (streets) => makeBlocker({ polys: (streets || []).filter((q) => q.kind === 'sidewalk' || q.kind === 'ramp' || q.kind === 'driveway').map((q) => q.pts) });
 
 export class People {
-  constructor(net, { count = 24, seed = 1, focus = { x: 0, z: 0 } } = {}) {
-    this.net = net; this.seed = seed >>> 0; this.rand = rng(seed); this.focus = focus; this.folk = [];
+  constructor(net, { count = 24, seed = 1, focus = { x: 0, z: 0 }, poles = [], free } = {}) {
+    this.stops = makeStops(poles, free); this.net = net; this.seed = seed >>> 0; this.rand = rng(seed); this.focus = focus; this.folk = [];
     let near = 0; for (const p of net.paths) for (let s = 3; s < p.tr.len; s += 6) { const q = at(p.tr, s); if (Math.hypot(q.x - focus.x, q.z - focus.z) < KEEP) near += 6; }
     const n = Math.min(count, Math.floor(near / 22));
     for (let i = 0; i < n; i++) { const w = this.make(this.folk.length); if (this.place(w, 6)) this.folk.push(w); }
+    fillStops(this);
   }
   make(i) {
-    const r = this.rand; return { ...personLook(this.seed, i), x: 0, z: 0, dx: 0, dz: 1, v: 0, phase: r() * 6.28, amp: 0, alarm: 0, lat: 0, home: (r() - 0.5) * 0.7, side: 0, hop: null, wait: 0 };
+    const r = this.rand; return { ...personLook(this.seed, i), x: 0, z: 0, dx: 0, dz: 1, v: 0, phase: r() * 6.28, amp: 0, alarm: 0, lat: 0, home: (r() - 0.5) * 0.7, side: 0, hop: null, wait: 0, trip: null, past: null };
   }
   // carry on with somebody else's people (net/street.js) from where they are
   adopt(folk, seed) {
-    this.seed = seed; this.folk = [];
+    this.seed = seed; for (const w of this.folk) endTrip(w); this.folk = [];
     folk.forEach((q) => {
       const w = this.make(q.id); let best = null, bd = 1.8;
       for (const p of this.net.paths) { const a = p.tr.pts[0], b = p.tr.pts[p.tr.pts.length - 1]; if (Math.min(Math.hypot(a.x - q.x, a.z - q.z), Math.hypot(b.x - q.x, b.z - q.z)) > p.tr.len) continue; for (let s = 0.5; s < p.tr.len; s++) { const c = at(p.tr, s), d = Math.hypot(c.x - q.x, c.z - q.z); if (d < bd) { bd = d; best = { p, s, c }; } } }
@@ -105,7 +107,7 @@ export class People {
     });
   }
   place(w, clear) {
-    const f = this.focus, r = this.rand;
+    const f = this.focus, r = this.rand; endTrip(w);
     for (let k = 0; k < 60; k++) {
       const p = this.net.paths[Math.floor(r() * this.net.paths.length)]; if (!p) return false;
       const s = r() * p.tr.len, q = at(p.tr, s), d = Math.hypot(q.x - f.x, q.z - f.z);
@@ -143,7 +145,10 @@ export class People {
   step(dt, { t = 0, riders = [], cars = [], focus = this.focus } = {}) {
     this.focus = focus; dt = Math.min(0.1, dt); if (!(dt > 0)) return;
     for (const w of this.folk) {
-      if (Math.hypot(w.x - focus.x, w.z - focus.z) > KEEP) { this.place(w, NEAR); continue; }
+      // (out of sight: somebody else turns up nearer by. Those on a bus ride on for a while)
+      if (Math.hypot(w.x - focus.x, w.z - focus.z) > KEEP && !(w.trip && w.trip.at === 'ride' && w.trip.t < 90)) { if (!(this.stops.length && this.rand() < 0.5 && (aboard(this, w, cars) || seat(this, w, NEAR, KEEP - 8)))) this.place(w, NEAR); continue; }
+      if (this.stops.length && !w.trip) maybeWait(this, w);
+      if (w.trip) { if (!stepTrip(this, w, dt, { cars, riders })) this.place(w, NEAR); continue; }
       let want = w.pace, dodge = 0;
       if (w.hop && !w.hop.go) { want = 0; w.wait += dt; if (w.wait > 0.6 && this.mayCross(w, t, cars)) w.hop.go = true; else if (w.wait > 25) { w.hop = null; w.dir *= -1; w.wait = 0; } }
       else if (w.hop && w.hop.cross) want = w.pace * 1.15;
