@@ -582,7 +582,12 @@ const NIGHT_SKY_GLSL = `
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : crownGeometry(0, 3)));
+const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
 const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'pine' ? pineShape : broadShape)(farCrown(kind)));
+const wearLeaves = (S) => {
+  const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
+  return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind)));
+};
 // every drawn set of trees, whole or cut into pieces (cells.js)
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(...(o.userData.cut ? o.children : [o])); return out; };
 
@@ -623,7 +628,7 @@ export class Scene3D {
     this.build();
     this.L = null;
     this.cells = new Cells();
-    setTimeout(warmFacade, 60); if (settings.quality !== 'low') setTimeout(() => warmLeaves(() => { nearCrown('broad'); nearCrown('pine'); }), 90);
+    setTimeout(warmFacade, 60);
     this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
     if (settings && settings.shadowCopy) { this.shadowCache.byDraw = settings.shadowCopy === 'draw'; this.shadowCache.enabled = settings.shadowCopy !== 'off'; }
@@ -666,9 +671,9 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    this.leaves = null; NEAR_U.value.set(0, 0);
+    this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false;
+    this.townSteps = null; this.townDue = false; this.opening = true;
     this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -711,6 +716,7 @@ export class Scene3D {
     // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
     this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
     this.applySettings(this.settings);
+    this.opening = false;
   }
 
   // Sky, light and shadows from the real sun over the real place; refreshed once a minute while you play.
@@ -1221,12 +1227,23 @@ export class Scene3D {
       else if (kind === 'pine') col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06);
       else col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09);
     }).receiveShadow = ring === 0;
-    // the ones near you wear leaves
-    const swap = SWAP[this.settings.quality] || 0;
-    if (!swap) return;
+    // the ones near you wear leaves: at once if those have been painted, else a little a frame once you are in (growLeaves)
+    if (!SWAP[this.settings.quality]) return;
     if (this.leaves && this.leaves.level === this.L) return this.leaves.stale();
-    const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
-    this.leaves = new Leaves(this.L, swap, { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(this.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind));
+    if (this.leafSteps) return;
+    if ((!this.opening && !this.townSteps) || leavesMade()) return void wearLeaves(this);
+    this.leafSteps = [() => warmLeaves(3), () => nearCrown('broad'), () => nearCrown('pine'), () => {
+      const v = wearLeaves(this); v.waiting = true; for (const { o } of v.sets) lampAll(o);
+      this.compileLate(v.sets.map((q) => q.o)).then(() => v.show()); return true;
+    }];
+  }
+  growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
+  // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
+  compileLate(list) {
+    const R = this.renderer, was = R.getRenderTarget(), seen = list.map((o) => o.visible); let p;
+    for (const o of list) o.visible = true;
+    try { if (this.post) R.setRenderTarget(this.post.main); p = Promise.all(list.map((o) => R.compileAsync(o, this.camera, this.scene))); } catch { p = Promise.resolve(); } finally { R.setRenderTarget(was); list.forEach((o, i) => { o.visible = seen[i]; }); }
+    return p.catch(() => {});
   }
   // the paths arrived after the trees: the ones standing on the paving step to its edge, crown and all
   parkTrees(paths) {
@@ -1300,7 +1317,9 @@ export class Scene3D {
   }
   // how lit the lamps are, 0 by day to 1 at night
   setLamps(k) {
-    if (k > 0 && this.lampField) { setLightField(this.lampField()); this.lampField = null; }
+    // (opening a park at night doesn't wait for it: the pools of light come up a few frames in, with the sidewalks)
+    const light = () => { if (this.lampField) { setLightField(this.lampField()); this.lampField = null; } };
+    if (k > 0 && this.lampField) { if (this.opening) (this.townSteps || (this.townSteps = [])).push(light); else light(); }
     LAMPS.k.value = this.isCity && !this.townLit ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }
@@ -2126,6 +2145,7 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
+    else if (this.leafSteps) this.growLeaves();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
