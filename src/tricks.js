@@ -99,6 +99,14 @@ export const GRIND_SPECIALS = {
   l: { name: 'Salad Grind', pts: 700 }, r: { name: 'Willy Grind', pts: 700 },
 };
 export const MANUALS = { n: { name: 'Manual', pts: 200 }, u: { name: 'Nose Manual', pts: 250 } };
+// Flatland: what a manual can turn into (flatland.js). wob: how much harder it is to hold than a manual; drag: m/s² the board scrapes off
+export const FLATS = {
+  n: { name: 'One-Foot Manual', pts: 350, wob: 1.15, drag: 0 }, u: { name: 'Casper', pts: 700, wob: 0.95, drag: 1.5 },
+  d: { name: 'Railstand', pts: 600, wob: 0.85, drag: 1.5 }, l: { name: 'Handstand', pts: 900, wob: 1.3, drag: 0 },
+  r: { name: 'Space Walk', pts: 550, wob: 1.2, drag: 0.4 },
+};
+export const PIVOT = { name: 'Pivot', pts: 200 };                    // round on two wheels without putting the others down
+export const CAVEMAN = { name: 'Caveman', pts: 300 }, ACID_DROP = { name: 'Acid Drop', pts: 450, from: 1.2 };   // off your feet onto the board in mid-air; `from`: m you have to drop for the second
 export const LIPS = {
   n: { name: 'Rock to Fakie', pts: 400 }, u: { name: 'Nose Stall', pts: 350 }, d: { name: 'Tail Stall', pts: 300 },
   l: { name: 'Disaster', pts: 500 }, r: { name: 'Blunt to Fakie', pts: 600 },
@@ -196,9 +204,11 @@ export function scoreAir(air, height, landing = '') {
   let name = [spinName, flips].filter(Boolean).join(' ');
   if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : bone ? grabName : `${grabName} Grab`;
   if (bone) { name = name ? `${jump.name} ${name}` : jump.name; pts += jump.pts; }
+  const cave = air.cave ? (air.startY - (air.endY ?? air.startY) >= ACID_DROP.from ? ACID_DROP : CAVEMAN) : null;
+  if (cave) { name = name ? `${cave.name} ${name}` : cave.name; pts += cave.pts; }
   if (!name) name = air.vert ? 'Air' : air.popped ? (stance === 'Nollie' ? 'Nollie' : stance ? stance + ' Ollie' : 'Ollie') : 'Drop';
   else if (stance && !/Cab/.test(name)) name = stance + ' ' + name;
-  const trick = !!(deg || flips || grabName || bone);
+  const trick = !!(deg || flips || grabName || bone || cave);
   if (stance && trick) pts *= STANCE_BONUS[stance];
   if (!pts && !air.popped && air.t < 0.5) return null;   // tiny drops are not tricks
   // a plain ollie is worth at least 100 (a drop 60): the air-time bonus only ever adds to that,
@@ -236,6 +246,9 @@ export function moveBook() {
   for (const k of DIRS) add('Slides (land across a rail)', d(k) + 'land', SLIDES[k]);
   add('Manuals (on the ground)', 'hold K', MANUALS.n);
   add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
+  for (const k of DIRS) add('Flatland (hold a manual, then press)', d(k) + 'I', FLATS[k]);
+  add('Flatland (hold a manual, then press)', 'L', PIVOT);
+  rows.push({ group: 'Flatland (hold a manual, then press)', input: 'J', name: 'Swap ends: manual to nose manual and back', pts: 0 });
   for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
   for (const k of DIAGS) add('Handplants (hold two directions and I at the coping)', `${DIAG_KEYS[k]} + I`, PLANTS[k]);
   add('Reverts', 'L right after a vert landing', REVERT);
@@ -248,6 +261,8 @@ export function moveBook() {
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then W + K', NO_COMPLY);
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then S + K', FASTPLANT);
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then A or D + K', HIPPIE);
+  add('On foot', 'hop, then Space or E in the air: jump on the board', CAVEMAN);
+  add('On foot', 'the same off something high', ACID_DROP);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });
@@ -273,12 +288,13 @@ export class ComboTracker {
   get value() { return this.base * this.mult; }
   get label() { return this.tricks.map((t) => t.name).join(' + '); }
 
+  // opts.once: worth something the first time in a combo and nothing after (going round and round a manual)
   // opts.ground: a trick done rolling on the ground (powerslide) links into the combo but doesn't
   // restart the combo clock, so the line still banks COMBO_WINDOW after your last real trick
   // A combo takes one of each ground trick: a second powerslide in the same line adds nothing.
   add(trick, opts = {}) {
     if (!trick) return null;
-    if (opts.ground && this.tricks.some((t) => t.name === trick.name)) return null;
+    if ((opts.ground || opts.once) && this.tricks.some((t) => t.name === trick.name)) return null;
     // repeats inside one combo are worth less
     const reps = this.tricks.filter((t) => t.name === trick.name).length;
     const t = { ...trick, points: Math.round(trick.points * Math.pow(0.5, reps)) };

@@ -707,18 +707,21 @@ function handle(evs) {
       case 'flip': sound.flick(); break;
       case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); cleared(ev); break;
       case 'grindStart': flight.stop();
-        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0, endY: s.pos.y }, ev.height), { approach: true });
         if (s.grind && s.grind.rail.id >= 0) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) { addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); if (ev.on >= 0) combo.onRail(ev.on); } break;
       case 'wallStart': flight.stop();
-        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
+        if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0, endY: s.pos.y }, ev.height), { approach: true });
         g.live = ev.name; sound.clack(); break;
       case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'wallPlant': addTrick({ name: ev.name, points: Math.round(ev.pts * (1 + 0.5 * (ev.nth - 1))) }); sound.stall(); chase.kick(3); break;
       case 'plantOff': sound.pop(); break;
       case 'over': addTrick({ name: ev.name, points: ev.pts }); break;
-      case 'manualStart': g.live = ev.name; combo.hold = true; break;
-      case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
+      case 'manualStart': g.live = ev.name; combo.hold = true;
+        if (ev.link) sound.clack(); else flatTip(); break;
+      case 'pivot': addTrick({ name: ev.name, points: ev.pts }, { once: true }); sound.clack(); break;
+      case 'caveman': sound.pop(); break;
+      case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts), ev.flat || ev.link ? { once: true } : undefined); break;
       case 'lipStart': g.live = ev.name; combo.hold = true; sound.stall(); break;
       case 'lipEnd': g.live = null; combo.hold = false; addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'revert': addTrick({ name: REVERT.name, points: REVERT.pts }); sound.pop(); break;
@@ -830,7 +833,7 @@ function refreshData() {
 let walkUI = false;
 function toggleWalk() {
   if (g.view !== 'play' || !s || !level || g.replay || anyModal()) return;
-  if (s.walk) { if (endWalk(level.world, s)) { chase.kick(0.6); } return; }
+  if (s.walk) { const up = s.walk.air; if (endWalk(level.world, s)) { if (up) handle([{ type: 'caveman' }]); else chase.kick(0.6); } return; }
   if (!canStepOff(s)) { toast(s.grounded ? 'Finish the trick first' : 'Land first, then step off'); return; }
   startWalk(level.world, s);
   if (!store.get('walkHint', false)) { store.set('walkHint', true); toast(msg('walkHint', CTL), 'good', 3500); }
@@ -839,6 +842,17 @@ function setWalkUI(on) {
   walkUI = on;
   document.body.classList.toggle('onfoot', on);
   for (const b of document.querySelectorAll('#tbtns [data-walk]')) b.textContent = on ? b.dataset.walk : b.dataset.ride;
+}
+// In a manual the trick buttons do other things (flatland.js), so on a phone they say so while it lasts
+let flatUI = false;
+function setFlatUI(on) {
+  flatUI = on;
+  for (const b of document.querySelectorAll('#tbtns [data-flat]')) { if (!b.dataset.name) b.dataset.name = b.textContent; b.textContent = on ? b.dataset.flat : b.dataset.name; }
+}
+// ...and the first few times, what they do
+function flatTip() {
+  const n = store.get('flatTip', 0); if (n >= 3 || (tut && !tut.done) || (story && story.run)) return;
+  store.set('flatTip', n + 1); toast(msg('flatTip', CTL), 'good', 3600);
 }
 function focusSearch() {
   closeAll();
@@ -1824,6 +1838,7 @@ function frame(now) {
       if (firstTip && g.time - g.tipT > TIP_SECS) tipOff();
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
       if (!!s.walk !== walkUI) setWalkUI(!!s.walk);
+      if (isTouch && !!s.manual !== flatUI) setFlatUI(!!s.manual);
       progTick(dt);
       stillView = view;
     } else {

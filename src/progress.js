@@ -25,6 +25,8 @@ export const ACHIEVEMENTS = [
   A('grind-60', 'Minute on Metal', 'Grind for 60 seconds in total.', 'grindTime', 60, 300, 'wheels-gold'),
   A('grind-500', 'Rail Rat', 'Land 500 grinds.', 'grinds', 500, 900, 'hoodie-rust'),
   A('manual-30', 'Balance', 'Manual for 30 seconds in total.', 'manualTime', 30, 250),
+  A('flat-10', 'Flatlander', 'Do 10 flatland tricks: get into a manual and go from there.', 'flats', 10, 250),
+  A('flat-250', 'Parking Lot Legend', 'Do 250 flatland tricks.', 'flats', 250, 900),
   A('grab-50', 'Grabby', 'Land 50 grabs.', 'grabs', 50, 300, 'hat-cap'),
   A('spin-540', 'Five-Forty', 'Land a 540 or bigger.', 'bestSpin', 540, 400),
   A('spin-900', 'The Nine', 'Land a 900.', 'bestSpin', 900, 1500, 'deck-nine'),
@@ -61,7 +63,7 @@ export const ACHIEVEMENTS = [
   A('owned-8', 'Own the Block', 'Make 8 street spots yours.', 'owned', 8, 1500, 'deck-brick'),
   A('book-20', 'Bag of Tricks', 'Land 20 different tricks from the trick book.', 'book', 20, 300),
   A('book-45', 'Deep Bag', 'Land 45 different tricks from the trick book.', 'book', 45, 900, 'pants-ink'),
-  A('book-69', 'Every Trick in the Book', 'Land all 73 tricks in the trick book.', 'book', 73, 3000, 'deck-book'),
+  A('book-69', 'Every Trick in the Book', 'Land all 81 tricks in the trick book.', 'book', 81, 3000, 'deck-book'),
   A('stairs-7', 'Down a Seven', 'Clear 7 stairs in one go.', 'bestStairs', 7, 400),
   A('stairs-12', 'El Toro Dreams', 'Clear 12 stairs in one go.', 'bestStairs', 12, 1000),
   A('cars-1', 'Hood Ornament', 'Jump over a car.', 'cars', 1, 300),
@@ -148,7 +150,7 @@ export const SELF = [
 export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white', skin: 'skin-4', hair: 'hair-short', dye: 'dye-black' };
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
-const COUNTERS = ['spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
+const COUNTERS = ['flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
 const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive'];
 
 export function freshProgress() {
@@ -366,7 +368,8 @@ export class Progress {
       }
       case 'grindStart': this.add('grinds'); break;
       case 'grindEnd': if (ev.time) this.add('grindTime', ev.time); break;
-      case 'manualEnd': if (ev.time) this.add('manualTime', ev.time); break;
+      case 'manualEnd': if (ev.time) this.add('manualTime', ev.time); if (ev.flat && ev.clean && ev.time > 0.3) this.add('flats'); break;
+      case 'pivot': this.add('flats'); break;
       case 'slideStart': this.add('slides'); break;
       case 'pump': this.add('pumps'); break;
       case 'bail': this.add('bails'); break;

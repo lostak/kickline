@@ -155,7 +155,7 @@ body.touch #tools kbd{display:none}
 body.touch .keyonly{display:none}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
 /* portrait phones: the session pill sits under the place card, left of the tool column, and the run clock steps down to make room (it used to sit across the clock) */
-@media (orientation:portrait){body.touch #crewTag{top:calc(82px + var(--sat));max-width:calc(100vw - 92px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.touch #hud:has(#crewTag:not(.hide)) .tc{top:calc(112px + var(--sat))}body.touch #reactBar{top:calc(112px + var(--sat))}body.touch #rbList{max-width:calc(100vw - 136px - var(--sal) - var(--sar))}}
+@media (orientation:portrait){body.touch #hud #meters,body.touch #meters{bottom:calc(224px + var(--sab))}body.touch #crewTag{top:calc(82px + var(--sat));max-width:calc(100vw - 92px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.touch #hud:has(#crewTag:not(.hide)) .tc{top:calc(112px + var(--sat))}body.touch #reactBar{top:calc(112px + var(--sat))}body.touch #rbList{max-width:calc(100vw - 136px - var(--sal) - var(--sar))}}
 /* landscape phones: one scrolling row of reactions and phrases, clear of the stick below */
 @media (orientation:landscape) and (max-height:500px){body.touch #rbList{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:calc(100vw - 400px - var(--sal) - var(--sar))}body.touch #rbList::-webkit-scrollbar{display:none}body.touch #rbList button{flex:none}}
 body.touch #stick{width:128px;height:128px;left:calc(16px + var(--sal))}
@@ -449,7 +449,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 <div id="touch" class="hide">
   <div id="stick"><div id="knob"></div></div>
   <div id="tbtns">
-    <button data-k="flip">FLIP</button><button data-k="shove">SHOVE</button><button data-k="special">SPECIAL</button>
+    <button data-k="flip" data-flat="SWAP">FLIP</button><button data-k="shove" data-flat="PIVOT">SHOVE</button><button data-k="special" data-flat="POSE">SPECIAL</button>
     <button data-k="grab">GRAB</button><button data-k="slide" data-ride="SLIDE" data-walk="RUN">SLIDE</button><button data-k="walk" data-ride="WALK" data-walk="RIDE" title="Get off your board and walk (E)">WALK</button><button data-k="ollie" class="ol" data-ride="OLLIE" data-walk="HOP">OLLIE</button>
   </div>
 </div>

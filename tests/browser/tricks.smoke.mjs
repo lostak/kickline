@@ -32,7 +32,7 @@ try {
   await wait(page, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.level.spot.id === 'harbor-plaza');
   // the keys are pressed from inside the page, by where the rider is: this machine draws a few frames a second
   await page.evaluate(() => {
-    const K = window.__kickline; window.key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.slice(-1).toLowerCase(), bubbles: true }));
+    const K = window.K0 = window.__kickline; window.key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code === 'Space' ? ' ' : code.slice(-1).toLowerCase(), bubbles: true }));
     window.put = (x, z, yaw, v) => { const s = K.s; K.combo.reset(); Object.assign(s, { grounded: true, air: null, grind: null, manual: null, lip: null, bail: 0, flip: null, yaw, pos: { x, y: K.world.height(x, z), z }, vel: { x: Math.sin(yaw) * v, y: 0, z: Math.cos(yaw) * v } }); };
     window.drive = (f) => { const go = () => { if (f(K.s) !== true) requestAnimationFrame(go); }; go(); };
   });
@@ -42,7 +42,7 @@ try {
   assert.ok(A.bail <= 0 && A.tricks.some(([n]) => /Kickflip/.test(n)) && A.tricks.some(([n, p]) => n === 'Down 5 stairs' && p === 480), JSON.stringify(A)); assert.ok(A.book.includes('Kickflip')); assert.equal(A.stairs, 5); assert.match(A.toast, /New trick: Kickflip/);
   const list = await page.evaluate(() => { const m = document.getElementById('moves'); m.classList.remove('hide'); const r = { count: document.getElementById('moveCount').textContent, got: [...document.querySelectorAll('#moveList tr.got td:first-child')].map((e) => e.textContent) }; return r; });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/book.png` });
-  assert.match(list.count, /^\d+ of 73 landed$/); assert.ok(list.got.includes('Kickflip') && !list.got.includes('Heelflip'), JSON.stringify(list)); await page.evaluate(() => document.getElementById('moves').classList.add('hide'));
+  assert.match(list.count, /^\d+ of 81 landed$/); assert.ok(list.got.includes('Kickflip') && !list.got.includes('Heelflip'), JSON.stringify(list)); await page.evaluate(() => document.getElementById('moves').classList.add('hide'));
   await page.evaluate(() => { put(10, 2, Math.PI / 2, 11.5); let on = false; drive((s) => { if (!on && s.air && s.air.vert && s.vel.y < 2.5) { key('KeyW', true); key('KeyA', true); key('KeyI', true); on = true; } return on; }); });
   await wait(page, () => window.__kickline.s.lip && window.__kickline.s.lip.t > 0.7); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plant.png` });
   const B = await page.evaluate(() => { const k = window.__kickline, p = k.scene.skater.parts, V = k.scene.camera.position.clone(), y = (o) => o.getWorldPosition(V).y; const r = { lip: k.s.lip && k.s.lip.name, over: y(p.board) - y(p.legs[0].hip) }; for (const c of ['KeyI', 'KeyW', 'KeyA']) key(c, false); return r; });
@@ -76,5 +76,32 @@ try {
   await page.evaluate(() => { let k = 0; drive((s) => { if (k === 0) { key('Space', true); k = 1; } else if (k === 1 && s.prevOllie && Math.cos(s.yaw) * (s.switchStance ? -1 : 1) > 0.8) { window.face = s.yaw; key('Space', false); k = 2; } return k === 2 || s.bail > 0 || !s.grind; }); });
   await wait(page, () => !window.__kickline.s.grind); const F = await page.evaluate(() => { const k = window.__kickline; return { bail: k.s.bail, tricks: k.combo.tricks.map((t) => t.name), last: k.combo.feed[0] && k.combo.feed[0].names, book: !!k.prog.d.book['Natas Spin'] }; });
   assert.ok(F.bail <= 0 && [...F.tricks, ...(F.last || [])].some((n) => /^Natas Spin \d+$/.test(n)), JSON.stringify(F));
+  // flatland: a manual, a handstand, round on two wheels, and out; then off your feet onto the board in the air
+  await page.evaluate(() => {
+    for (const c of ['Space', 'KeyK', 'KeyI', 'KeyA']) key(c, false); put(0, 60, 0, 6); let k = 0; window.seen = []; const t = (s) => (s.manual ? s.manual.t : -1);
+    drive((s) => {
+      if (s.manual && seen.at(-1) !== s.manual.name) seen.push(s.manual.name); if (s.manual) s.manual.bal = 0;       // (somebody with perfect balance)
+      if (k === 0) { key('KeyK', true); k = 1; } else if (k === 1 && t(s) > 0.4) { key('KeyA', true); key('KeyI', true); k = 2; }
+      else if (k === 2 && s.manual && s.manual.name === 'Handstand' && t(s) > 0.9) { const P = K0.scene.skater.parts, V = K0.scene.camera.position.clone(), y = (o) => o.getWorldPosition(V).y; window.over = y(P.legs[0].foot) - y(P.arms[0].userData.hand); key('KeyL', true); key('KeyL', false); k = 3; }
+      else if (k === 3 && s.switchStance) { for (const c of ['KeyK', 'KeyI', 'KeyA']) key(c, false); k = 4; }
+      return k === 4 && !s.manual;
+    });
+  });
+  await wait(page, () => window.seen.length > 1 && !window.__kickline.s.manual); const H = await page.evaluate(() => { const k = window.__kickline; return { seen, over, tricks: [...k.combo.tricks, ...(k.combo.feed[0] ? k.combo.feed[0].names.map((name) => ({ name })) : [])].map((q) => q.name), bail: k.s.bail, flats: k.prog.stat('flats') }; });
+  assert.deepEqual(H.seen, ['Manual', 'Handstand']); assert.ok(H.over > 1.2, `feet ${H.over} m over your hands`); for (const n of ['Manual', 'Handstand', 'Pivot']) assert.ok(H.tricks.includes(n), JSON.stringify(H)); assert.ok(H.bail <= 0 && H.flats === 2, JSON.stringify(H));
+  await page.evaluate(() => { put(0, 60, 0, 3); key('KeyE', true); key('KeyE', false); let k = 0; drive((s) => { if (k === 0 && s.walk) { key('KeyW', true); key('Space', true); k = 1; } else if (k === 1 && s.walk && s.walk.air) { key('Space', false); k = 2; } else if (k === 2 && s.walk && s.walk.air) { key('Space', true); k = 3; } else if (k === 3 && !s.walk) { key('Space', false); key('KeyW', false); k = 4; } return k === 4 && s.grounded; }); });
+  await wait(page, () => window.__kickline.combo.tricks.some((t) => t.name === 'Caveman') && window.__kickline.s.grounded); assert.ok((await page.evaluate(() => window.__kickline.s.bail)) <= 0);
+  // on a phone the buttons say what they do in a manual, and only then; the words fit in them
+  const ph = await browser.newPage({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }); ph.on('pageerror', (e) => errors.push(e.stack || e.message)); await ph.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await ph.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', appQ: 3, autoRes: false, coached: true, shadows: false, traffic: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
+  await ph.goto(`${origin}/index.html?app=android#harbor-plaza`); await wait(ph, () => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded);
+  const words = () => ph.evaluate(() => [...document.querySelectorAll('#tbtns [data-flat]')].map((b) => { const r = document.createRange(); r.selectNodeContents(b); return [b.textContent, r.getBoundingClientRect().width < b.getBoundingClientRect().width - 4]; }));
+  const before = await words(); await ph.evaluate(() => { const s = window.__kickline.s; s.vel = { x: 0, y: 0, z: 5 }; Object.assign(s, { pos: { x: 0, y: window.__kickline.world.height(0, 60), z: 60 }, yaw: 0 }); document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); const hold = () => { if (s.manual) s.manual.bal = 0; if (!window.done) requestAnimationFrame(hold); }; hold(); });
+  await wait(ph, () => window.__kickline.s.manual && document.querySelector('#tbtns [data-k=special]').textContent === 'POSE'); const during = await words(); if (process.env.SHOTS) await ph.screenshot({ path: `${process.env.SHOTS}/flat-phone.png` });
+  const lap = await ph.evaluate(() => { const m = document.getElementById('bal').getBoundingClientRect(); return [...document.querySelectorAll('#tbtns button')].filter((b) => { const r = b.getBoundingClientRect(); return m.left < r.right && r.left < m.right && m.top - 4 < r.bottom && r.top < m.bottom + 4; }).map((b) => b.textContent); }); assert.deepEqual(lap, [], 'the balance bar stands clear of the buttons');
+  assert.match(await ph.evaluate(() => document.getElementById('toast').textContent), /POSE/);
+  await ph.evaluate(() => { const b = (k, t) => document.querySelector(`#tbtns [data-k=${k}]`).dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 9 })); b('grab', 'pointerup'); b('special', 'pointerdown'); }); await wait(ph, () => window.__kickline.s.manual && window.__kickline.s.manual.name === 'One-Foot Manual');
+  await ph.evaluate(() => { document.querySelector('#tbtns [data-k=special]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9 })); }); await wait(ph, () => !window.__kickline.s.manual && document.querySelector('#tbtns [data-k=special]').textContent === 'SPECIAL'); await ph.evaluate(() => { window.done = 1; });
+  assert.deepEqual(before.map((w) => w[0]), ['FLIP', 'SHOVE', 'SPECIAL']); assert.deepEqual(during, [['SWAP', true], ['PIVOT', true], ['POSE', true]]);
   assert.deepEqual(errors, [], 'no page errors'); console.log('tricks smoke ok', JSON.stringify({ ...A, ...list, ...B }));
 } finally { await browser.close(); srv.close(); }

@@ -2,7 +2,7 @@
 // hop, climb out of a pool, get back on anywhere. Bradley, Dec 20 2026: "You should also be able to
 // get off your board, sometimes it's hard to leave pools". Pure: main.js runs walkStep() instead of
 // physics.step() while s.walk is set; render.js poses the walk; tests/walk.accuracy.test.js.
-import { G } from './physics.js';
+import { G, newAir } from './physics.js';
 
 export const WALK_V = 1.9;      // m/s walking
 export const RUN_V = 4.6;       // m/s running (Shift / SLIDE held)
@@ -14,6 +14,7 @@ export const CLIMB_V = 1.6;     // m/s you rise while climbing a ledge or scramb
 export const HOP_V = 3.6;       // m/s up off the ground for a hop (~0.5 m)
 export const STRIDE = 1.1;      // m per full gait cycle (two steps), for the rider's 0.83 m legs
 export const SLOPE_MIN = 0.35;  // speed kept on the steepest walls you can scramble up (share of normal)
+export const CAVE_V = 2.8;      // m/s you roll away with, at least, when you jump onto the board in the air
 const PROBE = 0.35;             // m ahead that the feet feel for what's coming
 
 const fwd = (yaw) => ({ x: Math.sin(yaw), z: Math.cos(yaw) });
@@ -39,12 +40,24 @@ export function startWalk(world, s) {
 
 // Back on the board where you stand, rolling off at walking pace in the way you face.
 export function endWalk(world, s) {
-  if (!s.walk || s.walk.air) return false;
+  if (!s.walk) return false;
+  if (s.walk.air) return caveman(s);
   const v = Math.max(0, s.walk.v);
   s.walk = null;
   s.grounded = true; s.air = null; s.bail = 0;
   s.pos.y = world.height(s.pos.x, s.pos.z);
   s.vel = { x: Math.sin(s.yaw) * v, y: 0, z: Math.cos(s.yaw) * v };
+  return true;
+}
+
+// Caveman: in the air on foot, the board goes under you and you land on it. It is an air like any other from
+// there: flip it, grab it, come down on a rail. Off something high enough it is an acid drop (tricks.js).
+export function caveman(s) {
+  const w = s.walk; if (!w || !w.air) return false;
+  const v = Math.max(CAVE_V, w.v * 1.1), f = fwd(s.yaw);
+  s.walk = null; s.grounded = false; s.bail = 0; s.switchStance = false; s.railCooldown = 0; s.lastRail = -1; s.flipBuf = null; s.charge = 0;
+  s.vel = { x: f.x * v, y: w.vy, z: f.z * v };
+  s.air = { ...newAir(s, true, false), cave: true, startY: w.y0 === undefined ? s.pos.y : w.y0 };
   return true;
 }
 
@@ -59,12 +72,13 @@ export function walkStep(world, s, inp, dt) {
   w.v += Math.sign(dv) * Math.min(Math.abs(dv), WALK_ACC * dt);
   const f = fwd(s.yaw);
   if (w.air) {
+    if (inp.ollie && !s.prevOllie) { caveman(s); s.prevOllie = true; ev.push({ type: 'caveman' }); return ev; }
     w.vy -= g * dt;
     s.pos.x += f.x * w.v * dt; s.pos.z += f.z * w.v * dt; s.pos.y += w.vy * dt;
     const h = world.height(s.pos.x, s.pos.z);
     if (s.pos.y <= h) { s.pos.y = h; w.air = false; w.vy = 0; ev.push({ type: 'walkLand' }); }
   } else {
-    if (inp.ollie && !s.prevOllie) { w.air = true; w.vy = HOP_V; ev.push({ type: 'hop' }); }
+    if (inp.ollie && !s.prevOllie) { w.air = true; w.vy = HOP_V; w.y0 = s.pos.y; ev.push({ type: 'hop' }); }
     // what's just ahead in the way you're moving
     const dir = Math.sign(w.v) || 1;
     const ax = s.pos.x + f.x * PROBE * dir, az = s.pos.z + f.z * PROBE * dir;
@@ -90,7 +104,7 @@ export function walkStep(world, s, inp, dt) {
       if (s.pos.y >= h - 1e-6 || h - s.pos.y < 0.25) { s.pos.x = nx; s.pos.z = nz; }
     } else if (h < s.pos.y - 0.45) {
       // walked off a drop: fall, keeping your stride
-      s.pos.x = nx; s.pos.z = nz; w.air = true; w.vy = 0; w.climb = 0;
+      w.y0 = s.pos.y; s.pos.x = nx; s.pos.z = nz; w.air = true; w.vy = 0; w.climb = 0;
     } else {
       s.pos.x = nx; s.pos.z = nz; s.pos.y = h; w.climb = 0;
     }

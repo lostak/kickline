@@ -2,6 +2,7 @@
 // Pure module: step() mutates the skater state and returns gameplay events.
 import { CURB, findCurb } from './curb.js';
 import { NATAS, POST_ID, postNear, postPull, startRate, startSide, natasName } from './natas.js';
+import { FLAT, flatMove, poseNamed } from './flatland.js';
 import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS, HIPPIE_OVER } from './tricks.js';
 
 export const HEAD_ROOM = 1.8;       // m from your feet to the top of your head (what meets a deck overhead)
@@ -229,7 +230,9 @@ function groundStep(world, s, inp, dt, ev) {
   sd *= Math.exp(-14 * dt);                       // wheels grip sideways
   manualStep(s, inp, dt, ev, sp, n);
   if (s.bail > 0) return;
-  if (inp.press === 'shove' && s.time - s.lastVertLand < 0.4) {
+  const flat = !!s.manual && !inp.ollie;          // (in a manual the trick buttons are flatland's, and manualStep has had them)
+  if (flat) { /* flatland.js */ }
+  else if (inp.press === 'shove' && s.time - s.lastVertLand < 0.4) {
     s.yaw = wrapAngle(s.yaw + Math.PI); s.lastVertLand = -9;
     ev.push({ type: 'revert' });
   } else if (inp.press === 'special' && !inp.ollie && !s.manual && trySlappy(world, s, inp, ev)) return;
@@ -264,6 +267,7 @@ function groundStep(world, s, inp, dt, ev) {
     if (over) { s.powerslide = null; s.slideCool = SLIDE_COOLDOWN; ev.push({ type: 'slideEnd', name: p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: p.save ? 100 : 150 }); }
   }
   sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + 0.004 * sp * sp) * dt);
+  const drag = s.manual && s.manual.drag; if (drag && Math.abs(sp) > FLAT.slow) sp -= Math.sign(sp) * Math.min(drag * dt, Math.abs(sp) - FLAT.slow);
   // stopped: pushing always goes the way the board points, so you're back to regular
   s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : Math.abs(sp) < 0.05 ? false : s.switchStance;
   s.vel = add(scale(f, sp), scale(side, sd));
@@ -615,7 +619,7 @@ function land(world, s, h, ev, bailing) {
   s.vel = tangent(s.vel, n);
   s.grounded = true;
   s.flipBuf = null; s.lastRail = -1; s.curb = null; s.lastPost = null;
-  const a = s.air; s.air = null;
+  const a = s.air; s.air = null; if (a) a.endY = h;
   if (bailing) return;
   const f = norm(tangent(forward(s.yaw), n));
   let travel = v3(s.vel.x, 0, s.vel.z);
@@ -929,7 +933,7 @@ export function placeSkater(world, s, at) {
 }
 
 // ---------- tricks ----------
-function newAir(s, popped, vert) {
+export function newAir(s, popped, vert) {
   // fakie: rolling tail-first at takeoff (names the trick Fakie …, Half Cab, Full Cab)
   return { from: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert, fakie: !!s.switchStance };
 }
@@ -1046,15 +1050,34 @@ function manualStep(s, inp, dt, ev, sp, n) {
     return;
   }
   const m = s.manual;
+  // flatland (flatland.js): the next trick, as soon as this one has been held long enough to be one
+  if (inp.press && !inp.ollie) { m.next = { press: inp.press, dir: inp.dir }; if (!inp.grab && !inp.special) m.free = -FLAT.tap; }
+  if (m.next && m.t >= FLAT.gap) {
+    const go = flatMove(m.name, m.next.press, m.next.dir); m.next = null;
+    if (go && go.pivot) { s.yaw = wrapAngle(s.yaw + Math.PI); m.tire = (m.tire || 0) + FLAT.tire; ev.push({ type: 'pivot', name: go.pivot.name, pts: go.pivot.pts }); }
+    else if (go) {
+      endManual(s, ev, true);
+      const p = go.to; s.manual = { name: p.name, pts: p.pts, t: 0, bal: m.bal * 0.6, free: m.free, tire: (m.tire || 0) + m.t + FLAT.tire, link: (m.link || 0) + 1, wob: p.wob || 1, drag: p.drag || 0 };
+      ev.push({ type: 'manualStart', name: p.name, link: s.manual.link });
+      return;
+    }
+  }
+  // holding nothing: you have a moment to get your thumb to the next button, and nothing moves in it
+  if (!inp.grab && !inp.special) {
+    if (!m.free) m.t += dt;            // (the step you let go in still counts)
+    m.free = (m.free || 0) + dt;
+    if (inp.ollie || m.free > FLAT.grace) endManual(s, ev, true);
+    return;
+  }
+  m.free = 0;
   m.t += dt;
   const lean = (inp.push ? 1 : 0) - (inp.brake ? 1 : 0);
-  m.bal += (m.bal * 1.6 * (1 + m.t * 0.2) + Math.sin(s.time * 2.7) * 0.4) * dt - lean * 2.4 * dt;
-  if (Math.abs(m.bal) > 1) { s.manual = null; startBail(s, ev, 'Lost the manual'); return; }
-  if (!inp.grab) endManual(s, ev, true);
+  m.bal += (m.bal * 1.6 * (m.wob || 1) * (1 + (m.t + (m.tire || 0)) * 0.2) + Math.sin(s.time * 2.7) * 0.4) * dt - lean * 2.4 * dt;
+  if (Math.abs(m.bal) > 1) { s.manual = null; startBail(s, ev, `Lost the ${m.name.toLowerCase()}`); return; }
 }
 
 function endManual(s, ev, clean) {
   if (!s.manual) return;
-  ev.push({ type: 'manualEnd', name: s.manual.name, time: s.manual.t, pts: s.manual.pts, clean });
+  ev.push({ type: 'manualEnd', name: s.manual.name, time: s.manual.t, pts: s.manual.pts, clean, link: s.manual.link || 0, flat: !!poseNamed(s.manual.name) });
   s.manual = null;
 }
