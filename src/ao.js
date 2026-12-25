@@ -14,21 +14,24 @@ export function heightGrid(height, half, cell) {
   return { h, n, cell, half };
 }
 
+const all = (rows) => { let q; do q = rows.next(); while (!q.done); return q.value; };
 const DIRS = 12;
 const STEPS = [0.5, 1, 1.75, 2.75, 4, 5.5];    // metres out along each direction
 
 // Horizon-based AO per cell: for each direction, the steepest rise in reach (as an elevation angle);
 // AO = 1 - strength * mean(sin(angle)), so open flat ground is 1 and a cell hemmed in by walls on every
 // side drops toward 1 - strength. Rises far away count less (falloff), so a tower 5 m off barely shades.
-export function aoFromGrid(g, { strength = 0.75, falloff = 0.12 } = {}) {
+export const aoFromGrid = (g, o) => all(aoRows(g, o));
+/** The same a row at a time, for work done while you play: it hands over after each one, and returns the whole at the end */
+export function* aoRows(g, { strength = 0.75, falloff = 0.12 } = {}) {
   const { h, n, cell } = g;
   const out = new Float32Array(n * n);
   // the cells each direction looks at, as offsets (half a cell rounds up, whichever side of it the sine lands)
   const S = STEPS.length, oi = new Int32Array(DIRS * S), oj = new Int32Array(DIRS * S), d2 = STEPS.map((d) => d * d), w = STEPS.map((d) => 1 / (1 + falloff * d * d));
   for (let k = 0; k < DIRS; k++) { const a = (k / DIRS) * Math.PI * 2; for (let q = 0; q < S; q++) { oi[k * S + q] = Math.round((Math.cos(a) * STEPS[q]) / cell + 1e-9); oj[k * S + q] = Math.round((Math.sin(a) * STEPS[q]) / cell + 1e-9); } }
   // most of the city is open flat ground: skip every cell with nothing higher within reach
-  const top = maxFilter(h, n, Math.ceil(STEPS[STEPS.length - 1] / cell));
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+  const top = yield* maxRows(h, n, Math.ceil(STEPS[STEPS.length - 1] / cell));
+  for (let j = 0; j < n; j++) { yield; for (let i = 0; i < n; i++) {
     const c = h[j * n + i];
     if (top[j * n + i] - c < 1e-3) { out[j * n + i] = 1; continue; }
     let sum = 0;
@@ -45,13 +48,14 @@ export function aoFromGrid(g, { strength = 0.75, falloff = 0.12 } = {}) {
       sum += best;
     }
     out[j * n + i] = 1 - strength * (sum / DIRS);
-  }
+  } }
   return out;
 }
 
 // the highest value within r cells (square window), separable: along each row, then down the columns. Running
 // maxima over blocks of the window's length (van Herk), so the cost doesn't grow with r.
-export function maxFilter(a, n, r) {
+export const maxFilter = (a, n, r) => all(maxRows(a, n, r));
+export function* maxRows(a, n, r) {
   const L = 2 * r + 1, N = n + 2 * r, t = new Float32Array(a.length), o = new Float32Array(a.length);
   const v = new Float32Array(N).fill(-Infinity), fwd = new Float32Array(N), back = new Float32Array(N);
   const pass = (src, dst, at, step) => {
@@ -60,16 +64,17 @@ export function maxFilter(a, n, r) {
     for (let i = N - 1; i >= 0; i--) back[i] = (i + 1) % L && i + 1 < N && back[i + 1] > v[i] ? back[i + 1] : v[i];
     for (let i = 0; i < n; i++) { const p = back[i], q = fwd[i + L - 1]; dst[at + i * step] = p > q ? p : q; }
   };
-  for (let j = 0; j < n; j++) pass(a, t, j * n, 1);
-  for (let i = 0; i < n; i++) pass(t, o, i, n);
+  for (let j = 0; j < n; j++) { pass(a, t, j * n, 1); if (j % 32 === 31) yield; }
+  for (let i = 0; i < n; i++) { pass(t, o, i, n); if (i % 32 === 31) yield; }
   return o;
 }
 
 // a light 3x3 blur so cell edges don't show as stair steps on the ground: 1 2 1 along the rows, then the columns
-export function blur(a, n) {
+export const blur = (a, n) => all(blurRows(a, n));
+export function* blurRows(a, n) {
   const t = new Float64Array(a.length), o = new Float32Array(a.length), W = (i) => (i === 0 || i === n - 1 ? 3 : 4);
-  for (let j = 0; j < n; j++) for (let i = 0, k = j * n; i < n; i++, k++) t[k] = (i ? a[k - 1] : 0) + 2 * a[k] + (i < n - 1 ? a[k + 1] : 0);
-  for (let j = 0; j < n; j++) for (let i = 0, k = j * n; i < n; i++, k++) o[k] = ((j ? t[k - n] : 0) + 2 * t[k] + (j < n - 1 ? t[k + n] : 0)) / (W(i) * W(j));
+  for (let j = 0; j < n; j++) { if (j % 32 === 31) yield; for (let i = 0, k = j * n; i < n; i++, k++) t[k] = (i ? a[k - 1] : 0) + 2 * a[k] + (i < n - 1 ? a[k + 1] : 0); }
+  for (let j = 0; j < n; j++) { if (j % 32 === 31) yield; for (let i = 0, k = j * n; i < n; i++, k++) o[k] = ((j ? t[k - n] : 0) + 2 * t[k] + (j < n - 1 ? t[k + n] : 0)) / (W(i) * W(j)); }
   return o;
 }
 
@@ -94,21 +99,23 @@ export function aoAt(b, x, z) {
 // Marches from each cell toward the sun; a cell is shaded when terrain rises above the ray. Done on a
 // grid `step` cells apart, then spread back to full size. sun: direction TO the sun (any length).
 // Returns visibility 0 (shade) .. 1 (sunlit), same layout as the grid.
-export function sunShadow(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
-  const { h, n, cell } = g;
+// (g.crowns: { low, top }, two more grids of heights: treetops, that let the sun by underneath)
+export const sunShadow = (g, sun, o) => all(sunRows(g, sun, o));
+export function* sunRows(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
+  const { h, n, cell } = g, crown = g.crowns ? g.crowns.top : null, under = g.crowns ? g.crowns.low : null;
   const l = Math.hypot(sun.x, sun.y, sun.z) || 1;
   const sx = sun.x / l, sy = sun.y / l, sz = sun.z / l;
   const flat = Math.hypot(sx, sz) || 1e-6;
   const rise = sy / flat;                         // metres up per metre along the ground toward the sun
-  let top = -Infinity; for (let k = 0; k < h.length; k++) if (h[k] > top) top = h[k];
+  let top = -Infinity; for (let k = 0; k < h.length; k++) { if (h[k] > top) top = h[k]; if (crown && crown[k] > top) top = crown[k]; }
   const m = Math.ceil(n / step), lo = new Float32Array(m * m);
   const dx = (sx / flat) / cell, dz = (sz / flat) / cell;    // cells per metre along the ground
   const ds = cell;                                            // march one cell (in metres) at a time
   // the highest thing in and around each block of cells: where the ray is already over it, it can jump a block
   const B = 16, bn = Math.ceil(n / B), peak = new Float32Array(bn * bn).fill(-Infinity);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = ((j / B) | 0) * bn + ((i / B) | 0), v = h[j * n + i]; if (v > peak[k]) peak[k] = v; }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = ((j / B) | 0) * bn + ((i / B) | 0), v = crown ? Math.max(h[j * n + i], crown[j * n + i]) : h[j * n + i]; if (v > peak[k]) peak[k] = v; }
   const over = maxFilter(peak, bn, 1), jump = B - 1;
-  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+  for (let j = 0; j < m; j++) { yield; for (let i = 0; i < m; i++) {
     const ci = Math.min(n - 1, i * step), cj = Math.min(n - 1, j * step);
     const h0 = h[cj * n + ci] + 0.05;
     let lit = 1;
@@ -117,19 +124,19 @@ export function sunShadow(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
       if (ray > top) break;
       const ii = Math.round(ci + dx * d), jj = Math.round(cj + dz * d);
       if (ii < 0 || jj < 0 || ii >= n || jj >= n) break;
-      if (h[jj * n + ii] > ray) { lit = shade; break; }
+      if (h[jj * n + ii] > ray || (crown && crown[jj * n + ii] > ray && under[jj * n + ii] < ray)) { lit = shade; break; }
       if (over[((jj / B) | 0) * bn + ((ii / B) | 0)] <= ray) q += jump;
     }
     lo[j * m + i] = lit;
-  }
+  } }
   const out = new Float32Array(n * n);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+  for (let j = 0; j < n; j++) { if (j % 32 === 31) yield; for (let i = 0; i < n; i++) {
     // bilinear from the coarse grid
     const fi = Math.min(m - 1.001, i / step), fj = Math.min(m - 1.001, j / step);
     const i0 = Math.floor(fi), j0 = Math.floor(fj), a = fi - i0, b = fj - j0;
     const v = lo[j0 * m + i0] * (1 - a) * (1 - b) + lo[j0 * m + i0 + 1] * a * (1 - b) + lo[(j0 + 1) * m + i0] * (1 - a) * b + lo[(j0 + 1) * m + i0 + 1] * a * b;
     out[j * n + i] = v;
-  }
+  } }
   return out;
 }
 

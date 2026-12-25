@@ -11,11 +11,11 @@ export function encodeState(s, t) {
   const f = s.flip ? [r2(an.roll || 0), r2(an.yaw || 0), r2(an.pitch || 0), r3(Math.min(1, s.flip.t / s.flip.dur)), r2(arc.roll || 0), r2(arc.pitch || 0), String(s.flip.spec.name || '').slice(0, 24)] : 0;
   return [
     Math.round(t), r2(s.pos.x), r3(s.pos.y), r2(s.pos.z), r2(s.vel.x), r2(s.vel.y), r2(s.vel.z), r3(s.yaw),
-    (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0) | (s.walk ? 16 : 0) | (s.air && s.air.hippie && !s.grounded ? 32 : 0) | (s.tow ? 64 : 0) | (s.tuck ? 128 : 0),
+    (s.grounded ? 1 : 0) | (s.bail > 0 ? 2 : 0) | (s.switchStance ? 4 : 0) | (s.grab || s.lip ? 8 : 0) | (s.walk ? 16 : 0) | (s.air && s.air.hippie && !s.grounded ? 32 : 0) | (s.tow ? 64 : 0) | (s.tuck ? 128 : 0) | (s.coffin ? 256 : 0),
     r2(s.crouch || 0), r2(s.pushPhase || 0), f,
     s.grind ? [s.grind.name, s.grind.kind === 'slide' ? 1 : 0, r2(s.grind.bal || 0)] : 0,
     s.manual ? [s.manual.name, r2(s.manual.bal || 0)] : 0,
-    s.powerslide ? [s.powerslide.side, s.powerslide.save ? 1 : 0, r2(s.powerslide.time), s.powerslide.auto || 0] : 0,
+    s.powerslide ? [s.powerslide.side, s.powerslide.save ? 1 : 0, r2(s.powerslide.time), s.powerslide.auto || 0, s.powerslide.hand || 0] : 0,
     // v2: which grab (the pose differs per grab), a lip trick, how long the flip lasts, gravity
     s.grab && s.grab.name ? String(s.grab.name).slice(0, 24) : 0,
     s.lip && s.lip.name ? String(s.lip.name).slice(0, 24) : 0,
@@ -34,7 +34,7 @@ export function decodeState(a) {
   const dur = num(fdur) > 0 ? fdur : 0.5;
   return {
     t: num(t), pos: { x: num(x), y: num(y), z: num(z) }, vel: { x: num(vx), y: num(vy), z: num(vz) }, yaw: num(yaw),
-    grounded: !!(fl & 1), bail: fl & 2 ? 1 : 0, switchStance: !!(fl & 4), walk: fl & 16 ? {} : null, air: fl & 32 ? { hippie: true, t: 0.3 } : null, tow: fl & 64 ? { t: 1 } : null, tuck: !!(fl & 128),
+    grounded: !!(fl & 1), bail: fl & 2 ? 1 : 0, switchStance: !!(fl & 4), walk: fl & 16 ? {} : null, air: fl & 32 ? { hippie: true, t: 0.3 } : null, tow: fl & 64 ? { t: 1 } : null, tuck: !!(fl & 128), coffin: fl & 256 ? {} : null,
     grab: str(grab) ? { name: str(grab) } : fl & 8 && !lipName ? {} : null,
     lip: lipName ? { name: lipName } : null,
     crouch: num(crouch), pushPhase: num(push),
@@ -42,7 +42,7 @@ export function decodeState(a) {
     flip: Array.isArray(f) ? { t: num(f[3]) * dur, dur, spec: { name: str(f[6]) || undefined, anim: { roll: num(f[0]), yaw: num(f[1]), pitch: num(f[2]), arc: { roll: num(f[4]), pitch: num(f[5]) } } } } : null,
     grind: Array.isArray(gr) ? { name: String(gr[0]), kind: gr[1] ? 'slide' : 'straight', bal: num(gr[2]) } : null,
     manual: Array.isArray(man) ? { name: String(man[0]), bal: num(man[1]) } : null,
-    powerslide: Array.isArray(ps) ? { side: num(ps[0], 1), save: !!ps[1], time: num(ps[2]), auto: ps[3] || undefined } : null,
+    powerslide: Array.isArray(ps) ? { side: num(ps[0], 1), save: !!ps[1], time: num(ps[2]), auto: ps[3] || undefined, hand: ps[4] ? 1 : 0 } : null,
     grav: num(grav) > 0 ? grav : 1,
   };
 }
@@ -52,7 +52,7 @@ export function decodeState(a) {
 export function poseKey(s) {
   return [s.grounded ? 1 : 0, s.bail > 0 ? 1 : 0, s.switchStance ? 1 : 0, s.flip ? s.flip.spec.name || 'f' : '',
     s.grind ? s.grind.name : '', s.manual ? s.manual.name : '', s.grab ? s.grab.name || 'g' : '', s.lip ? s.lip.name || 'l' : '',
-    s.powerslide ? 'p' : '', s.walk ? 'w' : '', s.tow ? 't' : ''].join('|');
+    s.powerslide ? (s.powerslide.hand ? 'b' : 'p') : '', s.coffin ? 'c' : '', s.walk ? 'w' : '', s.tow ? 't' : ''].join('|');
 }
 // is this rider doing anything worth sending at full rate?
 export function isActive(s) {

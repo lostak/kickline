@@ -17,7 +17,7 @@ export function trickKey(name) {
     .replace(/\b(Switch|Nollie|Fakie|FS|BS|Frontside|Backside)\s+(?=\S)/g, '').replace(/^Air (?=\d)/, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 // tricks that count: not a plain hop, a roll or something you do without trying
-const PLAIN = new Set(['', 'ollie', 'nollie', 'drop', 'air', 'revert', 'powerslide', 'slide save', 'manual', 'nose manual', 'pivot', 'boneless', 'skitch']);
+const PLAIN = new Set(['', 'ollie', 'nollie', 'drop', 'air', 'revert', 'powerslide', 'slide save', 'manual', 'nose manual', 'pivot', 'boneless', 'skitch', 'coffin']);
 export const counts = (name) => !PLAIN.has(trickKey(name));
 
 export function newGame(players) {

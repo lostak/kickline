@@ -8,7 +8,7 @@ import { washHeight } from '../src/world.js';
 import { createSkater, step, emptyInput, wrapAngle } from '../src/physics.js';
 import { HILL } from '../src/hill.js';
 import { Run, StoryLog, cleanSave, inZone, lineOf, medalFor, rivalTime, zoneAt } from '../src/story/engine.js';
-import { BOOK, CAST, CHAPTERS } from '../src/story/book.js';
+import { BOOK, CAST, CHAPTERS, chapterOf } from '../src/story/book.js';
 import { BORE, RUSH, depthAt, floodOn, reach, roarAt } from '../src/flood.js';
 import { EASIER, tuned } from '../src/story/tune.js';
 import { COACH, DRY_SPOTS, OVER, TOWNS, dryAt, dryMap, stopsFrom, townOf } from '../src/story/towns.js';
@@ -95,7 +95,7 @@ test('three towns on one line: where the 24 goes by now, and whose turn it is in
   const log = new StoryLog(BOOK, null), stops = (here) => stopsFrom(here, (id) => log.has(id)).map((t) => t.id); assert.deepEqual(stops('city'), []);
   for (const c of CHAPTERS.slice(0, 10)) for (const m of c.missions) log.finish(m.id); assert.deepEqual(stops('city'), ['fogline']); assert.deepEqual(stops('fogline'), ['city']); assert.equal(log.next().id, 'end-of-the-line'); assert.equal(log.home(CAST.odell), null);
   const towns = []; for (const id of order) { const m = log.next(), t = townOf(m); assert.equal(m.id, id); assert.equal(log.mark(m.giver, t), 'main'); for (const o of Object.keys(TOWNS)) if (o !== t) assert.notEqual(log.mark(m.giver, o), 'main'); if (towns.at(-1) !== t) towns.push(t); log.finish(id); assert.deepEqual(stops('city'), ['fogline', 'dryfork']); }
-  assert.deepEqual(towns, ['city', 'dryfork']); assert.deepEqual(stops('dryfork'), ['city', 'fogline']); assert.ok(log.finished); assert.ok(M('end-of-the-line').off && TOWNS.dryfork.open === 'end-of-the-line');
+  assert.deepEqual(towns, ['city', 'dryfork']); assert.deepEqual(stops('dryfork'), ['city', 'fogline']); assert.ok(!log.next() || chapterOf(log.next().id) === CHAPTERS[11], 'then the next chapter'); assert.ok(M('end-of-the-line').off && TOWNS.dryfork.open === 'end-of-the-line');
   for (const id of ['juno', 'teo', 'bev']) for (const t of ['city', 'dryfork']) assert.ok(log.home(CAST[id], t), `${id} in ${t}`); assert.ok(log.home(CAST.juno, 'fogline') && log.home(CAST.hollis, 'fogline'), 'nobody over the bridge forgotten');
   const s = cleanSave({ town: 'dryfork', away: { dryfork: { pos: { x: 40, z: -120, yaw: 1 }, been: 'AAAA' }, fogline: { pos: { x: 1, z: 2, yaw: 0 } } }, active: { id: 'three-zeros', stage: 1 } }, BOOK); assert.equal(s.town, 'dryfork'); assert.deepEqual(s.active, { id: 'three-zeros', stage: 1 }); assert.deepEqual(Object.keys(s.away), ['dryfork', 'fogline']); assert.deepEqual(cleanSave(JSON.parse(JSON.stringify(s)), BOOK), s);
 });

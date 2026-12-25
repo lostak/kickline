@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 
 export const MESAS = [[-560, 470, 190, 120, 118, 0.4], [-790, 160, 120, 95, 92, 1.2], [120, 800, 260, 130, 134, 0.1], [560, 640, 130, 105, 106, 0.8], [830, 120, 170, 110, 128, 1.5], [640, -480, 210, 120, 112, 2.3], [-90, -860, 300, 120, 122, 0], [-640, -520, 110, 90, 146, 0.6], [-560, -590, 60, 52, 126, 0.2]];      // x, z, half as long, half as wide, how tall, turned
+const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b].map((v) => v.toFixed(4)).join(', '); };
 const STRATA = ['#8f4a30', '#b5683f', '#a65434', '#cf9a68', '#9c4c30', '#c27a4c', '#dcb283', '#a95a3a'], TALUS = '#a8704a';
 /** One mesa: a skirt of fallen rock, then cliffs in bands, near flat on top. { P, C, I } for a geometry, y up from its foot */
 export function mesaShape([, , a, b, h], seed, n = 44) {
@@ -15,6 +16,14 @@ export function mesaShape([, , a, b, h], seed, n = 44) {
   for (let j = 1; j < rings.length; j++) for (let i = 0; i < n; i++) { const q = (i + 1) % n, A = (j - 1) * n + i, B = (j - 1) * n + q, D = j * n + i, E = j * n + q; I.push(A, D, B, B, D, E); }
   return { P, C, I };
 }
+/** The bands of rock in a cliff, by height (hills.js draws them into land that is steep): GLSL */
+export const BANDS = `
+  { vec3 at = vFar + cameraPosition; float y = at.y + 2.2 * sin(at.x * 0.011 + at.z * 0.017) + 4.0 * sin(at.y * 0.11), wall = smoothstep(0.32, 0.7, length(vUpN.xz)) * (1.0 - smoothstep(2500.0, 6000.0, length(vFar)));
+    const vec3 rock[8] = vec3[8](${['#8f5238', '#a9694a', '#9f5f45', '#c0906a', '#955339', '#b17a55', '#c9a27c', '#a3634a'].map((c) => `vec3(${lin(c)})`).join(', ')});
+    float b = y / 7.0, f = fract(b), w = clamp(1.6 * fwidth(b), 0.22, 1.0); int i = int(mod(floor(b), 8.0));
+    vec3 band = mix(rock[i], rock[(i + 1) % 8], smoothstep(1.0 - w, 1.0, f));
+    float stain = 0.5 + 0.5 * sin(at.x * 0.19 + 2.0 * sin(at.z * 0.07)) * sin(at.z * 0.23 + 2.0 * sin(at.x * 0.05));      // (dark streaks where the water comes down)
+    diffuseColor.rgb = mix(diffuseColor.rgb, band * (0.92 - 0.2 * stain), 0.85 * wall); }`;
 /** The parts of a saguaro 4.6 m tall: a trunk and arms that go out and then up. [{ x0, y0, x1, y1, r }] in its own plane */
 export const SAGUARO = [{ x0: 0, y0: -0.3, x1: 0, y1: 4.4, r: 0.21 }, { x0: 0, y0: 1.9, x1: 0.78, y1: 2.05, r: 0.115 }, { x0: 0.78, y0: 1.98, x1: 0.82, y1: 3.5, r: 0.135 }, { x0: 0, y0: 1.45, x1: -0.66, y1: 1.56, r: 0.11 }, { x0: -0.66, y0: 1.5, x1: -0.7, y1: 2.7, r: 0.125 }];
 const merge = (list) => { const P = [], N = [], C = [], I = []; for (const { g, c } of list) { const b = P.length / 3, p = g.attributes.position, n = g.attributes.normal, q = new THREE.Color(c); for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(n.getX(i), n.getY(i), n.getZ(i)); const s = g.shade ? g.shade(i) : 1; C.push(q.r * s, q.g * s, q.b * s); } for (const i of g.index.array) I.push(b + i); g.dispose(); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); o.setIndex(I); return o; };

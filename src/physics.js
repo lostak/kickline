@@ -3,6 +3,7 @@
 import { CURB, findCurb } from './curb.js';
 import { crests, hillStep, tucks, windOf } from './hill.js';
 import { NATAS, POST_ID, postNear, postPull, startRate, startSide, natasName } from './natas.js';
+import { BERT, COFFIN, bertDone, bertStep, coffinOff, coffinStep } from './lowdown.js';
 import { FLAT, flatMove, poseNamed } from './flatland.js';
 import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS, HIPPIE_OVER } from './tricks.js';
 
@@ -106,7 +107,7 @@ function stepOn(world, s, inp, dt) {
   else if (s.grind) grindStep(world, s, inp, dt, ev);
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
-  if (!s.grounded || s.bail > 0) s.tuck = false;
+  if (!s.grounded || s.bail > 0) { s.tuck = false; coffinOff(s, ev, !(s.bail > 0)); }
   if (hillStep(s, inp, dt, ev)) startBail(s, ev, 'Speed wobble');
   softEdge(world, s, dt, ev);
   if (inp.ollie && !s.prevOllie) s.ollieAt = s.time;
@@ -218,7 +219,7 @@ function groundStep(world, s, inp, dt, ev) {
   keepClear(world, s, dt, rideNormal(world, s.pos.x, s.pos.z));
   const n = rideNormal(world, s.pos.x, s.pos.z);
   const steerScale = Math.max(0.65, n.y);         // carve: you can still turn up on the wall
-  const w = -inp.steer * turnRate(Math.hypot(s.vel.x, s.vel.y, s.vel.z), steerScale);
+  const w = -inp.steer * (s.coffin ? COFFIN.steer : 1) * turnRate(Math.hypot(s.vel.x, s.vel.y, s.vel.z), steerScale);
   s.yaw = wrapAngle(s.yaw + w * dt);
   // the wheels roll where the board points: a carve turns the velocity with the board instead of
   // scrubbing it sideways (that bled ~25% of your speed per second of turning), minus a little slip
@@ -228,8 +229,7 @@ function groundStep(world, s, inp, dt, ev) {
     const k = Math.max(0, 1 - CARVE_SCRUB * Math.abs(w) * dt);
     s.vel.x *= k; s.vel.y *= k; s.vel.z *= k;
   }
-  let f = norm(tangent(forward(s.yaw), n));
-  const side = norm(cross(n, f));
+  let f = norm(tangent(forward(s.yaw), n)), side = norm(cross(n, f));
   let sp = dot(s.vel, f), sd = dot(s.vel, side);
   const g = v3(0, -G * (s.grav || 1), 0);
   sp += dot(g, f) * dt;
@@ -242,7 +242,8 @@ function groundStep(world, s, inp, dt, ev) {
   else if (inp.press === 'shove' && s.time - s.lastVertLand < 0.4) {
     s.yaw = wrapAngle(s.yaw + Math.PI); s.lastVertLand = -9;
     ev.push({ type: 'revert' });
-  } else if (inp.press === 'special' && !inp.ollie && !s.manual && trySlappy(world, s, inp, ev)) return;
+  } else if (inp.press === 'special' && s.tuck) { /* down on your back: coffinStep has it */ }
+  else if (inp.press === 'special' && !inp.ollie && !s.manual && trySlappy(world, s, inp, ev)) return;
   else if (inp.press && inp.press !== 'grab') bufferFlip(s, inp);
   // pushing comes in strokes: the foot is on the ground for the first 45% of each 0.62 s cycle
   const canPush = !s.manual && Math.abs(sp) < PUSH_MAX * (s.pace || 1) && n.y > 0.9;
@@ -269,12 +270,14 @@ function groundStep(world, s, inp, dt, ev) {
     if (!ps) { s.slideArmed = false; s.powerslide = { time: 0, side: slideSide(s, inp) }; ev.push({ type: 'slideStart', name: 'Powerslide' }); }
     const p = s.powerslide;
     p.time += dt;
-    sp -= Math.sign(sp) * Math.min(Math.abs(sp), (p.auto ? SLIDE_DECEL * 0.5 : SLIDE_DECEL) * dt);
-    const over = p.auto ? p.time >= p.auto : !inp.slide || Math.abs(sp) < 0.8;
-    if (over) { s.powerslide = null; s.slideCool = SLIDE_COOLDOWN; ev.push({ type: 'slideEnd', name: p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: p.save ? 100 : 150 }); }
+    // (a hand down: the board swings round it, and keeps more of its speed)
+    const was = p.bert, bert = bertStep(s, inp, Math.abs(sp), dt); if (bert) { if (!was) ev.push({ type: 'slideStart', name: BERT.name }); s.yaw = wrapAngle(s.yaw + bert.a); f = norm(tangent(forward(s.yaw), n)); side = norm(cross(n, f)); }
+    sp -= Math.sign(sp) * Math.min(Math.abs(sp), (bert ? bert.decel : p.auto ? SLIDE_DECEL * 0.5 : SLIDE_DECEL) * dt);
+    const over = p.auto ? p.time >= p.auto : !(inp.slide || p.hand) || Math.abs(sp) < 0.8;
+    if (over) { s.powerslide = null; s.slideCool = SLIDE_COOLDOWN; const b = p.bert ? bertDone(p) : null; ev.push({ type: 'slideEnd', name: b ? b.name : p.save ? 'Slide Save' : 'Powerslide', time: p.time, clean: true, pts: b ? b.pts : p.save ? 100 : 150 }); }
   }
-  s.tuck = tucks(s, inp, Math.abs(sp), n.y);     // out of the wind (hill.js)
-  sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + windOf(s.tuck) * sp * sp) * dt);
+  s.tuck = coffinStep(s, inp, Math.abs(sp), n.y, dt, ev) || tucks(s, inp, Math.abs(sp), n.y);     // out of the wind (hill.js, lowdown.js)
+  sp -= Math.sign(sp) * Math.min(Math.abs(sp), (0.22 + windOf(s.tuck) * (s.coffin ? COFFIN.air : 1) * sp * sp) * dt);
   const drag = s.manual && s.manual.drag; if (drag && Math.abs(sp) > FLAT.slow) sp -= Math.sign(sp) * Math.min(drag * dt, Math.abs(sp) - FLAT.slow);
   // stopped: pushing always goes the way the board points, so you're back to regular
   s.switchStance = sp < -0.2 ? true : sp > 0.2 ? false : Math.abs(sp) < 0.05 ? false : s.switchStance;
@@ -696,7 +699,7 @@ function startBail(s, ev, reason, air = s.air) {
   const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
   // going for something (a flip, grab, spin, grind), or just a trip over a kerb?
   const a = air, tried = !!(s.grind || s.flip || s.grab || s.lip || s.wallride || (a && ((a.flips || []).length || (a.grabs || []).length || Math.abs(a.spin || 0) > 1.2)));
-  if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
+  if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); } coffinOff(s, ev, false);
   s.bail = 1.5; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.lastPost = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
@@ -1051,7 +1054,7 @@ function lipStep(world, s, inp, dt, ev) {
 // Manuals: hold K while rolling; W/S balance. The combo clock pauses while you hold one.
 function manualStep(s, inp, dt, ev, sp, n) {
   if (!s.manual) {
-    if (inp.grab && inp.press === 'grab' && !inp.ollie && Math.abs(sp) > 1.5 && n.y > 0.9) {
+    if (inp.grab && inp.press === 'grab' && !inp.ollie && !s.powerslide && !s.coffin && Math.abs(sp) > 1.5 && n.y > 0.9) {
       const m = MANUALS[inp.dir === 'u' ? 'u' : 'n'];
       s.manual = { name: m.name, pts: m.pts, t: 0, bal: (Math.random() - 0.5) * 0.2 };
       ev.push({ type: 'manualStart', name: m.name });

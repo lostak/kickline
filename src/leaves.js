@@ -150,6 +150,33 @@ export function bushShape(cards = BUSH_CARDS) {
   return s.geometry();
 }
 
+// ---- no two alike ----
+// Every broad tree is one crown, instanced; what makes it an elm, a maple or a round linden is done to it on the way to
+// the screen, near and far alike (render.js foliageMaterial), by where it stands: spreading like a vase or drawn up to a
+// point, and boughs that bulge and hollows between them, which catch the light on their own. FORM.lump: the three waves
+// (how far in and out; along which way) that make them.
+export const FORM = { lump: [[0.2, 2.7, 1.5, -2.1], [0.19, -2.4, 3.3, 3.1], [0.13, 5.2, -4.4, 2.6]], vase: 0.5, point: 0.5, flat: 0.34, tall: 0.24, lit: 0.8 };
+const frac = (v) => v - Math.floor(v), step01 = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// the same in script, for the tests: a point of the plain crown of the tree at (x, z) -> where it is drawn (crown space)
+export const formSeed = (x, z) => [frac(x * 0.137 + z * 0.311), frac(x * 0.271 - z * 0.173), frac(x * 0.093 + z * 0.219)];
+export function formed([x, y, z], [a, b, c]) {
+  const F = FORM, k = 1 + F.lump.reduce((s, [h, u, v, w], i) => s + h * Math.sin(x * u + y * v + z * w + [a, b, c][i] * 6.2832), 0), vase = step01(0.45, 0.6, a), pt = step01(0.42, 0.3, a);
+  const wide = (1 - F.vase * vase * step01(0.5, -1, y)) * (1 - F.point * pt * step01(-0.3, 1, y)) * k * (1 + 0.5 * F.tall * (vase - pt)), up = (y + F.flat * step01(-0.25, -1, y) * (0.4 + 0.6 * c)) * (1 + F.tall * (pt - vase));
+  return [x * wide, up * (1 + (k - 1) * 0.6), z * wide];
+}
+const n3 = (v) => v.toFixed(3);
+export const FORM_GLSL = `uniform float uForm;
+vec3 kLump(vec3 p, vec3 s) { return vec3(${FORM.lump.map(([, u, v, w], i) => `dot(p, vec3(${n3(u)}, ${n3(v)}, ${n3(w)})) + s.${'xyz'[i]} * 6.2832`).join(', ')}); }
+vec3 kSeed(vec2 q) { return fract(vec3(q.x * 0.137 + q.y * 0.311, q.x * 0.271 - q.y * 0.173, q.x * 0.093 + q.y * 0.219)); }
+vec3 kFormed(vec3 p, vec3 s) {
+  float k = dot(sin(kLump(p, s)), vec3(${FORM.lump.map((l) => n3(l[0])).join(', ')})), vase = smoothstep(0.45, 0.6, s.x), pt = 1.0 - smoothstep(0.3, 0.42, s.x);
+  float wide = (1.0 - ${n3(FORM.vase)} * vase * (1.0 - smoothstep(-1.0, 0.5, p.y))) * (1.0 - ${n3(FORM.point)} * pt * smoothstep(-0.3, 1.0, p.y)) * (1.0 + k) * (1.0 + ${n3(FORM.tall * 0.5)} * (vase - pt));
+  float up = (p.y + ${n3(FORM.flat)} * (1.0 - smoothstep(-1.0, -0.25, p.y)) * (0.4 + 0.6 * s.z)) * (1.0 + ${n3(FORM.tall)} * (pt - vase));
+  return mix(p, vec3(p.x * wide, up * (1.0 + 0.6 * k), p.z * wide), uForm);
+}
+vec3 kFormLight(vec3 n, vec3 p, vec3 s) { vec3 c = cos(kLump(p, s)); return normalize(n - uForm * ${n3(FORM.lit)} * (${FORM.lump.map(([h, u, v, w], i) => `c.${'xyz'[i]} * vec3(${n3(h * u)}, ${n3(h * v)}, ${n3(h * w)})`).join(' + ')})); }
+`;
+
 // ---- which trees are near ----
 const _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 // The nearest `max` standing trees within `reach` of (x, z) in these far crowns: [{ o, i, d }], nearest first.

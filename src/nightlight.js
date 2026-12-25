@@ -7,10 +7,11 @@
 // day (the shader skips it while the lamps are off). Ground, curbs, walls, cars, trees and riders all
 // pick up the same pools of light, and lose it above the lamp heads.
 import * as THREE from '../vendor/three.module.min.js';
+import { ARM } from './dynamo.js';
 import { pointInPoly } from './geo.js';
 import { WET_HEAD, WET_BODY, wetUniforms } from './rain.js';
 
-export const ARM = 1.78;             // m from the pole to the lamp head, over the road (render.js lampGeometry)
+export { ARM };
 export const WARM = [1.0, 0.71, 0.42], WHITE = [0.86, 0.93, 1.0];     // street lamps; park floodlights
 const SHOP = [1.0, 0.8, 0.55];
 
@@ -47,27 +48,32 @@ export function shopGlow(buildings, step = 5) {
   return out;
 }
 
+const sourceOf = (l) => ({ x: l.x + (l.ax || 0) * ARM, z: l.z + (l.az || 0) * ARM, h: l.h, k: l.flood ? 0.62 : 1, col: l.flood ? WHITE : WARM });
+// one light's pool, added up into the field. -> the cells it reached
+function shine(acc, N, half, cell, s) {
+  const R = REACH * s.h;
+  const i0 = Math.max(1, Math.floor((s.x - R + half) / cell)), i1 = Math.min(N - 2, Math.ceil((s.x + R + half) / cell));
+  const j0 = Math.max(1, Math.floor((s.z - R + half) / cell)), j1 = Math.min(N - 2, Math.ceil((s.z + R + half) / cell));
+  const kr = s.k * s.col[0], kg = s.k * s.col[1], kb = s.k * s.col[2], R2 = R * R, toT = PN / R2;
+  for (let j = j0; j <= j1; j++) {
+    const dz = (j + 0.5) * cell - half - s.z;
+    for (let i = i0, o = (j * N + i0) * 3; i <= i1; i++, o += 3) {
+      const dx = (i + 0.5) * cell - half - s.x, d2 = dx * dx + dz * dz;
+      if (d2 >= R2) continue;
+      const t = d2 * toT, n = t | 0, e = POOL[n] + (POOL[n + 1] - POOL[n]) * (t - n);
+      acc[o] += e * kr; acc[o + 1] += e * kg; acc[o + 2] += e * kb;
+    }
+  }
+  return [i0, i1, j0, j1];
+}
+const byte = (v) => Math.round(255 * Math.sqrt(Math.min(1, v)));
+
 // The light field: N x N RGBA bytes over [-half, half]². RGB = the square root of the light (so dim
 // edges of a pool don't band), A = height of the ground there (y0 + A/255 * span), so the shader knows how
 // far above it a pixel is on a hillside. The border is black: outside the field there is no lamp light.
 export function lightField({ lamps = [], buildings = [], half, N = 512, base = () => 0 }) {
   const px = new Uint8Array(N * N * 4), acc = new Float32Array(N * N * 3), cell = (2 * half) / N;
-  const src = lamps.map((l) => ({ x: l.x + (l.ax || 0) * ARM, z: l.z + (l.az || 0) * ARM, h: l.h, k: l.flood ? 0.62 : 1, col: l.flood ? WHITE : WARM })).concat(shopGlow(buildings));
-  for (const s of src) {
-    const R = REACH * s.h;
-    const i0 = Math.max(1, Math.floor((s.x - R + half) / cell)), i1 = Math.min(N - 2, Math.ceil((s.x + R + half) / cell));
-    const j0 = Math.max(1, Math.floor((s.z - R + half) / cell)), j1 = Math.min(N - 2, Math.ceil((s.z + R + half) / cell));
-    const kr = s.k * s.col[0], kg = s.k * s.col[1], kb = s.k * s.col[2], R2 = R * R, toT = PN / R2;
-    for (let j = j0; j <= j1; j++) {
-      const dz = (j + 0.5) * cell - half - s.z;
-      for (let i = i0, o = (j * N + i0) * 3; i <= i1; i++, o += 3) {
-        const dx = (i + 0.5) * cell - half - s.x, d2 = dx * dx + dz * dz;
-        if (d2 >= R2) continue;
-        const t = d2 * toT, n = t | 0, e = POOL[n] + (POOL[n + 1] - POOL[n]) * (t - n);
-        acc[o] += e * kr; acc[o + 1] += e * kg; acc[o + 2] += e * kb;
-      }
-    }
-  }
+  for (const s of lamps.map(sourceOf).concat(shopGlow(buildings))) shine(acc, N, half, cell, s);
   // ground heights on a coarse grid (terrain is smooth), spread over the field
   const G = 33, gh = new Float32Array(G * G);
   let y0 = Infinity, y1 = -Infinity;
@@ -80,15 +86,28 @@ export function lightField({ lamps = [], buildings = [], half, N = 512, base = (
     const o = j * N + i, gx = (i / (N - 1)) * (G - 1), gz = (j / (N - 1)) * (G - 1);
     const a = Math.min(G - 2, gx | 0), b = Math.min(G - 2, gz | 0), u = gx - a, v = gz - b, p = b * G + a;
     const y = (gh[p] * (1 - u) + gh[p + 1] * u) * (1 - v) + (gh[p + G] * (1 - u) + gh[p + G + 1] * u) * v;
-    if (acc[o * 3] > 0) for (let c = 0; c < 3; c++) px[o * 4 + c] = Math.round(255 * Math.sqrt(Math.min(1, acc[o * 3 + c])));
+    if (acc[o * 3] > 0) for (let c = 0; c < 3; c++) px[o * 4 + c] = byte(acc[o * 3 + c]);
     px[o * 4 + 3] = Math.round((255 * (y - y0)) / span);
   }
   return { px, N, half, y0, span };
 }
 
+// The same field of a level place with the power off (blackout.js): black, and a lamp at a time added to it. There A says how
+// much of its power a spot has back, which is what its windows go by, since the ground is as high everywhere.
+export function emptyField({ half, N = 512, y0 = 0 }) { return { px: new Uint8Array(N * N * 4), acc: new Float32Array(N * N * 3), N, half, y0, span: 0 }; }
+export function addLamp(f, l, block) {
+  const { N, half, px, acc } = f, cell = (2 * half) / N, s = sourceOf(l), [i0, i1, j0, j1] = shine(acc, N, half, cell, s);
+  for (let j = j0; j <= j1; j++) for (let i = i0, o = j * N + i0; i <= i1; i++, o++) for (let c = 0; c < 3; c++) px[o * 4 + c] = byte(acc[o * 3 + c]);
+  const r = Math.ceil(block / cell), ci = Math.floor((s.x + half) / cell), cj = Math.floor((s.z + half) / cell);
+  for (let j = Math.max(1, cj - r); j <= Math.min(N - 2, cj + r); j++) for (let i = Math.max(1, ci - r); i <= Math.min(N - 2, ci + r); i++) {
+    const v = Math.round(255 * Math.max(0, 1 - Math.hypot(i - ci, j - cj) / r)), o = (j * N + i) * 4 + 3; if (v > px[o]) px[o] = v;
+  }
+}
+
 // Shared by every material (one object, so a change reaches them all): k = how lit the lamps are.
 const black = new THREE.DataTexture(new Uint8Array(4), 1, 1); black.needsUpdate = true;
-export const LAMPS = { tex: { value: black }, k: { value: 0 }, box: { value: new THREE.Vector4(1, 0, 1, 0) } };   // box: half, 1/(2*half), y0, span
+export const LAMPS = { tex: { value: black }, k: { value: 0 }, box: { value: new THREE.Vector4(1, 0, 1, 0) },   // box: half, 1/(2*half), y0, span
+  beam: { value: new THREE.Vector4(0, 0, 0, 0) }, dir: { value: new THREE.Vector2(0, 1) }, dark: { value: 0 } };   // the light on your board: where, how bright, which way; whether the power is off
 export const LAMP_POWER = 1.0;       // light right under a lamp, in the renderer's units
 
 export function setLightField(f) {
@@ -99,7 +118,9 @@ export function setLightField(f) {
   LAMPS.tex.value = t; LAMPS.box.value.set(f.half, 1 / (2 * f.half), f.y0, f.span);
 }
 
-const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\n';
+export const SHINE = 17;                    // m ahead that the light on your board reaches
+const f1 = (v) => v.toFixed(1);
+const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\nuniform vec4 uBeam;\nuniform vec2 uBeamDir;\n';
 const BODY = (wet) => `#include <lights_fragment_end>
 if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
   vec3 kLw = cameraPosition - vViewPosition * mat3(viewMatrix);            // where this pixel is in the world
@@ -112,6 +133,10 @@ if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
       float kLf = kLn > 0.0 ? mix(0.42, 1.0, kLn) : mix(0.42, 0.08, -kLn);
       reflectedLight.directDiffuse += diffuseColor.rgb * kLs.rgb * kLs.rgb * (uLampK * kLf * (1.0 - smoothstep(4.0, 8.5, kLup)));
     }
+    if (uBeam.w > 0.0) {                                                     // dynamo wheels: a fan of light ahead of the board
+      vec3 kBd = kLw - uBeam.xyz; float kBa = dot(kBd.xz, uBeamDir), kBs = abs(dot(kBd.xz, vec2(-uBeamDir.y, uBeamDir.x))), kBw = 0.7 + max(kBa, 0.0) * 0.5;
+      reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.9, 0.68) * (uBeam.w * smoothstep(-1.4, 0.8, kBa) * (1.0 - smoothstep(kBw * 0.35, kBw, kBs)) * (1.0 - smoothstep(${f1(SHINE * 0.35)}, ${f1(SHINE)}, kBa)) / (1.0 + 0.012 * kBa * kBa) * (1.0 - smoothstep(0.8, 3.2, kBd.y)) * (kLn > 0.0 ? 1.0 : 0.6));
+    }
   }
   ${wet ? WET_BODY : ''}
 }`;
@@ -123,7 +148,7 @@ export function withLamps(mat) {
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box;
+    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir;
     const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
     sh.fragmentShader = HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
   };

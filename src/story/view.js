@@ -5,7 +5,7 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { fuse } from '../fuse.js';
 import { buildSkater, nameTag, speechBubble } from '../render.js';
 import { riderGeo, tint, EYE } from '../rider.js';
-import { lampAll } from '../nightlight.js';
+import { lampAll, lampHalos } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
 import { CHALK, DOODLES, strip } from './chalk.js';
 import { Sheet } from './screen.js';
@@ -98,6 +98,16 @@ function sluice(p, world) {
   const wheel = g.userData.wheel = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: 0xc8402c, roughness: 0.5 }); wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.05, 8, 28), red)); for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.06, 0.05), red); b.rotation.z = (i * Math.PI) / 3; wheel.add(b); }
   wheel.position.set(-(p.hx + 0.5), 1.25, -0.42); g.add(wheel); return g;
 }
+// The gray box on the sidewalk by the plaza: a cabinet on a plinth, vents, a warning nobody has read, and the lever on its side
+function switchBox(p) {
+  const g = new THREE.Group(), gray = 0x8b9196, w = p.hx * 2, d = p.hz * 2;
+  box(g, w + 0.12, 0.12, d + 0.12, 0, 0.06, 0, 0x9a948a); box(g, w, p.h - 0.2, d, 0, 0.12 + (p.h - 0.2) / 2, 0, gray); box(g, w + 0.08, 0.07, d + 0.1, 0, p.h - 0.04, 0, 0x767c82);
+  for (const x of [-1, 1]) box(g, w / 2 - 0.05, p.h - 0.36, 0.025, x * w / 4, 0.12 + (p.h - 0.2) / 2, -p.hz - 0.01, 0x959ba0);
+  for (let i = 0; i < 4; i++) box(g, 0.3, 0.018, 0.02, -w / 4, p.h - 0.34 - i * 0.05, -p.hz - 0.03, 0x4b5055);
+  box(g, 0.16, 0.14, 0.015, w / 4, p.h - 0.42, -p.hz - 0.03, 0xffd23f); box(g, 0.03, 0.12, 0.05, 0.05, 0.75, -p.hz - 0.04, 0x3a3e42);
+  box(g, 0.05, 0.26, 0.16, p.hx + 0.03, 0.95, 0, 0x4b5055); const arm = new THREE.Group(); box(arm, 0.035, 0.3, 0.04, 0, 0.15, 0, 0x3a3e42); box(arm, 0.06, 0.09, 0.07, 0, 0.32, 0, 0xc8402c); arm.position.set(p.hx + 0.08, 0.95, 0); g.add(arm);
+  return { root: g, arm };
+}
 function cart(p) {
   const g = new THREE.Group();
   box(g, p.hx * 2, 0.95, p.hz * 2, 0, 0.6, 0, 0xd8342c);
@@ -164,7 +174,7 @@ export class StoryView {
   // homes: { id: { at, yaw } | null } (StoryLog.home), who lives where by now; null: not in the city
   constructor(scene3d, world, chapter, cast, props, homes) {
     this.homes = homes; this.s3 = scene3d; this.world = world; this.root = new THREE.Group(); this.cast = cast; this.people = new Map(); this.t = 0;
-    for (const p of props) { const g = p.kind === 'van' ? van(p) : p.kind === 'gauge' ? gauge() : p.kind === 'gate' ? (this.sluice = sluice(p, world)) : cart(p); g.position.set(p.x, p.kind === 'gate' ? 0 : world.height(p.x + (p.kind === 'gauge' ? -1 : p.hx + 1), p.z), p.z); g.userData.prop = p; this.root.add(g); }
+    for (const p of props) { const g = p.kind === 'van' ? van(p) : p.kind === 'gauge' ? gauge() : p.kind === 'gate' ? (this.sluice = sluice(p, world)) : p.kind === 'switch' ? (this.lever = switchBox(p)).root : cart(p); g.position.set(p.x, p.kind === 'gate' ? 0 : world.height(p.x + (p.kind === 'gauge' ? -1 : p.hx + 1), p.z), p.z); g.userData.prop = p; this.root.add(g); }
     const glow = (o = {}) => new THREE.MeshBasicMaterial({ color: LIME, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, ...o });
     this.beam = new THREE.Mesh(beamGeometry(), glow({ vertexColors: true, opacity: 0.55 })); this.beam.visible = false; this.beam.renderOrder = 12; this.root.add(this.beam);
     const ring = new THREE.TorusGeometry(2.4, 0.07, 8, 44);
@@ -228,6 +238,12 @@ export class StoryView {
       m.position.set(q[0], (q[3] !== undefined ? q[3] : this.world.height(q[0], q[1]) + 1) + 0.6, q[1]);
       const to = pts[i + 1] || pts[i - 1]; if (to) m.lookAt(to[0], m.position.y, to[1]);
     });
+  }
+  // little lights in the dark: the lamps that want waking, and the wheels of whoever rides with you. list: [{ x, y, z, k }]
+  setGlows(list) {
+    if (!this.glows) { if (!list.length) return; const g = lampHalos(Array.from({ length: 28 }, () => ({ x: 0, y: 0, z: 0 }))); g.material.size = 2; g.material.opacity = 1; g.visible = true; g.frustumCulled = false; g.name = 'glows'; this.root.add(g); this.glows = g; }
+    const { position: P, color: C } = this.glows.geometry.attributes, n = Math.min(28, list.length); this.glows.visible = n > 0; this.glows.geometry.setDrawRange(0, n); if (!n) return;
+    for (let i = 0; i < n; i++) { const q = list[i]; P.setXYZ(i, q.x, q.y, q.z); C.setXYZ(i, q.k, q.k * 0.86, q.k * 0.55); } P.needsUpdate = C.needsUpdate = true;
   }
   // chalk lines (chalk.js) and the drawings by them, all in one mesh; ink: another colour than Juno's. A drawing with a
   // height is on a wall: its yaw is the way the wall faces

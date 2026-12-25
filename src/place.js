@@ -4,7 +4,8 @@ import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js'
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
-import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch, imageryUrl } from './geodata.js';
+import { HEIGHTS } from './hills.js';
+import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLand, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch, imageryUrl } from './geodata.js';
 import { loadPhoto, photoMeta } from './bakedphoto.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
@@ -333,6 +334,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const imageryP = photoP || loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
   const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
   const farP = surroundR > radius ? loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(keep) : null;
+  const landP = surroundR > radius ? loadLand(frame, HEIGHTS[0].R, { ...HEIGHTS[0], signal }).catch(() => null) : null;      // the lie of the land round it (hills.js)
   const [around, terrain, lidar] = await Promise.all([aroundP, terrainP, lidarP]);
   progress('Shaping the ground');
   args = { ...args, around, terrain: terrain && reframe(terrain, frameGuess, frame), lidar };
@@ -344,11 +346,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   let surroundP = null;
   if (tilesP) {
     const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
-    surroundP = Promise.all([tilesP, farP]).then(([tiles, far]) => {
+    surroundP = Promise.all([tilesP, farP, landP]).then(([tiles, far, land]) => {
       const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000 }) : null;
       const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
       const paths = tiles ? placePaths(lvl, tiles, { radius, water }) : [];
-      return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths } : null;
+      return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths, land } : null;
     }).catch(() => null);
   }
   progress('Satellite imagery');

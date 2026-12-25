@@ -47,10 +47,12 @@ function slice(z, K) {
 function sideX(y, z, K) { const S = slice(z, K); if (y <= S[0][1]) return S[0][0]; for (let i = 1; i < 6; i++) if (y <= S[i][1]) { const [x0, y0] = S[i - 1], [x1, y1] = S[i]; return x0 + (x1 - x0) * (y - y0) / Math.max(1e-6, y1 - y0); } return S[5][0]; }
 
 class Part {
-  constructor() { this.pos = []; this.col = []; }
+  constructor() { this.pos = []; this.col = []; this.pane = []; }
   // three corners, turned to face the way `out` points
-  tri(a, b, c, out, col) { const n = b.clone().sub(a).cross(c.clone().sub(a)); for (const p of n.dot(out) < 0 ? [a, c, b] : [a, b, c]) { this.pos.push(p.x, p.y, p.z); if (col) this.col.push(...col); } }
+  tri(a, b, c, out, col, uv) { const n = b.clone().sub(a).cross(c.clone().sub(a)); for (const i of n.dot(out) < 0 ? [0, 2, 1] : [0, 1, 2]) { const p = [a, b, c][i]; this.pos.push(p.x, p.y, p.z); if (col) { this.col.push(...col); this.pane.push(...(uv ? uv[i] : [0, 0, 0])); } } }
   quad(a, b, c, d, out, col) { this.tri(a, b, c, out, col); this.tri(a, c, d, out, col); }
+  // a window, foot first: meters across from its middle, 0 to 1 up it, and how many seats stand side by side behind it (carMaterial shows them)
+  glass(a, b, c, d, out, seats) { const axis = seats > 1 ? 'x' : 'z', lo = Math.min(a.y, b.y, c.y, d.y), hi = Math.max(a.y, b.y, c.y, d.y), mid = seats > 1 ? 0 : (a.z + b.z + c.z + d.z) / 4, w = [a, b, c, d].map((q) => [q[axis] - mid, (q.y - lo) / (hi - lo || 1), seats]); this.tri(a, b, c, out, GLASS, [w[0], w[1], w[2]]); this.tri(a, c, d, out, GLASS, [w[0], w[2], w[3]]); }
   both(f) { for (const s of [-1, 1]) f(s, (x, y, z) => V(s * x, y, z)); }
 }
 // Smooth where the surface bends, sharp where it folds: each corner takes the mean of the faces within `fold` of its own.
@@ -94,12 +96,12 @@ function build(kind) {
   // front and back window: on the slope between two points of the roof line
   const pane = (a, b, t0, t1, w0, w1) => {
     const d = V(0, b[1] - a[1], b[0] - a[0]), n = V(0, Math.abs(d.z), Math.abs(d.y) * (a[0] > b[0] ? 1 : -1)).normalize(), at = (t, x) => V(x, a[1] + d.y * t + 0.012 + n.y * 0.006, a[0] + d.z * t + n.z * 0.006);
-    dark.quad(at(t0, -w0), at(t0, w0), at(t1, w1), at(t1, -w1), n, GLASS);
+    dark.glass(at(t0, -w0), at(t0, w0), at(t1, w1), at(t1, -w1), n, 2);
   };
   pane(R[0], R[1], 0.1, 0.96, K.pane[0], K.pane[1]); pane(R[7], R[6], 0.16, 0.95, K.pane[2], K.pane[3]);
   const on = (s, z, y, k = 0.006) => V(s * (cabX(y, K) + k), y, z), aZ = (y) => R[0][0] + (R[1][0] - R[0][0]) * (y - R[0][1]) / (R[1][1] - R[0][1]) - 0.09, cZ = (y) => R[7][0] + (R[6][0] - R[7][0]) * (y - R[7][1]) / (R[6][1] - R[7][1]) + K.win[4];
   for (const s of [-1, 1]) {
-    const n = V(s, 0.27, 0), [lo, hi, post, next] = K.win, win = (z0, z1, z2, z3) => dark.quad(on(s, z0, lo), on(s, z1, hi), on(s, z2, hi), on(s, z3, lo), n, GLASS), none = () => win(next, next, next, next);
+    const n = V(s, 0.27, 0), [lo, hi, post, next] = K.win, win = (z0, z1, z2, z3) => dark.glass(on(s, z0, lo), on(s, z1, hi), on(s, z2, hi), on(s, z3, lo), n, 1), none = () => win(next, next, next, next);
     win(aZ(lo), aZ(hi), post, post);
     if (kind === 'van') { none(); none(); }                                      // (metal all the way back)
     else if (kind === 'suv') { win(next, next, -1.18, -1.22); win(-1.28, -1.24, cZ(hi), cZ(lo)); }
@@ -160,7 +162,7 @@ function* shape() {
       if (!P) { P = at; n = nor; g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); }
       else [[at, P], [nor, n]].forEach(([to, from], j) => g.setAttribute(MOVES[kind][j], new THREE.BufferAttribute(to.map((v, i) => v - from[i]), 3)));
     }
-    if (k === 'dark') g.setAttribute('color', new THREE.Float32BufferAttribute(made.sedan.dark.col, 3));
+    if (k === 'dark') { g.setAttribute('color', new THREE.Float32BufferAttribute(made.sedan.dark.col, 3)); g.setAttribute('aPane', new THREE.Float32BufferAttribute(made.sedan.dark.pane, 3)); }
     yield; out[k === 'paint' ? 'body' : k] = indexed(g);
   }
   return out;
@@ -205,7 +207,26 @@ export function busMaterials() {
   pane.customProgramCacheKey = () => 'busglass';
   return { paint, pane };
 }
-export function carMaterial(mat, range) {
+// Its windows (trim: true): what is behind them, the light of the far side of the street above the seat backs and the
+// headrests dark against it, and over that the street in the glass, more of it the flatter you look along it.
+const PANES = `#include <color_fragment>
+      float kGl = vColor.b > vColor.r * 1.7 && vColor.b < 0.05 ? 1.0 : 0.0;
+      #ifdef USE_FOG
+      if (kGl > 0.5) {
+        float kDay = 0.16;
+        if (vPane.z > 0.5) {
+          float sx = (vPane.z > 1.5 ? abs(vPane.x) - 0.36 : vPane.x) * 2.5, sy = vPane.y;       // in window heights
+          float kE = max(fwidth(sy), 0.02), kHead = length(max(abs(vec2(sx, sy - 0.52)) - vec2(0.2, 0.06), 0.0)), kBack = length(max(abs(vec2(sx, sy + 0.1)) - vec2(0.46, 0.32), 0.0));
+          kDay = mix(0.06, 0.26, smoothstep(0.05, 0.6, sy)) * (1.0 - 0.4 * smoothstep(0.75, 1.0, sy)) * (1.0 - 0.8 * (1.0 - smoothstep(0.07, 0.07 + kE * 1.5, min(kHead, kBack))));
+        }
+        totalEmissiveRadiance += fogColor * vec3(0.84, 0.95, 1.0) * kDay;
+      }
+      #endif`;
+export function paneOn(sh) {
+  sh.vertexShader = 'attribute vec3 aPane;\nvarying vec3 vPane;\n' + sh.vertexShader.replace('vec3 transformed = position + aPos', 'vPane = aPane; vec3 transformed = position + aPos');
+  sh.fragmentShader = 'varying vec3 vPane;\n' + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);');
+}
+export function carMaterial(mat, range, trim = false) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCarAt = range;
     sh.vertexShader = 'uniform vec2 uCarAt;\nattribute vec3 aPos;\nattribute vec3 aNor;\nattribute vec3 bPos;\nattribute vec3 bNor;\nattribute vec3 cPos;\nattribute vec3 cNor;\n' + sh.vertexShader
@@ -219,9 +240,9 @@ export function carMaterial(mat, range) {
         #ifdef USE_INSTANCING
           float kCar = distance(instanceMatrix[3].xz, cameraPosition.xz); if (kCar < uCarAt.x || kCar >= uCarAt.y) transformed = vec3(0.0);
         #endif`);
-    shineOn(sh);
+    shineOn(sh); if (trim) paneOn(sh);
   };
-  mat.customProgramCacheKey = () => 'car';
+  mat.customProgramCacheKey = () => (trim ? 'cartrim' : 'car');
   return mat;
 }
 

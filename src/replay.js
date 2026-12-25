@@ -24,7 +24,7 @@ export function snapRide(s, t) {
   const f = {
     t, time: s.time || 0,
     pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z }, vel: { x: s.vel.x, y: s.vel.y, z: s.vel.z }, yaw: s.yaw,
-    grounded: !!s.grounded, bail: s.bail || 0, switchStance: !!s.switchStance, crouch: s.crouch || 0, pushPhase: s.pushPhase || 0, bone: !!s.bone, tuck: !!s.tuck,
+    grounded: !!s.grounded, bail: s.bail || 0, switchStance: !!s.switchStance, crouch: s.crouch || 0, pushPhase: s.pushPhase || 0, bone: !!s.bone, tuck: !!s.tuck, coffin: s.coffin ? {} : null,
     air: null, flip: null, grab: null, grind: null, manual: null, lip: null, wallride: null, wallplant: null, powerslide: null,
     walk: s.walk ? { v: s.walk.v || 0, air: !!s.walk.air, climb: s.walk.climb || 0 } : null,
   };

@@ -286,8 +286,7 @@ const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replac
 // Terrain heights (metres above sea level) on a grid around the frame origin.
 const TERRAIN_Z = 15;
 // the z15 Terrarium tiles a terrain of half-size R in `frame` reads
-export function terrainTileRange(frame, R) {
-  const z = TERRAIN_Z;
+export function terrainTileRange(frame, R, z = TERRAIN_Z) {
   const pts = [frame.toGeo(-R, -R), frame.toGeo(R, -R), frame.toGeo(-R, R), frame.toGeo(R, R)];
   const px = pts.map((p) => lonToPx(p.lon, z)), py = pts.map((p) => latToPx(p.lat, z));
   return { z, tx0: Math.floor(Math.min(...px) / 256), tx1: Math.floor(Math.max(...px) / 256), ty0: Math.floor(Math.min(...py) / 256), ty1: Math.floor(Math.max(...py) / 256) };
@@ -298,8 +297,10 @@ export function terrainTilesNear(lat, lon, R, slack = 0) {
   for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) out.push(tileUrl(TERRAIN_URL, z, tx, ty));
   return out;
 }
-export async function loadTerrain(frame, R, signal) {
-  const { z, tx0, tx1, ty0, ty1 } = terrainTileRange(frame, R);
+export const loadTerrain = (frame, R, signal) => loadLand(frame, R, { signal });
+/** The same out to R metres from the tiles of any level: n points across (or one every 4 m, smoothed) */
+export async function loadLand(frame, R, { z: level = TERRAIN_Z, n: across = 0, signal } = {}) {
+  const { z, tx0, tx1, ty0, ty1 } = terrainTileRange(frame, R, level);
   const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256;
   // decode the PNG bytes ourselves: canvas reads can be noised by privacy browsers (Brave), and one
   // flipped bit is a 256 m spike. Canvas is only the fallback for browsers without DecompressionStream.
@@ -329,19 +330,19 @@ export async function loadTerrain(frame, R, signal) {
   await Promise.all(all.map((t) => load(t, false)));
   // beside a tile that was one big hole the data is often a poor stand-in too: hold the others against the level above
   if (all.some((t) => t.mended === 'all')) await Promise.all(all.filter((t) => !t.mended).map((t) => load(t, true)));
-  despike(hts, W, H);
+  if (z > 11) despike(hts, W, H);         // (farther out one pixel may well be a peak)
   const elev = (gx, gy) => {
     const x = Math.max(0, Math.min(W - 1, Math.round(gx - tx0 * 256))), y = Math.max(0, Math.min(H - 1, Math.round(gy - ty0 * 256)));
     return hts[y * W + x];
   };
   // resample onto a local 4 m grid
-  const step = 4, n = Math.round((2 * R) / step) + 1;
+  const n = across || Math.round((2 * R) / 4) + 1, step = (2 * R) / (n - 1);
   const vals = new Float32Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const p = frame.toGeo(-R + i * step, -R + j * step);
     vals[j * n + i] = elev(lonToPx(p.lon, z), latToPx(p.lat, z));
   }
-  blurGrid(vals, n, n, 2);
+  if (!across) blurGrid(vals, n, n, 2);
   return makeGrid(vals, n, n, -R, -R, 2 * R, 2 * R);
 }
 

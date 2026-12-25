@@ -99,7 +99,7 @@ test('what stands where: each kind known by its height, the mixes as many as the
 
 test('a kind is told by height for width: parked or moving, the same for everyone', () => {
   const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), src = (m) => { const sh = { uniforms: {}, vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>', fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh); return sh; };
-  const parts = [kit.far, kit.moving, kit.near(RANGE.near)].flatMap((k) => [k.paint, k.trim]); for (const m of parts) { const sh = src(m); assert.equal(sh.vertexShader, src(parts[0]).vertexShader, 'one shader for all'); assert.ok(sh.fragmentShader.includes('radiance *= kShine') && THREE.ShaderChunk.lights_fragment_maps.includes('radiance += iblRadiance'), 'and all shine'); for (const [i, [pos, nor]] of Object.values(MOVES).entries()) assert.ok(sh.vertexShader.includes(`${pos} * k${'ABC'[i]}`) && sh.vertexShader.includes(`${nor} * k${'ABC'[i]}`) && sh.vertexShader.includes(`attribute vec3 ${pos};`)); for (const v of [...Object.values(FROM), OVER]) assert.ok(sh.vertexShader.includes(v.toFixed(3))); }
+  const parts = [kit.far, kit.moving, kit.near(RANGE.near)].flatMap((k) => [k.paint, k.trim]); for (const [at, m] of parts.entries()) { const sh = src(m); assert.equal(sh.vertexShader, src(parts[at % 2]).vertexShader, 'one shader for all the paint, one for all the rest'); assert.ok(sh.fragmentShader.includes('radiance *= kShine') && THREE.ShaderChunk.lights_fragment_maps.includes('radiance += iblRadiance'), 'and all shine'); for (const [i, [pos, nor]] of Object.values(MOVES).entries()) assert.ok(sh.vertexShader.includes(`${pos} * k${'ABC'[i]}`) && sh.vertexShader.includes(`${nor} * k${'ABC'[i]}`) && sh.vertexShader.includes(`attribute vec3 ${pos};`)); for (const v of [...Object.values(FROM), OVER]) assert.ok(sh.vertexShader.includes(v.toFixed(3))); }
   assert.equal(src(kit.far.paint).uniforms.uCarAt, RANGE.far); assert.equal(src(kit.near(RANGE.near).paint).uniforms.uCarAt, RANGE.near); assert.equal(src(kit.moving.trim).uniforms.uCarAt, MOVING.far);
 });
 
@@ -132,4 +132,20 @@ test('moving cars change over the same way, each drawn once every frame, in its 
     for (const q of cars) if (Math.hypot(q.x - eye.x, q.z - eye.z) < at) { seen++; assert.ok(close.some(([x, z, col]) => Math.abs(x - q.x) < 1e-3 && Math.abs(z - q.z) < 1e-3 && `#${col}` === q.colour), 'the near one stands where the plain one is hidden'); }
   }
   assert.ok(seen > 300); const jam = Array.from({ length: 24 }, (_, i) => ({ ...cars[i], x: i % 6, z: i / 6 })); v.update(jam, () => 0, 0); assert.equal(v.near(jam, { x: 0, z: 0 }), 0, 'a jam bigger than fits stays plain'); assert.equal(v.close.body.count, CLOSE); handOver(MOVING, 0);
+});
+
+test('you see into them: every window is known as one, with seats behind it, level in the car and no wider than it', () => {
+  const g = near.dark, A = g.attributes, P = A.aPane, I = g.index.array, kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }); let front = 0, side = 0;
+  for (let t = 0; t < I.length; t += 3) {
+    const v = [0, 1, 2].map((k) => I[t + k]), col = [0, 1, 2].map((c) => A.color.getComponent(v[0], c)), glass = col[2] > col[0] * 1.7 && col[2] < 0.05, seats = P.getZ(v[0]);
+    if (!glass) { for (const i of v) assert.equal(P.getZ(i), 0, 'no seats in a tyre'); continue; }
+    if (!seats) continue;       // (a mirror)
+    for (const i of v) { assert.equal(P.getZ(i), seats); assert.ok(P.getY(i) >= -1e-6 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(P.getX(i)) <= (seats === 2 ? 0.71 : 0.95), `${P.getX(i)}`); if (seats === 2) assert.ok(Math.abs(P.getX(i) - A.position.getX(i) * WID) < 1e-3, 'meters across the car'); }
+    if (seats === 2) front++; else side++;
+  }
+  assert.equal(front, 4); assert.ok(side >= 12, `${side}`);
+  // the shader reads them, only for the part that has them; the plain car far off has none and still shows some light
+  const src = (m) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh); return sh; }, trim = src(kit.far.trim), paint = src(kit.far.paint);
+  assert.match(trim.vertexShader, /vPane = aPane;/); assert.match(trim.fragmentShader, /if \(vPane\.z > 0\.5\)/); assert.ok(trim.fragmentShader.indexOf('vec3 totalEmissiveRadiance') < trim.fragmentShader.indexOf('kGl = ')); assert.match(trim.fragmentShader, /kShine \* \(1\.0 \+ 1\.4 \* kGl\)/); assert.doesNotMatch(paint.vertexShader + paint.fragmentShader, /aPane|kGl/);
+  assert.notEqual(kit.far.trim.customProgramCacheKey(), kit.far.paint.customProgramCacheKey());
 });

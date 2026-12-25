@@ -2,6 +2,7 @@
 // past 50 km/h the board starts to shake: more so standing up or steering hard, less in a tuck. A slide, or an easier bit of
 // hill, settles it; leave it and it throws you. The way down counts as one trick, by how far down it was and how fast.
 // Pure: physics.js runs it, render.js shows `s.tuck` and `s.hill.wob`, tests/hill.accuracy.test.js rides it.
+import { COFFIN } from './lowdown.js';
 export const HILL = {
   from: 8.6,        // m/s to be on one (just over what pushing gives you)
   grade: 0.025,     // m down a meter, at least, to begin
@@ -49,6 +50,6 @@ export function hillStep(s, inp, dt, ev) {
   }
   if (!s.grounded || s.grind) return false;                 // (nothing shakes in the air, or on a rail)
   const past = v - HILL.shake;
-  h.wob = Math.max(0, h.wob + (s.powerslide ? -HILL.slide : past > 0 && h.still < 0.3 ? past * HILL.grow * (s.tuck ? HILL.tuck : 1) + Math.abs(inp.steer || 0) * HILL.steer * Math.min(3, past) : -HILL.calm) * dt);
+  h.wob = Math.max(0, h.wob + (s.powerslide ? -HILL.slide : past > 0 && h.still < 0.3 ? past * HILL.grow * (s.coffin ? COFFIN.shake : s.tuck ? HILL.tuck : 1) + Math.abs(inp.steer || 0) * HILL.steer * Math.min(3, past) : -HILL.calm) * dt);
   return h.wob >= 1;
 }

@@ -58,7 +58,7 @@ test('the new goals: which tricks count, a label each, and tips that suit the de
 
 test('Teo is out at night: the light changes with the mission and the lines are green, then gone', () => {
   const night = [...C.missions, ...C.jobs].filter((m) => m.mood).map((m) => m.id); assert.deepEqual(night, ['before-the-birds', 'the-broken-brush', 'in-green', 'job-round', 'job-lights']);
-  for (const c of CHAPTERS) for (const m of [...c.missions, ...c.jobs, ...c.shots, ...c.ending.shots]) assert.ok(!m.mood || ['day', 'golden', 'dusk', 'night'].includes(m.mood));
+  for (const c of CHAPTERS) for (const m of [...c.missions, ...c.jobs, ...c.shots, ...c.ending.shots]) assert.ok(!m.mood || ['day', 'golden', 'dusk', 'night', 'dark'].includes(m.mood));
   const log = new StoryLog(BOOK, null); for (const c of CHAPTERS.slice(0, 4)) for (const m of c.missions) log.finish(m.id);
   let want = 0; for (const m of C.missions) { want += m.chalk ? 1 : 0; const on = linesNow(log, BOOK.missions); assert.equal(on.length, want, m.id); assert.ok(on.every((q) => chapterOf(q.id).ink === '#7dff8a')); log.finish(m.id); }
   assert.deepEqual(linesNow(log, BOOK.missions).map((m) => m.id), ['somebody-blue'], 'washed off, and a blue one is there');

@@ -142,7 +142,10 @@ vec3 kLots(vec3 wp, float dist) {
     vec3 s = mix(vec3(0.115, 0.215, 0.050), vec3(0.165, 0.265, 0.070), 0.55 * m + 0.45 * big);
     s *= 1.0 + 0.09 * smoothstep(-0.2, 0.2, sin(p.x * 2.618)) * mid;
     s = mix(s, vec3(0.26, 0.25, 0.10), 0.45 * smoothstep(0.62, 0.9, kN(p * 0.31 + 9.0)));
-    if (near > 0.0) s *= mix(1.0, (0.66 + 0.42 * kH(floor(p * 38.0)) + 0.26 * kH(floor(p * 17.0) + 5.0)) * (0.85 + 0.3 * kN(p * 4.1)), near);
+    if (near > 0.0) {      // (and close up what it is made of: blades, and soil with stones in it where it is worn, splat.js)
+      float bare = smoothstep(0.66, 0.9, 0.6 * kN(p * 0.19 + 7.0) + 0.4 * m); s = mix(s, vec3(0.27, 0.2, 0.125), 0.8 * bare * near);
+      s *= kSplat(vec4(1.0 - 0.85 * bare, 0.75 * bare, 0.4 * bare, 0.0), p, near); kRelief *= on.r;
+    }
     c += s * on.r;
   }
   if (on.g > 0.0) {      // asphalt with painted bays

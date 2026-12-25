@@ -2,8 +2,8 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadShape, bushShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
-import { Scene3D } from '../src/render.js';
+import { FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadShape, bushShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { Scene3D, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
 import { dressTiles, dressMeshes } from '../src/dressview.js';
@@ -79,4 +79,23 @@ test('bushes in planters and tubs: leaves over the plain one, where it stands, o
   assert.ok(bushes[4][1] > ground(-8) + 0.5 && Math.min(...tub.pos.filter((_, i) => i % 3 === 1)) < bushes[4][1]);
   // a street full of them: the nearest have leaves, and they begin where the last one still fits
   c.L.userData.bushes = Array.from({ length: 400 }, (_, i) => [((i % 20) - 10), 0, Math.floor(i / 20) - 10, 0.3, 0, 0.1, 0]); c.leaves.stale(); c.leaves.update(cam(0, 0)); assert.equal(B.count, BUSH_MAX); assert.ok(BUSH_U.value.x > 0 && BUSH_U.value.x < 6); BUSH_U.value.set(0, 0); NEAR_U.value.set(0, 0);
+});
+
+test('no two alike: some spread, some come to a point, all lumpy; still where they stood, about as big, on their trunks', () => {
+  const dirs = Array.from({ length: 400 }, (_, i) => { const y = 1 - (i + 0.5) / 200, q = Math.sqrt(1 - y * y), a = i * 2.39996; return [Math.cos(a) * q, y, Math.sin(a) * q]; }), stands = Array.from({ length: 300 }, (_, i) => [(i * 37.7) % 400 - 200, (i * 91.3) % 400 - 200]);
+  let spread = 0, point = 0, round = 0; const widths = [];
+  for (const [x, z] of stands) {
+    const s = formSeed(x, z), P = dirs.map((d) => formed(d, s)), at = (lo, hi) => { const q = P.filter((_, i) => dirs[i][1] > lo && dirs[i][1] < hi).map((p) => Math.hypot(p[0], p[2])); return q.reduce((a, b) => a + b, 0) / q.length; };
+    assert.deepEqual(s, formSeed(x, z)); for (const p of P) assert.ok(Math.hypot(p[0], p[2]) < 1.75 && Math.abs(p[1]) < 1.75 && p.every(Number.isFinite), String(p));
+    const low = at(-0.8, -0.3), high = at(0.3, 0.8), k = high / low; if (s[0] > 0.6) { assert.ok(k > 1.2, `a vase ${k}`); spread++; } else if (s[0] < 0.3) { assert.ok(k < 0.95, `a point ${k}`); point++; } else round++;
+    const r = P.filter((_, i) => Math.abs(dirs[i][1]) < 0.3).map((p) => Math.hypot(p[0], p[2])); assert.ok(Math.max(...r) / Math.min(...r) > 1.25, 'boughs, not a ball'); widths.push(r.reduce((a, b) => a + b, 0) / r.length);
+    assert.ok(Math.min(...P.map((p) => p[1])) < -0.45, 'down to where the trunk ends');
+  }
+  assert.ok(spread > 60 && point > 50 && round > 40, `${spread} ${point} ${round}`); const mean = widths.reduce((a, b) => a + b, 0) / widths.length; assert.ok(mean > 0.82 && mean < 1.1, `as much shade as before: ${mean}`);
+});
+test('both shaders do it the same way, to the crown and the leaves but not the wood; conifers and hedges keep their shape', () => {
+  const src = (o) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; foliageMaterial(o).onBeforeCompile(sh); return sh; }, near = src({ near: true }), far = src({});
+  for (const sh of [near, far]) { assert.ok(sh.vertexShader.includes(FORM_GLSL)); assert.match(sh.vertexShader, /if \(aFol\.z > -0\.5\) objectNormal = kFormLight/); assert.equal(sh.uniforms.uForm.value, 1); assert.ok(sh.vertexShader.indexOf('vec3 kSd = ') < sh.vertexShader.indexOf('kFormed(transformed')); assert.equal(sh.vertexShader.split('vec3 kIp = vec3(0.0)').length, 2); }
+  assert.match(near.vertexShader, /aFol\.z < -0\.5 \? transformed/); for (const l of FORM.lump) for (const v of l) assert.ok(FORM_GLSL.includes(v.toFixed(3)), `${v}`);
+  for (const kind of ['pine', 'bush']) assert.equal(src({ near: true, kind }).uniforms.uForm.value, 0, kind);
 });
