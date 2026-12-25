@@ -6,9 +6,10 @@ import { World, buildSpots, polyFeature } from './world.js';
 import { cityBlocks } from './citylayout.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { rng } from './daily.js';
-import { junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
+import { CAR, CAR_COLOURS, junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
 import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
+import { cityLots, bays } from './lots.js';
 import { dressStreets, dressSolids } from './dressing.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
@@ -90,10 +91,17 @@ export function createCity() {
 
   for (const p of pockets) trees.push(...p.trees);
 
+  // what's on the ground between it all, and a few cars in the car parks
+  const lots = cityLots({ size: SIZE, roads, buildings: blocks.near, spots, pockets, trees });
+  for (const b of bays(lots)) if (b.r < 0.34) {
+    const suv = b.r < 0.1, c = { x: b.x, z: b.z, dx: b.dx, dz: b.dz, len: suv ? 4.7 : 4.3, wid: CAR.wid, h: CAR.h[suv ? 1 : 0], suv, colour: CAR_COLOURS[Math.floor(b.r * 9973) % CAR_COLOURS.length], lot: true };
+    cars.push(c); extra.push(polyFeature(carFootprint(c), c.h, 'car'));
+  }
+
   const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
-  world.pockets = pockets;
+  world.pockets = pockets; world.lots = lots;
   const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, region: 'na', settled: true };
   return { world, blocks, town };
 }

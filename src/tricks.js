@@ -258,7 +258,7 @@ export function inBook(name) {
 // Tracks the live combo and banks it into the run score.
 export class ComboTracker {
   constructor() { this.reset(); }
-  reset() { this.score = 0; this.tricks = []; this.ground = 0; this.feed = []; this.landed = []; this.bestCombo = null; this.hold = false; }
+  reset() { this.score = 0; this.tricks = []; this.rails = new Set(); this.ground = 0; this.feed = []; this.landed = []; this.bestCombo = null; this.hold = false; }
   get base() { return this.tricks.reduce((n, t) => n + t.points, 0); }
   get mult() { return this.tricks.length; }
   get value() { return this.base * this.mult; }
@@ -279,6 +279,9 @@ export class ComboTracker {
     return t;
   }
 
+  // an edge ground clean in this line (its number in world.rails)
+  onRail(id) { if (this.tricks.length) this.rails.add(id); }
+
   // Call every frame with whether the skater is rolling on the ground (manuals pause the clock).
   tick(dt, onGround) {
     if (!this.tricks.length) return null;
@@ -289,17 +292,17 @@ export class ComboTracker {
 
   bank() {
     if (!this.tricks.length) return null;
-    const res = { label: this.label, base: this.base, mult: this.mult, value: this.value, count: this.tricks.length, names: this.tricks.map((t) => t.name) };
+    const res = { label: this.label, base: this.base, mult: this.mult, value: this.value, count: this.tricks.length, names: this.tricks.map((t) => t.name), ...(this.rails.size && { rails: [...this.rails] }) };
     this.score += res.value;
     if (!this.bestCombo || res.value > this.bestCombo.value) this.bestCombo = res;
     this.feed.unshift(res); this.feed.length = Math.min(this.feed.length, 5);
-    this.tricks = []; this.ground = 0;
+    this.tricks = []; this.rails.clear(); this.ground = 0;
     return res;
   }
 
   bail() {
     const lost = this.tricks.length ? { label: this.label, value: this.value } : null;
-    this.tricks = []; this.ground = 0;
+    this.tricks = []; this.rails.clear(); this.ground = 0;
     return lost;
   }
 }

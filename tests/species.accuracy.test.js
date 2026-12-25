@@ -43,7 +43,7 @@ test('drawing: each kind its own crowns, trunks shared, crowns sit on top of lea
   const trees = []; for (let i = 0; i < 300; i++) trees.push({ x: Math.cos(i) * (20 + i * 0.6), z: Math.sin(i) * (20 + i * 0.6), r: 2.2 });
   const c = build(trees, { treeMix: { palm: 0.5, pine: 0.2 } }), kids = c.L.children, crowns = kids.filter((o) => o.name === 'crowns'), trunks = kids.filter((o) => o.name === 'trunks');
   assert.equal(crowns.reduce((s, o) => s + o.count, 0), 300); assert.equal(trunks.reduce((s, o) => s + o.count, 0), 300);
-  assert.ok(kids.length <= 45, `${kids.length} draws`);
+  assert.ok(kids.length <= 47, `${kids.length} draws`);
   const palms = crowns.filter((o) => o.material.userData.foliage.palm).reduce((s, o) => s + o.count, 0); assert.ok(palms > 110 && palms < 190, `${palms} palms`);
   const m = new THREE.Matrix4(), v = new THREE.Vector3(), tops = [], crown = [];
   for (const o of trunks) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); tops.push(v.set(0, 1, 0).applyMatrix4(m).clone()); }

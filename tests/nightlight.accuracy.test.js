@@ -115,8 +115,12 @@ test('the field adds up exactly what each lamp gives, to the last step of bright
 
 test('the field is worked out only once the lamps come on', async () => {
   const { Scene3D } = await import('../src/render.js');
-  let n = 0; const s = { isCity: false, halos: null, lampField: () => { n++; return lightField({ half: 10, N: 16, lamps: [] }); } };
+  let n = 0; const s = { isCity: false, halos: null, lampField: () => { n++; return lightField({ half: 10, N: 16, lamps: [] }); } }, s0 = s.lampField;
   Scene3D.prototype.setLamps.call(s, 0); assert.equal(n, 0, 'nothing by day');
   Scene3D.prototype.setLamps.call(s, 0.4); Scene3D.prototype.setLamps.call(s, 1); assert.equal(n, 1); assert.equal(LAMPS.box.value.x, 10);
+  // a park opened at night: it waits its turn after the first frame, and is still done just once
+  setLightField(null); n = 0; const o = { isCity: false, halos: null, opening: true, townSteps: null, lampField: s0 };
+  Scene3D.prototype.setLamps.call(o, 1); Scene3D.prototype.setLamps.call(o, 1); assert.equal(n, 0, 'not while opening'); assert.equal(LAMPS.k.value > 0, true);
+  o.opening = false; for (const f of o.townSteps) f(); assert.equal(n, 1); assert.equal(LAMPS.box.value.x, 10);
   setLightField(null); LAMPS.k.value = 0;
 });

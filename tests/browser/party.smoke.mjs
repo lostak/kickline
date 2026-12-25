@@ -167,6 +167,34 @@ try {
   assert.deepEqual(await rows(B), [[false, 1200, 1], [true, 800, 2]]);
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
+  // Own the spot: Ana banks a line over a ledge and it turns her colour in both games; Bo hears whose it is when he
+  // grinds it, banks a bigger one and takes it, and Ana is told. The next round starts with bare metal
+  await A.selectOption('#ptyMode', 'own');
+  await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'own', null, { timeout: 60000 });
+  assert.match(await crewText(A), /Most spots wins/);
+  await A.click('#ptyStart');
+  for (const p of [A, B]) {
+    await k(p, () => { document.getElementById('crew').classList.add('hide'); const c = window.__kickline.crew, t = c.toast; window.__said = []; c.toast = (m, ...r) => { window.__said.push(m); return t(m, ...r); }; });
+    await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r.mode === 'own' && r.phase === 'live'; }, null, { timeout: 60000 });
+  }
+  const rail = await k(A, () => window.__kickline.level.world.rails.find((r) => r.kind === 'rail').id);
+  const line = (p, value) => k(p, ([id, value]) => { const { combo, crew } = window.__kickline; combo.bail(); combo.add({ name: 'Boardslide', points: value }); combo.onRail(id); crew.bank(combo.bank()); }, [rail, value]);
+  // the colour of the paint on it, in each game's own picture ('' = none)
+  const paint = (p) => k(p, () => { const m = window.__kickline.scene.scene.getObjectByName('owned'); if (!m) return ''; const c = m.geometry.getAttribute('color'), hex = '#' + m.material.color.clone().setRGB(c.getX(0), c.getY(0), c.getZ(0)).getHexString(); return ([...window.__kickline.crew.tints()].find(([, c]) => c.toLowerCase() === hex) || [hex])[0]; });
+  const id = (p) => k(p, () => window.__kickline.crew.party.me.id), ana = await id(A), bo = await id(B), owner = (p) => k(p, () => [...window.__kickline.crew.party.owned().values()].map((o) => [o.id, o.pts]));
+  await line(A, 900); await B.waitForFunction(() => window.__kickline.crew.party.owned().size === 1, null, { timeout: 60000 });
+  for (const p of [A, B]) { assert.deepEqual(await owner(p), [[ana, 900]]); assert.equal(await paint(p), ana, 'painted in her colour'); }
+  await k(B, (id) => window.__kickline.crew.onEdge(window.__kickline.level.world.rails[id]), rail); assert.match((await k(B, () => window.__said)).at(-1), /'s\. Beat 900$/);
+  await line(B, 700); assert.deepEqual(await owner(B), [[ana, 900]], 'a smaller line takes nothing');
+  await line(B, 1500); await A.waitForFunction((bo) => [...window.__kickline.crew.party.owned().values()][0].id === bo, bo, { timeout: 60000 });
+  for (const p of [A, B]) { assert.deepEqual(await owner(p), [[bo, 1500]]); assert.equal(await paint(p), bo); }
+  assert.match((await k(A, () => window.__said)).join('|'), /That spot is yours\|.*took a spot off you with 1,500/);
+  await B.waitForFunction(() => /^Own the spot .* · you 1st · 1 spot$/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
+  await k(A, () => window.__kickline.crew.open()); await A.click('#ptyEnd');
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 60000 });
+  assert.deepEqual((await rows(A)), [[false, 1, 1], [true, 0, 2]]);
+  await k(B, () => document.getElementById('crew').classList.add('hide'));
+
   // the leader moves the party: Bo follows to the new park, into the new park room
   await A.click('#ptyPick');
   assert.equal(await k(A, () => window.__kickline.g.view), 'globe', 'Move the party opens the globe');

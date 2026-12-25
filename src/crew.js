@@ -11,6 +11,7 @@ import { MeshTransport } from './net/mesh.js';
 import { Lobby, ridersLine } from './net/lobby.js';
 import { roomFor } from './net/session.js';
 import { describe, trickKey, counts, letters, WORD, MIN_PLAYERS } from './net/skate.js';
+import { edgeKey, tints } from './net/own.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,18 +20,19 @@ const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(
 const fmtUp = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export const LOBBY_PARK_MS = 120000;
 
 export class Crew {
-  constructor({ getPlace, onFeed, toast, scene, onGoto, onWatch, onFollow, onPick, onParty, inPark, onJoinOpen }) {
+  constructor({ getPlace, onFeed, toast, scene, onGoto, onWatch, onFollow, onPick, onParty, onOwned, inPark, onJoinOpen }) {
     this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
     this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {};
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
     this.onPick = onPick || (() => {});       // the leader wants to pick a park: show the globe
+    this.onOwned = onOwned || (() => {});     // the edges to paint changed (Own the spot)
     this.onParty = onParty || (() => {});     // joined or left a party (the page link changes)
     this.inPark = inPark || (() => true);
     this.session = null; this.info = null; this.party = null; this.here = null;
@@ -221,7 +223,7 @@ export class Crew {
   }
   leaveParty(quiet) {
     const p = this.party; if (!p) return;
-    this.party = null; this.following = null;
+    this.party = null; this.following = null; this.ownMoved();
     p.leave();
     if (this.info && this.info.party) this.leave(true);
     this.renderSkate();
@@ -293,10 +295,29 @@ export class Crew {
     if (w === 'roundEnd') this.roundEnded();
     if (first && p.isLeader && !p.place && this.here) this.arrived(this.here);    // nobody led the code: start it here
     if (w === 'peers' || w === 'state' || w === 'leader' || w === 'at' || w === 'opts' || w === 'place') this.renderPartyCard();
+    if (w === 'score' || w === 'round' || w === 'roundEnd') this.ownMoved();
     if (w === 'score') this.renderRound();          // just the standings: chat being typed stays put
     else this.render();
     this.updateTag();
   }
+  // ---- Own the spot ----
+  // onto something that is somebody else's: what it takes
+  onEdge(rail) {
+    const p = this.party, r = p && p.roundState(); if (!r || r.mode !== 'own' || r.phase !== 'live') return;
+    const o = p.owned().get(edgeKey(rail)), who = o && o.id !== p.me.id && r.results.find((x) => x.id === o.id); if (who) this.toast(`${who.name}'s. Beat ${fmtN(o.pts)}`, '', 1300);
+  }
+  // who has what changed: say so when it was yours or is now, and paint it
+  ownMoved() {
+    const p = this.party, now = p ? p.owned() : new Map(), was = p && this.ownRound === (p.round || {}).id ? this.ownWas || new Map() : new Map(), me = p && p.me.id; let got = 0, gone = null;
+    for (const [k, o] of now) { const w = was.get(k); if (o.id === me && (!w || w.id !== me)) got++; else if (w && w.id === me && o.id !== me) gone = o; }
+    this.ownWas = now; this.ownRound = p && (p.round || {}).id;
+    if (got) { this.toast(got === 1 ? 'That spot is yours' : `${got} spots are yours`, 'good', 1600); this.onEvent('own'); }
+    if (gone) { const r = p.results('own').find((x) => x.id === gone.id); this.toast(`${r ? r.name : 'Somebody'} took a spot off you with ${fmtN(gone.pts)}`, 'bad', 2200); }
+    this.onOwned();
+  }
+  tints() { return tints(this.party.members(), COLORS); }
+  // { key: colour } for the edges to paint: while a round runs, and after it until the next thing starts
+  ownColors() { const p = this.party, out = new Map(); if (!p || !p.at || !p.place || p.at !== p.place.seq) return out; const c = this.tints(); for (const [k, o] of p.owned()) out.set(k, c.get(o.id) || '#ffffff'); return out; }
   // ---- Game of S.K.A.T.E. ----
   // a trick landed or a slam while skating (main.js): my go, if it's my turn. approach: the flip into a
   // grind, which can match a flip but never counts against you; tried: the slam was in a trick, not a trip.
@@ -544,7 +565,7 @@ export class Crew {
   partyUpHTML() {
     return `<div class="party">
       <div class="sec" style="margin-top:0">Party</div>
-      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
+      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, own the spot, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
       <div class="row"><button class="btn go" id="ptyNew">Start a party</button></div>
       <div class="invite"><input id="ptyCode" maxlength="6" placeholder="Party code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code"><button class="btn" id="ptyJoin">Join</button></div>
     </div>`;
@@ -560,7 +581,7 @@ export class Crew {
     return `<div class="party">
       <div class="phead"><b>Party ${esc(p.code)}</b><span>${p.count} of ${PARTY_MAX}${p.state ? '' : ' · connecting…'}</span></div>
       <div class="invite"><input id="ptyLink" readonly value="${esc(this.partyLink())}" aria-label="Party link"><button class="btn" id="ptyCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="ptyShare">Share</button>' : ''}</div>
-      <div class="crew-list">${members.map((m) => `<div data-key="${esc(m.id)}"><i style="background:${esc(m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-watch="${esc(m.id)}" title="Watch ${esc(m.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
+      <div class="crew-list">${members.map((m) => `<div data-key="${esc(m.id)}"><i style="background:${esc((o.mode === 'own' && this.tints().get(m.id)) || m.color || '#fff')}"></i>${m.id === p.leaderId ? '<em class="lead" title="Party leader">★</em>' : ''}${esc(m.name || '…')}${m.you ? ' <span style="color:var(--dim);font-size:12px">(you)</span>' : ''}${m.you ? '' : this.linkSpan(m.id)}<span class="st">${esc(status(m))}</span>${!m.you && L ? `<button class="btn" data-lead="${esc(m.id)}" title="Make ${esc(m.name || 'them')} the leader">Lead</button>` : ''}${!m.you && this.session && this.info.party && m.at === (pl && pl.seq) ? `<button class="btn" data-watch="${esc(m.id)}" title="Watch ${esc(m.name || 'them')} skate">Watch</button><button class="btn" data-goto="${esc(m.id)}" title="Skate over to ${esc(m.name || 'them')}">Skate to</button>` : ''}</div>`).join('')}</div>
       <div class="pwhere">${pl ? `Skating <b>${esc(pl.name)}</b>` : p.state ? (L ? 'Pick a park on the globe and the party follows you.' : `${esc(ld ? ld.name : 'The leader')} is picking a park.`) : 'Finding the party…'}</div>
       ${L ? `<div class="row"><button class="btn" id="ptyPick">${pl ? 'Move the party' : 'Pick a park'}</button></div>` : ''}
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
@@ -603,7 +624,8 @@ export class Crew {
   renderRound() {
     const box = $('roundBox'), p = this.party; if (!box || !p) return;
     const o = p.opts, r = p.roundState(), L = p.isLeader, pl = p.place;
-    const rows = (res, mode) => res.map((x) => `<div class="${x.you ? 'you' : ''}">${x.place}. ${esc(x.name)}${x.you ? ' (you)' : ''}<span>${partyValue(x, mode)}</span></div>`).join('');
+    const tint = this.tints(), dot = (x, mode) => (mode === 'own' ? `<i style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;align-self:center;background:${esc(tint.get(x.id) || '#fff')}"></i>` : '');
+    const rows = (res, mode) => res.map((x) => `<div class="${x.you ? 'you' : ''}">${dot(x, mode)}${x.place}. ${esc(x.name)}${x.you ? ' (you)' : ''}<span>${partyValue(x, mode)}</span></div>`).join('');
     let info = '', btns = '';
     if (r && r.phase !== 'over') {
       const head = r.phase === 'countdown' ? `${MODES[r.mode].name} starts in ${Math.ceil(r.left / 1000)}`
@@ -709,7 +731,12 @@ export class Crew {
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a banked combo: to the park feed, and to the party round if one is live
-  bank(res) { if (!res) return; this.combo(res.label, res.value); if (this.party) this.party.bank(res); }
+  bank(res) {
+    if (!res) return; this.combo(res.label, res.value);
+    const p = this.party, W = this.lastWorld; if (!p) return;
+    // (the edges ground in it, for Own the spot)
+    p.bank(res.rails && W && p.round && p.round.mode === 'own' ? { ...res, edges: res.rails.map((i) => W.rails[i]).filter(Boolean).map(edgeKey) } : res);
+  }
   // a landed air's height (m) or a bail's speed (m/s): for the Big air and Slam contest rounds
   note(kind, v) { if (this.party) this.party.note(kind, v); }
 }
