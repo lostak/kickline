@@ -103,7 +103,7 @@ export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
   const features = [], rails = [], g = base || (() => 0);
   for (const q of items) {
     const K = KIT[q.t], C = corners(q); q.up = Math.max(...C.map((p) => lift(p.x, p.z)), lift(q.x, q.z));
-    const h = q.up + K.h; features.push(polyFeature(C, h, 'furniture'));
+    const h = q.up + K.h; features.push(Object.assign(polyFeature(C, h, 'furniture'), { thing: q.t }));
     if (K.edge) for (const [a, b] of [[C[2], C[3]], [C[0], C[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + h, p.z]) });
   }
   return { features, rails };

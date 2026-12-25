@@ -1,6 +1,6 @@
 // Progress: lifetime stats, XP and levels, achievements, and gear you unlock over time.
 // Pure (no DOM, no storage) so it can be tested; main.js feeds it game events and saves it.
-import { spinDegrees } from './tricks.js';
+import { spinDegrees, inBook } from './tricks.js';
 
 // ---------- levels ----------
 export const MAX_LEVEL = 40;
@@ -54,6 +54,13 @@ export const ACHIEVEMENTS = [
   A('pockets-3', 'Locals Only', 'Find 3 of Kickline City\'s street spots.', 'pockets', 3, 200),
   A('pockets-8', 'Knows Every Ledge', 'Find all 8 street spots in Kickline City.', 'pockets', 8, 600, 'shoes-curb'),
   A('owned-8', 'Own the Block', 'Make all 8 street spots yours.', 'owned', 8, 1500, 'deck-brick'),
+  A('book-20', 'Bag of Tricks', 'Land 20 different tricks from the trick book.', 'book', 20, 300),
+  A('book-45', 'Deep Bag', 'Land 45 different tricks from the trick book.', 'book', 45, 900, 'pants-ink'),
+  A('book-69', 'Every Trick in the Book', 'Land all 69 tricks in the trick book.', 'book', 69, 3000, 'deck-book'),
+  A('stairs-7', 'Down a Seven', 'Clear 7 stairs in one go.', 'bestStairs', 7, 400),
+  A('stairs-12', 'El Toro Dreams', 'Clear 12 stairs in one go.', 'bestStairs', 12, 1000),
+  A('cars-1', 'Hood Ornament', 'Jump over a car.', 'cars', 1, 300),
+  A('overs-100', 'Nothing in the Way', 'Clear 100 things: stairs, benches, cars, gaps.', 'overs', 100, 600, 'shoes-spring'),
   A('tutorial', 'Schooled', 'Finish the tutorial.', 'tutorial', 1, 150),
 ];
 
@@ -119,6 +126,9 @@ export const GEAR = [
   G('deck-legend', 'deck', 'Legend', '#ff2bd6', { level: 40 }, { pattern: 'flame', glow: 0.6 }),
   G('deck-brick', 'deck', 'Red Curb', '#c4281e', { ach: 'owned-8' }, { pattern: 'stripes' }),
   G('shoes-curb', 'shoes', 'Curb Dust', '#b9a48c', { ach: 'pockets-8' }),
+  G('pants-ink', 'pants', 'Ink', '#2a2140', { ach: 'book-45' }),
+  G('deck-book', 'deck', 'By the Book', '#7a1f2b', { ach: 'book-69' }, { pattern: 'checker', glow: 0.2 }),
+  G('shoes-spring', 'shoes', 'Springs', '#ff8a3d', { ach: 'overs-100' }),
   G('shoes-taped', 'shoes', 'Taped Up', '#9aa0a8', { ach: 'bail-50' }),
   G('shoes-gold', 'shoes', 'Gold', '#ffcc33', { ach: 'perfect-250' }, { glow: 0.3 }),
 ];
@@ -126,12 +136,12 @@ export const SLOTS = ['deck', 'wheels', 'hoodie', 'pants', 'hat', 'shoes'];
 export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white' };
 export const gearById = (id) => GEAR.find((g) => g.id === id);
 
-const COUNTERS = ['distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'combos', 'points'];
-const BESTS = ['bestSpin', 'bestCombo', 'bestHeight'];
+const COUNTERS = ['distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'combos', 'points', 'overs', 'cars'];
+const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -145,6 +155,7 @@ export function mergeProgress(a, b) {
   out.done = [...new Set([...(a.done || []), ...(b.done || [])])];
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
+  for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
   out.look = { ...DEFAULT_LOOK, ...(newer.look || {}) };
   out.top = mergeTop(a.top, b.top);
@@ -218,6 +229,7 @@ export class Progress {
     if (k === 'parks') return this.d.parks.length;
     if (k === 'stars') return Object.values(this.d.stars).reduce((n, ids) => n + ids.length, 0);
     if (k === 'fullParks') return Object.values(this.d.stars).filter((ids) => ids.length >= 3).length;
+    if (k === 'book') return Object.keys(this.d.book).length;
     if (k === 'pockets') return Object.keys(this.d.pockets).length;
     if (k === 'owned') return Object.values(this.d.pockets).filter((v) => v === 2).length;
     return this.d.stats[k] || 0;
@@ -227,6 +239,13 @@ export class Progress {
     const was = this.d.pockets[id] || 0, now = own ? 2 : 1; if (was >= now) return false;
     this.d.pockets[id] = now; this.addXp(own ? 150 : 60); return true;
   }
+  // the trick book: which of its tricks a landed one is, the first time each: [names]
+  learn(name) {
+    const fresh = inBook(name).filter((k) => !this.d.book[k]); for (const k of fresh) { this.d.book[k] = 1; this.addXp(25); }
+    return fresh;
+  }
+  // something you jumped (over.js)
+  over(name) { this.add('overs'); if (/car$/.test(name)) this.add('cars'); const n = /^(?:Up|Down) (\d+) stairs$/.exec(name); if (n) this.best('bestStairs', +n[1]); }
   starsAt(key) { return this.d.stars[key] || []; }
   // a park goal met: returns true the first time (40 XP, +150 for the third)
   star(key, goalId) {

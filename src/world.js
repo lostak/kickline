@@ -416,7 +416,7 @@ function plaza() {
   const q = quarter(28, '+x', -12, 12, 3.2, 2.4);
   f.push(...q.features); r.push(...q.rails);
   return {
-    id: 'harbor-plaza', name: 'Harbor Plaza', kind: 'Street plaza', blurb: 'Ledges, a flat bar, a 4-stair with a handrail and a quarter pipe to finish.',
+    id: 'harbor-plaza', name: 'Harbor Plaza', kind: 'Street plaza', blurb: 'Ledges, a flat bar, a 5-stair with a handrail and a quarter pipe to finish.',
     center: [0, 0], bounds: [-36, 36, -24, 24], start: { x: -30, z: 0, yaw: Math.PI / 2, speed: 2 },
     gates: [[-20, 3], [-6, -2], [5, -12], [24, -12], [29.5, 2, 3.6]], par: 22, target: 9000,
     features: f, rails: r,

@@ -112,13 +112,14 @@ for (const [name, view] of Object.entries(VIEWS)) {
     const S = __kickline.story, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = [], C = (await import('./src/story/book.js')).CHAPTERS[ch], mine = (m) => m && C.missions.includes(m);
     const calm = async () => { for (let i = 0; i < 400 && (S.fading || S.count > 0 || (S.run && S.run.st.start && !S.run.live)); i++) await wait(10); };
     const talk = async () => { for (let i = 0; i < 60 && (S.talk || S.fading); i++) { if (S.talk && !S.fading) S.endTalk(true); await wait(40); } await calm(); };
-    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' } };
+    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' }, '@stairs': { name: 'Down 5 stairs' }, '@table': { name: 'Over a lunch table' }, '@gap': { name: '4 m gap' }, '@plant': { name: 'Invert' } };
     const at = (x, z) => { const s = S.d.s(); s.pos.x = x; s.pos.z = z; s.pos.y = S.world.height(x, z); s.vel = { x: 0, y: 0, z: 0 }; };
     const play = async () => {
       for (let guard = 0; S.run && guard < 80; guard++) {
         await calm(); if (!S.run) break; const r = S.run, st = r.st, z = st.zone && S.world.spot(st.zone).start; if (z) at(z.x, z.z);
         if (st.type === 'talk') { S.armed = false; S.meet(st.who); await wait(30); await talk(); }
-        else if (st.type === 'trick') S.trick(T[st.list ? st.list[r.got.length] : st.name] || { name: st.list[r.got.length], spin: +st.list[r.got.length] || 0, flips: [] });
+        else if (st.type === 'trick') { const k = st.list ? st.list[r.got.length] : st.name; S.trick(T[k] || { name: k, spin: +k || 0, flips: [] }); }
+        else if (st.type === 'follow') { r.d = r.track.len; const q = r.rider(); at(q.x, q.z); await wait(60); }
         else if (st.type === 'line' || st.type === 'score') S.bank({ count: 4, value: 2600 });
         else if (st.type === 'air') S.event({ type: 'land', height: 1.4 });
         else { const q = st.to || (st.items ? st.items.find((_, i) => !r.got.includes(i)) : st.pts[r.n]); at(q[0], q[1]); if (q[3] !== undefined) S.d.s().pos.y = q[3] - 1; await wait(40); }
@@ -145,7 +146,17 @@ for (const [name, view] of Object.entries(VIEWS)) {
   // Chapter Three: its opening, every mission, and the whole line with everybody behind you
   await until(p, () => !!__kickline.story.cine && __kickline.story.cine.t > 1 && !__kickline.story.fading); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled(p); await shot('three');
   const three = await playChapter(2); assert.deepEqual(three.done, three.all, 'Chapter Three, every mission, in order'); assert.ok(three.cine); await ending('three-ending');
-  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await placed('#stResBtns button'); await shot('three-end'); assert.match(await p.textContent('#stResBtns button'), /Keep skating/); await p.tap('#stResBtns button');
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await placed('#stResBtns button'); await shot('three-end'); assert.match(await p.textContent('#stResBtns button'), /Chapter Four/); await p.tap('#stResBtns button');
+  // Chapter Four: chalk on the street, somebody small who leads, and the rain that takes it all
+  await until(p, () => !!__kickline.story.cine && __kickline.story.cine.i === 1 && __kickline.story.cine.t > 0.6 && !__kickline.story.fading); assert.ok(await p.evaluate(() => { const c = __kickline.story.view.chalk; return c.visible && c.geometry.index.count > 500; }), 'the first line is on the street'); await shot('four-opening');
+  await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled(p); assert.ok(await p.evaluate(() => __kickline.story.view.chalk.visible), 'and still there when you go to look');
+  await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('size-two')); }); await until(p, () => !!__kickline.story.run.live && __kickline.story.run.t > 2);
+  const lead = await p.evaluate(() => { const S = __kickline.story, a = S.rival, s = S.d.s().pos, q = S.view.people.get('juno').sk.root; return { who: a.who, v: a.pose.v, far: Math.hypot(a.pose.x - s.x, a.pose.z - s.z), size: q.scale.x, drawn: q.visible }; }); assert.ok(lead.who === 'juno' && lead.v > 4 && lead.far > 8 && lead.size === 0.8 && lead.drawn, JSON.stringify(lead)); await shot('four-follow');
+  await until(p, () => __kickline.story.run.losing !== null); await until(p, () => /Too far back/.test(document.getElementById('stCard').textContent)); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /You lost Juno/); await p.tap('#stResBtns [data-do="quit"]'); await settled(p);
+  const four = await playChapter(3); assert.deepEqual(four.done, four.all, 'Chapter Four, every mission, in order'); assert.ok(four.cine);
+  await until(p, () => __kickline.story.cine.i === 1 && !__kickline.story.fading && __kickline.story.cine.t > 3); const wet = await p.evaluate(() => { const v = __kickline.story.view; return [v.rain.visible, v.chalk.material.opacity, v.chalk.visible]; }); assert.ok(wet[0] && wet[2] && wet[1] > 0.05 && wet[1] < 0.7, 'it rains and the chalk goes ' + wet); await shot('four-rain');
+  await until(p, () => __kickline.story.cine.i === 2 && !__kickline.story.fading && __kickline.story.cine.t > 2); assert.deepEqual(await p.evaluate(() => { const v = __kickline.story.view; return [v.rain.visible, v.chalk.visible, v.chalk.material.color.getHexString()]; }), [false, true, '7dff8a'], 'dry, and green'); await shot('four-green'); await p.evaluate(() => document.getElementById('stCineSkip').click());
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('four-end'); assert.match(await p.textContent('#stResBtns button'), /Keep skating/); await p.tap('#stResBtns button'); assert.equal(await p.evaluate(() => __kickline.story.view.chalk.visible), false, 'washed off');
   assert.ok(await p.evaluate(() => __kickline.story.log.finished && !__kickline.story.run)); await until(p, () => !__kickline.story.frozen);
   await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('one-push')); }); await until(p, () => __kickline.story.count > 0 && !__kickline.story.fading && __kickline.story.riders.length === 5); assert.ok(await p.evaluate(() => { const S = __kickline.story, c = S.d.scene.camera.position, q = S.d.s().pos; return c.y > q.y + 1.2 && Math.hypot(c.x - q.x, c.z - q.z) < 8; }), 'the camera is up there with you from the first moment'); await shot('line-up');
   await until(p, () => !!__kickline.story.run.live);
@@ -174,7 +185,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
   // the map: people, jobs, a medal, and going to a job from it
   await until(p, () => !__kickline.story.frozen); await p.tap('#tCity'); await placed('#stMap [data-close]'); await placed('#stMapC'); await placed('#stSide');
-  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 20); await shot('map');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 25); await shot('map');
   await p.tap('#stSide [data-job="job-guards"]'); await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await until(p, () => __kickline.story.talk.n > 10); await through(p);
   await until(p, () => !!__kickline.story.run && !__kickline.story.frozen); await placed('#stCard', PADS); await shot('job');
   await p.evaluate(() => { __kickline.story.run.t = 31.9; }); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /Out of time/); await placed('#stResBtns button'); await shot('late');
