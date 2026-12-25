@@ -141,10 +141,10 @@ test('a parked van is solid while the story runs and gone after', () => {
   const f = polyFeature([{ x: p.x - 1, z: p.z - 2 }, { x: p.x - 1, z: p.z + 2 }, { x: p.x + 1, z: p.z + 2 }, { x: p.x + 1, z: p.z - 2 }], p.h, 'car'); w.add(f);
   assert.ok(w.height(p.x, p.z) >= p.h); f.h = 0; assert.equal(w.height(p.x, p.z), was);
 });
-test('rivals race over open ground, not through walls (a pigeon clears a parked car)', () => {
+test('rivals race over open ground, not through walls (a pigeon clears a parked van)', () => {
   for (const m of ALL) for (const st of m.stages) if (st.type === 'race' || st.type === 'follow') {
     const q = new Run({ stages: [st] }), tr = q.track, who = st.rival || st.lead; let y = null;
-    for (let t = 0; t < rivalTime(tr, who.v); t += 0.03) { const a = rivalAt(tr, who.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < (CAST[who.who].bird ? 2 : 0.75), `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
+    for (let t = 0; t < rivalTime(tr, who.v); t += 0.03) { const a = rivalAt(tr, who.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < (CAST[who.who].bird ? 2.2 : 0.75), `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
   }
 });
 test('from one ring you can skate straight at the next: no building or ramp wall in between', () => {

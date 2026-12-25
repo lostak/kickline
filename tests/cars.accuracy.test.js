@@ -1,72 +1,105 @@
 // Cars you can walk up to (src/carview.js): the size and outline of the plain car they take over from, round wheels on
-// the ground, glass on the outside; every car drawn as exactly one of the two; an SUV by its height alone, for everyone.
+// the ground, glass on the outside; every car drawn as exactly one of the two; what kind it is by its height alone, for
+// everyone; and which kinds stand where (src/carkinds.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, RANGE, MOVING, handOver, REPICK, TALL, HIGH, LEN, WID, WHEEL } from '../src/carview.js';
+import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER } from '../src/carview.js';
 import { carGeometry, Scene3D } from '../src/render.js';
-import { CAR } from '../src/streetscape.js';
+import { CAR, parkedCars } from '../src/streetscape.js';
+import { KINDS as LOOKS, FROM, MIX, CAR_WID, kindOf, mixAt, mixOf, pick, seedFor } from '../src/carkinds.js';
+import { carLook } from '../src/drive.js';
 import { TrafficView, CLOSE } from '../src/trafficview.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 let steps = 1; while (!warmCars()) steps++;
 const near = carShape(), plain = carGeometry(), box = carGeometry(true);
-// every corner of a part in metres, as a sedan or as an SUV, triangle by triangle
-const corners = (g, tall) => { const p = g.attributes.position.array, a = g.attributes.aPos.array, I = g.index ? g.index.array : Array.from({ length: p.length / 3 }, (_, i) => i); return Array.from(I, (i) => [0, 1, 2].map((c) => (p[i * 3 + c] + (tall ? a[i * 3 + c] : 0)) * [WID, HIGH, LEN][c])); };
-const KINDS = [['sedan', false], ['SUV', true]], size = (g, tall) => { const P = corners(g, tall); return [0, 1, 2].map((c) => [Math.min(...P.map((p) => p[c])), Math.max(...P.map((p) => p[c]))]); };
+// what the shader does to a corner of each kind: the sedan's, moved; the taxi's sign, over the roof, uses the SUV's column
+const KINDS = ['sedan', 'taxi', 'suv', 'pickup', 'van'], H = (kind) => (kind === 'taxi' ? HIGH : SHAPE[kind].h);
+const moved = (g, kind, what) => { const A = g.attributes, base = A[what ? 'normal' : 'position'].array, y = A.position.array, by = (k) => A[MOVES[k][what]].array; return Float32Array.from(base, (v, i) => { const sign = y[i - i % 3 + 1] > OVER; return v + (sign ? (kind === 'taxi' ? by('suv')[i] : 0) : kind === 'sedan' || kind === 'taxi' ? 0 : by(kind)[i]); }); };
+// every corner of a part in metres, triangle by triangle
+const done = new Map(), corners = (g, kind) => { const key = `${g.uuid} ${kind}`; if (!done.has(key)) { const p = moved(g, kind, 0), I = g.index ? g.index.array : Array.from({ length: p.length / 3 }, (_, i) => i); done.set(key, Array.from(I, (i) => [0, 1, 2].map((c) => p[i * 3 + c] * [WID, H(kind), LEN][c]))); } return done.get(key); };
+const size = (g, kind) => { const P = corners(g, kind); return [0, 1, 2].map((c) => [Math.min(...P.map((p) => p[c])), Math.max(...P.map((p) => p[c]))]); };
 // how high the car is over (x = near its middle, z)
-const heightAt = (g, tall, z, x = 0.11) => { const P = corners(g, tall); let h = 0; for (let i = 0; i < P.length; i += 3) { const [a, b, c] = [P[i], P[i + 1], P[i + 2]], d = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]); if (Math.abs(d) < 1e-9) continue; const u = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / d, v = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / d; if (u >= 0 && v >= 0 && u + v <= 1) h = Math.max(h, a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1])); } return h; };
+const heightAt = (g, kind, z, x = 0.11) => { const P = corners(g, kind); let h = 0; for (let i = 0; i < P.length; i += 3) { const [a, b, c] = [P[i], P[i + 1], P[i + 2]], d = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]); if (Math.abs(d) < 1e-9) continue; const u = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / d, v = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / d; if (u >= 0 && v >= 0 && u + v <= 1) h = Math.max(h, a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1])); } return h; };
 
 test('it fits the car people bump into, and stands on the street', () => {
-  for (const [name, tall] of KINDS) {
-    const [x, y, z] = size(near.body, tall), [dx, dy, dz] = size(near.dark, tall);
+  for (const name of KINDS) {
+    const [x, y, z] = size(near.body, name), [dx, dy, dz] = size(near.dark, name), HIGH = H(name);
     assert.ok(x[1] <= WID / 2 + 0.09 && x[0] >= -WID / 2 - 0.09, `${name}: mirrors ${x}`); assert.ok(y[0] > 0.2 && y[1] > HIGH - 0.02 && y[1] < HIGH + 0.02, `${name}: ${y} high`); assert.ok(Math.abs(z[1] - LEN / 2) < 0.02 && Math.abs(z[0] + LEN / 2) < 0.02, `${name}: ${z} long`);
     assert.ok(Math.abs(dy[0]) < 0.006, `${name}: tyres ${dy[0]} over the street`); assert.ok(dx[1] < WID / 2 + 0.09 && dz[1] < LEN / 2 + 0.03 && dz[0] > -LEN / 2 - 0.03);
     // without its mirrors no wider than the plain one
-    const P = corners(near.body, tall).filter((p) => p[1] < 0.95); assert.ok(Math.max(...P.map((p) => Math.abs(p[0]))) <= WID / 2 + 1e-6);
+    const P = corners(near.body, name).filter((p) => p[1] < 0.95); assert.ok(Math.max(...P.map((p) => Math.abs(p[0]))) <= WID / 2 + 1e-6);
   }
 });
 
-test('the hand-over does not show: the same outline as the plain car, as a sedan and as an SUV', () => {
-  for (const [name, tall] of KINDS) for (let z = -2.1; z <= 2.1; z += 0.15) {
-    const a = Math.max(heightAt(near.body, tall, z), heightAt(near.dark, tall, z)), b = Math.max(heightAt(plain.body, tall, z), heightAt(plain.dark, tall, z));
-    assert.ok(Math.abs(a - b) < (Math.abs(b - 1.2) < 0.25 ? 0.2 : 0.09), `${name} at z ${z.toFixed(2)}: ${a.toFixed(2)} and ${b.toFixed(2)} m`);
+test('the hand-over does not show: the same outline as the plain car, as every kind', () => {
+  for (const name of KINDS) for (let z = -2.1; z <= 2.1; z += 0.15) {
+    if (name === 'pickup' && z < -0.9) continue;                                 // (from afar the bed is a dark lid)
+    const a = Math.max(heightAt(near.body, name, z), heightAt(near.dark, name, z)), b = Math.max(heightAt(plain.body, name, z), heightAt(plain.dark, name, z));
+    assert.ok(Math.abs(a - b) < (Math.abs(b - 0.8 * H(name)) < 0.17 * H(name) ? 0.2 : 0.1), `${name} at z ${z.toFixed(2)}: ${a.toFixed(2)} and ${b.toFixed(2)} m`);
   }
   // (the check can tell: at the back the two kinds are half a metre apart, in both)
-  for (const g of [near, plain]) assert.ok(heightAt(g.body, true, -1.7) - heightAt(g.body, false, -1.7) > 0.3);
-  assert.ok(heightAt(box.body, true, -1.4) - heightAt(box.body, false, -1.4) > 0.3, 'on Low as well');
+  for (const g of [near, plain]) assert.ok(heightAt(g.body, 'suv', -1.7) - heightAt(g.body, 'sedan', -1.7) > 0.3);
+  assert.ok(heightAt(box.body, 'suv', -1.4) - heightAt(box.body, 'sedan', -1.4) > 0.3, 'on Low as well');
+  for (const g of [near, plain, box]) { const top = (k, z) => heightAt(g.body, k, z); assert.ok(top('van', -2) > 1.9 && top('van', 0) > 1.9 && top('pickup', -0.5) > 1.7 && top('pickup', -1.6) < 1.25, 'a van is tall to the back, a pickup only over the seats'); }
 });
 
 test('round wheels where the arches are, and nothing painted over them', () => {
-  const D = corners(near.dark, false), B = corners(near.body, false);
+  for (const kind of KINDS) {
+  const D = corners(near.dark, kind), B = corners(near.body, kind), r = (SHAPE[kind] || SHAPE.sedan).r;
   for (const zc of [WHEEL.z, -WHEEL.z]) for (const s of [-1, 1]) {
-    const W = D.filter((p) => p[0] * s > 0.85 && p[1] < 0.66 && Math.abs(p[2] - zc) < 0.33 && Math.abs(Math.hypot(p[1] - WHEEL.r, p[2] - zc) - 0.32) < 0.03); assert.ok(W.length > 40);
-    for (const p of W) assert.ok(Math.abs(Math.hypot(p[1] - WHEEL.r, p[2] - zc) - WHEEL.r) < 0.004, 'one distance from the hub');
-    for (let i = 0; i < B.length; i += 3) { const T = [B[i], B[i + 1], B[i + 2]]; if (T.some((p) => p[0] * s < 0.4)) continue; const m = [0, 1, 2].map((c) => (T[0][c] + T[1][c] + T[2][c]) / 3); assert.ok(Math.hypot(m[1] - WHEEL.r, m[2] - zc) > WHEEL.r + 0.02, 'clear of the tyre'); }
+    const W = D.filter((p) => p[0] * s > 0.85 && p[1] < 2 * r + 0.03 && Math.abs(p[2] - zc) < r + 0.015 && Math.abs(Math.hypot(p[1] - r, p[2] - zc) - r - 0.005) < 0.03); assert.ok(W.length > 40);
+    for (const p of W) assert.ok(Math.abs(Math.hypot(p[1] - r, p[2] - zc) - r) < 0.004, 'one distance from the hub');
+    for (let i = 0; i < B.length; i += 3) { const T = [B[i], B[i + 1], B[i + 2]]; if (T.some((p) => p[0] * s < 0.4)) continue; const m = [0, 1, 2].map((c) => (T[0][c] + T[1][c] + T[2][c]) / 3); assert.ok(Math.hypot(m[1] - r, m[2] - zc) > r + 0.02, 'clear of the tyre'); }
+  }
   }
 });
 
 test('its surface is whole: every corner lit from outside, nothing inside out, windows over the paint', () => {
-  for (const [name, tall] of KINDS) {
-    const g = near.body, P = corners(g, tall), n = g.attributes.normal.array, dn = g.attributes.aNor.array, I = g.index.array; let bad = 0;
+  for (const name of KINDS) {
+    const g = near.body, P = corners(g, name), n = moved(g, name, 1), I = g.index.array; let bad = 0;
     for (let t = 0; t < P.length; t += 3) {
       const [a, b, c] = [P[t], P[t + 1], P[t + 2]].map((p) => new THREE.Vector3(...p)), f = b.clone().sub(a).cross(c.clone().sub(a)); if (f.length() < 1e-5) continue; f.normalize();
-      for (let k = 0; k < 3; k++) { const i = I[t + k] * 3, v = new THREE.Vector3(...[0, 1, 2].map((q) => (n[i + q] + (tall ? dn[i + q] : 0)) / [WID, HIGH, LEN][q])).normalize(); if (!(v.dot(f) > 0.6)) bad++; }
+      for (let k = 0; k < 3; k++) { const i = I[t + k] * 3, v = new THREE.Vector3(...[0, 1, 2].map((q) => n[i + q] / [WID, H(name), LEN][q])).normalize(); if (!(v.dot(f) > 0.6)) bad++; }
     }
     assert.ok(bad / P.length < 0.01, `${name}: ${bad} of ${P.length} corners lit from the wrong side`);
     // a straight line in from above: the windscreen is met before the paint under it
-    const screen = tall ? 0.34 : 0.27; assert.ok(heightAt(near.dark, tall, screen, 0.2) > heightAt(near.body, tall, screen, 0.2) && heightAt(near.dark, tall, screen, 0.2) < heightAt(near.body, tall, screen, 0.2) + 0.03, `${name}: glass on the windscreen`);
+    const screen = { suv: 0.34, pickup: 0.47, van: 1.07 }[name] || 0.27; assert.ok(heightAt(near.dark, name, screen, 0.2) > heightAt(near.body, name, screen, 0.2) && heightAt(near.dark, name, screen, 0.2) < heightAt(near.body, name, screen, 0.2) + 0.03, `${name}: glass on the windscreen`);
   }
   const flat = softNormals([0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0.05, 1]), fold = softNormals([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
   assert.ok(Math.abs(flat[3] - flat[12]) < 1e-6 && Math.abs(flat[4] - flat[13]) < 1e-6, 'soft over a bend'); assert.ok(Math.abs(fold[4] - fold[13]) > 0.9, 'sharp over a fold');
 });
 
 test('cheap: few triangles, corners shared, made in small steps', () => {
-  const n = (near.body.index.count + near.dark.index.count) / 3; assert.ok(n < 1900, `${n} triangles`); assert.ok(near.body.attributes.position.count + near.dark.attributes.position.count < n, 'fewer corners than triangles'); assert.ok(steps >= 6, `${steps} steps`);
+  const n = (near.body.index.count + near.dark.index.count) / 3; assert.ok(n < 1950, `${n} triangles`); assert.ok(near.body.attributes.position.count + near.dark.attributes.position.count < n * 1.1, 'about as many corners as triangles, not three times'); assert.ok(steps >= 6, `${steps} steps`);
 });
 
-test('a car is an SUV by its height for its width: parked or moving, the same for everyone', () => {
-  assert.ok(CAR.h[0] / CAR.wid < TALL - 0.05 && CAR.h[1] / CAR.wid > TALL + 0.05); const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), src = (m) => { const sh = { uniforms: {}, vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>' }; m.onBeforeCompile(sh); return sh; };
-  const parts = [kit.far, kit.moving, kit.near(RANGE.near)].flatMap((k) => [k.paint, k.trim]); for (const m of parts) { const sh = src(m); assert.equal(sh.vertexShader, src(parts[0]).vertexShader, 'one shader for all'); assert.ok(sh.vertexShader.includes('aPos * kTall') && sh.vertexShader.includes('aNor * kTall')); }
+test('only a taxi has a sign on its roof, and the rest have nothing there to see', () => {
+  for (const g of [near, plain, box]) for (const kind of KINDS) {
+    const P = corners(g.dark, kind), h = H(kind), over = []; for (let t = 0; t < P.length; t += 3) { const T = P.slice(t, t + 3); if (T.some((p) => p[1] > h * OVER)) over.push(T); }
+    const w = Math.max(...over.flat().map((p) => p[0])) - Math.min(...over.flat().map((p) => p[0])); assert.ok(over.length >= 10);
+    if (kind === 'taxi') { assert.ok(w > 0.5 && w < 0.7, `${w} wide`); assert.ok(Math.max(...over.flat().map((p) => p[1])) < h + 0.13); } else assert.ok(w < 1e-6, `${kind}: ${w}`);
+  }
+});
+
+test('what stands where: each kind known by its height, the mixes as many as they say, yellow cabs only where they are', () => {
+  for (const [kind, { h, lamp }] of Object.entries(LOOKS)) { assert.equal(kindOf({ h, wid: CAR_WID }), kind); assert.equal(kindOf({ h: h * 0.4, wid: CAR_WID * 0.4 }), kind, 'as it grows in too'); assert.ok(lamp.every((y) => y > 0.6 && y < 1)); for (const k of Object.values(FROM)) assert.ok(Math.abs(h / CAR_WID - k) > 0.01, `${kind} is near a border`); }
+  for (const [name, M] of Object.entries(MIX)) {
+    assert.equal(Object.values(M).reduce((a, b) => a + b, 0), 100); const n = {}; for (let i = 0; i < 1000; i++) { const c = pick(name, (i + 0.5) / 1000, (i * 7 % 10) / 10); n[c.kind] = (n[c.kind] || 0) + 1; assert.equal(c.h, LOOKS[c.kind].h); assert.equal(c.colour === '#f0ab12', c.kind === 'taxi'); assert.equal(c.suv, c.kind === 'suv'); }
+    for (const k of Object.keys(M)) assert.equal(n[k] || 0, M[k] * 10, `${name}: ${k}`);
+  }
+  assert.equal(mixAt(40.71, -74.0), 'cab'); assert.equal(mixAt(47.66, -122.38), 'na'); assert.equal(mixAt(51.5, -0.1), 'world'); assert.equal(mixAt(-37.8, 145), 'world');
+  // moving cars: the seed everybody shares says the mix, so two phones see the same van
+  for (const name of Object.keys(MIX)) { const seed = seedFor(name, 0.4321), n = {}; assert.equal(mixOf(seed), name); assert.equal(seed, seed >>> 0); for (let i = 0; i < 3000; i++) { const c = carLook(seed, i); n[c.kind] = (n[c.kind] || 0) + 1; assert.ok(c.len >= CAR.len[0] && c.len <= CAR.len[1]); } for (const k of Object.keys(MIX[name])) assert.ok(Math.abs((n[k] || 0) / 30 - MIX[name][k]) < 3, `${name}: ${n[k]} ${k}`); assert.deepEqual(carLook(seed, 5), carLook(seed, 5)); }
+  assert.equal(new Set([0, 0.3, 0.999999].map((r) => mixOf(seedFor('cab', r)))).size, 1);
+  // parked: the same places whatever the mix
+  const roads = Array.from({ length: 12 }, (_, i) => ({ id: i, hw: 5, tags: { highway: 'residential' }, pts: [{ x: -200, z: i * 30 }, { x: 200, z: i * 30 }] })), at = (mix) => parkedCars(roads, [], { mix, max: 2000 }), [a, b] = [at('na'), at('world')], share = (l, k) => l.filter((c) => c.kind === k).length / l.length * 100;
+  assert.ok(a.length > 400 && a.length === b.length && a.every((c, i) => c.x === b[i].x && c.len === b[i].len)); for (const [l, m] of [[a, 'na'], [b, 'world']]) for (const k of Object.keys(MIX[m])) assert.ok(Math.abs(share(l, k) - MIX[m][k]) < 6, `${m}: ${share(l, k).toFixed(0)}% ${k}`);
+});
+
+test('a kind is told by height for width: parked or moving, the same for everyone', () => {
+  const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), src = (m) => { const sh = { uniforms: {}, vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>' }; m.onBeforeCompile(sh); return sh; };
+  const parts = [kit.far, kit.moving, kit.near(RANGE.near)].flatMap((k) => [k.paint, k.trim]); for (const m of parts) { const sh = src(m); assert.equal(sh.vertexShader, src(parts[0]).vertexShader, 'one shader for all'); for (const [i, [pos, nor]] of Object.values(MOVES).entries()) assert.ok(sh.vertexShader.includes(`${pos} * k${'ABC'[i]}`) && sh.vertexShader.includes(`${nor} * k${'ABC'[i]}`) && sh.vertexShader.includes(`attribute vec3 ${pos};`)); for (const v of [...Object.values(FROM), OVER]) assert.ok(sh.vertexShader.includes(v.toFixed(3))); }
   assert.equal(src(kit.far.paint).uniforms.uCarAt, RANGE.far); assert.equal(src(kit.near(RANGE.near).paint).uniforms.uCarAt, RANGE.near); assert.equal(src(kit.moving.trim).uniforms.uCarAt, MOVING.far);
 });
 

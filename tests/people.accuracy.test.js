@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { footNet, pavement, People, bump, footAt, shoeTip, LANE, STRIDE, THIGH, SHIN, CARRY, HEEL_IN, TOE_OFF, LOOKS } from '../src/people.js';
-import { PeopleView, personGeometry, HEAD } from '../src/peopleview.js';
+import { footNet, pavement, People, personLook, bump, footAt, shoeTip, LANE, STRIDE, THIGH, SHIN, CARRY, HEEL_IN, TOE_OFF, LOOKS } from '../src/people.js';
+import { PeopleView, personGeometry, kindOf, ELBOW, HEAD } from '../src/peopleview.js';
 import { roadNet, Traffic, drivesLeft, hitCar } from '../src/drive.js';
 import { signalPhase, SIGNAL_CYCLE } from '../src/streetscape.js';
 import { makeBlocker } from '../src/canopy.js';
@@ -108,9 +108,25 @@ test('shoes: heel first, flat while they carry you, toes last, and never through
 });
 
 test('drawn in two calls, person-sized, each in their own clothes', () => {
-  for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.08); assert.ok(g.attributes.position.count / 3 < (low ? 360 : 800), `${g.attributes.position.count / 3} triangles`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
+  for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.08); assert.ok(g.attributes.position.count < (low ? 1080 : 1500), `${g.attributes.position.count} points`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
   const P = new People(footNet(cross(), { R: 190 }), { count: 10, seed: 2 }), V = new PeopleView({ max: 10 }); V.update(P.folk, () => 1.5);
   assert.equal(V.root.children.length, 2); assert.equal(V.mesh.count, P.folk.length); const m = V.mesh.instanceMatrix.array, w = P.folk[3]; near(m[3 * 16 + 12], w.x, 1e-4); near(m[3 * 16 + 14], w.z, 1e-4); near(m[3 * 16 + 13], 1.5, 0.05); near(m[3 * 16 + 5], w.scale, 1e-5);
   // facing the way they walk: the model looks down +z
   near(m[3 * 16 + 8], w.dx * w.scale, 1e-5); near(m[3 * 16 + 10], w.dz * w.scale, 1e-5); assert.ok(P.folk.every((q) => LOOKS.top.includes(q.look.top) && LOOKS.skin.includes(q.look.skin))); near(V.walk.array[3 * 4], w.phase, 1e-5);
+});
+
+test('on Medium and High somebody has a face, a haircut, elbows, and only what is theirs', () => {
+  const g = personGeometry(false), A = g.attributes, P = A.position, tag = (i) => [A.aTag.getX(i), A.aTag.getY(i)], n = P.count;
+  for (const k of ['aAlt', 'aAlt2']) for (let i = 0; i < n; i++) { const d = Math.hypot(A[k].getX(i) - P.getX(i), A[k].getY(i) - P.getY(i), A[k].getZ(i) - P.getZ(i)); if (tag(i)[0] !== 3) assert.ok(d === 0, 'only hair has other shapes'); else assert.ok(d < 0.25); }
+  const box = (f) => { const b = [9, -9, 9, -9]; for (let i = 0; i < n; i++) if (f(...tag(i))) { b[0] = Math.min(b[0], P.getY(i)); b[1] = Math.max(b[1], P.getY(i)); b[2] = Math.min(b[2], P.getZ(i)); b[3] = Math.max(b[3], P.getZ(i)); } return b; };
+  const eyes = box((q) => q === 5); assert.ok(eyes[2] > 0.08 && eyes[0] > 1.55 && eyes[1] < 1.7, 'eyes and mouth look the way they walk (+z)');
+  const bag = box((q) => q === 8); assert.ok(bag[3] < -0.05 && bag[0] > 0.95 && bag[1] < 1.45, 'the backpack is on the back');
+  const up = box((q, p) => p === 5), fore = box((q, p) => p === 7); assert.ok(up[0] < ELBOW - 0.03 && fore[1] > ELBOW + 0.029, 'both halves of an arm go past the elbow');
+  assert.ok(fore[0] > 0.76 && fore[0] < 0.82, 'hands at the thigh');
+  // one number says it all, and the shader reads it back
+  const seen = new Set(); for (let cut = 0; cut < 3; cut++) for (let b = 0; b < 16; b++) { const l = { cut, sleeves: b & 1, cap: b & 2, bag: b & 4, white: b & 8 }, k = kindOf(l), has = (bit) => Math.floor(k / bit) % 2 === 1; seen.add(k); assert.deepEqual([k % 4, has(4), has(8), has(16), has(32)], [cut, !!l.sleeves, !!l.cap, !!l.bag, !!l.white]); }
+  assert.equal(seen.size, 48);
+  // who somebody is stays what it was for a game from before the haircuts
+  const l = personLook(7, 3); assert.deepEqual(personLook(7, 3), l); const many = Array.from({ length: 300 }, (_, i) => personLook(9, i).look), share = (f) => many.filter(f).length / 300;
+  for (const c of [0, 1, 2]) near(share((q) => q.cut === c), 1 / 3, 0.1); near(share((q) => q.cap), 0.18, 0.07); near(share((q) => q.bag), 0.22, 0.07);
 });

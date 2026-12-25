@@ -2,6 +2,7 @@
 // shadow under each, and lamps: headlight pools and glows after dark, brake lights day and night.
 // Four draw calls for every car together, and two more for the ones near you (carview.js), which have proper bodies.
 import * as THREE from '../vendor/three.module.min.js';
+import { KINDS, kindOf } from './carkinds.js';
 
 const soft = (f, N = 32) => {
   const px = new Uint8Array(N * N * 4);
@@ -59,9 +60,9 @@ export class TrafficView {
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
       this.put(this.shade, i, q, 0.025, 0, q.wid * 1.3 * g, 1, q.len * 1.14 * g);
       if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, 4.4, 1, 9.4);
-      const white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
-      if (white > 0.02) { this.put(this.lamps, L, q, q.h * 0.5, q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
-      if (red > 0.02) { this.put(this.lamps, L, q, q.h * 0.53, -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
+      const lamp = KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
+      if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
+      if (red > 0.02) { this.put(this.lamps, L, q, lamp[1], -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
     }
     this.body.count = this.dark.count = this.shade.count = n; this.lamps.count = L; this.beam.count = n; this.beam.visible = night > 0.02; this.lamps.visible = L > 0;
     this.beam.material.color.setRGB(0.55 * night, 0.52 * night, 0.44 * night);

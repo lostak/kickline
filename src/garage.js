@@ -10,7 +10,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildSkater } from './render.js';
 import { createSkater } from './physics.js';
-import { GEAR, SLOTS, ACHIEVEMENTS, gearById, PRESET_N } from './progress.js';
+import { GEAR, SLOTS, BODY, SELF, ACHIEVEMENTS, gearById, PRESET_N } from './progress.js';
 import { POSES, poseById, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, orbitFrom, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photo.js';
 
 // ---------------- room + layout (pure) ----------------
@@ -26,6 +26,7 @@ const WALLS = {
 // stations: which wall, where along it, grid (cols x rows), spacing and the item size used for framing
 export const STATIONS = [
   { id: 'skater', name: 'Skater' },
+  { id: 'you', name: 'You' },                                  // face to face: skin, haircut, hair colour
   { id: 'deck', name: 'Decks', wall: 'back', u: 0, y: 1.85, cols: 0, rows: 3, du: 0.36, dy: 1.0, size: [0.21, 0.8] },
   { id: 'wheels', name: 'Wheels', wall: 'right', u: -2.4, y: 1.75, cols: 3, rows: 0, du: 0.42, dy: 0.42, size: [0.24, 0.24] },
   { id: 'shoes', name: 'Shoes', wall: 'right', u: 2.3, y: 1.25, cols: 3, rows: 0, du: 0.5, dy: 0.55, size: [0.36, 0.14] },
@@ -97,6 +98,13 @@ export const SKATER_VIEW = (view) => {
   const room = Math.min((ROOM.z - 0.35 - PLINTH.z) / dir[1], (ROOM.x - 0.35 - PLINTH.x) / dir[0]);
   const d = Math.min(room, Math.max(3.3, 1.2 / t, 1.5 / (t * view.aspect)));
   return { pos: [PLINTH.x + dir[0] * d, 1.55, PLINTH.z + dir[1] * d], look: [PLINTH.x, 0.95, PLINTH.z], dist: d };
+};
+
+// face to face with your skater: head and shoulders in the part of the screen the HUD leaves free
+export const YOU_VIEW = (view) => {
+  const t = Math.tan((view.vfov * Math.PI / 180) / 2) * (view.frac || 1), y = PLINTH.h + 1.6, dir = [0.42, 0.907];
+  const d = Math.max(0.8, 0.31 / t, 0.3 / (t * view.aspect));
+  return { pos: [PLINTH.x + dir[0] * d, y + 0.04, PLINTH.z + dir[1] * d], look: [PLINTH.x, y - 0.03, PLINTH.z], dist: d };
 };
 
 // is the skater in the way between the camera and what it looks at? (then the skater fades out)
@@ -532,7 +540,13 @@ export class Garage {
       mesh.userData.station = it.station;
       this.items.add(grp); this.pick.push(mesh); this.byId.set(it.id, mesh);
     }
-    this.sk.setGear(this.preview ? { ...look, [this.preview.slot]: this.preview } : look);
+    this.dress();
+  }
+  // what the skater on the turntable wears: your fit, or the locked piece you're trying; hat off while you do your hair
+  dress() {
+    const look = this.h.prog.look(), L = this.preview ? { ...look, [this.preview.slot]: this.preview } : look;
+    this.sk.setGear(this.station === 'you' ? { ...L, hat: gearById('hat-none') } : L);
+    if (this.L && !this.photo) this.L.hemi.intensity = lightById(this.light || 'shop').hemi[1] * (this.station === 'you' ? 2.2 : 1);     // the shop lights you from above: fill in the face
   }
 
   // ---- camera ----
@@ -549,9 +563,10 @@ export class Garage {
   }
   viewFor(id) {
     const fr = this.freeRect(), v = { aspect: fr.w / fr.h, vfov: this.camera.fov, frac: fr.h / fr.H };
-    return id === 'skater' ? SKATER_VIEW(v) : fitView(stationBox(id, this.lay), v);
+    return id === 'skater' ? SKATER_VIEW(v) : id === 'you' ? YOU_VIEW(v) : fitView(stationBox(id, this.lay), v);
   }
   go(id, snap = false) {
+    if (id !== this.station && (id === 'you' || this.station === 'you')) { this.station = id; this.spinUser = 0; this.dress(); }
     this.station = id;
     const v = this.viewFor(id);
     const dir = new THREE.Vector3(v.look[0] - v.pos[0], v.look[1] - v.pos[1], v.look[2] - v.pos[2]).normalize();
@@ -596,9 +611,10 @@ export class Garage {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
         drag.moved += Math.abs(dx) + Math.abs(dy);
         if (drag.moved <= 6) return;
-        if (drag.touch || this.station === 'skater' && this.h.coarse) {
+        const own = this.station === 'skater' || this.station === 'you';
+        if (drag.touch || own && this.h.coarse) {
           // phones: dragging spins your skater on the turntable (the camera stays framed)
-          if (this.station === 'skater') this.spinUser += dx * 0.012;
+          if (own) this.spinUser += dx * 0.012;
         } else { this.glide = null; this.cam.yaw -= dx * 0.0045; this.cam.pitch = Math.max(-1.1, Math.min(0.9, this.cam.pitch - dy * 0.0045)); }
       } else if (e.pointerType === 'mouse') this.hoverAt(e.clientX, e.clientY);
     });
@@ -608,8 +624,8 @@ export class Garage {
       if (this.photo) { drag = null; return; }
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, quick = e.timeStamp - drag.t < 450;
       if (drag.moved <= 6) this.tapAt(e.clientX, e.clientY);
-      else if (drag.touch && this.station !== 'skater' && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
-      else if (drag.touch && this.station === 'skater' && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);
+      else if (drag.touch && this.station !== 'skater' && this.station !== 'you' && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
+      else if (drag.touch && (this.station === 'skater' || this.station === 'you') && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);
       drag = null;
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', (e) => { drag = null; pts.delete(e.pointerId); this.pinch = 0; });
@@ -658,6 +674,7 @@ export class Garage {
   tapAt(x, y) {
     const info = this.hit(x, y);
     if (!info) return;
+    if (info.kind === 'skater' && this.station === 'you') return;
     if (info.kind === 'skater') { this.go('skater'); this.renderPanel(); this.kickflip(); return; }
     this.select(info.id);
   }
@@ -665,7 +682,10 @@ export class Garage {
   select(id) {
     const p = this.h.prog;
     const gr = gearById(id);
-    if (gr) {
+    if (gr && BODY.includes(gr.slot)) {
+      if (this.station !== 'you') this.go('you');
+      if (p.look()[gr.slot].id !== gr.id && this.h.onEquip(gr.id) !== false) this.dress();
+    } else if (gr) {
       if (this.station !== gr.slot) this.go(gr.slot);
       if (p.unlocked(gr)) {
         this.preview = null;
@@ -810,7 +830,11 @@ export class Garage {
     let head = '', body = '';
     if (this.station === 'skater') {
       head = `<h3>Your skater</h3><p>${GEAR.filter((g) => p.unlocked(g)).length} of ${GEAR.length} gear unlocked · tap a wall to shop it</p>`;
-      body = `<div class="gfit">${SLOTS.map((sl) => { const g = look[sl]; return `<button data-go="${sl}"><i style="${swatch(g, look)}"></i><span>${SLOT_NAME[sl]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
+      body = `<div class="gfit"><button data-go="you"><i style="${swatch(look.skin, look)}"></i><span>You</span><b>${esc(look.hair.cut === 'none' ? look.hair.name : `${look.hair.name}, ${look.dye.name.toLowerCase()}`)}</b></button>${SLOTS.map((sl) => { const g = look[sl]; return `<button data-go="${sl}"><i style="${swatch(g, look)}"></i><span>${SLOT_NAME[sl]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
+    } else if (this.station === 'you') {
+      const row = (slot, title) => `<div class="gsec">${title}</div><div class="gself ${slot}" role="radiogroup" aria-label="${title}">${SELF.filter((g) => g.slot === slot).map((g) => `<button type="button" role="radio" aria-checked="${look[slot].id === g.id}" data-pick="${g.id}" class="${look[slot].id === g.id ? 'on' : ''}" title="${esc(g.name)}" aria-label="${esc(g.name)}">${g.color ? `<i style="${swatch(g, look)}"></i>` : esc(g.name)}</button>`).join('')}</div>`;
+      head = `<h3>You</h3><p>${look.hat.color ? 'Your hat is off in here. ' : ''}Friends see you like this too.</p>`;
+      body = row('skin', 'Skin') + row('hair', 'Hair') + row('dye', 'Hair color');
     } else if (this.station === 'trophy') {
       const a = this.sel && ACHIEVEMENTS.find((x) => x.id === this.sel);
       head = `<h3>Trophies · ${p.d.done.length} of ${ACHIEVEMENTS.length}</h3>` + (a ? infoAch(a, p) : '<p>Every achievement earns a trophy for the case.</p>');
@@ -874,7 +898,7 @@ export class Garage {
     // turntable + idle skater (breathes, shifts weight, kickflips when you change gear)
     const s = this.s; s.time += dt;
     this.spin += dt * 0.35;
-    s.yaw = -Math.PI / 2 + Math.sin(this.spin) * 0.9 + this.spinUser;
+    s.yaw = -Math.PI / 2 + (this.station === 'you' ? 0.2 + Math.sin(this.spin) * 0.35 : Math.sin(this.spin) * 0.9) + this.spinUser;
     s.crouch = 0.06 + 0.035 * Math.sin(s.time * 1.7);
     if (this.hop) {
       const H = this.hop; H.t += dt;
@@ -890,7 +914,7 @@ export class Garage {
     // x-ray: fade the skater out when it stands between you and the wall you are looking at
     if (!this.skMats) { this.skMats = []; this.sk.root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (!this.skMats.includes(m)) this.skMats.push(m); }); this.fade = 1; }
     const fw = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
-    const blocks = this.station !== 'skater' && skaterBlocks([C.pos.x, 0, C.pos.z], [C.pos.x + fw.x * 9, 0, C.pos.z + fw.z * 9]);
+    const blocks = this.station !== 'skater' && this.station !== 'you' && skaterBlocks([C.pos.x, 0, C.pos.z], [C.pos.x + fw.x * 9, 0, C.pos.z + fw.z * 9]);
     const want = blocks ? 0.14 : 1;
     if (Math.abs(this.fade - want) > 0.001) {
       this.fade += (want - this.fade) * Math.min(1, dt * 8); if (Math.abs(this.fade - want) < 0.01) this.fade = want;

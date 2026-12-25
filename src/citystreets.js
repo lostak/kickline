@@ -6,7 +6,8 @@ import { World, buildSpots, polyFeature } from './world.js';
 import { cityBlocks } from './citylayout.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { rng } from './daily.js';
-import { CAR, CAR_COLOURS, junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
+import { CAR, junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
+import { pick } from './carkinds.js';
 import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
@@ -67,7 +68,7 @@ export function createCity() {
   const traffic = trafficControl(roads, js, 'na', free);
   for (const q of traffic.signals) square(q.x, q.z, 0.14, 6, 'pole');
   for (const q of traffic.signs) square(q.x, q.z, 0.14, 2.5, 'pole');
-  const cars = parkedCars(roads, js, { max: 150, cuts: streets.cuts, ok: curbside });
+  const cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside });
   for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
   const furniture = cornerFurniture(roads, js, { region: 'na', cuts: streets.cuts, ok: (x, z) => curbside(x, z) && free(x, z) });
   for (const q of furniture.hydrants) square(q.x, q.z, 0.16, 0.8, 'furniture');
@@ -94,7 +95,7 @@ export function createCity() {
   // what's on the ground between it all, and a few cars in the car parks
   const lots = cityLots({ size: SIZE, roads, buildings: blocks.near, spots, pockets, trees });
   for (const b of bays(lots)) if (b.r < 0.34) {
-    const suv = b.r < 0.1, c = { x: b.x, z: b.z, dx: b.dx, dz: b.dz, len: suv ? 4.7 : 4.3, wid: CAR.wid, h: CAR.h[suv ? 1 : 0], suv, colour: CAR_COLOURS[Math.floor(b.r * 9973) % CAR_COLOURS.length], lot: true };
+    const kind = pick('na', b.r / 0.34, (b.r * 9973) % 1), c = { x: b.x, z: b.z, dx: b.dx, dz: b.dz, len: kind.kind === 'sedan' ? 4.3 : 4.7, wid: CAR.wid, ...kind, lot: true };
     cars.push(c); extra.push(polyFeature(carFootprint(c), c.h, 'car'));
   }
 

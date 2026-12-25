@@ -2,16 +2,18 @@
 // them, windows set between their posts, doors, mirrors, lamps that wrap round the corners. Past NEAR metres a car is the
 // plain one it always was (render.js carGeometry), so a street full of them costs what it did.
 //
-// A tall car (its height for its width says so, the same for everyone) is an SUV: the same corners in another place,
-// worked out in the shader, so both kinds are one draw. Unit size like the plain car: 1 wide, 1 high, 1 long, facing +z.
+// A car's height for its width says what kind it is (carkinds.js), the same for everyone: an SUV, a pickup and a van are
+// the same corners in other places, and a taxi has a sign on its roof. The shader works that out, so all of them together
+// are one draw. Unit size like the plain car: 1 wide, 1 high, 1 long, facing +z.
 import * as THREE from '../vendor/three.module.min.js';
+import { FROM } from './carkinds.js';
 
 export const NEAR = { low: 0, medium: 16, high: 26 }, MAX = 28, REPICK = 3;   // m; cars at once; m the camera moves before they are chosen again
-export const LEN = 4.6, WID = 1.82, HIGH = 1.5, WHEEL = { z: 1.426, r: 0.315 }, TALL = 0.89;      // metres; TALL: height over width from which it is an SUV
+export const LEN = 4.6, WID = 1.82, HIGH = 1.5, WHEEL = { z: 1.426, r: 0.315 };      // metres; HIGH, WHEEL.r: a sedan's
 // which distances each of the two draws: of the parked cars, and of the ones that move
 export const RANGE = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } }, MOVING = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } };
 export const handOver = (R, at) => { R.near.value.set(0, at); R.far.value.set(at, 1e6); };
-const ARCH = 0.385, V = (x, y, z) => new THREE.Vector3(x, y, z);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const along = (T, z) => { if (z >= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (z >= T[i][0]) { const [a, p] = T[i - 1], [b, q] = T[i]; return p + (q - p) * (a - z) / (a - b); } return T[T.length - 1][1]; };
 const WIDE = [[2.3, 0.7], [2.27, 0.755], [2.18, 0.82], [2.0, 0.875], [1.7, 0.905], [1.2, 0.91], [-1.3, 0.91], [-1.8, 0.9], [-2.1, 0.87], [-2.22, 0.82], [-2.28, 0.76], [-2.3, 0.71]];   // half its width, nose to tail
@@ -19,16 +21,30 @@ const DECK = [[2.3, 0.815], [2.26, 0.85], [2.16, 0.885], [1.9, 0.93], [1.4, 0.98
 const SILL = [[2.3, 0.33], [2.2, 0.27], [1.9, 0.25], [-1.9, 0.25], [-2.2, 0.28], [-2.3, 0.35]];
 // posts and roof: where the windscreen starts, meets the roof, the roof's highest, its back edge, and the foot of the back window
 const ROOF = { sedan: [[0.56, 1.0], [-0.02, 1.4], [-0.16, 1.455], [-0.45, 1.482], [-0.75, 1.48], [-1.0, 1.445], [-1.1, 1.405], [-1.56, 1.0]], suv: [[0.62, 1.0], [0.06, 1.4], [-0.1, 1.455], [-0.55, 1.482], [-1.2, 1.478], [-1.82, 1.445], [-1.92, 1.405], [-2.16, 0.98]] };
-const cabX = (y) => 0.8 - (y - 1) * 0.27;                                      // the cabin leans in as it goes up
+const up = (T, k) => T.map(([z, y]) => [z, y * k]), UP = 1.75 / HIGH;
+// What makes each kind. h: how high it is drawn, k: how high its lamps, handles and sills are against a sedan's, r and
+// arch: its wheels and what they turn in, lean: the cabin's half width at its foot, that height, and how it leans in,
+// pane: half widths of the front and back window, win: where the side windows begin and end (y, y, the post between them,
+// how far from the back edge), seams: the doors, each from how high, at: more slices along it, bed: a pickup's, z to z and
+// its floor, wide: where its sides run other than a sedan's
+const PICKUP = [[2.3, 0.98], [2.26, 1.03], [2.16, 1.07], [1.9, 1.11], [1.4, 1.15], [0.7, 1.175], [-2.2, 1.17], [-2.3, 1.14]], VAN = [[2.3, 0.9], [2.26, 0.96], [2.16, 1.01], [1.9, 1.1], [1.6, 1.18], [1.3, 1.22], [-2.2, 1.22], [-2.3, 1.19]], AT = [0.6, -0.5, -0.9, -1.95, -2.14, -2.25];
+export const SHAPE = {
+  sedan: { h: HIGH, k: 1, r: WHEEL.r, arch: 0.385, deck: DECK, roof: ROOF.sedan, lean: [0.8, 1, 0.27], pane: [0.7, 0.63, 0.68, 0.62], win: [1.035, 1.385, -0.44, -0.5, 0.17], seams: [[0.7, 0.34], [-0.47, 0.34], [-1.0, 0.72]], handles: [-0.3, -1.06], mirror: 0.5, at: AT },
+  suv: { h: 1.75, k: UP, r: 0.35, arch: 0.425, deck: up(DECK, UP), roof: up(ROOF.suv, UP), lean: [0.8, UP, 0.27 / UP], pane: [0.7, 0.63, 0.68, 0.62], win: [1.035 * UP, 1.385 * UP, -0.44, -0.5, 0.12], seams: [[0.7, 0.34], [-0.47, 0.34], [-1.24, 0.72]], handles: [-0.3, -1.06], mirror: 0.5, at: AT },
+  pickup: { h: 1.86, k: UP, r: 0.36, arch: 0.44, deck: PICKUP, roof: [[0.78, 1.16], [0.16, 1.71], [0.02, 1.78], [-0.3, 1.845], [-0.58, 1.84], [-0.8, 1.795], [-0.86, 1.73], [-0.92, 1.15]], lean: [0.8, 1.15, 0.2], pane: [0.7, 0.65, 0.68, 0.64], win: [1.21, 1.68, -0.14, -0.2, 0.1], seams: [[0.84, 0.34], [-0.17, 0.34], [-0.84, 0.34]], handles: [-0.02, -0.7], mirror: 0.62, at: [0.6, -0.94, -0.965, -1.95, -2.2, -2.225], bed: [-0.965, -2.2, 0.84] },
+  van: { wide: [...WIDE.slice(0, 7), [-2.1, 0.905], [-2.26, 0.89], [-2.3, 0.865]], h: 2.1, k: UP, r: 0.335, arch: 0.41, deck: VAN, roof: [[1.44, 1.2], [0.7, 1.86], [0.5, 1.98], [0.1, 2.055], [-1.2, 2.086], [-2.1, 2.05], [-2.2, 1.98], [-2.27, 1.2]], lean: [0.855, 1.2, 0.09], pane: [0.77, 0.72, 0.7, 0.68], win: [1.27, 1.82, 0.02, 0, 0.1], seams: [[0.98, 0.34], [-0.03, 0.34], [-0.97, 0.34]], handles: [0.12, -0.18], mirror: 1.12, at: AT },
+};
+const cabX = (y, K) => K.lean[0] - (y - K.lean[1]) * K.lean[2];                // the cabin leans in as it goes up
 
-const arch = (z) => { const d = Math.min(Math.abs(z - WHEEL.z), Math.abs(z + WHEEL.z)); return d < ARCH ? WHEEL.r + Math.sqrt(ARCH * ARCH - d * d) : 0; };
+const arch = (z, K) => { const d = Math.min(Math.abs(z - WHEEL.z), Math.abs(z + WHEEL.z)); return d < K.arch ? K.r + Math.sqrt(K.arch * K.arch - d * d) : 0; };
+const inBed = (z, K) => !!K.bed && z <= K.bed[0] && z >= K.bed[1];
 // half of a slice across the lower body, sill to the middle of the top
-function slice(z) {
-  const w = along(WIDE, z), t = along(DECK, z), a = arch(z), b = Math.max(along(SILL, z), a), up = (y, k) => Math.max(y, a + k);
-  return [[w - 0.05, b], [w - 0.008, up(b + 0.06, 0.012)], [w, up(0.56, 0.03)], [w - 0.012, up(0.75, 0.05)], [w - 0.055, t - 0.055], [w - 0.15, t], [w * 0.5, t + 0.018], [0, t + 0.024]];
+function slice(z, K) {
+  const w = along(K.wide || WIDE, z), t = along(K.deck, z), a = arch(z, K), b = Math.max(along(SILL, z) * K.k, a), up = (y, k) => Math.max(y * K.k, a + k);
+  return [[w - 0.05, b], [w - 0.008, Math.max(b + 0.06, a + 0.012)], [w, up(0.56, 0.03)], [w - 0.012, up(0.75, 0.05)], [w - 0.055, t - 0.055], [w - 0.15, t], ...(inBed(z, K) ? [[w - 0.155, K.bed[2]], [0, K.bed[2]]] : [[w * 0.5, t + 0.018], [0, t + 0.024]])];
 }
 // how wide the side is at (y, z): for what is laid on it
-function sideX(y, z) { const S = slice(z); if (y <= S[0][1]) return S[0][0]; for (let i = 1; i < 6; i++) if (y <= S[i][1]) { const [x0, y0] = S[i - 1], [x1, y1] = S[i]; return x0 + (x1 - x0) * (y - y0) / Math.max(1e-6, y1 - y0); } return S[5][0]; }
+function sideX(y, z, K) { const S = slice(z, K); if (y <= S[0][1]) return S[0][0]; for (let i = 1; i < 6; i++) if (y <= S[i][1]) { const [x0, y0] = S[i - 1], [x1, y1] = S[i]; return x0 + (x1 - x0) * (y - y0) / Math.max(1e-6, y1 - y0); } return S[5][0]; }
 
 class Part {
   constructor() { this.pos = []; this.col = []; }
@@ -55,22 +71,24 @@ export function softNormals(pos, fold = 0.72) {
 }
 
 const C = (hex) => new THREE.Color(hex).toArray();
-const GLASS = C('#1a222b'), TYRE = C('#131313'), RIM = C('#a3a6ab'), WELL = C('#08080a'), HEAD = C('#e6e8ea'), TAIL = C('#9c1219'), AMBER = C('#b85a10'), GRILLE = C('#121316'), SEAM = C('#0d0e10'), PLATE = C('#d9dadb'), PLASTIC = C('#1b1c1e');
+const GLASS = C('#1a222b'), TYRE = C('#131313'), RIM = C('#a3a6ab'), WELL = C('#08080a'), HEAD = C('#bcc6cd'), TAIL = C('#9c1219'), AMBER = C('#b85a10'), GRILLE = C('#121316'), SEAM = C('#0d0e10'), PLATE = C('#d9dadb'), PLASTIC = C('#1b1c1e'), SIGN = C('#f6efcf');
+const BOX = [0.3, 0.115, 0.075];                                              // a taxi's sign: half its width, its height, half its depth
 
-// one of the two kinds, in metres: { paint, dark: Part }
+// one of the kinds, in metres: { paint, dark: Part }
 function build(kind) {
-  const paint = new Part(), dark = new Part(), up = V(0, 1, 0), R = ROOF[kind];
+  const paint = new Part(), dark = new Part(), up = V(0, 1, 0), K = SHAPE[kind], R = K.roof, ARCH = K.arch, k1 = K.k;
   // ---- the lower body: slices from nose to tail, closer together over the wheels
-  const Z = [2.3, 2.26, 2.16, 1.99]; for (const c of [WHEEL.z, -WHEEL.z]) { Z.push(c + ARCH + 0.002, c - ARCH - 0.002); for (let k = 0; k <= 10; k++) Z.push(c + (ARCH - 1e-4) * Math.cos(k / 10 * Math.PI)); if (c > 0) Z.push(0.6, -0.5); } Z.push(-1.95, -2.14, -2.25, -2.3);
+  const Z = [2.3, 2.26, 2.16, 1.99, ...K.at, -2.3]; for (const c of [WHEEL.z, -WHEEL.z]) { Z.push(c + ARCH + 0.002, c - ARCH - 0.002); for (let k = 0; k <= 10; k++) Z.push(c + (ARCH - 1e-4) * Math.cos(k / 10 * Math.PI)); }
   Z.sort((a, b) => b - a);
   paint.both((s, at) => {
-    const rows = Z.map((z) => slice(z).map(([x, y]) => at(x, y, z)));
-    for (let i = 1; i < rows.length; i++) for (let j = 1; j < 8; j++) { const mid = rows[i][j].clone().add(rows[i - 1][j]).add(rows[i][j - 1]).add(rows[i - 1][j - 1]).multiplyScalar(0.25); paint.quad(rows[i - 1][j - 1], rows[i][j - 1], rows[i][j], rows[i - 1][j], V(mid.x, mid.y - 0.55, 0), null); }
+    const rows = Z.map((z) => slice(z, K).map(([x, y]) => at(x, y, z)));
+    for (let i = 1; i < rows.length; i++) for (let j = 1; j < 8; j++) { const mid = rows[i][j].clone().add(rows[i - 1][j]).add(rows[i][j - 1]).add(rows[i - 1][j - 1]).multiplyScalar(0.25); paint.quad(rows[i - 1][j - 1], rows[i][j - 1], rows[i][j], rows[i - 1][j], j === 6 && inBed(Z[i], K) && inBed(Z[i - 1], K) ? V(-s, 0, 0) : V(mid.x, mid.y - 0.55, 0), null); }
     for (const [r, d] of [[rows[0], 1], [rows[rows.length - 1], -1]]) for (let j = 1; j < 8; j++) paint.quad(r[j - 1], r[j], V(0, r[j].y, r[j].z), V(0, r[j - 1].y, r[j - 1].z), V(0, 0, d));
   });
   // ---- the cabin, all in paint; the glass is laid on it
+  const foot = R[0][1] - 0.04;
   paint.both((s, at) => {
-    const rows = R.map(([z, y]) => [at(cabX(0.96), 0.96, z), at(cabX(y - 0.045), Math.max(0.965, y - 0.045), z), at(cabX(y) - 0.065, y, z), at(0, y + 0.012, z)]);
+    const rows = R.map(([z, y]) => [at(cabX(foot, K), foot, z), at(cabX(y - 0.045, K), Math.max(foot + 0.005, y - 0.045), z), at(cabX(y, K) - 0.065, y, z), at(0, y + 0.012, z)]);
     for (let i = 1; i < rows.length; i++) for (let j = 1; j < 4; j++) { const [p, q] = [rows[i - 1], rows[i]], out = j === 1 ? V(s, 0.27, 0) : V(0, Math.abs(R[i][0] - R[i - 1][0]), (R[i][1] - R[i - 1][1]) * -Math.sign(R[i][0] - R[i - 1][0]) * -1); paint.quad(p[j - 1], q[j - 1], q[j], p[j], out); }
   });
   // front and back window: on the slope between two points of the roof line
@@ -78,36 +96,42 @@ function build(kind) {
     const d = V(0, b[1] - a[1], b[0] - a[0]), n = V(0, Math.abs(d.z), Math.abs(d.y) * (a[0] > b[0] ? 1 : -1)).normalize(), at = (t, x) => V(x, a[1] + d.y * t + 0.012 + n.y * 0.006, a[0] + d.z * t + n.z * 0.006);
     dark.quad(at(t0, -w0), at(t0, w0), at(t1, w1), at(t1, -w1), n, GLASS);
   };
-  pane(R[0], R[1], 0.1, 0.96, 0.7, 0.63); pane(R[7], R[6], 0.16, 0.95, 0.68, 0.62);
-  const suv = kind === 'suv', on = (s, z, y, k = 0.006) => V(s * (cabX(y) + k), y, z), aZ = (y) => R[0][0] + (R[1][0] - R[0][0]) * (y - R[0][1]) / (R[1][1] - R[0][1]) - 0.09, cZ = (y) => R[7][0] + (R[6][0] - R[7][0]) * (y - R[7][1]) / (R[6][1] - R[7][1]) + (suv ? 0.12 : 0.17);
+  pane(R[0], R[1], 0.1, 0.96, K.pane[0], K.pane[1]); pane(R[7], R[6], 0.16, 0.95, K.pane[2], K.pane[3]);
+  const on = (s, z, y, k = 0.006) => V(s * (cabX(y, K) + k), y, z), aZ = (y) => R[0][0] + (R[1][0] - R[0][0]) * (y - R[0][1]) / (R[1][1] - R[0][1]) - 0.09, cZ = (y) => R[7][0] + (R[6][0] - R[7][0]) * (y - R[7][1]) / (R[6][1] - R[7][1]) + K.win[4];
   for (const s of [-1, 1]) {
-    const n = V(s, 0.27, 0), lo = 1.035, hi = 1.385, win = (z0, z1, z2, z3) => dark.quad(on(s, z0, lo), on(s, z1, hi), on(s, z2, hi), on(s, z3, lo), n, GLASS);
-    win(aZ(lo), aZ(hi), -0.44, -0.44); win(-0.5, -0.5, suv ? -1.18 : cZ(hi), suv ? -1.22 : cZ(lo)); if (suv) win(-1.28, -1.24, cZ(hi), cZ(lo)); else dark.quad(on(s, cZ(lo), lo), on(s, cZ(lo), lo), on(s, cZ(hi), hi), on(s, cZ(hi), hi), n, GLASS);
+    const n = V(s, 0.27, 0), [lo, hi, post, next] = K.win, win = (z0, z1, z2, z3) => dark.quad(on(s, z0, lo), on(s, z1, hi), on(s, z2, hi), on(s, z3, lo), n, GLASS), none = () => win(next, next, next, next);
+    win(aZ(lo), aZ(hi), post, post);
+    if (kind === 'van') { none(); none(); }                                      // (metal all the way back)
+    else if (kind === 'suv') { win(next, next, -1.18, -1.22); win(-1.28, -1.24, cZ(hi), cZ(lo)); }
+    else { win(next, next, cZ(hi), cZ(lo)); if (K.bed) { const [z0, z1, y] = K.bed; dark.quad(V(0, y + 0.01, z0 - 0.02), V(s * 0.72, y + 0.01, z0 - 0.02), V(s * 0.72, y + 0.01, z1 + 0.02), V(0, y + 0.01, z1 + 0.02), up, WELL); } else none(); }
     // doors, their handles, the black sill, a mirror
-    const on2 = (z, y, k = 0.004) => V(s * (sideX(y, z) + k), y, z), side = V(s, 0, 0);
-    for (const z of [0.7, -0.47, suv ? -1.24 : -1.0]) for (const [y0, y1] of [[z < -0.9 ? 0.72 : 0.34, 0.75], [0.75, 0.95], [0.95, 1.0]]) dark.quad(on2(z + 0.006, y0), on2(z - 0.006, y0), on2(z - 0.006, y1), on2(z + 0.006, y1), side, SEAM);
-    for (const z of [-0.3, -1.06]) dark.quad(on2(z + 0.085, 0.845, 0.018), on2(z - 0.085, 0.845, 0.018), on2(z - 0.085, 0.872, 0.014), on2(z + 0.085, 0.872, 0.014), side, PLASTIC);
-    dark.quad(on2(1.02, 0.25), on2(-1.02, 0.25), on2(-1.02, 0.315), on2(1.02, 0.315), side, PLASTIC);
-    const m = (x, y, z) => V(s * x, y, z), M = [[0.78, 1.0], [0.985, 1.02], [0.985, 1.13], [0.8, 1.12]];
+    const on2 = (z, y, k = 0.004) => V(s * (sideX(y, z, K) + k), y, z), side = V(s, 0, 0), reach = WHEEL.z - ARCH - 0.02;
+    for (const [z, from] of K.seams) for (const [y0, y1] of [[from * k1, 0.75 * k1], [0.75 * k1, 0.95 * k1], [0.95 * k1, k1]]) dark.quad(on2(z + 0.006, y0), on2(z - 0.006, y0), on2(z - 0.006, y1), on2(z + 0.006, y1), side, SEAM);
+    for (const z of K.handles) dark.quad(on2(z + 0.085, 0.845 * k1, 0.018), on2(z - 0.085, 0.845 * k1, 0.018), on2(z - 0.085, 0.872 * k1, 0.014), on2(z + 0.085, 0.872 * k1, 0.014), side, PLASTIC);
+    dark.quad(on2(reach, 0.25 * k1), on2(-reach, 0.25 * k1), on2(-reach, 0.315 * k1), on2(reach, 0.315 * k1), side, PLASTIC);
+    const m = (x, y, z) => V(s * x, y * k1, z + K.mirror - 0.5), M = [[0.78, 1.0], [0.985, 1.02], [0.985, 1.13], [0.8, 1.12]];
     paint.quad(...M.map(([x, y]) => m(x, y, 0.5 - (x - 0.78) * 0.35)), V(0, 0, 1)); dark.quad(...M.map(([x, y]) => m(x, y, 0.4)), V(0, 0, -1), GLASS); for (const [i, o] of [[1, V(s, 0, 0)], [2, V(0, 1, 0)], [0, V(0, -1, 0)]]) { const [p, q] = [M[i], M[(i + 1) % 4]]; paint.quad(m(...p, 0.5 - (p[0] - 0.78) * 0.35), m(...q, 0.5 - (q[0] - 0.78) * 0.35), m(...q, 0.4), m(...p, 0.4), o); }
   }
-  for (const [a, b] of [[2.24, 1.83], [1.03, -1.03], [-1.83, -2.24]]) dark.quad(V(-0.8, 0.3, a), V(0.8, 0.3, a), V(0.8, 0.3, b), V(-0.8, 0.3, b), up, WELL);        // (no daylight through it from under)
+  for (const [a, b] of [[2.24, WHEEL.z + ARCH + 0.02], [WHEEL.z - ARCH - 0.01, ARCH - WHEEL.z + 0.01], [-WHEEL.z - ARCH - 0.02, -2.24]]) dark.quad(V(-0.8, 0.3 * k1, a), V(0.8, 0.3 * k1, a), V(0.8, 0.3 * k1, b), V(-0.8, 0.3 * k1, b), up, WELL);        // (no daylight through it from under)
   // ---- lamps, grille, bumpers, plates: bands laid round the corners
-  const band = (path, y0, y1, col, k = 0.006) => { for (const s of [-1, 1]) for (let i = 1; i < path.length; i++) { const P = ([x, z], y) => (x == null ? V(s * (sideX(y, z) + k), y, z + Math.sign(z) * k) : V(s * x, y, z + Math.sign(z) * k)), a = path[i - 1], b = path[i], m = P(a, y0).add(P(b, y0)); dark.quad(P(a, y0), P(b, y0), P(b, y1), P(a, y1), V(m.x * 0.6, 0, m.z * 0.6), col); } };
+  const band = (path, low, high, col, k = 0.006) => { const y0 = low * k1, y1 = high * k1; for (const s of [-1, 1]) for (let i = 1; i < path.length; i++) { const P = ([x, z], y) => (x == null ? V(s * (sideX(y, z, K) + k), y, z + Math.sign(z) * k) : V(s * x, y, z + Math.sign(z) * k)), a = path[i - 1], b = path[i], m = P(a, y0).add(P(b, y0)); dark.quad(P(a, y0), P(b, y0), P(b, y1), P(a, y1), V(m.x * 0.6, 0, m.z * 0.6), col); } };
   band([[0.4, 2.3], [null, 2.3], [null, 2.26], [null, 2.16], [null, 1.99]], 0.66, 0.748, HEAD); band([[0, 2.3], [0.36, 2.3]], 0.6, 0.748, GRILLE); band([[0, 2.3], [0.6, 2.3]], 0.36, 0.5, GRILLE);
   band([[0.42, -2.3], [null, -2.3], [null, -2.25], [null, -2.14], [null, -2.02]], 0.68, 0.79, TAIL); band([[0, -2.3], [0.62, -2.3]], 0.36, 0.45, PLASTIC); band([[0, -2.3], [0.26, -2.3]], 0.52, 0.63, PLATE); band([[0, 2.3], [0.26, 2.3]], 0.51, 0.6, PLATE, 0.012);
   band([[null, 1.985], [null, 1.93]], 0.68, 0.735, AMBER);
   // ---- wheels: tread, wall, a rim with five spokes over the dark behind it; and the arch they turn in
   for (const s of [-1, 1]) for (const c of [WHEEL.z, -WHEEL.z]) {
-    const r = WHEEL.r, x1 = 0.875, side = V(s, 0, 0), P = (a, k, x) => V(s * x, WHEEL.r + Math.sin(a) * k, c + Math.cos(a) * k), N = 16;
+    const r = K.r, x1 = 0.875, side = V(s, 0, 0), P = (a, k, x) => V(s * x, r + Math.sin(a) * k, c + Math.cos(a) * k), N = 16;
     for (let i = 0; i < N; i++) {
       const a = i / N * 6.28319, b = (i + 1) / N * 6.28319, o = V(0, Math.sin((a + b) / 2), Math.cos((a + b) / 2));
       dark.quad(P(a, r, 0.66), P(b, r, 0.66), P(b, r, x1 - 0.015), P(a, r, x1 - 0.015), o, TYRE); dark.quad(P(a, r, x1 - 0.015), P(b, r, x1 - 0.015), P(b, r * 0.72, x1), P(a, r * 0.72, x1), side, TYRE);
       dark.quad(P(a, r * 0.72, x1), P(b, r * 0.72, x1), P(b, r * 0.62, x1 - 0.012), P(a, r * 0.62, x1 - 0.012), side, RIM); if (i > 1) dark.tri(P(0, r * 0.62, x1 - 0.05), P(i / N * 6.28319, r * 0.62, x1 - 0.05), P((i - 1) / N * 6.28319, r * 0.62, x1 - 0.05), side, WELL);
     }
     for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28319 + 0.3; dark.quad(P(a - 0.45, r * 0.16, x1 - 0.004), P(a + 0.45, r * 0.16, x1 - 0.004), P(a + 0.13, r * 0.65, x1 - 0.012), P(a - 0.13, r * 0.65, x1 - 0.012), side, RIM); dark.tri(P(a - 0.628, r * 0.17, x1), P(a + 0.628, r * 0.17, x1), P(a, 0, x1), side, RIM); }
-    for (let i = 0; i < 8; i++) { const a = -0.17 + i / 8 * 3.4816, b = -0.17 + (i + 1) / 8 * 3.4816, w = along(WIDE, c) - 0.05, Q = (t, x) => V(s * x, WHEEL.r + Math.sin(t) * ARCH, c + Math.cos(t) * ARCH); dark.quad(Q(a, w), Q(b, w), Q(b, 0.5), Q(a, 0.5), V(0, -Math.sin((a + b) / 2), -Math.cos((a + b) / 2)), WELL); dark.tri(V(s * 0.5, WHEEL.r, c), Q(a, 0.5), Q(b, 0.5), side, WELL); }
+    for (let i = 0; i < 8; i++) { const a = -0.17 + i / 8 * 3.4816, b = -0.17 + (i + 1) / 8 * 3.4816, w = along(WIDE, c) - 0.05, Q = (t, x) => V(s * x, r + Math.sin(t) * ARCH, c + Math.cos(t) * ARCH); dark.quad(Q(a, w), Q(b, w), Q(b, 0.5), Q(a, 0.5), V(0, -Math.sin((a + b) / 2), -Math.cos((a + b) / 2)), WELL); dark.tri(V(s * 0.5, r, c), Q(a, 0.5), Q(b, 0.5), side, WELL); }
   }
+  // ---- a taxi's sign: in a speck over the roof, and how far its corners move from there is kept where an SUV's would be
+  const [bw, bh, bd] = BOX, S = kind === 'suv' ? (x, y, z) => V(x * bw, K.h * (1.485 + y * bh) / HIGH, -0.42 + z * bd) : () => V(0, K.h * 1.01, -0.42);
+  for (const [a, b, c, d, o] of [[[-1, 0, 1], [1, 0, 1], [0.86, 1, 0.7], [-0.86, 1, 0.7], V(0, 0, 1)], [[-1, 0, -1], [1, 0, -1], [0.86, 1, -0.7], [-0.86, 1, -0.7], V(0, 0, -1)], [[1, 0, 1], [1, 0, -1], [0.86, 1, -0.7], [0.86, 1, 0.7], V(1, 0, 0)], [[-1, 0, 1], [-1, 0, -1], [-0.86, 1, -0.7], [-0.86, 1, 0.7], V(-1, 0, 0)], [[-0.86, 1, 0.7], [0.86, 1, 0.7], [0.86, 1, -0.7], [-0.86, 1, -0.7], up]]) dark.quad(S(...a), S(...b), S(...c), S(...d), o, SIGN);
   return { paint, dark };
 }
 
@@ -118,38 +142,43 @@ export function indexed(g) {
   for (const [name, a] of A) { const o = new Float32Array(keep.length * 3); keep.forEach((i, k) => o.set(a.array.subarray(i * 3, i * 3 + 3), k * 3)); g.setAttribute(name, new THREE.BufferAttribute(o, 3)); }
   g.setIndex(idx); return g;
 }
-// both kinds as one: the sedan's corners, and how far each moves for the SUV (aPos, aNor)
+// all kinds as one: the sedan's corners, and how far each moves for the others (MOVES)
+export const OVER = 1.004;                                                    // corners higher than this in the unit car are a taxi's sign
+export const MOVES = { suv: ['aPos', 'aNor'], pickup: ['bPos', 'bNor'], van: ['cPos', 'cNor'] };
 // It takes a moment, so render.js does a step of it a frame once you are in a park: warmCars() says when it is ready.
 let made = null, work = null;
 export function warmCars() { if (made) return true; work = work || shape(); const q = work.next(); if (q.done) { made = q.value; work = null; } return !!made; }
 export function carShape() { while (!warmCars()); return made; }
 function* shape() {
-  const A = build('sedan'); yield; const B = build('suv'), out = {};
+  const made = {}, out = {}; for (const kind of Object.keys(SHAPE)) { made[kind] = build(kind); yield; }
   for (const k of ['paint', 'dark']) {
-    yield;
-    // smoothed at real size, then squeezed into the unit car, normals the other way about
-    const p = A[k].pos, q = B[k].pos, n = softNormals(p); yield; const m = softNormals(q); yield; const g = new THREE.BufferGeometry(), size = [WID, HIGH, LEN], unit = (a) => Float32Array.from(a, (v, i) => v / size[i % 3]);
-    const tilt = (a) => { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { const v = [0, 1, 2].map((c) => a[i + c] * size[c]), l = Math.hypot(...v) || 1; o.set(v.map((c) => c / l), i); } return o; };
-    const P = unit(p), Q = unit(q), n1 = tilt(n), m1 = tilt(m);
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n1, 3));
-    g.setAttribute('aPos', new THREE.BufferAttribute(Q.map((v, i) => v - P[i]), 3)); g.setAttribute('aNor', new THREE.BufferAttribute(m1.map((v, i) => v - n1[i]), 3));
-    if (k === 'dark') g.setAttribute('color', new THREE.Float32BufferAttribute(A[k].col, 3));
-    out[k === 'paint' ? 'body' : k] = indexed(g);
+    const g = new THREE.BufferGeometry(); let P, n;
+    for (const kind of Object.keys(SHAPE)) {
+      // smoothed at real size, then squeezed into the unit car, normals the other way about
+      const pos = made[kind][k].pos, soft = softNormals(pos); yield; const size = [WID, SHAPE[kind].h, LEN], at = Float32Array.from(pos, (v, i) => v / size[i % 3]), nor = new Float32Array(pos.length);
+      for (let i = 0; i < nor.length; i += 3) { const v = [0, 1, 2].map((c) => soft[i + c] * size[c]), l = Math.hypot(...v) || 1; nor.set(v.map((c) => c / l), i); }
+      if (!P) { P = at; n = nor; g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); }
+      else [[at, P], [nor, n]].forEach(([to, from], j) => g.setAttribute(MOVES[kind][j], new THREE.BufferAttribute(to.map((v, i) => v - from[i]), 3)));
+    }
+    if (k === 'dark') g.setAttribute('color', new THREE.Float32BufferAttribute(made.sedan.dark.col, 3));
+    yield; out[k === 'paint' ? 'body' : k] = indexed(g);
   }
   return out;
 }
 
-// The same material for near and far cars: it leaves out the ones at the other's distances, and shapes the tall ones.
+// The same material for near and far cars: it leaves out the ones at the other's distances, and shapes each kind.
+// (kA: an SUV, or for the corners over the roof a taxi; kB: a pickup; kC: a van)
 export function carMaterial(mat, range) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCarAt = range;
-    sh.vertexShader = 'uniform vec2 uCarAt;\nattribute vec3 aPos;\nattribute vec3 aNor;\n' + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', `float kTall = 0.0;
+    sh.vertexShader = 'uniform vec2 uCarAt;\nattribute vec3 aPos;\nattribute vec3 aNor;\nattribute vec3 bPos;\nattribute vec3 bNor;\nattribute vec3 cPos;\nattribute vec3 cNor;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `float kA = 0.0, kB = 0.0, kC = 0.0;
         #ifdef USE_INSTANCING
-          kTall = step(${TALL.toFixed(3)} * length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+          float kTall = length(instanceMatrix[1].xyz) / length(instanceMatrix[0].xyz), kSuv = step(${FROM.suv.toFixed(3)}, kTall), kPick = step(${FROM.pickup.toFixed(3)}, kTall); kC = step(${FROM.van.toFixed(3)}, kTall); kB = kPick - kC;
+          kA = position.y > ${OVER.toFixed(3)} ? step(${FROM.taxi.toFixed(3)}, kTall) - kSuv : kSuv - kPick;
         #endif
-        vec3 objectNormal = normal + aNor * kTall;`)
-      .replace('#include <begin_vertex>', `vec3 transformed = position + aPos * kTall;
+        vec3 objectNormal = normal + aNor * kA + bNor * kB + cNor * kC;`)
+      .replace('#include <begin_vertex>', `vec3 transformed = position + aPos * kA + bPos * kB + cPos * kC;
         #ifdef USE_INSTANCING
           float kCar = distance(instanceMatrix[3].xz, cameraPosition.xz); if (kCar < uCarAt.x || kCar >= uCarAt.y) transformed = vec3(0.0);
         #endif`);

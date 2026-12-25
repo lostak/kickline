@@ -31,6 +31,7 @@ import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { footNet, pavement, People, bump } from './people.js';
 import { makeBlocker } from './canopy.js';
+import { seedFor, mixAt } from './carkinds.js';
 import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML } from './geodata.js';
@@ -907,7 +908,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos }); cars.level = L;
     scene.setTraffic(CARS.high);
     return;                                          // (people a frame or two later: never both in one frame)
   }
