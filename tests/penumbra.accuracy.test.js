@@ -40,3 +40,8 @@ test('soft edges are the first thing a busy device lets go: only on High, and on
   const on = (quality, rung) => { const S = { settings: { quality }, rung, sun: { shadow: { radius: 0 } } }; soft.call(S); return S.sun.shadow.radius < 0; };
   assert.ok(on('high', null)); assert.ok(!on('medium', null) && !on('low', null)); const L = rungs({ w: 412, h: 915, dpr: 2.6 }).map((r) => on('high', r)); assert.ok(L[0] && !L.at(-1)); assert.equal(L.indexOf(false), L.lastIndexOf(true) + 1);
 });
+
+test('blades and leaves take three\'s own shadow, with the same width, and nothing else changes', async () => {
+  const { plainShadows } = await import('../src/penumbra.js'), T = await import('../vendor/three.module.min.js'), out = plainShadows('a\n#include <shadowmap_pars_fragment>\nb');
+  assert.ok(!out.includes('shadowRadius < 0.0') && out.includes('abs( shadowRadius ) * texelSize') && out.startsWith('a\n') && out.endsWith('\nb')); assert.ok(T.ShaderChunk.shadowmap_pars_fragment.includes('shadowRadius < 0.0'), 'the walls keep the soft one');
+});

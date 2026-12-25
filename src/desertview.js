@@ -36,7 +36,7 @@ const word = (text) => { const c = document.createElement('canvas'); c.width = 1
 export function weedAt(i, t) { const every = 46 + 9 * i, u = (t + 17 * i) % every, run = 38; if (u > run) return null; const n = Math.floor((t + 17 * i) / every), lane = -210 + ((n * 137 + i * 83) % 420), x = -150 + u * 7.4 + 1.6 * Math.sin(u * 1.3), hop = Math.abs(Math.sin(u * 2.1 + i)); return { x, z: lane + 9 * Math.sin(u / 7 + i), y: 0.42 + 0.55 * hop * hop, roll: u * 7.4 / 0.42 }; }
 
 /** Draws it into `into`. geo: { cacti, surround: { R } }. Returns { tick(t) } */
-export function drawDesert(into, world, geo) {
+export function drawDesert(into, world, geo, low = false) {
   const rough = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), ground = (x, z) => (world.far ? world.far(x, z) : 0), hid = geo.surround.R;
   // the mesas, one mesh; nearer in on a phone, where the land ends sooner
   const P = [], C = [], I = [], pull = Math.min(1, (hid + 420) / 1500); MESAS.forEach((m, i) => { const q = mesaShape(m, 31 + i), b = P.length / 3, c = Math.cos(m[5]), s = Math.sin(m[5]), k = 0.55 + 0.45 * pull, x = m[0] * pull, z = m[1] * pull, y = ground(x, z); for (let j = 0; j < q.P.length; j += 3) P.push(x + (q.P[j] * c + q.P[j + 2] * s) * k, y + q.P[j + 1] * k, z + (-q.P[j] * s + q.P[j + 2] * c) * k); C.push(...q.C); for (const j of q.I) I.push(b + j); });
@@ -44,11 +44,11 @@ export function drawDesert(into, world, geo) {
 
   // saguaros in town (solid, drytown.js) and a scatter of them out past the edge
   const r = rng(515), list = geo.cacti.map((c) => ({ ...c, y: world.natural ? world.natural(c.x, c.z) : 0 })); for (let i = 0; i < 260; i++) { const a = r() * 6.283, d = world.size + 6 + 300 * r() * r(), x = Math.cos(a) * d, z = Math.sin(a) * d; list.push({ x, z, k: 0.7 + 0.6 * r(), yaw: r() * 6.28, y: ground(x, z) }); }
-  // (those past the edge plainer, and by the way they lie: what is behind you is not drawn)
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), near = geo.cacti.length, SIDES = 6, sets = Array.from({ length: 1 + SIDES }, () => []);
-  list.forEach((c, i) => { sets[i < near ? 0 : 1 + Math.floor((Math.atan2(c.z, c.x) / 6.2832 + 0.5) * SIDES) % SIDES].push([c, i]); });
-  const body = (...how) => merge(SAGUARO.map((q) => ({ g: rod(q, ...how), c: '#7d8f63' }))), full = body(14, 3), plain = body(8, 1);
-  sets.forEach((set, k) => { if (!set.length) return; const saguaro = new THREE.InstancedMesh(k ? plain : full, rough, set.length);
+  // (those past the edge plainer, on Low all of them; and by the way they lie: what is behind you is not drawn)
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), near = geo.cacti.length, SIDES = 6, sets = Array.from({ length: 2 * SIDES }, () => []);
+  list.forEach((c, i) => { sets[(i < near ? 0 : SIDES) + Math.floor((Math.atan2(c.z, c.x) / 6.2832 + 0.5) * SIDES) % SIDES].push([c, i]); });
+  const body = (...how) => merge(SAGUARO.map((q) => ({ g: rod(q, ...how), c: '#7d8f63' }))), full = low ? null : body(14, 3), plain = body(8, 1);
+  sets.forEach((set, k) => { if (!set.length) return; const saguaro = new THREE.InstancedMesh(low || k >= SIDES ? plain : full, rough, set.length);
     set.forEach(([c, i], j) => { const flip = i % 3 === 0 ? -1 : 1; saguaro.setMatrixAt(j, m.compose(p.set(c.x, c.y, c.z), q.setFromEuler(e.set(0, c.yaw + (flip < 0 ? Math.PI : 0), 0)), s.set(c.k * (0.92 + 0.2 * ((i * 7) % 5) / 5), c.k, c.k))); }); saguaro.name = 'saguaros'; saguaro.castShadow = true; saguaro.computeBoundingSphere(); into.add(saguaro); });
 
   // the water tower

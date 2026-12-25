@@ -8,10 +8,11 @@ import { rng } from './daily.js';
 import { classify } from './canopy.js';
 import { NOISE2, withNoise } from './noise.js';
 import { afterSun, lightThrough } from './sss.js';
+import { plainShadows } from './penumbra.js';
 
 export const GRASS = {
   PATCH: 3,                                       // m: one square of it
-  high: { blades: 1700, reach: 24, full: 3.2 },      // blades in a square; m: where the last ones are, up to where all of them stand
+  high: { blades: 1450, reach: 24, full: 3.2 },      // blades in a square; m: where the last ones are, up to where all of them stand
   medium: { blades: 1000, reach: 15, full: 2.8 },
   low: { blades: 600, reach: 11, full: 2.5 },
   THIN: 1.7,                                      // how fast they thin out: (full / distance) to this power
@@ -89,7 +90,7 @@ export class Grass {
     const u = { uLawn: { value: mask.tex }, uLawnR: { value: new THREE.Vector2(mask.half, 1 / (mask.half * 2)) }, uTall: { value: height }, uTallR: { value: new THREE.Vector2(half, 1 / (half * 2)) }, uFull: { value: new THREE.Vector2(this.q.full, this.q.reach) }, uFoot: this.foot, uFolT: time,
       uPhoto: { value: photo ? photo.tex : null }, uPhotoA: { value: new THREE.Vector2(...uv0) }, uPhotoB: { value: new THREE.Vector4((ux[0] - uv0[0]) / 100, (uz[0] - uv0[0]) / 100, (ux[1] - uv0[1]) / 100, (uz[1] - uv0[1]) / 100) } };
     this.mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }); this.mat.userData.foliage = { kind: 'grass' }; this.mat.customProgramCacheKey = () => 'grass' + (photo ? 1 : 0) + (height ? 1 : 0) + (shade ? 1 : 0);
-    this.mat.onBeforeCompile = (sh) => { withNoise(sh); Object.assign(sh.uniforms, u, shade); const d = (shade ? '#define G_SHADE\n' : '') + (photo ? '#define G_PHOTO\n' : '') + (height ? '#define G_TALL\n' : ''); sh.vertexShader = d + bladeShader(sh.vertexShader); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vG;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;').replace('#include <lights_fragment_begin>', THROUGH); };
+    this.mat.onBeforeCompile = (sh) => { withNoise(sh); Object.assign(sh.uniforms, u, shade); const d = (shade ? '#define G_SHADE\n' : '') + (photo ? '#define G_PHOTO\n' : '') + (height ? '#define G_TALL\n' : ''); sh.vertexShader = d + bladeShader(sh.vertexShader); sh.fragmentShader = plainShadows(sh.fragmentShader).replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vG;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;').replace('#include <lights_fragment_begin>', THROUGH); };
     this.meshes = GRASS.LAYERS.map((k, i) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', blade); g.setAttribute('normal', blade);      // (a normal of its own comes from the shader, but without one three draws flat faces)
       g.setAttribute('aRoot', root); g.setIndex(i < GRASS.PLAIN ? index : plain); g.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(PATCHES * 2), 2).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0; g.setDrawRange(0, Math.ceil(this.q.blades * k) * corners(i));
@@ -125,10 +126,12 @@ ${NOISE2}
     // (how many of them stand this far off; the ones left are wider, so the lawn is as full)
     float stand = gd <= uFull.x ? 1.0 : pow(uFull.x / gd, ${GRASS.THIN.toFixed(2)}) * clamp((uFull.y - gd) / (uFull.y * 0.2), 0.0, 1.0), lawn = texture2D(uLawn, (gp + uLawnR.x) * uLawnR.y).r;
     float grow = lawn > 0.55 ? smoothstep(0.0, 0.12, stand - aRoot.z) * smoothstep(0.55, 0.8, lawn) : 0.0;
-    float gn = kN(gp * 0.6), big = kN(gp * 0.07 + 3.1), rough = smoothstep(0.55, 0.95, kN(gp * 0.23 + 40.0)), gy = position.z + gn * 2.0, s = sin(gy), c = cos(gy);
+    // (a blade that isn't there costs next to nothing)
+    float gn = 0.0, big = 0.0, rough = 0.0; if (grow > 0.0) { gn = kN(gp * 0.6); big = kN(gp * 0.07 + 3.1); rough = smoothstep(0.55, 0.95, kN(gp * 0.23 + 40.0)); } float gy = position.z + gn * 2.0, s = sin(gy), c = cos(gy);
     float tall = mix(${GRASS.TALL[0]}, ${GRASS.TALL[1]}, aRoot.w * 0.7 + 0.3 * gn) * (1.0 + 0.7 * rough) * grow;
     vec3 objectNormal = normalize(vec3(-s * 0.35 + c * side * 0.25, 1.0, c * 0.35 + s * side * 0.25));`)
   .replace('#include <begin_vertex>', `
+    vec3 transformed = vec3(gp.x, -999.0, gp.y); vG = vec3(0.0); if (grow > 0.0) {
     float gust = kN(gp * 0.09 + vec2(uFolT * 0.5, uFolT * 0.31)), sway = (0.25 + 0.55 * gust) * sin(uFolT * 2.3 + gp.x * 0.7 + gp.y * 0.5 + aRoot.w * 4.0) * 0.35 + (gust - 0.35) * 0.5;
     vec2 lean = vec2(-s, c) * (0.25 + 0.45 * aRoot.w) + vec2(0.8, 0.45) * sway; float gh = 0.0;
     #ifdef G_TALL
@@ -136,7 +139,7 @@ ${NOISE2}
     #endif
     vec2 away = gp - uFoot.xz; float press = uFoot.w > 0.0 ? (1.0 - smoothstep(uFoot.w * 0.35, uFoot.w, length(away))) * step(abs(uFoot.y - gh), 0.5) : 0.0; lean = mix(lean, normalize(away + 1e-4) * 1.6, press); tall *= 1.0 - 0.45 * press;
     float wide = ${GRASS.WIDE} * min(${GRASS.MAX_WIDE.toFixed(1)}, inversesqrt(max(stand, 0.02))) * (up < 0.1 ? 1.0 : 0.8) * step(0.0001, grow);
-    vec3 transformed = vec3(gp.x + c * side * wide + lean.x * tall * up * up, gh - 0.012 + tall * up * (1.0 - 0.18 * dot(lean, lean) * up), gp.y + s * side * wide + lean.y * tall * up * up);
+    transformed = vec3(gp.x + c * side * wide + lean.x * tall * up * up, gh - 0.012 + tall * up * (1.0 - 0.18 * dot(lean, lean) * up), gp.y + s * side * wide + lean.y * tall * up * up);
     #ifdef G_PHOTO
       vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl));
     #else
@@ -146,4 +149,5 @@ ${NOISE2}
     vG = gc * mix(0.62, 1.32, up) * (0.82 + 0.36 * aRoot.w); vG = mix(vG, vG * vec3(1.35, 1.12, 0.6), step(0.86, fract(aRoot.w * 7.31)) * 0.8); vG = mix(gc, vG, smoothstep(0.0, 0.5, stand));
     #ifdef G_SHADE
       { vec2 kl = textureLod(uKAO, (gp + uKAOr.x) * uKAOr.y, 0.0).rg; vG *= mix(1.0, kl.r, uKAOr.z) * mix(1.0, mix(0.55, 1.0, kl.g), uKSun * uKAOr.z); }
-    #endif`);
+    #endif
+    }`);

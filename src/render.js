@@ -49,7 +49,7 @@ import { rayLight } from './rays.js';
 import { skyProbe, withPlain } from './skyprobe.js';
 import { Sight, makeGlare } from './glare.js';
 import { afterSun, lightThrough, skin } from './sss.js';
-import './penumbra.js';
+import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
@@ -556,6 +556,7 @@ function asphaltMaterial(mat) {
 // (render() moves it). near: the trees close by, in sprays of leaves on branches (leaves.js); the same tree's plain
 // crown is left out there. Trunks are drawn by it as well (aFol.z below 0: wood).
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
+const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
 export const FOLIAGE_TIME = { value: 0 };
 // Sky light on leaves: with reflections of the sky on, everything else gets part of its light from those instead
 export const SKY_K = { value: 1 };
@@ -589,7 +590,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
         vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`);
-    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + sh.fragmentShader
+    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
       .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -1012,7 +1013,7 @@ export class Scene3D {
     });
   }
   bakeDue() { if (this.envDue) { this.envDue = false; this.bakeEnvironmentNow(); } }
-  // what Low has in place of that picture: nine numbers a color (skyprobe.js)
+  // what Low has in place of that picture and of the soft lights: a few numbers a color (skyprobe.js)
   skyLight() {
     const u = this.sky.material.uniforms, rgb = (c, k = 1) => [c.r * k, c.g * k, c.b * k], h = this.hemi, S = { hor: rgb(u.hor.value), mid: rgb(u.mid.value), top: rgb(u.top.value), haze: rgb(u.haze.value), glow: rgb(u.glow.value), air: u.air.value.flatMap((v) => [v.x, v.y, v.z]), airK: u.airK.value };
     this.skyMore = skyProbe(S, u.sunDir.value.toArray(), rgb(h.color, h.intensity), rgb(h.groundColor, h.intensity), u.cloud.value - 1);
@@ -1020,7 +1021,7 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase;
-    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); this.probe.visible = bare; this.hemi.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); this.probe.visible = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
       const es = new THREE.Scene();
@@ -1172,7 +1173,7 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'none') return; if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo); return; }
+    if (level.geo.view === 'none') return; if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, this.settings.quality === 'low'); return; }
     const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
     this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
     if (this.farRing) this.farRing.position.y = sea - 0.6;
@@ -2078,7 +2079,7 @@ export class Scene3D {
     const sc = this.sun.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 260;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04;
     s.add(this.sun, this.sun.target);
-    this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.set(60, 50, 80); s.add(this.rim);
+    this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.copy(RIM); s.add(this.rim);
     this.skater = buildSkater();
     lampAll(this.skater.root);
     fuse(this.skater.root);
@@ -2529,7 +2530,7 @@ export class Scene3D {
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
-    if (this.probe.visible && this.skyMore) { const h = this.hemi, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], this.probeSum || (this.probeSum = new Float32Array(27)))); }
+    if (this.probe.visible && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.hills && this.hills.visible) turnHills(this.hills, this.camera);
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now;
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)

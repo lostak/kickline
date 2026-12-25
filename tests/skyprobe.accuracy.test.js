@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lightOn, skyAt, skyProbe, withPlain } from '../src/skyprobe.js';
 import { airAt } from '../src/scatter.js';
-import { LightProbe, Vector3, SphericalHarmonics3 } from '../vendor/three.module.min.js';
+import '../src/litelight.js';
+import { LightProbe, ShaderChunk, Vector3, SphericalHarmonics3 } from '../vendor/three.module.min.js';
 
 const near = (a, b, e, m) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= e, `${m || ''} ${a} / ${b}`));
 const lit = (sh, n) => lightOn(sh, n), even = { hor: [0.5, 0.6, 0.8], mid: [0.5, 0.6, 0.8], top: [0.5, 0.6, 0.8], haze: [0.5, 0.6, 0.8], glow: [0, 0, 0], air: null, airK: 0 };
@@ -16,7 +17,7 @@ test('the nine numbers mean what three means by them', () => {
   assert.equal(new LightProbe().sh.coefficients.length, 9);
 });
 
-test('plain light from above and below comes out the same in nine numbers', () => {
+test('plain light from above and below comes out the same', () => {
   const sh = withPlain(new Float32Array(27), up, down);
   for (const [n, w] of [[[0, 1, 0], 1], [[0, -1, 0], 0], [[1, 0, 0], 0.5], [[0.8, 0.6, 0], 0.8]]) near(lit(sh, n), up.map((u, k) => down[k] + (u - down[k]) * w), 1e-4);
 });
@@ -51,5 +52,15 @@ test('the sky it looks at is the one that is drawn', () => {
 
 test('Low uses it in place of the picture, and only then', () => {
   const r = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
-  assert.match(r, /this\.probe\.visible = bare; this\.hemi\.visible = !bare; if \(bare\) \{ this\.scene\.environment = null; this\.skyLight\(\); return; \}/);
+  assert.match(r, /this\.probe\.visible = bare; this\.hemi\.visible = this\.rim\.visible = !bare; if \(bare\) \{ this\.scene\.environment = null; this\.skyLight\(\); return; \}/);
+});
+
+test('the soft light from the side is in the same sum: as much on flat ground, more toward it, less away from it', () => {
+  const way = [60, 50, 80].map((v) => v / Math.hypot(60, 50, 80)), side = [0.2, 0.22, 0.4], plain = withPlain(new Float32Array(27), up, down), sh = withPlain(new Float32Array(27), up, down, side, way), more = (n) => lit(sh, n)[1] - lit(plain, n)[1];
+  assert.ok(Math.abs(more([0, 1, 0]) - side[1] * way[1]) < 1e-4); assert.ok(more(way) > side[1] * 0.7 && more(way) < side[1]); assert.ok(more(way.map((v) => -v)) < 0);
+  const low = withPlain(new Float32Array(27), [0.45, 0.55, 0.95], [0.03, 0.028, 0.03], [0.17, 0.18, 0.42].map((v) => v * 0.6), way); for (let i = 0; i < 100; i++) { const y = 1 - 2 * (i + 0.5) / 100, r = Math.sqrt(1 - y * y); if (y > -0.5) assert.ok(lit(low, [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r]).every((v) => v > 0)); }
+});
+
+test('only the first four numbers are used, and the shader sums no more than those', () => {
+  const sh = full(evening()); assert.ok(sh.slice(12).every((v) => v === 0)); assert.ok(!ShaderChunk.lights_pars_begin.includes('shCoefficients[ 4 ]')); assert.ok(ShaderChunk.lights_pars_begin.includes('shCoefficients[ 3 ]'));
 });

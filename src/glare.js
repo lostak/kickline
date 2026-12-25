@@ -5,7 +5,7 @@
 // Pure but for makeGlare. tests/glare.accuracy.test.js.
 import * as THREE from '../vendor/three.module.min.js';
 
-export const GLARE = { WAYS: 12, OFF: 0.045, REACH: 240, SIZE: 0.62, GAIN: 0.42, EASE: 5 };      // directions; how far from the sun they look (radians); how far they walk (m); the disc's half width (tangent); brightness; how fast it follows (1/s)
+export const GLARE = { WAYS: 12, OFF: 0.045, REACH: 240, SIZE: 0.45, GAIN: 0.42, EASE: 5 };      // directions; how far from the sun they look (radians); how far they walk (m); the disc's half width (tangent); brightness; how fast it follows (1/s)
 /** Does the sky show in direction (x, y, z) from (px, py, pz)? height(x, z): the ground with what stands on it */
 export function open(height, px, py, pz, x, y, z, reach = GLARE.REACH) {
   if (y <= 0) return 0; const flat = Math.sqrt(x * x + z * z) || 1e-6; for (let d = 1.5; d < reach; d += 1 + d * 0.055) { const h = py + (y / flat) * d; if (h > py + 90) break; if (height(px + (x / flat) * d, pz + (z / flat) * d) > h) return 0; } return 1;
@@ -35,7 +35,7 @@ export function makeGlare() {
         float r = length(vQ); if (r >= 1.0) discard; float a = fract(atan(vQ.y, vQ.x) / 6.2831853 + 1.0) * ${GLARE.WAYS}.0, f = fract(a); int i = int(a) % ${GLARE.WAYS}; float w = mix(ways[i], ways[(i + 1) % ${GLARE.WAYS}], f * f * (3.0 - 2.0 * f));
         // beams: narrow, uneven, only where the sky is open; round the sun itself an even glow
         float beam = 0.72 + 0.28 * sin(a * 5.3 + 1.7) * sin(a * 2.9 + 0.6), fade = (1.0 - r) * (1.0 - r);
-        float v = k * fade * (w * beam * exp(-r * 3.2) * 0.62 + core * exp(-r * 13.0) * 0.9);
+        float v = k * fade * (w * beam * exp(-r * 2.4) * 0.62 + core * exp(-r * 9.5) * 0.9);
         gl_FragColor = vec4(hue * v, 1.0);
         #include <colorspace_fragment>
       }` });

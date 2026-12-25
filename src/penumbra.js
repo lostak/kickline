@@ -62,3 +62,5 @@ export function withPenumbra(chunk) {
   return chunk.slice(0, i) + PENUMBRA.trim() + ' ' + chunk.slice(i);
 }
 THREE.ShaderChunk.shadowmap_pars_fragment = withPenumbra(THREE.ShaderChunk.shadowmap_pars_fragment);
+/** For what is too fine to show a shadow's soft edge (blades of grass, leaves): three's own few looks at the map. Into its fragment shader */
+export const plainShadows = (frag) => frag.replace('#include <shadowmap_pars_fragment>', THREE.ShaderChunk.shadowmap_pars_fragment.replace('shadowRadius < 0.0', 'false').replace(/shadowRadius \*/g, 'abs( shadowRadius ) *'));
