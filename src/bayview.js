@@ -1,5 +1,5 @@
 // What stands around Fogline Heights (hilltown.js) past the streets: the steps between the blocks, a hanging bridge over
-// the mouth of the bay, a lighthouse on the far shore, sails on the water and a bank of fog coming in under the bridge. All
+// the mouth of the bay, a lighthouse on the far shore whose light goes round at night, sails on the water and a bank of fog coming in under the bridge. All
 // of it is only looked at, never ridden on, and it is a handful of draw calls. bridgePlan and stepTreads are pure
 // (tests/hilltown.accuracy.test.js).
 import * as THREE from '../vendor/three.module.min.js';
@@ -43,6 +43,13 @@ const boxesOf = (list, mat, name) => {
   M.name = name; M.computeBoundingSphere(); return M;
 };
 
+// The lighthouse: once round every ten seconds, seen from the town as a flash each time it comes past
+export const LIGHT = { x: 215, z: 668, turn: 10, reach: 430 };
+/** Which way it points at t seconds, and how much of it is in your eyes, looking from the foot of the hill (flash), and how much of the beam shows from the side: 0 to 1 */
+export function lightAt(t) { const yaw = ((t / LIGHT.turn) % 1) * Math.PI * 2, home = Math.atan2(45 - LIGHT.x, 215 - LIGHT.z); const c = Math.max(0, Math.cos(yaw - home)); return { yaw, flash: c ** 40, side: 1 - c ** 6 }; }
+/** On when the air is dark (its green, 0 to 1): not by day, nor in the last of the sun */
+export const lampOf = (g) => Math.max(0, Math.min(1, (0.16 - g) / 0.1));
+
 /** Draws it into `into`. world: the level's; sea: the height of the water; steps: [{ pts, width }]. Returns { tick(t, the air's color), mist } */
 export function drawBay(into, world, { sea, steps = [] }) {
   const stone = new THREE.MeshStandardMaterial({ color: 0xb3ada0, roughness: 0.92 }), treads = [];
@@ -52,8 +59,17 @@ export function drawBay(into, world, { sea, steps = [] }) {
   const paint = new THREE.MeshStandardMaterial({ color: BRIDGE.colour, roughness: 0.6, metalness: 0.1 }), bridge = boxesOf(bridgePlan().boxes.map((b) => ({ ...b, y: b.y + sea })), paint, 'bridge'); into.add(bridge);
 
   // the lighthouse, on the point across from the town
-  const lx = 215, lz = 668, ly = world.far ? world.far(lx, lz) : sea, tower = [[2.9, 0, 9, '#f2efe6'], [2.55, 9, 7, '#b8452f'], [2.2, 16, 7, '#f2efe6'], [2.9, 23, 0.7, '#33383c'], [1.5, 23.7, 3, '#ffe9b0'], [1.9, 26.7, 1.3, '#33383c']];
+  const { x: lx, z: lz } = LIGHT, ly = world.far ? world.far(lx, lz) : sea, tower = [[2.9, 0, 9, '#f2efe6'], [2.55, 9, 7, '#b8452f'], [2.2, 16, 7, '#f2efe6'], [2.9, 23, 0.7, '#33383c'], [1.5, 23.7, 3, '#ffe9b0'], [1.9, 26.7, 1.3, '#33383c']];
   into.add(boxesOf(tower.map(([r, y, h, colour]) => ({ x: lx, y: ly + y + h / 2 - 1, z: lz, w: r * 2, h, d: r * 2, colour })).concat([{ x: lx + 9, y: ly + 2, z: lz + 3, w: 11, h: 5, d: 7, colour: '#e9e2d2' }]), new THREE.MeshStandardMaterial({ roughness: 0.8 }), 'lighthouse'));
+
+  // its light: a beam that goes round, and a glare that swells as it comes past you
+  const lamp = new THREE.MeshBasicMaterial({ color: 0xffe9b0, vertexColors: true, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), beam = new THREE.Group(), rays = new THREE.BufferGeometry(), R = LIGHT.reach;
+  const P = [], C = [], I = [];
+  for (const [ux, uy, w] of [[1, 0, 0.06], [0, 1, 0.035]]) { const b = P.length / 3; for (const [s, z, c] of [[-1.3, 1.6, 0], [0, 1.6, 0.55], [1.3, 1.6, 0], [-w * R, R, 0], [0, R, 0], [w * R, R, 0]]) { P.push(ux * s, uy * s, z); C.push(c, c, c); } I.push(b, b + 1, b + 4, b, b + 4, b + 3, b + 1, b + 2, b + 5, b + 1, b + 5, b + 4); }      // (soft along both sides)
+  rays.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rays.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); rays.setIndex(I);
+  const disc = new THREE.RingGeometry(0, 1, 28, 7), D = [], O = disc.attributes.position; for (let i = 0; i < O.count; i++) { const c = Math.max(0, 1 - Math.hypot(O.getX(i), O.getY(i))) ** 3; D.push(c, c, c); } disc.setAttribute('color', new THREE.Float32BufferAttribute(D, 3));
+  const ray = lamp.clone(), shaft = new THREE.Mesh(rays, ray), glare = new THREE.Mesh(disc, lamp); shaft.frustumCulled = false; beam.name = 'light'; beam.position.set(lx, ly + 24.2, lz); beam.add(shaft, glare); beam.visible = false; into.add(beam); glare.renderOrder = 11; shaft.renderOrder = 11;
+  const shine = (t, air) => { const k = lampOf(air.g); beam.visible = k > 0.02; if (!beam.visible) return; const l = lightAt(t); shaft.rotation.y = l.yaw; glare.scale.setScalar(9 + 46 * l.flash); lamp.opacity = k; ray.opacity = k * l.side; };
 
   // sails: a hull and two sails each, slowly crossing
   const boat = new THREE.BufferGeometry(); boat.setAttribute('position', new THREE.Float32BufferAttribute([0, 11, 0.4, 0, 1.4, 0.3, 0, 1.4, -4.4, 0, 9.4, 0.7, 0, 1.4, 0.8, 0, 1.4, 4.2, -1.2, 1, -4, 1.2, 1, -4, 0, 1, 5, -1.2, 1, -4, 0, 1, 5, 0, -0.4, 3.6, 0, 1, 5, 1.2, 1, -4, 0, -0.4, 3.6, -1.2, 1, -4, 0, -0.4, 3.6, 0, -0.4, -3.4, 1.2, 1, -4, 0, -0.4, -3.4, 0, -0.4, 3.6], 3)); boat.computeVertexNormals();
@@ -70,5 +86,5 @@ export function drawBay(into, world, { sea, steps = [] }) {
   into.add(banks);
   mist.addEventListener('dispose', () => tex.dispose());
   let last = -1; const white = new THREE.Color(1, 1, 1);
-  return { mist, tick(t, air = null) { if (Math.abs(t - last) < 0.05) return; last = t; if (air) mist.color.copy(air).lerp(white, 0.35 * air.g); place(t); rolls.forEach((r, i) => { r.o.position.x = r.x + 34 * Math.sin(t / 60 + i * 1.7); }); } };
+  return { mist, tick(t, air = null) { if (Math.abs(t - last) < 0.05) return; last = t; if (air) { mist.color.copy(air).lerp(white, 0.35 * air.g); shine(t, air); } place(t); rolls.forEach((r, i) => { r.o.position.x = r.x + 34 * Math.sin(t / 60 + i * 1.7); }); } };
 }

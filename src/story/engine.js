@@ -5,6 +5,7 @@ import { trickMatches } from '../daily.js';
 import { track, at } from '../drive.js';
 import { rounded } from './chalk.js';
 import { atPiece, kitById, read, write } from '../pieces.js';
+import { TOWNS, townOf } from './towns.js';
 
 // ---------- what a step can ask for ----------
 //   talk   { who }                       speak to somebody
@@ -19,11 +20,13 @@ import { atPiece, kitById, read, write } from '../pieces.js';
 //   line   { count | points }            one banked line
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
+//   air    { brow: s, n }                ...or leave the ground n times without an ollie, for s seconds or more: over the brow of a hill
 //   build  { k, zone, name }             put that piece (pieces.js) down there, wherever and whichever way round you like. It stays
 // (`rain`, on a step, a mission or a whole chapter: how hard it rains meanwhile, 0 to 1. The nearest one counts)
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
 // (`cut` { x, z, yaw }: you are put there, behind a fade, when that step begins)
 // (a mission's `mood`: the light it is played in, whatever the city's own is)
+// (a mission's `town`: the one it is in, towns.js; the 24 goes there. `board`: what is said as you get on it for that one)
 // (`reel`: a name for the take, on a step: Pim's camera runs while you skate it, reel.js)
 // and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (the id of a spot or a street spot: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
@@ -43,7 +46,7 @@ export function meets(trick, goal) {
 }
 export const ITEM_R = 1.9, GATE_R = 4.5, ZONE_PAD = 8;
 
-export const zoneAt = (world, id) => world.spot(id) || (world.pockets || []).find((q) => q.id === id);
+export const zoneAt = (world, id) => (world.storySpots || []).find((q) => q.id === id) || world.spot(id) || (world.pockets || []).find((q) => q.id === id);
 export function inZone(world, zone, p) {
   if (!zone) return true;
   const b = zoneAt(world, zone).bounds;
@@ -145,9 +148,10 @@ export class Run {
     if (st.type === 'score') { this.n += res.value; return this.n >= st.n ? this.next() : 'tick'; }
     return null;
   }
-  land(height, world, p) {
+  // air: { t, popped } of the jump
+  land(height, world, p, air = {}) {
     const st = this.st;
-    if (this.over || !this.live || st.type !== 'air' || height < st.h || !inZone(world, st.zone, p)) return null;
+    if (this.over || !this.live || st.type !== 'air' || (st.brow ? air.popped || !(air.t >= st.brow) : height < st.h) || !inZone(world, st.zone, p)) return null;
     return ++this.n >= (st.n || 1) ? this.next() : 'tick';
   }
   bail() { if (this.over || !this.live || !this.st.slip) return null; this.t += this.st.slip; return 'tick'; }
@@ -227,6 +231,13 @@ export function cleanSave(d, chapter) {
   if (typeof d.been === 'string') out.been = d.been;
   if (typeof d.yard === 'string' && d.yard) out.yard = write(read(d.yard));
   const p = d.pos; if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && Math.abs(p.x) < 240 && Math.abs(p.z) < 240) out.pos = { x: p.x, z: p.z, yaw: p.yaw };
+  // the other town: whether that is where you are, where you stood there and what you have seen of it
+  if (d.town !== 'city' && Object.hasOwn(TOWNS, d.town)) out.town = d.town;
+  if (out.active && townOf(m) !== (out.town || 'city')) out.active = null;
+  for (const [id, q] of Object.entries(d.away || {})) if (id !== 'city' && Object.hasOwn(TOWNS, id) && q) {
+    const w = q.pos, ok = w && [w.x, w.z, w.yaw].every(Number.isFinite) && Math.hypot(w.x, w.z) < TOWNS[id].half - 10;
+    (out.away ||= {})[id] = { ...(ok && { pos: { x: w.x, z: w.z, yaw: w.yaw } }), ...(typeof q.been === 'string' && { been: q.been }) };
+  }
   return out;
 }
 
@@ -239,13 +250,13 @@ export class StoryLog {
   get finished() { return !this.next(); }
   open(job) { return !job.after || this.has(job.after); }
   jobs() { return this.ch.jobs.filter((j) => this.open(j)); }
-  // what somebody has for you: the story first, then their side jobs you haven't done
-  offer(who) {
-    const m = this.next();
-    if (m && m.giver === who) return m;
-    return this.jobs().find((j) => j.giver === who && !this.has(j.id)) || null;
+  // what somebody has for you in that town: the story first, then their side jobs you haven't done
+  offer(who, town = null) {
+    const m = this.next(), here = (q) => !town || townOf(q) === town;
+    if (m && m.giver === who && here(m)) return m;
+    return this.jobs().find((j) => j.giver === who && !this.has(j.id) && here(j)) || null;
   }
-  mark(who) { const o = this.offer(who); return o ? (o.job ? 'job' : 'main') : null; }
+  mark(who, town = null) { const o = this.offer(who, town); return o ? (o.job ? 'job' : 'main') : null; }
   finish(id, t = 0) {
     const m = this.find(id), first = !this.has(id), old = this.d.best[id];
     this.d.done[id] = 1; this.d.active = null;
@@ -255,8 +266,12 @@ export class StoryLog {
   }
   medal(id) { const m = this.find(id), t = this.d.best[id]; return m && t ? medalFor(m, t) : null; }
   sticker(i) { if (this.d.stickers.includes(i)) return false; this.d.stickers.push(i); return true; }
-  // where somebody lives by now, { at, yaw }, or null while they aren't in the city
-  home(c) { const w = (c.when || []).filter(([id]) => this.has(id)).pop(); return w ? { at: w[1], yaw: w[2] } : c.hidden ? null : { at: c.at, yaw: c.yaw }; }
+  // where somebody is by now, { at, yaw }, or null while they aren't in that town. (`there`: where they are in another
+  // than the city, by town, from which mission on: the ones who come over on the bus)
+  home(c, town = 'city') {
+    if (town !== 'city') { const w = ((c.there && c.there[town]) || []).filter(([id]) => !id || this.has(id)).pop(); return w ? { at: w[1], yaw: w[2] } : null; }
+    const w = (c.when || []).filter(([id]) => this.has(id)).pop(); return w ? { at: w[1], yaw: w[2] } : c.hidden ? null : { at: c.at, yaw: c.yaw };
+  }
   see(id) { if (!id || this.d.seen.includes(id)) return false; this.d.seen.push(id); return true; }
   // how much of a chapter is done, 0..100: missions, side jobs and stickers (only Chapter One has those)
   percent(ch = this.ch) {

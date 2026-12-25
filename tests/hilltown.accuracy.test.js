@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TOWN, landAt, farAt, townPlan, townElements, farTown, bayShape, buildTown } from '../src/hilltown.js';
 import { MADE, madePlace } from '../src/made.js';
-import { BRIDGE, bridgePlan, stepTreads, TREAD } from '../src/bayview.js';
+import { BRIDGE, LIGHT, bridgePlan, lampOf, lightAt, stepTreads, TREAD } from '../src/bayview.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
 import { HILL, CREST, crests } from '../src/hill.js';
 import { inWater } from '../src/water.js';
@@ -84,4 +84,8 @@ test('what is only looked at: steps that follow the slope, and a bridge that hol
 test('on the menu everywhere, first of the fun maps in the app, and no name is taken twice', async () => {
   const g = offlineGroups([...MADE, ...buildSpots()]); assert.equal(g.fun[0].id, 'fogline'); assert.ok(!g.parks.some((p) => p.id === 'fogline')); assert.ok(!buildSpots().some((s) => madePlace(s.id))); assert.equal(madePlace('harbor-plaza'), null);
   for (const m of MADE) { assert.ok(m.name && m.kind && m.blurb && !/\b[A-Z] key\b|press/i.test(m.blurb)); assert.equal(typeof await m.load(), 'function'); }
+});
+
+test('the light: off by day, once round in ten seconds, one flash each time', () => {
+  assert.equal(lampOf(0.7), 0); assert.equal(lampOf(0.3), 0); assert.ok(lampOf(0.03) > 0.9); let n = 0, on = 0, was = 0; for (let t = 0; t < LIGHT.turn * 6; t += 0.05) { const f = lightAt(t).flash; if (f > 0.5 && was <= 0.5) n++; if (f > 0.05) on++; was = f; } assert.equal(n, 6); assert.ok(on * 0.05 / 6 < 2.2, `${on * 0.05 / 6} s of ten`);
 });

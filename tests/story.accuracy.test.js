@@ -12,10 +12,12 @@ import { scoreAir, scoreGrind, scoreHold, fmt } from '../src/tricks.js';
 import { Run, StoryLog, Trail, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone, zoneAt } from '../src/story/engine.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from '../src/story/book.js';
 import { EASIER, TUNE, easeOf, tuned } from '../src/story/tune.js';
+import { FOG_SPOTS, hillAt, townOf } from '../src/story/towns.js';
 import { heights, reach } from './storybot.js';
 
 const { world, town } = createCity();
-const ALL = [...BOOK.missions, ...BOOK.jobs], [CHAPTER] = CHAPTERS, P = { x: 0, y: 0, z: 0 }, FAR = { x: 200, y: 0, z: 200 };
+// (what is in Fogline Heights is measured there: tests/sevencorners.accuracy.test.js)
+const ALL = [...BOOK.missions, ...BOOK.jobs], CITY = ALL.filter((m) => townOf(m) === 'city'), [CHAPTER] = CHAPTERS, P = { x: 0, y: 0, z: 0 }, FAR = { x: 200, y: 0, z: 200 };
 const trick = (name, spin = 0, flips = []) => ({ name, spin, flips });
 
 test('a trick list: each once, in any order, only in its zone', () => {
@@ -106,10 +108,10 @@ test('friends ride exactly where you rode, that far behind', () => {
 test('people are in the city from when the story says, and are home when they have a mission for you', () => {
   const log = new StoryLog(BOOK, null); assert.equal(log.home(CAST.finch), null); assert.equal(log.home(CAST.vale), null); assert.deepEqual(log.home(CAST.pim).at, CAST.pim.at);
   for (const m of BOOK.missions) {
-    assert.ok(log.home(CAST[m.giver]), `${m.giver} can give ${m.id}`);
-    for (const st of m.stages) if (st.type === 'talk') assert.ok(log.home(CAST[st.who]) || (st.place && st.place[st.who]), `${st.who} is there in ${m.id}`);
+    const t = townOf(m); assert.ok(log.home(CAST[m.giver], t) || (m.meet && m.meet[m.giver]), `${m.giver} can give ${m.id}`);
+    for (const st of m.stages) if (st.type === 'talk') assert.ok(log.home(CAST[st.who], t) || (st.place && st.place[st.who]), `${st.who} is there in ${m.id}`);
     log.finish(m.id);
-    for (const j of log.jobs()) assert.ok(log.home(CAST[j.giver]), `${j.giver} can give ${j.id}`);
+    for (const j of log.jobs()) assert.ok(log.home(CAST[j.giver], townOf(j)), `${j.giver} can give ${j.id}`);
   }
   assert.deepEqual(log.home(CAST.finch).at, [187, -164]);
 });
@@ -123,6 +125,7 @@ test('a broken save is cleaned, never trusted', () => {
 test('everybody and everything is somewhere you can get to', () => {
   const h = heights(world), ok = reach(world, h, -30, 0);
   for (const [id, c] of Object.entries(CAST)) {
+    if (c.there && c.hidden && !c.when) continue;
     for (const at of [...(c.hidden ? [] : [c.at]), ...(c.when || []).map((w) => w[1])]) {
       const y = world.height(...at); assert.ok(ok(...at), id);
       for (let a = 0; a < 8; a++) assert.ok(Math.abs(world.height(at[0] + Math.sin(a) * 0.6, at[1] + Math.cos(a) * 0.6) - y) < 0.1, id + ' stands on flat ground');
@@ -133,8 +136,8 @@ test('everybody and everything is somewhere you can get to', () => {
   BOOK.stickers.forEach((q, i) => { assert.ok(ok(...q), `sticker ${i} at ${q}`); seen.add(q.join()); });
   assert.equal(seen.size, 20);
   // (a step with a start line on a roof is jumped, not walked: its things lie on the roofs, not in the alleys)
-  for (const m of ALL) for (const st of m.stages) for (const q of st.items || (st.to ? [st.to] : [])) if (st.start) assert.ok(world.height(q[0], q[1]) > 9, m.id + ' on a roof'); else assert.ok(ok(q[0], q[1]), m.id + ' ' + q);
-  for (const m of ALL) for (const pl of [m.meet, m.place, ...m.stages.map((st) => st.place), ...CHAPTERS.map((c) => c.ending.place)]) for (const [id, q] of Object.entries(pl || {})) { assert.ok(CAST[id]); assert.ok(ok(q[0], q[1]), `${id} in ${m.id}`); }
+  for (const m of CITY) for (const st of m.stages) for (const q of st.items || (st.to ? [st.to] : [])) if (st.start) assert.ok(world.height(q[0], q[1]) > 9, m.id + ' on a roof'); else assert.ok(ok(q[0], q[1]), m.id + ' ' + q);
+  for (const m of CITY) for (const pl of [m.meet, m.place, ...m.stages.map((st) => st.place), ...CHAPTERS.filter((c) => townOf(c.missions.at(-1)) === 'city').map((c) => c.ending.place)]) for (const [id, q] of Object.entries(pl || {})) { assert.ok(CAST[id]); assert.ok(ok(q[0], q[1]), `${id} in ${m.id}`); }
 });
 test('a parked van is solid while the story runs and gone after', () => {
   const p = PROPS[0], w = createCity().world, was = w.height(p.x, p.z);
@@ -142,14 +145,14 @@ test('a parked van is solid while the story runs and gone after', () => {
   assert.ok(w.height(p.x, p.z) >= p.h); f.h = 0; assert.equal(w.height(p.x, p.z), was);
 });
 test('rivals race over open ground, not through walls (a pigeon clears a parked van)', () => {
-  for (const m of ALL) for (const st of m.stages) if (st.type === 'race' || st.type === 'follow') {
+  for (const m of CITY) for (const st of m.stages) if (st.type === 'race' || st.type === 'follow') {
     const q = new Run({ stages: [st] }), tr = q.track, who = st.rival || st.lead; let y = null;
     for (let t = 0; t < rivalTime(tr, who.v); t += 0.03) { const a = rivalAt(tr, who.v, t), h = world.height(a.x, a.z); if (y !== null) assert.ok(Math.abs(h - y) < (CAST[who.who].bird ? 2.2 : 0.75), `${m.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${y.toFixed(2)} to ${h.toFixed(2)}`); y = h; }
   }
 });
 test('from one ring you can skate straight at the next: no building or ramp wall in between', () => {
   // (Hungry Work is three addresses across town: finding the way is the point)
-  for (const m of ALL) for (const st of m.stages) if (st.type === 'gates' && m.id !== 'hot-bag') {
+  for (const m of CITY) for (const st of m.stages) if (st.type === 'gates' && m.id !== 'hot-bag') {
     const pts = [...(st.start ? [[st.start.x, st.start.z]] : []), ...st.pts];
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2); if (b[3] !== undefined) continue;   // (a gap to jump)
@@ -165,7 +168,7 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
     assert.ok(CAST[m.giver], m.id); if (m.after) { assert.ok(ids.has(m.after), m.id); assert.equal(chapterOf(m.after), chapterOf(m.id)); } if (m.gear) assert.ok(STORY_GEAR.some((g) => g.id === m.gear), m.gear);
     if (m.job) { assert.equal(m.medals.length, 3); assert.ok(m.medals[0] < m.medals[1] && m.medals[1] < m.medals[2]); assert.equal(medalFor(m, m.medals[2] + 0.01), null); const lim = m.stages.at(-1).time; if (lim) assert.equal(m.medals[2], lim, m.id + ': bronze is just finishing'); speech.push(m.ask, m.win); }
     for (const st of m.stages) {
-      if (st.zone) { const q = world.spot(st.zone), a = q ? q.start : { x: zoneAt(world, st.zone).center[0], z: zoneAt(world, st.zone).center[1] }; assert.ok(inZone(world, st.zone, a) && !inZone(world, st.zone, { x: a.x + 90, z: a.z + 90 }), st.zone); } if (st.who) assert.ok(CAST[st.who]);
+      if (st.zone) { const w = { storySpots: townOf(m) === 'city' ? [] : FOG_SPOTS, spot: (id) => world.spot(id), pockets: world.pockets }, q = w.storySpots.find((s) => s.id === st.zone) || world.spot(st.zone), a = q ? q.start : { x: zoneAt(w, st.zone).center[0], z: zoneAt(w, st.zone).center[1] }; assert.ok(inZone(w, st.zone, a) && !inZone(w, st.zone, { x: a.x + 90, z: a.z + 90 }), st.zone); } if (st.who) assert.ok(CAST[st.who]);
       if (st.tip) for (const touch of [true, false]) assert.ok(MESSAGES.includes(st.tip) && msg(st.tip, { touch }).length < 110, st.tip);
       for (const g of st.list || []) if (g[0] === '@') assert.ok(GROUP_LABEL[g], g);
       speech.push(st.text, st.note || ''); for (const l of st.done || []) { assert.ok(CAST[l.who]); speech.push(l.text); } for (const l of st.lines || []) { assert.ok(CAST[l.who]); speech.push(l.text); }
@@ -174,7 +177,7 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
   }
   for (const c of CHAPTERS) {
     assert.ok(c.missions.at(-1).finale && c.missions.filter((m) => m.finale).length === 1); assert.ok(STORY_GEAR.some((g) => g.id === JOB_GEAR[c.id]));
-    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (let i = 0; i <= 20; i++) { const v = q.a.map((c, k) => c + (q.b[k] - c) * i / 20); assert.ok(v[1] > world.height(v[0], v[2]) + 0.3, 'the camera is above ground, all the way: ' + q.text); } }
+    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (let i = 0; i <= 20; i++) { const v = q.a.map((c, k) => c + (q.b[k] - c) * i / 20); const y = c.ending.shots.includes(q) && townOf(c.missions.at(-1)) !== 'city' ? hillAt(v[0], v[2]) : world.height(v[0], v[2]); assert.ok(v[1] > y + 0.3, 'the camera is above ground, all the way: ' + q.text); } }
   }
   for (const c of Object.values(CAST)) speech.push(...c.idle);
   assert.equal(new Set(STORY_GEAR.map((g) => g.id)).size, STORY_GEAR.length);

@@ -77,6 +77,8 @@ const M = {
   storyFlatMore: (c) => c.touch ? 'In a manual: POSE with the stick up, down, left or right, and PIVOT' : 'In a manual: I with W, A, S or D for four different ones, and L to pivot',
   storyCave: (c) => c.touch ? 'Tap WALK, run, then HOP and HOP again in the air' : 'E to step off, run, then Space and Space again in the air',
   storyDrop: (c) => c.touch ? 'Walk up something taller than your waist, HOP off it, and HOP again in the air' : 'Walk up something taller than your waist, hop off it with Space, and Space again in the air',
+  storySlide: (c) => c.touch ? 'With some speed, tap SLIDE and steer into it. One a line' : 'With some speed, press Shift and steer into it. One a line',
+  storyBrow: (c) => c.touch ? 'Hold the stick forward and stay off OLLIE: the hill does it' : 'Hold W and stay off Space: the hill does it',
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',
 };
 export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }

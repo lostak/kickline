@@ -15,6 +15,7 @@ export const TOWN = {
   blurb: 'A steep town over a bay: seven blocks of downhill, a winding street, a skate park on the terrace and the water at the bottom.',
   avenues: [-231, -169, -107, -45, 45, 107, 169, 231], main: 45,          // x of each; the widest, and the one you start on
   streets: [-245, -175, -105, -35, 35, 105, 175, 215],                    // z of each cross street, from the top
+  names: { avenues: ['Drizzle Street', 'Haar Street', 'Pigeon Street', 'Lantern Street', 'Fogline Avenue', 'Halyard Street', 'Gull Street', 'Last Street'], streets: ['Top Street', 'First Street', 'Second Street', 'Third Street', 'Fourth Street', 'Fifth Street', 'Sixth Street', 'Front Street'], wind: 'The Ribbon' },
   heights: [44, 32, 17.5, 2, 0, -12, -23.5, -26],                       // m above the terrace, level across each
   level: 6.5, bend: 4,          // m either side of a cross street's middle that are level; m over which the slope sets in
   shore: 232, water: -27.4,
@@ -60,9 +61,9 @@ const rect = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z
 export function townPlan() {
   const T = TOWN, r = rng(9041), inside = (x, z, m = 14) => Math.hypot(x, z) < T.radius - m, roads = [], buildings = [], steps = [], walls = [], trees = [], paths = [];
   const clip = (fix, a, b) => { const h = Math.sqrt(Math.max(0, (T.radius - 4) ** 2 - fix * fix)); return [Math.max(a, -h), Math.min(b, h)]; };
-  for (const x of T.avenues) { const [a, b] = clip(x, T.streets[0], T.streets.at(-1)); const zs = [a, ...T.streets.filter((z) => z > a + 1 && z < b - 1), b]; roads.push({ pts: zs.map((z) => ({ x, z })), width: x === T.main ? W.main : W.avenue, tags: { highway: x === T.main ? 'tertiary' : 'residential' } }); }
-  T.streets.forEach((z, k) => { const [a, b] = clip(z, -T.radius, T.radius), xs = [a, ...T.avenues.filter((x) => x > a + 1 && x < b - 1), b], front = k === T.streets.length - 1; roads.push({ pts: xs.map((x) => ({ x, z })), width: front ? W.front : W.street, tags: { highway: front ? 'secondary' : 'residential' } }); });
-  { const { x, z0, z1, wide, turns } = T.wind, n = turns * 20, pts = [{ x, z: T.streets[1] }]; for (let i = 0; i <= n; i++) { const t = i / n; pts.push({ x: x + wide * Math.sin(t * turns * Math.PI * 2) * Math.min(1, t * 10, (1 - t) * 10), z: z0 + (z1 - z0) * t }); } pts.push({ x, z: T.streets[2] }); roads.push({ pts, width: W.wind, tags: { highway: 'living_street', oneway: 'yes' } }); }
+  for (const x of T.avenues) { const [a, b] = clip(x, T.streets[0], T.streets.at(-1)); const zs = [a, ...T.streets.filter((z) => z > a + 1 && z < b - 1), b]; roads.push({ pts: zs.map((z) => ({ x, z })), width: x === T.main ? W.main : W.avenue, name: T.names.avenues[T.avenues.indexOf(x)], tags: { highway: x === T.main ? 'tertiary' : 'residential' } }); }
+  T.streets.forEach((z, k) => { const [a, b] = clip(z, -T.radius, T.radius), xs = [a, ...T.avenues.filter((x) => x > a + 1 && x < b - 1), b], front = k === T.streets.length - 1; roads.push({ pts: xs.map((x) => ({ x, z })), width: front ? W.front : W.street, name: T.names.streets[k], tags: { highway: front ? 'secondary' : 'residential' } }); });
+  { const { x, z0, z1, wide, turns } = T.wind, n = turns * 20, pts = [{ x, z: T.streets[1] }]; for (let i = 0; i <= n; i++) { const t = i / n; pts.push({ x: x + wide * Math.sin(t * turns * Math.PI * 2) * Math.min(1, t * 10, (1 - t) * 10), z: z0 + (z1 - z0) * t }); } pts.push({ x, z: T.streets[2] }); roads.push({ pts, width: W.wind, name: T.names.wind, tags: { highway: 'living_street', oneway: 'yes' } }); }
 
   // Rows of houses down both sides of every avenue, a shop or a taller block on the corners
   const half = (x) => (x === T.main ? W.main : W.avenue) / 2;
