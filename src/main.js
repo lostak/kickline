@@ -18,7 +18,7 @@ import { inWater, floodWorld } from './water.js';
 import { bridgeRoads } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
-import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
+import { msg, dress as sayPage, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
 import { Flight } from './over.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
@@ -405,6 +405,7 @@ const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
 keepTaps(document);   // a tap with the other thumb while you steer, or right after a drag, still presses the button
 const CTL = { touch: isTouch, app: APP };            // how hints name controls (controls.js)
+sayPage(document, CTL);
 $('attrib').innerHTML = attributionHTML(); // constant markup (credit links), no user text
 
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
@@ -423,7 +424,7 @@ let story = null;               // story mode (story/game.js), made at the end o
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
 const mapCredits = new Set();    // what the open globe shows beyond the usual credits: its map, each park photo
 const credit = () => { if (g.view === 'globe') $('attrib').innerHTML = [...[...mapCredits].reverse().map(esc), attributionHTML()].join(' · '); };
-const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, open: !NET.world, onCredit: (c) => { mapCredits.add(c); credit(); }, lazy: APP || !!LAND || !!location.hash.slice(1) });
+const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, open: !NET.world, onCredit: (c) => { mapCredits.add(c); credit(); }, touch: isTouch, lazy: APP || !!LAND || !!location.hash.slice(1) });
 const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. ' + (NET.world ? 'Kickline City works offline.' : 'Every park in the list still works.'); if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
 // instant repeat visits: the game's files and map tiles come from the service worker's cache
 const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });

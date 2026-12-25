@@ -7,6 +7,7 @@
 // wall, dragging spins your skater, and a tap tries anything on. Unlocked gear is equipped at once;
 // locked gear is previewed on your skater and tells you how to earn it. Same gear, same actions.
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
+import { msg } from './controls.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildSkater } from './render.js';
 import { createSkater } from './physics.js';
@@ -321,7 +322,7 @@ export class Garage {
     this.root.classList.remove('hide');
     this.station = station;
     const hint = this.root.querySelector('#gHint');
-    if (hint) hint.textContent = this.h.coarse ? 'Flick for the next wall · drag to spin your skater · tap gear to try it on' : 'WASD walk · drag to look · click gear to wear it · PgUp/PgDn next wall';
+    if (hint) hint.textContent = msg('locker', { touch: this.h.coarse });
     this.renderStations(); this.renderPanel();   // lay the HUD out first: the camera frames the space it leaves
     this.resize();
     this.go(station, true);
@@ -767,7 +768,7 @@ export class Garage {
     const el = this.root.querySelector('#gPhotoBar'); if (!el) return;
     el.innerHTML = `<div class="gp-row" role="toolbar" aria-label="Pose">${POSES.map((p) => `<button type="button" data-pose="${p.id}" class="${p.id === this.pose ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
       <div class="gp-row" role="toolbar" aria-label="Light">${LIGHTS.map((l) => `<button type="button" data-light="${l.id}" class="${l.id === (this.light || 'shop') ? 'on' : ''}">${esc(l.name)}</button>`).join('')}</div>
-      <div class="gp-act"><button class="btn" id="gpExit" type="button">Back</button><span>${this.h.coarse ? 'Drag to orbit · pinch to zoom' : 'Drag to orbit · scroll to zoom'}</span><button class="btn go" id="gpSnap" type="button">Take photo</button></div>`;
+      <div class="gp-act"><button class="btn" id="gpExit" type="button">Back</button><span>${msg('photo', { touch: this.h.coarse })}</span><button class="btn go" id="gpSnap" type="button">Take photo</button></div>`;
   }
   applyPose(s) {
     const P = poseById(this.pose);

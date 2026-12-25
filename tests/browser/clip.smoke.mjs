@@ -48,6 +48,11 @@ try {
     // at any size it lies clear of the tools, which stay up while a replay plays (it covered three of them at 1280 by 800)
     for (const [width, height, touch] of [[1280, 800, false], [1024, 700, false], [w, h, true]]) { await page.setViewportSize({ width, height }); await page.evaluate((on) => document.body.classList.toggle('touch', on), touch); const under = await page.evaluate(() => { const e = document.getElementById('rSave'), a = e.getBoundingClientRect(); return [...document.querySelectorAll('button')].filter((b) => b !== e && b.offsetParent && getComputedStyle(b).visibility !== 'hidden').filter((b) => { const r = b.getBoundingClientRect(); return r.width && r.x < a.right && r.right > a.x && r.y < a.bottom && r.bottom > a.y; }).map((b) => b.id); }); assert.deepEqual(under, [], width + ' wide'); }
     assert.ok(box.l > 8 && box.r > 8 && box.b > 8 && box.h >= 44 && box.apart && box.top === 'rSave', JSON.stringify(box));
+    if (name === 'portrait') {      // the words beside it wrap on the narrowest phone too
+      await page.setViewportSize({ width: 360, height: 740 });
+      const gap = await page.evaluate(() => document.getElementById('rSave').getBoundingClientRect().left - document.getElementById('rTag').getBoundingClientRect().right); assert.ok(gap > 4, `${gap} px between the replay's words and Save video`);
+      await page.setViewportSize({ width: w, height: h });
+    }
     const long = await page.evaluate(() => { const f = window.__kickline.g.replay.f; return f.at(-1).t - f[0].t; }), t0 = Date.now(); await page.evaluate(() => document.getElementById('rSave').click()); await page.waitForFunction(() => document.body.classList.contains('filming')); if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/clip-film-${name}.png` }); }
     await page.waitForFunction(() => !document.getElementById('clip').classList.contains('hide'), null, { timeout: 240000 }); const took = (Date.now() - t0) / 1000;
     const v = await page.evaluate(async () => {

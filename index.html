@@ -118,7 +118,7 @@ body.replaying #rTag{display:block;position:absolute;left:calc(16px + var(--sal)
 #rTag b{color:var(--lime)}#rTag #rRate{font-size:12px;letter-spacing:.1em;color:#ffb15a}
 #rTag .rProg{width:180px;height:3px;background:rgba(255,255,255,.25);border-radius:2px;margin:6px 0 4px}#rTag .rProg i{display:block;height:100%;width:0;background:var(--lime);border-radius:2px}
 #rTag small{display:block;font:600 11px Manrope,system-ui,sans-serif;letter-spacing:.04em;color:var(--dim)}
-body.touch #rTag small{display:none}
+body.touch #rTag small{max-width:200px;line-height:1.35}/* wraps beside Save video, also on a 360 px phone */
 body.replaying #combo,body.replaying #meters,body.replaying #hud .tc,body.replaying #hud .tr,body.replaying #hud .tl,body.replaying #touch,body.replaying #feed{visibility:hidden}
 #clipChip{position:absolute;left:calc(18px + var(--sal));bottom:calc(26px + var(--sab));min-height:44px;padding:0 18px;border-radius:22px;border:1px solid rgba(200,255,46,.55);background:rgba(16,18,40,.72);color:var(--lime);font:800 14px Manrope,system-ui,sans-serif;pointer-events:auto}body.touch #clipChip{bottom:calc(184px + var(--sab))}body.replaying #clipChip,body.making #clipChip{display:none}
 #rSave{display:none}body.replaying #rSave:not(.hide){display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 14px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:0;background:var(--lime);color:#14160a;font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rSave:not(.hide){bottom:max(calc(9vh + 14px),126px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rSave:not(.hide){right:auto;left:50%;transform:translateX(-50%)}}
@@ -156,7 +156,6 @@ body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
 #tbtns button.on{background:var(--lime);color:#14160a}
 body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:4px}
 body.touch #tools kbd{display:none}
-body.touch .keyonly{display:none}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
 /* portrait phones: the session pill sits under the place card, left of the tool column, and the run clock steps down to make room (it used to sit across the clock) */
 @media (orientation:portrait){body.touch #hud #meters,body.touch #meters{bottom:calc(224px + var(--sab))}body.touch #crewTag{top:calc(82px + var(--sat));max-width:calc(100vw - 92px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.touch #hud:has(#crewTag:not(.hide)) .tc{top:calc(112px + var(--sat))}body.touch #reactBar{top:calc(112px + var(--sat))}body.touch #rbList{max-width:calc(100vw - 136px - var(--sal) - var(--sar))}}
@@ -401,7 +400,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <div id="spotList" style="display:grid;gap:8px"></div>
     <div class="row" style="margin-top:4px"><button class="btn" id="mHelp">Controls</button><button class="btn" id="mMoves">Trick list</button><button class="btn" id="mProf">Profile</button><button class="btn" id="mSet">Settings</button></div>
   </div>
-  <div id="hint" class="glass"><b>Click a pin</b> to skate a park · zoom right in and <b>click a street</b> to skate anywhere · <b>drag</b> to spin · <b>right-drag</b> to tilt</div>
+  <div id="hint" class="glass" data-say="globe"></div>
 </div>
 
 <div id="ptyInvite" class="glass hide" role="status" aria-live="polite"></div>
@@ -415,7 +414,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div id="rBars" aria-hidden="true"><i></i><i></i></div>
   <button id="clipChip" type="button" class="hide">Replay that</button>
   <button id="rSave" type="button" class="hide">Save video</button>
-  <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint">Z or Esc to skip · C to change the shot</small></div>
+  <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint" data-say="replay"></small></div>
   <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div></div>
   <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><span id="hMini" aria-hidden="true"></span><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul><div id="skBar" role="status" aria-live="polite"></div></div>
   <div class="tr glass"><div class="num" id="score">0</div><div id="speed">0 km/h</div></div>
@@ -485,8 +484,8 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 <div class="modal hide" id="help"><div class="glass">
   <h2>Controls</h2>
   <div class="keys" id="keyList"></div>
-  <p class="keyonly" style="color:var(--dim);font-size:14px">Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Press E to step off your board and walk (W walk, Shift run, Space hop; you can climb out of pools and up ledges), E again to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.</p>
-  <p style="color:var(--dim);font-size:14px">Touch: the left pad steers, pushes and picks the direction; hold OLLIE and release to pop; FLIP, SHOVE and SPECIAL in the air; hold GRAB; WALK steps off the board (RUN, HOP, climb out of pools) and RIDE gets back on. Gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
+  <p data-say="help" style="color:var(--dim);font-size:14px"></p>
+  <p style="color:var(--dim);font-size:14px">With a gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
   <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" id="hTut" type="button">Tutorial</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
 </div></div>
 
@@ -509,7 +508,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <div id="gTop"><h2>The Locker</h2><span id="gLv"></span><button class="btn" id="gPhoto" type="button" title="Photo mode: pose, light and save a shot">Photo</button><button class="btn" id="gProf" type="button">Profile</button><button class="btn go" data-close type="button">Done</button></div>
     <div id="gStations" role="toolbar" aria-label="Walk to"></div>
     <div id="gPanel"></div>
-    <p id="gHint">WASD walk · drag to look · click gear to wear it</p>
+    <p id="gHint" data-say="locker"></p>
     <div id="gPhotoBar"></div>
     <div id="gShot" class="hide"><img alt="Your photo"><div><button class="btn" id="gsClose" type="button">Back</button><a class="btn" id="gsSave" download="kickline.jpg" href="#">Save</a><button class="btn go" id="gsShare" type="button">Share</button></div></div>
   </div>

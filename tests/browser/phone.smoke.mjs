@@ -18,6 +18,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { offPhone, phoneLines } from '../devicewords.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -187,6 +188,11 @@ const errors = [];
 const gaps = [];
 let checks = 0;
 const gap = (view, what, why) => gaps.push(`${view}: ${what}: ${why}`);
+// every line in the page, its titles and hints too, shown or waiting in a dialog: no keys, no mouse, no "this computer" (devicewords.mjs)
+const read = new Set();
+async function words(page, view, when) {
+  for (const l of await page.evaluate(phoneLines, '#tools kbd')) { checks++; read.add(l.text); const bad = offPhone(l.text); if (bad) gap(view, `${l.at} (${when})`, `says "${bad}": ${l.text.slice(0, 120)}`); }
+}
 const ok = (cond, view, what, why) => { checks++; if (!cond) gap(view, what, why); return cond; };
 
 // check a dialog that is open: fits inside the safe area, its content scrolls when long,
@@ -199,6 +205,7 @@ async function checkModal(page, view, ins, id, desk, how) {
   }, [id, ins]);
   ok(fit.r[0] >= ins.sal && fit.r[1] >= ins.sat && fit.r[2] <= fit.W - ins.sar && fit.r[3] <= fit.H - ins.sab, view, `#${id} dialog`, `box ${fit.r} not inside the safe area of ${fit.W}x${fit.H}`);
   ok(!fit.over || fit.scrolls, view, `#${id} dialog`, 'content is taller than the dialog and does not scroll');
+  if (view !== 'desktop') await words(page, view, `#${id} open`);
   const here = await modalControls(page, id);
   if (desk) ok(JSON.stringify(here) === JSON.stringify(desk), view, `#${id} controls`, `desktop ${JSON.stringify(desk)} vs ${JSON.stringify(here)}`);
   const bad = await page.evaluate((id) => [...document.getElementById(id).querySelectorAll('button,input,select,textarea,summary,a[href]')]
@@ -320,6 +327,7 @@ try {
     }
     await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
     await page.waitForTimeout(300);
+    await words(page, view, 'skating');
 
     // touch controls: shown, reachable, and clear of the tools and the HUD
     ok(await page.evaluate(() => !document.getElementById('touch').classList.contains('hide')), view, '#touch', 'touch controls hidden while playing');
@@ -498,6 +506,7 @@ try {
     await ctx.close();
   }
   for (const e of errors) gap('page', 'error', e);
+  ok(read.size > 300, 'phone', 'words', `only ${read.size} lines read`);
 } finally {
   await browser.close();
   srv.close();
@@ -506,4 +515,4 @@ if (gaps.length) {
   console.error(`phone parity: ${gaps.length} gap(s)\n  ` + gaps.join('\n  '));
   process.exit(1);
 }
-console.log(`phone parity ok: ${checks} checks at 1280x800, 412x923 and 923x412`);
+console.log(`phone parity ok: ${checks} checks at 1280x800, 412x923 and 923x412, ${read.size} lines read`);
