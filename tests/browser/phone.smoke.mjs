@@ -338,6 +338,7 @@ try {
       for (const o of [document.getElementById('stick'), ...document.querySelectorAll('#tbtns button'), ...document.querySelectorAll('#hud .tl, #hud .tr')]) if (window.__overlap(document.getElementById('toolMore'), o)) out.push(`overlaps ${window.__name(o)}`);
       return out;
     }, ins);
+    await page.evaluate(() => document.getElementById('tRiver').classList.add('hide'));
     checks++; for (const c of sheet) gap(view, '#toolMore', c);
     await page.touchscreen.tap(view === 'portrait' ? 150 : 300, view === 'portrait' ? 560 : 330);
     ok(await page.evaluate(() => !document.getElementById('tools').classList.contains('more')), view, '#toolMore', 'a tap on the park leaves it open');
