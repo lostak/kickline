@@ -232,7 +232,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
   // the map: people, jobs, a medal, and going to a job from it
   await until(p, () => !__kickline.story.frozen); await p.tap('#tCity'); await placed('#stMap [data-close]'); await placed('#stMapC'); await placed('#stSide');
-  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 34); await shot('map');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 38); await shot('map');
   await p.tap('#stSide [data-job="job-guards"]'); await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await until(p, () => __kickline.story.talk.n > 10); await through(p);
   await until(p, () => !!__kickline.story.run && !__kickline.story.frozen); await placed('#stCard', PADS); await shot('job');
   await p.evaluate(() => { __kickline.story.run.t = 31.9; }); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /Out of time/); await placed('#stResBtns button'); await shot('late');

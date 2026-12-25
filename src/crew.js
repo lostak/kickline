@@ -13,6 +13,7 @@ import { roomFor } from './net/session.js';
 import { describe, trickKey, counts, letters, WORD, MIN_PLAYERS } from './net/skate.js';
 import { edgeKey, tints } from './net/own.js';
 import { raceRead, raceTime } from './net/race.js';
+import { mmss } from './net/keep.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,7 +24,9 @@ const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 // how far along a race: its time once home, else the rings behind it
 const raceValue = (r) => { const { n, ms } = raceRead(r.value); return r.of && n >= r.of ? raceTime(ms) : `${n}${r.of ? ` of ${r.of}` : ''} rings`; };
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'tag' ? `${r.value} s free` : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'tag' ? `${r.value} s free` : mode === 'keep' ? `+${r.value} s` : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+// it runs until somebody has won, or until its own clock is out: no length to pick
+const ownClock = (mode) => mode === 'skate' || mode === 'keep';
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export const LOBBY_PARK_MS = 120000;
@@ -295,6 +298,7 @@ export class Crew {
       if (r && r.phase === 'countdown') this.toast(`${r.by} started ${MODES[r.mode].name}${r.minutes ? ` · ${r.minutes} min` : ''}. Go in ${Math.ceil(r.left / 1000)}`, 'good');
       else if (!r && this.partyKnown) this.toast('Round called off');
     }
+    if (w === 'keep') { if (!$('crew').classList.contains('hide')) this.renderRound(); this.updateTag(); return; }
     if (w === 'skate') { this.skateSaid(); this.renderSkate(); if (!$('crew').classList.contains('hide')) this.renderRound(); this.updateTag(); return; }
     if (w === 'roundEnd') this.roundEnded();
     if (first && p.isLeader && !p.place && this.here) this.arrived(this.here);    // nobody led the code: start it here
@@ -366,6 +370,10 @@ export class Crew {
     const p = this.party, r = p && p.roundState(); if (!r) return;
     const res = r.results, me = res.find((x) => x.you), top = res[0];
     const scored = r.mode !== 'free' && top && top.value > 0;
+    if (r.keep) {
+      // nobody wins this one: how long, and whether that is your best yet
+      const s = Math.floor(r.keep.due / 1000), best = this.onKept(s); this.toast(`You kept it alive for ${mmss(r.keep.due)}${best ? '. Your best yet!' : ''}`, 'good', 4000); if (this.session) this.session.addFeed({ name: 'Round', text: `kept alive for ${mmss(r.keep.due)}` }); if (this.inPark()) this.open(); return;
+    }
     if (r.mode === 'free') this.toast(`Session over · you banked ${fmtN(me ? me.pts : 0)}`, 'good', 3500);
     else if (!scored) this.toast('Round over. Nobody landed anything.', '', 3500);
     else if (top.you && (res[1] ? res[1].value < top.value : true)) this.toast(`You won ${MODES[r.mode].name} · ${partyValue(top, r.mode)}`, 'good', 3500);
@@ -591,10 +599,10 @@ export class Crew {
       ${away ? `<div class="row"><button class="btn go" id="ptyGo">Go to ${esc(pl.name)}</button></div>` : ''}
       <div class="sec">Session</div>
       ${L ? `<div class="popts"><label>Mode<select id="ptyMode"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${Object.entries(MODES).map(([k, m]) => `<option value="${k}"${o.mode === k ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-        <label${o.mode === 'skate' ? ' class="hide"' : ''}>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label>
+        <label${ownClock(o.mode) ? ' class="hide"' : ''}>Length<select id="ptyLen"${r && (r.phase === 'countdown' || r.phase === 'live') ? ' disabled' : ''}>${LENGTHS.map((m) => `<option value="${m}"${o.minutes === m ? ' selected' : ''}>${esc(lengthLabel(m))}</option>`).join('')}</select></label>
         <label class="pmoon"><input type="checkbox" id="ptyMoon"${o.moon ? ' checked' : ''}> Moon gravity for everyone</label></div>`
-        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span>${o.mode === 'skate' ? '' : `<span>${esc(lengthLabel(o.minutes))}</span>`}${o.moon ? '<span>Moon gravity</span>' : ''}</div>`}
-      <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes || o.mode === 'skate' ? '' : ' No clock: it runs until the leader ends it.'}</p>
+        : `<div class="popts ro"><span>${esc(MODES[o.mode].name)}</span>${ownClock(o.mode) ? '' : `<span>${esc(lengthLabel(o.minutes))}</span>`}${o.moon ? '<span>Moon gravity</span>' : ''}</div>`}
+      <p class="pdesc">${esc(MODES[o.mode].desc)}${o.minutes || ownClock(o.mode) ? '' : ' No clock: it runs until the leader ends it.'}</p>
       <div id="roundBox" data-own></div>
       ${this.b && this.b.signedIn && friends.length ? `<div class="sec">Invite friends</div><div class="crew-list">${friends.map((f) => `<div data-key="${esc(f.id)}"><i style="background:${esc(f.color)}"></i>${esc(f.name)}<button class="btn" data-inv="${esc(f.id)}" style="margin-left:auto">Invite</button></div>`).join('')}</div>` : ''}
       <div class="row"><button class="btn" id="ptyLeave">Leave party</button></div>
@@ -626,7 +634,7 @@ export class Crew {
   }
   startRound() {
     const p = this.party, race = p.opts.mode === 'race', route = race ? this.onRace() : null; if (race && !route) { this.toast('No room for a race here. Try another park.', 'bad', 2600); return false; }
-    const ok = p.startRound({ route }); if (ok && (race || p.opts.mode === 'tag')) $('crew').classList.add('hide'); this.render(); return ok;       // (you are on the line already)
+    const ok = p.startRound({ route }); if (ok && (race || p.opts.mode === 'tag' || p.opts.mode === 'keep')) $('crew').classList.add('hide'); this.render(); return ok;       // (you are on the line already)
   }
   // just the round box, so the clock ticking doesn't wipe what you're typing in chat
   renderRound() {
@@ -637,15 +645,15 @@ export class Crew {
     let info = '', btns = '';
     if (r && r.phase !== 'over') {
       const head = r.phase === 'countdown' ? `${MODES[r.mode].name} starts in ${Math.ceil(r.left / 1000)}`
-        : r.phase === 'live' ? `${MODES[r.mode].name} · ${r.game ? 'on' : r.left == null ? `${fmtUp(r.elapsed)} · no limit` : `${fmtClock(r.left)} left`}` : `${MODES[r.mode].name} · adding up scores`;
+        : r.phase === 'live' ? `${MODES[r.mode].name} · ${r.game ? 'on' : r.keep ? `${mmss(r.clock)} left · ${mmss(r.elapsed)} so far` : r.left == null ? `${fmtUp(r.elapsed)} · no limit` : `${fmtClock(r.left)} left`}` : `${MODES[r.mode].name} · adding up scores`;
       info = `<div class="jam"><b>${esc(head)}</b>${rows(r.results, r.mode)}</div>`;
       if (L) btns = `<div class="row"><button class="btn" id="ptyEnd">${r.phase === 'countdown' ? 'Call it off' : 'End round'}</button></div>`;
     } else {
-      if (r) info = `<div class="jam done"><b>${esc(MODES[r.mode].name)} · final</b>${rows(r.results, r.mode)}</div>`;
+      if (r) info = `<div class="jam done"><b>${esc(MODES[r.mode].name)} · ${r.keep ? `you lasted ${mmss(r.keep.due)}` : 'final'}</b>${rows(r.results, r.mode)}</div>`;
       const few = (o.mode === 'skate' || o.mode === 'tag') && pl && p.members().filter((m) => m.at === pl.seq).length < MIN_PLAYERS;
       if (few) info += '<p class="pdesc">It takes two: get a friend to the park first.</p>';
       if (few) btns = '';
-      else if (L && pl && needsRound(o)) btns = `<div class="row"><button class="btn go" id="ptyStart">${r ? 'Play again' : 'Start'}: ${esc(MODES[o.mode].name)}${o.minutes && o.mode !== 'skate' ? ` · ${o.minutes} min` : ''}</button></div>`;
+      else if (L && pl && needsRound(o)) btns = `<div class="row"><button class="btn go" id="ptyStart">${r ? 'Play again' : 'Start'}: ${esc(MODES[o.mode].name)}${o.minutes && !ownClock(o.mode) ? ` · ${o.minutes} min` : ''}</button></div>`;
       else if (L && !pl && needsRound(o)) info += '<p class="pdesc">Pick a park, then start the round.</p>';
       else if (!L && needsRound(o)) info += `<p class="pdesc">Waiting for ${esc(p.leader ? p.leader.name : 'the leader')} to start the round.</p>`;
     }
@@ -704,6 +712,7 @@ export class Crew {
       const r = p.roundState(), pl = p.place;
       if (r && r.phase === 'countdown') return `${MODES[r.mode].short} starts in ${Math.ceil(r.left / 1000)}`;
       if (r && r.phase === 'live' && r.game) return `S.K.A.T.E. · ${p.count} in the party`;
+      if (r && r.phase === 'live' && r.keep) return `Keep it alive ${mmss(r.elapsed)} · ${mmss(r.clock)} left`;
       if (r && r.phase === 'live') {
         const me = r.results.find((x) => x.you) || { place: 1, value: 0 };
         return `${MODES[r.mode].short} ${r.left == null ? fmtUp(r.elapsed) : fmtClock(r.left)} · you ${ord(me.place)} · ${partyValue(me, r.mode)}`;
