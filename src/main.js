@@ -1,5 +1,6 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { Fives, FIVE } from './highfive.js';
+import { HILL } from './hill.js';
 import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
@@ -751,6 +752,7 @@ function handle(evs) {
       case 'slideStart': g.live = ev.name; sound.scrape(true); break;
       case 'slideEnd': g.live = null; sound.scrape(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts), { ground: true }); break;
       case 'pump': sound.pump(); break;
+      case 'hill': addTrick({ name: ev.name, points: ev.pts }); prog.best('hillDrop', Math.round(ev.drop * 10) / 10); prog.best('hillTop', Math.round(ev.top * 36) / 10); toast(`Hill Bomb · ${distText(ev.drop)} down, ${speedText(ev.top)} · +${fmt(ev.pts)}`, 'good', 2600); break;
       case 'push': sound.push(); break;
       case 'edge': sound.edge(); toast(msg('edge', CTL)); break;
       case 'bail': {
@@ -875,6 +877,15 @@ function setFlatUI(on) {
   for (const b of document.querySelectorAll('#tbtns [data-flat]')) { if (!b.dataset.name) b.dataset.name = b.textContent; b.textContent = on ? b.dataset.flat : b.dataset.name; }
 }
 // ...and the first few times, what they do
+// on a hill (hill.js): the line waits for the bottom; what to do about the speed, the first few times and when it shakes
+const distText = (m) => (settings.units === 'mph' ? `${Math.round(m * 3.281)} ft` : `${Math.round(m)} m`), speedText = (v) => (settings.units === 'mph' ? `${Math.round(v * 2.237)} mph` : `${Math.round(v * 3.6)} km/h`);
+const bombing = () => !!(s.hill && s.hill.drop > 2);
+let shaking = false;
+function hillTick() {
+  const h = s.hill, on = !!h && h.wob > HILL.warn;
+  if (on !== shaking) { shaking = on; if (on) { toast(msg('wobble', CTL), 'bad', 1600); sound.stall(); } }
+  if (bombing() && !h.told) { h.told = true; const n = store.get('hillTip', 0); if (n < 3 && !(tut && !tut.done) && !(story && story.run)) { store.set('hillTip', n + 1); toast(msg('hillTip', CTL), 'good', 3600); } }
+}
 function flatTip() {
   const n = store.get('flatTip', 0); if (n >= 3 || (tut && !tut.done) || (story && story.run)) return;
   store.set('flatTip', n + 1); toast(msg('flatTip', CTL), 'good', 3600);
@@ -1593,6 +1604,7 @@ function updateHUD() {
   if (mini !== $('hCenter').classList.contains('mini')) $('hCenter').classList.toggle('mini', mini);
   $('prog').style.width = (prog * 100).toFixed(1) + '%';
   let lbl = combo.label, val = combo.tricks.length ? `${fmt(combo.base)} × ${combo.mult}` : '';
+  if (bombing()) { lbl = (lbl ? lbl + ' + ' : '') + `Hill Bomb ${distText(s.hill.drop)}`; val = val || ' '; }
   if (g.live) { lbl = (lbl ? lbl + ' + ' : '') + g.live; val = val || ' '; }
   else if (s.air && s.flip) lbl = (lbl ? lbl + ' + ' : '') + s.flip.spec.name;
   else if (s.grab) lbl = (lbl ? lbl + ' + ' : '') + s.grab.name;
@@ -1882,7 +1894,7 @@ function frame(now) {
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
       const snap = snapRide(view, g.time); replays.push(snap); if (!held) liner.ride(snap, combo.tricks.length);            // the last few seconds, for an instant replay (Z) and a line to skate behind
-      maker.ride(g.time, s, combo.tricks.length > 0); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
+      maker.ride(g.time, s, combo.tricks.length > 0); hillTick(); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0 && !bombing()));
       if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
       if (g.daily && !g.daily.over) {

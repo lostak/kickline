@@ -2662,7 +2662,7 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
-  let hipY = 0, bailT = 0, pushW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
@@ -2746,6 +2746,8 @@ export function buildSkater(look = {}) {
     // its trucks and the body takes the rest.
     const lw = carveLean(s, dt, world);
     if (lw) { qz.setFromAxisAngle(FWD_Z, -lw * 0.3); target.multiply(qz); }
+    // speed wobble (hill.js): the trucks shake the board from side to side, more and more
+    const shake = s.hill && s.grounded ? s.hill.wob : 0; if (shake > 0.05) { qz.setFromAxisAngle(up, Math.sin((s.time || 0) * 41) * 0.13 * shake); target.multiply(qz); }
     tilt.quaternion.copy(target);
     // flips
     board.rotation.set(0, 0, 0);
@@ -2830,6 +2832,8 @@ export function buildSkater(look = {}) {
     torso.rotation.x = 0.18 * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
+    // tucked on a hill: chest down on the front knee, turned to look where you are going
+    windW += ((s.tuck && s.grounded ? 1 : 0) - windW) * Math.min(1, dt * 6); if (windW > 0.01) { torso.rotation.z -= 0.62 * windW; torso.rotation.y -= 0.7 * windW * mir; }
     if (tw > 0) { body.rotation.y -= 0.62 * tw; body.position.y -= 0.14 * tw; body.position.z -= 0.1 * tw; torso.rotation.y -= 0.35 * tw; }
     // on foot: turn to face the way you walk, stand on the ground (not the deck), bob with each step
     walkW += ((s.walk ? 1 : 0) - walkW) * Math.min(1, dt * 9);
@@ -2885,6 +2889,7 @@ export function buildSkater(look = {}) {
     }
     if (s.manual) { const b = s.manual.bal || 0; T[0] = [1.15 + 0.4 * b, 0, 0.3, 0.3]; T[1] = [-1.15 + 0.4 * b, 0, 0.3, 0.3]; }
     if (s.tow) T[0] = [0.95, 0, -0.35 + tm * 2, 0.45];                         // (the other arm out behind)
+    if (s.tuck) { T[0] = [-0.1, 0, -0.75, 0.55]; T[1] = [0.1, 0, -0.75, 0.55]; }      // hands behind your back, out of the wind
     if (s.powerslide) { T[0] = [0.95, 0, -0.35, 0.5]; T[1] = [-0.75, 0, 0.55, 0.6]; }
     if (s.lip && !plant) T[0] = [0, 0, -1.6, 0.15];
     if (plant || plantW > 0.3) {                                           // one hand on the lip, the other on the board

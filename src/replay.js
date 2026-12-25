@@ -24,7 +24,7 @@ export function snapRide(s, t) {
   const f = {
     t, time: s.time || 0,
     pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z }, vel: { x: s.vel.x, y: s.vel.y, z: s.vel.z }, yaw: s.yaw,
-    grounded: !!s.grounded, bail: s.bail || 0, switchStance: !!s.switchStance, crouch: s.crouch || 0, pushPhase: s.pushPhase || 0, bone: !!s.bone,
+    grounded: !!s.grounded, bail: s.bail || 0, switchStance: !!s.switchStance, crouch: s.crouch || 0, pushPhase: s.pushPhase || 0, bone: !!s.bone, tuck: !!s.tuck,
     air: null, flip: null, grab: null, grind: null, manual: null, lip: null, wallride: null, wallplant: null, powerslide: null,
     walk: s.walk ? { v: s.walk.v || 0, air: !!s.walk.air, climb: s.walk.climb || 0 } : null,
   };
@@ -39,6 +39,7 @@ export function snapRide(s, t) {
   if (s.wallride) f.wallride = { ...prim(s.wallride), w: s.wallride.w ? { x: s.wallride.w.x, y: s.wallride.w.y || 0, z: s.wallride.w.z } : { x: 0, y: 0, z: 1 } };
   if (s.wallplant) f.wallplant = { t: s.wallplant.t, w: { x: s.wallplant.w.x, y: 0, z: s.wallplant.w.z } };
   if (s.powerslide) f.powerslide = prim(s.powerslide);
+  if (s.hill) f.hill = { wob: s.hill.wob };
   return f;
 }
 

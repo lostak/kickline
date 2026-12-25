@@ -53,6 +53,8 @@ const M = {
   walkHint: (c) => c.touch ? 'On foot: stick to walk, RUN to run, HOP to hop, RIDE to get back on' : 'On foot: W to walk, Shift to run, Space to hop, E to ride again',
   buildTip: (c) => c.touch ? 'Stick moves it, or tap the ground. Drag to look round.' : 'W A S D moves it, or click the ground. J L turn, I U another piece, Space puts it down, K picks one up, O copies it, Z undoes, Esc skates.',
   skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',
+  hillTip: (c) => c.touch ? 'Hold the stick forward to tuck. If the board shakes, hold SLIDE' : 'Hold W to tuck. If the board shakes, hold Shift to slide',
+  wobble: (c) => c.touch ? 'Speed wobble! Tuck, or hold SLIDE' : 'Speed wobble! Tuck, or hold Shift',
   flatTip: (c) => c.touch ? 'Hold POSE, with the stick, for a trick. PIVOT and SWAP too' : 'Still holding K: I with a direction for a trick, L pivots, J swaps ends',
   pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
   // story mode (story/chapter*.js)
