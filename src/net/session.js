@@ -35,17 +35,19 @@ export function makeInvite(rng = Math.random) {
 // Public rooms are per park; private rooms are per invite code. Same park + same code = same room.
 export const roomFor = ({ parkKey, invite }) => (invite ? `p-${invite}` : `pub-${String(parkKey).replace(/[^a-zA-Z0-9]/g, '_')}`);
 
+export const BUILD_AGAIN = 20000;  // ms between two times of saying the same
 export const GONE_MS = 10000;      // a rider who left: their late states are ignored this long
 export class Session {
   constructor(transport, me, opts = {}) {
     this.t = transport; this.me = me;
-    this.parkKey = opts.parkKey; this.invite = opts.invite || null;
+    this.parkKey = opts.parkKey; this.invite = opts.invite || null; this.friends = !!(opts.friends || this.invite);
     this.room = opts.room || roomFor({ parkKey: this.parkKey, invite: this.invite });   // parties pass their own park room
     this.peers = new Map();          // id → { id, name, color, interp, last }
     this.gone = new Map();           // id → when they left the list (late states from them are dropped)
     this.feed = [];                  // { name, text, pts, at }
     this.board = new Map();          // id → { name, best, total } for this session
     this.street = new StreetShare({ id: me.id, clock: () => this.clock() });   // the cars and people everybody sees
+    this.builds = new Map(); this.buildText = ''; this.buildAt = 0; this.buildV = 0;      // what the others have built here (pieces.js text), and mine
     this.jam = null;                 // { start, end, by, scores: Map id → { name, pts }, over }
     this.now = opts.now || (() => Date.now());
     this.onChange = opts.onChange || (() => {});
@@ -82,11 +84,11 @@ export class Session {
   syncPeers(list) {
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
-    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); this.gone.set(id, this.clock()); changed = true; }
+    for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); this.street.drop(id); if (this.builds.delete(id)) this.buildV++; this.gone.set(id, this.clock()); changed = true; }
     for (const p of list) {
       this.gone.delete(p.id);
       const cur = this.peers.get(p.id);
-      if (!cur) { this.peers.set(p.id, { ...p, interp: new Interp() }); changed = true; }
+      if (!cur) { this.peers.set(p.id, { ...p, interp: new Interp() }); changed = true; this.buildAt = 0; }
       else if (cur.name !== p.name || cur.color !== p.color || cur.look !== p.look) { Object.assign(cur, { name: p.name, color: p.color, look: p.look }); changed = true; }
     }
     // transports repeat the peer list as a heartbeat: only tell the UI when it actually changed
@@ -106,6 +108,10 @@ export class Session {
       p.interp.push(decodeState(m.d), this.clock());
     } else if (m.type === 'st') {
       this.street.receive(m, from);
+    } else if (m.type === 'build') {
+      // (only among friends: nobody in an open session can put a wall in your way)
+      if (!this.friends || typeof m.p !== 'string' || m.p.length > 210 || !/^[\w-]*$/.test(m.p) || (this.builds.get(from) || '') === m.p) return;
+      if (m.p) this.builds.set(from, m.p); else this.builds.delete(from); this.buildV++;
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);
       const name = p ? p.name : 'Someone';
@@ -163,6 +169,12 @@ export class Session {
     this.t.send({ type: 's', d: encodeState(s, now) }, { direct: dDirect, relay: dRelay });
     this.sent = (this.sent || 0) + 1;
     return true;
+  }
+  // What I've built here, said when it changes, to anybody new, and again now and then in case it got lost.
+  shareBuild(text, now = this.clock()) {
+    if (!this.friends || !this.joined || !this.peers.size) return false;
+    if (text === this.buildText ? !text || (this.buildAt && now - this.buildAt < BUILD_AGAIN) : now - this.buildAt < 400) return false;
+    this.buildText = text; this.buildAt = now; this.t.send({ type: 'build', p: text }); return true;
   }
   // Where the cars and people are, for riders with a direct link (the relay's budget is for riders).
   shareStreet(cars, folk, seeds, since, now = this.clock()) {

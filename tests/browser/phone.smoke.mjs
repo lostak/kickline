@@ -32,7 +32,7 @@ const TOUCH_FOR = {
   Space: '#tbtns [data-k="ollie"]', KeyJ: '#tbtns [data-k="flip"]', KeyK: '#tbtns [data-k="grab"]', KeyL: '#tbtns [data-k="shove"]',
   KeyI: '#tbtns [data-k="special"]', KeyE: '#tbtns [data-k="walk"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
   KeyH: '#tHelp', KeyT: '#tMoves', KeyG: '#tLocker', KeyY: '#tBoard', KeyN: '#tCrew', KeyM: '#tMap', KeyR: '#tRestart',
-  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay', KeyX: '#tArea',
+  KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay', KeyX: '#tArea', KeyU: '#tBuild',
 };
 // keys with no button of their own, and why that loses nothing on a phone
 const ALLOW = {
@@ -108,13 +108,13 @@ function helpers(ins) {
     const k = window.__kickline;
     return {
       modals: [...document.querySelectorAll('.modal:not(.hide)')].map((m) => m.id).sort().join(','),
-      view: k.g.view, cam: k.g.camMode,
+      view: k.g.view, cam: k.g.camMode, building: k.maker.on,
       loading: !document.getElementById('loading').classList.contains('hide'),
       tut: !document.getElementById('tut').classList.contains('hide'),
       toast: document.getElementById('toast').textContent,
     };
   };
-  window.__reset = () => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('toast').textContent = ''; };
+  window.__reset = () => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('toast').textContent = ''; if (window.__kickline.maker.on) window.__kickline.maker.close(); };
 }
 
 async function boot(browser, view, hash, errors) {
@@ -142,7 +142,7 @@ async function boot(browser, view, hash, errors) {
 }
 
 const sig = (page) => page.evaluate(() => window.__sig());
-const effect = (a, b) => ({ modals: b.modals, view: b.view, cam: b.cam !== a.cam, loading: b.loading, tut: b.tut, toast: b.toast });
+const effect = (a, b) => ({ modals: b.modals, view: b.view, building: b.building, cam: b.cam !== a.cam, loading: b.loading, tut: b.tut, toast: b.toast });
 
 // a control's id, or a selector unique to it
 const idsOf = (page, sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => window.__shown(e)).map((e) => {
