@@ -12,20 +12,24 @@ import { rounded } from './chalk.js';
 //   gates  { pts: [[x, z, r?, y?]...] }  through each in turn (fly: true checks the height too)
 //   race   { pts, rival: { who, v } }    the same, before the rival gets to the end
 //   follow { pts, lead: { who, v }, r, lose }  stay within r metres of somebody all the way (out of reach for `lose` s: they're gone)
+//   follow { ..., hold: n }              hold on behind them for n seconds in all, before they get to the end
+// (a rival or a lead with a `long` is a bus that many metres long: it takes corners wide)
 //   trick  { list: [name...] | name, n } land each once, or one of them n times
 //   line   { count | points }            one banked line
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
+// (`cut` { x, z, yaw }: you are put there, behind a fade, when that step begins)
 // (a mission's `mood`: the light it is played in, whatever the city's own is)
 // and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
   '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i, '@slappy': /^slappy/i, '@wallplant': /wallplant/i,
+  '@hippie': /^hippie jump/i, '@bar': /^over a rail/i,
   '@natas': /^natas spin/i, '@natas720': /^natas spin (720|900|1\d{3})/i,
 };
-export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
+export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@hippie': 'A hippie jump', '@bar': 'A rail', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
 export function meets(trick, goal) {
   if (goal === '@flip') return !!(trick.flips && trick.flips.length);
   const g = GROUPS[goal];
@@ -40,16 +44,24 @@ export function inZone(world, zone, p) {
 }
 
 // A rival's place on their line t seconds after the start: up to speed over the first 1.5 s, then steady.
-export function rivalAt(tr, v, t) {
+export function rivalAt(tr, v, t, long = 0) {
   const s = t <= 0 ? 0 : t < 1.5 ? (v * t * t) / 3 : v * (t - 0.75);
-  return onLine(tr, s, t < 1.5 ? (v * t) / 1.5 : v);
+  return onLine(tr, s, t < 1.5 ? (v * t) / 1.5 : v, long);
 }
-function onLine(tr, s, v) {
-  const d = Math.min(tr.len, s), p = at(tr, d), a = at(tr, Math.max(0, d - 1.6)), b = at(tr, Math.min(tr.len, d + 1.6));
+// (a bus is on the line with its front and back wheels, its middle cuts the corner between them)
+function onLine(tr, s, v, long = 0) {
+  const d = Math.min(tr.len, s), w = long ? long * 0.32 : 1.6, a = at(tr, Math.max(0, d - w)), b = at(tr, Math.min(tr.len, d + w)), p = long ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : at(tr, d);
   return { x: p.x, z: p.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), v: s >= tr.len ? 0 : v, done: s >= tr.len };
 }
 // Somebody you follow: AHEAD metres in front at the start, and they ease off when you drop back
 export const AHEAD = 6, EASE_OFF = 0.55;
+// the line a rival or a lead goes along: a race's is `way`, where the rival has their own, or straight from ring to ring
+export const BUS_ROUND = 10;
+export function lineOf(st) {
+  const s = [st.start.x, st.start.z];
+  if (st.type === 'follow') return track(rounded(st.way || [s, ...st.pts], st.lead.long ? BUS_ROUND : undefined));
+  return track(st.way ? rounded(st.way, st.rival.long ? BUS_ROUND : undefined) : [s, ...st.pts].map(([x, z]) => ({ x, z })));
+}
 // how long a rival takes over the whole line
 export const rivalTime = (tr, v) => tr.len / v + 0.75;
 
@@ -80,14 +92,14 @@ export class Run {
   begin() {
     const st = this.st;
     this.t = 0; this.n = 0; this.got = []; this.why = null; this.live = !st.start; this.over = false;
-    this.track = st.type === 'race' ? track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]) : st.type === 'follow' ? track(rounded([[st.start.x, st.start.z], ...st.pts])) : null;
-    this.d = AHEAD; this.v = 0; this.far = 0;
+    this.track = st.type === 'race' || st.type === 'follow' ? lineOf(st) : null;
+    this.d = AHEAD + ((st.lead && st.lead.long) || 0) / 2; this.v = 0; this.far = 0; this.held = 0;
   }
   // whoever rides this step ahead of you or against you: { who, x, z, yaw, v }, or null
   rider() {
     const st = this.st;
-    if (st.type === 'race') return { who: st.rival.who, ...rivalAt(this.track, st.rival.v, this.live ? this.t : 0) };
-    return st.type === 'follow' ? { who: st.lead.who, ...onLine(this.track, this.d, this.v) } : null;
+    if (st.type === 'race') return { who: st.rival.who, ...rivalAt(this.track, st.rival.v, this.live ? this.t : 0, st.rival.long) };
+    return st.type === 'follow' ? { who: st.lead.who, ...onLine(this.track, this.d, this.v, st.lead.long) } : null;
   }
   // out of their reach: the seconds left to get back to them, else null
   get losing() { return this.st.type === 'follow' && this.far > 0 ? Math.max(0, this.st.lose - this.far) : null; }
@@ -125,7 +137,8 @@ export class Run {
   bail() { if (this.over || !this.live || !this.st.slip) return null; this.t += this.st.slip; return 'tick'; }
   talked(who) { return !this.over && this.st.type === 'talk' && this.st.who === who ? this.next() : null; }
 
-  tick(dt, p, world) {
+  // held: you have hold of whoever leads
+  tick(dt, p, world, held = false) {
     const st = this.st;
     if (this.over || !this.live) return null;
     this.t += dt;
@@ -141,11 +154,11 @@ export class Run {
       if (st.type === 'race' && rivalAt(this.track, st.rival.v, this.t).done) return this.fail('beaten');
     }
     if (st.type === 'follow') {
-      const q = this.rider(), gap = Math.hypot(p.x - q.x, p.z - q.z), slack = st.r * 0.55, k = gap < slack ? 1 : Math.max(EASE_OFF, 1 - (gap - slack) / st.r), v = st.lead.v * k;
+      const q = this.rider(), gap = Math.max(0, Math.hypot(p.x - q.x, p.z - q.z) - (st.lead.long || 0) / 2), slack = st.r * 0.55, k = gap < slack ? 1 : Math.max(EASE_OFF, 1 - (gap - slack) / st.r), v = st.lead.v * k;
       this.v += Math.max(-3 * dt, Math.min(3 * dt, v - this.v)); this.d = Math.min(this.track.len, this.d + this.v * dt);
       this.far = gap > st.r ? this.far + dt : Math.max(0, this.far - 2 * dt);
       if (this.far >= st.lose) return this.fail('lost');
-      if (this.d >= this.track.len && gap < st.r * 0.6) return this.next();
+      if (st.hold) { if (held) this.held += dt; if (this.held >= st.hold) return this.next(); if (this.d >= this.track.len) return this.fail('gone'); } else if (this.d >= this.track.len && gap < st.r * 0.6) return this.next();
     }
     if (st.time && this.t >= st.time) return this.fail('late');
     return null;
@@ -167,6 +180,7 @@ export class Run {
     if (st.type === 'trick') { const of = st.list ? st.list.length : st.n || 1; return of > 1 ? `${st.list ? this.got.length : this.n}/${of}` : ''; }
     if (st.type === 'get') return st.items.length > 1 ? `${this.got.length}/${st.items.length}` : '';
     if (st.type === 'gates' || st.type === 'race') return `${this.n}/${st.pts.length}`;
+    if (st.hold) return `${Math.floor(this.held)}/${st.hold} s`;
     if (st.type === 'follow') return `${Math.floor(100 * this.d / this.track.len)}%`;
     if (st.type === 'score') return `${fmt(this.n)} / ${fmt(st.n)}`;
     if (st.type === 'air') return (st.n || 1) > 1 ? `${this.n}/${st.n}` : '';

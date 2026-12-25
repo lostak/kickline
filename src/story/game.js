@@ -15,6 +15,7 @@ import { linesNow } from './chalk.js';
 import { Been, beenFrom, canJump } from './been.js';
 import { landing } from '../teleport.js';
 import { pocketAt } from '../pocketspots.js';
+import { StoryBus, atBay } from './storybus.js';
 import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
 
 // The story's own gear joins the Locker (before the saved progress is read, so a worn piece stays worn).
@@ -28,8 +29,12 @@ export function registerGear() {
 const FADE = 0.17, TALK_R = 9, NEAR_R = 4.4, CPS = 48, SEE_STICKER = 1.7;
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
+export { atBay };
+// a name in the middle of a sentence
+const named = (id) => CAST[id].the || CAST[id].name;
+
 export class StoryGame {
-  constructor(d) { this.d = d; this.log = new StoryLog(BOOK, d.store.get('story', null)); this.on = false; this.gifts(); addStyles(); }
+  constructor(d) { this.d = d; this.coach = new StoryBus(); this.log = new StoryLog(BOOK, d.store.get('story', null)); this.on = false; this.gifts(); addStyles(); }
   // gear already earned is unlocked again if the Locker's save was lost
   gifts() {
     const { log, d } = this, give = (id) => d.prog.best('story-' + id, 1);
@@ -63,7 +68,7 @@ export class StoryGame {
     if (this.view) this.view.dispose();
     this.view = new StoryView(d.scene, world, BOOK, CAST, PROPS, this.homes());
     document.body.classList.add('story');
-    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, mood: null, rival: null, crew: null, misses: {} });
+    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, mood: null, rival: null, crew: null, cutting: false, misses: {} });
     this.gather();
     const at = log.d.pos; if (at) this.put(at);
     el('stMap').classList.add('hide'); el('stResult').classList.add('hide');
@@ -140,7 +145,7 @@ export class StoryGame {
   // a start line: you're put on it, 3, 2, 1
   toLine() {
     el('stWin').classList.add('off');
-    const st = this.run.st, a = st.start, side = st.type === 'race' ? 1.8 : st.type === 'follow' ? 1.3 : 0;
+    const st = this.run.st, a = st.start, long = (st.rival && st.rival.long) || 0, side = long ? st.side ?? 3.2 : st.type === 'race' ? 1.8 : st.type === 'follow' ? 1.3 : 0;
     this.fade(() => { this.crew = null; this.put({ x: a.x + Math.cos(a.yaw) * side, z: a.z - Math.sin(a.yaw) * side, yaw: a.yaw, speed: 0 }); this.run.begin(); if (st.with) { this.crew = st.with.map(([who, from]) => ({ who, from, t: 0, pose: null })); this.lineUp(); } this.count = 3; this.lights(); this.hud(true); });
   }
   // friends who ride with you wait in a row beside you, then drop in behind one by one
@@ -181,7 +186,12 @@ export class StoryGame {
     });
   }
   // the one you race, or the one you follow
-  lead(run) { const q = run ? run.rider() : null; this.rival = q ? { who: q.who, pose: q } : null; }
+  lead(run) { const q = run ? run.rider() : null; this.rival = q ? { who: q.who, pose: q } : null; if (this.view) this.view.aboard = q ? CAST[q.who].driver || null : null; }
+  // the story's own bus as one of the street's cars, or null: under way (the rest of the street stays clear of it), or parked
+  bus(dt = 0) {
+    if (!this.on || !this.view) return null; const r = this.rival && CAST[this.rival.who].bus ? this.rival.pose : null, id = Object.keys(CAST).find((k) => CAST[k].bus), h = r ? null : this.view.at(id);
+    return r ? this.coach.put(r, false, dt) : h.here ? this.coach.put(h, true) : null;
+  }
   // the chalk on the streets: what the story has drawn by now, or what a picture in it shows
   chalk(q = null) {
     const M = BOOK.missions, at = q ? M.findIndex((m) => m.id === q.chalk) : -1, ms = at >= 0 ? M.slice(0, at + 1).filter((m) => m.chalk && chapterOf(m.id) === chapterOf(q.chalk)) : linesNow(this.log, M, this.run ? this.run.m.id : null);
@@ -203,7 +213,7 @@ export class StoryGame {
     if (r === 'tick') { d.sound.gate(); this.lights(); this.hud(true); return; }
     if (r === 'fail') { this.lost(); return; }
     if (st.done) this.radio(st.done);
-    if (r === 'step') { d.sound.goal(); this.save(); this.stage(); return; }
+    if (r === 'step') { d.sound.goal(); this.save(); if (run.st.cut) { this.cutting = true; this.fade(() => { this.cutting = false; if (this.run !== run) return; this.stage(); this.put({ ...run.st.cut, speed: 0 }); }); } else this.stage(); return; }
     this.won(st);
   }
   won(last) {
@@ -230,10 +240,10 @@ export class StoryGame {
   unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); this.sky(); } }
   lost() {
     const { run, d } = this, st = run.st; d.sound.bail();
-    const [h, p] = run.why === 'lost' ? [`You lost ${CAST[st.lead.who].name}`, `Stay within ${st.r} metres. They ease off when you drop back.`] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
+    const [h, p] = run.why === 'lost' ? [`You lost ${named(st.lead.who)}`, `Stay within ${st.r} metres. ${CAST[st.lead.who].bus ? 'It eases' : 'They ease'} off when you drop back.`] : run.why === 'gone' ? [`${CAST[st.lead.who].name} got to the end`, 'Get up behind it, and hold on.'] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
     // a few misses in, it offers an easier try
     const id = run.m.id, own = this.log.d.ease[id] || 1, n = (this.misses[id] = (this.misses[id] || 0) + 1), soft = n >= EASIER.after && own < EASIER.max;
-    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.rival || st.lead ? `Slow ${CAST[(st.rival || st.lead).who].name} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
+    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.rival || st.lead ? `Slow ${named((st.rival || st.lead).who)} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
   }
   easier() { const { run, log } = this, id = run.m.id; log.d.ease[id] = Math.min(EASIER.max, (log.d.ease[id] || 1) * EASIER.step); this.save(); const r = this.begin(log.find(id), run.i); r.total = run.total; this.run = r; this.again(); }
   again() { const { run } = this; if (!run) return; run.retry(); this.lights(); if (run.st.start) this.toLine(); else this.fade(() => { this.put({ ...this.cp, speed: 0 }); this.hud(true); }); }
@@ -349,10 +359,10 @@ export class StoryGame {
     if (this.cine && !this.fading) { this.cine.t += dt; if (this.cine.t > this.cine.shots[this.cine.i].dur) this.shot(1); }
     if (!this.frozen) {
       log.d.time += dt;
-      if (run) { const st = run.st, r = run.tick(dt, p, this.world); if (r) this.came(r, st); }
+      if (run) { const st = run.st, r = run.tick(dt, p, this.world, !!run.st.hold && d.holding() === this.coach.car); if (r) this.came(r, st); }
       this.look(dt, s);
     } else if (this.near) { this.near = null; el('stTalk').classList.add('hide'); }
-    if (this.run && this.rival) this.lead(this.run);
+    if (this.run && this.rival && !this.cutting) this.lead(this.run);
     if (this.run && this.crew && !this.fading) this.follow(dt);
     const riders = this.riders;
     if (this.view) view.update(dt, p, { marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
@@ -364,7 +374,7 @@ export class StoryGame {
   look(dt, s) {
     const { log, d } = this, p = s.pos, sp = Math.hypot(s.vel.x, s.vel.z);
     let near = null, nd = TALK_R;
-    for (const id of Object.keys(CAST)) { const a = this.view.at(id); if (!a.here || (this.rival && this.rival.who === id) || (this.crew && this.crew.some((c) => c.who === id && c.pose))) continue; const r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
+    for (const id of Object.keys(CAST)) { const a = this.view.at(id); if (!a.here || CAST[id].bus || (this.rival && this.rival.who === id) || (this.crew && this.crew.some((c) => c.who === id && c.pose))) continue; const r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
     const r = this.run, wants = near && (r ? r.st.type === 'talk' && r.st.who === near : log.mark(near)), show = near && s.grounded && (wants || !r) && (wants || nd < 5);
     if (!near || nd > 7) this.armed = true;
     if (show !== !!this.near || (show && near !== this.near)) { this.near = show ? near : null; const b = el('stTalk'); b.classList.toggle('hide', !show); if (show) b.textContent = `Talk to ${CAST[near].name}`; }

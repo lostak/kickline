@@ -27,6 +27,7 @@ import { OwnView } from './ownview.js';
 import { RaceView, turnTo } from './raceview.js';
 import { TagView } from './tagview.js';
 import { TAG, nearest, safe } from './net/tag.js';
+import { leftOf, mmss } from './net/keep.js';
 import { planRace, raceRead, raceTime, slot } from './net/race.js';
 import { edgeKey } from './net/own.js';
 import { Crew, parseJoin } from './crew.js';
@@ -286,6 +287,21 @@ function tagTick() {
   }
   if (txt !== tagS.txt) raceHud.innerHTML = tagS.txt = txt;
 }
+// Keep it alive (net/keep.js): the one clock you all have, big, and what just moved it
+const keepS = { id: null, txt: '', said: 0, last: null, until: 0 };
+function keepTick() {
+  const p = crew.party, r = p && p.round, on = !!r && !!r.keep && !r.ended && g.view === 'play' && !!level && !!p.place && p.at === p.place.seq;
+  if (!on) { if (keepS.id) { keepS.id = null; raceHud.classList.add('hide'); } return; }
+  p.keepTick();
+  if (keepS.id !== r.id) { Object.assign(keepS, { id: r.id, txt: '', said: 0, last: null, until: 0 }); raceHud.classList.remove('hide'); if (g.replay) stopReplay(); }
+  const now = p.now(), wait = r.start - now, k = r.keep, left = leftOf(k, -wait), n = Math.ceil((wait > 0 ? wait : left) / 1000), low = wait <= 0 && n <= 5;
+  if (n !== keepS.said) { if (wait > 0 ? n <= 3 : n <= 5 && n < keepS.said) sound.gate(); keepS.said = n; }
+  if (k.last && k.last !== keepS.last && JSON.stringify(k.last) + k.due !== keepS.key) { keepS.key = JSON.stringify(k.last) + k.due; keepS.until = now + 1800; } keepS.last = k.last;
+  const who = k.last && now < keepS.until ? (k.last.id === p.me.id ? 'You' : (p.members().find((m) => m.id === k.last.id) || { name: 'Somebody' }).name) : null;
+  const txt = wait > 0 ? `<b>${n}</b><span>Bank lines to keep the clock up</span>` : `<b${low ? ' class="it"' : ''}>${n}</b><span${who && k.last.ms < 0 ? ' class="it"' : ''}>${who ? `${esc(who)} ${k.last.ms < 0 ? '−' : '+'}${Math.abs(k.last.ms / 1000).toFixed(1)} s` : left > 0 ? `Alive for ${mmss(-wait)}` : 'Out of time'}</span>`;
+  if (txt !== keepS.txt) raceHud.innerHTML = keepS.txt = txt;
+}
+crew.onKept = (sec) => { const best = sec > (prog.stat('keptAlive') || 0); prog.best('keptAlive', sec); saveProgress(); return best; };
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
@@ -927,15 +943,25 @@ function readInput(dt = 0) {
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
 let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
 const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
+// The story's own bus (story/storybus.js) is one of the cars while it is there. Under way it has the street to itself; parked,
+// or with street life off, it is one more car, or the only one.
+let coach = null, clear = false;
 function driveCars(dt, inp) {
   const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
+  coach = story && story.on ? story.bus(dt) : null;
+  if (coach && !(coach.parked && want)) {
+    if (!scene.traffic) scene.setTraffic(CARS.high + 1);
+    clear = true; if (folk && want) folk.step(dt, { t: Date.now(), riders: [], cars: [coach], focus: s.pos });
+    return meetStreet(dt, inp, [coach], folk && want ? folk.folk : []);
+  }
+  if (clear) { clear = false; if (tow) letGo(); if (cars) for (const c of cars.cars) c.grow = 0; else scene.setTraffic(0); }
   if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop') }); cars.level = L;
-    scene.setTraffic(CARS.high);
+    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
   // (people wait for the footpaths, which come with the neighbourhood)
@@ -962,6 +988,7 @@ function driveCars(dt, inp) {
 }
 // Draw the street, and what happens between it and you
 function meetStreet(dt, inp, C, F) {
+  if (coach && !C.includes(coach)) C = [coach, ...C];
   scene.drawPeople(F);
   scene.drawTraffic(C);
   sound.cars(loudness(C, s.pos));
@@ -1581,7 +1608,7 @@ addEventListener('hashchange', fromHash);
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m),
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), holding: () => tow && tow.car,
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });
@@ -1688,7 +1715,7 @@ function frame(now) {
     scene.updateSkater(view, skDt);
     // (friends see you stand still, not coast on and snap back)
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
-    raceTick(); tagTick(); riderEdges(now);
+    raceTick(); tagTick(); keepTick(); riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;

@@ -46,6 +46,7 @@ export const ACHIEVEMENTS = [
   A('daily-7', 'Regular', 'Finish 7 daily challenges.', 'dailies', 7, 1000, 'deck-calendar'),
   A('crew-1', 'Crew', 'Skate in a session with someone else.', 'sessions', 1, 200),
   A('jam-1', 'Jam Winner', 'Win a jam.', 'jamsWon', 1, 600, 'hat-crown'),
+  A('keep-120', 'Life Support', 'Keep it alive for 2 minutes with your party.', 'keptAlive', 120, 500),
   A('bail-50', 'Slam Club', 'Bail 50 times. It happens.', 'bails', 50, 150, 'shoes-taped'),
   A('stars-1', 'Gold Star', 'Earn a park star (each park has three goals).', 'stars', 1, 100),
   A('stars-15', 'Star Chart', 'Earn 15 park stars.', 'stars', 15, 600, 'deck-stars'),
@@ -144,7 +145,7 @@ export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie:
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
 const COUNTERS = ['distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'combos', 'points', 'overs', 'cars'];
-const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs'];
+const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;

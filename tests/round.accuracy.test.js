@@ -50,5 +50,5 @@ test('Ro is nowhere before you catch up, and the blue goes on and is gone in its
   for (const j of C.jobs) if (j.giver === 'ro') assert.ok(order.indexOf(j.after) >= met, j.id);
   const log = new StoryLog(BOOK, null); for (const c of CHAPTERS.slice(0, 5)) for (const m of c.missions) log.finish(m.id); let want = 0;
   for (const m of C.missions) { want += m.chalk ? 1 : 0; const on = linesNow(log, BOOK.missions); assert.equal(on.length, want, m.id); assert.ok(on.every((q) => chapterOf(q.id).ink === '#5ab8ff')); log.finish(m.id); }
-  assert.equal(linesNow(log, BOOK.missions).length, 0); assert.ok(log.finished);
+  assert.ok(linesNow(log, BOOK.missions).every((q) => chapterOf(q.id) === CHAPTERS[6]), 'the blue is gone, and the next chapter\'s has begun');
 });

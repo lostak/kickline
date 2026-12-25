@@ -112,13 +112,14 @@ for (const [name, view] of Object.entries(VIEWS)) {
     const S = __kickline.story, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = [], C = (await import('./src/story/book.js')).CHAPTERS[ch], mine = (m) => m && C.missions.includes(m);
     const calm = async () => { for (let i = 0; i < 400 && (S.fading || S.count > 0 || (S.run && S.run.st.start && !S.run.live)); i++) await wait(10); };
     const talk = async () => { for (let i = 0; i < 60 && (S.talk || S.fading); i++) { if (S.talk && !S.fading) S.endTalk(true); await wait(40); } await calm(); };
-    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' }, '@stairs': { name: 'Down 5 stairs' }, '@table': { name: 'Over a lunch table' }, '@gap': { name: '4 m gap' }, '@slappy': { name: 'Slappy 50-50 Grind' }, '@wallplant': { name: 'Wallplant' }, '@plant': { name: 'Invert' }, '@natas': { name: 'Natas Spin 720' } };
+    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' }, '@stairs': { name: 'Down 5 stairs' }, '@table': { name: 'Over a lunch table' }, '@gap': { name: '4 m gap' }, '@slappy': { name: 'Slappy 50-50 Grind' }, '@wallplant': { name: 'Wallplant' }, '@plant': { name: 'Invert' }, '@natas': { name: 'Natas Spin 720' }, '@hippie': { name: 'Hippie Jump' }, '@bar': { name: 'Over a rail, board under it' } };
     const at = (x, z) => { const s = S.d.s(); s.pos.x = x; s.pos.z = z; s.pos.y = S.world.height(x, z); s.vel = { x: 0, y: 0, z: 0 }; };
     const play = async () => {
       for (let guard = 0; S.run && guard < 80; guard++) {
         await calm(); if (!S.run) break; const r = S.run, st = r.st, z = st.zone && S.world.spot(st.zone).start; if (z) at(z.x, z.z);
         if (st.type === 'talk') { S.armed = false; S.meet(st.who); await wait(30); await talk(); }
         else if (st.type === 'trick') { const k = st.list ? st.list[r.got.length] : st.name; S.trick(T[k] || { name: k, spin: +k || 0, flips: [] }); }
+        else if (st.type === 'follow' && st.hold) { r.held = st.hold; const q = r.rider(); at(q.x - Math.sin(q.yaw) * 7, q.z - Math.cos(q.yaw) * 7); await wait(60); }
         else if (st.type === 'follow') { r.d = r.track.len; const q = r.rider(); at(q.x, q.z); await wait(60); }
         else if (st.type === 'line' || st.type === 'score') S.bank({ count: 5, value: 2600 });
         else if (st.type === 'air') S.event({ type: 'land', height: 1.4 });
@@ -179,7 +180,30 @@ for (const [name, view] of Object.entries(VIEWS)) {
   const six = await playChapter(5); assert.deepEqual(six.done, six.all, 'Chapter Six, every mission, in order'); assert.ok(six.cine);
   await until(p, () => __kickline.story.cine.i === 0 && !__kickline.story.fading && __kickline.story.cine.t > 2); assert.equal(await ro(), true); await shot('six-end-1');
   await until(p, () => __kickline.story.cine.i === 1 && !__kickline.story.fading && __kickline.story.cine.t > 2); await shot('six-end-2'); await until(p, () => __kickline.story.cine.i === 2 && !__kickline.story.fading && __kickline.story.cine.t > 2); await shot('six-end-3'); await p.evaluate(() => document.getElementById('stCineSkip').click());
-  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('six-end'); assert.match(await p.textContent('#stResBtns button'), /Keep skating/); await p.tap('#stResBtns button'); await settled(p); assert.equal(await p.evaluate(() => __kickline.story.view.chalk.visible), false, 'washed off'); assert.equal((await light())[0], own);
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('six-end'); assert.match(await p.textContent('#stResBtns button'), /Chapter Seven/); await p.tap('#stResBtns button');
+  // Chapter Seven: a red line to a bus stop, and a real bus: caught from behind, held on to, raced, and parked with Bev beside it
+  await until(p, () => !!__kickline.story.cine && __kickline.story.cine.i === 1 && __kickline.story.cine.t > 2 && !__kickline.story.fading); assert.deepEqual(await light(), [own, own, 'ff6b5e'], 'red, by day'); await shot('seven-opening');
+  await until(p, () => __kickline.story.cine.i === 2 && __kickline.story.cine.t > 2 && !__kickline.story.fading); await shot('seven-clock'); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled(p);
+  const coach = () => p.evaluate(() => { const S = __kickline.story, c = S.bus(), T = __kickline.scene.traffic, q = S.view.people.get('bev'); return { c: c && { x: c.x, z: c.z, v: c.v, parked: c.parked, y: c.y }, drawn: !!T && T.bus.body.count, cars: T ? T.body.count : 0, bev: !!q && q.sk.root.visible, tag: !!S.view.busTag && S.view.busTag.visible }; });
+  assert.equal((await coach()).c, null, 'no bus of the story\'s own yet');
+  await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('the-twenty-four')); }); await until(p, () => !!__kickline.story.run.live && __kickline.story.run.t > 1); let bus = await coach();
+  assert.ok(bus.c && !bus.c.parked && bus.c.v > 1 && bus.drawn === 1 && bus.cars === 1 && bus.tag && !bus.bev, 'the 24, with the street to itself: ' + JSON.stringify(bus)); assert.equal((await light())[0], 'night'); await shot('seven-bus');
+  // up behind it, and GRAB (K) held: the game's own bumper
+  await p.evaluate(() => { const K = __kickline, S = K.story; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK' })); window.__up = setInterval(() => { const c = S.bus(), s = K.s; if (K.tow || !c || c.parked) return; s.pos.x = c.x - c.dx * 6.4; s.pos.z = c.z - c.dz * 6.4; s.pos.y = 0; s.yaw = Math.atan2(c.dx, c.dz); s.vel = { x: c.dx * c.v, y: 0, z: c.dz * c.v }; s.grounded = true; s.bail = 0; }, 10); });
+  await until(p, () => !!__kickline.tow && __kickline.story.run.held > 2); await placed('#stCard', PADS); assert.match(await p.textContent('#stCard'), /\d\/8 s/); await shot('seven-hold');
+  assert.ok(await p.evaluate(() => { const c = __kickline.story.bus(), s = __kickline.s; return __kickline.tow.car === c && Math.abs(Math.hypot(c.x - s.pos.x, c.z - s.pos.z) - 6.22) < 0.5; }), 'on its bumper');
+  await until(p, () => __kickline.story.run.i === 1 && !__kickline.story.fading); await p.evaluate(() => { clearInterval(window.__up); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyK' })); }); await until(p, () => !!__kickline.story.view.people.get('bev')?.sk.root.visible); bus = await coach();
+  assert.ok(bus.c.parked && bus.c.v === 0 && Math.abs(bus.c.z + 43.5) < 0.01 && bus.bev && !bus.tag, 'and you are at the curb with it and Bev ' + JSON.stringify(bus)); assert.ok(!(await p.evaluate(() => !!__kickline.tow)), 'let go');
+  await until(p, () => !!__kickline.story.talk && !__kickline.story.fading && __kickline.story.talk.n > 20); await shot('seven-bev'); await p.evaluate(() => { const S = __kickline.story; S.endTalk(false); }); await settled(p); await p.evaluate(() => { if (__kickline.story.run) __kickline.story.quit(); }); await settled(p);
+  // the street without its traffic: the bus still comes
+  await p.evaluate(() => { const S = __kickline.story; S.d.settings.traffic = false; S.start(S.log.find('the-24-express')); }); await until(p, () => !!__kickline.story.run.live && __kickline.story.run.t > 1); bus = await coach(); assert.ok(bus.drawn === 1 && bus.cars === 1, 'street life off ' + JSON.stringify(bus)); await shot('seven-race');
+  await p.evaluate(() => { const S = __kickline.story; S.quit(); }); await settled(p); await until(p, () => __kickline.story.bus()?.parked && __kickline.scene.traffic?.body.count === 1); await p.evaluate(() => { __kickline.story.d.settings.traffic = true; }); await until(p, () => !!__kickline.scene.traffic && __kickline.scene.traffic.body.count > 3);
+  await p.evaluate(() => { delete __kickline.story.log.d.done['the-twenty-four']; });
+  const seven = await playChapter(6); assert.deepEqual(seven.done, seven.all, 'Chapter Seven, every mission, in order'); assert.ok(seven.cine);
+  for (const i of [0, 1, 2]) { await until(p, (n) => __kickline.story.cine.i === n && !__kickline.story.fading && __kickline.story.cine.t > 2, i); bus = await coach(); assert.ok(bus.c.parked && Math.abs(bus.c.x - 5.6) < 0.01 && bus.drawn >= 1 && bus.bev, 'at the last stop ' + JSON.stringify(bus)); await shot('seven-end-' + (i + 1)); }
+  await p.evaluate(() => document.getElementById('stCineSkip').click());
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('seven-end'); assert.match(await p.textContent('#stResBtns button'), /Keep skating/); await p.tap('#stResBtns button'); await settled(p); assert.equal(await p.evaluate(() => __kickline.story.view.chalk.visible), false, 'washed off'); assert.equal((await light())[0], own);
+  bus = await coach(); assert.ok(bus.c.parked && Math.abs(bus.c.x + 27.4) < 0.01, 'the 24 lives in its bay now');
   assert.ok(await p.evaluate(() => __kickline.story.log.finished && !__kickline.story.run)); await until(p, () => !__kickline.story.frozen);
   await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('one-push')); }); await until(p, () => __kickline.story.count > 0 && !__kickline.story.fading && __kickline.story.riders.length === 5); assert.ok(await p.evaluate(() => { const S = __kickline.story, c = S.d.scene.camera.position, q = S.d.s().pos; return c.y > q.y + 1.2 && Math.hypot(c.x - q.x, c.z - q.z) < 8; }), 'the camera is up there with you from the first moment'); await shot('line-up');
   await until(p, () => !!__kickline.story.run.live);
@@ -208,7 +232,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
   // the map: people, jobs, a medal, and going to a job from it
   await until(p, () => !__kickline.story.frozen); await p.tap('#tCity'); await placed('#stMap [data-close]'); await placed('#stMapC'); await placed('#stSide');
-  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 34); await shot('map');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 38); await shot('map');
   await p.tap('#stSide [data-job="job-guards"]'); await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await until(p, () => __kickline.story.talk.n > 10); await through(p);
   await until(p, () => !!__kickline.story.run && !__kickline.story.frozen); await placed('#stCard', PADS); await shot('job');
   await p.evaluate(() => { __kickline.story.run.t = 31.9; }); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /Out of time/); await placed('#stResBtns button'); await shot('late');

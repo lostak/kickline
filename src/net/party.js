@@ -9,10 +9,11 @@
 //          (startIn / endIn ms from when it was sent), so device clocks never need to agree;
 //          members keep the earliest start/end any copy gives (the quickest delivery is the truest)
 //   hi     { at, score? }                             everyone, on change and every beat
-//   score  { round, pts, best, n, own?, race? }              cumulative totals for this round (idempotent); own: my line on each edge (own.js)
+//   score  { round, pts, best, n, own?, race?, falls? }      cumulative totals for this round (idempotent); own: my line on each edge (own.js)
 //   skate  { round, n, k, kind, trick }                a go in a Game of S.K.A.T.E. (skate.js), to the leader, who keeps the game
 import { makeInvite } from './session.js';
 import { claim, mergeClaims, owners, spotsOf } from './own.js';
+import { newKeep, heard, cleanKeep, leftOf } from './keep.js';
 import { TAG, TAG_MIN, newTag, passTag, laterTag, cleanTag, canTag, freeFor, nearest } from './tag.js';
 import { RACE, cleanRoute, cleanScore, raceRead, raceScore, through } from './race.js';
 import { newGame, report, expire, drop, standings, cleanGame, phaseMs, canGo, MIN_PLAYERS } from './skate.js';
@@ -29,6 +30,7 @@ export const MODES = {
   own: { name: 'Own the spot', short: 'Own the spot', desc: 'Grind something in a line and bank it: it turns your color. Somebody banks a bigger line on it, and it\'s theirs. Most spots wins.', unit: 'spots' },
   race: { name: 'Race', short: 'Race', desc: 'Everyone from one line, through the rings around the park and home again. First one back wins. A new way round every time.', unit: 'rings' },
   tag: { name: 'Tag', short: 'Tag', desc: 'One of you is it, and pushes a little faster. Touch somebody and it\'s them. Nobody can be tagged on a rail. Longest free wins.', unit: 's' },
+  keep: { name: 'Keep it alive', short: 'Keep it alive', desc: 'All of you against one clock. Every line anybody banks puts time back on it, a slam takes 2 seconds off, and it gets harder. How long can you last?', unit: 's' },
   slam: { name: 'Slam contest', short: 'Slams', desc: 'Bail on purpose. The hardest slam (fastest when it went wrong) wins.', unit: 'km/h' },
 };
 export const DEFAULT_OPTS = { mode: 'free', minutes: 0, moon: false };
@@ -103,7 +105,7 @@ export function cleanPlace(p) {
 // standard competition ranking (1, 1, 3) on the mode's number; ties keep a stable name order
 // (air is kept in centimetres and slams in km/h, both whole numbers)
 export function rankRows(rows, mode) {
-  const val = (r) => (mode === 'skate' ? r.sk : mode === 'own' ? r.spots : mode === 'race' ? r.race : mode === 'tag' ? r.free : mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : r.pts);
+  const val = (r) => (mode === 'skate' ? r.sk : mode === 'own' ? r.spots : mode === 'race' ? r.race : mode === 'tag' ? r.free : mode === 'keep' ? r.on : mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : r.pts);
   const out = rows.map((r) => ({ ...r, value: val(r) || 0 })).sort((a, b) => b.value - a.value || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
   out.forEach((r, i) => { r.place = i && r.value === out[i - 1].value ? out[i - 1].place : i + 1; });
   return out;
@@ -126,7 +128,7 @@ export class Party {
     this.state = null;               // { v, leader, place, opts, round }
     this.round = null;               // local: { id, start, end|null, by, mode, minutes, ended }
     this.scores = new Map();         // id → { name, pts, best, n } for this.round
-    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, own: {}, race: 0, since: null };
+    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, own: {}, race: 0, since: null, falls: 0 };
     this.at = null;                  // seq of the party place I'm at (null = not there)
     this.skews = new Map();          // sender id → { min, at }: their clock + quickest trip (skewSample)
     this.backs = new Map();          // sender id → { min, at }: the same, as they measure MY clock (their sk)
@@ -225,7 +227,7 @@ export class Party {
     // the leader went quiet and never showed up in the room: treat as gone
     if (this.state && !this.isLeader && !this.peers.has(this.state.leader)
       && now - Math.max(this.heard, this.lastFrom.get(this.state.leader) || 0) > LEADER_GONE) this.checkLeader(true);
-    this.skateBeat(now); this.raceBeat(now); this.tagBeat(now);
+    this.skateBeat(now); this.raceBeat(now); this.tagBeat(now); this.keepTick(now);
     this.roundState();                               // fires 'roundEnd' when the clock runs out
     if (now - (this.lastBeat || 0) >= BEAT_MS) {
       this.lastBeat = now;
@@ -283,8 +285,9 @@ export class Party {
     let tag = null; if (o.mode === 'tag') { const here = this.members().filter((m) => m.at === this.state.place.seq); if (here.length < TAG_MIN) return false; this.tags = (this.tags ?? Math.floor(this.rnd() * here.length)) + 1; tag = newTag(here[this.tags % here.length].id); }
     const id = `${this.me.id.slice(0, 6)}-${now.toString(36)}`;
     const start = now + ROUND_LEAD;
-    const mins = players ? 0 : o.minutes;            // S.K.A.T.E. runs until there's a winner
-    this.setRound({ id, start, end: mins ? start + mins * 60000 : null, by: this.me.name, mode: o.mode, minutes: mins, ...(o.mode === 'race' && { route }), ...(tag && { tag }) });
+    const mins = players || o.mode === 'keep' ? 0 : o.minutes;            // S.K.A.T.E. runs until there's a winner, Keep it alive until its own clock is out
+    const keep = o.mode === 'keep' ? newKeep(this.members().filter((m) => m.at === this.state.place.seq).length) : null;
+    this.setRound({ id, start, end: mins ? start + mins * 60000 : null, by: this.me.name, mode: o.mode, minutes: mins, ...(o.mode === 'race' && { route }), ...(tag && { tag }), ...(keep && { keep }) });
     if (players) { this.round.game = newGame(players); this.round.due = start + phaseMs(this.round.game); }
     return this.bump({ round: this.wireRound() });
   }
@@ -311,7 +314,7 @@ export class Party {
   wireRound() {
     const r = this.round; if (!r) return null;
     const now = this.now();
-    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, by: r.by, mode: r.mode, minutes: r.minutes, ...(r.route && { route: r.route }), ...(r.tag && { tag: r.tag }), ...(r.game ? { game: r.game, dueIn: r.due == null ? null : r.due - now } : {}) };
+    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, by: r.by, mode: r.mode, minutes: r.minutes, ...(r.route && { route: r.route }), ...(r.tag && { tag: r.tag }), ...(r.keep && { keep: r.keep }), ...(r.game ? { game: r.game, dueIn: r.due == null ? null : r.due - now } : {}) };
   }
   sendHi() {
     if (!this.joined) return;
@@ -329,7 +332,7 @@ export class Party {
   sendScore() {
     if (!this.joined || !this.round) return;
     const s = this.scores.get(this.me.id); if (!s) return;
-    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, ...(this.round.mode === 'own' && { own: s.own }), ...(this.round.mode === 'race' && { race: s.race }), ...(this.round.mode === 'tag' && { since: s.since }) });
+    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, ...(this.round.mode === 'own' && { own: s.own }), ...(this.round.mode === 'race' && { race: s.race }), ...(this.round.mode === 'tag' && { since: s.since }), ...(this.round.mode === 'keep' && { falls: s.falls }) });
   }
   // I loaded the party's place (seq), or left it (null)
   arrive(seq) { this.at = seq; this.sendHi(); this.onChange('at'); }
@@ -388,13 +391,28 @@ export class Party {
     const still = w && w.id === r.id ? now - Math.max(w.t, r.start + r.tag.at) : 0; if (!rest.length || (this.itGone < TAG.gone && still < TAG.idle)) return;
     this.itGone = 0; this.setTag(passTag(r.tag, rest[r.tag.n % rest.length].id, now - r.start, null)); this.bump({ round: this.wireRound() });
   }
+  // ---- Keep it alive ----
+  // somebody's totals: what they do to the clock. The leader tells everyone, twice a second at most (keepTick)
+  keepHear(id) {
+    const r = this.round, s = this.scores.get(id); if (!r || !r.keep || !s || r.ended) return; const el = this.now() - r.start; if (el < 0 || el > r.keep.due + GRACE) return;
+    const k = heard(r.keep, id, s.pts, s.falls || 0, el); if (k === r.keep) return;
+    r.keep = k; this.keepNew = true; this.onChange('keep');
+  }
+  // the leader's copy in place of mine, with anything on top that hadn't reached them when they sent it
+  keepTake(k) { const r = this.round; if (!k || !r || !r.keep) return; const was = JSON.stringify(r.keep), said = this.keepNew; r.keep = k; for (const id of this.scores.keys()) this.keepHear(id); this.keepNew = said; if (JSON.stringify(r.keep) !== was) this.onChange('keep'); }
+  // often: the leader passes on what is new, and calls it once the clock has been out long enough for a late line
+  keepTick(now = this.now()) {
+    const r = this.round; if (!this.isLeader || !r || !r.keep || r.ended || r.end != null || now < r.start) return;
+    if (now - r.start > r.keep.due + GRACE) { r.end = r.start + r.keep.due; this.keepNew = false; this.bump({ round: this.wireRound() }); return; }
+    if (this.keepNew && now - (this.keepSent || -Infinity) >= 500) { this.keepNew = false; this.keepSent = now; this.bump({ round: this.wireRound() }); }
+  }
   // a landed air (metres above take-off) or a bail (speed in m/s when it went wrong), while live
   note(kind, value) {
     const st = this.roundState();
     if (!st || st.phase !== 'live' || !(value > 0)) return false;
     const m = this.mine;
     if (kind === 'air') m.air = Math.max(m.air, Math.min(10000, Math.round(value * 100)));
-    else if (kind === 'slam') m.slam = Math.max(m.slam, Math.min(1000, Math.round(value * 3.6)));
+    else if (kind === 'slam') { m.falls++; m.slam = Math.max(m.slam, Math.min(1000, Math.round(value * 3.6))); }
     else return false;
     return this.mineChanged();
   }
@@ -454,8 +472,8 @@ export class Party {
   }
   mineChanged() {
     const m = this.mine;
-    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size, air: m.air, slam: m.slam, own: { ...m.own }, race: m.race, since: m.since });
-    this.round.scored = true;
+    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size, air: m.air, slam: m.slam, own: { ...m.own }, race: m.race, since: m.since, falls: m.falls });
+    this.round.scored = true; this.keepHear(this.me.id);
     this.sendScore();
     this.onChange('score');
     return true;
@@ -484,10 +502,10 @@ export class Party {
       const num = (v) => Math.max(0, Math.min(1e8, Math.round(Number(v) || 0)));
       const prev = this.scores.get(from), own = m.own || (prev && prev.own) ? mergeClaims(prev && prev.own, m.own) : null;
       const race = Math.max((prev && prev.race) || 0, cleanScore(m.race, this.round.route));
-      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)), air: Math.min(10000, num(m.air)), slam: Math.min(1000, num(m.slam)), ...(own && { own }), ...(race && { race }), ...(this.round.mode === 'tag' && { since: Math.min(num(m.since), prev && prev.since != null ? prev.since : Infinity) }) };
+      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)), air: Math.min(10000, num(m.air)), slam: Math.min(1000, num(m.slam)), ...(own && { own }), ...(race && { race }), ...(this.round.mode === 'tag' && { since: Math.min(num(m.since), prev && prev.since != null ? prev.since : Infinity) }), ...(this.round.keep && { falls: Math.max(num(m.falls), (prev && prev.falls) || 0) }) };
       // totals only grow within a round: an older message arriving late can't undo a newer one
       if (prev && (prev.pts > row.pts || (prev.air || 0) > row.air || (prev.slam || 0) > row.slam)) { if (m.own || race > (prev.race || 0)) { prev.own = own; prev.race = race; this.onChange('score'); } return; }
-      this.scores.set(from, row);
+      this.scores.set(from, row); this.keepHear(from);
       this.onChange('score');
     }
   }
@@ -548,12 +566,13 @@ export class Party {
     const now = this.now(), base = sent == null ? now : sent;   // base: when the leader sent it, on my clock
     const game = w && w.game ? cleanGame(w.game) : null, due = game && w.dueIn != null && Number.isFinite(Number(w.dueIn)) ? base + Number(w.dueIn) : null;
     const tag = w && w.mode === 'tag' ? cleanTag(w.tag) : null; if (w && w.mode === 'tag' && !tag) return;
+    const keep = w && w.mode === 'keep' ? cleanKeep(w.keep) : null; if (w && w.mode === 'keep' && !keep) return;
     const route = w && w.mode === 'race' ? cleanRoute(w.route) : null; if (w && w.mode === 'race' && !route) return;      // (a race without its way round is none)
     if (!w) { if (this.round && !this.round.ended) { this.clearRound(); this.onChange('round'); } return; }
     const dur = Number(w.minutes) > 0 ? Number(w.minutes) * 60000 : null;
     if (!this.round || this.round.id !== w.id) {
       const start = base + (Number(w.startIn) || 0);
-      this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : base + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0, ...(route && { route }), ...(tag && { tag }) });
+      this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : base + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0, ...(route && { route }), ...(tag && { tag }), ...(keep && { keep }) });
       if (game) { this.round.game = game; this.round.due = due; }
       // joined after a round already finished: show it as over, without announcing a result
       if (this.round.end != null && now > this.round.end + GRACE) this.round.ended = true;
@@ -564,7 +583,7 @@ export class Party {
     // ms" as of when it was SENT, so the later one arrives, the later it puts the clock: the copy
     // that came through quickest is the truest. Keep the earliest start and end seen, so a first
     // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
-    const r = this.round; if (tag && r.tag) this.setTag(tag);
+    const r = this.round; if (tag && r.tag) this.setTag(tag); if (keep && truth) this.keepTake(keep);
     if (game && r.game) {
       if (truth ? JSON.stringify(game) !== JSON.stringify(cleanGame(r.game)) : game.v > r.game.v) { r.game = game; r.due = due; this.onChange('skate'); }
       else if (game.v === r.game.v && due != null && r.due != null && due < r.due) r.due = due;      // a quicker copy
@@ -581,9 +600,9 @@ export class Party {
     this.goes = null; this.missing = null;
     this.round = { ...r, ended: false, scored: false };
     this.scores = new Map();
-    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, own: {}, race: 0, since: null };
+    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, own: {}, race: 0, since: null, falls: 0 };
   }
-  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, own: {}, race: 0, since: null }; }
+  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, own: {}, race: 0, since: null, falls: 0 }; }
 
   // phase, time left and standings; fires 'roundEnd' once when the clock (plus grace) runs out
   roundState() {
@@ -593,7 +612,7 @@ export class Party {
     const phase = r.ended ? 'over' : now < r.start ? 'countdown' : r.end == null || now < r.end ? 'live' : 'scoring';
     const left = phase === 'countdown' ? r.start - now : r.end == null ? null : Math.max(0, r.end - now);
     const elapsed = Math.max(0, Math.min(now, r.end == null ? now : r.end) - r.start);
-    return { phase, left, elapsed, id: r.id, ...(r.route && { route: r.route }), ...(r.tag && { tag: r.tag }), by: r.by, mode: r.mode, minutes: r.minutes, results: this.results(r.mode), ...(r.game ? { game: r.game, due: r.due == null ? null : Math.max(0, r.due - Math.max(now, r.start)) } : {}) };
+    return { phase, left, elapsed, id: r.id, ...(r.route && { route: r.route }), ...(r.tag && { tag: r.tag }), ...(r.keep && { keep: r.keep, clock: leftOf(r.keep, now - r.start) }), by: r.by, mode: r.mode, minutes: r.minutes, results: this.results(r.mode), ...(r.game ? { game: r.game, due: r.due == null ? null : Math.max(0, r.due - Math.max(now, r.start)) } : {}) };
   }
   // every edge that belongs to somebody this round: key -> { id, pts }
   owned() { return this.round && this.round.mode === 'own' ? owners([...this.scores].map(([id, s]) => [id, s.own])) : new Map(); }
@@ -602,14 +621,15 @@ export class Party {
       const by = new Map(this.members().map((m) => [m.id, m]));
       return rankRows(standings(this.game).map((p) => ({ id: p.id, name: p.name, color: (by.get(p.id) || {}).color, sk: p.value, l: p.l, out: p.out, you: p.id === this.me.id, gone: !by.has(p.id) })), mode);
     }
+    const K = mode === 'keep' && this.round && this.round.keep, on = (id) => (K && K.by[id] ? Math.round(K.by[id][2] / 1000) : 0);
     const T = mode === 'tag' && this.round && this.round.tag, end = T ? Math.max(0, Math.min(this.now(), this.round.end ?? Infinity) - this.round.start) : 0, free = (id, s) => (T && s.since != null ? freeFor(T, id, end, s.since) : 0);
     const rows = [], own = mode === 'own' ? this.owned() : null, spots = (id) => (own ? spotsOf(own, id) : 0);
     for (const m of this.members()) {
       const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0, air: 0, slam: 0 };
-      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, spots: spots(m.id), race: s.race || 0, ...(T && { free: free(m.id, s), it: T.it === m.id }), you: !!m.you });
+      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, spots: spots(m.id), race: s.race || 0, ...(T && { free: free(m.id, s), it: T.it === m.id }), ...(K && { on: on(m.id) }), you: !!m.you });
     }
     // someone who scored then left still shows
-    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, spots: spots(id), race: s.race || 0, ...(T && { free: 0 }), you: false, gone: true });
+    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, spots: spots(id), race: s.race || 0, ...(T && { free: 0 }), ...(K && { on: on(id) }), you: false, gone: true });
     if (mode === 'race' && this.round && this.round.route) for (const r of rows) r.of = this.round.route.length - 1;
     return rankRows(rows, mode);
   }

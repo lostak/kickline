@@ -52,6 +52,11 @@ function chalkTexture() {
     moon() { g.beginPath(); g.arc(120, 128, 100, 0.95, 5.33); g.bezierCurveTo(70, 70, 70, 186, 178, 209); g.fill(); },
     wave() { way(...Array.from({ length: 41 }, (_, i) => [22 + i * 5.3, 100 - 44 * Math.sin(i / 40 * Math.PI * 4)])); way(...Array.from({ length: 41 }, (_, i) => [22 + i * 5.3, 178 - 44 * Math.sin(i / 40 * Math.PI * 4)])); },
   });
+  Object.assign(draw, {
+    // the front of a bus; ten eleven
+    bus() { way([44, 206], [44, 60], [64, 30], [192, 30], [212, 60], [212, 206], [44, 206]); way([62, 74], [194, 74], [194, 138], [62, 138], [62, 74]); way([128, 74], [128, 138]); dots([72, 174], [184, 174]); way([70, 222], [96, 222]); way([160, 222], [186, 222]); },
+    clock() { const y0 = 72, y1 = 184; for (const x of [34, 164, 222]) way([x - 14, y0 + 20], [x, y0], [x, y1]); way([72, y0], [116, y0], [116, y1], [72, y1], [72, y0]); dots([140, 104], [140, 152]); way([24, 222], [232, 222]); },
+  });
   g.lineWidth = 17; DOODLES.forEach((k, i) => { g.save(); g.translate(i * S, 32); draw[k](); g.restore(); });
   // the grain of the road shows through
   g.globalCompositeOperation = 'destination-out'; let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
@@ -151,7 +156,7 @@ export class StoryView {
     return q;
   }
   // where somebody is; `here`: they can be met there
-  at(id) { const c = this.cast[id], h = this.homes[id], m = this.moved && this.moved[id], q = m || (h ? h.at : c.at); return { x: q[0], z: q[1], yaw: m && m.length > 2 ? m[2] : h ? h.yaw : c.yaw, posed: !!m && m.length > 2, here: !!(m || h) }; }
+  at(id) { const c = this.cast[id], h = this.aboard === id ? null : this.homes[id], m = this.aboard === id ? null : this.moved && this.moved[id], q = m || (h ? h.at : c.at); return { x: q[0], z: q[1], yaw: m && m.length > 2 ? m[2] : h ? h.yaw : c.yaw, posed: !!m && m.length > 2, here: !!(m || h) }; }
   // who stands somewhere else for now (the finale): { id: [x, z, yaw?] }, with a yaw they keep looking that way
   move(map, homes = this.homes) {
     this.moved = map || null; this.homes = homes;
@@ -236,11 +241,19 @@ export class StoryView {
     b.wings.forEach((w, i) => { const s = i ? 1 : -1; w.rotation.z = ride ? s * beat : -s * 1.35; w.rotation.y = ride ? 0 : s * 0.5; });
     b.head.position.z = 0.19 + (ride ? 0 : 0.035 * Math.max(0, Math.sin(this.t * 6) * Math.sin(this.t * 0.9)));
   }
+  // the name over the bus (the street draws the bus itself: trafficview.js)
+  sign(id, ride, p) {
+    // (up close you can read it on the bus)
+    if (!ride || Math.hypot(ride.x - p.x, ride.z - p.z) < 9) { if (this.busTag) this.busTag.visible = false; return; }
+    if (!this.busTag) { this.busTag = nameTag(this.cast[id].name, this.cast[id].color); this.root.add(this.busTag); }
+    this.busTag.visible = true; this.busTag.position.set(ride.x, this.world.height(ride.x, ride.z) + 3.65, ride.z);
+  }
   // p: you; o: { marks(id), found(i), show (somebody hidden to show), face (somebody turned to you), riders: [{ who, pose }] }
   update(dt, p, o) {
     this.t += dt; this.fall(dt); const now = performance.now(), rides = (id) => { const r = o.riders.find((q) => q.who === id); return r ? r.pose : null; };
     for (const id of Object.keys(this.cast)) {
       const riding = rides(id); if (this.cast[id].bird) { this.fly(id, dt, p, riding); continue; }
+      if (this.cast[id].bus) { this.sign(id, riding, p); continue; }
       const home = this.at(id), a = riding || home;
       const d = Math.hypot(a.x - p.x, a.z - p.z), show = o.show === id || (d < SEE && home.here) || !!riding || o.face === id;
       let q = this.people.get(id);
@@ -258,7 +271,7 @@ export class StoryView {
       }
       // somebody you talk to at night: enough light on them to see who it is
       const lit = !!this.dark && o.face === id;
-      if (lit !== !!q.lit) { q.lit = lit; q.sk.root.traverse((m) => { const M = m.material; if (!m.isMesh || !M || !M.emissive || M.isMeshBasicMaterial || M.emissiveMap) return; if (!M.userData.own) M.userData.own = { c: M.emissive.clone(), i: M.emissiveIntensity }; if (lit) { M.emissive.copy(M.color); M.emissiveIntensity = 0.2; } else { M.emissive.copy(M.userData.own.c); M.emissiveIntensity = M.userData.own.i; } }); }
+      if (lit !== !!q.lit) { q.lit = lit; q.sk.root.traverse((m) => { const M = m.material; if (!m.isMesh || !M || !M.emissive || M.isMeshBasicMaterial || M.emissiveMap) return; if (!M.userData.own) M.userData.own = { c: M.emissive.clone(), i: M.emissiveIntensity }; if (lit) { if (M === q.sk.matte) M.emissive.set(this.cast[id].look.skin); else M.emissive.copy(M.color); M.emissiveIntensity = 0.2; } else { M.emissive.copy(M.userData.own.c); M.emissiveIntensity = M.userData.own.i; } }); }
       if (q.kit) {
         // it stands at their elbow, the light going round
         const k = q.kit, X = home.x + Math.cos(home.yaw) * 1.05 - Math.sin(home.yaw) * 0.35, Z = home.z - Math.sin(home.yaw) * 1.05 - Math.cos(home.yaw) * 0.35;

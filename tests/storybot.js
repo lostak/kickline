@@ -1,7 +1,8 @@
 // A plain rider for the story tests: finds a rollable way across the city and skates it with the game's own
 // physics (push and steer only, no tricks), so a mission's clock is checked against real riding, not a guess.
 import { createSkater, step, emptyInput, wrapAngle } from '../src/physics.js';
-import { at } from '../src/drive.js';
+import { at, bumper, towStep } from '../src/drive.js';
+import { StoryBus } from '../src/story/storybus.js';
 import { walkStep, startWalk, STEP_UP } from '../src/walk.js';
 
 const N = 480, half = N / 2, ci = (v) => Math.max(0, Math.min(N - 1, Math.round(v + half))), key = (i, j) => i * N + j;
@@ -73,11 +74,12 @@ export function ride(world, h, start, pts, { max = 240, r = 4.5, log, trace } = 
   }
   return { t, slams, at };
 }
-// ride behind whoever leads a `follow` step: { why, t, far: the longest out of reach }
+// ride behind whoever leads a `follow` step, and hold on where it is a bus to hold on to: { why, t, far: the longest out of reach }
 export function followRide(world, h, run) {
-  const s = createSkater(world, run.st.start), DT = 1 / 120; let t = 0, far = 0, out = null, slams = 0; run.live = true;
+  const s = createSkater(world, run.st.start), DT = 1 / 120; let t = 0, far = 0, out = null, slams = 0, tow = null; const bus = new StoryBus(); run.live = true;
   while (!out && t < 150) {
     const q = run.rider(), gap = Math.hypot(q.x - s.pos.x, q.z - s.pos.z), inp = emptyInput(), sp = Math.hypot(s.vel.x, s.vel.z);
+    if (run.st.hold) { const car = bus.put(q, false, DT), b = !tow && s.grounded && bumper([car], s.pos, { x: Math.sin(s.yaw), z: Math.cos(s.yaw) }); if (b) tow = { car, lat: 0, t: 0 }; if (tow) { if (!towStep(world, s, { ...inp, grab: true }, tow, DT)) tow = null; out = run.tick(DT, s.pos, world, !!tow); t += DT; continue; } }
     // aim a little behind them, on their line
     const d = Math.max(0, run.d - Math.min(3, gap * 0.4)), a = at(run.track, d), off = wrapAngle(Math.atan2(a.x - s.pos.x, a.z - s.pos.z) - (sp > 0.6 ? Math.atan2(s.vel.x, s.vel.z) : s.yaw));
     inp.steer = s.grounded ? Math.max(-1, Math.min(1, -off * 2.2)) : 0; inp.push = gap > 5 && sp < 8 && (Math.abs(off) < 0.6 || sp < 2.5); inp.brake = gap < 3.4 && sp > 2;
