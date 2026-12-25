@@ -126,7 +126,7 @@ async function open(origin, park, quality) {
     const raf = window.requestAnimationFrame.bind(window); let held = [];
     window.__hold = false; window.requestAnimationFrame = (f) => (window.__hold ? held.push(f) : raf((t) => (window.__hold ? held.push(f) : f(t))));
   }, { quality });
-  await page.goto(`${origin}/${E.APP ? '?app=android' : ''}#${park}`);
+  await page.goto(`${origin}/${E.APP ? `?app=android${E.APP === '1' ? '' : E.APP}` : ''}#${park}`);
   const ok = await page.waitForFunction(() => { const K = window.__kickline; return K && K.g.view === 'play' && K.level && (!K.level.geo || K.level.geo.settled); }, null, { timeout: 180000, polling: 500 }).then(() => true, () => false);
   if (!ok) { console.error(`${park}: did not open`); await ctx.close(); return null; }
   await page.waitForTimeout(Number(E.SETTLE) || 6000);

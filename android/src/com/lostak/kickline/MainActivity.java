@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
         padForInsets();
         immersive();
 
+        lastExit = readLastExit();
         setupWebView();
         updater = new Updater(this);
         Intent in = getIntent();
@@ -90,6 +91,26 @@ public class MainActivity extends Activity {
         String extra = in != null ? in.getStringExtra("urlextra") : null;   // tests only, e.g. &sc=1
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(START + (q != null ? "&q=" + q : "") + (extra != null && extra.matches("(&[a-z]+=[a-z0-9]+)+") ? extra : "") + (spot != null ? "#" + spot : ""));
+    }
+
+    /** How the app's last run ended: "native" (a crash below Java: in this app that is the graphics driver), "other",
+     *  or "" when the phone can't say (before Android 11). The page reads it once and steps the quality down. */
+    volatile String lastExit = "";
+    String readLastExit() {
+        if (Build.VERSION.SDK_INT < 30) return "";
+        try {
+            android.content.SharedPreferences p = getSharedPreferences("exits", MODE_PRIVATE);
+            long seen = p.getLong("seen", 0), newest = seen;
+            String how = "other";
+            for (android.app.ApplicationExitInfo i : getSystemService(android.app.ActivityManager.class).getHistoricalProcessExitReasons(null, 0, 8)) {
+                if (!getPackageName().equals(i.getProcessName()) || i.getTimestamp() <= seen) continue;
+                newest = Math.max(newest, i.getTimestamp());
+                Log.i(TAG, "last exit: reason=" + i.getReason() + " " + i.getDescription());
+                if (i.getReason() == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) how = "native";
+            }
+            p.edit().putLong("seen", newest).apply();
+            return how;
+        } catch (RuntimeException e) { return ""; }
     }
 
     int rebuilds;
@@ -309,6 +330,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void installNow() { updater.installNow(); }
         @JavascriptInterface public String updateInfo() { return updater.infoJson(); }
         @JavascriptInterface public void playing(boolean on) { runOnUiThread(() -> { playing = on; drawBanner(); }); }
+        @JavascriptInterface public String lastExit() { String e = lastExit; lastExit = "other"; return e; }
         @JavascriptInterface public String insets() { return insetsJson(); }
     }
 }

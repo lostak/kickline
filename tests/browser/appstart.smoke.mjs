@@ -1,0 +1,63 @@
+// The Android app's start and its safety net, in the browser (?app=android with a stand-in for the app's bridge):
+// a fresh install starts on High, every kind of graphics crash steps down and stays down, a phone that was on
+// Medium is asked once. android/ci/crash-check.sh does the crashes for real on an emulator phone.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url)), require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0]))); if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+// one phone: what it has stored, how its last run ended. Returns { page, q(): the quality now }
+async function phone(stored = {}, { exit, url = '', hash = '' } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }), page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await page.addInitScript(({ stored, exit }) => {
+    if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }
+    if (exit !== undefined && !sessionStorage.getItem('told')) window.KicklineApp = { lastExit: () => { sessionStorage.setItem('told', '1'); return exit; }, version: () => 'test', playing() {} };
+  }, { stored, exit });
+  await page.goto(`${origin}/?app=android${url}${hash}`);
+  await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 });
+  const get = (k) => page.evaluate((k) => JSON.parse(localStorage.getItem('kickline.' + k) || 'null'), k);
+  return { ctx, page, get, q: async () => (await get('settings')).quality };
+}
+try {
+  const on = (quality) => ({ settings: { quality, appQ: 4 } });
+  const checks = [
+    async () => { const p = await phone(); assert.equal(await p.q(), 'high', 'fresh install'); assert.equal(await p.page.locator('#highOffer').isVisible(), false); await p.ctx.close(); },
+    async () => { const p = await phone(on('high'), { exit: 'native' }); assert.equal(await p.q(), 'medium', 'the driver took the app down'); assert.equal((await p.get('gpuLost')).why, 'driver'); await p.page.reload(); await p.page.waitForFunction(() => window.__kickline); assert.equal(await p.q(), 'medium', 'once, not again on the next page'); await p.ctx.close(); },
+    async () => { const p = await phone({ ...on('high'), drawing: 5 }); assert.equal(await p.q(), 'medium', 'an older phone: the note is still there'); await p.ctx.close(); },
+    async () => { const p = await phone({ ...on('high'), drawing: 5 }, { exit: 'other' }); assert.equal(await p.q(), 'high', 'closed by hand'); await p.ctx.close(); },
+    async () => { const p = await phone(on('low'), { url: '&q=medium&recovered=1' }); assert.equal(await p.q(), 'low', 'a rebuilt page never moves up'); await p.ctx.close(); },
+    async () => {
+      const p = await phone({ settings: { quality: 'medium', appQ: 3 } }); assert.equal(await p.q(), 'medium', 'not moved'); const box = p.page.locator('#highOffer');
+      assert.equal(await box.isVisible(), true, 'asked'); await box.getByText('Turn on High').click(); assert.equal(await p.q(), 'high'); assert.equal((await p.get('settings')).picked, true); assert.equal(await box.isVisible(), false);
+      await p.page.reload(); await p.page.waitForFunction(() => window.__kickline); assert.equal(await box.isVisible(), false, 'once'); assert.equal(await p.q(), 'high'); await p.ctx.close();
+    },
+    async () => { const p = await phone({ settings: { quality: 'medium', appQ: 3 }, gpuLost: { at: 1, from: 'high', to: 'medium' } }); assert.equal(await p.q(), 'medium'); assert.equal(await p.page.locator('#highOffer').isVisible(), false, 'a phone that crashed is not asked'); await p.ctx.close(); },
+    async () => {      // the page hears about it: reload, same spot, a step down
+      const p = await phone(on('high'), { hash: '#mini-ramp' }); await p.page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 40000 });
+      assert.ok(await p.get('drawing'), 'the note is up while it draws'); const S = await p.page.evaluate(() => { const S = window.__kickline.scene; return [S.shadowCache.enabled, S.shadowCache.byDraw, S.post && S.post.main.samples]; }); assert.deepEqual(S, [true, true, 4], 'kept shadows, copied by drawing');
+      const nav = p.page.waitForEvent('framenavigated', { timeout: 20000 }); await p.page.evaluate(() => { window.__kickline.scene.renderer.getContext().getExtension('WEBGL_lose_context').loseContext(); }); await nav;
+      await p.page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 40000 });
+      assert.equal(await p.q(), 'medium'); assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await p.ctx.close();
+    },
+  ];
+  for (let i = 0; i < checks.length; i += 3) await Promise.all(checks.slice(i, i + 3).map((f) => f()));
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log(`app start smoke ok ${checks.length} phones`);
+} finally { await browser.close(); srv.close(); }

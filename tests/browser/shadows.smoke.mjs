@@ -41,14 +41,20 @@ try {
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
   // (the street goes up a piece a frame after you're in: compare two frames once it all stands)
   await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length); }, null, { timeout: 60000 });
-  const r = await page.evaluate(() => {
+  // the web copies the kept shadows by blitting, the Android app by drawing: the same picture either way
+  for (const byDraw of [false, true]) {
+  const r = await page.evaluate((byDraw) => {
     const S = window.__kickline.scene, R = S.renderer, gl = R.getContext(), C = S.shadowCache;
+    if (byDraw) { C.dispose(); C.byDraw = true; C.checks = 4; R.copyTextureToTexture = () => { throw new Error('a depth blit'); }; }
+    // (cells.js cuts one mesh a frame, and leaves out far small things once it has: let it finish)
+    let cuts = 0; while (S.cells.seen.size < S.L.children.length && cuts++ < 400) S.render();
+    S.followShadow(S.skater.root.position); C.invalidate(); S.render();
     const W = R.domElement.width, H = R.domElement.height;
     const grab = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
     const diff = (X, Y) => { let n = 0, mx = 0; for (let i = 0; i < X.length; i += 4) { const d = Math.max(Math.abs(X[i] - Y[i]), Math.abs(X[i + 1] - Y[i + 1]), Math.abs(X[i + 2] - Y[i + 2])); if (d > 2) n++; if (d > mx) mx = d; } return { px: n, max: mx }; };
     // the sky's clouds drift with performance.now(): hold the clock still so frames compare exactly
     const realNow = performance.now.bind(performance), t0 = realNow(); performance.now = () => t0;
-    const out = { size: [W, H], shadows: R.shadowMap.enabled && S.sun.castShadow, enabled: C.enabled, steps: [] };
+    const out = { cuts, size: [W, H], shadows: R.shadowMap.enabled && S.sun.castShadow, enabled: C.enabled, steps: [] };
     const root = S.skater.root, p0 = root.position.clone();
     for (const dx of [0, 0.5, 1.1, 1.9]) {
       root.position.set(p0.x + dx, p0.y, p0.z - dx * 0.4); root.updateMatrixWorld(true);
@@ -57,9 +63,9 @@ try {
       out.steps.push(diff(cached, full));
     }
     // the rider's shadow is really drawn by the overlay: turning it off changes the frame
-    const parts = []; root.traverse((o) => { if (o.isMesh && o.castShadow) parts.push(o); });
+    const caster = root.userData.rider.caster;
     S.render(); const withRider = grab();
-    parts.forEach((o) => { o.castShadow = false; }); S.render(); const without = grab(); parts.forEach((o) => { o.castShadow = true; });
+    caster.visible = false; S.render(); const without = grab(); caster.visible = true;
     out.riderShadow = diff(withRider, without);
     // standing still: no level redraws; moving the box a full grid step: exactly one
     root.position.copy(p0); S.render();
@@ -86,7 +92,8 @@ try {
     out.enabledAfter = C.enabled;
     performance.now = realNow;
     return out;
-  });
+  }, byDraw);
+  console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, cuts: r.cuts, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
   assert.equal(r.shadows, true, 'medium quality has sun shadows');
   assert.equal(r.enabled, true, 'shadow cache running');
   for (const s of r.steps) assert.ok(s.px === 0, `cached frame differs from the full shadow pass: ${JSON.stringify(r.steps)}`);
@@ -99,6 +106,7 @@ try {
   assert.equal(r.sun.px, 0, `also when the sun moved ${JSON.stringify(r.sun)}`);
   assert.equal(r.teleport, 1, 'a teleport redraws at once');
   assert.equal(r.enabledAfter, true);
+  }
   // battery: with a menu open the paused scene is drawn at 15 fps, and full rate again once it closes
   const draws = await page.evaluate(async () => {
     // count draw requests without drawing, so software GL's frame rate doesn't hide the cap
@@ -128,7 +136,7 @@ try {
   assert.ok(draws.auto > 50, `auto on a 60 Hz screen: every refresh (${draws.auto}/s)`);
   assert.deepEqual(errors, [], 'no page errors');
   console.log('idle draws', JSON.stringify(draws));
-  console.log('shadow smoke ok', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
+  console.log('shadow smoke ok');
 } finally {
   await browser.close();
   srv.close();

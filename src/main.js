@@ -43,7 +43,7 @@ import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
-import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q } from './appmode.js';
+import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -100,12 +100,25 @@ function drawUpdate() {
   };
   if (u.busy) pollUpdate();
 }
+// a phone that was started on Medium is asked, once, if it wants High now that High fits itself to it
+function drawOffer() {
+  const box = $('highOffer'); if (!box) return;
+  box.classList.toggle('hide', !(APP && settings.offer));
+  if (!APP || !settings.offer || box.firstChild) return;
+  box.innerHTML = '<small>High graphics now adjust themselves to your phone.</small> <button class="btn go" data-offer="high">Turn on High</button> <button class="btn" data-offer="medium">Keep Medium</button>';
+  box.querySelectorAll('[data-offer]').forEach((b) => { b.onclick = () => { $('sQuality').value = b.dataset.offer; $('sQuality').dispatchEvent(new Event('input')); }; });
+}
 function pollUpdate() { clearTimeout(updTimer); updTimer = setTimeout(drawUpdate, 700); }
 // the app checks by itself on every open: show what it found while the menu is up
 if (APP) setInterval(() => { if (g.view !== 'play') drawUpdate(); }, 3000);
 // the app's own update banner lies along the bottom of the screen, over the Ollie button: the app only
 // shows it while you are choosing a spot
-function appPlaying(on) { try { window.KicklineApp?.playing?.(on); } catch { /* an older app */ } }
+function appPlaying(on) { stillDrawing(on); try { window.KicklineApp?.playing?.(on); } catch { /* an older app */ } }
+// the app leaves a note while it draws a park: still there at the next start, the app died drawing (crashStep)
+const wasDrawing = APP && (localStorage.getItem('kickline.drawing') || 'null') !== 'null';
+let playingNow = false;
+function stillDrawing(on = playingNow) { playingNow = on; if (APP) try { localStorage.setItem('kickline.drawing', JSON.stringify(on && !document.hidden ? Date.now() : null)); } catch { /* storage off */ } }
+if (APP) { document.addEventListener('visibilitychange', () => stillDrawing()); addEventListener('pagehide', () => stillDrawing(false)); }
 appPlaying(false);
 if (APP) {
   document.body.classList.add('appmode'); document.title = 'Kickline Offline';
@@ -114,21 +127,25 @@ if (APP) {
 }
 const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
-// the app (WebView on phone GPUs): no shadow-depth cache blits (render.js), unless a test asks (&sc=1)
+// the app (WebView on phone GPUs): the kept sun shadows are copied by drawing, not by depth blits (shadowcache.js;
+// a test can ask for &sc=blit or &sc=off), and the graphics are asked for few changes while you skate (steadyGL)
 if (APP) {
-  settings.noShadowCache = !/[?&]sc=1\b/.test(location.search);
+  delete settings.noShadowCache;
+  settings.shadowCopy = (/[?&]sc=(blit|off)\b/.exec(location.search) || [0, 'draw'])[1]; settings.steadyGL = true;
   // GPU checks on the emulator phone switch single effects off: &ns=1 shadows, &ne=1 reflections, &pr=1 resolution 1x
   settings.noShadows = /[?&]ns=1\b/.test(location.search); settings.noEnv = /[?&]ne=1\b/.test(location.search);
   settings.prMax = /[?&]pr=1\b/.test(location.search) ? 1 : 0;
-  // the app starts on Medium once (appmode.appStartQuality); a graphics reset steps it down for good
-  if ((settings.appQ || 0) < APP_Q) {
-    let lostQ = null; try { lostQ = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
-    Object.assign(settings, appStartQuality(settings, lostQ)); store.set('settings', settings);
-  }
-}
-if (APP && urlQuality()) {
-  settings.quality = urlQuality();
-  if (/[?&]recovered=/.test(location.search)) store.set('settings', settings);   // the app rebuilt after a GPU crash: keep the safer quality
+  // the last run ended in a graphics crash: one step lower, for good (appmode.crashStep)
+  const fresh = localStorage.getItem('kickline.settings') === null, recovered = /[?&]recovered=/.test(location.search);
+  let exit = ''; try { exit = window.KicklineApp?.lastExit?.() || ''; } catch { /* an older app */ }
+  // (no settings saved yet and a crash all the same: it came before the phone had written them down)
+  const crash = crashStep({ exit, drawing: wasDrawing, recovered, url: urlQuality(), quality: settings.quality });
+  if (crash) { settings.quality = crash.to; delete settings.offer; store.set('gpuLost', { at: Date.now(), ...crash }); console.error(`Kickline: graphics crash (${crash.why}) at ${crash.from}, starting at ${crash.to}`); }
+  // where the app starts (appmode.appStartQuality), once
+  let lostQ = null; try { lostQ = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
+  if ((settings.appQ || 0) < APP_Q) Object.assign(settings, appStartQuality(settings, lostQ, { fresh, gpu: gpuName() }));
+  store.set('settings', settings);
+  if (urlQuality() && !recovered) settings.quality = urlQuality();       // (the emulator check asks for one)
 }
 if (settings.realSun === undefined) settings.realSun = true;
 if (settings.traffic === undefined) settings.traffic = true;
@@ -159,7 +176,7 @@ const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
 const scene = new Scene3D($('c'), settings);
 // the app: a lost GPU context reloads into the same spot one quality step lower (appmode.stepDown)
 if (APP) $('c').addEventListener('webglcontextlost', (e) => {
-  e.preventDefault();
+  e.preventDefault(); stillDrawing(false);
   const from = settings.quality, to = stepDown(from);
   settings.quality = to; store.set('settings', settings);
   let prev = []; try { prev = JSON.parse(localStorage.getItem('kickline.gpuLosses') || '[]'); } catch { /* fresh */ }
@@ -1078,6 +1095,7 @@ function bindSettings() {
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
     el.addEventListener('input', () => {
       settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+      if (key === 'quality') { settings.picked = true; delete settings.offer; drawOffer(); }
       store.set('settings', settings);
       scene.applySettings(settings);
       if (key === 'autoRes' || key === 'quality') refit();
@@ -1516,7 +1534,7 @@ const fit = new Fit();
 function refit() {
   if (settings.autoRes === false) { scene.setRung(null); return; }
   const w = innerWidth || 1280, h = innerHeight || 720, q = settings.quality;
-  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, post: q === 'high' });
+  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, post: q === 'high', steady: !!settings.steadyGL });
   // (turning the phone or resizing the window keeps the sharpness it had)
   const note = store.get('fit', { rung: null }), same = fit.q === q && list.findIndex((r) => sameRung(r, fit.rung));
   fit.set(list, same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q }));
@@ -1626,6 +1644,7 @@ function frame(now) {
 
 renderKeys();
 bindSettings();
+drawOffer();
 renderPanel();
 $('load').remove();
 $('map').classList.remove('hide');
