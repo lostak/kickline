@@ -69,10 +69,11 @@ export class LocalBackend {
   async submitScore() { /* kept on this device only */ }
   // best single line (banked combo) per park: on this device for guests
   localLines() { return ls.get('kl-lines', {}); }
-  async postLine(parkKey, value) {
+  keepLine(parkKey, value) {
     const b = this.localLines();
     if (value > (b[parkKey] || 0)) { b[parkKey] = value; ls.set('kl-lines', b); }
   }
+  async postLine(parkKey, value) { this.keepLine(parkKey, value); }
   async parkBoard(parkKey) {
     const v = this.localLines()[parkKey];
     return v ? [{ user: this.profile.id, name: this.profile.skater_name, color: this.profile.board_color, value: v, you: true }] : [];

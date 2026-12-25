@@ -61,6 +61,7 @@ import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { CallSheet, clipSounds } from './clip.js';
 import { parkRank } from './rank.js';
+import { LineQueue, waitingText } from './linequeue.js';
 import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
@@ -485,7 +486,7 @@ function recap() {
   const pk = parkKeyNow(), b = crew.b, t0 = R.t0;
   if (!pk || !b || !b.parkBoard) return;
   (async () => {
-    if (lineQ.has(pk)) { lineT = 60; await flushLines(); }
+    if (lineQ.has(pk, lineUser())) { lineT = 0; await flushLines(); }
     const r = parkRank(await b.parkBoard(pk), (b.localLines ? b.localLines()[pk] : 0) || 0);
     if (r && g.recap && g.recap.t0 === t0) el.innerHTML += `<span class="rank${r.rank === 1 ? ' top' : ''}"> · ${esc(r.text)}</span>`;
   })().catch(() => {});
@@ -1481,34 +1482,31 @@ $('hTut').onclick = startTutorial;
 let progT = 0, saveT = 0, syncT = 0;
 const unlockQ = [];
 // ---------------- park leaderboards: your best single line per park ----------------
-const lineQ = new Map();   // park key -> { value, count } waiting to post (the server takes one a minute)
+const lineQ = new LineQueue(APP || PORTAL ? null : (() => { try { return localStorage; } catch { return null; } })());   // waiting to post (the server takes one a minute)
+const lineUser = () => (crew.b && crew.b.user ? crew.b.user.id : null);
+crew.ready.then((b) => { if (b.kind === 'online') lineQ.adopt(b.localLines(), lineUser()); });
 let lineT = 60;
 const parkKeyNow = () => (!level || !level.spot ? null : level.key === 'city' ? 'city:' + level.spot.id : level.key);
 function noteLine(res) {
   const pk = parkKeyNow(); if (!pk || g.mode !== 'free' || res.value < 1000 || res.value > 400000) return;
   if (maker && maker.count) return;                // (a spot somebody built isn't the park the others skated)
-  const cur = lineQ.get(pk);
-  if (!cur || res.value > cur.value) lineQ.set(pk, { value: res.value, count: res.count || 1 });
+  if (crew.b && crew.b.keepLine) crew.b.keepLine(pk, Math.round(res.value));
+  if (!APP && !PORTAL) lineQ.add(pk, res.value, res.count, lineUser());
 }
-async function flushLines() {
-  const b = crew.b; if (!b || !b.postLine || !lineQ.size) return;
-  const [pk, v] = [...lineQ.entries()].sort((a, b2) => b2[1].value - a[1].value)[0];
-  lineQ.delete(pk);
-  try { await b.postLine(pk, Math.round(v.value), v.count); } catch (e) { if (!/slow down/.test(e.message || '')) console.warn('line', e); else lineQ.set(pk, v); }
-}
+const flushLines = () => { const b = crew.b; return b && b.signedIn && b.postLine ? lineQ.flush(lineUser(), (pk, v, n) => b.postLine(pk, v, n)) : Promise.resolve(null); };
 async function openBoard() {
   closeAll();
   const pk = parkKeyNow();
   $('boardTitle').textContent = pk ? `Best lines · ${level.spot.name || level.name}` : 'Best lines';
   $('boardBody').innerHTML = `${liner.html()}<p>Loading…</p>`; const lines = () => liner.wire($('boardBody'), closeAll); lines();
   open('board');
-  if (lineQ.size) { lineT = 60; await flushLines(); }
+  if (lineQ.due(lineUser()).length) { lineT = 0; await flushLines(); }
   if (!pk) { $('boardBody').innerHTML = '<p>Skate a park to see its board.</p>'; return; }
   let rows = [];
   try { rows = await crew.b.parkBoard(pk); } catch (e) { $('boardBody').innerHTML = `${liner.html()}<p>The board could not load. Try again in a moment.</p>`; return lines(); }
   const signed = crew.b && crew.b.signedIn;
   if (APP) { $('boardBody').innerHTML = liner.html(); return lines(); }
-  $('boardBody').innerHTML = `${liner.html()}<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : crew.b && crew.b.kind === 'online' ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'}</p>
+  $('boardBody').innerHTML = `${liner.html()}<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : crew.b && crew.b.kind === 'online' ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'} ${crew.b && crew.b.kind === 'online' ? waitingText(lineQ.waiting(lineUser()), signed) : ''}</p>
     ${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.you ? 'you' : ''}"><b>${i + 1}</b><i style="background:${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#ffffff'}"></i>${esc(r.name)}<span>${fmt(r.value)}</span></li>`).join('')}</ol>` : '<p>No lines yet. Bank a combo of 1,000 or more and it goes up here.</p>'}`;
   lines();
 }
@@ -1516,7 +1514,7 @@ $('tBoard').onclick = openBoard;
 
 function progTick(dt) {
   progT += dt; saveT += dt; syncT += dt; lineT += dt;
-  if (lineT > 65 && lineQ.size) { lineT = 0; flushLines(); }
+  if (lineT > 65 && lineQ.list.length) { lineT = 0; flushLines(); }
   if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); parkGoal(null); }
   if (saveT > 5 && prog.dirty) { saveT = 0; saveProgress(); }
   if (syncT > 45) { syncT = 0; syncProgress(); }

@@ -31,7 +31,7 @@ jobs:
           - boot load city sw shadows rows locker realism facade
           - traffic street phone regrind tricks teleport build behind
           - story
-          - party mesh lobby portal clip appstart hilltown
+          - party mesh lobby portal clip appstart hilltown lines
     env:
       TZ: UTC
     steps:
