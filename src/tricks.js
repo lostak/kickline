@@ -119,7 +119,9 @@ export const BONELESS = { name: 'Boneless', pts: 200 };   // front foot planted,
 export const NO_COMPLY = { name: 'No Comply', pts: 250 };   // front foot steps off, the back foot pops the tail (W + K while loading)
 export const FASTPLANT = { name: 'Fastplant', pts: 300 };  // off the back foot, higher still (S + K while loading)
 // which foot jump a direction picks, and how much more than an ollie it pops (m/s)
-export const FOOTJUMPS = { n: { ...BONELESS, pop: 1 }, u: { ...NO_COMPLY, pop: 0.4 }, d: { ...FASTPLANT, pop: 1.3 } };
+export const HIPPIE = { name: 'Hippie Jump', pts: 250 };  // you jump, the board rolls on along the ground under you (A or D + K while loading)
+export const HIPPIE_OVER = { name: 'Over a rail, board under it', pts: 600 };
+export const FOOTJUMPS = { n: { ...BONELESS, pop: 1 }, u: { ...NO_COMPLY, pop: 0.4 }, d: { ...FASTPLANT, pop: 1.3 }, l: { ...HIPPIE, pop: 0.2 }, r: { ...HIPPIE, pop: 0.2 } };
 export const POWERSLIDE = { name: 'Powerslide', pts: 150 };
 export const SLIDE_SAVE = { name: 'Slide Save', pts: 100 };
 
@@ -245,6 +247,7 @@ export function moveBook() {
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then K', { name: 'Boneless (front foot planted; jumps higher)', pts: BONELESS.pts }, 'Boneless');
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then W + K', NO_COMPLY);
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then S + K', FASTPLANT);
+  add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then A or D + K', HIPPIE);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });

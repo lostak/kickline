@@ -28,6 +28,18 @@ export function madeUpStops(roads, apart = 105) {
   return out;
 }
 
+// At a pole ({ x, z, yaw, left }, dressing.js): `out` points from the street to the walls, `go` the way the buses there drive
+export const poleWay = (p) => { const ox = Math.sin(p.yaw), oz = Math.cos(p.yaw), k = p.left ? -1 : 1; return { ox, oz, gx: oz * k, gz: -ox * k }; };
+// Does this parked car stand where the bus stops? (`poles`: the bus stops)
+export const inBay = (c, poles) => poles.some((p) => { const ex = c.x - p.x, ez = c.z - p.z; if (Math.abs(ex) > 20 || Math.abs(ez) > 20) return false; const w = poleWay(p), a = ex * w.gx + ez * w.gz, b = -(ex * w.ox + ez * w.oz); return b > 0 && b < 3 && a > -BUS.len + 0.5 - c.len / 2 && a < 1.5 + c.len / 2; });
+// Where people wait at a pole: under the shelter, if it has one, and by the curb. free(x, z): nothing stands there
+export function waitSpots(p, free = () => true) {
+  const w = poleWay(p), at = (back, out) => ({ x: p.x - w.gx * back + w.ox * out, z: p.z - w.gz * back + w.oz * out }), S = p.shelter == null ? [[1, 0.4], [2, 0.42]] : [[p.shelter - 0.95, 1.74], [1.2, 0.4], [p.shelter + 0.75, 1.74]];
+  return S.map(([b, o]) => at(b, o)).filter((q) => free(q.x, q.z));
+}
+// A bus's doors (0: the front one, 1: the middle one), `out` meters from its side
+export const doorAt = (b, k, out, left = false) => { const f = k ? 0 : b.len / 2 - 1.1, s = (left ? -1 : 1) * (b.wid / 2 + out); return { x: b.x + b.dx * f - b.dz * s, z: b.z + b.dz * f + b.dx * s }; };
+
 // Where buses go and which lanes stop where: marks each arc of a road net `bus` (wide enough, and it can go on from there or
 // off the map without squeezing down a side street), and gives it `stops: [s]`, the place along it where the front door is at the pole.
 // poles: [{ x, z }]. left: they drive on the left there

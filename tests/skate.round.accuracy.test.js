@@ -86,7 +86,7 @@ test('frontside when the rail is in front of your chest, backside when it is beh
 });
 
 test('the trick book: every trick in it can be ticked off, by its own name and no other; once each, kept, merged', () => {
-  const K = T.bookNames(); assert.equal(K.length, 72); assert.equal(new Set(K).size, 72); for (const k of K) assert.deepEqual(T.inBook(k), [k]);
+  const K = T.bookNames(); assert.equal(K.length, 73); assert.equal(new Set(K).size, 73); for (const k of K) assert.deepEqual(T.inBook(k), [k]);
   const has = (n, ...w) => assert.deepEqual(T.inBook(n).sort(), w.sort(), n);
   has('FS 180 Varial Kickflip Indy', 'Varial Kickflip', 'Indy'); has('Double Kickflip', 'Kickflip'); has('Tre Flip 540', 'Tre Flip 540'); has('Nollie Heelflip', 'Nollie', 'Heelflip'); has('Coping Nosegrind', 'Nosegrind');
   has('No Comply BS 180', 'No Comply'); has('Ollie'); has('Half Cab'); has('BS Nose Manual', 'Nose Manual'); has('Fakie Inward Heelflip', 'Inward Heelflip'); has('360 Inward Heelflip', '360 Inward Heelflip');

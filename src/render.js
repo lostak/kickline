@@ -25,6 +25,7 @@ import { realSky } from './sun.js';
 import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft } from './drive.js';
+import { footing } from './dressing.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, escapeShape, balconyShape, acShape } from './trim.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
@@ -709,7 +710,7 @@ export class Scene3D {
     this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1399,7 +1400,7 @@ export class Scene3D {
     this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); lampAll(this.people.root);
     this.L.add(this.people.root);
   }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = (x, z) => this.world.height(x, z)), this.camera.position); }
+  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))), this.camera.position); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {
@@ -1499,7 +1500,7 @@ export class Scene3D {
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
-  buildDressing(geo, part = 0, of = 1) { const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
+  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   raiseTown() {
@@ -2523,7 +2524,7 @@ export function buildSkater(look = {}) {
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
-  let bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let hipY = 0, bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
@@ -2648,11 +2649,13 @@ export function buildSkater(look = {}) {
       board.position.y += zt * Math.sin(th);
       board.position.z += zt - zt * Math.cos(th);
     }
+    // hippie jump: the board is still down there, rolling
+    const hip = !!(s.air && s.air.hippie && !s.grounded && !(s.bail > 0)); if (hip) { const b = s.air.board; board.rotation.set(0, 0, 0); board.position.copy(vPiv.set(b ? b.x - s.pos.x : 0, (b ? b.y : world.height(s.pos.x, s.pos.z)) - s.pos.y, b ? b.z - s.pos.z : 0).applyQuaternion(qa.copy(tilt.quaternion).invert())); hipY = board.position.y; } else hipY = 0;
     // body: knees tuck for grabs and flips, eased so airs look caught rather than snapped
     const plant = !!(s.lip && isPlant(s.lip.name)); if (plant) plantN = s.lip.name;
-    tuckW += (((s.grab ? 0.85 : plant ? PLANT_TUCK[plantN] : s.flip ? 0.5 : 0)) - tuckW) * Math.min(1, dt * 12);
+    tuckW += (((s.grab ? 0.85 : plant ? PLANT_TUCK[plantN] : s.flip ? 0.5 : hip ? 0.8 : 0)) - tuckW) * Math.min(1, dt * 12);
     const c = plant ? tuckW : Math.max(s.crouch || 0, tuckW);
-    body.position.y = (s.grind ? gp.dy : board.position.y * 0.3) - c * 0.28;
+    body.position.y = (s.grind ? gp.dy : (board.position.y - hipY) * 0.3) - c * 0.28;
     body.position.z = s.grind || lipP ? gp.dz * 0.85 : 0;
     torso.rotation.set(0, 0, -0.15 - c * 0.35);
     // push stroke (pushPhase 0..1 per 0.62 s): the body turns to face down the board, weight goes onto
@@ -2824,7 +2827,8 @@ export function buildSkater(look = {}) {
         if (i === 1 && an.roll) { const k = flickOut(pr); f.x += Math.sign(an.roll) * 0.2 * k; f.y += 0.06 * k; }
         const w = catchWeight(pr);
         if (w > 0) f.lerp(tmp.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix), w);
-      } else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
+      } else if (hip) { f.set(0.03, DECK + 0.16 * Math.min(1, -hipY / 0.35), L.z * 1.7); f.y = Math.max(f.y, DECK + board.position.y); }
+      else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
       if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
     }
@@ -2836,7 +2840,7 @@ export function buildSkater(look = {}) {
     }
     // foot jumps: boneless and no comply off the front foot, fastplant off the back one: the foot steps off the heel side and plants on the ground while you load, then
     // comes back up onto the board as you jump off it
-    const boneT = s.bone && s.grounded ? 1 : s.air && s.air.boneless && !s.grounded ? Math.max(0, 1 - s.air.t / 0.16) : 0;
+    const boneT = hip || s.bone === 'l' || s.bone === 'r' ? 0 : s.bone && s.grounded ? 1 : s.air && s.air.boneless && !s.grounded ? Math.max(0, 1 - s.air.t / 0.16) : 0;
     boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
     if (s.bone) boneBack = s.bone === 'd'; const boneLeg = boneBack ? pushLeg : 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
@@ -2853,7 +2857,7 @@ export function buildSkater(look = {}) {
         footT[i].lerp(tmp, walkW);
       }
     }
-    const onBoard = !s.flip && bailT < 0.01 && walkW < 0.5;
+    const onBoard = !s.flip && !hip && bailT < 0.01 && walkW < 0.5;
     for (let i = 0; i < 2; i++) {
       const L = legs[i], back = i === pushLeg;
       poleF.copy(POLE_FWD); poleF.z *= mir;

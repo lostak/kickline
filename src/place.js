@@ -14,7 +14,7 @@ import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { dressStreets, dressSolids } from './dressing.js';
 import { giveShops, shopsFromTiles } from './shops.js';
-import { stopsFromTiles } from './bus.js';
+import { stopsFromTiles, inBay } from './bus.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { mixAt } from './carkinds.js';
@@ -216,7 +216,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     max: RAD < RADIUS ? 150 : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
-  for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
+  const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));
   for (const q of furniture.hydrants) box(q.x, q.z, 0.16, 0.8);
@@ -239,6 +239,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z),
       keep: [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)],
     });
+    // nobody parks at a bus stop
+    const poles = items.filter((q) => q.t === 'busstop'), off = cars.filter((c) => inBay(c, poles)); if (off.length) { world.drop(off.map((c) => solidCar.get(c))); cars.splice(0, cars.length, ...cars.filter((c) => !off.includes(c))); }
     const S = dressSolids(items, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) });
     for (const f of S.features) world.add(f); world.addRails(S.rails);
     return items;

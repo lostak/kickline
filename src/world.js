@@ -299,6 +299,8 @@ export class World {
   }
   // something solid that comes later (a parked van); hidden again by giving it no height
   add(f) { this.features.push(f); this.pos.push(f); this.put(f, 'pos'); }
+  // take away features that `add` or `extra` put in (before anything is drawn from them)
+  drop(list) { const gone = new Set(list); if (!gone.size) return; this.features = this.features.filter((f) => !gone.has(f)); this.pos = this.pos.filter((f) => !gone.has(f)); for (const c of this.grid.values()) if (c.pos.some((f) => gone.has(f))) c.pos = c.pos.filter((f) => !gone.has(f)); }
 
   addRails(list) { for (const r of list) { r.id = this.rails.length; this.rails.push(r); } this.railGrid = null; }
 

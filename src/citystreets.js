@@ -12,7 +12,7 @@ import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
 import { dressStreets, dressSolids } from './dressing.js';
-import { madeUpStops } from './bus.js';
+import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
 // [axis it runs along, where it sits across, from, to, class]: threaded between the spots by hand
@@ -69,8 +69,6 @@ export function createCity() {
   const traffic = trafficControl(roads, js, 'na', free);
   for (const q of traffic.signals) square(q.x, q.z, 0.14, 6, 'pole');
   for (const q of traffic.signs) square(q.x, q.z, 0.14, 2.5, 'pole');
-  const cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside });
-  for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
   const furniture = cornerFurniture(roads, js, { region: 'na', cuts: streets.cuts, ok: (x, z) => curbside(x, z) && free(x, z) });
   for (const q of furniture.hydrants) square(q.x, q.z, 0.16, 0.8, 'furniture');
   for (const q of furniture.bins) square(q.x, q.z, 0.3, 0.95, 'furniture');
@@ -79,6 +77,9 @@ export function createCity() {
   const paved = new World([], { size: SIZE * 1.5, extra: streets.features }), stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
   const offPocket = (x, z) => !pockets.some(({ bounds: b }) => x > b[0] - 1 && x < b[1] + 1 && z > b[2] - 1 && z < b[3] + 1);
   const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops: madeUpStops(roads), ok: (x, z) => curbside(x, z) && offPocket(x, z), keep: [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)] });
+  // cars along the curbs, but nobody parks at a bus stop
+  const poles = dressing.filter((q) => q.t === 'busstop'), cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside }).filter((c) => !inBay(c, poles));
+  for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
   const put = dressSolids(dressing, { lift: (x, z) => paved.height(x, z) });
   extra.push(...put.features);
 

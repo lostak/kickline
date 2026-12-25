@@ -50,7 +50,7 @@ export const CHAPTER3 = {
       id: 'gerald', name: 'As the Pigeon Flies', giver: 'odette', xp: 320, gear: 'shoes-gerald',
       intro: [L('odette', 'You\'ll want somebody who knows every street in this city, dear. That\'s Gerald.'), L('odette', 'But Gerald only guides people who can keep up. It\'s a matter of professional pride.'), L('odette', 'To the plaza, the pair of you. I should warn you, he cheats. He flies.')],
       stages: [
-        { type: 'race', start: { x: -166, z: -72, yaw: 0 }, pts: [[-160, -46, 7], [-120, -40, 7], [-83, -40, 7], [-46, -40, 7], [-39, -8, 7]], rival: { who: 'gerald', v: 7.2 }, text: 'Beat Gerald to the plaza' },
+        { type: 'race', start: { x: -166, z: -72, yaw: 0 }, pts: [[-160, -46, 7], [-120, -40, 7], [-83, -40, 7], [-46, -40, 7], [-39, -8, 7]], rival: { who: 'gerald', v: 7.0 }, text: 'Beat Gerald to the plaza' },
       ],
       outro: [L('odette', 'You won? Oh, he\'ll be unbearable. No, he won\'t. He\'s asleep.'), L('odette', 'He\'ll be at the Skyway at five. He\'s never late. He doesn\'t own a clock, and that\'s the secret, dear.')],
     },

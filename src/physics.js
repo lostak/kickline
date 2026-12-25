@@ -2,7 +2,7 @@
 // Pure module: step() mutates the skater state and returns gameplay events.
 import { CURB, findCurb } from './curb.js';
 import { NATAS, POST_ID, postNear, postPull, startRate, startSide, natasName } from './natas.js';
-import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS } from './tricks.js';
+import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS, HIPPIE_OVER } from './tricks.js';
 
 export const HEAD_ROOM = 1.8;       // m from your feet to the top of your head (what meets a deck overhead)
 export const G = 12.5;            // arcade gravity (m/s²)
@@ -284,6 +284,7 @@ function groundStep(world, s, inp, dt, ev) {
     takeoff(world, s, ev, true);
     s.air.nollie = !!inp.brake && !bone;   // S held as you pop: off the nose
     s.air.boneless = bone; s.air.plant = bone ? kind : null;
+    if (kind === 'l' || kind === 'r') { s.air.hippie = true; s.air.nollie = false; s.air.board = { x: s.pos.x, y: s.pos.y, z: s.pos.z }; s.flipBuf = null; }
     fireBufferedFlip(s);
     s.pos.y += 0.02;
     return;
@@ -353,6 +354,7 @@ function airStep(world, s, inp, dt, ev) {
     ev.push({ type: 'pop', late: a.t });
     fireBufferedFlip(s);
   }
+  if (a.hippie) { hippieStep(world, s, dt, ev); return; }
   const dy = inp.steer * SPIN_RATE * dt;
   s.yaw = wrapAngle(s.yaw - dy);
   a.spin += dy;
@@ -360,6 +362,37 @@ function airStep(world, s, inp, dt, ev) {
   if (s.lip) return;
   airMove(world, s, dt, ev, false);
   if (!s.grounded || s.grind) return;
+}
+
+// ---------- hippie jumps ----------
+// You jump straight up off the board and it rolls on along the ground below at your speed, under a bar that you go
+// over. Nothing to spin or flip up there: the board has to be under you when you come down. It stops at anything it
+// can't roll over, and a bar higher than your feet trips you.
+//   step, drop: m of ground up or down at once the board can't take; bar: m a bar must be off the ground to roll under
+export const HIPPIE_JUMP = { step: 0.1, drop: 0.5, bar: 0.24 };
+function hippieStep(world, s, dt, ev) {
+  const a = s.air, from = { ...s.pos }, b = a.board;
+  s.vel.y -= G * (s.grav || 1) * dt; s.pos = add(s.pos, scale(s.vel, dt));
+  if (world.ceiling && s.vel.y > 0) { const c = world.ceiling(s.pos.x, s.pos.z); if (s.pos.y + HEAD_ROOM > c) { s.pos.y = Math.min(s.pos.y, Math.max(from.y, c - HEAD_ROOM)); s.vel.y = -s.vel.y * 0.2; } }
+  a.maxY = Math.max(a.maxY, s.pos.y);
+  const h = world.height(s.pos.x, s.pos.z), run = Math.hypot(s.pos.x - from.x, s.pos.z - from.z);
+  if (!a.lost) { if (h - b.y > Math.max(HIPPIE_JUMP.step, run * 0.9) || b.y - h > Math.max(HIPPIE_JUMP.drop, run * 1.5)) a.lost = true; else { b.x = s.pos.x; b.y = h; b.z = s.pos.z; } }
+  // bars on the way
+  for (const rail of (world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails)) {
+    if (rail.kind !== 'rail') continue;
+    for (let i = 0; i < segCount(rail); i++) {
+      const { a: p, b: q } = segOf(rail, i), ex = q.x - p.x, ez = q.z - p.z, k0 = (from.x - p.x) * ez - (from.z - p.z) * ex, k1 = (s.pos.x - p.x) * ez - (s.pos.z - p.z) * ex; if (k0 * k1 > 0 || k0 === k1) continue;
+      const f = k0 / (k0 - k1), x = from.x + (s.pos.x - from.x) * f, z = from.z + (s.pos.z - from.z) * f, t = ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez || 1); if (t < 0 || t > 1) continue;
+      const y = p.y + (q.y - p.y) * t, feet = from.y + (s.pos.y - from.y) * f; if (y - h < HIPPIE_JUMP.bar || y - h > 1.6) continue;
+      if (feet < y - 0.02) { startBail(s, ev, 'Caught your feet on the bar'); return; }
+      a.bars = (a.bars || 0) + 1;
+    }
+  }
+  if (s.pos.y > h) return;
+  if (h - from.y > 0.45) { s.pos.x = from.x; s.pos.z = from.z; startBail(s, ev, 'Slammed into a wall'); s.vel = v3(-s.vel.x * 0.2, 0, -s.vel.z * 0.2); return; }
+  if (a.lost) { s.pos.y = h; s.grounded = true; startBail(s, ev, 'The board stayed behind'); return; }
+  const bars = a.bars || 0; land(world, s, h, ev, false);
+  if (bars && s.grounded && !(s.bail > 0)) ev.push({ type: 'over', name: HIPPIE_OVER.name, pts: HIPPIE_OVER.pts * bars });
 }
 
 function airMove(world, s, dt, ev, bailing) {
