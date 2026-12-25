@@ -50,7 +50,8 @@ export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
 export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal'];
 export const MAT = Object.fromEntries(MATS.map((m, i) => [m, i]));
-export const FLAG = { blank: 1, ground: 2, door: 4 };
+export const FLAG = { blank: 1, ground: 2, door: 4, stoop: 8 };
+export const STOOP_H = 0.51;                             // a door with steps up to it (gardens.js) is drawn this much higher
 
 const scramble = (id) => { let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
 export const pick = (id, n) => scramble((Number(id) || 0) + n * 7919) / 4294967296;      // the n-th fixed random number of a building
@@ -217,7 +218,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
         }
       } else if (split) put(ground - foot, ground + SHOP_H, ground, look.row, bay, SHOP_H, bays, 1, no | FLAG.ground);
       if (split) put(ground + SHOP_H, top, ground + SHOP_H, look.row, bay, up.floor, bays, up.n, no);
-      else if (!front) put(ground - foot, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door : 0), door);
+      else if (!front) put(ground - foot, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0), door);
       at += e.l;
     }
   }
@@ -586,7 +587,7 @@ const FRAG_COLOR = `
       else if (kCell.y < vFb.w - 1.0) kO = vec2(0.0);
       else kCy = kSz.y * 0.22;
     } else if (kKind == 4.0) { kCy = kO.y - kSz.y * 0.5; kRoll = 2.0; if (kCell.y > 0.5) kO = vec2(0.0); }
-    else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, 1.18); kCy = 1.18 - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.35; }
+    else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, 1.18); kCy = 1.18 + (kFlags >= 8.0 ? ${f2(STOOP_H)} : 0.0) - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.35; }
     vec2 kQ = kP - vec2(0.0, kCy);
     float kPx = 2.0 * min(kO.x / kFw.x, kO.y / kFw.y);                     // the window's size on screen, pixels
     float kNear = kO.x < 0.01 ? 0.0 : smoothstep(${f2(FACADE_FAR_PX)}, ${f2(FACADE_FAR_PX * 2.5)}, kPx * (kKind == 1.0 ? 0.6 : 1.0));

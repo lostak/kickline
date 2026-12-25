@@ -12,6 +12,7 @@ import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
 import { dressStreets, dressSolids } from './dressing.js';
+import { frontYards } from './gardens.js';
 import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
@@ -76,7 +77,9 @@ export function createCity() {
   // what the shops and houses put out on the sidewalk (dressing.js)
   const paved = new World([], { size: SIZE * 1.5, extra: streets.features }), stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
   const offPocket = (x, z) => !pockets.some(({ bounds: b }) => x > b[0] - 1 && x < b[1] + 1 && z > b[2] - 1 && z < b[3] + 1);
-  const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops: madeUpStops(roads), ok: (x, z) => curbside(x, z) && offPocket(x, z), keep: [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)] });
+  const ok = (x, z) => curbside(x, z) && offPocket(x, z), keep = [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)];
+  const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops: madeUpStops(roads), ok, keep });
+  dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160 }));
   // cars along the curbs, but nobody parks at a bus stop
   const poles = dressing.filter((q) => q.t === 'busstop'), cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside }).filter((c) => !inBay(c, poles));
   for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));

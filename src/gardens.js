@@ -1,0 +1,72 @@
+// Front doors and front yards: a stoop up to the door where the street is close, and where a house stands back, a path
+// to it between hedges, low walls or a picket fence along the sidewalk. Which, depends on where in the world it is
+// (region.js). Stoops and walls are solid and grind like any ledge; nothing narrows the sidewalk. The same map gives
+// the same yards to everyone. Pure (tests/gardens.accuracy.test.js); dressview.js draws them, dressing.js makes them solid.
+import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
+import { KIT, CLEAR, corners, streetNear } from './dressing.js';
+import { LANE } from './people.js';
+import { SIDEWALK_W } from './streets.js';
+import { makeBlocker } from './canopy.js';
+
+// stoop: share of the doors near the street that have one; the rest: what stands along a front yard, as [kind, share up to]
+export const YARDS = {
+  brick: { stoop: 0.8, line: [['picket', 0.2], ['hedge', 0.45], ['gwall', 0.6]] },
+  city: { stoop: 0.8, line: [['hedge', 0.35], ['gwall', 0.65]] },
+  mixed: { stoop: 0.45, line: [['picket', 0.3], ['hedge', 0.6], ['gwall', 0.7]] },
+  oldbrick: { stoop: 0.5, line: [['gwall', 0.5], ['hedge', 0.85]] },
+  euro: { stoop: 0.3, line: [['hedge', 0.4], ['gwall', 0.6], ['picket', 0.7]] },
+  med: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] },
+  dry: { stoop: 0.3, line: [['gwall', 0.4], ['hedge', 0.6]] },
+  tropic: { stoop: 0.3, line: [['gwall', 0.6], ['hedge', 0.75]] },
+  asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] },
+};
+const BACK = 0.3;                  // from the back of the sidewalk to what stands there
+const PIECE = 4, GATE = 0.8;       // the longest piece, and half the way through to the door
+const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
+
+/** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. */
+export function frontYards({ buildings = [], roads = [], cuts = null, ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 160 } = {}) {
+  const out = [], near = streetNear(roads), street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far)), Y = YARDS[climate] || YARDS.mixed, g = base || (() => 0);
+  const onPath = paths.length ? makeBlocker({ segs: paths.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: w.hw + 0.15 }))) }) : () => false;
+  const spots = new Map(), C = 4, K = (i, j) => i * 65536 + j, note = (x, z, r) => { const k = K(Math.floor(x / C), Math.floor(z / C)); if (!spots.has(k)) spots.set(k, []); spots.get(k).push([x, z, r]); };
+  // everything standing about, as rows of small discs
+  const discs = (q) => { const S = KIT[q.t], w = q.w || S.w, d = q.d || S.d, n = Math.max(1, Math.round(w / 0.6)), m = Math.max(1, Math.round(d / 0.6)), c = Math.cos(q.yaw), s = Math.sin(q.yaw), L = []; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = ((i + 0.5) / n - 0.5) * w, b = ((j + 0.5) / m - 0.5) * d; L.push([q.x + a * c + b * s, q.z - a * s + b * c, Math.hypot(w / n, d / m) / 2]); } return L; };
+  for (const q of keep) note(q.x, q.z, q.r || 0.4); for (const q of taken) for (const e of discs(q)) note(...e);
+  const free = (L) => L.every(([x, z, r]) => { const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((spots.get(K(i + a, j + b)) || []).some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + r + 0.1)) return false; return true; });
+  const clear = (q) => {
+    const P = corners(q), L = discs(q);
+    for (const p of [...P, ...L.map(([x, z]) => ({ x, z }))]) { if (!ok(p.x, p.z) || onPath(p.x, p.z)) return false; const e = near(p.x, p.z); if (e && e.d - e.r.hw < LANE + CLEAR) return false; }
+    return free(L) ? L : null;
+  };
+  const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d || p.b.id - q.b.id);
+  for (const { b } of list) {
+    if (out.length >= max) break;
+    const look = buildingLook(b, climate); if (look.kind === 'garage' || look.kind === 'office' || look.style === 'industrial' || look.style === 'tower') continue;
+    const plan = planWalls(b, look, { blank: against(b), street }), w = plan.quads.find((q) => { if (!(q.flags & FLAG.door)) return false; const m = (q.door + 0.5 - q.u0) * q.bay, l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z); return m > 1.2 && m < l - 1.2; }); if (!w) continue;
+    const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z), tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay, dx = w.a.x + tx * m, dz = w.a.z + tz * m, e = near(dx, dz), yaw = Math.atan2(w.nx, w.nz); if (!e) continue;
+    const back = e.d - e.r.hw; if (back > DEEP[1]) continue;
+    // the ground at the door has to be where the walls start, or the steps wouldn't meet it
+    let foot = Infinity; for (const p of plan.ring) foot = Math.min(foot, g(p.x, p.z)); let out_ = 0;
+    if (pick(b.id, 61) < Y.stoop && plan.floor > STOOP_H + 2.45 && Math.abs(g(dx + w.nx, dz + w.nz) - foot) < 0.1) {
+      const q = { t: 'stoop', x: dx + w.nx * (KIT.stoop.d / 2 + 0.01), z: dz + w.nz * (KIT.stoop.d / 2 + 0.01), yaw, w: look.style === 'house' ? 2 : 2.7, k: pick(b.id, 62), col: [look.col.r, look.col.g, look.col.b] }, L = clear(q);
+      if (L) { for (const v of L) note(...v); out.push(q); b.stoop = true; out_ = KIT.stoop.d; }
+    }
+    // a front yard: only where the house looks at its street
+    const ox = -e.dz * e.side, oz = e.dx * e.side; if (back < DEEP[0] || w.nx * ox + w.nz * oz > -0.93 || !(e.r.walk && (e.side > 0 ? e.r.walk.right : e.r.walk.left))) continue;
+    const kind = (Y.line.find(([, s]) => pick(b.id, 63) < s) || [null])[0], yard = (() => { for (let t = 0.2; t < back - SIDEWALK_W; t += 0.2) if (onPath(dx + w.nx * t, dz + w.nz * t)) return t; return back - SIDEWALK_W; })(), from = yard - out_ - 0.05;      // (yard: how deep it is)
+    if (from > 0.8) { const D = out_ + from / 2 + 0.02, q = { t: 'path', x: dx + w.nx * D, z: dz + w.nz * D, yaw, d: from, k: pick(b.id, 64) }, L = clear({ ...q, d: Math.max(0.4, from - 0.6) }); if (L) { for (const v of L) note(...v); out.push(q); } }
+    if (!kind || yard < 2.2) continue;
+    const along = (p) => (p.x - e.x) * e.dx + (p.z - e.z) * e.dz, s = [along(w.a), along(w.c)].sort((a, c) => a - c), S = KIT[kind], D = e.d - yard + BACK + S.d / 2, turn = Math.atan2(ox, oz);
+    for (const [a, c] of [[s[0] - 0.4, -GATE], [GATE, s[1] + 0.4]]) {
+      if (c - a < 1) continue; const n = Math.ceil((c - a) / PIECE), W = (c - a) / n;
+      for (let i = 0; i < n; i++) {
+        const at = a + (i + 0.5) * W, q = { t: kind, x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, w: W, k: pick(b.id, 65), col: [look.col.r, look.col.g, look.col.b] };
+        if (cuts && cuts[e.ri] && cuts[e.ri].some(([c0, c1, sd]) => sd === e.side && c0 < e.s + at + W / 2 + 0.6 && c1 > e.s + at - W / 2 - 0.6)) continue;
+        // (the street may bend away from under it, and the ground may drop)
+        if (corners(q).some((p) => { const v = near(p.x, p.z); return !v || Math.abs(v.d - v.r.hw - (D - e.r.hw)) > 0.7; }) || Math.abs(g(q.x + e.dx * W / 2, q.z + e.dz * W / 2) + g(q.x - e.dx * W / 2, q.z - e.dz * W / 2) - 2 * g(q.x, q.z)) > 0.12) continue;
+        const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q);
+      }
+    }
+  }
+  return out;
+}

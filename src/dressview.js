@@ -2,6 +2,7 @@
 // the ground as it slopes, and everything within a 64 m square is one mesh, so only the squares in view and near
 // enough to make out are drawn. The colours are in the corners: the caller brings the material (the buildings' trim).
 import * as THREE from '../vendor/three.module.min.js';
+import { stoopParts, KIT } from './dressing.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
@@ -47,10 +48,27 @@ function pen(T, q, ground) {
       face(Array.from({ length: 5 }, (_, j) => { const t = -j * 1.2566; return m.map((p, q2) => p + (u[q2] * Math.cos(t) + v[q2] * Math.sin(t)) * h); }), n, shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
     drum(x, y, z, r * 0.7, r * 0.75, shade(LEAF, 0.7 + 0.5 * k), 6, r); drum(x, y + r * 0.75, z, r, r * 0.7, shade(LEAF, 1 + 0.6 * k), 6, r * 0.45);
   };
-  return { box, drum, ring, bar, shrub, face };
+  // leaves alone, for a clipped hedge: near you they grow out of the plain box
+  const leaf = (x, y, z, r, k) => { const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]); };
+  return { box, drum, ring, bar, shrub, face, leaf };
 }
 
+const PALE = [0.62, 0.61, 0.57];
 const DRAW = {
+  // front doors and yards (gardens.js)
+  stoop(P, k, q) {
+    const c = k < 0.45 ? STONE : k < 0.75 ? q.col.map((v) => v * 0.8 + 0.04) : [0.3, 0.29, 0.27];
+    stoopParts(q).forEach((p, i) => { const [a, b, z0, z1] = p.box, w = Math.abs(b - a); P.box((a + b) / 2, 0, (z0 + z1) / 2, w, p.h, z1 - z0, i > 2 ? c : STONE.map((v) => v * (1 - 0.06 * i))); });
+    // a thin iron rail up one side of some
+    if (k > 0.6) { const x = (q.w || KIT.stoop.w) / 2 - 0.12, h = KIT.stoop.h + 0.1; for (const z of [-0.5, 0.05, 0.55]) P.box(x, h, z, 0.03, 0.62, 0.03, IRON); P.box(x, h + 0.62, 0.02, 0.045, 0.03, 1.2, IRON); }
+  },
+  gwall(P, k, q) { const c = k < 0.35 ? STONE : q.col; P.box(0, 0, 0, q.w, 0.46, 0.2, c.map((v) => v * 0.9)); P.box(0, 0.46, 0, q.w, 0.06, 0.24, STONE, { under: true }); },
+  hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.95)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.4, 0, 0.42, k); },
+  picket(P, k, q) {
+    const c = k < 0.7 ? PALE : WOOD, n = Math.max(3, Math.round(q.w / 0.17)); for (const y of [0.2, 0.62]) P.box(0, y, -0.02, q.w, 0.07, 0.03, c);
+    for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) * q.w, h = 0.82; P.face([[x - 0.045, 0.05, 0.012], [x + 0.045, 0.05, 0.012], [x + 0.045, h, 0.012], [x, h + 0.07, 0.012], [x - 0.045, h, 0.012]], [0, 0, 1], c); P.face([[x + 0.045, 0.05, -0.04], [x - 0.045, 0.05, -0.04], [x - 0.045, h, -0.04], [x, h + 0.07, -0.04], [x + 0.045, h, -0.04]], [0, 0, -1], c); }
+  },
+  path(P, k, q) { const n = Math.max(1, Math.round(q.d / 1.1)), c = k < 0.5 ? STONE : [0.33, 0.25, 0.2]; for (let i = 0; i < n; i++) { const z = ((i + 0.5) / n - 0.5) * q.d, y = 0.025, h = q.d / n / 2 - 0.02; P.face([[-0.55, y, z + h], [0.55, y, z + h], [0.55, y, z - h], [-0.55, y, z - h]], [0, 1, 0], c.map((v) => v * (0.92 + 0.16 * ((k * 37 * (i + 1)) % 1)))); } },
   cafe(P, k) {
     const cloth = pick(CLOTH, k * 7.3), chair = pick([IRON, WOOD, cloth], k * 13.1);
     P.drum(0, 0, 0, 0.2, 0.03, IRON, 8); P.box(0, 0.03, 0, 0.05, 0.68, 0.05, IRON); P.drum(0, 0.71, 0, 0.31, 0.03, k < 0.5 ? WOOD : STONE, 10);
@@ -112,7 +130,7 @@ export function dressTiles(items, ground = () => 0, part = 0, of = 1) {
   const by = new Map();
   for (const q of items) { if ((((Math.floor(q.x / TILE) + Math.floor(q.z / TILE) * 3) % of) + of) % of !== part) continue; const k = Math.floor(q.x / TILE) * 65536 + Math.floor(q.z / TILE); if (!by.has(k)) by.set(k, []); by.get(k).push(q); }
   return [...by.values()].map((list) => {
-    const T = newBatch(); let x = 0, z = 0; for (const q of list) { DRAW[q.t](pen(T, q, ground), q.k); x += q.x / list.length; z += q.z / list.length; }
+    const T = newBatch(); let x = 0, z = 0; for (const q of list) { DRAW[q.t](pen(T, q, ground), q.k, { w: KIT[q.t].w, d: KIT[q.t].d, col: STONE, ...q }); x += q.x / list.length; z += q.z / list.length; }
     return { x, z, n: list.length, T };
   });
 }
