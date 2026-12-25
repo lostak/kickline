@@ -927,15 +927,25 @@ function readInput(dt = 0) {
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
 let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
 const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
+// The story's own bus (story/storybus.js) is one of the cars while it is there. Under way it has the street to itself; parked,
+// or with street life off, it is one more car, or the only one.
+let coach = null, clear = false;
 function driveCars(dt, inp) {
   const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
+  coach = story && story.on ? story.bus(dt) : null;
+  if (coach && !(coach.parked && want)) {
+    if (!scene.traffic) scene.setTraffic(CARS.high + 1);
+    clear = true; if (folk && want) folk.step(dt, { t: Date.now(), riders: [], cars: [coach], focus: s.pos });
+    return meetStreet(dt, inp, [coach], folk && want ? folk.folk : []);
+  }
+  if (clear) { clear = false; if (tow) letGo(); if (cars) for (const c of cars.cars) c.grow = 0; else scene.setTraffic(0); }
   if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop') }); cars.level = L;
-    scene.setTraffic(CARS.high);
+    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
   // (people wait for the footpaths, which come with the neighbourhood)
@@ -962,6 +972,7 @@ function driveCars(dt, inp) {
 }
 // Draw the street, and what happens between it and you
 function meetStreet(dt, inp, C, F) {
+  if (coach && !C.includes(coach)) C = [coach, ...C];
   scene.drawPeople(F);
   scene.drawTraffic(C);
   sound.cars(loudness(C, s.pos));
@@ -1581,7 +1592,7 @@ addEventListener('hashchange', fromHash);
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m),
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), holding: () => tow && tow.car,
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });

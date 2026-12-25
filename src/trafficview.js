@@ -63,7 +63,7 @@ export class TrafficView {
       this.put(this.body, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); this.put(this.dark, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); if (own) { this.put(this.bus.body, B, q, 0, 0, g, g, g); this.put(this.bus.glass, B++, q, 0, 0, g, g, g); }
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
       this.put(this.shade, i, q, 0.025, 0, q.wid * 1.3 * g, 1, q.len * 1.14 * g);
-      if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, 4.4, 1, 9.4);
+      if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, q.parked ? 0 : 4.4, 1, q.parked ? 0 : 9.4);
       const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
       if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
       if (red > 0.02) { this.put(this.lamps, L, q, lamp[1], -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }

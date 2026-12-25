@@ -3,8 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from '../src/citystreets.js';
-import { track } from '../src/drive.js';
-import { rivalTime } from '../src/story/engine.js';
+import { lineOf, rivalTime } from '../src/story/engine.js';
 import { BOOK, CAST } from '../src/story/book.js';
 import { easeOf, tuned } from '../src/story/tune.js';
 import { solidHeights, ride } from './storybot.js';
@@ -16,7 +15,7 @@ for (const m of [...BOOK.missions, ...BOOK.jobs].map((q) => tuned(q, easeOf(q.id
   test(`${m.name}: ${st.text}`, () => {
     const last = i && m.stages[i - 1], c = CAST[last && last.type === 'talk' ? last.who : m.giver], home = c.when ? c.when.at(-1)[1] : c.at, before = last && last.zone, from = st.start || (before && { ...world.spot(before).start, speed: 0 }) || { x: home[0] + 2, z: home[1] + (m.giver === 'wen' ? 2 : 0), yaw: 0 };
     const r = ride(world, h, from, pts); assert.ok(r, 'got there'); if (process.env.TIMES) console.log(m.id, r.t.toFixed(1), r.slams);
-    const limit = st.time || rivalTime(track([st.start, ...st.pts.map(([x, z]) => ({ x, z }))]), st.rival.v), t = r.t + r.slams * (st.slip || 0);
+    const limit = st.time || rivalTime(lineOf(st), st.rival.v), t = r.t + r.slams * (st.slip || 0);
     assert.ok(t < limit * 0.94, `${t.toFixed(1)} s of ${limit.toFixed(1)}`);
     assert.ok(t > limit * 0.25, `not given away: ${t.toFixed(1)} s of ${limit.toFixed(1)}`);
     if (m.medals) assert.ok(t < m.medals[1] && m.medals[0] > r.t * 0.7, `silver by plain riding (${t.toFixed(1)}), gold ${m.medals[0]} within reach`);
