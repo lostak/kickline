@@ -10,6 +10,7 @@ import { decode } from '../src/mvt.js';
 import { wavePatch } from '../src/water.js';
 import { streetSide } from '../src/facade.js';
 import { TrafficView, LIFT } from '../src/trafficview.js';
+import { Scene3D } from '../src/render.js';
 import { PeopleView, FAR, HOP } from '../src/peopleview.js';
 
 const dice = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -98,4 +99,21 @@ test('people: right on the ground near you, and never more than a short step beh
   assert.ok(asked < 200 + 200 / 6, `${asked} looks at the ground`);
   V.update([far, near], h, eye); assert.ok(Math.abs(y(0) - far.x * 0.2) < 1e-5 && Math.abs(y(1) - near.x * 0.2) < 1e-5, 'somebody else in that place gets their own ground');
   far.x = 5; V.update([far], h, eye); assert.ok(Math.abs(y(0) - 1) < 1e-5, 'and at once when they come near');
+});
+
+test('ledges and steps: one mesh for each material, every box where it stood', () => {
+  const box = (x0, x1, z0, z1, h, mat) => ({ type: 'box', x0, x1, z0, z1, h, mat }), F = [box(0, 4, 1, 2, 0.4, 'concrete'), box(-9, -3, 5, 5.5, 0.9, 'step'), box(20, 26, -8, -6, 1.2, 'concrete'), { type: 'bank' }, box(1, 2, 30, 33, 0.3, 'no such')];
+  const L = new THREE.Group(); Scene3D.prototype.buildBoxes.call({ L, ao: null, world: { features: F } });
+  assert.equal(L.children.length, 2); assert.deepEqual(L.children.map((m) => m.geometry.index.count / 3), [36, 12]);
+  const [c, st] = L.children, P = c.geometry.attributes.position, N = c.geometry.attributes.normal; assert.ok(c.castShadow && c.receiveShadow && c.material !== st.material);
+  [F[0], F[2], F[4]].forEach((f, i) => {
+    const B = new THREE.Box3(); for (let k = i * 24; k < i * 24 + 24; k++) { B.expandByPoint(new THREE.Vector3().fromBufferAttribute(P, k)); assert.ok(Math.abs(Math.hypot(N.getX(k), N.getY(k), N.getZ(k)) - 1) < 1e-6); }
+    [[B.min.x, f.x0], [B.max.x, f.x1], [B.min.y, 0], [B.max.y, f.h], [B.min.z, f.z0], [B.max.z, f.z1]].forEach(([got, want]) => assert.ok(Math.abs(got - want) < 1e-5, `${got} for ${want}`));
+  });
+});
+
+test('the outlines round the spots are one drawing, four sides each', () => {
+  const L = new THREE.Group(); Scene3D.prototype.buildSpotMarks.call({ L, world: { spots: [{ bounds: [0, 10, 0, 5] }, { bounds: [-20, -12, 3, 9] }] } });
+  assert.equal(L.children.length, 1); const p = L.children[0].geometry.attributes.position; assert.equal(p.count, 16);
+  let len = 0; for (let i = 0; i < 16; i += 2) len += Math.hypot(p.getX(i) - p.getX(i + 1), p.getZ(i) - p.getZ(i + 1)); assert.equal(len, 30 + 28);
 });

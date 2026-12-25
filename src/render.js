@@ -1752,13 +1752,14 @@ export class Scene3D {
       step: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]), this.ao),
       deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
     };
+    // (every ledge and step of one material is one mesh: the app's city sent twenty-odd boxes one by one)
+    const by = new Map();
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(f.x1 - f.x0, f.h, f.z1 - f.z0), mats[f.mat] || mats.concrete);
-      m.position.set((f.x0 + f.x1) / 2, f.h / 2, (f.z0 + f.z1) / 2);
-      m.castShadow = m.receiveShadow = true;
-      this.L.add(m);
+      const mat = mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
+      by.get(mat).push(new THREE.BoxGeometry(f.x1 - f.x0, f.h, f.z1 - f.z0).translate((f.x0 + f.x1) / 2, f.h / 2, (f.z0 + f.z1) / 2));
     }
+    for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
   }
 
   buildRails() {
@@ -1908,11 +1909,12 @@ export class Scene3D {
   buildSpotMarks() {
     // glowing outline around each spot so they read on the map
     const mat = new THREE.LineBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0.5 });
+    const ends = [];
     for (const sp of this.world.spots) {
-      const [x0, x1, z0, z1] = sp.bounds;
-      const g = new THREE.BufferGeometry().setFromPoints([[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]].map(([x, z]) => new THREE.Vector3(x, 0.05, z)));
-      this.L.add(new THREE.Line(g, mat));
+      const [x0, x1, z0, z1] = sp.bounds, c = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, 0.05, z));
+      c.forEach((p, i) => ends.push(p, c[(i + 1) % 4]));
     }
+    if (ends.length) { const m = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ends), mat); m.name = 'spotMarks'; this.L.add(m); }
   }
 
   buildCity() {
