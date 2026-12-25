@@ -1,0 +1,146 @@
+// Buildings that look like where they are (src/region.js): which part of the world a park is in, and that its walls,
+// windows, balconies, roofs and heights are that place's own, not New York's.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as F from '../src/facade.js';
+import * as T from '../src/trim.js';
+import { climateOf, guessHeight, BUILT, CLIMATE_PALETTES } from '../src/region.js';
+import { surroundFromTiles } from '../src/surround.js';
+
+const rect = (x, z, w, d) => [{ x: x - w / 2, z: z - d / 2 }, { x: x + w / 2, z: z - d / 2 }, { x: x + w / 2, z: z + d / 2 }, { x: x - w / 2, z: z + d / 2 }];
+const L_SHAPE = [{ x: 0, z: 0 }, { x: 30, z: 0 }, { x: 30, z: 12 }, { x: 12, z: 12 }, { x: 12, z: 30 }, { x: 0, z: 30 }];
+const many = (n, f) => [...Array(n)].map((_, i) => f((i + 1) * 104729));
+// every face of a shape turns the way its normal says, so nothing is seen from its inside
+const facesOut = (M, what) => {
+  for (let i = 0; i < M.idx.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => M.pos.slice(M.idx[i + k] * 3, M.idx[i + k] * 3 + 3)), n = M.nor.slice(M.idx[i] * 3, M.idx[i] * 3 + 3);
+    const u = b.map((v, k) => v - a[k]), v = c.map((w, k) => w - a[k]), x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    assert.ok(x[0] * n[0] + x[1] * n[1] + x[2] * n[2] > 0, `${what}: face ${i / 3} is turned the wrong way, normal ${n}`);
+  }
+};
+
+test('every featured city is in the part of the world it should be', () => {
+  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], med: [[41.38, 2.17], [38.75, -9.1], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], euro: [[48.84, 2.38], [44.86, -0.55], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
+    oldbrick: [[51.51, -0.12], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [51.92, 4.47], [52.4, 4.89], [55.6, 13]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
+    dry: [[34.0, -118.5], [37.8, -122.4], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [-8.65, 115.1], [9.0, 38.75], [-33.9, 18.42], [19.3, -81.3]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
+  for (const [k, list] of Object.entries(at)) for (const [la, lo] of list) assert.equal(climateOf(la, lo), k, `${la}, ${lo}`);
+});
+
+test('each place is described in full: shares add up, windows and walls exist, colors are colors', () => {
+  for (const [k, B] of Object.entries(BUILT)) {
+    if (B.walls) for (const [w, list] of Object.entries(B.walls)) { assert.equal(list[list.length - 1][1], 1, `${k} ${w} ends at 1`); list.forEach(([m, to], i) => { assert.ok(m in F.MAT, m); assert.ok(to > (i ? list[i - 1][1] : 0)); }); }
+    if (B.rows) for (const n of [...B.rows.house, ...B.rows.mid]) assert.ok(n in F.ROW, n);
+    for (const s of ['escapes', 'hung', 'bands', 'mansard', 'chimneys']) assert.ok(B[s] >= 0 && B[s] <= 1, `${k}.${s}`);
+  }
+  for (const P of Object.values(CLIMATE_PALETTES)) for (const list of Object.values(P)) for (const c of list) assert.match(c, /^#[0-9a-f]{6}$/);
+});
+
+test('fire escapes and window air conditioners are a North American thing', () => {
+  const n = {};
+  for (const climate of Object.keys(BUILT)) {
+    const s = n[climate] = { esc: 0, ac: 0, bands: 0, shut: 0, brick: 0, mansard: 0 };
+    for (const id of many(250, (i) => i)) {
+      const b = { id, h: 14, pts: rect(0, 0, 18, 11), kind: 'apartments' }, look = F.buildingLook(b, climate), p = F.planWalls(b, look, {}), H = T.hangings(p, look, b, { climate });
+      s.esc += H.escapes.length ? 1 : 0; s.ac += H.ac.length ? 1 : 0; s.bands += T.bandBalconies(T.newTrim(), p, look, b, { climate }).length ? 1 : 0; s.shut += look.row === F.ROW.shutters ? 1 : 0; s.mansard += look.mansard ? 1 : 0;
+      const hsl = {}; look.col.getHSL(hsl); s.brick += look.mat === F.MAT.brick && hsl.h < 0.08 && hsl.s > 0.3 && hsl.l < 0.55 ? 1 : 0;
+      if (s.bands && T.hasBands(p, look, b, climate)) assert.equal(H.balconies.length, 0, 'one kind of balcony at a time');
+    }
+  }
+  for (const k of ['med', 'euro', 'oldbrick', 'asia', 'tropic', 'dry']) assert.equal(n[k].esc, 0, k); assert.ok(n.brick.esc > 80 && n.city.esc > 60);
+  assert.equal(n.euro.ac, 0); assert.equal(n.oldbrick.ac, 0); assert.ok(n.asia.ac > 30 && n.med.ac > 60 && n.brick.ac > 60);
+  assert.ok(n.asia.bands > 170, `Tokyo's blocks have a balcony on every floor: ${n.asia.bands}`); assert.equal(n.brick.bands, 0); assert.equal(n.city.bands, 0);
+  assert.ok(n.med.shut > 110, `shutters round the Mediterranean: ${n.med.shut}`); for (const k of ['brick', 'city', 'mixed', 'dry', 'asia', 'oldbrick']) assert.equal(n[k].shut, 0, k);
+  assert.ok(n.oldbrick.brick > 90, `London is brick: ${n.oldbrick.brick}`); for (const k of ['asia', 'med', 'euro', 'tropic', 'dry']) assert.equal(n[k].brick, 0, `red brick in ${k}`);
+  assert.ok(n.euro.mansard > 110); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && v.mansard).length, 0);
+});
+
+test('America is as it was: the same windows and walls as before other places got their own', () => {
+  for (const id of many(300, (i) => i)) for (const [style, kind, mat, rows] of [['mid', 'apartments', F.MAT.brick, ['pair', 'tall', 'factory']], ['mid', 'apartments', F.MAT.stucco, ['french', 'pair', 'ribbon']], ['house', 'house', F.MAT.boards, ['house-sash', 'house-wide']]])
+    for (const climate of ['mixed', 'brick', 'city', 'dry']) assert.ok(rows.includes(F.ROWS[F.rowOf(id, style, kind, mat, climate)].name));
+});
+
+test('shutters have room: folded back they fit between one window and the next', () => {
+  for (const id of many(400, (i) => i)) { const { bay, floor } = F.facadeRhythm(id), o = F.opening(F.ROW.shutters, bay, floor); assert.ok(2 * o.hw * 0.96 + 0.06 + o.hw * 1.0 <= bay / 2 + o.hw, `bay ${bay}, half window ${o.hw}`); assert.ok(o.hw + 0.03 + 0.96 * o.hw < bay / 2, 'never over the next bay'); }
+});
+
+test('a balcony along every floor: level with the floors, off the street, on open walls only, clear of each other in a corner', () => {
+  let seen = 0;
+  for (const id of many(120, (i) => i)) for (const pts of [rect(0, 0, 24, 12), L_SHAPE]) {
+    const b = { id, h: 16, pts, kind: 'apartments' }, look = F.buildingLook(b, 'asia'), p = F.planWalls(b, look, { ground: 2, blank: (m, e) => e.nz > 0.9 }), M = T.newTrim(), out = T.bandBalconies(M, p, look, b, { ground: 2, climate: 'asia' });
+    if (!T.hasBands(p, look, b, 'asia')) { assert.equal(out.length, 0); assert.equal(M.pos.length, 0); continue; }
+    if (out.length) seen++; facesOut(M, 'balcony');
+    for (const o of out) {
+      assert.ok(o.e.nz < 0.9, 'not into the neighbor'); assert.ok(o.y - 0.18 > 2 + 2.4, `${o.y - 2} m up: over head height`); const f = (o.y - 2 - p.base) / p.floor; assert.ok(Math.abs(f - Math.round(f)) < 1e-9 && f < p.floors);
+      assert.ok(o.s0 >= 0.1 && o.s1 <= o.e.l - 0.1);
+    }
+    // the slabs of one floor never run through each other
+    const box = (o) => { const c = [[o.s0, 0], [o.s1, 0], [o.s1, 1.25], [o.s0, 1.25]].map(([s, d]) => [o.e.a.x + o.e.tx * s + o.e.nx * d, o.e.a.z + o.e.tz * s + o.e.nz * d]); return [Math.min(...c.map((q) => q[0])), Math.max(...c.map((q) => q[0])), Math.min(...c.map((q) => q[1])), Math.max(...c.map((q) => q[1]))]; };
+    for (const o of out) for (const q of out) if (o !== q && o.y === q.y) { const A = box(o), B = box(q); assert.ok(A[1] < B[0] + 1e-6 || B[1] < A[0] + 1e-6 || A[3] < B[2] + 1e-6 || B[3] < A[2] + 1e-6, 'two balconies meet in a corner'); }
+  }
+  assert.ok(seen > 100, `${seen}`);
+});
+
+test('a Paris roof: steep sides that end at the building\'s height, a window in line with the ones below', () => {
+  let n = 0;
+  for (const id of many(80, (i) => i)) {
+    const b = { id, h: 18, pts: rect(0, 0, 22, 13), kind: 'apartments' }, look = F.buildingLook(b, 'euro'), ring = F.wallRing(b.pts); if (!look.mansard) continue; n++;
+    assert.ok(T.mansardFits(ring)); const p = F.planWalls(b, look, { roof: b.h - T.MANSARD }), M = T.newTrim(), R = T.mansardRoof(M, p, look, b.h - T.MANSARD); facesOut(M, 'mansard');
+    assert.equal(R.capY, 18); assert.ok(R.cap.every((q) => Math.abs(q.x) < 11 && Math.abs(q.z) < 6.5)); assert.ok(Math.max(...M.pos.filter((_, i) => i % 3 === 1)) <= 18 + 1e-9);
+    assert.ok(R.dormers.length >= 4 && R.dormers.length <= 16);
+    for (const d of R.dormers) assert.ok(p.quads.some((q) => q.row === look.row && Math.abs((d.x - q.a.x) * q.nx + (d.z - q.a.z) * q.nz) < 0.1 && Math.abs(((((q.u0 + Math.hypot(d.x - q.a.x, d.z - q.a.z) / q.bay) % 1) + 1) % 1) - 0.5) < 0.02), 'over a window');
+  }
+  assert.ok(n > 30); assert.ok(!T.mansardFits(F.wallRing(rect(0, 0, 2, 12))), 'no room on a sliver');
+  assert.ok(many(200, (id) => F.buildingLook({ id, h: 18, kind: 'apartments', roof: 'flat' }, 'euro').mansard).every((v) => !v), 'the map says flat: flat');
+});
+
+test('chimneys stand on the ridge, over the roof, inside the walls', () => {
+  let n = 0;
+  for (const id of many(100, (i) => i)) {
+    const b = { id, h: 7, pts: rect(0, 0, 12, 8), kind: 'house' }, slope = T.pitchedRoof(F.wallRing(b.pts), 7), M = T.newTrim(), C = T.chimneys(M, slope, b, 'oldbrick'); if (C.length) { n++; facesOut(M, 'chimney'); }
+    for (const c of C) { assert.ok(Math.abs(c.z) < 0.01 && Math.abs(c.x) < 6 - 0.3, `${c.x}, ${c.z}`); assert.ok(c.y > slope.ridge && c.y < slope.ridge + 1.5); }
+    assert.equal(T.chimneys(T.newTrim(), slope, b, 'asia').length, 0);
+  }
+  assert.ok(n > 80, `${n} of 100 in London`); assert.equal(T.chimneys(T.newTrim(), null, { id: 1 }, 'oldbrick').length, 0);
+});
+
+test('a terrace: the ridge runs on from house to house, a lone house has it the long way', () => {
+  const ring = F.wallRing(rect(0, 0, 5, 9)), b = { id: 7, h: 7, pts: ring }, l = { id: 8, h: 7, pts: rect(-5.1, 0, 5, 9) }, r = { id: 9, h: 7, pts: rect(5.1, 0, 5, 9) };
+  const E = F.planWalls(b, F.buildingLook(b), {}).edges, against = F.neighbours([b, l, r])(b), party = E.map((e) => against({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e));
+  assert.equal(party.filter(Boolean).length, 2);
+  const row = T.pitchedRoof(ring, 7, 0.32, party), alone = T.pitchedRoof(ring, 7, 0.32, party.map(() => false));
+  for (const g of row.gables) assert.ok(Math.abs(Math.abs(g.apex.x) - 2.5) < 1e-9 && Math.abs(g.apex.z) < 1e-9, 'gables on the shared walls'); for (const g of alone.gables) assert.ok(Math.abs(Math.abs(g.apex.z) - 4.5) < 1e-9);
+  const n = (c) => many(300, (id) => F.buildingLook({ id, h: 10, kind: 'yes' }, c).pitched).filter(Boolean).length;
+  assert.ok(n('oldbrick') > 220 && n('med') > 90 && n('med') < 180); for (const c of ['brick', 'city', 'mixed', 'dry']) assert.equal(n(c), 0, c);
+});
+
+test('an L-shaped house: a roof over the house, a lower one over its wing running into it, nothing left open', () => {
+  const inside = (x, z, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].z > z) !== (P[j].z > z) && x < ((P[j].x - P[i].x) * (z - P[i].z)) / (P[j].z - P[i].z) + P[i].x) c = !c; return c; };
+  // the roof's height over a point: the highest slope there
+  const over = (R, x, z) => Math.max(-Infinity, ...R.tris.map(([a, b, c]) => { const k = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z), u = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / k, v = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / k; return u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9 ? -Infinity : a.y + u * (b.y - a.y) + v * (c.y - a.y); }));
+  let n = 0;
+  for (const [W, D, w, d] of [[12, 8, 5, 6], [6, 8, 3, 5], [14, 9, 8, 3], [5, 9, 2.5, 4]]) for (const flip of [1, -1]) for (const turn of [0, 0.4, 2]) {
+    const c = Math.cos(turn), s = Math.sin(turn), pts = [[0, 0], [W, 0], [W, D], [w, D], [w, D + d], [0, D + d]].map(([x, z]) => ({ x: (x * c - z * s) * flip, z: x * s + z * c })), ring = F.wallRing(pts), cut = T.splitL(ring), R = T.pitchedRoof(ring, 6);
+    assert.ok(cut, `${W}x${D}`); const area = (q) => Math.abs(q.reduce((t, p, i) => { const r = q[(i + 1) % q.length]; return t + p.x * r.z - r.x * p.z; }, 0)) / 2; assert.ok(Math.abs(area(cut.main) + area(cut.wing) - area(ring)) < 1e-6, 'the two make the whole'); assert.ok(area(cut.main) >= area(cut.wing));
+    if (!R.gables.length) continue; n++; assert.equal(R.gables.length, 3); assert.ok(R.gables.every((g) => g.apex.y <= R.ridge + 1e-9));
+    for (let i = 0; i < 400; i++) { const x = (((i * 7.31) % 1) * 30 - 15), z = (((i * 3.77) % 1) * 30 - 15); if (inside(x, z, ring)) assert.ok(over(R, x, z) > 5.95, `open to the sky at ${x}, ${z}`); }
+    for (const p of R.tris.flat()) assert.ok(inside(p.x, p.z, ring) || Math.min(...ring.map((q, i) => { const r = ring[(i + 1) % 6], l = Math.hypot(r.x - q.x, r.z - q.z), t = Math.max(0, Math.min(1, ((p.x - q.x) * (r.x - q.x) + (p.z - q.z) * (r.z - q.z)) / (l * l))); return Math.hypot(q.x + (r.x - q.x) * t - p.x, q.z + (r.z - q.z) * t - p.z); })) < 0.5, 'no further out than its overhang');
+  }
+  assert.ok(n >= 18, `${n}`); assert.equal(T.splitL([...Array(6)].map((_, i) => ({ x: Math.cos(i), z: -Math.sin(i) }))), null, 'a hexagon is no L');
+});
+
+test('a height nobody mapped is guessed for the place and the size, whole storeys, always the same for a building', () => {
+  const list = (kind, area, c) => many(400, (id) => guessHeight(kind, area, id, c)), avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  assert.ok(avg(list('yes', 300, 'med')) > avg(list('yes', 300, 'tropic')) + 6, 'Barcelona stands taller than Bali');
+  const bali = list('yes', 90, 'tropic'); assert.ok(bali.every((h) => h > 3.8 && h < 8), 'one or two storeys'); assert.ok(new Set(bali.map((h) => h > 6)).size === 2);
+  assert.ok(list('apartments', 100, 'mixed').every((h) => h > 10)); assert.ok(list('garage', 20, 'brick').every((h) => h < 4)); assert.ok(list('house', 500, 'med').every((h) => h < 8)); assert.ok(list('warehouse', 2000, 'asia').every((h) => h < 8));
+  for (const c of Object.keys(BUILT)) for (const area of [50, 300, 3000]) { const a = list('yes', area, c); assert.deepEqual(a, list('yes', area, c)); assert.ok(Math.min(...a) > 3.8 && Math.max(...a) < 28, `${c} ${area}`); const shares = a.filter((h) => h < avg(a)).length / a.length; assert.ok(shares > 0.2 && shares < 0.8, `${c} ${area}: a street is not all one height`); }
+});
+
+test('far off: a building nobody measured (5 m in the tiles) gets a guess, a measured one its own height, a mapped color stays', () => {
+  const frame = { toGeo: () => ({ lat: 35.6, lon: 139.7 }), toLocal: (lat, lon) => ({ x: (lon - 139.7) * 90000, z: (lat - 35.6) * -111000 }) }, E = 4096, z = 14, n = 2 ** z;
+  const X = ((139.7 + 180) / 360) * n, Y = ((1 - Math.asinh(Math.tan((35.6 * Math.PI) / 180)) / Math.PI) / 2) * n, x = Math.floor(X), y = Math.floor(Y), ox = Math.round((X - x) * E), oy = Math.round((Y - y) * E);
+  const sq = (i) => { const a = ox + (i - 10) * 60, b = oy, s = 30; return [[[a, b], [a + s, b], [a + s, b + s], [a, b + s], [a, b]]]; };
+  const f = (i, props) => ({ type: 3, props, rings: sq(i) }), out = surroundFromTiles([{ x, y, z, layers: { building: { extent: E, features: [...Array(20)].map((_, i) => f(i, i % 2 ? { render_height: 5 } : { render_height: 23, colour: '#aa3311' })) } } }], frame, { R: 3000 });
+  assert.ok(out.length > 8); const known = out.filter((b) => b.own), rest = out.filter((b) => !b.own); assert.ok(known.length && rest.length); assert.ok(known.every((b) => b.h === 23 && b.colour === '#aa3311')); assert.ok(rest.every((b) => b.h !== 5 && b.h > 6)); assert.ok(new Set(rest.map((b) => b.h)).size > 1);
+  assert.ok(CLIMATE_PALETTES.asia.apartments.includes(F.wallColor(rest[0].id, 14, 'asia')));
+});

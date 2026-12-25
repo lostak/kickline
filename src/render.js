@@ -22,12 +22,12 @@ import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
-import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft } from './drive.js';
 import { footing } from './dressing.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
-import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
@@ -1084,10 +1084,11 @@ export class Scene3D {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let y0 = Infinity;
       for (const p of ring) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
-      const roof = y0 + b.h, look = buildingLook(b, geo.climate);
-      const slope = look.pitched ? pitchedRoof(ring, roof) : null, para = slope ? 0 : parapetOf(b, { ...look, pitched: false });
-      const plan = planWalls(b, look, { ground: y0, roof, para, blank: b.far ? null : against(b), street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
-      pushPlan(W, plan.quads, look, b.id);
+      const look = buildingLook(b, geo.climate), steep = look.mansard && !b.far && mansardFits(ring), roof = y0 + b.h - (steep ? MANSARD : 0);
+      const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
+      let slope = look.pitched ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep ? 0 : parapetOf(b, { ...look, pitched: false });
+      const plan = planWalls(b, look, { ground: y0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
+      pushPlan(W, plan.quads, look, b.id); if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) chimneys(T, slope, b, geo.climate);
       const col = photo ? white : slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col);
@@ -1098,7 +1099,7 @@ export class Scene3D {
         crownEdge(T, plan, look, b, roof, para, !!b.far);
       }
       if (b.far) continue;
-      shopLedge(T, plan); awnings(T, plan, b);
+      shopLedge(T, plan); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: y0, climate: geo.climate });
       const H = hangings(plan, look, b, { ground: y0, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
@@ -1173,8 +1174,8 @@ export class Scene3D {
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
-      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
-      const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat) }, top = g0 + b.h;
+      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
+      const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
       const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });
       for (const q of plan.quads) q.door = 255;
       pushPlan(P.walls, plan.quads, look, b.id);

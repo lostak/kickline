@@ -15,7 +15,7 @@ const geo = (x, z) => { const g = f0.toGeo(x, z); return { lat: g.lat, lon: g.lo
 const box = (x0, z0, x1, z1) => [geo(x0, z0), geo(x1, z0), geo(x1, z1), geo(x0, z1), geo(x0, z0)];
 const openBox = (x0, z0, x1, z1) => box(x0, z0, x1, z1).slice(0, 4);
 
-test('building heights: height tag (capped at 200 m), levels x 3.2 + 1, small building types 5 m, otherwise 10 m', () => {
+test('building heights: height tag (capped at 200 m), levels x 3.2 + 1, otherwise a fair guess for its kind and place', () => {
   const ring = box(-25, -15, 25, 15);
   const b = (id, tags, x) => ({ type: 'way', id, tags: { building: 'yes', ...tags }, geometry: box(x, 60, x + 12, 72) });
   const around = [
@@ -25,7 +25,8 @@ test('building heights: height tag (capped at 200 m), levels x 3.2 + 1, small bu
   ];
   const lv = assembleLevel({ id: 'way/1', name: 'Heights', lat: LAT, lon: LON, ring, parkTags: {}, around, terrain: null, lidar: null });
   const h = Object.fromEntries(lv.buildings.map((x) => [x.id, Math.round(x.h * 1e9) / 1e9]));
-  assert.deepEqual(h, { 1: 12.5, 2: 13.8, 3: 5, 4: 10, 5: 200, 6: 7.4, 7: 10.6 });
+  assert.ok(h[3] >= 2.8 && h[3] <= 3.8, `a garage is one low storey (${h[3]})`); assert.ok(h[4] > 9 && h[4] < 21, `apartments are three storeys or more (${h[4]})`);
+  delete h[3]; delete h[4]; assert.deepEqual(h, { 1: 12.5, 2: 13.8, 5: 200, 6: 7.4, 7: 10.6 });
 });
 
 test('terrain: flat inside the park, real ground (relative to the park) past a 12 m smoothstep', () => {

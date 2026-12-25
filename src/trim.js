@@ -2,6 +2,7 @@
 // conditioners, rooftop gear, eaves and chimneys. Worked out as plain numbers from the wall plan (facade.js),
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
 import { MAT, ROW, FLAG, HEAD, SHOP_H, pick, opening } from './facade.js';
+import { builtIn } from './region.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
 export { newTrim };
@@ -92,14 +93,102 @@ export function eaves(T, plan, look, roof) {
   sweep(T, plan.ring, [[0.0, roof - 0.16], [0.24, roof - 0.12], [0.24, roof + 0.02], [0.0, roof + 0.05]], [0.66, 0.64, 0.58]);
 }
 
+const low0 = (plan) => (plan.base ? 0 : 1);
+export const hasBands = (plan, look, b, climate) => look.style === 'mid' && look.kind !== 'office' && look.kind !== 'civic' && plan.floors >= 3 && plan.ring.length <= 16 && pick(b.id, 20) < builtIn(climate).bands;
+// A balcony along every floor of the long sides: a slab, a parapet and a board between one flat and the next. Returns
+// [{ e, s0, s1, y }]: the wall it runs on, from where to where along it, and the height of its floor.
+export function bandBalconies(T, plan, look, b, { ground = 0, climate = 'mixed' } = {}) {
+  const out = []; if (!hasBands(plan, look, b, climate)) return out;
+  const n = plan.edges.length, D = 1.25, UP = 1.08, SLAB = 0.18, longest = Math.max(...plan.edges.map((e) => e.l)), c = look.col, t = pick(b.id, 21);
+  const face = t < 0.45 ? [c.r * 0.96, c.g * 0.96, c.b * 0.95] : t < 0.75 ? [0.34, 0.40, 0.42] : [0.62, 0.60, 0.56], slab = [0.50, 0.49, 0.46], board = [0.66, 0.65, 0.61];
+  plan.edges.forEach((e, i) => {
+    if (e.blank || e.l < 6 || e.l < longest * 0.55) return;
+    // (in a corner of the building it stops short of the other wall's balcony)
+    const p = plan.edges[(i + n - 1) % n], q = plan.edges[(i + 1) % n];
+    const a0 = p.tx * e.nx + p.tz * e.nz < -0.1 ? D + 0.2 : 0.12, a1 = q.tx * e.nx + q.tz * e.nz > 0.1 ? e.l - D - 0.2 : e.l - 0.12; if (a1 - a0 < 4) return;
+    const at = (s, d, y) => [e.a.x + e.tx * s + e.nx * d, y, e.a.z + e.tz * s + e.nz * d], N = [e.nx, 0, e.nz], I = [-e.nx, 0, -e.nz], L = [-e.tx, 0, -e.tz], R = [e.tx, 0, e.tz];
+    const flats = Math.max(1, Math.round((a1 - a0) / 6.4));
+    for (let f = low0(plan); f < plan.floors; f++) {
+      const y = ground + plan.base + f * plan.floor, y0 = y - SLAB, y1 = y + UP;
+      quad(T, [at(a0, D, y0), at(a1, D, y0), at(a1, D, y + 0.05), at(a0, D, y + 0.05)], N, slab);
+      quad(T, [at(a0, D, y + 0.05), at(a1, D, y + 0.05), at(a1, D, y1), at(a0, D, y1)], N, face);
+      quad(T, [at(a0, 0, y0), at(a1, 0, y0), at(a1, D, y0), at(a0, D, y0)], [0, -1, 0], slab);
+      quad(T, [at(a0, D, y), at(a1, D, y), at(a1, 0, y), at(a0, 0, y)], [0, 1, 0], slab);
+      quad(T, [at(a1, D - 0.1, y), at(a0, D - 0.1, y), at(a0, D - 0.1, y1), at(a1, D - 0.1, y1)], I, face);
+      quad(T, [at(a0, D, y1), at(a1, D, y1), at(a1, D - 0.1, y1), at(a0, D - 0.1, y1)], [0, 1, 0], [0.45, 0.45, 0.44]);
+      quad(T, [at(a0, 0, y0), at(a0, D, y0), at(a0, D, y1), at(a0, 0, y1)], L, face);
+      quad(T, [at(a1, D, y0), at(a1, 0, y0), at(a1, 0, y1), at(a1, D, y1)], R, face);
+      for (let k = 1; k < flats; k++) {
+        const s = a0 + ((a1 - a0) * k) / flats, h = y + Math.min(2.1, plan.floor - 0.4);
+        quad(T, [at(s, 0, y), at(s, D - 0.1, y), at(s, D - 0.1, h), at(s, 0, h)], L, board); quad(T, [at(s, D - 0.1, y), at(s, 0, y), at(s, 0, h), at(s, D - 0.1, h)], R, board);
+      }
+      out.push({ e, s0: a0, s1: a1, y });
+    }
+  });
+  return out;
+}
+
+// A Paris roof: steep zinc sides with a window in line with every other one below, nearly flat on top. top: where the
+// walls end, MANSARD metres under the roof line. Same answer as pitchedRoof (its sides go to T), plus dormers: [{ x, y, z, yaw }].
+export const MANSARD = 2.6;
+const IN = 0.95;
+export function mansardFits(ring) {
+  const n = ring.length, I = offsetRing(ring, -IN);
+  return n >= 3 && n <= 16 && ring.every((p, i) => { const j = (i + 1) % n, q = ring[j], x = q.x - p.x, z = q.z - p.z; return (I[j].x - I[i].x) * x + (I[j].z - I[i].z) * z > 0.3 * (x * x + z * z); });
+}
+export function mansardRoof(T, plan, look, top) {
+  const ring = plan.ring, I = offsetRing(ring, -IN), dormers = [], zinc = [0.17, 0.185, 0.20], pale = [0.60, 0.57, 0.49];
+  sweep(T, ring, [[0.0, top], [-IN, top + MANSARD]], zinc);
+  sweep(T, ring, [[0.0, top - 0.5], [0.08, top - 0.46], [0.12, top - 0.2], [0.42, top - 0.12], [0.42, top + 0.04], [0.0, top + 0.1]], pale);
+  for (const q of plan.quads) {
+    if (q.flags & FLAG.blank || q.row !== look.row || (plan.base && q.flags & FLAG.ground)) continue;
+    const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, W = 0.62, H = 1.75, D = (IN * (H + 0.1)) / MANSARD, at = (s, d, y) => [a.x + tx * s + q.nx * d, y, a.z + tz * s + q.nz * d];
+    for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) {
+      const s = (k + 0.5 - q.u0) * q.bay; if (((k % 2) + 2) % 2 || s < W + IN + 0.1 || s > l - W - IN - 0.1 || dormers.length >= 16) continue;
+      const o = -0.06, y0 = top + 0.1, y1 = y0 + H, N = [q.nx, 0, q.nz];
+      quad(T, [at(s - W, o, y0), at(s + W, o, y0), at(s + W, o, y1), at(s - W, o, y1)], N, pale);
+      quad(T, [at(s - W + 0.16, o + 0.012, y0 + 0.22), at(s + W - 0.16, o + 0.012, y0 + 0.22), at(s + W - 0.16, o + 0.012, y1 - 0.2), at(s - W + 0.16, o + 0.012, y1 - 0.2)], N, [0.035, 0.045, 0.055]);
+      quad(T, [at(s - 0.025, o + 0.02, y0 + 0.22), at(s + 0.025, o + 0.02, y0 + 0.22), at(s + 0.025, o + 0.02, y1 - 0.2), at(s - 0.025, o + 0.02, y1 - 0.2)], N, pale);
+      quad(T, [at(s - W - 0.06, o + 0.08, y1), at(s + W + 0.06, o + 0.08, y1), at(s + W + 0.06, -D, y1 + 0.06), at(s - W - 0.06, -D, y1 + 0.06)], [0, 1, 0], zinc);
+      quad(T, [at(s - W - 0.06, o + 0.08, y1 - 0.1), at(s + W + 0.06, o + 0.08, y1 - 0.1), at(s + W + 0.06, o + 0.08, y1), at(s - W - 0.06, o + 0.08, y1)], N, zinc);
+      quad(T, [at(s - W, -D, y0), at(s - W, o, y0), at(s - W, o, y1), at(s - W, -D, y1)], [-tx, 0, -tz], zinc); quad(T, [at(s + W, o, y0), at(s + W, -D, y0), at(s + W, -D, y1), at(s + W, o, y1)], [tx, 0, tz], zinc);
+      const m = at(s, o, y0); dormers.push({ x: m[0], y: y0, z: m[2], yaw: Math.atan2(q.nx, q.nz) });
+    }
+  }
+  return { tris: [], gables: [], cap: I, capY: top + MANSARD, ridge: top + MANSARD, dormers };
+}
+
+// Brick chimneys with their pots, by one end of a ridge or both. Returns [{ x, y, z }], y the top of the stack.
+export function chimneys(T, slope, b, climate = 'mixed') {
+  const out = []; if (!slope || slope.gables.length < 2 || pick(b.id, 22) >= builtIn(climate).chimneys) return out;
+  const [g, h] = slope.gables.map((q) => q.apex), l = Math.hypot(h.x - g.x, h.z - g.z); if (l < 4) return out;
+  const tx = (h.x - g.x) / l, tz = (h.z - g.z) / l, t = pick(b.id, 23), col = stackCol(b, t), y1 = g.y + 0.95, y0 = g.y - 0.9, both = l > 9 && t < 0.5;
+  for (const s of both ? [0.55, l - 0.55] : [t < 0.75 ? 0.55 : l - 0.55]) {
+    const cx = g.x + tx * s, cz = g.z + tz * s; block(T, cx, cz, tx, tz, 0.32, 0.5, y0, y1, col); block(T, cx, cz, tx, tz, 0.38, 0.56, y1 - 0.2, y1 - 0.08, col.map((v) => v * 0.85));
+    for (const k of [-0.24, 0.24]) block(T, cx - tz * k, cz + tx * k, tx, tz, 0.1, 0.1, y1, y1 + 0.34, [0.42, 0.17, 0.09]);
+    out.push({ x: cx, y: y1, z: cz });
+  }
+  return out;
+}
+const stackCol = (b, t) => (t * 7) % 1 < 0.7 ? [0.26, 0.12, 0.08] : [0.40, 0.36, 0.30];
+// an upright box: half its width along (tx, tz), half its depth across; no underside
+function block(T, x, z, tx, tz, w, d, y0, y1, c) {
+  const at = (s, o, y) => [x + tx * s - tz * o, y, z + tz * s + tx * o];
+  quad(T, [at(w, d, y0), at(w, -d, y0), at(w, -d, y1), at(w, d, y1)], [tx, 0, tz], c); quad(T, [at(-w, -d, y0), at(-w, d, y0), at(-w, d, y1), at(-w, -d, y1)], [-tx, 0, -tz], c);
+  quad(T, [at(-w, d, y0), at(w, d, y0), at(w, d, y1), at(-w, d, y1)], [-tz, 0, tx], c); quad(T, [at(w, -d, y0), at(-w, -d, y0), at(-w, -d, y1), at(w, -d, y1)], [tz, 0, -tx], c);
+  quad(T, [at(-w, d, y1), at(w, d, y1), at(w, -d, y1), at(-w, -d, y1)], [0, 1, 0], c);
+}
+
 // Things that hang on windows. Every spot is a real opening of the plan: middle of a bay, on a floor.
 // Returns { ac, escapes, balconies }: each { x, y, z, yaw } (yaw turns +z to face out of the wall), y as given below.
 export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) {
   const out = { ac: [], escapes: [], balconies: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
-  const esc = climate !== 'dry' && look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < 0.7;
-  const balc = !esc && look.style === 'mid' && (look.row === ROW.french || look.row === ROW.ribbon) && pick(b.id, 10) < (climate === 'dry' ? 0.75 : 0.5);
+  const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);
+  const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes;
+  const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && tall && pick(b.id, 10) < B.hung;
+  const rows = plan.floors - low0(plan), paris = B.mansard > 0;                                                  // (Paris: a balcony right across the second floor and the top one)
   for (const q of plan.quads) {
     if (q.flags & FLAG.blank || q.row !== look.row || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, yaw = Math.atan2(q.nx, q.nz), o = opening(q.row, q.bay, F);
@@ -108,8 +197,11 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
     if (esc && spots.length >= 2 && l >= 7 && !seenEsc.size) { stair = Math.floor(spots.length / 2); seenEsc.add(q); for (let f = low; f < plan.floors; f++) out.escapes.push(at(spots[stair][1], f, F / 2 - o.hh - 0.12)); }
-    if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if ((i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });
-    if (!balc && (look.row === ROW.pair || look.row === ROW.tall || look.row === ROW['house-sash'])) spots.forEach(([k, s], i) => {
+    if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if (paris || (i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) if (!paris || rows < 4 || f === low + 1 || f === plan.floors - 1) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });
+    if (B.ac === 'wall' && !banded) spots.forEach(([k, s], i) => {                                                // the outdoor half, on the wall below the window
+      for (let f = low; f < plan.floors; f++) if ((!balc || (i + (b.id % 2)) % 2) && pick(b.id * 13 + k * 101 + f, 11) < 0.12) out.ac.push(at(s, f, Math.max(0.05, F / 2 - o.hh - 0.3)));
+    });
+    if (B.ac === 'window' && !balc && (look.row === ROW.pair || look.row === ROW.tall || look.row === ROW['house-sash'])) spots.forEach(([k, s], i) => {
       for (let f = low; f < plan.floors; f++) if (Math.abs(i - stair) > 1 && pick(b.id * 13 + k * 101 + f, 11) < 0.09) out.ac.push(at(s, f, F / 2 - o.hh + 0.21));
     });
   }
@@ -177,17 +269,44 @@ export function clearOf(plan, x, z, r) {
   return inside;
 }
 
+const V = (p, y) => ({ x: p.x, y, z: p.z }), len = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// two slopes over four corners, the ridge along the first wall and the third, a gable on the other two
+function gableRoof([a, b, c, d], top, over) {
+  const short = (len(b, c) + len(d, a)) / 2, rh = Math.min(3.4, Math.max(1.2, short * 0.36)), drop = (rh / (short / 2)) * over;      // the slope carries on past the wall
+  const mid = (p, q) => ({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }), gA = V(mid(d, a), top + rh), gB = V(mid(b, c), top + rh);
+  const [A, B, C, D] = offsetRing([a, b, c, d], over).map((p) => V(p, top - drop)), rA = V(mid(D, A), top + rh + 0.04), rB = V(mid(B, C), top + rh + 0.04);
+  return { tris: [[A, B, rB], [A, rB, rA], [C, D, rA], [C, rA, rB]], gables: [{ a: b, c, y0: top, apex: gB }, { a: d, c: a, y0: top, apex: gA }], ridge: top + rh };
+}
+// An L of six corners as a main house and a wing: { main, wing, party }, the wing's last side the one they share.
+// Of the two ways to cut it, the one whose main part has the neighbors, else the bigger one. null: not that kind of outline.
+export function splitL(ring, party = null) {
+  const n = 6, turn = (i) => { const p = ring[(i + n - 1) % n], q = ring[i], r = ring[(i + 1) % n]; return (q.x - p.x) * (r.z - q.z) - (q.z - p.z) * (r.x - q.x); };
+  const inward = ring.map((_, i) => i).filter((i) => turn(i) > 0); if (inward.length !== 1) return null;
+  const at = (k) => ring[(inward[0] + k) % n], by = (k) => !!(party && party[(inward[0] + k) % n]), P = [0, 1, 2, 3, 4, 5].map(at);
+  for (let k = 0; k < n; k++) { const p = P[k], q = P[(k + 1) % n], r = P[(k + 2) % n], l = len(p, q) * len(q, r); if (!l || Math.abs((q.x - p.x) * (r.x - q.x) + (q.z - p.z) * (r.z - q.z)) > 0.2 * l) return null; }      // (square corners only)
+  const meet = (p, q, r, s) => { const ux = q.x - p.x, uz = q.z - p.z, vx = s.x - r.x, vz = s.z - r.z, k = ux * vz - uz * vx, t = ((r.x - p.x) * vz - (r.z - p.z) * vx) / k; return { x: p.x + ux * t, z: p.z + uz * t }; };
+  const X = meet(P[5], P[0], P[2], P[3]), Y = meet(P[1], P[0], P[3], P[4]), area = (q) => len(q[0], q[1]) * len(q[1], q[2]);
+  const cuts = [{ main: [X, P[3], P[4], P[5]], wing: [P[0], P[1], P[2], X], party: [by(2), by(3), by(4), false] }, { main: [P[1], P[2], P[3], Y], wing: [Y, P[4], P[5], P[0]], party: [by(1), by(2), by(3), false] }];
+  const both = (c) => ((c.party[0] && c.party[2]) || c.party[1] ? 1e6 : 0) + area(c.main);
+  const best = both(cuts[0]) >= both(cuts[1]) ? cuts[0] : cuts[1];
+  return len(best.wing[1], best.wing[2]) < 1.5 || len(best.wing[0], best.wing[1]) < 0.8 ? null : best;
+}
+
 // A pitched roof over the ring: a ridge along the long side with gable ends and an overhang on four-cornered
-// houses, slopes up to a smaller flat top on other outlines that have the room, null where neither fits.
+// houses, two of those on an L, slopes up to a smaller flat top on other outlines that have the room, null where neither fits.
+// party: which walls stand against a neighbor; in a terrace the ridge runs on from house to house.
 // { tris: [[p, p, p]], gables: [{ a, c, y0, apex }], ridge } (p: { x, y, z }).
-export function pitchedRoof(ring, top, over = 0.32) {
-  const n = ring.length, V = (p, y) => ({ x: p.x, y, z: p.z }), len = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export function pitchedRoof(ring, top, over = 0.32, party = null) {
+  const n = ring.length;
   if (n === 4) {
-    const [a, b, c, d] = len(ring[0], ring[1]) + len(ring[2], ring[3]) >= len(ring[1], ring[2]) + len(ring[3], ring[0]) ? ring : [ring[1], ring[2], ring[3], ring[0]];
-    const short = (len(b, c) + len(d, a)) / 2, rh = Math.min(3.4, Math.max(1.2, short * 0.36)), drop = (rh / (short / 2)) * over;      // the slope carries on past the wall
-    const mid = (p, q) => ({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }), gA = V(mid(d, a), top + rh), gB = V(mid(b, c), top + rh);
-    const [A, B, C, D] = offsetRing([a, b, c, d], over).map((p) => V(p, top - drop)), rA = V(mid(D, A), top + rh + 0.04), rB = V(mid(B, C), top + rh + 0.04);
-    return { tris: [[A, B, rB], [A, rB, rA], [C, D, rA], [C, rA, rB]], gables: [{ a: b, c, y0: top, apex: gB }, { a: d, c: a, y0: top, apex: gA }], ridge: top + rh };
+    const ends = party && (party[1] || party[3]) !== (party[0] || party[2]) ? !!(party[1] || party[3]) : len(ring[0], ring[1]) + len(ring[2], ring[3]) >= len(ring[1], ring[2]) + len(ring[3], ring[0]);
+    return gableRoof(ends ? ring : [ring[1], ring[2], ring[3], ring[0]], top, over);
+  }
+  const L = n === 6 && splitL(ring, party); if (L) {
+    // the wing's ridge carries on into the main roof, which hides its inner end
+    const R = pitchedRoof(L.main, top, over, L.party), [a, b, c, d] = L.wing, l = len(a, b) || 1, deep = Math.min(len(L.main[0], L.main[1]), len(L.main[1], L.main[2])) / 2, ex = ((a.x - b.x) / l) * deep, ez = ((a.z - b.z) / l) * deep;
+    const W = gableRoof([{ x: a.x + ex, z: a.z + ez }, b, c, { x: d.x + ex, z: d.z + ez }], top, over);
+    if (W.ridge <= R.ridge + 1e-6) return { tris: [...R.tris, ...W.tris], gables: [...R.gables, W.gables[0]], ridge: R.ridge };
   }
   let near = Infinity; for (let i = 0; i < n; i++) near = Math.min(near, len(ring[i], ring[(i + 1) % n]));
   if (n < 3 || n > 16) return null;

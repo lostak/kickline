@@ -6,6 +6,7 @@
 import { NOISE2, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { BLANK, madeUp, stockOf } from './shops.js';
+import { CLIMATE_PALETTES, builtIn } from './region.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -18,27 +19,6 @@ const PALETTES = {
   industrial: ['#a9adb0', '#8f9aa3', '#b8b2a3', '#9fa59a', '#c2c0b8', '#7d8a96'],
   garage: ['#b5b0a6', '#c9c3b6', '#a9a49a'],
 };
-// Regional wall colours (place.js climateOf) where OSM gives no colour: stucco country isn't brick red.
-const CLIMATE_PALETTES = {
-  dry: {
-    house: ['#ece6d8', '#f2eee4', '#e3d6bd', '#d9c7a6', '#eadfca', '#cfd5d2', '#e8d2bd', '#f4f1ea', '#d6cdb8', '#e2c9a8', '#dcc5a0', '#b7c2b2', '#a9bac0'],
-    apartments: ['#d6bf99', '#b4c0b6', '#e9e3d4', '#ded2bb', '#d4c6ac', '#efe9dc', '#cdc5b4', '#e3d9c4', '#d8cbb2', '#c9cfcc'],
-    shop: ['#efe9dd', '#e0d6c2', '#d6ccb8', '#c8bfae', '#ebe3d1'],
-    civic: ['#e4dac6', '#d6c4a4', '#cdbb9a', '#efe7d6'],
-  },
-  brick: {
-    house: ['#9e5a45', '#a8674f', '#8f4f3e', '#b07a62', '#e8e3d8', '#c9c2b2', '#7f4a3c', '#b8866c', '#dcd6c8'],
-    apartments: ['#9a573f', '#8a4a38', '#a5644c', '#7d4537', '#b0735a', '#94634f', '#c4a68c'],
-    shop: ['#a0614a', '#8d5442', '#c9bba5', '#b9876d', '#dcd3c2'],
-    civic: ['#9a5b44', '#a86b52', '#8d5240', '#c4a07e'],
-  },
-  // Kickline City: an old downtown, no two neighbours alike
-  city: {
-    shop: ['#8f6455', '#d9cdb4', '#75524a', '#c2a988', '#93a19f', '#9d6a58', '#e2dac9', '#7a858e', '#a48c71', '#80584e', '#c9beab', '#68746a'],
-    apartments: ['#8d6152', '#c4b096', '#775248', '#9a7160', '#d2c6b0', '#8a7060', '#b08d70', '#6a4b43', '#a9a091', '#a47a66'],
-    office: ['#b9b4a8', '#8f979e', '#cfc6b4', '#a3988a', '#7d868d', '#c2b8a4'],
-  },
-};
 export const BAY = 3.2, SHOP_H = 4.2, SHOP_BAY = 5.2;
 export const HEAD = 0.45;                                 // wall kept clear of windows under the roof line
 const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn less than this read as one front
@@ -46,7 +26,7 @@ const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn les
 // What a front looks like. One row per kind; a wall's row number goes to the shader, which reads the same table.
 //   hw/hh: half the opening's width and height, as a share of the bay and floor, and at most in metres
 //   nx/ny: panes across and up; bar: half the width of the bars between them; set: how far the glass sits back
-//   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white)
+//   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white); shut: wooden shutters
 export const ROWS = [
   { name: 'house-sash', kind: 0, hw: [0.27, 0.52], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1 },
   { name: 'house-wide', kind: 0, hw: [0.35, 0.9], hh: [0.25, 0.66], nx: 3, ny: 1, bar: 0.03, set: 0.10, ledge: 1, trim: 1 },
@@ -61,6 +41,10 @@ export const ROWS = [
   { name: 'shop', kind: 2, hw: [0.45, 9], hh: [0.29, 9], nx: 3, ny: 1, bar: 0.035, set: 0.3, ledge: 0, trim: 0 },
   { name: 'industrial', kind: 3, hw: [0.4, 1.3], hh: [0.16, 0.5], nx: 4, ny: 1, bar: 0.025, set: 0.08, ledge: 0, trim: 0.1 },
   { name: 'garage', kind: 4, hw: [0.42, 2.4], hh: [0.4, 1.1], nx: 1, ny: 4, bar: 0.012, set: 0.12, ledge: 0, trim: 1 },
+  { name: 'casement', kind: 0, hw: [0.23, 0.6], hh: [0.33, 1.02], nx: 2, ny: 3, bar: 0.026, set: 0.18, ledge: 1, trim: 1 },
+  { name: 'small-panes', kind: 0, hw: [0.21, 0.52], hh: [0.32, 0.98], nx: 3, ny: 4, bar: 0.014, set: 0.12, ledge: 1, trim: 1 },
+  { name: 'shutters', kind: 0, hw: [0.17, 0.52], hh: [0.35, 1.1], nx: 2, ny: 3, bar: 0.025, set: 0.2, ledge: 0, trim: 0.7, shut: 1 },
+  { name: 'sliding', kind: 0, hw: [0.4, 1.3], hh: [0.34, 1.05], nx: 2, ny: 1, bar: 0.028, set: 0.09, ledge: 0, trim: 0.35 },
 ];
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
@@ -78,13 +62,15 @@ export function tintFor(style, hex) {
   const c = hex && hex.isColor ? hex.clone() : new THREE.Color(hex);
   return style === 'tower' ? c.lerp(GLASS, 0.45) : c;
 }
+const paletteOf = (kind, h, climate) => { const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind; return (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE; };
+// the color of a building the map says nothing about, here
+export const wallColor = (id, h, climate) => { const pal = paletteOf('yes', h, climate); return pal[(((id || 0) * 2654435761) >>> 0) % pal.length]; };
 export function buildingLook(b, climate = 'mixed') {
   const kind = b.kind || 'yes', h = b.h, hash = ((b.id || 0) * 2654435761) >>> 0;
   let style = styleOf(h);
   if (kind === 'industrial' && h < 45) style = 'industrial';
   else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
-  const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind;
-  const pal = (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE;
+  const pal = paletteOf(kind, h, climate);
   let col = null;
   const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);
@@ -95,24 +81,28 @@ export function buildingLook(b, climate = 'mixed') {
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
   const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office'));
   const mat = wallMat(b.id, style, kind, paint, climate);
-  return { style, col, shopfront, pitched, kind, mat, row: rowOf(b.id, style, kind, mat) };
+  const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
+  const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
+  return { style, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate) };
 }
 // brick is a colour before it is anything else: red-brown walls are brick, pale ones what the region builds with
 export function wallMat(id, style, kind, col, climate = 'mixed') {
-  const q = pick(id, 1), c = {}; col.getHSL(c, THREE.SRGBColorSpace);
+  const q = pick(id, 1), c = {}, B = builtIn(climate); col.getHSL(c, THREE.SRGBColorSpace);
   if (style === 'industrial') return q < 0.65 ? MAT.metal : q < 0.85 ? MAT.concrete : MAT.stucco;
   if (style === 'tower') return MAT.concrete;
-  if (climate === 'dry') return q < 0.88 ? MAT.stucco : MAT.concrete;
-  if ((c.h < 0.09 || c.h > 0.96) && c.s > 0.17 && c.l < 0.62) return MAT.brick;
+  if (B.red && (c.h < 0.09 || c.h > 0.96) && c.s > 0.17 && c.l < 0.62) return MAT.brick;
+  if (B.walls) { const w = B.walls[kind === 'office' || kind === 'civic' ? 'work' : style === 'house' ? 'house' : 'mid']; return MAT[w.find(([, to]) => q < to)[0]]; }
+  const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
   if (style === 'house') return kind === 'shop' || kind === 'office' ? (q < 0.45 ? MAT.stucco : MAT.brick) : q < 0.6 ? MAT.boards : q < 0.85 ? MAT.stucco : MAT.brick;
   if (kind === 'office' || kind === 'civic') return q < 0.5 ? MAT.stone : MAT.concrete;
   return q < 0.35 ? MAT.stone : q < 0.7 ? MAT.stucco : MAT.brick;                       // (painted brick)
 }
-export function rowOf(id, style, kind, mat) {
+export function rowOf(id, style, kind, mat, climate = 'mixed') {
   const q = pick(id, 2), from = (...rows) => ROW[rows[Math.floor(q * rows.length)]];
   if (kind === 'garage') return ROW.garage;
   if (style === 'industrial') return ROW.industrial;
   if (style === 'tower') return from('curtain', 'curtain', 'bands', 'fins');
+  const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
   if (style === 'house') return kind === 'shop' || kind === 'office' ? from('pair', 'tall') : from('house-sash', 'house-sash', 'house-wide');
   if (kind === 'office') return mat === MAT.concrete ? ROW.ribbon : from('tall', 'pair', 'ribbon');
   if (mat === MAT.brick) return from('pair', 'tall', 'tall', 'pair', 'factory');
@@ -405,6 +395,7 @@ export const FACADE_AVG_BRIGHT = 0.775;
 export const FACADE_AVG_ON = 0.36 * FACADE_AVG_BRIGHT;
 export const FACADE_ROOM = 0.24;                    // what the bars, blinds, furniture and far corners leave of a lit window's light
 
+export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
 attribute vec4 aFa; attribute vec4 aFb; attribute vec4 aFc;
@@ -412,12 +403,12 @@ flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varyin
 varying vec3 vFv; varying vec2 vFuv;
 const vec4 ROW_A[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.hw[0], r.hw[1], r.hh[0], r.hh[1]].map(f2)})`).join(', ')});
 const vec4 ROW_B[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.nx, r.ny, r.bar, r.set].map(f2)})`).join(', ')});
-const vec3 ROW_C[${ROWS.length}] = vec3[${ROWS.length}](${ROWS.map((r) => `vec3(${[r.kind, r.ledge, r.trim].map(f2)})`).join(', ')});
+const vec4 ROW_C[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.kind, r.ledge, r.trim, r.shut || 0].map(f2)})`).join(', ')});
 `;
 const VERT_BODY = `#include <begin_vertex>
   { int r = int(aFa.x + 0.5); vec2 sz = aFb.xy / 32.0;
     vFa = vec4(ROW_C[r].x + 0.5 * ROW_C[r].y, aFa.yzw); vFb = vec4(sz, aFb.zw); vFc = vec4(aFc.rgb * aFc.rgb, aFc.a);
-    vFw = vec4(min(ROW_A[r].x * sz.x, ROW_A[r].y), min(ROW_A[r].z * sz.y, ROW_A[r].w), ROW_B[r].w, ROW_C[r].z); vFx = vec4(ROW_B[r].xyz, 0.0);
+    vFw = vec4(min(ROW_A[r].x * sz.x, ROW_A[r].y), min(ROW_A[r].z * sz.y, ROW_A[r].w), ROW_B[r].w, ROW_C[r].z); vFx = vec4(ROW_B[r].xyz, ROW_C[r].w);
     vec3 n = mat3(modelMatrix) * normal; vFt = normalize(vec2(n.z, -n.x));
     vFuv = uv; vFv = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; }`;
 const FRAG_HEAD = `
@@ -609,6 +600,12 @@ const FRAG_COLOR = `
     float kPatch = mix(1.0, 0.6 + 0.8 * fH(floor(kCell / vec2(5.0, 2.0)) + kSeed * 83.0), smoothstep(2.0, 5.0, kPx * 2.0));
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;
     vec3 kC = kCol, kG = kGlow; float kGl = 0.0;
+    // shutters: folded back against the wall either side, or closed over the glass
+    float kShutR = kShop > 0.5 || kDoor > 0.5 ? 0.0 : vFx.w, kClosed = kShutR * step(kR2, ${f2(SHUT_CLOSED)}); vec3 kLeaf = vec3(0.0);
+    if (kShutR > 0.5) {
+      float h = fract(kSeed * 13.7); kLeaf = h < 0.3 ? vec3(0.045, 0.11, 0.075) : h < 0.5 ? vec3(0.12, 0.062, 0.03) : h < 0.68 ? vec3(0.13, 0.19, 0.23) : h < 0.84 ? vec3(0.42, 0.41, 0.36) : vec3(0.16, 0.22, 0.17);
+      kFarGlow *= 1.0 - ${f2(SHUT_CLOSED)};
+    }
     if (kNear > 0.0) {
       // stone over and under the opening, and the shade it throws
       if (kLedge > 0.5 && kDoor < 0.5) {
@@ -620,7 +617,13 @@ const FRAG_COLOR = `
         if (vFw.w > 0.9) kC = mix(kC, kTrim, fBox(kQ, kO + 0.09, kFw) * (1.0 - sill));       // a painted surround
       }
       float open_ = fBox(kQ, kO, kFw);
-      if (open_ > 0.0) {
+      if (kShutR > 0.5) {
+        float lw = kO.x * 0.48, x = kClosed > 0.5 ? abs(kQ.x) - kO.x * 0.5 : abs(kQ.x) - kO.x - lw - 0.03; lw = kClosed > 0.5 ? kO.x * 0.49 : lw;
+        float leaf = fBox(vec2(x, kQ.y), vec2(lw, kO.y), kFw), in_ = fBox(vec2(x, abs(kQ.y) - kO.y * 0.5), vec2(lw - 0.05, kO.y * 0.5 - 0.05), kFw), sl = fract(kQ.y * 13.0);
+        kC *= 1.0 - 0.35 * fBox(vec2(x, kQ.y) + vec2(-0.03, 0.06), vec2(lw, kO.y) + 0.02, kFw + 0.05);      // its shadow on the wall
+        kC = mix(kC, kLeaf * (0.85 + 0.3 * kWea) * (1.0 - in_ * mix(0.22, 0.5 * smoothstep(0.75, 0.2, sl), step(kFw.y, 0.035))), leaf); kBump *= 1.0 - leaf; kRough = mix(kRough, 0.65, leaf);
+      }
+      if (open_ > 0.0 && kClosed < 0.5) {
         vec2 q = kQ + kS * kSet; vec3 in3; float gl = 0.0; vec3 em = vec3(0.0);
         float seen = fBox(q, kO, kFw);                                     // past the sides of the opening: its reveal
         vec3 rev = (kShop > 0.5 ? kTrim : mix(kWall, vFc.rgb, 0.5)) * (q.y > kO.y ? 0.28 : q.y < -kO.y ? 0.95 : 0.52);
@@ -661,6 +664,7 @@ const FRAG_COLOR = `
     }
     if (kKind != 2.0 || kNear > 0.0) {
       vec3 farC = kRoll > 0.5 || kO.x < 0.01 ? kC : mix(kCol, kTint * 0.9 + 0.012, kShare);
+      if (kShutR > 0.5) { farC = mix(kCol, kTint * 0.9 + 0.012, kShare * ${f2(1 - SHUT_CLOSED)}); farC += (kLeaf * 0.8 - kCol) * kShare * ${f2(SHUT_CLOSED + (1 - SHUT_CLOSED) * 0.96)}; kShare *= ${f2(1 - SHUT_CLOSED)}; }
       kCol = mix(farC, kC, kNear); kGlow = mix(kFarGlow, kG, kNear); kGlass = mix(kShare, kGl, kNear);
     } else { kCol = mix(kCol, vec3(0.05), kShare); kGlow = kFarGlow; kGlass = kShare; }
   }

@@ -1,6 +1,7 @@
 // The neighbourhood past the roamable circle: real building footprints and heights from OpenFreeMap
 // vector tiles (OpenStreetMap data, free, no key), out to about a kilometre. Scenery only, no collision.
 import { decode, ringArea } from './mvt.js';
+import { climateOf, guessHeight } from './region.js';
 import { lonToPx, latToPx, pxToLon, pxToLat } from './geo.js';
 
 export const TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -23,7 +24,7 @@ function polyAreaXZ(p) { let a = 0; for (let i = 0, j = p.length - 1; i < p.leng
 // Pure: decoded tiles -> buildings in the local frame.
 // skip(cx, cz) says which footprints the level already has (with collision). max caps the count, nearest first.
 export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6000 }) {
-  const list = [];
+  const list = [], mid = frame.toGeo(0, 0), climate = climateOf(mid.lat, mid.lon);
   for (const t of tiles) {
     const L = t.layers && t.layers.building; if (!L) continue;
     const E = L.extent;
@@ -49,8 +50,9 @@ export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6
         if (d > R || skip(cx, cz)) continue;
         if (d > R * 0.6 && area < 40 && h < 8) continue;                  // far sheds and garages: not worth the triangles
         const id = hash(Math.round(cx * 7) ^ Math.round(cz * 13) * 31);
-        const colour = typeof f.props.colour === 'string' && /^#[0-9a-f]{6}$/i.test(f.props.colour) && f.props.colour.toLowerCase() !== '#000000' ? f.props.colour : PALETTE[id % PALETTE.length];
-        list.push({ pts, h: Math.min(400, h), h0: Math.min(h0, h - 1), colour, d, id });
+        const own = typeof f.props.colour === 'string' && /^#[0-9a-f]{6}$/i.test(f.props.colour) && f.props.colour.toLowerCase() !== '#000000', colour = own ? f.props.colour : PALETTE[id % PALETTE.length];
+        const tall = h === 5 && !h0 ? guessHeight(area < 40 ? 'shed' : 'yes', area, id, climate) : h;       // (5 m is what the tiles say when nobody has measured it)
+        list.push({ pts, h: Math.min(400, tall), h0: Math.min(h0, h - 1), colour, own, d, id });
       }
     }
   }
