@@ -59,7 +59,7 @@ try {
     const before = { ...k.prog.d.pockets }; k.s.pos.x = p.center[0]; k.s.pos.z = p.center[1]; k.s.vel.x = k.s.vel.z = 0; await frame(); await frame(); await frame();
     return { before, found: { ...k.prog.d.pockets }, said: said(), hud: document.getElementById('hSpot').textContent, drawn: !!k.scene.L.getObjectByName('pocket') || k.scene.townSteps.length > 0 };
   });
-  assert.deepEqual(F.before, {}); assert.deepEqual(F.found, { 'red-curb': 1 }); assert.match(F.said, /Found Red Curb Lot · 1 of 8/); assert.equal(F.hud, 'Red Curb Lot'); assert.ok(F.drawn, 'drawn');
+  assert.deepEqual(F.before, {}); assert.deepEqual(F.found, { 'red-curb': 1 }); assert.match(F.said, /Found Red Curb Lot · 1 of 9/); assert.equal(F.hud, 'Red Curb Lot'); assert.ok(F.drawn, 'drawn');
 
   await play('titan-mega');
   const T = await page.evaluate(() => {
