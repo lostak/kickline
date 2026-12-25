@@ -23,6 +23,7 @@ import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, escapeShape, balconyShape, acShape } from './trim.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
@@ -710,11 +711,11 @@ export class Scene3D {
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
-    this.isCity = !level.geo; this.climate = level.geo ? level.geo.climate : 'city';
+    this.isCity = !level.geo; this.climate = level.geo ? level.geo.climate : 'city'; this.tankTown = !!level.geo && isTankTown(level.lat, level.lon);
     this.setMood(level.geo ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
       this.buildGeoGround(level.geo);
-      this.buildBuildings(level.geo);
+      this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo);
       this.buildRoads(level.geo);
       this.buildBridges(level.geo);
       this.buildRailways(level.geo);
@@ -1073,7 +1074,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [];
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [];
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4], white = [1, 1, 1];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     for (const b of geo.buildings) {
@@ -1097,7 +1098,8 @@ export class Scene3D {
       shopLedge(T, plan); awnings(T, plan, b);
       const H = hangings(plan, look, b, { ground: y0, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
-      if (!slope) for (const q of roofGear(b, plan, roof)) gear.push(q);
+      const tank = !slope && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
+      if (!slope) for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) gear.push(q);
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
@@ -1112,7 +1114,14 @@ export class Scene3D {
     const rm = new THREE.Mesh(roofGeometry(roofs), new THREE.MeshStandardMaterial({ ...(photo ? { map: this.imageryTex(photo.canvas, 8) } : { vertexColors: true }), roughness: 0.9, side: THREE.DoubleSide }));
     rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
-    this.buildHung(hung, gear);
+    this.buildHung(hung, gear); this.buildTanks(tanks);
+  }
+  // Water tanks on roofs (tanks.js): one shape, a shade and a size for each. far: past the park, no more than an outline
+  buildTanks(list, far = false) {
+    if (!list.length) return; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), low = this.settings && this.settings.quality === 'low';
+    const M = new THREE.InstancedMesh(trimGeometry(tankShape(far || low)), trimMaterial(), list.length); M.name = far ? 'farTanks' : 'tanks';
+    list.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), s.setScalar(o.s))); M.setColorAt(i, c.setScalar(0.75 + 0.6 * o.tone)); });
+    M.castShadow = !far; M.receiveShadow = !far; this.L.add(M);
   }
 
   // Fire escapes, balconies, window air conditioners and rooftop units: one shape each, repeated
@@ -1155,7 +1164,7 @@ export class Scene3D {
     // eight pie slices, so the camera only draws the part of the city it is looking at
     const SECT = 8, slice = (x, z) => Math.min(SECT - 1, Math.floor(((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * SECT));
     const parts = [...Array(SECT)].map(() => ({ walls: newWalls(), roofs: newRoofs() }));
-    const uvOf = S.imagery ? S.imagery.uv : (x, z) => [x / 20, z / 20];
+    const uvOf = S.imagery ? S.imagery.uv : (x, z) => [x / 20, z / 20], tanks = [];
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
@@ -1167,9 +1176,12 @@ export class Scene3D {
       const col = [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];
       try {
         const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
-        if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else pushFlat(P.roofs, ring, top, uvOf, col);
+        if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
+          pushFlat(P.roofs, ring, top, uvOf, col); const t = this.tankTown && Math.hypot(ring[0].x, ring[0].z) < TANK.reach ? tankOn(b, ring, top) : null; if (t) tanks.push(t);
+        }
       } catch (e) { /* bad footprint */ }
     }
+    this.buildTanks(tanks.sort((a, b) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z).slice(0, TANK.most), true);
     let rt = null;
     if (S.imagery) rt = this.imageryTex(S.imagery.canvas, 4);
     const roofMat = new THREE.MeshStandardMaterial(rt ? { map: rt, roughness: 0.9, side: THREE.DoubleSide } : { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
@@ -2028,24 +2040,11 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all);
-    this.buildBuildings({ buildings: all, crowns: R.crowns, climate: 'city', imagery: null, roads: this.townWays });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, climate: 'city', imagery: null, roads: this.townWays, tanks: true });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
       this.L.add(M);
-    }
-    if (R.tanks.length) {
-      const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9 }), metal = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.6, metalness: 0.5 });
-      const barrel = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), wood, R.tanks.length);
-      const cap = new THREE.InstancedMesh(new THREE.ConeGeometry(1.08, 1, 14), metal, R.tanks.length);
-      const legs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.08, 1, 5), metal, R.tanks.length * 4);
-      R.tanks.forEach(([x, y, z, rad, th], i) => {
-        const lift = 1.8, y0 = y - 2.2 + lift;
-        m.compose(new THREE.Vector3(x, y0 + th / 2, z), new THREE.Quaternion(), new THREE.Vector3(rad, th, rad)); barrel.setMatrixAt(i, m);
-        m.compose(new THREE.Vector3(x, y0 + th + 0.45, z), new THREE.Quaternion(), new THREE.Vector3(rad, 0.9, rad)); cap.setMatrixAt(i, m);
-        [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, c], k) => { m.compose(new THREE.Vector3(x + a * rad * 0.7, y0 - lift / 2, z + c * rad * 0.7), new THREE.Quaternion(), new THREE.Vector3(1, lift, 1)); legs.setMatrixAt(i * 4 + k, m); });
-      });
-      barrel.castShadow = cap.castShadow = true; this.L.add(barrel, cap, legs);
     }
     if (this.townLit) return;                        // (its own street lamps: buildTown)
     // street lamps along the main avenues

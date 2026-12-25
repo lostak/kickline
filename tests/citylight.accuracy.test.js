@@ -92,7 +92,7 @@ test('city buildings: same seeded layout, never on a spot, real footprints and r
     assert.ok(Math.abs(y - sy / 2 - owner.h) < 1e-9, 'on the roof, not floating or sunk');
     assert.ok(Math.abs(x - owner.x) + sx / 2 <= owner.sx / 2 && Math.abs(z - owner.z) + sz / 2 <= owner.sz / 2, 'inside the parapet');
   }
-  assert.ok(R.tanks.length > 3 && R.crowns.length > 3, `tanks ${R.tanks.length} crowns ${R.crowns.length}`);
+  assert.ok(R.crowns.length > 3, `crowns ${R.crowns.length}`);
   for (const c of R.crowns) assert.ok(a.ring.concat(a.near).some((o) => o.h >= 70 && Math.abs(o.x - c[0]) < 1e-9), 'crowns only on tall towers');
 });
 
