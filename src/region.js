@@ -86,25 +86,25 @@ export const CLIMATE_PALETTES = {
 //   escapes: fire escapes on brick blocks; hung: single balconies under tall windows; bands: a balcony along every floor
 //   ac: 'window' in the opening, 'wall' the outdoor half of one under it, or null; mansard: steep zinc roofs with dormers
 //   gabled: pitched roofs on blocks of up to four storeys (houses have them everywhere); chimneys: on pitched roofs
-const NORTH_AMERICA = { red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
+const NORTH_AMERICA = { shed: 0.75, red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
 export const BUILT = {
   mixed: { ...NORTH_AMERICA, chimneys: 0.35 },
   brick: { ...NORTH_AMERICA, chimneys: 0.5 },
   city: { ...NORTH_AMERICA, chimneys: 0.5 },
   dry: { ...NORTH_AMERICA, red: false, escapes: 0, hung: 0.75, chimneys: 0, walls: { house: [['stucco', 0.88], ['concrete', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
-  med: { red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
+  med: { shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['stucco', 1]] },
     rows: { house: ['shutters', 'shutters', 'pair'], mid: ['shutters', 'french', 'shutters', 'french', 'shutters'] } },
-  euro: { red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6,
+  euro: { shed: 0.15, red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.6], ['stone', 1]], work: [['stone', 0.7], ['concrete', 1]] },
     rows: { house: ['casement', 'shutters', 'casement'], mid: ['casement', 'french', 'casement', 'shutters'] } },
-  oldbrick: { red: true, escapes: 0, hung: 0, bands: 0.12, ac: null, mansard: 0, gabled: 0.85, chimneys: 0.9,
+  oldbrick: { shed: 0.35, red: true, escapes: 0, hung: 0, bands: 0.12, ac: null, mansard: 0, gabled: 0.85, chimneys: 0.9,
     walls: { house: [['brick', 0.5], ['stucco', 1]], mid: [['brick', 0.6], ['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['concrete', 1]] },
     rows: { house: ['small-panes', 'casement'], mid: ['small-panes', 'small-panes', 'casement', 'pair'] } },
-  asia: { red: true, escapes: 0, hung: 0, bands: 0.8, ac: 'wall', mansard: 0, gabled: 0.1, chimneys: 0,
+  asia: { shed: 0.3, red: true, escapes: 0, hung: 0, bands: 0.8, ac: 'wall', mansard: 0, gabled: 0.1, chimneys: 0,
     walls: { house: [['stucco', 0.75], ['metal', 0.85], ['brick', 1]], mid: [['brick', 0.55], ['concrete', 0.8], ['stucco', 1]], work: [['brick', 0.4], ['concrete', 1]] },   // (brick in a pale color is tile)
     rows: { house: ['sliding', 'house-wide'], mid: ['sliding', 'sliding', 'ribbon'] } },
-  tropic: { red: false, escapes: 0, hung: 0.35, bands: 0.4, ac: 'wall', mansard: 0, gabled: 0.15, chimneys: 0,
+  tropic: { shed: 0.2, red: false, escapes: 0, hung: 0.35, bands: 0.4, ac: 'wall', mansard: 0, gabled: 0.15, chimneys: 0,
     walls: { house: [['stucco', 0.92], ['brick', 1]], mid: [['stucco', 0.75], ['concrete', 1]], work: [['concrete', 0.6], ['stucco', 1]] },
     rows: { house: ['pair', 'shutters', 'sliding'], mid: ['sliding', 'pair', 'sliding', 'shutters'] } },
 };

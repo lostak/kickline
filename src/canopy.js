@@ -124,12 +124,14 @@ export function makeBlocker({ polys = [], segs = [], cell = 8 }) {
   for (const s of segs) {
     add(Math.min(s.a.x, s.b.x) - s.pad, Math.min(s.a.z, s.b.z) - s.pad, Math.max(s.a.x, s.b.x) + s.pad, Math.max(s.a.z, s.b.z) + s.pad, { s });
   }
+  let at = NaN, list = null;          // (asked for a point and then the one beside it: mostly the same square)
   return (x, z) => {
-    for (const it of grid.get(Math.floor(x / cell) * 65536 + Math.floor(z / cell)) || []) {
+    const k = Math.floor(x / cell) * 65536 + Math.floor(z / cell); if (k !== at) { at = k; list = grid.get(k) || null; }
+    if (list) for (const it of list) {
       if (it.p) { if (inPoly(x, z, it.p)) return true; continue; }
       const { a, b, pad } = it.s, abx = b.x - a.x, abz = b.z - a.z;
-      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
-      if (Math.hypot(x - a.x - abx * t, z - a.z - abz * t) < pad) return true;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1))), dx = x - a.x - abx * t, dz = z - a.z - abz * t;
+      if (pad > 0 && dx * dx + dz * dz < pad * pad) return true;
     }
     return false;
   };

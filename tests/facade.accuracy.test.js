@@ -191,7 +191,7 @@ test('Kickline City: many kinds of front, shop fronts on its streets, a varied s
 });
 
 test('one draw for all the walls, one for the mouldings, and a budget for the rest', () => {
-  const ctx = { world: { base: () => 0 }, settings: { quality: 'medium' }, L: { kids: [], add(...o) { this.kids.push(...o); } }, buildHung: Scene3D.prototype.buildHung, buildTanks: Scene3D.prototype.buildTanks };
+  const ctx = { world: { base: () => 0 }, settings: { quality: 'medium' }, L: { kids: [], add(...o) { this.kids.push(...o); } }, buildHung: Scene3D.prototype.buildHung, buildTanks: Scene3D.prototype.buildTanks, buildCranes: Scene3D.prototype.buildCranes, swingCranes: Scene3D.prototype.swingCranes };
   const buildings = [...Array(480)].map((_, i) => ({ id: i * 7919 + 1, h: 5 + (i % 30), kind: ['yes', 'shop', 'apartments', 'house'][i % 4], pts: rect((i % 24) * 22, Math.floor(i / 24) * 20, 12, 11) }));
   Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick' });
   const by = Object.fromEntries(ctx.L.kids.map((m) => [m.name, (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1)]));

@@ -7,12 +7,15 @@ import { builtIn } from './region.js';
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
 export { newTrim };
 
-function quad(T, p, n, c) {
+export function quad(T, p, n, c) {
   const o = T.pos.length / 3;
   for (const q of p) { T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); }
   T.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
 }
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+
+// Is this wall the one with the scaffolding on (works.js)? Nothing else hangs on it then
+export const behindWorks = (b, e) => !!(b.works && b.works.nx * e.nx + b.works.nz * e.nz > 0.999 && Math.abs((e.a.x - b.works.a[0]) * e.nx + (e.a.z - b.works.a[1]) * e.nz) < 0.1);
 
 // The ring pushed out by d metres (negative: in), corners mitred, sharp ones held back
 export function offsetRing(ring, d) {
@@ -67,10 +70,10 @@ export function shopLedge(T, plan) {
 // A tall building's way in: a steel and glass canopy over the doors, its two rods up to the wall, and the ledge over the
 // hall's glass. Returns how many. (planWalls says where the doors are, on a wall long enough to hold them)
 export const CANOPY = { half: 2.3, out: 1.9, y: 3.02, thick: 0.2 };
-export function entrances(T, plan) {
+export function entrances(T, plan, b = {}) {
   let count = 0;
   for (const q of plan.quads) {
-    if (q.row !== ROW.lobby || q.flags & FLAG.blank) continue;
+    if (q.row !== ROW.lobby || q.flags & FLAG.blank || behindWorks(b, q)) continue;
     const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, at = (s, d, y) => [q.a.x + tx * s + q.nx * d, y, q.a.z + tz * s + q.nz * d];
     quad(T, [at(0, 0.12, q.y1 - 0.16), at(l, 0.12, q.y1 - 0.16), at(l, 0.12, q.y1 + 0.1), at(0, 0.12, q.y1 + 0.1)], [q.nx, 0, q.nz], STEEL); quad(T, [at(0, 0.12, q.y1 + 0.1), at(l, 0.12, q.y1 + 0.1), at(l, 0, q.y1 + 0.1), at(0, 0, q.y1 + 0.1)], [0, 1, 0], STEEL); quad(T, [at(0, 0, q.y1 - 0.16), at(l, 0, q.y1 - 0.16), at(l, 0.12, q.y1 - 0.16), at(0, 0.12, q.y1 - 0.16)], [0, -1, 0], STEEL);
     const m = (q.door + 0.5 - q.u0) * q.bay, { half, out, y, thick } = CANOPY; if (!(q.flags & FLAG.door) || m < half + 0.1 || m > l - half - 0.1) continue;
@@ -87,7 +90,7 @@ const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.55,
 export function awnings(T, plan, b) {
   let count = 0;
   for (const u of plan.units) {
-    const { e, bay, bays } = u; if (u.at !== 0 || bays * bay > e.l + 0.05) continue;      // (straight fronts only)
+    const { e, bay, bays } = u; if (behindWorks(b, e) || u.at !== 0 || bays * bay > e.l + 0.05) continue;      // (straight fronts only)
     for (let i = 0; i < bays; i++) {
       const q = pick(b.id * 31 + i, 6); if (q > 0.42) continue;
       const cloth = CLOTH[Math.floor(pick(b.id * 31 + i, 7) * CLOTH.length)], striped = pick(b.id * 31 + i, 8) < 0.45;
@@ -120,7 +123,7 @@ export function bandBalconies(T, plan, look, b, { ground = 0, climate = 'mixed' 
   const n = plan.edges.length, D = 1.25, UP = 1.08, SLAB = 0.18, longest = Math.max(...plan.edges.map((e) => e.l)), c = look.col, t = pick(b.id, 21);
   const face = t < 0.45 ? [c.r * 0.96, c.g * 0.96, c.b * 0.95] : t < 0.75 ? [0.34, 0.40, 0.42] : [0.62, 0.60, 0.56], slab = [0.50, 0.49, 0.46], board = [0.66, 0.65, 0.61];
   plan.edges.forEach((e, i) => {
-    if (e.blank || e.l < 6 || e.l < longest * 0.55) return;
+    if (e.blank || behindWorks(b, e) || e.l < 6 || e.l < longest * 0.55) return;
     // (in a corner of the building it stops short of the other wall's balcony)
     const p = plan.edges[(i + n - 1) % n], q = plan.edges[(i + 1) % n];
     const a0 = p.tx * e.nx + p.tz * e.nz < -0.1 ? D + 0.2 : 0.12, a1 = q.tx * e.nx + q.tz * e.nz > 0.1 ? e.l - D - 0.2 : e.l - 0.12; if (a1 - a0 < 4) return;
@@ -208,7 +211,7 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
   const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && tall && pick(b.id, 10) < B.hung;
   const rows = plan.floors - low0(plan), paris = B.mansard > 0;                                                  // (Paris: a balcony right across the second floor and the top one)
   for (const q of plan.quads) {
-    if (q.flags & FLAG.blank || q.row !== look.row || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
+    if (q.flags & FLAG.blank || q.row !== look.row || behindWorks(b, q) || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, yaw = Math.atan2(q.nx, q.nz), o = opening(q.row, q.bay, F);
     const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw) spots.push([k, s]); }
     const at = (s, f, y) => ({ x: a.x + tx * s, y: y0 + f * F + y, z: a.z + tz * s, yaw });

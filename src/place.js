@@ -15,6 +15,7 @@ import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { dressStreets, dressSolids } from './dressing.js';
 import { frontYards } from './gardens.js';
+import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
 import { giveShops, shopsFromTiles } from './shops.js';
 import { stopsFromTiles, inBay } from './bus.js';
@@ -231,6 +232,9 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
     const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
     chooseMurals(buildings, { roads: streets.roads, climate, max: 7, reach: RAD - 6, shy: 0.6 });
+    // work on the buildings (works.js): posts on the sidewalk, and decks over it
+    const lift = (x, z) => world.height(x, z), works = chooseWorks(buildings, { roads: streets.roads, cuts: streets.cuts, keep: [...keep, ...stops.map((q) => ({ x: q.x, z: q.z, r: 5 }))], climate, ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), ground: lift, reach: RAD - 20, max: RAD < RADIUS ? 3 : 6 });
+    for (const w of works) { for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } } for (const f of worksSolids(works)) world.add(f); world.ceiling = worksCeiling(works, world.ceiling);
     const items = dressStreets({
       buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate, reach: RAD - 12, max: RAD < RADIUS ? 160 : 300, stops, left: drivesLeft(lat, lon),
       ok, keep,

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { Post, canPost, canPack, UPSCALE, ROUND, cubicWeights } from '../src/post.js';
+import { Post, canPost, canPack, UPSCALE, ROUND, NINE, FOUR, cubicWeights } from '../src/post.js';
 const GPU = { extensions: { has: (n) => n === 'EXT_color_buffer_float' } };
 
 test('the scene target keeps 4x MSAA and HDR colour but never resolves depth or stencil', () => {
@@ -25,7 +25,7 @@ test('nothing reads the scene depth after the scene pass', () => {
   assert.deepEqual([...new Set(reads)], ['this.main.texture']);
 });
 
-test('one frame: scene into the MSAA target, then five quarter/eighth-res passes and the composite', () => {
+test('one frame: scene into the MSAA target, then two quarter and three sixteenth-res passes after the bright one, and the composite', () => {
   const p = new Post(GPU), calls = [];
   p.r = {
     getDrawingBufferSize: (v) => v.set(1024, 768),
@@ -33,7 +33,7 @@ test('one frame: scene into the MSAA target, then five quarter/eighth-res passes
     render: () => {},
   };
   p.render(new THREE.Scene(), new THREE.PerspectiveCamera());
-  assert.deepEqual(calls, ['main', '256x192', '256x192', '256x192', '128x96', '128x96', 'screen']);
+  assert.deepEqual(calls, ['main', '256x192', '256x192', '256x192', '64x48', '64x48', '64x48', 'screen']);
   assert.deepEqual([p.main.width, p.main.height], [1024, 768]);
   p.dispose();
 });
@@ -73,14 +73,14 @@ test('the small format is used only where the card can smooth edges in it, and f
   p.dispose();
 });
 
-test('a scene drawn smaller goes up to the canvas in the last pass; without the glow its five passes are skipped', () => {
+test('a scene drawn smaller goes up to the canvas in the last pass; without the glow its six passes are skipped', () => {
   const p = new Post(GPU), calls = []; p.setMood('dusk');
   p.r = { ...GPU, getDrawingBufferSize: (v) => v.set(1200, 900), setRenderTarget: (t) => calls.push(t === null ? 'screen' : `${t.width}x${t.height}`), render: () => {} };
   p.use({ scale: 1 / 1.5, bloom: false }); p.render(new THREE.Scene(), new THREE.PerspectiveCamera());
   const u = p.comp.uniforms;
   assert.deepEqual(calls, ['800x600', 'screen']); assert.deepEqual(u.res.value.toArray(), [800, 600, 0]); assert.equal(u.strength.value, 0); assert.ok(u.sat.value > 1, "High keeps its colours without the glow");
   p.use({}); calls.length = 0; p.render(new THREE.Scene(), new THREE.PerspectiveCamera());
-  assert.equal(calls.length, 7); assert.deepEqual(u.res.value.toArray(), [1200, 900, 1]); assert.ok(u.strength.value > 0);
+  assert.equal(calls.length, 8); assert.deepEqual(u.res.value.toArray(), [1200, 900, 1]); assert.ok(u.strength.value > 0);
   p.use({ grade: false, bloom: false }); assert.deepEqual([u.sat.value, u.vig.value, u.strength.value], [1, 0, 0], 'Medium and Low: the plain picture');
   p.dispose();
 });
@@ -100,4 +100,24 @@ test('the scene follows what the device can hold: pixels drawn, canvas, edge sam
 
 test('nobody asks for the shadow type three took out: it is swapped on the first frame and every shader is built again', () => {
   for (const f of ['render.js', 'garage.js']) assert.doesNotMatch(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), /THREE\.PCFSoftShadowMap/, f);
+});
+
+// How the glow falls off beside a bright window: at any place on the picture it only ever gets weaker with distance.
+// (It was blurred at an eighth two pixels at a time, which skips pixels: the glow came out as squares.)
+test('the glow round a bright window is smooth: weaker with every step away from it, wherever it is', () => {
+  const W = [[0, NINE.w[0]], [NINE.near, NINE.w[1]], [NINE.far, NINE.w[2]]]; assert.ok(Math.abs(NINE.w[0] + 2 * NINE.w[1] + 2 * NINE.w[2] - 1) < 1e-3); assert.equal(FOUR[0] + 2 * FOUR[1] + 2 * FOUR[2], 1);
+  // each pass reads whole pixels of what it reads from: the row, the column, and four by four into one between them
+  const p = new Post(GPU), seen = []; p.r = { ...GPU, getDrawingBufferSize: (v) => v.set(1600, 800), setRenderTarget() {}, render() { const u = p.quad.material.uniforms; if (u.far) { const f = u.tex.value === p.a1.texture || u.tex.value === p.c1.texture ? [400, 200] : [100, 50]; seen.push([...u.dir.value.toArray().map((v, i) => +(v * f[i]).toFixed(4)), ...u.far.value.toArray().map((v, i) => +(v * f[i]).toFixed(4))]); } } };
+  p.render(new THREE.Scene(), new THREE.PerspectiveCamera()); assert.deepEqual(seen, [[NINE.near, 0, NINE.far, 0], [0, NINE.near, 0, NINE.far], [1, 1, 1, -1], [NINE.near, 0, NINE.far, 0], [0, NINE.near, 0, NINE.far]]); p.dispose();
+  const at = (A, x) => { const p = x - 0.5, i = Math.floor(p), f = p - i, g = (k) => A[Math.max(0, Math.min(A.length - 1, k))]; return g(i) * (1 - f) + g(i + 1) * f; };
+  const blur = (A, n, step, scale) => [...Array(n)].map((_, i) => { const x = (i + 0.5) * scale; return W.reduce((a, [o, w]) => a + w * (o ? at(A, x + o * step * scale) + at(A, x - o * step * scale) : at(A, x)), 0); });
+  const falls = (B, scale) => { const S = [...Array(1200)].map((_, i) => at(B, (i / 4 + 0.5) / scale)), top = S.indexOf(Math.max(...S)); let worst = 0; for (let i = top + 1; i < S.length; i++) worst = Math.max(worst, S[i] - S[i - 1]); for (let i = top - 1; i >= 0; i--) worst = Math.max(worst, S[i] - S[i + 1]); return worst / S[top]; };
+  let old = 0;
+  for (let k = 0; k < 8; k++) {
+    const A = Array(320).fill(0); for (let i = 0; i < 3; i++) A[150 + k + i] = 1; const a1 = blur(A, 320, 1, 1);          // a quarter: 3 pixels of light
+    const d = [...Array(80)].map((_, i) => (at(a1, (i + 0.5) * 4 - 1) + at(a1, (i + 0.5) * 4 + 1)) / 2), a2 = blur(d, 80, 1, 1);
+    assert.ok(falls(a2, 4) < 1e-6, `at ${k}: it gets stronger again by ${falls(a2, 4)}`); assert.ok(Math.abs(a2.reduce((p, v) => p + v, 0) * 4 - 3) < 0.02, 'as much light as there was');
+    old = Math.max(old, falls(blur(a1, 160, 2, 2), 2));
+  }
+  assert.ok(old > 0.02, `the way it was: ${old}`);
 });
