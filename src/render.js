@@ -12,7 +12,7 @@ import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
-import { flipAngles } from './tricks.js';
+import { flipAngles, isPlant } from './tricks.js';
 import { forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
@@ -2382,6 +2382,13 @@ export function buildSkater(look = {}) {
     'Willy Grind': { pitch: -0.18, yaw: -0.3, dz: 0.27, dy: -0.07 },
   };
   const gp = { pitch: 0, yaw: 0, roll: 0, dz: 0, dy: 0 };
+  // stalls and blunts on the lip, the same way: where the board rests on the coping
+  const LIP_POSE = {
+    'Rock to Fakie': { pitch: 0.12, dy: -0.07 }, 'Disaster': { pitch: -0.12, dy: -0.07 }, 'Nose Stall': { pitch: 0.12, dz: -0.34, dy: -0.06 },
+    'Tail Stall': { pitch: -0.12, dz: 0.34, dy: -0.06 }, 'Blunt to Fakie': { pitch: -1.05, dz: 0.134, dy: 0.234 },
+  };
+  const PLANT_TUCK = { Invert: 1.5, Andrecht: 1.15, Eggplant: 1.75, 'Ho-Ho': 0.1 };
+  let plantW = 0, plantN = ''; const vHand = new THREE.Vector3(), vHand2 = new THREE.Vector3();        // handplants: how far over you are, and which one
   // rider stands sideways on the board, facing +x in board space
   const up = new THREE.Vector3(0, 1, 0), qn = new THREE.Quaternion(), qy = new THREE.Quaternion(), target = new THREE.Quaternion();
   // slams: the board shoots off on its own (thrown on, bouncing, spinning, rolling out) while the
@@ -2391,7 +2398,7 @@ export function buildSkater(look = {}) {
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
-  let walkW = 0, walkPh = 0, climbW = 0;                     // on foot (walk.js): blend, gait phase
+  let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
   const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.68, 0.04);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
   // heading smoothing (yawSmooth): physics may set the yaw outright (landing square to the travel line,
@@ -2494,7 +2501,7 @@ export function buildSkater(look = {}) {
       board.position.add(vPiv.set(0, FLIP_PIVOT, 0)).sub(vPiv.applyEuler(board.rotation));
     } else board.position.y = 0;
     // grind pose, eased so switching grinds looks like a shift of weight, not a teleport
-    const want = s.grind ? POSE[s.grind.name.replace(/^Coping /, '')] || (s.grind.kind === 'slide' ? POSE.Boardslide : POSE['50-50 Grind']) : null;
+    const lipP = s.lip && LIP_POSE[s.lip.name], want = lipP || !s.grind ? lipP || null : POSE[s.grind.name.replace(/^Coping /, '')] || (s.grind.kind === 'slide' ? POSE.Boardslide : POSE['50-50 Grind']);
     let slope = 0;
     if (s.grind && s.grind.kind === 'straight') {
       const hv = Math.hypot(s.vel.x, s.vel.z) || 1, fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
@@ -2502,7 +2509,7 @@ export function buildSkater(look = {}) {
     }
     const ke = Math.min(1, dt * 14);
     for (const k of ['pitch', 'yaw', 'roll', 'dz', 'dy']) gp[k] += (((want && want[k]) || 0) - gp[k]) * (want ? ke : 1);
-    if (s.grind) {
+    if (s.grind || lipP) {
       board.rotation.set(gp.pitch + slope, gp.yaw, gp.roll, 'YXZ');
       board.position.set(0, gp.dy, gp.dz);
     } else if (!s.flip) board.position.set(0, 0, 0);
@@ -2514,10 +2521,11 @@ export function buildSkater(look = {}) {
       board.position.z += zt - zt * Math.cos(th);
     }
     // body: knees tuck for grabs and flips, eased so airs look caught rather than snapped
-    tuckW += (((s.grab ? 0.85 : s.flip ? 0.5 : 0)) - tuckW) * Math.min(1, dt * 12);
-    const c = Math.max(s.crouch || 0, tuckW);
+    const plant = !!(s.lip && isPlant(s.lip.name)); if (plant) plantN = s.lip.name;
+    tuckW += (((s.grab ? 0.85 : plant ? PLANT_TUCK[plantN] : s.flip ? 0.5 : 0)) - tuckW) * Math.min(1, dt * 12);
+    const c = plant ? tuckW : Math.max(s.crouch || 0, tuckW);
     body.position.y = (s.grind ? gp.dy : board.position.y * 0.3) - c * 0.28;
-    body.position.z = s.grind ? gp.dz * 0.85 : 0;
+    body.position.z = s.grind || lipP ? gp.dz * 0.85 : 0;
     torso.rotation.set(0, 0, -0.15 - c * 0.35);
     // push stroke (pushPhase 0..1 per 0.62 s): the body turns to face down the board, weight goes onto
     // the bent front leg, the back foot steps off beside the board, plants ahead, drives back along the
@@ -2584,7 +2592,11 @@ export function buildSkater(look = {}) {
     }
     if (s.manual) { const b = s.manual.bal || 0; T[0] = [1.15 + 0.4 * b, 0, 0.3, 0.3]; T[1] = [-1.15 + 0.4 * b, 0, 0.3, 0.3]; }
     if (s.powerslide) { T[0] = [0.95, 0, -0.35, 0.5]; T[1] = [-0.75, 0, 0.55, 0.6]; }
-    if (s.lip) T[0] = [0, 0, -1.6, 0.15];
+    if (s.lip && !plant) T[0] = [0, 0, -1.6, 0.15];
+    if (plant || plantW > 0.3) {                                           // one hand on the lip, the other on the board
+      const down = [0, 0, 3.05, 0.04], k = plantN === 'Andrecht' || plantN === 'Eggplant' ? 1 : 0;
+      T[k] = down; T[1 - k] = plantN === 'Ho-Ho' ? [0, 0, 3.05, 0.04] : [0, 0, 0.1, 0.05];
+    }
     if (s.grab) {
       // which hand grabs where, and how the board is tweaked
       const nm = s.grab.name || '';
@@ -2680,11 +2692,11 @@ export function buildSkater(look = {}) {
       const fy = contact ? 0.005 : Math.sin(u * Math.PI) * 0.16;
       footT[pushLeg].lerp(tmp.set(0.22, fy + ANKLE, pushLeg ? -fz : fz), pw);
     }
-    // boneless: the front foot steps off the heel side and plants on the ground while you load, then
+    // foot jumps: boneless and no comply off the front foot, fastplant off the back one: the foot steps off the heel side and plants on the ground while you load, then
     // comes back up onto the board as you jump off it
     const boneT = s.bone && s.grounded ? 1 : s.air && s.air.boneless && !s.grounded ? Math.max(0, 1 - s.air.t / 0.16) : 0;
     boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
-    const boneLeg = 1 - pushLeg;
+    if (s.bone) boneBack = s.bone === 'd'; const boneLeg = boneBack ? pushLeg : 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
     if (walkW > 1e-3) {
       // gait (walk.js gaitFoot): planted feet move back at your speed, swinging feet lift with the knee
@@ -2714,6 +2726,17 @@ export function buildSkater(look = {}) {
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
       if (walkW > 1e-3) L.foot.rotateX(tips[i] * walkW);
+    }
+    // handplants: over you go, about the board's own line, and the hand stays where it was put. The whole rider is
+    // moved so that the planted hand (both, for a ho-ho) is on the coping
+    if (dt > 0) plantW += Math.max(-2.7 * dt, Math.min(2.7 * dt, (plant ? 1 : 0) - plantW));
+    tilt.position.set(0, 0, 0);
+    if (plantW > 1e-3) {
+      const w = plantW * plantW * (3 - 2 * plantW), back = plantN === 'Eggplant' ? -1 : 1;
+      tilt.quaternion.multiply(qz.setFromAxisAngle(FWD_Z, back * (Math.PI + 0.22) * w)); root.updateMatrixWorld(true);
+      const k = plantN === 'Andrecht' || plantN === 'Eggplant' ? 1 : 0; arms[k].userData.hand.getWorldPosition(vHand);
+      if (plantN === 'Ho-Ho') vHand.add(arms[1].userData.hand.getWorldPosition(vHand2)).multiplyScalar(0.5);
+      tilt.position.copy(root.worldToLocal(vHand)).multiplyScalar(-w); tilt.position.y += 0.04 * w + 0.75 * Math.sin(Math.PI * w);
     }
     void forward;
   }

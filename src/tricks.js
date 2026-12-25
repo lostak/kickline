@@ -103,9 +103,20 @@ export const LIPS = {
   n: { name: 'Rock to Fakie', pts: 400 }, u: { name: 'Nose Stall', pts: 350 }, d: { name: 'Tail Stall', pts: 300 },
   l: { name: 'Disaster', pts: 500 }, r: { name: 'Blunt to Fakie', pts: 600 },
 };
+// Handplants (two directions held + I at the coping): one hand on the lip, the other on the board, feet over your head
+export const PLANTS = {
+  ul: { name: 'Invert', pts: 800 }, ur: { name: 'Andrecht', pts: 900 }, dl: { name: 'Eggplant', pts: 950 }, dr: { name: 'Ho-Ho', pts: 1200 },
+};
+export const isPlant = (name) => Object.values(PLANTS).some((p) => p.name === name);
+export const TURNED = new Set(['Tail Stall', 'Disaster', ...Object.values(PLANTS).map((p) => p.name)]);      // you turn back toward the ramp for these
+export function lipFor(dir, diag) { return (diag && PLANTS[diag]) || LIPS[dir] || LIPS.n; }
 export const REVERT = { name: 'Revert', pts: 150 };
 export const WALLRIDE = { name: 'Wallride', pts: 400 };
 export const BONELESS = { name: 'Boneless', pts: 200 };   // front foot planted, jump off it (K while loading the ollie)
+export const NO_COMPLY = { name: 'No Comply', pts: 250 };   // front foot steps off, the back foot pops the tail (W + K while loading)
+export const FASTPLANT = { name: 'Fastplant', pts: 300 };  // off the back foot, higher still (S + K while loading)
+// which foot jump a direction picks, and how much more than an ollie it pops (m/s)
+export const FOOTJUMPS = { n: { ...BONELESS, pop: 1 }, u: { ...NO_COMPLY, pop: 0.4 }, d: { ...FASTPLANT, pop: 1.3 } };
 export const POWERSLIDE = { name: 'Powerslide', pts: 150 };
 export const SLIDE_SAVE = { name: 'Slide Save', pts: 100 };
 
@@ -134,7 +145,7 @@ export function flipPoints(flips) {
   }
   return Math.round(pts);
 }
-const ALL_FLIPS = Object.values(FLIPS).flatMap((t) => Object.values(t));
+const ALL_FLIPS = [...Object.values(FLIPS), ...Object.values(FLIPS_DIAG)].flatMap((t) => Object.values(t));
 const lookupFlip = (name) => ALL_FLIPS.find((t) => t.name === name);
 
 // Round a spin (radians) to the nearest landed 180.
@@ -176,10 +187,10 @@ export function scoreAir(air, height, landing = '') {
       spinName = stance === 'Fakie' && side === 'BS' && (deg === 180 || deg === 360) ? (deg === 180 ? 'Half Cab' : 'Full Cab') : `${side} ${deg}`;
     }
   }
-  const bone = !!air.boneless && street;
+  const bone = !!air.boneless && street, jump = FOOTJUMPS[air.plant] || FOOTJUMPS.n;
   let name = [spinName, flips].filter(Boolean).join(' ');
   if (grabName) name = name ? `${name} ${grabName}` : air.vert ? `${grabName} Air` : bone ? grabName : `${grabName} Grab`;
-  if (bone) { name = name ? `${BONELESS.name} ${name}` : BONELESS.name; pts += BONELESS.pts; }
+  if (bone) { name = name ? `${jump.name} ${name}` : jump.name; pts += jump.pts; }
   if (!name) name = air.vert ? 'Air' : air.popped ? (stance === 'Nollie' ? 'Nollie' : stance ? stance + ' Ollie' : 'Ollie') : 'Drop';
   else if (stance && !/Cab/.test(name)) name = stance + ' ' + name;
   const trick = !!(deg || flips || grabName || bone);
@@ -196,13 +207,16 @@ export function scoreAir(air, height, landing = '') {
 export function scoreGrind(name, time, basePts = 250) {
   return { name, points: Math.round(basePts * 0.8 + time * 650), time };
 }
+// Frontside: the rail was in front of you as you came at it; backside: behind you. side: 'FS' | 'BS' | ''
+export const sided = (name, side) => (side && !/^Coping /.test(name) ? `${side} ${name}` : name);
 export function scoreHold(name, time, basePts) { return { name, points: Math.round(basePts + time * 400), time }; }
 
 // Every trick in the game, for the move book and tests.
 export function moveBook() {
   const d = (k) => (DIR_KEYS[k] ? DIR_KEYS[k] + ' + ' : '');
   const rows = [];
-  const add = (group, input, t) => rows.push({ group, input, name: t.name, pts: t.pts });
+  // key: what the trick is called when you land it (most rows are named just that)
+  const add = (group, input, t, key = t.name) => rows.push({ group, input, name: t.name, pts: t.pts, key });
   for (const k of DIRS) add('Flips (in the air)', d(k) + 'J', FLIPS.flip[k]);
   for (const k of DIRS) add('Shove-its and 360 flips (in the air)', d(k) + 'L', FLIPS.shove[k]);
   for (const k of DIRS) add('Specials (in the air)', d(k) + 'I', FLIPS.special[k]);
@@ -218,15 +232,27 @@ export function moveBook() {
   add('Manuals (on the ground)', 'hold K', MANUALS.n);
   add('Manuals (on the ground)', 'W + hold K', MANUALS.u);
   for (const k of DIRS) add('Lip tricks (hold I at the coping)', d(k) + 'I', LIPS[k]);
+  for (const k of DIAGS) add('Handplants (hold two directions and I at the coping)', `${DIAG_KEYS[k]} + I`, PLANTS[k]);
   add('Reverts', 'L right after a vert landing', REVERT);
-  add('Stance', 'hold S as you pop', { name: 'Nollie (+10%; Switch riding fakie, +20%)', pts: 100 });
+  add('Stance', 'hold S as you pop', { name: 'Nollie (+10%; Switch riding fakie, +20%)', pts: 100 }, 'Nollie');
   add('Wallrides', 'ollie into a wall at a shallow angle; Space again to wallie off', WALLRIDE);
-  add('Stance', 'hold Space, press and hold K, let go of Space', { name: 'Boneless (front foot planted; jumps higher)', pts: BONELESS.pts });
+  add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then K', { name: 'Boneless (front foot planted; jumps higher)', pts: BONELESS.pts }, 'Boneless');
+  add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then W + K', NO_COMPLY);
+  add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then S + K', FASTPLANT);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });
   rows.push({ group: 'Doubles', input: 'same flip input twice in one air', name: 'Double / Triple …', pts: 0 });
   return rows;
+}
+
+// The tricks of the book that a landed trick's name says you did ("FS 180 Varial Kickflip Indy" is two of them)
+let bookKeys = null;
+export function bookNames() { return (bookKeys = bookKeys || moveBook().filter((r) => r.key).map((r) => r.key).sort((a, b) => b.length - a.length)); }
+export function inBook(name) {
+  let left = ` ${name} `; const out = [];
+  for (const k of bookNames()) { const w = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = new RegExp(`(?<![\\w-])${w}(?![\\w-])`); if (re.test(left)) { out.push(k); left = left.replace(re, '|'); } }
+  return out;
 }
 
 // Tracks the live combo and banks it into the run score.
