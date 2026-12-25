@@ -23,7 +23,7 @@ const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 // how far along a race: its time once home, else the rings behind it
 const raceValue = (r) => { const { n, ms } = raceRead(r.value); return r.of && n >= r.of ? raceTime(ms) : `${n}${r.of ? ` of ${r.of}` : ''} rings`; };
 // a ranked row's number in the mode's own unit
-export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
+export const partyValue = (r, mode) => (mode === 'race' ? raceValue(r) : mode === 'tag' ? `${r.value} s free` : mode === 'own' ? `${r.value} spot${r.value === 1 ? '' : 's'}` : mode === 'skate' ? (r.out ? 'out' : r.l ? letters(r.l) : 'no letters') : mode === 'tricks' ? `${r.value} trick${r.value === 1 ? '' : 's'}` : mode === 'air' ? `${(r.value / 100).toFixed(1)} m` : mode === 'slam' ? `${r.value} km/h` : fmtN(r.value));
 const ord = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 export const LOBBY_PARK_MS = 120000;
@@ -77,14 +77,14 @@ export class Crew {
       <label for="nameIn" style="font-size:14px;color:var(--dim)">Skater name</label>
       ${P ? `<p style="margin:2px 0 6px"><b>${esc(p.skater_name)}</b></p>` : `<div class="invite"><input id="nameIn" maxlength="16" value="${esc(p.skater_name)}" autocomplete="off"><button class="btn" id="nameSave">Save</button></div>`}
       <p id="nameMsg" style="font-size:13px;color:var(--dim);min-height:1.2em;margin:4px 0"></p>
-      <div style="font-size:14px;color:var(--dim)">Crew colour <span style="font-size:12px">(your name tag for friends; board and outfit are in the Locker)</span></div>
+      <div style="font-size:14px;color:var(--dim)">Crew color <span style="font-size:12px">(your name tag for friends; board and outfit are in the Locker)</span></div>
       <div class="swatches">${COLORS.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === p.board_color ? 'on' : ''}" aria-label="Colour ${c}"></button>`).join('')}</div>
       ${online ? (this.b.signedIn
         ? `<div class="row"><button class="btn" id="signOut">Sign out</button></div><div class="sec">Friends</div><div id="friendList" class="crew-list"></div><div class="invite"><input id="friendIn" placeholder="Add a friend by skater name"><button class="btn" id="friendAdd">Add</button></div>`
         : `<div class="sec">Create an account to add friends and keep your name, gear and achievements on every device</div>${GOOGLE_AUTH ? `<div class="row"><button class="btn go gbtn" id="googleGo"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button></div><div class="sec" style="margin-top:10px">Or use email</div>` : ''}<div class="invite"><input id="emailIn" type="email" placeholder="you@example.com"><button class="btn" id="emailGo">Email me a link</button></div>`)
         : P ? `<p style="font-size:13px;color:var(--dim)">${P.user ? 'Your name comes from your CrazyGames account, and your progress is saved to it.' : 'Log in to CrazyGames to skate under your own name and keep your progress on every device. As a guest, it is saved in this browser.'}</p>`
         : app ? `<p style="font-size:13px;color:var(--dim)">Kickline Offline keeps your name, gear and progress on this phone. Accounts, friends and skating together are in Kickline on the web.</p>`
-        : `<p style="font-size:13px;color:var(--dim)">Accounts and friends switch on when online play launches. Your name and colour are saved on this device until then.</p>`}`;
+        : `<p style="font-size:13px;color:var(--dim)">Accounts and friends switch on when online play launches. Your name and color are saved on this device until then.</p>`}`;
     const msg = (t) => { $('nameMsg').textContent = t; };
     if ($('nameSave')) $('nameSave').onclick = async () => {
       const v = $('nameIn').value.trim();
@@ -569,7 +569,7 @@ export class Crew {
   partyUpHTML() {
     return `<div class="party">
       <div class="sec" style="margin-top:0">Party</div>
-      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, own the spot, a race, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
+      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Skate with friends from park to park. The leader picks the park and the session (free skate, or timed rounds like a 2-minute sesh: points, best line, trick hunt, big air, own the spot, a race, tag, slam contest) and everyone follows. A party of one plays the rounds solo.</p>
       <div class="row"><button class="btn go" id="ptyNew">Start a party</button></div>
       <div class="invite"><input id="ptyCode" maxlength="6" placeholder="Party code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Party code"><button class="btn" id="ptyJoin">Join</button></div>
     </div>`;
@@ -626,7 +626,7 @@ export class Crew {
   }
   startRound() {
     const p = this.party, race = p.opts.mode === 'race', route = race ? this.onRace() : null; if (race && !route) { this.toast('No room for a race here. Try another park.', 'bad', 2600); return false; }
-    const ok = p.startRound({ route }); if (ok && race) $('crew').classList.add('hide'); this.render(); return ok;       // (you are on the line already)
+    const ok = p.startRound({ route }); if (ok && (race || p.opts.mode === 'tag')) $('crew').classList.add('hide'); this.render(); return ok;       // (you are on the line already)
   }
   // just the round box, so the clock ticking doesn't wipe what you're typing in chat
   renderRound() {
@@ -642,7 +642,7 @@ export class Crew {
       if (L) btns = `<div class="row"><button class="btn" id="ptyEnd">${r.phase === 'countdown' ? 'Call it off' : 'End round'}</button></div>`;
     } else {
       if (r) info = `<div class="jam done"><b>${esc(MODES[r.mode].name)} · final</b>${rows(r.results, r.mode)}</div>`;
-      const few = o.mode === 'skate' && pl && p.members().filter((m) => m.at === pl.seq).length < MIN_PLAYERS;
+      const few = (o.mode === 'skate' || o.mode === 'tag') && pl && p.members().filter((m) => m.at === pl.seq).length < MIN_PLAYERS;
       if (few) info += '<p class="pdesc">It takes two: get a friend to the park first.</p>';
       if (few) btns = '';
       else if (L && pl && needsRound(o)) btns = `<div class="row"><button class="btn go" id="ptyStart">${r ? 'Play again' : 'Start'}: ${esc(MODES[o.mode].name)}${o.minutes && o.mode !== 'skate' ? ` · ${o.minutes} min` : ''}</button></div>`;

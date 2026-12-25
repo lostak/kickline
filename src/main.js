@@ -25,6 +25,8 @@ import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { OwnView } from './ownview.js';
 import { RaceView, turnTo } from './raceview.js';
+import { TagView } from './tagview.js';
+import { TAG, nearest, safe } from './net/tag.js';
 import { planRace, raceRead, raceTime, slot } from './net/race.js';
 import { edgeKey } from './net/own.js';
 import { Crew, parseJoin } from './crew.js';
@@ -260,6 +262,28 @@ function raceTick() {
     const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? 'Home' : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>`;
   }
   if (txt !== race.txt) raceHud.innerHTML = race.txt = txt;
+}
+// Tag (net/tag.js): who is it, how far, and which way
+const tagView = new TagView(scene.scene), tagS = { id: null, n: -1, txt: '' };
+const tagOn = () => { const p = crew.party, r = p && p.round; return !!r && r.mode === 'tag' && !!r.tag && !r.ended && g.view === 'play' && !!level && !!p.place && p.at === p.place.seq; };
+function tagTick() {
+  const p = crew.party; if (!tagOn()) { if (tagS.id) { tagS.id = null; tagView.set(null); raceHud.classList.add('hide'); } return; }
+  const r = p.round, wait = r.start - p.now(), el = -wait, others = crew.liveGhosts(level.world), name = (id) => (p.members().find((m) => m.id === id) || { name: 'Somebody' }).name;
+  if (tagS.id !== r.id) { tagS.id = r.id; tagS.n = -1; tagS.txt = ''; tagS.said = 0; raceHud.classList.remove('hide'); if (g.replay) stopReplay(); }
+  if (wait > 0) { const n = Math.ceil(wait / 1000); if (n !== tagS.said && n <= 3) sound.gate(); tagS.said = n; } else p.tagTick(s.pos, others);
+  const t = r.tag, me = t.it === p.me.id, live = wait <= 0 && (r.end == null || p.now() < r.end);
+  if (live && t.n !== tagS.n) {
+    if (me) { crew.toast(t.from ? `${name(t.from)} got you. You're it` : 'You\'re it. Touch somebody', 'bad', 2200); sound.gate(); if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ } } else if (t.from === p.me.id) { crew.toast(`Got ${name(t.it)}. Go!`, 'good', 2000); sound.gate(); }
+    else if (tagS.n < 0 || !t.from) crew.toast(`${name(t.it)} is it`, '', 1600);
+    tagS.n = t.n;
+  }
+  const o = me ? null : others.find((x) => x.id === t.it), at = me ? s.pos : o && o.s && o.s.pos; tagView.set(at || null, at ? level.world.height(at.x, at.z) : 0, me, g.time);
+  const near = me ? nearest(s.pos, others) : null, to = near ? near.pos : at, head = TAG.head - (el - t.at); let txt;
+  if (!live) txt = wait > 0 ? `<b>${Math.ceil(wait / 1000)}</b><span>${me ? 'You\'re it first' : `${esc(name(t.it))} is it first`}</span>` : ''; else if (me && head > 0) txt = `<b class="it">${Math.ceil(head / 1000)}</b><span>You're it. Give them a head start</span>`; else {
+    const d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = to ? Math.round(turnTo(s.pos, d.x, d.z, [to.x, to.z]) * 180 / Math.PI / 5) * 5 : 0, m = to ? ` · ${Math.round(Math.hypot(to.x - s.pos.x, to.z - s.pos.z))} m` : '';
+    txt = `${to ? `<i class="it" style="transform:rotate(${a}deg)">↑</i>` : ''}<span>${me ? (near ? `You're it · ${esc(name(near.id))}${near.safe ? ' is on a rail' : m}` : 'You\'re it') : safe(s) ? 'Safe on the rail' : `${esc(name(t.it))} is it${m}`}</span>`;
+  }
+  if (txt !== tagS.txt) raceHud.innerHTML = tagS.txt = txt;
 }
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
@@ -1606,6 +1630,7 @@ function frame(now) {
       view = stillView = rf.frame; skDt = rf.dt;
     } else if (!still) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
+      s.pace = tagOn() && crew.party.round.tag.it === crew.party.me.id ? TAG.pace : 1;
       // story: a conversation, a countdown or a card holds you still; the city goes on around you
       const held = !!story && story.frozen, inp = held ? emptyInput() : readInput(dt);
       if (held) { edges.clear(); inp.push = inp.brake = false; }
@@ -1656,7 +1681,7 @@ function frame(now) {
     scene.updateSkater(view, skDt);
     // (friends see you stand still, not coast on and snap back)
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
-    raceTick(); riderEdges(now);
+    raceTick(); tagTick(); riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;

@@ -235,7 +235,7 @@ function groundStep(world, s, inp, dt, ev) {
   } else if (inp.press === 'special' && !inp.ollie && !s.manual && trySlappy(world, s, inp, ev)) return;
   else if (inp.press && inp.press !== 'grab') bufferFlip(s, inp);
   // pushing comes in strokes: the foot is on the ground for the first 45% of each 0.62 s cycle
-  const canPush = !s.manual && Math.abs(sp) < PUSH_MAX && n.y > 0.9;
+  const canPush = !s.manual && Math.abs(sp) < PUSH_MAX * (s.pace || 1) && n.y > 0.9;
   if ((inp.push && canPush) || (s.pushPhase > 0 && s.pushPhase < 1)) {
     const was = s.pushPhase || 0;
     s.pushPhase = was + dt / 0.62;
