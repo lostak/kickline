@@ -39,7 +39,7 @@ test('the place: a park on a level terrace, the bay at the bottom and nowhere el
   for (const [x, z] of [[0, 0], [k.x - 2, k.z - 2], [2 - k.x, k.z - 2]]) assert.ok(Math.abs(w.natural(x, z)) < 0.01, `${x},${z}`);
   for (const r of L.roads) for (const p of r.pts) assert.ok(w.water(p.x, p.z) < 0, `the street at ${p.x},${p.z} is dry`);
   assert.ok(w.water(0, TOWN.shore + 12) > 5 && w.water(0, TOWN.shore - 12) < -5); const y = w.height(0, TOWN.shore + 15); assert.ok(inWater(w, { x: 0, y, z: TOWN.shore + 15 })); assert.ok(y < w.height(0, TOWN.shore - 6) - 0.2);
-  const s = L.spot.start; assert.ok(Math.abs(w.height(s.x, s.z) - w.natural(s.x, s.z)) < 0.05); assert.equal(L.spot.gates.length, TOWN.streets.length - 1); for (const [x, z] of L.spot.gates) assert.ok(Math.abs(w.height(x, z) - w.natural(x, z)) < 0.05);
+  const s = L.spot.start, idle = createSkater(w, s); for (let i = 0; i < 1200; i++) step(w, idle, emptyInput(), 1 / 120); assert.ok(Math.hypot(idle.pos.x - s.x, idle.pos.z - s.z) < 1, 'nobody rolls off before they push'); assert.ok(Math.abs(w.height(s.x, s.z) - w.natural(s.x, s.z)) < 0.05); assert.equal(L.spot.gates.length, TOWN.streets.length - 1); for (const [x, z] of L.spot.gates) assert.ok(Math.abs(w.height(x, z) - w.natural(x, z)) < 0.05);
   assert.ok(L.surround.water.share > 0.05 && L.surround.water.share < 0.4); assert.ok(Math.abs(bayShape().polys[0].rings[0].pts[0].x) > TOWN.far);
   const near = farTown(800); assert.ok(near.buildings.length < farTown().buildings.length && near.buildings.every((b) => b.pts.every((q) => Math.hypot(q.x, q.z) < 800)), 'less of it for a small phone');
 });
@@ -49,7 +49,7 @@ function ride(tucked, cap = 99) {
   const L = town(), w = L.world, st = L.spot.start, s = createSkater(w, st), out = { t: 0, top: 0, hops: [], gates: 0, ev: [] }; let slide = false, up = 0;
   for (; out.t < 90 && s.pos.z < TOWN.streets.at(-1) - 1; out.t += 1 / 120) {
     const wob = s.hill ? s.hill.wob : 0, v = Math.hypot(s.vel.x, s.vel.z); slide = wob > HILL.warn || (slide && wob > 0.03) || v > cap;
-    out.ev.push(...step(w, s, { ...emptyInput(), steer: Math.max(-1, Math.min(1, s.yaw * 3 - (st.x - s.pos.x) * 0.3)), ...(slide ? { slide: true } : { push: tucked }) }, 1 / 120)); out.top = Math.max(out.top, v);
+    out.ev.push(...step(w, s, { ...emptyInput(), steer: Math.max(-1, Math.min(1, s.yaw * 3 - (st.x - s.pos.x) * 0.3)), ...(slide ? { slide: true } : { push: tucked || v < 5 }) }, 1 / 120)); out.top = Math.max(out.top, v);
     if (!s.grounded) up += 1 / 120; else if (up) { if (up > 0.2) out.hops.push(up); up = 0; }
     const g = L.spot.gates[out.gates]; if (g && Math.hypot(s.pos.x - g[0], s.pos.z - g[1]) < 2.8) out.gates++;
     if (s.bail > 0) break;

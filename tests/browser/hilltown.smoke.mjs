@@ -1,5 +1,6 @@
 // Fogline Heights in the real page: picked from the app's menu with no network at all, ridden down, left for a city park and
-// come back to; on the web by its link, on Low, with the map, the share link and the light all working there.
+// come back to; on the web by its link, on Low, with the map and the light working there; and a party that follows its
+// leader into it and races down its streets.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -45,6 +46,20 @@ try {
     const b = await page.evaluate(() => { const k = window.__kickline, S = k.scene; return { far: k.level.geo.surround.R, mood: S.mood, lamps: S.lampBase, name: k.level.spot.name }; }); assert.equal(b.far, 800); assert.equal(b.mood, 'night'); assert.equal(b.lamps, 1); assert.equal(b.name, 'Fogline Heights');
     await page.keyboard.press('KeyX'); await page.waitForFunction(() => !document.getElementById('area').classList.contains('hide') && document.getElementById('areaTitle').textContent === 'Fogline Heights', null, { timeout: 20000 });
     await page.evaluate(() => window.__kickline.closeAll()); await page.waitForTimeout(200); await ctx.close();
+  }
+  {
+    // two riders in one browser meet over BroadcastChannel; the pictures are drawn a few times a second, there are two of them
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 600 } });
+    await ctx.route('**/*', (rt) => { const u = rt.request().url(); if (u.endsWith('/src/net/config.js')) return rt.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;" }); return u.startsWith(origin) ? rt.continue() : rt.abort(); });
+    await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 200); if (!localStorage.getItem('kl-profile')) localStorage.setItem('kl-profile', JSON.stringify({ id: 'id-Ana', skater_name: 'Ana', board_color: '#58c4ff', guest: true })); });
+    const tab = async (hash) => { const p = await ctx.newPage(), ask = p.waitForFunction.bind(p); p.waitForFunction = (f, a, o) => ask(f, a, { polling: 100, timeout: 90000, ...o }); p.on('pageerror', (e) => errors.push(e.stack || e.message)); await p.goto(`${origin}/${hash}`, { waitUntil: 'commit' }); return p; };
+    const A = await tab('#mini-ramp'); await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b); await A.evaluate(() => window.__kickline.crew.startParty()); await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p && p.place && p.place.key === 'city:mini-ramp'; });
+    const B = await tab('#party/' + await A.evaluate(() => window.__kickline.crew.party.code)); await B.waitForFunction(() => { const k = window.__kickline; return k && k.g.view === 'play' && k.crew.party && k.crew.party.leaderId && !k.crew.party.isLeader; });
+    await A.evaluate(() => { window.__kickline.closeAll(); location.hash = '#fogline'; }); await inTown(A); await inTown(B);
+    await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p.members().length === 2 && p.members().every((m) => m.at === p.place.seq); });
+    await A.evaluate(() => { const c = window.__kickline.crew; c.party.setOpts({ mode: 'race' }); return c.startRound(); });
+    const R = []; for (const p of [A, B]) { await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'race' && /down the hill|Ring/.test(document.getElementById('raceHud').textContent); }); R.push(await p.evaluate(() => { const k = window.__kickline, r = k.crew.party.round.route, w = k.level.world; return { r, drop: w.natural(...r[0]) - w.natural(...r.at(-1)), off: Math.hypot(k.s.pos.x - r[0][0], k.s.pos.z - r[0][1]) }; })); }
+    assert.deepEqual(R[0].r, R[1].r, 'the same rings'); assert.ok(R[0].drop > 30 && Math.abs(R[0].drop - R[1].drop) < 1e-6, 'down the same hill'); assert.ok(R.every((q) => q.off < 6), `on the line: ${R.map((q) => q.off)}`); await ctx.close();
   }
   assert.deepEqual(errors, []); console.log('hilltown smoke ok');
 } finally { await browser.close(); srv.close(); }

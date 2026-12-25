@@ -45,6 +45,8 @@ function planFrom(world, start, { gates = RACE.gates, reach = RACE.reach, rnd = 
   }
   return best.length < 5 ? null : best.map((p) => p.map(round1));
 }
+// home again at the end, or down a hill (downhill.js)?
+export const isLoop = (route) => Math.hypot(route[0][0] - route.at(-1)[0], route[0][1] - route.at(-1)[1]) < 1;
 // a way round off the wire, checked; null if it isn't one
 export function cleanRoute(r) {
   if (!Array.isArray(r) || r.length < 3 || r.length > MAX_GATES + 1) return null;
