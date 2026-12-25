@@ -1,0 +1,129 @@
+// What buildings are like around here: which part of the world a park is in (climateOf), and for each part the colours,
+// walls, windows and balconies its streets are known for. Broad boxes on a map and a fair guess: a building whose
+// map data says its color keeps it. Used by facade.js (walls), trim.js (what hangs on them) and render.js.
+//   dry      stucco in light colors: US Southwest, Mexico, the Middle East, North Africa, Australia
+//   med      Mediterranean Europe: painted plaster, tall windows with shutters, iron balconies, tiled roofs
+//   euro     the rest of mainland Europe: cream stone and plaster, casement windows, zinc roofs with dormers
+//   oldbrick Britain, Ireland, the Low Countries, north Germany, Denmark: brick, small-paned white windows, chimneys
+//   brick    US Northeast and Midwest: red and brown brick, fire escapes, air conditioners in the windows
+//   asia     Japan, Korea, China: pale tile and concrete, sliding windows, a balcony along every floor
+//   tropic   Latin America, Africa, South Asia: plaster in strong and faded colors, balconies
+//   mixed    anywhere else; city: the app's own town
+const BOXES = [
+  ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
+  ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
+  ['brick', 38, 48, -95, -66],
+  ['euro', 52.2, 52.8, 12.8, 14], ['oldbrick', 50, 59.5, -11, 2], ['oldbrick', 51, 57.5, 2, 15], ['euro', 42, 71.5, -5, 32],
+  ['asia', 18, 46, 105, 146],
+  ['tropic', -35, 23, -118, -34], ['tropic', -36, 14, -18, 52], ['tropic', -11, 30, 60, 128],
+];
+export function climateOf(lat, lon) {
+  for (const [k, a, b, c, d] of BOXES) if (lat >= a && lat <= b && lon >= c && lon <= d) return k;
+  return 'mixed';
+}
+
+// Wall colors by what the building is, where the map data has none: stucco country isn't brick red.
+export const CLIMATE_PALETTES = {
+  dry: {
+    house: ['#ece6d8', '#f2eee4', '#e3d6bd', '#d9c7a6', '#eadfca', '#cfd5d2', '#e8d2bd', '#f4f1ea', '#d6cdb8', '#e2c9a8', '#dcc5a0', '#b7c2b2', '#a9bac0'],
+    apartments: ['#d6bf99', '#b4c0b6', '#e9e3d4', '#ded2bb', '#d4c6ac', '#efe9dc', '#cdc5b4', '#e3d9c4', '#d8cbb2', '#c9cfcc'],
+    shop: ['#efe9dd', '#e0d6c2', '#d6ccb8', '#c8bfae', '#ebe3d1'],
+    civic: ['#e4dac6', '#d6c4a4', '#cdbb9a', '#efe7d6'],
+  },
+  med: {
+    house: ['#f0e8d6', '#ead9b8', '#e6c998', '#dfb98a', '#f3efe4', '#e2c4a4', '#e9d8c0', '#d8c6a4'],
+    apartments: ['#e3cfa4', '#d9bb8a', '#e8dcc2', '#d8a982', '#cfc3a8', '#e6d2b4', '#c9b48e', '#dfc4a0', '#efe6d2', '#c8ccc0', '#dcb998'],
+    shop: ['#e6d6b6', '#dcc49c', '#efe6d4', '#d2bf9c', '#e0cba8'],
+    office: ['#d8cfba', '#c9c3b4', '#e4dcc8', '#bdb9ae'],
+    civic: ['#dcc8a0', '#cfb98e', '#e6dabe', '#d3c4a2'],
+  },
+  euro: {
+    house: ['#efe8d6', '#e6dcc0', '#dccfae', '#f2efe6', '#d9d6cc', '#e4d0ac', '#cfd2cc', '#e8d8c0'],
+    apartments: ['#e2d8c0', '#d8ccb0', '#e9e2d0', '#cfc4aa', '#dcd4c2', '#d4c39c', '#e6d9b6', '#c9c2b0', '#d9cdb9', '#cbb996'],
+    shop: ['#e0d6c0', '#d2c6ac', '#e8e1d2', '#c8bda6', '#d9cfb8'],
+    office: ['#d6d0c2', '#c4c2ba', '#e0dac8', '#b4b6b4'],
+    civic: ['#d8ccae', '#cbbd9c', '#e2d8c2', '#c4b594'],
+  },
+  oldbrick: {
+    house: ['#9a5a46', '#a56a52', '#8c5040', '#ad7a60', '#e6e0d2', '#b98f6e', '#7f4c3e', '#c0a27e', '#d9d2c2'],
+    apartments: ['#94584a', '#86503f', '#a06850', '#7c4a3c', '#ab7a5e', '#b99a74', '#8e6250', '#c6b08c', '#a4866a', '#e0d8c6'],
+    shop: ['#9c6450', '#8a5646', '#ddd4c2', '#b48a6c', '#d2c6b0', '#7a4c40'],
+    office: ['#c8c0b0', '#a9785e', '#b8b6ae', '#d8d0be'],
+    civic: ['#96604a', '#a5745a', '#d2c6ac', '#c0a886'],
+  },
+  asia: {
+    house: ['#eae7de', '#dcd7ca', '#cfc9ba', '#e4ddce', '#c3bfb4', '#d8cdb8', '#b9b2a4', '#ecebe6', '#a8a294', '#d2d4d2'],
+    apartments: ['#dfd8ca', '#cfc6b4', '#e8e5dc', '#c4b8a2', '#d6d3cb', '#b8ab94', '#e2dccf', '#cbc8c0', '#a8a196', '#d9cdb8', '#ecebe7'],
+    shop: ['#dcd8cc', '#c8c4ba', '#e6e3da', '#b6b2a8', '#d0c6b2'],
+    office: ['#c6c9ca', '#b4b9bc', '#d8d6cf', '#a4a9ac', '#cbc6ba'],
+    civic: ['#d6d0c2', '#c8c0ae', '#e2ded2', '#b8b2a4'],
+  },
+  tropic: {
+    house: ['#f0ead8', '#e8cf98', '#e4b47c', '#9fc0b8', '#d99a7c', '#f2eee2', '#b8c890', '#a4bccc', '#e6c4b0', '#dfd6c0'],
+    apartments: ['#e6dec8', '#d8c8a4', '#e8d4a8', '#c4d0c4', '#d8b898', '#efeadc', '#c8bca4', '#b8c4c8', '#e2c8ac', '#d0d0c4'],
+    shop: ['#e8d8a8', '#d4a878', '#a8c4bc', '#ece4d0', '#dcb890', '#bcc8d0'],
+    office: ['#d4d0c4', '#c0c4c4', '#e0dccf', '#b0b8bc'],
+    civic: ['#e4d8b8', '#d4c49c', '#ece4d0', '#c8b890'],
+  },
+  brick: {
+    house: ['#9e5a45', '#a8674f', '#8f4f3e', '#b07a62', '#e8e3d8', '#c9c2b2', '#7f4a3c', '#b8866c', '#dcd6c8'],
+    apartments: ['#9a573f', '#8a4a38', '#a5644c', '#7d4537', '#b0735a', '#94634f', '#c4a68c'],
+    shop: ['#a0614a', '#8d5442', '#c9bba5', '#b9876d', '#dcd3c2'],
+    civic: ['#9a5b44', '#a86b52', '#8d5240', '#c4a07e'],
+  },
+  // Kickline City: an old downtown, no two neighbours alike
+  city: {
+    shop: ['#8f6455', '#d9cdb4', '#75524a', '#c2a988', '#93a19f', '#9d6a58', '#e2dac9', '#7a858e', '#a48c71', '#80584e', '#c9beab', '#68746a'],
+    apartments: ['#8d6152', '#c4b096', '#775248', '#9a7160', '#d2c6b0', '#8a7060', '#b08d70', '#6a4b43', '#a9a091', '#a47a66'],
+    office: ['#b9b4a8', '#8f979e', '#cfc6b4', '#a3988a', '#7d868d', '#c2b8a4'],
+  },
+};
+
+// How it is built there. Shares are of buildings, 0..1.
+//   walls: { house, mid, work }: what pale walls are made of, as [material, share] (work: offices and public buildings)
+//   red:   red-brown walls are brick; without it they are painted plaster
+//   rows:  { house, mid }: the kinds of window (facade.js ROWS) to pick from
+//   escapes: fire escapes on brick blocks; hung: single balconies under tall windows; bands: a balcony along every floor
+//   ac: 'window' in the opening, 'wall' the outdoor half of one under it, or null; mansard: steep zinc roofs with dormers
+//   gabled: pitched roofs on blocks of up to four storeys (houses have them everywhere); chimneys: on pitched roofs
+const NORTH_AMERICA = { red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
+export const BUILT = {
+  mixed: { ...NORTH_AMERICA, chimneys: 0.35 },
+  brick: { ...NORTH_AMERICA, chimneys: 0.5 },
+  city: { ...NORTH_AMERICA, chimneys: 0.5 },
+  dry: { ...NORTH_AMERICA, red: false, escapes: 0, hung: 0.75, chimneys: 0, walls: { house: [['stucco', 0.88], ['concrete', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
+  med: { red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
+    walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['stucco', 1]] },
+    rows: { house: ['shutters', 'shutters', 'pair'], mid: ['shutters', 'french', 'shutters', 'french', 'shutters'] } },
+  euro: { red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6,
+    walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.6], ['stone', 1]], work: [['stone', 0.7], ['concrete', 1]] },
+    rows: { house: ['casement', 'shutters', 'casement'], mid: ['casement', 'french', 'casement', 'shutters'] } },
+  oldbrick: { red: true, escapes: 0, hung: 0, bands: 0.12, ac: null, mansard: 0, gabled: 0.85, chimneys: 0.9,
+    walls: { house: [['brick', 0.5], ['stucco', 1]], mid: [['brick', 0.6], ['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['concrete', 1]] },
+    rows: { house: ['small-panes', 'casement'], mid: ['small-panes', 'small-panes', 'casement', 'pair'] } },
+  asia: { red: true, escapes: 0, hung: 0, bands: 0.8, ac: 'wall', mansard: 0, gabled: 0.1, chimneys: 0,
+    walls: { house: [['stucco', 0.75], ['metal', 0.85], ['brick', 1]], mid: [['brick', 0.55], ['concrete', 0.8], ['stucco', 1]], work: [['brick', 0.4], ['concrete', 1]] },   // (brick in a pale color is tile)
+    rows: { house: ['sliding', 'house-wide'], mid: ['sliding', 'sliding', 'ribbon'] } },
+  tropic: { red: false, escapes: 0, hung: 0.35, bands: 0.4, ac: 'wall', mansard: 0, gabled: 0.15, chimneys: 0,
+    walls: { house: [['stucco', 0.92], ['brick', 1]], mid: [['stucco', 0.75], ['concrete', 1]], work: [['concrete', 0.6], ['stucco', 1]] },
+    rows: { house: ['pair', 'shutters', 'sliding'], mid: ['sliding', 'pair', 'sliding', 'shutters'] } },
+};
+export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
+
+// How tall a building is when the map only gives its outline: storeys by the region and the size of its footprint
+// (fewer than 140 m2, fewer than 700, more), so a street in Bali isn't as tall as one in Barcelona and no street is all one height.
+const STOREYS = {
+  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], euro: [[2, 3], [4, 6], [4, 6]], oldbrick: [[2, 3], [2, 4], [3, 5]],
+  brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
+};
+export function guessHeight(building, area, id, climate = 'mixed') {
+  let q = Math.imul((Number(id) || 0) ^ 0x5bd1e995, 0x27d4eb2d) >>> 0; q = ((q ^ (q >>> 15)) >>> 0) / 4294967296;
+  if (/^(garages?|carport|shed|hut|kiosk|roof|toilets|air_shaft|container|cabin|boathouse)$/.test(building)) return 2.8 + q;
+  if (/^(boat|ship|houseboat|static_caravan)$/.test(building)) return 3.6;
+  if (/^(church|cathedral|chapel|mosque|temple|synagogue|stadium|hangar|train_station)$/.test(building)) return 9 + 4 * q;
+  let [lo, hi] = (STOREYS[climate] || STOREYS.mixed)[area < 140 ? 0 : area < 700 ? 1 : 2];
+  if (/house|detached|bungalow|farm|duplex/.test(building)) { lo = 1; hi = 2; if (/^(terrace|townhouse|semidetached_house|rowhouse)$/.test(building)) lo = 2; }
+  else if (/^(apartments|dormitory|hotel)$/.test(building)) { lo = Math.max(3, lo); hi = Math.max(lo + 1, hi); }
+  else if (/^(retail|supermarket|commercial|industrial|warehouse|service|kindergarten|pavilion)$/.test(building)) { lo = 1; hi = 2; }
+  return +(Math.min(hi, lo + Math.floor(q * (hi - lo + 1))) * 3.2 + 0.7 + 0.8 * ((q * 97) % 1)).toFixed(2);
+}

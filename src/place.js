@@ -1,4 +1,5 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
+import { climateOf, guessHeight } from './region.js';
 import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
@@ -17,6 +18,7 @@ import { giveShops, shopsFromTiles } from './shops.js';
 import { stopsFromTiles, inBay } from './bus.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
+import { findStart } from './startspot.js';
 import { mixAt } from './carkinds.js';
 import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
@@ -31,21 +33,9 @@ const QUALITY = {
 };
 export { QUALITY };
 
+export { climateOf };
 // Road paint differs by region: North America marks two-way centre lines in yellow.
 export function regionOf(lat, lon) { return lat > 14 && lon > -170 && lon < -50 ? 'na' : 'world'; }
-
-// What walls are usually made of around here, for the colours of buildings whose OSM data doesn't say:
-// 'dry' = stucco and plaster in light colours (US Southwest, Mexico, the Mediterranean, the Middle East,
-// Australia), 'brick' = red and brown brick (US Northeast and Midwest, Britain and Ireland, the Low
-// Countries, north Germany, Denmark), 'mixed' elsewhere. Broad boxes: a guess, never stronger than tags.
-const CLIMATE_BOXES = [
-  ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86], ['dry', 30, 44, -10, 37], ['dry', 12, 38, 34, 60], ['dry', -40, -10, 112, 155],
-  ['brick', 38, 48, -95, -66], ['brick', 50, 59.5, -11, 2], ['brick', 51, 57.5, 3, 15],
-];
-export function climateOf(lat, lon) {
-  for (const [k, a, b, c, d] of CLIMATE_BOXES) if (lat >= a && lat <= b && lon >= c && lon <= d) return k;
-  return 'mixed';
-}
 
 // What a building is, from its OSM tags, for how its walls look. House-sized 'yes' buildings stay 'yes'
 // and are drawn by height.
@@ -61,11 +51,10 @@ export function buildingKind(t) {
   return 'yes';
 }
 
-function buildingHeight(t) {
+function buildingHeight(t, area, id, climate) {
   if (t.height && parseFloat(t.height)) return Math.min(200, parseFloat(t.height));
   if (t['building:levels']) return Math.min(200, parseFloat(t['building:levels']) * 3.2 + 1);
-  if (/house|detached|garage|shed|hut|kiosk|roof|carport/.test(t.building)) return 5;
-  return 10;
+  return guessHeight(t.building || 'yes', area, id, climate);
 }
 
 // Is a point over any of these solid outlines? Kept by 16 m squares, so a street only asks the few beside it.
@@ -160,18 +149,18 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const park = buildPark({ seed, rect, mapped, equipment, blocked, lidarRelief });
 
   // buildings become solid walls, trees are scenery
-  const buildings = [], trees = [], extra = [];
+  const buildings = [], trees = [], extra = [], climate = climateOf(lat, lon);
   if (surf) extra.push(surf);
   for (const el of around) {
     const t = el.tags || {};
-    if (t.building) {
+    if (t.building && t.building !== 'no') {
       const pts = ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
       if (pts.length < 3) continue;
       const c = centroid(pts);
       if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD) continue;
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
-      const h = buildingHeight(t);
+      const h = buildingHeight(t, polyArea(pts), el.id, climate);
       const f = polyFeature(pts, h);
       extra.push(f); buildings.push({ pts, h, id: el.id, kind: buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
@@ -229,13 +218,14 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal,
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
+  spot.start = findStart(world, park.start, { bounds: [park.bounds[0] + 4, park.bounds[1] - 4, park.bounds[2] + 4, park.bounds[3] - 4], center: park.center, inside: inPark });
   if (bridges.decks.length) world.ceiling = bridges.ceiling;
   // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
   // the end. Solid like the rest. Returns the list, for the drawing
   const dress = (stops = []) => {
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
     const items = dressStreets({
-      buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate: climateOf(lat, lon), reach: RAD - 12, max: RAD < RADIUS ? 160 : 300, stops, left: drivesLeft(lat, lon),
+      buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate, reach: RAD - 12, max: RAD < RADIUS ? 160 : 300, stops, left: drivesLeft(lat, lon),
       ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z),
       keep: [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)],
     });

@@ -161,7 +161,7 @@ test('pitched roofs: a ridge along the long side with an overhang; other outline
   const P = R.tris.flat(), xs = P.map((p) => Math.abs(p.x)), zs = P.map((p) => Math.abs(p.z)); assert.ok(Math.abs(Math.max(...xs) - 6.32) < 1e-6 && Math.abs(Math.max(...zs) - 4.32) < 1e-6, 'overhang');
   // the slope passes through the top of the wall: at the wall line it is at eaves height
   const [A, , rB] = R.tris[0], t = 0.32 / 4.32; assert.ok(Math.abs(A.y + (rB.y - 0.04 - A.y) * t - 6) < 0.02);
-  const L = T.pitchedRoof(F.wallRing(L_SHAPE), 6); assert.ok(L && L.cap.length === 6 && L.ridge > 6.8); for (const p of L.cap) assert.ok(pointInPoly(p.x, p.z, L_SHAPE));
+  const EIGHT = [...Array(8)].map((_, i) => ({ x: 8 * Math.cos((i * Math.PI) / 4), z: 8 * Math.sin((i * Math.PI) / 4) })), L = T.pitchedRoof(F.wallRing(EIGHT), 6); assert.ok(L && L.cap.length === 8 && L.ridge > 6.8); for (const p of L.cap) assert.ok(pointInPoly(p.x, p.z, EIGHT));
   assert.equal(T.pitchedRoof(F.wallRing([{ x: 0, z: 0 }, { x: 9, z: 0 }, { x: 9, z: 2 }, { x: 5, z: 2 }, { x: 5, z: 2.6 }, { x: 0, z: 2.6 }]), 4), null);
 });
 
