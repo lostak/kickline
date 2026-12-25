@@ -10,6 +10,10 @@
 // free ends at GRADE after an abutment step, as viaducts do. A network over nothing (a creek, a
 // gully) is a plain crossing: its deck runs straight between its banks. Where an overpass deck is too
 // low to ride under (CLEAR_MIN), it is solid ground to the game (an embankment), not a ceiling.
+//
+// Riding over them. The world has one height at a point, so a deck is a second one: topsOf(decks) answers
+// for whoever is up there (eye: how high they are), and the ground answers everybody else. Low ends and
+// approaches are the same from anywhere: you roll up them from the street. (world.js height)
 import { roadHalfWidth, SIDEWALK_W } from './streets.js';
 
 export const CLEAR = (layer) => Math.min(14, 5.2 + 2.4 * (Math.max(1, layer) - 1));
@@ -22,6 +26,7 @@ export const PARAPET = { road: 1.0, rail: 0.6, foot: 1.1 };
 export const SPAN = { road: 30, rail: 24, foot: 18 };
 export const PIER_R = { road: 0.7, rail: 0.6, foot: 0.3 };
 export const PARA_W = 0.35;        // parapet thickness
+export const REACH = 0.6;          // m under a deck's top that still counts as being on it, not beneath it
 const STEP = 4;                      // deck vertices every 4 m
 const SNAP = 1.5;                    // way ends closer than this are the same node
 
@@ -233,8 +238,8 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
     if (over) for (const f of free) {
       const w = f.ways[0], atA = w.a === f, top = atA ? w.top[0] : w.top[w.top.length - 1];
       const rise = top - base(f.x, f.z);
-      if (rise < 0.3) continue;
-      const L = rise / EMB_GRADE;
+      if (rise < 0.06) continue;
+      const L = Math.max(1.5, rise / EMB_GRADE);
       const path = embPath(f, L);
       const line = [{ x: f.x, z: f.z }], tp = [top];
       let s = 0;
@@ -245,7 +250,7 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
       }
       if (line.length > 1) decks.push(deckOf({ id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over }, base));
     }
-    for (const w of net) decks.push(deckOf({ id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over }, base));
+    for (const w of net) decks.push(deckOf({ id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over, tags: w.tags, raw: w.raw }, base));
   }
 
   // 7. piers: a bent (one column, or two under a wide deck) every SPAN metres where the deck is high
@@ -276,7 +281,8 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
       if (!placed) next += span / 3;
     }
   }
-  // 8. what the game stands on: piers are solid columns; low decks and embankments are solid walls
+  // 8. what stands in the way: piers are solid columns. Low decks, embankments and parapets keep the
+  //    street's things (lamps, parked cars) out from under them; what you ride on is topsOf
   for (const p of piers) {
     const r = p.r, h = p.top - base(p.x, p.z);
     if (h > 0) solids.push({ pts: Array.from({ length: 8 }, (_, i) => ({ x: p.x + r * Math.cos((i * Math.PI) / 4 + Math.PI / 8), z: p.z + r * Math.sin((i * Math.PI) / 4 + Math.PI / 8) })), h, kind: 'pier' });
@@ -300,7 +306,22 @@ export function buildBridges({ around, local, base = () => 0, roads = [], poly =
       solids.push({ pts: strip(a, b, -d.hw, d.hw), h: top + PARAPET[d.kind] - g, kind: 'embankment' });
     }
   }
-  return { decks, piers, solids, ceiling: ceilingOf(decks), count: { decks: decks.filter((d) => !d.ramp).length, ramps: decks.filter((d) => d.ramp).length, piers: piers.length } };
+  return { decks, piers, solids, ceiling: ceilingOf(decks), tops: topsOf(decks), count: { decks: decks.filter((d) => !d.ramp).length, ramps: decks.filter((d) => d.ramp).length, piers: piers.length } };
+}
+
+/** The bridges cars drive over, as streets for drive.js roadNet: they join the ones they carry on from at their ends */
+export function bridgeRoads(decks, roads = []) {
+  const known = new Set(roads.map((r) => r.id));
+  return (decks || []).filter((d) => d.kind === 'road' && !d.ramp && d.raw && !known.has(d.id)).map((d) => ({ pts: d.raw, hw: roadHalfWidth(d.tags) || Math.max(2.6, d.hw - 1), id: d.id, up: true, tags: { ...d.tags, 'parking:both': 'no' } }));
+}
+/**
+ * How high the street is for a car at (x, z). q: the car (up: it is on a bridge; y: how high it was a moment ago, if that
+ * is known). It rolls up an approach and over; one crossing under it, or through an embankment, stays where it is.
+ */
+export function carHeight(world, x, z, q = null) {
+  const g = world.height(x, z, true); if (!world.tops) return g;
+  const known = !!q && Number.isFinite(q.y), t = world.tops(x, z, known ? q.y : q && q.up ? Infinity : undefined);
+  return t === null || t < g || (known && t - q.y > 0.5) ? g : t;
 }
 
 // One deck: its centreline, half-width, the top at each vertex and the clearance under it; at(s) gives
@@ -343,19 +364,57 @@ function ceilingOf(decks) {
   }
   // a point counts for the segment it lies square to; only off the outside of a bend (square to
   // neither segment) does the nearest end of one count
-  return (x, z) => {
+  // (eye: how high you are. A deck you stand on, or one below you, is no roof)
+  return (x, z, eye = -Infinity) => {
     let best = Infinity, corner = Infinity;
     for (const { a, b, d, i } of grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || []) {
       const abx = b.x - a.x, abz = b.z - a.z;
       const raw = ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1), t = Math.max(0, Math.min(1, raw));
       if (Math.hypot(x - a.x - abx * t, z - a.z - abz * t) > d.hw) continue;
       const u = d.top[i - 1] + (d.top[i] - d.top[i - 1]) * t - DECK_T[d.kind] - (d.girders ? GIRDER_D : 0);
+      if (u + DECK_T[d.kind] + (d.girders ? GIRDER_D : 0) < eye + REACH) continue;
       if (raw >= -1e-6 && raw <= 1 + 1e-6) { if (u < best) best = u; } else if (u < corner) corner = u;
     }
     return best < Infinity ? best : corner;
   };
 }
-function empty() { return { decks: [], piers: [], solids: [], ceiling: () => Infinity, count: { decks: 0, ramps: 0, piers: 0 } }; }
+
+/**
+ * What you ride on up there: (x, z, eye) => the height of the deck under somebody at height `eye`, or null (no deck, or
+ * one over their head). Its edges are the parapets, but not where another deck joins on. Without an eye only what is
+ * solid from the ground up answers: a low deck, an approach.
+ */
+export function topsOf(decks) {
+  // which way the road goes on from p towards q; and, where a deck ends, from its end along the one that joins on there
+  const go = (p, q) => (p && q ? { x: q.x - p.x, z: q.z - p.z } : null);
+  const grid = new Map(), ends = decks.flatMap((d) => { const L = d.line, n = L.length - 1; return [{ d, p: L[0], e: go(L[0], L[1]) }, { d, p: L[n], e: go(L[n], L[n - 1]) }]; });
+  const joined = (d, p) => { const f = ends.find((e) => e.d !== d && Math.hypot(e.p.x - p.x, e.p.z - p.z) < SNAP); return f ? f.e : null; };
+  for (const d of decks) {
+    const n = d.line.length - 1;
+    for (let i = 1; i <= n; i++) {
+      const a = d.line[i - 1], b = d.line[i], abx = b.x - a.x, abz = b.z - a.z, pad = d.hw;
+      const q = { ax: a.x, az: a.z, abx, abz, ll: abx * abx + abz * abz || 1, hw: d.hw, y0: d.top[i - 1], dy: d.top[i] - d.top[i - 1], para: PARAPET[d.kind], solid: !(Math.min(d.under[i - 1], d.under[i]) >= CLEAR_MIN), before: i > 1 ? go(a, d.line[i - 2]) : joined(d, a), after: i < n ? go(b, d.line[i + 1]) : joined(d, b) };
+      for (let gx = Math.floor((Math.min(a.x, b.x) - pad) / CELL); gx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL); gx++)
+        for (let gz = Math.floor((Math.min(a.z, b.z) - pad) / CELL); gz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL); gz++) { const k = gx * 65536 + gz; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
+    }
+  }
+  return (x, z, eye) => {
+    const list = grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)); if (!list) return null;
+    let road = -Infinity, wall = -Infinity, foot = 0, bend = -Infinity, on = false;        // the road, a parapet (and the deck it stands on), the outside of a bend
+    for (const q of list) {
+      const raw = ((x - q.ax) * q.abx + (z - q.az) * q.abz) / q.ll, t = raw < 0 ? 0 : raw > 1 ? 1 : raw, square = raw >= -1e-6 && raw <= 1 + 1e-6;
+      // (past this stretch: only the wedge on the outside of a bend, before the next one begins)
+      if (!square) { const e = raw < 0 ? q.before : q.after; if (!e || (x - q.ax - q.abx * t) * e.x + (z - q.az - q.abz * t) * e.z > 0) continue; }
+      const o = Math.hypot(x - q.ax - q.abx * t, z - q.az - q.abz * t); if (o > q.hw) continue;
+      if (square) on = true;
+      const y = q.y0 + q.dy * t; if (!q.solid && !(eye > y - REACH)) continue;
+      if (o > q.hw - PARA_W) { if (y + q.para > wall) { wall = y + q.para; foot = y; } } else if (!square) bend = Math.max(bend, y); else if (y > road) road = y;
+    }
+    const top = road > -Infinity ? road : on ? -Infinity : bend; if (top === -Infinity) return wall === -Infinity ? null : wall;
+    return wall > top && foot > top + 1 ? wall : top;
+  };
+}
+function empty() { return { decks: [], piers: [], solids: [], ceiling: () => Infinity, tops: null, count: { decks: 0, ramps: 0, piers: 0 } }; }
 
 // Girders under a deck: one every ~3.2 m across (none under a footbridge), offsets from the centreline.
 export const GIRDER_W = 0.28, GIRDER_D = 0.8;

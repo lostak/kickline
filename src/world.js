@@ -308,10 +308,18 @@ export class World {
 
   cellAt(x, z) { return this.grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || this.empty; }
 
-  // Terrain height at (x,z). skipBoxes: ignore boxes and buildings (used to mesh the ground).
-  height(x, z, skipBoxes = false) {
+  // Do something as somebody at height y: whether they are on a bridge or under it is settled by that.
+  as(y, fn) { const was = this.eye; this.eye = y; try { return fn(); } finally { this.eye = was; } }
+
+  // Terrain height at (x,z). skipBoxes: ignore boxes and buildings (used to mesh the ground). eye: how high whoever
+  // asks is, which matters where a bridge (tops, bridges.js) goes over: on it, or under it?
+  height(x, z, skipBoxes = false, eye = this.eye) {
     const b = this.base ? this.base(x, z) : 0;
     const c = this.cellAt(x, z);
+    if (this.tops && !skipBoxes) {
+      let y = this.tops(x, z, eye);
+      if (y !== null) { for (const f of c.pos) if (f.kind === 'building' && b + f.h > y) { const v = featureHeight(f, x, z); if (v !== null) y = b + v; } return Math.max(b, y); }
+    }
     let h = 0;
     for (const f of c.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
     for (const f of c.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }

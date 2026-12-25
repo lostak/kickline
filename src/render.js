@@ -39,7 +39,7 @@ import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
-import { bridgeDeckGeometry, DECK_T } from './bridges.js';
+import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
@@ -1519,7 +1519,7 @@ export class Scene3D {
     this.L.add(this.people.root);
   }
   drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))), this.camera.position, this.weather.rain); }
-  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
+  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {
     if (this.carParts) return this.carParts;
@@ -2228,7 +2228,7 @@ export class Scene3D {
     const on = !this.renderer.shadowMap.enabled && this.world && s;
     this.blob.visible = !!on;
     if (!on) return;
-    const gy = this.world.height(s.pos.x, s.pos.z), up = Math.max(0, s.pos.y - gy);
+    const gy = this.world.height(s.pos.x, s.pos.z, false, s.pos.y), up = Math.max(0, s.pos.y - gy);
     const k = blobSize(up);
     this.blob.position.set(s.pos.x, gy + 0.02, s.pos.z);
     this.blob.scale.set(k.size, 1, k.size * 1.3);
@@ -2254,7 +2254,7 @@ export class Scene3D {
     a.visible = a.material.opacity > 0.02;
     if (a.visible) {
       const yaw = s.yaw + (s.switchStance ? Math.PI : 0);
-      a.position.set(s.pos.x, this.world.height(s.pos.x, s.pos.z) + (spin ? 0.12 : 0.05), s.pos.z);
+      a.position.set(s.pos.x, this.world.height(s.pos.x, s.pos.z, false, s.pos.y) + (spin ? 0.12 : 0.05), s.pos.z);
       a.rotation.set(0, yaw, 0);
     }
   }
@@ -2565,7 +2565,7 @@ export function stepSlam(sl, dt, world, g = 12.5) {
     sl.v.y -= g * h;
     sl.p.x += sl.v.x * h; sl.p.y += sl.v.y * h; sl.p.z += sl.v.z * h;
     sl.rx += sl.wx * h; sl.ry += sl.wy * h;
-    const gy = world.height(sl.p.x, sl.p.z) + 0.03;
+    const gy = world.height(sl.p.x, sl.p.z, false, sl.p.y) + 0.03;
     if (sl.v.y > 0 && sl.p.y < gy - 0.05) sl.p.y = gy;             // thrown up a slope: never inside it
     if (sl.p.y < gy && sl.v.y <= 0) {
       sl.p.y = gy;
@@ -2837,7 +2837,7 @@ export function buildSkater(look = {}) {
       board.position.z += zt - zt * Math.cos(th);
     }
     // hippie jump: the board is still down there, rolling
-    const hip = !!(s.air && s.air.hippie && !s.grounded && !(s.bail > 0)); if (hip) { const b = s.air.board; board.rotation.set(0, 0, 0); board.position.copy(vPiv.set(b ? b.x - s.pos.x : 0, (b ? b.y : world.height(s.pos.x, s.pos.z)) - s.pos.y, b ? b.z - s.pos.z : 0).applyQuaternion(qa.copy(tilt.quaternion).invert())); hipY = board.position.y; } else hipY = 0;
+    const hip = !!(s.air && s.air.hippie && !s.grounded && !(s.bail > 0)); if (hip) { const b = s.air.board; board.rotation.set(0, 0, 0); board.position.copy(vPiv.set(b ? b.x - s.pos.x : 0, (b ? b.y : world.height(s.pos.x, s.pos.z, false, s.pos.y)) - s.pos.y, b ? b.z - s.pos.z : 0).applyQuaternion(qa.copy(tilt.quaternion).invert())); hipY = board.position.y; } else hipY = 0;
     // body: knees tuck for grabs and flips, eased so airs look caught rather than snapped
     const plant = !!(s.lip && isPlant(s.lip.name)); if (plant) plantN = s.lip.name;
     tuckW += (((s.grab ? 0.85 : plant ? PLANT_TUCK[plantN] : s.flip ? 0.5 : hip ? 0.8 : 0)) - tuckW) * Math.min(1, dt * 12);

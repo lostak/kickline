@@ -165,6 +165,9 @@ export function carLook(seed, i) {
   const r = rng((seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0), u = r(), len = lerp(CAR.len[0], CAR.len[1], r());
   const car = { id: i, len, wid: CAR.wid, ...pick(mixOf(seed), u, r()), temper: 0.9 + r() * 0.22 }; return isBus(i) ? { ...car, ...busLook((car.temper - 0.9) / 0.22) } : car;
 }
+// one of them on the bridge, the other under it
+const apart = (a, b) => Math.abs(a.y - b.y) > 3;
+
 export class Traffic {
   constructor(net, { count = 18, seed = 1, focus = { x: 0, z: 0 }, stops = [] } = {}) {
     this.net = net; busLines(net, stops, at); this.seed = seed >>> 0; this.rand = rng(seed); this.cars = []; this.t = 0; this.focus = focus;
@@ -231,7 +234,7 @@ export class Traffic {
       if (d > KEEP - 15 || d < clear || r() > (a.major ? 1 : 0.4) * Math.min(1, 160 / d)) continue;
       let room = 99; for (const o of this.cars) if (o !== c) room = Math.min(room, Math.hypot(o.x - p.x, o.z - p.z));
       if (room < (c.bus ? 20 : 14) || (c.bus && k < 100 && this.cars.some((o) => o !== c && o.bus && Math.hypot(o.x - p.x, o.z - p.z) < 110))) continue;
-      this.free(c); c.segs = [{ tr: a.lane, arc: a }]; c.prev = null; c.s = s; c.v = Math.min(a.v * 0.8, Math.sqrt(2 * SOFT * Math.max(0, Math.min(a.lane.len - s - c.len / 2, room - 8)))); c.stuck = 0; c.waited = 0; c.grow = 0; c.stopped = false;
+      this.free(c); c.segs = [{ tr: a.lane, arc: a }]; c.prev = null; c.s = s; c.y = undefined; c.v = Math.min(a.v * 0.8, Math.sqrt(2 * SOFT * Math.max(0, Math.min(a.lane.len - s - c.len / 2, room - 8)))); c.stuck = 0; c.waited = 0; c.grow = 0; c.stopped = false;
       this.plan(c); this.pose(c); return true;
     }
     return false;
@@ -256,6 +259,7 @@ export class Traffic {
   pose(c) {
     const w = c.len * 0.29, f = this.along(c, c.s + w), b = this.along(c, c.s - w), L = Math.hypot(f.x - b.x, f.z - b.z);
     c.x = (f.x + b.x) / 2; c.z = (f.z + b.z) / 2; if (L > 0.3) { c.dx = (f.x - b.x) / L; c.dz = (f.z - b.z) / L; } else { c.dx = f.dx; c.dz = f.dz; }
+    const S = c.segs[0]; c.up = !!(S.arc.way.up || (S.from && S.from.way.up));      // on a bridge (bridges.js)
   }
   // may this car go through the junction now? Others already in it are fine when the two ways don't meet
   mayEnter(c, i) {
@@ -309,8 +313,8 @@ export class Traffic {
     if (bend > 0.12) want = Math.min(want, Math.sqrt((2.6 * 9) / bend));
     // whoever is in the way: the car in front, or somebody on a board
     const cand = [];
-    for (const o of this.cars) if (o !== c) for (const u of o.bus ? LONG : ONE) { const x = o.x + o.dx * u, z = o.z + o.dz * u; if ((x - c.x) * c.dx + (z - c.z) * c.dz > (c.bus ? 0 : -3) && Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: o.bus || c.bus ? 1.75 : 1.45, back: half + (o.bus ? 1.4 : o.len / 2) + HEAD, v: Math.max(0, o.v * (o.dx * c.dx + o.dz * c.dz)), o }); }
-    for (const p of riders) if (!p.towed) for (const q of [0, 0.5]) { const x = p.x + (p.vx || 0) * q, z = p.z + (p.vz || 0) * q; if (Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: GAP, back: half + 1.8, v: 0, rider: true, walking: p.walking }); }
+    for (const o of this.cars) if (o !== c && !apart(o, c)) for (const u of o.bus ? LONG : ONE) { const x = o.x + o.dx * u, z = o.z + o.dz * u; if ((x - c.x) * c.dx + (z - c.z) * c.dz > (c.bus ? 0 : -3) && Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: o.bus || c.bus ? 1.75 : 1.45, back: half + (o.bus ? 1.4 : o.len / 2) + HEAD, v: Math.max(0, o.v * (o.dx * c.dx + o.dz * c.dz)), o }); }
+    for (const p of riders) if (!p.towed && !apart(p, c)) for (const q of [0, 0.5]) { const x = p.x + (p.vx || 0) * q, z = p.z + (p.vz || 0) * q; if (Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: GAP, back: half + 1.8, v: 0, rider: true, walking: p.walking }); }
     if (cand.length) for (let d = 0.5; d < look; d += 1.2) {
       const p = this.along(c, c.s + d); let any = false;
       for (let i = cand.length - 1; i >= 0; i--) {
@@ -354,7 +358,7 @@ export function hitCar(cars, p, y, carY, pad = 0.28) {
   for (const c of cars) {
     const ex = p.x - c.x, ez = p.z - c.z, lz = ex * c.dx + ez * c.dz, lx = -ex * c.dz + ez * c.dx;
     if (Math.abs(lz) > c.len / 2 + pad || Math.abs(lx) > c.wid / 2 + pad) continue;
-    if (y - carY(c) > c.h * 0.92) continue;               // sailed over the top
+    if (y - carY(c) > c.h * 0.92 || y < carY(c) - 1.9) continue;               // sailed over the top, or it's on the bridge over you
     return { car: c, lx, lz };
   }
   return null;
@@ -364,6 +368,7 @@ export function bumper(cars, p, dir, reach = 2.4) {
   let best = null;
   for (const c of cars) {
     const x = c.x - c.dx * (c.len / 2 + 0.55), z = c.z - c.dz * (c.len / 2 + 0.55), d = Math.hypot(p.x - x, p.z - z);
+    if (apart(c, p)) continue;
     if (d < reach && dir.x * c.dx + dir.z * c.dz > 0.5 && (p.x - x) * c.dx + (p.z - z) * c.dz < 0.8 && (!best || d < best.d)) best = { car: c, x, z, d };
   }
   return best;
@@ -382,7 +387,7 @@ export function towStep(world, s, inp, tow, dt) {
   tow.lat += ((inp.steer || 0) * 0.85 - tow.lat) * Math.min(1, dt * 3);
   const back = c.len / 2 + TOW.back; if (Math.hypot(s.pos.x - c.x, s.pos.z - c.z) > back + 5) return false;      // (moved elsewhere)
   const x = c.x - c.dx * back - c.dz * tow.lat, z = c.z - c.dz * back + c.dx * tow.lat, k = 1 - Math.exp(-14 * dt);
-  s.pos.x = lerp(s.pos.x + c.dx * c.v * dt, x, k); s.pos.z = lerp(s.pos.z + c.dz * c.v * dt, z, k); s.pos.y = world.height(s.pos.x, s.pos.z);
+  s.pos.x = lerp(s.pos.x + c.dx * c.v * dt, x, k); s.pos.z = lerp(s.pos.z + c.dz * c.v * dt, z, k); s.pos.y = world.height(s.pos.x, s.pos.z, false, s.pos.y);
   s.vel.x = c.dx * c.v; s.vel.y = 0; s.vel.z = c.dz * c.v;
   const want = Math.atan2(c.dx, c.dz); let d = want - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); s.yaw += d * Math.min(1, dt * 10);
   s.grounded = true; s.air = null; s.time += dt; s.pushPhase = 0; s.tow = { t: tow.t };

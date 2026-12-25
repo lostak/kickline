@@ -71,7 +71,9 @@ export class ChaseCam {
   }
   // s: the rider as drawn (pos, vel, yaw, grounded, air, lip, bail, switchStance)
   // returns { pos, look, fov, heading (0..1 for the direction arrow), rider (draw the rider?) }
-  update(dt, s, world, { mode = 0, fov = 70, touch = false } = {}) {
+  // (up on a bridge, its deck is the ground: world.js height)
+  update(dt, s, world, opt) { const was = world.eye; world.eye = s.pos.y; try { return this.follow(dt, s, world, opt); } finally { world.eye = was; } }
+  follow(dt, s, world, { mode = 0, fov = 70, touch = false } = {}) {
     const hv = Math.hypot(s.vel.x, s.vel.z);
     const vert = !!((s.air && s.air.vert) || s.lip);
     // heading: where the board points (honouring fakie), toward the travel line once there's speed;
@@ -154,7 +156,7 @@ export class ChaseCam {
     // under a bridge (world.ceiling: the deck's underside, bridges.js) it stays below the deck, or it
     // would rise through it and show the road on top instead of you
     if (mode !== 3 && world.ceiling) {
-      const c = Math.min(world.ceiling(px, pz), world.ceiling(s.pos.x, s.pos.z));
+      const c = Math.min(world.ceiling(px, pz, s.pos.y), world.ceiling(s.pos.x, s.pos.z, s.pos.y));
       if (c < Infinity && s.pos.y < c) want.y = Math.min(want.y, Math.max(s.pos.y + 0.9, c - CEIL_GAP));
     }
     const yk = mode === 3 ? 30 : Y_K * (vw > 0.5 ? 0.5 : 1);

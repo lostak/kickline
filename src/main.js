@@ -14,6 +14,7 @@ import { createCity } from './citystreets.js';
 import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
 import { treeMix } from './species.js';
 import { inWater, floodWorld } from './water.js';
+import { bridgeRoads } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
@@ -235,7 +236,7 @@ const crew = new Crew({
   onGoto: (g2) => {
     if (!s || !level) return;
     const yaw = g2.yaw || 0;
-    placeSkater(level.world, s, { x: g2.pos.x - Math.sin(yaw) * 2.5, z: g2.pos.z - Math.cos(yaw) * 2.5, yaw, speed: 0 });
+    placeSkater(level.world, s, { x: g2.pos.x - Math.sin(yaw) * 2.5, y: g2.pos.y, z: g2.pos.z - Math.cos(yaw) * 2.5, yaw, speed: 0 });
     chase.reset(); combo.bail(); prevPose = stillView = null;
   },
   // parties: a member follows the leader's park; the leader goes to the globe to pick one
@@ -296,7 +297,7 @@ function tagTick() {
     else if (tagS.n < 0 || !t.from) crew.toast(`${name(t.it)} is it`, '', 1600);
     tagS.n = t.n;
   }
-  const o = me ? null : others.find((x) => x.id === t.it), at = me ? s.pos : o && o.s && o.s.pos; tagView.set(at || null, at ? level.world.height(at.x, at.z) : 0, me, g.time);
+  const o = me ? null : others.find((x) => x.id === t.it), at = me ? s.pos : o && o.s && o.s.pos; tagView.set(at || null, at ? level.world.height(at.x, at.z, false, at.y) : 0, me, g.time);
   const near = me ? nearest(s.pos, others) : null, to = near ? near.pos : at, head = TAG.head - (el - t.at); let txt;
   if (!live) txt = wait > 0 ? `<b>${Math.ceil(wait / 1000)}</b><span>${me ? 'You\'re it first' : `${esc(name(t.it))} is it first`}</span>` : ''; else if (me && head > 0) txt = `<b class="it">${Math.ceil(head / 1000)}</b><span>You're it. Give them a head start</span>`; else {
     const d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = to ? Math.round(turnTo(s.pos, d.x, d.z, [to.x, to.z]) * 180 / Math.PI / 5) * 5 : 0, m = to ? ` · ${Math.round(Math.hypot(to.x - s.pos.x, to.z - s.pos.z))} m` : '';
@@ -1068,15 +1069,15 @@ function driveCars(dt, inp) {
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
-    const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
+    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
     cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
   // (people wait for the footpaths, which come with the neighbourhood)
   if (!folk || (folk.early && (geo.settled || g.sessionT > 12))) startFolk(L, geo);
-  const riders = [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
-  for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
+  const riders = [{ x: s.pos.x, y: s.pos.y, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
+  for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, y: o.s.pos.y, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
   const now = Date.now(), ses = crew.session && crew.session.joined ? crew.session : null, tick = performance.now();
   // in a session everybody sees one street: somebody's game runs it, and it may not be this one
   if (!live || tick - live.at > 2000) { if (tow) letGo(); live = { since: tick, at: tick, from: null }; }
@@ -1140,7 +1141,7 @@ function startFolk(L, geo) {
 // Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)
 function bumpFolk(dt, F) {
   sorry -= dt;
-  const w = !s.walk && s.grounded && bump(F, s.pos); if (!w || sorry > 0) return;
+  const w = !s.walk && s.grounded && bump(F, s.pos); if (!w || sorry > 0 || s.pos.y - level.world.height(w.x, w.z) > 2.5) return;      // (they are under the bridge you're on)
   sorry = 1.5; w.alarm = 1; s.vel.x *= 0.35; s.vel.z *= 0.35; sound.stall(); toast(['Watch it!', 'Hey!', 'Sorry!'][Math.floor(Math.random() * 3)], '');
 }
 function letGo() {
@@ -1149,7 +1150,7 @@ function letGo() {
 }
 
 // ---------------- tools ----------------
-function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the ground', 'bad'); g.check = { x: s.pos.x, z: s.pos.z, yaw: s.yaw, speed: 0 }; toast('Checkpoint marked', 'good'); }
+function mark() { if (!s.grounded || s.bail > 0) return toast('Mark on the ground', 'bad'); g.check = { x: s.pos.x, y: s.pos.y, z: s.pos.z, yaw: s.yaw, speed: 0 }; toast('Checkpoint marked', 'good'); }
 function goBack() {
   if (story && story.on) return story.goBack();
   const at = g.check || level.spot.start;
@@ -1936,7 +1937,7 @@ function frame(now) {
       }
       sound.roll(!held && !s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);
       // concrete joints go clack-clack under the wheels on flat ground (feel.js)
-      if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.normal(s.pos.x, s.pos.z).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
+      if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.as(s.pos.y, () => level.world.normal(s.pos.x, s.pos.z)).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
       sound.wind(!s.grounded && !s.grind ? Math.hypot(s.vel.x, s.vel.y, s.vel.z) : 0);
       sound.tick();                                  // renew the loop leases; they fade if frames stop
       // (put somewhere else by the story: the camera starts from there, not from where you were this frame)

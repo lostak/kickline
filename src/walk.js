@@ -25,7 +25,9 @@ export function canStepOff(s) {
   return !!(s && s.grounded && !s.walk && !s.grind && !s.lip && !s.wallride && !(s.bail > 0) && !s.flip && !s.manual);
 }
 
-export function startWalk(world, s) {
+// (as somebody at your height, here and below: on a bridge or under it)
+export function startWalk(world, s) { const was = world.eye; world.eye = s.pos.y; try { return startWalkOn(world, s); } finally { world.eye = was; } }
+function startWalkOn(world, s) {
   if (!canStepOff(s)) return false;
   // you run it out: momentum carries into the first strides, capped at a run
   const f = fwd(s.yaw), d = s.switchStance ? -1 : 1;
@@ -39,7 +41,8 @@ export function startWalk(world, s) {
 }
 
 // Back on the board where you stand, rolling off at walking pace in the way you face.
-export function endWalk(world, s) {
+export function endWalk(world, s) { const was = world.eye; world.eye = s.pos.y; try { return endWalkOn(world, s); } finally { world.eye = was; } }
+function endWalkOn(world, s) {
   if (!s.walk) return false;
   if (s.walk.air) return caveman(s);
   const v = Math.max(0, s.walk.v);
@@ -62,7 +65,8 @@ export function caveman(s) {
 }
 
 // One physics step on foot. inp: the same input as riding (steer, push, brake, ollie, slide).
-export function walkStep(world, s, inp, dt) {
+export function walkStep(world, s, inp, dt) { const was = world.eye; world.eye = s.pos.y; try { return walkStepOn(world, s, inp, dt); } finally { world.eye = was; } }
+function walkStepOn(world, s, inp, dt) {
   const ev = [], w = s.walk;
   s.time += dt;
   const g = G * (s.grav || 1);

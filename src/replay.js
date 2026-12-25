@@ -159,7 +159,7 @@ export const FILM_AHEAD = 7, FILM_SIDE = 3.4, FILM_FAR = 13, FILM_EYE = 1.15;
 export function clearView(world, from, to) {
   for (let i = 1; i < 10; i++) {
     const t = i / 10, x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t, y = from.y + (to.y - from.y) * t;
-    if (world.height(x, z) > y - 0.12) return false;
+    if (world.height(x, z, false, y) > y - 0.12) return false;
   }
   return true;
 }
@@ -171,14 +171,14 @@ export function filmerSpot(world, p, dx, dz, side = 1) {
   const tries = [[FILM_AHEAD, FILM_SIDE * side], [FILM_AHEAD * 0.7, FILM_SIDE * side], [FILM_AHEAD, -FILM_SIDE * side], [4, 2.2 * side], [2.5, -2 * side]];
   for (const [ahead, off] of tries) {
     const x = p.x + fx * ahead + fz * off, z = p.z + fz * ahead - fx * off;
-    const gy = world.height(x, z);
+    const gy = world.height(x, z, false, p.y);
     if (gy > p.y + 1.2) continue;                                   // inside a wall or up on a roof
     const c = { x, y: Math.max(gy + FILM_EYE, p.y + 0.4), z };
     if (clearView(world, c, chest)) return { ...c, side: off >= 0 ? side : -side };
   }
   // nowhere clear at eye level: step up above and behind the rider
   const x = p.x - fx * 3, z = p.z - fz * 3;
-  return { x, y: Math.max(world.height(x, z), p.y) + 3.5, z, side };
+  return { x, y: Math.max(world.height(x, z, false, p.y), p.y) + 3.5, z, side };
 }
 
 export class FilmCam {
@@ -196,7 +196,7 @@ export class FilmCam {
       // orbit: a slow circle round the rider at 5 m
       this.ang += dt * 0.45;
       const x = p.x + Math.sin(this.ang) * 5, z = p.z + Math.cos(this.ang) * 5;
-      const pos = { x, y: Math.max(world.height(x, z) + 0.6, p.y + 1.6), z };
+      const pos = { x, y: Math.max(world.height(x, z, false, p.y) + 0.6, p.y + 1.6), z };
       return { pos, look: this.look, fov: 62 };
     }
     const sp = this.spot;
