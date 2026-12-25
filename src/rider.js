@@ -54,7 +54,7 @@ export function join(list) {
   o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); o.setIndex(idx);
   return o;
 }
-const ball = (x, y, z, sx, sy, sz, a = 7, b = 4) => new THREE.SphereGeometry(1, a, b).scale(sx, sy, sz).translate(x, y, z);
+export const ball = (x, y, z, sx, sy, sz, a = 7, b = 4) => new THREE.SphereGeometry(1, a, b).scale(sx, sy, sz).translate(x, y, z);
 
 // ---- the head (its own space: the middle of the skull is 0) ----
 // how wide the skull is at each height: [y, half depth, half width, how far forward]
@@ -77,7 +77,7 @@ export const HAIR = {
 const COVER = { beanie: 0.0, cap: 0.01, crown: 0.02, helmet: -0.035 };
 const NOBACK = Array.from({ length: 6 }, (_, i) => [-0.02 - i * 0.002, 0, 0.004, 0.004]);        // tucked away in the skull
 // Every style has the same points in the same order, so one rider's hair can change shape where it stands (fuse.js)
-function hairGeo(style = 'short', hat = null) {
+export function hairGeo(style = 'short', hat = null) {
   const S = HAIR[style] || HAIR.short, long = S.long || 0, seg = 20, rows = [0, 0.02, 0.3, 0.6, 0.79, 0.9, 0.975], top = 0.128;
   const at = (j, t, i) => {
     const a = (j / seg) * Math.PI * 2, r = a > Math.PI ? 2 * Math.PI - a : a, low = along(HAIRLINE, r) - long * Math.max(0, Math.min(1, (r - 1.05) / 0.5));
@@ -92,7 +92,7 @@ function hairGeo(style = 'short', hat = null) {
   const B = S.back || NOBACK, ring = ([x, y, w, h], i) => { const p = B[Math.max(0, i - 1)], q = B[Math.min(B.length - 1, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / l, ny = (q[0] - p[0]) / l; return Array.from({ length: 7 }, (_, j) => { const a = -(j / 7) * Math.PI * 2; return [x + h * Math.sin(a) * nx, y + h * Math.sin(a) * ny, w * Math.cos(a)]; }); };
   return join([shell, skin(B.map(ring), { first: [B[0][0], B[0][1], 0], last: [B[5][0], B[5][1], 0] })]);
 }
-const nose = () => skin([[[0.105, -0.034, -0.017], [0.13, -0.03, 0], [0.105, -0.034, 0.017]], [[0.103, -0.018, -0.013], [0.129, -0.02, 0], [0.103, -0.018, 0.013]], [[0.106, 0.018, -0.007], [0.115, 0.018, 0], [0.106, 0.018, 0.007]]], { open: true });
+export const nose = () => skin([[[0.105, -0.034, -0.017], [0.13, -0.03, 0], [0.105, -0.034, 0.017]], [[0.103, -0.018, -0.013], [0.129, -0.02, 0], [0.103, -0.018, 0.013]], [[0.106, 0.018, -0.007], [0.115, 0.018, 0], [0.106, 0.018, 0.007]]], { open: true });
 const under = () => skin([[[0.105, -0.034, 0.017], [0.13, -0.03, 0], [0.105, -0.034, -0.017]], [[0.1, -0.036, 0.017], [0.1, -0.036, 0], [0.1, -0.036, -0.017]]], { open: true });
 // a beard along the jaw from ear to ear, under the mouth
 function beardGeo() {
@@ -100,7 +100,7 @@ function beardGeo() {
   return skin([0, 0.25, 0.55, 0.95, 1].map((t, i) => Array.from({ length: n }, (_, j) => { const a = ((j / (n - 1)) * 2 - 1) * 1.5, y = lerp(-0.128, top(Math.abs(a)), t); return onSkull(y, a, i === 4 || j === 0 || j === n - 1 ? -0.003 : 0.0075); })), { open: true });
 }
 // a mouth: a thin line with its corners up
-const smile = () => skin([-1, 1].map((d) => Array.from({ length: 5 }, (_, j) => { const u = (j / 4) * 2 - 1, y = -0.067 + 0.006 * u * u + d * 0.0024 * (1 - 0.7 * u * u), z = u * 0.027; const q = Math.asin(z / along(SKULL, y, 2)); return onSkull(y, q, 0.0022); })), { open: true });
+export const smile = () => skin([-1, 1].map((d) => Array.from({ length: 5 }, (_, j) => { const u = (j / 4) * 2 - 1, y = -0.067 + 0.006 * u * u + d * 0.0024 * (1 - 0.7 * u * u), z = u * 0.027; const q = Math.asin(z / along(SKULL, y, 2)); return onSkull(y, q, 0.0022); })), { open: true });
 const dome = (r, seg = 16) => loft(r, seg);
 const HATS = {
   beanie: () => dome([[0.026, 0.112, 0.1], [0.028, 0.125, 0.113], [0.05, 0.13, 0.118], [0.074, 0.126, 0.114, -0.002], [0.079, 0.119, 0.107, -0.003], [0.11, 0.108, 0.098, -0.01], [0.138, 0.08, 0.072, -0.018], [0.154, 0.042, 0.038, -0.024]]).rotateZ(0.13),
@@ -152,7 +152,7 @@ const thigh = () => loft([[-0.445, 0.04, 0.04], [-0.425, 0.061, 0.061], [-0.39, 
 const shin = () => loft([[-0.374, 0.066, 0.066], [-0.37, 0.077, 0.077], [-0.348, 0.08, 0.08], [-0.33, 0.071, 0.071], [-0.306, 0.076, 0.076], [-0.285, 0.067, 0.067], [-0.17, 0.068, 0.068], [-0.06, 0.071, 0.071], [0.01, 0.0705, 0.0705], [0.045, 0.05, 0.05]], 12, { high: 0.06 });
 // a shoe along z, heel to toe: [z, half width, height of the top]
 export const SHOE = [[-0.102, 0.024, 0.07], [-0.09, 0.037, 0.084], [-0.055, 0.044, 0.088], [-0.005, 0.045, 0.086], [0.03, 0.047, 0.076], [0.07, 0.051, 0.06], [0.11, 0.051, 0.05], [0.14, 0.042, 0.043], [0.157, 0.026, 0.036]];
-const shoe = () => skin(SHOE.map(([z, w, h]) => Array.from({ length: 10 }, (_, j) => { const a = Math.PI / 2 - (j / 10) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), sq = (v) => Math.sign(v) * Math.abs(v) ** 0.75; return [w * sq(c), Math.max(0.016, 0.03 + (h - 0.03) * sq(s)), z]; })), { first: [0, 0.045, -0.107], last: [0, 0.027, 0.164] });
+export const shoe = (n = 10) => skin(SHOE.map(([z, w, h]) => Array.from({ length: n }, (_, j) => { const a = Math.PI / 2 - (j / n) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), sq = (v) => Math.sign(v) * Math.abs(v) ** 0.75; return [w * sq(c), Math.max(0.016, 0.03 + (h - 0.03) * sq(s)), z]; })), { first: [0, 0.045, -0.107], last: [0, 0.027, 0.164] });
 function soleGeo() {
   const n = SHOE.length, loop = (o, y) => [...Array.from({ length: n }, (_, i) => [SHOE[i][1] + o, y, SHOE[i][0] * 1.03]), ...Array.from({ length: n }, (_, i) => [-SHOE[n - 1 - i][1] - o, y, SHOE[n - 1 - i][0] * 1.03])];
   return skin([loop(0.002, 0), loop(0.006, 0.004), loop(0.005, 0.023), loop(-0.004, 0.026)], { first: [0, 0, 0.03] });
@@ -177,7 +177,7 @@ export const riderGeo = {
   strings: () => once('strings', () => tint(join([string(1), string(-1)]), 'pale')),
   upperArm: () => once('upperArm', upperArm), foreArm: () => once('foreArm', foreArm), hand: (side) => once(`hand${side}`, () => tint(handGeo(side), 'skin')),
   seat: () => once('seat', seat), thigh: () => once('thigh', thigh), shin: () => once('shin', shin),
-  shoe: () => once('shoe', shoe), sole: () => once('sole', () => tint(join([soleGeo(), laces()]), 'pale')),
+  shoe: () => once('shoe', () => shoe()), sole: () => once('sole', () => tint(join([soleGeo(), laces()]), 'pale')),
 };
 
 // ---- where the rider looks ----

@@ -20,7 +20,26 @@ jobs:
         run: npm test
       - name: Bundle builds (every import in src/main.js resolves)
         run: npm install --no-save --no-audit --no-fund && npm run build
+  # every page test of `npm run test:browser`, in four machines at once (tests/ci.test.js: none is left out)
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        smokes:
+          - boot load city sw shadows rows locker realism facade
+          - traffic street phone regrind tricks teleport
+          - story
+          - party mesh lobby portal appstart
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install headless Chromium
         run: npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
-      - name: Browser smoke test (boots the real page offline)
-        run: npm run test:browser
+      - name: Browser smoke tests (the real page, offline)
+        run: for s in ${{ matrix.smokes }}; do echo "== $s"; node tests/browser/$s.smoke.mjs; done

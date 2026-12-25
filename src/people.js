@@ -76,7 +76,8 @@ function around(w, cars, px, pz, go) {
 // who person number i of a seed is (the same in everybody's game)
 export function personLook(seed, i) {
   const r = rng((seed ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0), one = (a) => a[Math.floor(r() * a.length)];
-  return { id: i, pace: 1.15 + r() * 0.4, scale: 0.9 + r() * 0.17, look: { skin: one(LOOKS.skin), hair: one(LOOKS.hair), top: one(LOOKS.top), legs: one(LOOKS.legs) } };
+  return { id: i, pace: 1.15 + r() * 0.4, scale: 0.9 + r() * 0.17, look: { skin: one(LOOKS.skin), hair: one(LOOKS.hair), top: one(LOOKS.top), legs: one(LOOKS.legs),
+    cut: Math.floor(r() * 3), sleeves: r() < 0.6, cap: r() < 0.18, bag: r() < 0.22, white: r() < 0.4 } };          // (drawn last: everybody's game agrees on the rest)
 }
 // What people walk on, from the level: its sidewalks, curb ramps and driveways
 export const pavement = (streets) => makeBlocker({ polys: (streets || []).filter((q) => q.kind === 'sidewalk' || q.kind === 'ramp' || q.kind === 'driveway').map((q) => q.pts) });

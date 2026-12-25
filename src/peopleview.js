@@ -1,15 +1,59 @@
 // Draws the people on the sidewalks (people.js): one instanced mesh for everybody, walking in the vertex
 // shader (hips, knees and arms swing with the ground they cover, so feet don't slide), each with their own
-// clothes, hair, skin and height, and one more for the soft shadows under them. Two draw calls.
+// clothes, hair, skin and height, and one more for the soft shadows under them. Two draw calls. On Medium and High they
+// are made like the rider (rider.js): a face, one of three haircuts, bare or covered arms that bend at the elbow, and
+// some of them a cap or a backpack; all of it in the one shape, and the shader leaves out what somebody hasn't got.
 import * as THREE from '../vendor/three.module.min.js';
+import { SKULL, EYE, loft, ball, nose, smile, hairGeo, shoe } from './rider.js';
 import { THIGH, SHIN, SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
 
 const ANKLE = 0.07, HIP = THIGH + SHIN + 0.05, SHOULDER = 1.42;      // m, for somebody 1.75 tall
 // slots: whose colour a vertex takes; parts: what it hangs from
-const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4;
-const BODY = 0, THIGH_L = 1, THIGH_R = 2, SHIN_L = 3, SHIN_R = 4, ARM_L = 5, ARM_R = 6;
+const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8;
+const BODY = 0, THIGH_L = 1, THIGH_R = 2, SHIN_L = 3, SHIN_R = 4, ARM_L = 5, ARM_R = 6, FORE_L = 7, FORE_R = 8;
+export const ELBOW = 1.15;
+// what somebody has, as one number for the shader: a haircut (0 short, 1 long, 2 tied back) and yes or no to the rest
+export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0);
 
-export function personGeometry(low = false) {
+export const personGeometry = (low = false) => (low ? plainPerson() : shapedPerson());
+function shapedPerson() {
+  const pos = [], nor = [], tag = [], alt = [], alt2 = [], idx = [];
+  // others: the same points in the other haircuts
+  const add = (g, sl, pt, others = null) => {
+    const at = tag.length / 2, p = g.attributes.position, m = g.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(m.getX(i), m.getY(i), m.getZ(i)); tag.push(sl, pt);
+      for (const [to, o] of [[alt, 0], [alt2, 1]]) { const q = others ? others[o].attributes.position : p; to.push(q.getX(i), q.getY(i), q.getZ(i)); }
+    }
+    for (let i = 0; i < g.index.count; i++) idx.push(at + g.index.getX(i));
+  };
+  const head = (g) => g.clone().scale(0.93, 0.93, 0.93).rotateY(-Math.PI / 2).translate(0, 1.642, 0.004);   // (a rider faces +x, a walker +z)
+  for (const s of [0, 1]) {
+    const k = s ? -1 : 1, x = 0.095 * k, ax = 0.196 * k, knee = HIP - THIGH;
+    add(loft([[knee - 0.045, 0.045, 0.045], [knee - 0.02, 0.064, 0.064], [knee + 0.03, 0.068, 0.068], [knee + 0.2, 0.078, 0.08], [HIP - 0.06, 0.084, 0.092], [HIP + 0.02, 0.07, 0.08]], 9, { low: knee - 0.055 }).translate(x * 0.92, 0, 0), LEGS, THIGH_L + s);
+    add(loft([[0.062, 0.05, 0.052], [0.066, 0.061, 0.064], [0.1, 0.064, 0.067], [0.14, 0.057, 0.06], [knee - 0.12, 0.06, 0.063], [knee, 0.066, 0.066], [knee + 0.035, 0.045, 0.045]], 9).translate(x, 0, 0), LEGS, SHIN_L + s);
+    add(shoe(8).translate(x, -0.016, 0.02), SHOE, SHIN_L + s);
+    add(loft([[ELBOW - 0.035, 0.028, 0.028], [ELBOW - 0.01, 0.042, 0.042], [ELBOW + 0.08, 0.046, 0.048], [SHOULDER - 0.06, 0.053, 0.058], [SHOULDER - 0.01, 0.052, 0.056], [SHOULDER + 0.018, 0.036, 0.04]], 8, { high: SHOULDER + 0.03 }).translate(ax, 0, 0), TOP, ARM_L + s);
+    add(loft([[0.888, 0.026, 0.028], [0.89, 0.03, 0.032], [0.97, 0.034, 0.036], [ELBOW - 0.06, 0.04, 0.042], [ELBOW, 0.042, 0.042], [ELBOW + 0.03, 0.026, 0.026]], 8).translate(ax, 0, 0), SLEEVE, FORE_L + s);
+    add(loft([[0.79, 0.009, 0.016, -0.012 * k, 0.012], [0.82, 0.014, 0.03, -0.006 * k, 0.008], [0.86, 0.016, 0.034, 0, 0.004], [0.9, 0.017, 0.024]], 6, { low: 0.782 }).translate(ax, 0, 0), SKIN, FORE_L + s);
+    add(loft([[0.815, 0.007, 0.007, -0.004 * k, 0.05], [0.84, 0.0095, 0.0095, 0, 0.044], [0.87, 0.011, 0.011, 0, 0.026]], 5, { low: 0.808 }).translate(ax, 0, 0), SKIN, FORE_L + s);
+    add(head(ball(-0.008, -0.008, 0.098 * k, 0.018, 0.029, 0.01, 5, 3)), SKIN, BODY);
+    add(head(ball(EYE.x - 0.002, EYE.y, EYE.z * k, 0.006, 0.0095, 0.0125, 5, 3)), INK, BODY);
+    add(head(ball(0.103, 0.033, 0.043 * k, 0.008, 0.0045, 0.022, 5, 2)), HAIR, BODY);
+  }
+  add(loft([[0.785, 0.08, 0.07], [0.81, 0.14, 0.105], [0.88, 0.162, 0.115], [0.94, 0.155, 0.11]], 10, { low: 0.775 }), LEGS, BODY);
+  add(loft([[0.888, 0.158, 0.112], [0.892, 0.17, 0.122], [0.98, 0.164, 0.118], [1.1, 0.156, 0.11], [1.25, 0.176, 0.12], [1.36, 0.192, 0.115], [1.42, 0.186, 0.103], [1.455, 0.142, 0.086], [1.485, 0.085, 0.068], [1.507, 0.056, 0.056]], 12), TOP, BODY);
+  add(loft([[1.46, 0.05, 0.05], [1.56, 0.046, 0.05, 0, 0.006]], 8), SKIN, BODY);
+  add(head(loft(SKULL, 10, { low: -0.131, high: 0.133 })), SKIN, BODY); add(head(nose()), SKIN, BODY); add(head(smile()), INK, BODY);
+  add(head(hairGeo('short')), HAIR, BODY, [head(hairGeo('long')), head(hairGeo('tail'))]);
+  add(head(loft([[0.034, 0.126, 0.114], [0.08, 0.125, 0.113, -0.002], [0.115, 0.104, 0.095, -0.006], [0.14, 0.066, 0.06, -0.008]], 10, { high: 0.152 }).rotateZ(0.08)), CAP, BODY);
+  add(head(loft([[0.041, 0.07, 0.085, 0.13], [0.048, 0.07, 0.085, 0.13]], 10).rotateZ(-0.05)), CAP, BODY);
+  add(loft([[1.0, 0.11, 0.05, 0, -0.16], [1.03, 0.135, 0.075, 0, -0.165], [1.2, 0.138, 0.078, 0, -0.165], [1.36, 0.12, 0.06, 0, -0.15], [1.41, 0.07, 0.035, 0, -0.13]], 10), BAG, BODY);
+  const g = new THREE.BufferGeometry(); g.setIndex(idx);
+  for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aTag', tag, 2], ['aAlt', alt, 3], ['aAlt2', alt2, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
+  return g;
+}
+function plainPerson(low = true) {
   const n = low ? 5 : 8, pos = [], nor = [], slot = [], part = [];
   const add = (g, sl, pt) => { g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, m = g.attributes.normal; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(m.getX(i), m.getY(i), m.getZ(i)); slot.push(sl); part.push(pt); } g.dispose(); };
   // a limb from y0 (top) to y1, radii r0 to r1
@@ -33,24 +77,28 @@ export function personGeometry(low = false) {
   add(new THREE.SphereGeometry(0.12, low ? 6 : 10, low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.95, 1.12, 1.04).rotateX(-0.42).translate(0, 1.662, -0.014), HAIR, BODY);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('aSlot', new THREE.Float32BufferAttribute(slot, 1)); g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
+  g.setAttribute('aTag', new THREE.Float32BufferAttribute(slot.flatMap((q, i) => [q, part[i]]), 2));
   return g;
 }
 
 const f = (x) => x.toFixed(4);
 export const HEAD = `
-attribute float aSlot, aPart; attribute vec4 aWalk; attribute vec3 aSkin, aTop, aLegs, aHair;
+attribute vec2 aTag; attribute vec4 aWalk; attribute vec3 aSkin, aTop, aLegs, aHair;
 varying vec3 vWear;
+#define aSlot aTag.x
+#define aPart aTag.y
+bool has(float bit) { return mod(floor(aWalk.w / bit), 2.0) > 0.5; }
 vec2 spin(vec2 q, float a) { float c = cos(a), s = sin(a); return vec2(q.x * c + q.y * s, q.y * c - q.x * s); }   // (y, z), a > 0 swings the bottom forward
 void limbs(inout vec3 q, inout vec3 m) {
   if (aPart < 0.5) return;
   float right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, ph = aWalk.x + right * 3.14159265, amp = aWalk.y;
+  if (aPart > 6.5) { float e = 0.16 + amp * (0.22 + 0.24 * max(0.0, -sin(ph))) + aWalk.z * 0.5; q.yz = spin(q.yz - vec2(${f(ELBOW)}, 0.0), e) + vec2(${f(ELBOW)}, 0.0); m.yz = spin(m.yz, e); }   // the elbow, most as the hand comes forward
   if (aPart > 4.5) {
     float a = -${f(SWING * 0.8)} * amp * sin(ph) + aWalk.z * 2.1;                       // arms swing against the legs; up when startled
     q.yz = spin(q.yz - vec2(${f(SHOULDER)}, 0.0), a) + vec2(${f(SHOULDER)}, 0.0); m.yz = spin(m.yz, a); return;
   }
   float hip = ${f(SWING / Math.asin(EVEN))} * amp * asin(${f(EVEN)} * sin(ph)) + ${f(CARRY)} * amp * pow(max(0.0, cos(ph)), 2.0), knee = ${f(KNEE)} * amp * pow(max(0.0, cos(ph)), 1.5);
-  if (aSlot > 3.5) {                                                                      // the shoe turns at the ankle: flat on the ground, not stiff on the shin
+  if (aSlot > 3.5 && aSlot < 4.5) {                                                                      // the shoe turns at the ankle: flat on the ground, not stiff on the shin
     float tip = amp * (${f(HEEL_IN)} * smoothstep(0.7, 1.0, sin(ph)) - ${f(TOE_OFF)} * smoothstep(0.6, 1.0, -sin(ph))) - (hip - knee);
     q.yz = spin(q.yz - vec2(${f(ANKLE)}, 0.0), tip) + vec2(${f(ANKLE)}, 0.0); m.yz = spin(m.yz, tip);
   }
@@ -59,6 +107,18 @@ void limbs(inout vec3 q, inout vec3 m) {
 }
 `;
 
+// Medium and High: the haircut, and what somebody hasn't got gone to a point inside them
+const SHAPED = `
+void shaped(inout vec3 q) {
+  if (aSlot > 2.5 && aSlot < 3.5) { float cut = mod(aWalk.w, 4.0); q = cut < 0.5 ? q : cut < 1.5 ? aAlt : aAlt2; }
+  if ((aSlot > 6.5 && aSlot < 7.5 && !has(8.0)) || (aSlot > 7.5 && !has(16.0))) q = vec3(0.0, 1.3, 0.0);
+}
+vec3 worn() {
+  if (aSlot < 0.5) return aSkin; if (aSlot < 1.5) return aTop; if (aSlot < 2.5) return aLegs; if (aSlot < 3.5) return aHair;
+  if (aSlot < 4.5) return has(32.0) ? vec3(0.72) : vec3(0.05); if (aSlot < 5.5) return vec3(0.02);
+  if (aSlot < 6.5) return has(4.0) ? aTop : aSkin; return aSlot < 7.5 ? aLegs * 1.25 + 0.02 : mix(aLegs, aTop, 0.3);
+}
+`;
 export const FAR = 35, HOP = 0.15;              // m
 export class PeopleView {
   constructor({ max, low = false }) {
@@ -68,12 +128,12 @@ export class PeopleView {
     this.wear = {}; for (const [k, a] of [['skin', 'aSkin'], ['top', 'aTop'], ['legs', 'aLegs'], ['hair', 'aHair']]) { this.wear[k] = inst(3); g.setAttribute(a, this.wear[k]); }
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + HEAD)
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); limbs(walked, objectNormal);\n  vWear = aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + HEAD + (low ? '' : 'attribute vec3 aAlt, aAlt2;' + SHAPED))
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vWear = ' + (low ? 'aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);' : 'worn();'))
         .replace('#include <begin_vertex>', 'vec3 transformed = walked;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;');
     };
-    mat.customProgramCacheKey = () => 'people';
+    mat.customProgramCacheKey = () => (low ? 'people' : 'people shaped');
     this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.count = 0;
     const N = 32, px = new Uint8Array(N * N * 4); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const r = Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2) / (N / 2), v = Math.round(255 * 0.5 * Math.max(0, 1 - r) ** 1.2), o = (j * N + i) * 4; px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
     const tex = new THREE.DataTexture(px, N, N); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
@@ -90,7 +150,7 @@ export class PeopleView {
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       this.mesh.setMatrixAt(i, m);
       m.set(0.75, 0, 0, w.x, 0, 1, 0, y + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
-      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, 0);
+      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look));
       if (this.who[i] !== w) { this.who[i] = w; dressed = true; for (const k in this.wear) { c.setStyle(w.look[k]); this.wear[k].setXYZ(i, c.r, c.g, c.b); } }
     }
     this.mesh.count = this.shade.count = n; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = true;
