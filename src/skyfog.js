@@ -1,0 +1,24 @@
+// The air in front of something far off takes the color of the sky behind it, not of the ground's own haze: over a lit city the
+// haze at street level is brighter than the sky, so a tower a kilometer away stood there at night as a pale block, brighter than
+// the sky round it. Here it fades into what the sky dome (render.js) has at that height, and lit windows come through it.
+import * as THREE from '../vendor/three.module.min.js';
+
+/** The sky dome's own colors, the very same objects once render.js has made it (shareSky) */
+export const AIR = { hor: { value: new THREE.Color(0) }, mid: { value: new THREE.Color(0) }, top: { value: new THREE.Color(0) }, haze: { value: new THREE.Color(0) }, glow: { value: new THREE.Color(0) } };
+export function shareSky(uniforms) { for (const k in AIR) if (uniforms[k]) AIR[k].value = uniforms[k].value; }
+
+/** The sky at elevation h (0 the horizon, 1 straight up), without its clouds: what the dome's shader does, and the test does too */
+export const SKY_AT = `vec3 kSkyAt(float h) { vec3 c = mix(uSkyHor, uSkyMid, smoothstep(0.0, 0.18, h)); c = mix(c, uSkyTop, smoothstep(0.18, 0.7, h)); return mix(uSkyHaze, c + uSkyGlow * exp(-h * 7.0), smoothstep(0.0, 0.11, h)); }`;
+/** How much of the haze a lit window goes through */
+export const THROUGH = 0.8;
+
+/** Puts it into a lit material as it compiles. lit: what in its shader is a light of its own, a vec3 */
+export function skyFog(sh, lit = null) {
+  for (const k in AIR) sh.uniforms['uSky' + k[0].toUpperCase() + k.slice(1)] = AIR[k];
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uSkyHor, uSkyMid, uSkyTop, uSkyHaze, uSkyGlow;\n${SKY_AT}`).replace('#include <fog_fragment>', `#ifdef USE_FOG
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth); vec3 kAir = fogColor; float kUp = -dot(normalize(vViewPosition), viewMatrix[1].xyz);
+    if (kUp > 0.0 && fogFactor > 0.0) kAir = linearToOutputTexel(vec4(kSkyAt(kUp), 1.0)).rgb;
+    ${lit ? `fogFactor *= 1.0 - ${THROUGH.toFixed(2)} * smoothstep(0.0, 0.09, max(${lit}.r, ${lit}.g));` : ''}
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, kAir, fogFactor);
+  #endif`);
+}

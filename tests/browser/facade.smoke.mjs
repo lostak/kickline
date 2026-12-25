@@ -84,8 +84,17 @@ try {
       const most = (a, b) => a.each.reduce((m, v, i) => Math.max(m, v - b.each[i]), 0);
       return { high: brief(see(36, over, away)), low: brief(see(3, over, away)), dull: brief(see(3, away, away)), flash: most(see(6, mirror, away), see(6, beside, away)), fill: most(see(6, away, mirror), see(6, away, beside)) };
     };
+    // a tower lost in the haze has the color of the sky behind it, higher up as well as lower down, and its lit windows come through
+    const air = async () => {
+      const { AIR } = await import(origin + '/src/skyfog.js'); F.WINDOW_GLOW.value = 0; scene.clear(); scene.environment = null; const D = { hor: [0.1, 0.1, 0.2], mid: [0.02, 0.02, 0.1], top: [0, 0, 0.03], haze: [0.3, 0.2, 0.15], glow: [0.08, 0.05, 0.03] }; for (const k in D) AIR[k].value.setRGB(...D[k]); scene.fog = new THREE.Fog(new THREE.Color(...D.haze), 10, 500);
+      const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }, step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+      const sky = (h) => { let c = mix(D.hor, D.mid, step(0, 0.18, h)); c = mix(c, D.top, step(0.18, 0.7, h)); return mix(D.haze, c.map((v, i) => v + D.glow[i] * Math.exp(-h * 7)), step(0, 0.11, h)); };
+      const G = F.newWalls(), put = (row, y0, y1) => F.pushPlan(G, [{ a: { x: -400, z: 0 }, c: { x: 400, z: 0 }, y0, y1, u0: 0, u1: 250, v0: 0, v1: 200, nx: 0, nz: 1, row, bay: 3.2, floor: 3.2, bays: 250, floors: 200, flags: 0, door: 255 }], { col: new THREE.Color(0.9, 0.9, 0.9), mat: F.MAT.stucco }, 7); put(F.ROW.pair, -100, 540);
+      scene.add(new THREE.AmbientLight(0xffffff, 3), new THREE.Mesh(F.wallGeometry(G), R.facadeMaterial())); const see = (h) => { const e = Math.asin(h); cam.position.set(0, 0, 800); cam.fov = 2; cam.updateProjectionMatrix(); cam.lookAt(0, 800 * Math.tan(e), 0); renderer.render(scene, cam); gl.readPixels(128, 128, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [0, 1, 2].map((i) => lin(px[i])); };
+      const at = [-0.05, 0.02, 0.06, 0.15, 0.4].map((h) => ({ h, wall: see(h), sky: sky(h) })); const all = () => { gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, px); let r = 0; for (let i = 0; i < px.length; i += 4) r += lin(px[i]); return r / 65536; }; see(0.4); const dark = all(); F.WINDOW_GLOW.value = 1.8; see(0.4); const lit = all(); cam.fov = 30; cam.updateProjectionMatrix(); return { at, dark, lit };
+    };
     if (window.__dbg === 2) return glass();
-    if (!window.__dbg) { const near = measure(85), far = measure(600); return { near, far, shops: shops(false), lite: shops(true), glass: glass() }; }
+    if (!window.__dbg) { const near = measure(85), far = measure(600); return { near, far, shops: shops(false), lite: shops(true), glass: glass(), air: await air() }; }
     if (window.__dbg) return [40,85,150,300,600,1000,1900].map((d) => [d, measure(d)]);
   }, origin);
   if (process.env.FACADE_DBG) { console.log(JSON.stringify(out)); process.exit(0); }
@@ -101,5 +110,6 @@ try {
   assert.ok(out.shops.least > 0.02, `no two kinds of shop look alike (${out.shops.least})`); assert.equal(out.shops.far, 0, 'nothing of it far away'); assert.equal(out.lite.least, 0, 'Low draws none of it');
   const g = out.glass; assert.ok(g.high.blue > g.high.red * 8, `the top windows show the sky ${JSON.stringify(g)}`); assert.ok(g.low.red > g.high.red * 3, `the low ones the walls across the street ${JSON.stringify(g)}`); assert.ok(g.low.red > g.dull.red * 1.5, `brighter with the sun on them ${JSON.stringify(g)}`);
   assert.ok(g.flash > 0.5 && g.fill < 0.1, `the sun flashes in a window, the light that stands in for the sky's does not ${JSON.stringify(g)}`);
+  for (const { h, wall, sky } of out.air.at) wall.forEach((v, i) => assert.ok(Math.abs(v - sky[i]) < 0.012, `in the haze ${h} up: ${wall} for a sky of ${sky}`)); assert.ok(out.air.lit > out.air.dark * 1.8, `lit windows come through: ${out.air.dark} -> ${out.air.lit}`);
   console.log('facade smoke ok', JSON.stringify(out));
 } finally { await browser.close(); srv.close(); }

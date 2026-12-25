@@ -35,6 +35,7 @@ import { drawDesert } from './desertview.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { drawWorks } from './works.js';
+import { shareSky } from './skyfog.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
@@ -1887,7 +1888,7 @@ export class Scene3D {
           float over = clamp(cloud - 1.0, 0.0, 1.0);                                              // full cloud: no sun in it (rain.js)
           float sd = max(dot(vP, sunDir), 0.) * (1.0 - over);
           c += vec3(1., .75, .45) * (pow(sd, 180.) * 1.4 + pow(sd, 10.) * 0.18) * (1.0 - stars);
-          if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.7, glow.r * 4.0));
+          if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.85, glow.r * 11.0));     // (a city's lights drown all but the brightest)
           if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
@@ -1909,7 +1910,7 @@ export class Scene3D {
     // sky shows. The big ground meshes likewise come after what stands on them (GROUND_ORDER).
     sky.renderOrder = SKY_ORDER;
     s.add(sky);
-    this.sky = sky;
+    this.sky = sky; shareSky(sky.material.uniforms);
     this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15);
     s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
