@@ -2,8 +2,8 @@
 // with its own name on the sheet the walls read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shopKind, signName, shopsFromTiles, giveShops, SHOPS, OWN, BLANK } from '../src/shops.js';
-import { planWalls, buildingLook, signRows, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG } from '../src/facade.js';
+import { shopKind, signName, shopsFromTiles, giveShops, madeUp, stockOf, STOCK, SHOPS, OWN, BLANK } from '../src/shops.js';
+import { planWalls, buildingLook, signRows, stockRow, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG } from '../src/facade.js';
 import { dressStreets } from '../src/dressing.js';
 import { makeFrame } from '../src/geo.js';
 import { tilesFor } from '../src/surround.js';
@@ -61,7 +61,7 @@ test('on the street side, in the bay nearest its dot; the bays between have a bl
 
 test('a building with no shop on the map keeps the front it had', () => {
   const plain = house(9, 0, 20), shop = house(10, 0, 20, { kind: 'shop' }), was = JSON.stringify([frontOf(plain).p.quads, frontOf(shop).p.quads]);
-  giveShops([plain, shop], []); assert.equal(JSON.stringify([frontOf(plain).p.quads, frontOf(shop).p.quads]), was); assert.equal(frontOf(plain).bays.length, 0); assert.equal(frontOf(shop).bays[0].door, 255, "the game's own names, as before");
+  giveShops([plain, shop], []); assert.equal(JSON.stringify([frontOf(plain).p.quads, frontOf(shop).p.quads]), was); assert.equal(frontOf(plain).bays.length, 0); assert.ok(frontOf(shop).bays.every((q) => q.door < OWN || q.door === 255), "the game's own names");
 });
 
 test('the sheet: every name in its own cell, a row a step, nothing over its neighbour', () => {
@@ -108,11 +108,28 @@ test('on a hill each shop stands on its own street, and the wall is whole: no ga
 test('where the map knows the shops, no made-up name stands among them', () => {
   const B = [house(41, 0, 20, { kind: 'shop' }), house(42, 21, 40, { kind: 'shop' }), house(43, 41, 60)], five = Array.from({ length: SHOPS.KNOWN }, (_, i) => ({ x: 1 + i * 4, z: 9, kind: 'shop', name: `Real ${i}` }));
   giveShops(B, five); const { p, bays } = frontOf(B[1]); assert.ok(bays.length > 2 && bays.every((q) => q.door === BLANK)); assert.deepEqual(p.units[0].shops, []); assert.equal(frontOf(B[2]).bays.length, 0, 'homes stay homes');
-  giveShops(B, five.slice(1)); assert.equal(frontOf(B[1]).bays[0].door, 255, 'a map with hardly any keeps the made-up ones');
+  giveShops(B, five.slice(1)); assert.ok(frontOf(B[1]).bays.every((q) => q.door < OWN || q.door === 255), 'a map with hardly any keeps the made-up ones');
 });
 
 test('a front the map draws in pieces still has one doorstep and one line of signs', () => {
   const b = { id: 51, h: 13, kind: 'shop', pts: [{ x: 0, z: 8 }, { x: 7, z: 8.02 }, { x: 13, z: 8 }, { x: 24, z: 8 }, { x: 24, z: 20 }, { x: 0, z: 20 }] };
   const p = planWalls(b, buildingLook(b), { street: toStreet, lift: (m) => m.x * 0.1 }), S = p.quads.filter((q) => q.row === ROW.shop); assert.ok(S.length > 1);
   assert.equal(new Set(S.map((q) => q.y0.toFixed(6))).size, 1); assert.ok(Math.abs(S[0].y0 - 1.2) < 0.02, `${S[0].y0}`);
+});
+
+test('what is in the window goes with the shop: the map\'s word first, then the name, then the kind', () => {
+  const S = (...a) => Object.keys(STOCK).find((k) => STOCK[k] === stockOf(...a));
+  for (const [want, ...a] of [['bakery', 'Mill', 'food', 'bakery'], ['tables', 'Mill', 'food', 'restaurant'], ['tables', 'Mill', 'food'], ['fruit', 'Mill', 'grocer', 'supermarket'], ['flowers', 'Mill', 'shop', 'florist'], ['books', 'Mill', 'shop', 'books'], ['bikes', 'Mill', 'bike', 'bicycle'], ['clothes', 'Mill', 'shop', 'clothes'], ['chairs', 'Mill', 'shop', 'hairdresser'], ['boxes', 'Mill', 'shop', 'hardware'],
+    ['bakery', 'Boulangerie Petit'], ['bakery', 'Konditorei Wolf'], ['tables', 'Pizzeria Roma'], ['tables', 'Osteria Nove'], ['fruit', 'Corner Deli'], ['clothes', 'Tailor & Son'], ['books', 'Nine Lives Records'], ['decks', 'Wax & Wheels'], ['decks', 'Beacon Skate Co'], ['flowers', 'Flowers'], ['chairs', 'Barber'], ['boxes', 'Ajax'], ['boxes', '寿司']]) assert.equal(S(...a), want, a.join());
+  const row = stockRow(['Mill', 'Ajax'], [STOCK.fruit]); assert.equal(row.length, 256); assert.equal(row[OWN], STOCK.fruit); assert.equal(row[OWN + 1], STOCK.boxes); SIGNS.forEach((n, i) => assert.equal(row[i], stockOf(n))); assert.ok(new Set(row.slice(0, OWN)).size >= 9, 'something of everything among the game\'s own');
+  // the names a map gives keep their own beside them
+  const names = giveShops([house(70, 0, 20)], [{ x: 4, z: 9, kind: 'food', name: 'Sol', sub: 'bakery' }, { x: 14, z: 9, kind: 'shop', name: 'Luna', sub: 'florist' }]); assert.deepEqual([...names], ['Sol', 'Luna']); assert.deepEqual(names.stock, [STOCK.bakery, STOCK.flowers]);
+});
+
+test('made-up shops: a name for each bay, never two alike side by side, the same every time, and a kind that fits', () => {
+  let shut = 0, all = 0;
+  for (let id = 0; id < 400; id++) { const a = madeUp(id, 6, SIGNS); assert.deepEqual(a, madeUp(id, 6, SIGNS)); a.forEach((q, i) => { all++; if (!q) { shut++; return; } assert.equal(q.name, SIGNS[q.slot]); if (i && a[i - 1]) assert.notEqual(q.slot, a[i - 1].slot); }); }
+  assert.ok(shut / all > 0.03 && shut / all < 0.1, `${shut} of ${all}`);
+  const kinds = new Map(); for (let id = 0; id < 400; id++) for (const q of madeUp(id, 6, SIGNS)) if (q) kinds.set(q.name, q.kind);
+  assert.equal(kinds.size, OWN, 'every name turns up'); for (const [n, k] of [['RAMEN', 'food'], ['CORNER DELI', 'grocer'], ['BIKE REPAIR', 'bike'], ['BARBER', 'shop'], ['BAKERY', 'food'], ['GOOD BOOKS', 'shop']]) assert.equal(kinds.get(n), k, n);
 });
