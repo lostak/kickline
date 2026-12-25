@@ -8,9 +8,10 @@ import { polyFeature } from '../world.js';
 import { msg } from '../controls.js';
 import { edgeSpot } from '../spectate.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from './book.js';
-import { StoryLog, Run, Trail, GROUP_LABEL, rivalAt, MEDALS } from './engine.js';
+import { StoryLog, Run, Trail, GROUP_LABEL, MEDALS } from './engine.js';
 import { EASIER, easeOf, tuned } from './tune.js';
 import { StoryView } from './view.js';
+import { linesNow } from './chalk.js';
 import { Been, beenFrom, canJump } from './been.js';
 import { landing } from '../teleport.js';
 import { pocketAt } from '../pocketspots.js';
@@ -139,7 +140,7 @@ export class StoryGame {
   // a start line: you're put on it, 3, 2, 1
   toLine() {
     el('stWin').classList.add('off');
-    const st = this.run.st, a = st.start, side = st.type === 'race' ? 1.8 : 0;
+    const st = this.run.st, a = st.start, side = st.type === 'race' ? 1.8 : st.type === 'follow' ? 1.3 : 0;
     this.fade(() => { this.crew = null; this.put({ x: a.x + Math.cos(a.yaw) * side, z: a.z - Math.sin(a.yaw) * side, yaw: a.yaw, speed: 0 }); this.run.begin(); if (st.with) { this.crew = st.with.map(([who, from]) => ({ who, from, t: 0, pose: null })); this.lineUp(); } this.count = 3; this.lights(); this.hud(true); });
   }
   // friends who ride with you wait in a row beside you, then drop in behind one by one
@@ -179,13 +180,20 @@ export class StoryGame {
       c.pose = { x: q.x, y: q.y, z: q.z, yaw: o ? o.yaw + wrapAngle(want - o.yaw) * Math.min(1, dt * 9) : q.yaw, v: o ? o.v + (v - o.v) * Math.min(1, dt * 6) : 0, quiet: run.live };
     });
   }
+  // the one you race, or the one you follow
+  lead(run) { const q = run ? run.rider() : null; this.rival = q ? { who: q.who, pose: q } : null; }
+  // the chalk on the streets: what the story has drawn by now, or what a picture in it shows
+  chalk(q = null) {
+    const M = BOOK.missions, at = q ? M.findIndex((m) => m.id === q.chalk) : -1, ms = at >= 0 ? M.slice(0, at + 1).filter((m) => m.chalk) : linesNow(this.log, M, this.run ? this.run.m.id : null);
+    this.view.setChalk(ms.map((m) => m.chalk), ms.flatMap((m) => m.doodles || []), q && q.ink);
+  }
   // whoever is on a board just now: the rival, the friends behind you
   get riders() { return [...(this.rival ? [this.rival] : []), ...(this.crew || []).filter((c) => c.pose)]; }
   lights() {
     const { run, view } = this, st = run && !run.over ? run.st : null;
     view.setItems(st && st.type === 'get' ? st.items.filter((_, i) => !run.got.includes(i)).map(([x, z]) => ({ x, z })) : []);
     view.setRings(st && (st.type === 'gates' || st.type === 'race') ? st.pts.slice(run.n, run.n + 2) : null);
-    if (st && st.type === 'race') this.rival = { who: st.rival.who, pose: rivalAt(run.track, st.rival.v, run.t) };
+    this.lead(st && run); this.chalk();
   }
   // what the engine said came of the last thing that happened
   came(r, st) {
@@ -218,10 +226,10 @@ export class StoryGame {
   unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); } }
   lost() {
     const { run, d } = this, st = run.st; d.sound.bail();
-    const [h, p] = run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
+    const [h, p] = run.why === 'lost' ? [`You lost ${CAST[st.lead.who].name}`, `Stay within ${st.r} metres. They ease off when you drop back.`] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
     // a few misses in, it offers an easier try
     const id = run.m.id, own = this.log.d.ease[id] || 1, n = (this.misses[id] = (this.misses[id] || 0) + 1), soft = n >= EASIER.after && own < EASIER.max;
-    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.rival ? `Slow ${CAST[st.rival.who].name} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
+    this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.rival || st.lead ? `Slow ${CAST[(st.rival || st.lead).who].name} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
   }
   easier() { const { run, log } = this, id = run.m.id; log.d.ease[id] = Math.min(EASIER.max, (log.d.ease[id] || 1) * EASIER.step); this.save(); const r = this.begin(log.find(id), run.i); r.total = run.total; this.run = r; this.again(); }
   again() { const { run } = this; if (!run) return; run.retry(); this.lights(); if (run.st.start) this.toLine(); else this.fade(() => { this.put({ ...this.cp, speed: 0 }); this.hud(true); }); }
@@ -289,13 +297,16 @@ export class StoryGame {
       this.show(`<h2>Chapter ${ch.number} complete</h2><p class="sub">${ch.title} · ${Math.max(1, Math.round(L.d.time / 60))} min of story</p><p>The city stays open. Side jobs ${done}/${ch.jobs.length}, stickers ${n}/${BOOK.stickers.length}. ${E.card}</p>`, [['done', this.log.finished ? 'Keep skating' : `Start Chapter ${this.ch.number}`, 1]]);
     });
   }
-  setShot(q) { this.shown = q.show || null; if (q.at) this.put({ ...this.world.spot(q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 }); }
+  setShot(q) {
+    this.shown = q.show || null; this.chalk(q); this.view.weather(!!q.rain, !!q.wash, q.dur); el('stCine').classList.toggle('wet', !!q.rain);
+    if (q.at) this.put({ ...this.world.spot(q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 });
+  }
   play(shots, then) { el('stWin').classList.add('off'); this.cine = { shots, i: -1, t: 0, then }; document.body.classList.add('talking'); el('stCine').classList.remove('hide'); this.shot(1, true); }
   shot(n, first = false) {
     const c = this.cine; if (!c || (this.fading && !first)) return;
     const go = () => {
       if (n > 1) while (c.i < c.shots.length) { const q = c.shots[++c.i]; if (q) this.setShot(q); } else c.i++;
-      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
+      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.weather(false); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
       const q = c.shots[c.i]; c.t = 0; this.setShot(q); el('stCine').children[0].innerHTML = q.title || ''; el('stCine').children[1].textContent = q.text;
     };
     if (first) go(); else this.fade(go);
@@ -337,7 +348,7 @@ export class StoryGame {
       if (run) { const st = run.st, r = run.tick(dt, p, this.world); if (r) this.came(r, st); }
       this.look(dt, s);
     } else if (this.near) { this.near = null; el('stTalk').classList.add('hide'); }
-    if (this.run && this.rival) this.rival.pose = rivalAt(this.run.track, this.run.st.rival.v, this.run.live ? this.run.t : 0);
+    if (this.run && this.rival) this.lead(this.run);
     if (this.run && this.crew && !this.fading) this.follow(dt);
     const riders = this.riders;
     if (this.view) view.update(dt, p, { marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
@@ -394,7 +405,7 @@ export class StoryGame {
       for (const [side, back] of [[1, 1.25], [-1, 1.25], [1, 0.3], [-1, 0.3]]) {
         const x = s.pos.x + fx * back + fz * side * (0.85 + drift), z = s.pos.z + fz * back - fx * side * (0.85 + drift);
         if (this.world.height(x, z) > y + 1.3 && !(side === -1 && back < 1)) continue;
-        set([x, y + 1.66, z], [n.x, y + (tall ? 1.12 : 1.14), n.z], tall ? 38 : 30, true); break;
+        set([x, y + 1.66, z], [n.x, y + (tall ? 1.12 : 1.14) * (CAST[this.talk.who].size || 1), n.z], tall ? 38 : 30, true); break;
       }
       return true;
     }
@@ -412,7 +423,7 @@ export class StoryGame {
     this.hudT = 0.1; if (!this.on) return;
     const { run, log } = this, m = log.next(), c = el('stCard'); let k, html;
     if (run) {
-      const st = run.st, left = run.left, pr = run.progress(this.d.fmt), tip = st.tip ? msg(st.tip, this.d.CTL) : st.note || '';
+      const st = run.st, left = run.left, pr = run.progress(this.d.fmt), lost = run.losing, tip = lost !== null ? `Too far back! ${Math.ceil(lost)}` : st.tip ? msg(st.tip, this.d.CTL) : st.note || '';
       const chips = st.list ? `<div class="chips">${st.list.map((g, i) => `<i class="${run.got.includes(i) ? 'ok' : ''}">${GROUP_LABEL[g] || g}</i>`).join('')}</div>` : '';
       html = `<small>${run.m.name}<span>${left != null ? this.d.clock(left).slice(0, -1) : st.list ? '' : pr}</span></small><b>${st.text}${left != null && pr && !st.list ? ` <span style="color:var(--dim)">${pr}</span>` : ''}</b>${chips}${tip ? `<p>${tip}</p>` : ''}${left != null ? `<div class="tb${left < 10 ? ' low' : ''}"><i style="transform:scaleX(${(left / st.time).toFixed(3)})"></i></div>` : ''}`; k = run.m.id + run.i;
     } else if (m) { html = `<small>${log.d.done['new-wheels'] ? 'Next up' : 'Story'}<span>${log.percent(this.ch)}%</span></small><b>${log.d.done['new-wheels'] ? `Find ${CAST[m.giver].name}` : `Skate over to ${CAST[m.giver].name}`}</b><p>${CAST[m.giver].role}</p>`; k = 'next' + m.id; } else {
@@ -425,7 +436,7 @@ export class StoryGame {
   }
   pointer() {
     const b = el('stPtr'), t = this.frozen || this.d.anyModal() ? null : this.aim(), p = this.d.s().pos;
-    if (this.view) this.view.setTarget(t && !(this.run && ['gates', 'race', 'get'].includes(this.run.st.type)) ? t : null);
+    if (this.view) this.view.setTarget(t && !(this.run && ['gates', 'race', 'get', 'follow'].includes(this.run.st.type)) ? t : null);
     const far = t ? Math.hypot(t.x - p.x, t.z - p.z) : 0;
     if (!t || far < 5) { b.classList.add('hide'); return; }
     const q = this.d.scene.screenOf({ x: t.x, y: this.world.height(t.x, t.z) + 2.9, z: t.z }), now = performance.now(), w = innerWidth, h = innerHeight;

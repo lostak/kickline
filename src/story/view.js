@@ -6,8 +6,9 @@ import { fuse } from '../fuse.js';
 import { buildSkater, nameTag, speechBubble } from '../render.js';
 import { lampAll } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
+import { CHALK, DOODLES, strip } from './chalk.js';
 
-const SEE = 62, ITEM_SEE = 80, BUBBLE_MS = 3600;
+const SEE = 62, RAIN = 700, ITEM_SEE = 80, BUBBLE_MS = 3600;
 const LIME = 0xc8ff2e;
 const piece = (hex, extra) => ({ color: hex, ...extra });
 export const lookOf = (look) => ({ deck: piece(look.deck), wheels: piece('#f4f1e8'), hoodie: piece(look.hoodie), pants: piece(look.pants), hat: piece(look.hat), shoes: piece(look.shoes) });
@@ -26,6 +27,25 @@ function stickerTexture() {
   g.strokeStyle = '#ff5a36'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(24, 82); g.bezierCurveTo(44, 24, 66, 108, 104, 44); g.stroke();
   g.fillStyle = '#17171c'; for (const [x, y] of [[24, 82], [43, 61], [63, 68], [84, 66], [104, 44]]) { g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// Everything chalk is drawn with: a dusty line across the top (it repeats), the drawings in a row under it
+function chalkTexture() {
+  const S = 256, cv = document.createElement('canvas'); cv.width = S * DOODLES.length; cv.height = S + 32; const g = cv.getContext('2d'); g.strokeStyle = g.fillStyle = '#fff'; g.lineCap = g.lineJoin = 'round';
+  g.fillRect(0, 5, cv.width, 22);
+  const way = (...p) => { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); }, ring = (x, y, r, a = 0, b = 7) => { g.beginPath(); g.arc(x, y, r, a, b); g.stroke(); }, dots = (...p) => { for (const [x, y] of p) { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); } };
+  const draw = {
+    arrow() { way([128, 236], [128, 128]); way([70, 128], [128, 24], [186, 128], [70, 128]); dots([112, 92], [144, 92]); ring(128, 98, 18, 0.4, 2.74); },           // it has a face
+    sandwich() { way([36, 96], [70, 44], [186, 44], [220, 96], [36, 96]); way([30, 122], [60, 138], [90, 122], [120, 138], [150, 122], [180, 138], [226, 122]); way([36, 160], [220, 160], [214, 208], [42, 208], [36, 160]); },
+    flip() { ring(128, 206, 26); way([128, 180], [128, 96]); way([128, 164], [78, 224]); way([128, 164], [178, 224]); way([128, 96], [92, 48]); way([128, 96], [164, 48]); way([60, 40], [76, 30], [180, 30], [196, 40]); dots([88, 14], [168, 14]); },
+    star() { way(...Array.from({ length: 11 }, (_, i) => { const r = i % 2 ? 46 : 108, a = i * Math.PI / 5; return [128 + r * Math.sin(a), 132 - r * Math.cos(a)]; })); },
+    pigeon() { ring(176, 78, 34); way([208, 74], [240, 84], [206, 92]); dots([184, 70]); way([150, 100], [70, 118], [18, 100], [54, 166], [128, 196], [186, 160], [196, 108]); way([86, 140], [128, 160], [156, 132]); way([112, 196], [104, 238]); way([140, 194], [146, 238]); },
+    rain() { ring(92, 92, 40, 1.6, 5.2); ring(140, 70, 44, 3.4, 6.1); ring(186, 100, 32, 4.6, 7.9); way([90, 132], [186, 132]); for (const x of [84, 128, 172]) way([x, 164], [x - 16, 214]); },
+  };
+  g.lineWidth = 17; DOODLES.forEach((k, i) => { g.save(); g.translate(i * S, 32); draw[k](); g.restore(); });
+  // the grain of the road shows through
+  g.globalCompositeOperation = 'destination-out'; let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 26000; i++) { g.globalAlpha = 0.25 + rnd() * 0.6; g.fillRect(rnd() * cv.width, rnd() * cv.height, 1 + rnd() * 3, 1 + rnd() * 3); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; return t;
 }
 const box = (parts, w, h, d, x, y, z, hex) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55 })); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parts.add(m); return m; };
 function van(p) {
@@ -102,7 +122,7 @@ export class StoryView {
     if (!q) {
       const c = this.cast[id], sk = buildSkater({ deck: c.look.deck }); sk.setGear(lookOf(c.look)); const f = face(sk, c.look);
       lampAll(sk.root); fuse(sk.root); this.root.add(sk.root);
-      const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag);
+      const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag); if (c.size) sk.root.scale.setScalar(c.size);
       const a = this.at(id), s = createSkater(this.world, { x: a.x, z: a.z, yaw: a.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };
       q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; this.people.set(id, q);
       sk.root.visible = false;
@@ -145,6 +165,42 @@ export class StoryView {
       const to = pts[i + 1] || pts[i - 1]; if (to) m.lookAt(to[0], m.position.y, to[1]);
     });
   }
+  // chalk lines (chalk.js) and the drawings by them, all in one mesh; ink: another colour than Juno's
+  setChalk(lines, doodles = [], ink = null) {
+    const sig = lines.map((l) => l.join()).join('|') + ink; if (sig === this.chalkSig) return; this.chalkSig = sig;
+    if (!lines.length) { if (this.chalk) this.chalk.visible = false; return; }
+    const n = DOODLES.length, top = 32 / 288, W = this.world, height = (x, z) => W.height(x, z), out = { pos: [], uv: [], idx: [] };
+    for (const l of lines) strip(l, height, out);
+    for (let i = 0; i < out.uv.length; i += 2) { out.uv[i] /= 9; out.uv[i + 1] = 1 - out.uv[i + 1] * top; }
+    for (const [kind, x, z, yaw] of doodles) {
+      const c = DOODLES.indexOf(kind), k = out.pos.length / 3, h = CHALK.doodle / 2, s = Math.sin(yaw), co = Math.cos(yaw);
+      for (const [a, b] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { const X = x - a * h * co + b * h * s, Z = z + a * h * s + b * h * co; out.pos.push(X, height(X, Z) + CHALK.lift, Z); out.uv.push((c + (a + 1) / 2) / n, b > 0 ? 1 - top : 0); }
+      out.idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+    if (!this.chalk) {
+      this.chalk = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ map: chalkTexture(), transparent: true, depthWrite: false, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      this.chalk.receiveShadow = true; this.chalk.renderOrder = 3; lampAll(this.chalk); this.root.add(this.chalk);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2)); g.setIndex(out.idx);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(out.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    this.chalk.geometry.dispose(); this.chalk.geometry = g; this.chalk.visible = true; this.chalk.material.opacity = 0.92; this.chalk.material.color.set(ink || '#c078ff');
+  }
+  // rain in a picture of the story; wash: it takes the chalk with it over `dur` seconds
+  weather(rain, wash = false, dur = 6) {
+    this.wash = wash ? { t: 0, dur } : null; if (this.chalk && !wash) this.chalk.material.opacity = 0.92;
+    if (rain && !this.rain) {
+      const p = new Float32Array(RAIN * 6), g = new THREE.BufferGeometry(); for (let i = 0; i < RAIN; i++) { const x = (Math.random() - 0.5) * 24, y = Math.random() * 14, z = (Math.random() - 0.5) * 24; p.set([x, y, z, x + 0.05, y + 0.62, z], i * 6); }
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3)); this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xcfdcf2, transparent: true, opacity: 0.4, depthWrite: false, fog: false })); this.rain.frustumCulled = false; this.root.add(this.rain);
+    }
+    if (this.rain) this.rain.visible = rain;
+  }
+  fall(dt) {
+    if (this.wash && this.chalk) { this.wash.t += dt; this.chalk.material.opacity = 0.92 * Math.max(0, 1 - this.wash.t / (this.wash.dur * 0.85)); }
+    if (!this.rain || !this.rain.visible) return;
+    const a = this.rain.geometry.attributes.position, p = a.array, c = this.s3.camera.position; this.rain.position.set(c.x, c.y - 6, c.z);
+    for (let i = 0; i < p.length; i += 6) { p[i + 1] -= 11 * dt; if (p[i + 1] < 0) p[i + 1] += 14; p[i + 4] = p[i + 1] + 0.62; }
+    a.needsUpdate = true;
+  }
   // the pigeon: on the pavement at home, or a little over head height on the way somewhere
   fly(id, dt, p, ride) {
     const c = this.cast[id], a = ride || { x: c.at[0], z: c.at[1], yaw: c.yaw + 0.5 * Math.sin(this.t * 0.4) }, d = Math.hypot(a.x - p.x, a.z - p.z);
@@ -158,7 +214,7 @@ export class StoryView {
   }
   // p: you; o: { marks(id), found(i), show (somebody hidden to show), face (somebody turned to you), riders: [{ who, pose }] }
   update(dt, p, o) {
-    this.t += dt; const now = performance.now(), rides = (id) => { const r = o.riders.find((q) => q.who === id); return r ? r.pose : null; };
+    this.t += dt; this.fall(dt); const now = performance.now(), rides = (id) => { const r = o.riders.find((q) => q.who === id); return r ? r.pose : null; };
     for (const id of Object.keys(this.cast)) {
       const riding = rides(id); if (this.cast[id].bird) { this.fly(id, dt, p, riding); continue; }
       const home = this.at(id), a = riding || home;

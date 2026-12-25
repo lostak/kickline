@@ -9,5 +9,5 @@ export const easeOf = (id, own = 1) => TUNE.all * (TUNE.missions[id] || 1) * own
 // the mission at that ease (medal times stay as they are: they are earned)
 export function tuned(m, k) {
   if (k === 1) return m;
-  return { ...m, stages: m.stages.map((st) => ({ ...st, ...(st.time && { time: Math.round(st.time * k) }), ...(st.rival && { rival: { ...st.rival, v: +(st.rival.v / k).toFixed(2) } }), ...(st.type === 'score' && { n: Math.max(100, Math.round(st.n / k / 100) * 100), text: st.text.replace(/\d[\d,]*(?= points)/, Math.max(100, Math.round(st.n / k / 100) * 100).toLocaleString('en-US')) }) })) };
+  return { ...m, stages: m.stages.map((st) => ({ ...st, ...(st.time && { time: Math.round(st.time * k) }), ...(st.rival && { rival: { ...st.rival, v: +(st.rival.v / k).toFixed(2) } }), ...(st.lead && { lead: { ...st.lead, v: +(st.lead.v / k).toFixed(2) }, lose: +(st.lose * k).toFixed(1) }), ...(st.type === 'score' && { n: Math.max(100, Math.round(st.n / k / 100) * 100), text: st.text.replace(/\d[\d,]*(?= points)/, Math.max(100, Math.round(st.n / k / 100) * 100).toLocaleString('en-US')) }) })) };
 }

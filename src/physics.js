@@ -1,6 +1,6 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
-import { WALLRIDE, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, LIPS, GRIND_SPECIALS } from './tricks.js';
+import { WALLRIDE, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS } from './tricks.js';
 
 export const HEAD_ROOM = 1.8;       // m from your feet to the top of your head (what meets a deck overhead)
 export const G = 12.5;            // arcade gravity (m/s²)
@@ -266,19 +266,19 @@ function groundStep(world, s, inp, dt, ev) {
   // ollie: hold to crouch/charge, release to pop
   // boneless: K pressed while loading the ollie plants your front foot on the ground; keep holding K
   // and the pop is a jump off that foot, BONELESS_POP higher than an ollie
-  if (inp.ollie && inp.press === 'grab' && !s.manual) s.bone = true;
+  if (inp.ollie && inp.press === 'grab' && !s.manual) s.bone = FOOTJUMPS[inp.dir] ? inp.dir : 'n';
   if (s.bone && !inp.grab) s.bone = false;
   if (inp.ollie) { s.charge = Math.min(1, s.charge + dt / 0.45); s.crouch = s.charge; }
   else if (s.prevOllie && s.charge > 0) {
-    const bone = !!s.bone; s.bone = false;
-    const pop = 4.4 + 1.9 * s.charge + (bone ? BONELESS_POP : 0);
+    const bone = !!s.bone, kind = bone && FOOTJUMPS[s.bone] ? s.bone : 'n'; s.bone = false;
+    const pop = 4.4 + 1.9 * s.charge + (bone ? FOOTJUMPS[kind].pop : 0);
     const up = norm(add(n, v3(0, 1, 0)));
     s.vel = add(s.vel, scale(up, pop));
     s.charge = 0; s.crouch = 0;
     endManual(s, ev, true);
     takeoff(world, s, ev, true);
     s.air.nollie = !!inp.brake && !bone;   // S held as you pop: off the nose
-    s.air.boneless = bone;
+    s.air.boneless = bone; s.air.plant = bone ? kind : null;
     fireBufferedFlip(s);
     s.pos.y += 0.02;
     return;
@@ -403,7 +403,7 @@ export const WALL_MAX_INTO = 0.75;    // fraction of your speed heading into the
 export const WALL_GRAV = 0.45;        // share of gravity you feel on the wall
 export const WALL_MAX_T = 1.4;        // s at most on one wall
 export const WALL_MIN_RUN = 0.9;      // m of wall ahead of you needed to stick
-export const BONELESS_POP = 1.0;    // m/s more pop than an ollie: you jump off your planted front foot
+export const BONELESS_POP = FOOTJUMPS.n.pop;    // m/s more pop than an ollie: you jump off your planted front foot
 export const WALL_EASE_V = 2.5;       // m/s the rider eases out to WALL_GAP from the face
 export const WALL_GAP = 0.25;         // m from the face to the rider's centre
 function wallNormalAt(world, x, z, vx, vz) {
@@ -672,6 +672,7 @@ function tryGrind(world, s, prev, ev) {
         const gt = (kind === 'straight' ? GRINDS : SLIDES)[s.dir || 'n'];
         const sgn = (again ? flat : along) >= 0 ? 1 : -1;
         s.grind = { rail, seg: i, t, sgn, speed: again ? Math.abs(flat) / Math.max(0.2, level) : Math.max(2.5, Math.abs(along) + 0.3), bal: grindEntryBal(s.vel, s.yaw, dirH, sgn, kind), time: 0, kind, name: prefixName(rail.kind, gt.name), pts: gt.pts };
+        s.grind.side = again ? s.lastSide || '' : grindSide(s.air, q, dirH);
         // snap yaw to the rail (straight) or across it (slide)
         const ry = Math.atan2(dirH.x * s.grind.sgn, dirH.z * s.grind.sgn);
         if (kind === 'straight') s.yaw = Math.abs(wrapAngle(s.yaw - ry)) < Math.PI / 2 ? ry : wrapAngle(ry + Math.PI);
@@ -681,13 +682,23 @@ function tryGrind(world, s, prev, ev) {
         s.flipQueue = null;
         s.pos = v3(q.x, q.y, q.z);
         const name = s.grind.name;
-        ev.push({ type: 'grindStart', name, rail: rail.kind || 'rail', air: s.air, height: s.air ? s.air.maxY - s.air.startY : 0 });
+        ev.push({ type: 'grindStart', name, side: s.grind.side, rail: rail.kind || 'rail', air: s.air, height: s.air ? s.air.maxY - s.air.startY : 0 });
         s.air = null;
         return true;
       }
     }
   }
   return false;
+}
+
+// Frontside or backside, the way skaters say it: was the rail in front of you (your chest) or behind you when you
+// popped? '' when you were rolling right along its line. a: the air; q: where you locked on; dirH: along the rail
+export const SIDE_MIN = 0.2;        // m off the line before it has a side
+export function grindSide(a, q, dirH) {
+  if (!a || !a.from) return '';
+  const { x, z, yaw } = a.from, off = (q.x - x) * -dirH.z + (q.z - z) * dirH.x; if (Math.abs(off) < SIDE_MIN) return '';
+  const chest = (Math.cos(yaw) * -dirH.z - Math.sin(yaw) * dirH.x) * Math.sign(off);          // (the rider faces the board's +x side)
+  return Math.abs(chest) < 0.3 ? '' : chest > 0 ? 'FS' : 'BS';
 }
 
 // Balance on lock-on comes from the approach, not a dice roll: sideways momentum across the rail
@@ -727,9 +738,9 @@ function grindStep(world, s, inp, dt, ev) {
     const nt = inp.press === 'special' ? GRIND_SPECIALS[inp.dir] : g.kind === 'straight' ? (inp.dir === 'u' ? FEEBLE : inp.dir === 'd' ? OVERCROOK : GRINDS[inp.dir]) : SLIDES[inp.dir];
     const name = prefixName(g.rail.kind, nt.name);
     if (name !== g.name) {
-      ev.push({ type: 'grindEnd', name: g.name, time: g.time, clean: true, pts: g.pts });
+      ev.push({ type: 'grindEnd', name: g.name, side: g.side, time: g.time, clean: true, pts: g.pts });
       g.name = name; g.pts = nt.pts; g.time = 0;
-      ev.push({ type: 'grindStart', name, rail: g.rail.kind || 'rail', air: null, height: 0 });
+      ev.push({ type: 'grindStart', name, side: g.side, rail: g.rail.kind || 'rail', air: null, height: 0 });
     }
   }
   // flip out of a grind: a flip or shove pressed on the rail waits for the pop off it
@@ -778,8 +789,8 @@ function grindStep(world, s, inp, dt, ev) {
 function endGrind(s, ev, clean) {
   const g = s.grind;
   if (!g) return;
-  ev.push({ type: 'grindEnd', name: g.name, time: g.time, clean, pts: g.pts });
-  s.lastRail = g.rail.id; s.railCooldown = 0.25;
+  ev.push({ type: 'grindEnd', name: g.name, side: g.side, time: g.time, clean, pts: g.pts });
+  s.lastRail = g.rail.id; s.lastSide = g.side; s.railCooldown = 0.25;
   s.grind = null;
 }
 
@@ -803,7 +814,7 @@ export function placeSkater(world, s, at) {
 // ---------- tricks ----------
 function newAir(s, popped, vert) {
   // fakie: rolling tail-first at takeoff (names the trick Fakie …, Half Cab, Full Cab)
-  return { t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert, fakie: !!s.switchStance };
+  return { from: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, t: 0, spin: 0, startY: s.pos.y, maxY: s.pos.y, popped, flips: [], grabs: [], vert, fakie: !!s.switchStance };
 }
 
 // A flip key pressed before the pop isn't lost. Pressed while loading the ollie (Space held) or while
@@ -829,9 +840,10 @@ function airTricks(world, s, inp, dt, ev) {
   if (inp.press === 'special' && a.vert && !s.flip) {
     const lip = nearestCoping(world, s);
     if (lip) {
-      const L = LIPS[inp.dir] || LIPS.n;
+      const L = lipFor(inp.dir, inp.diag);
       endGrab(s);
       s.lip = { name: L.name, pts: L.pts, t: 0, at: lip, yaw: s.yaw };
+      if (TURNED.has(L.name)) s.yaw = wrapAngle(s.yaw + Math.PI);      // (you ride out of every one of them this way round)
       s.pos = v3(lip.x, lip.y, lip.z); s.vel = v3();
       ev.push({ type: 'lipStart', name: L.name });
       return;

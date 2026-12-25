@@ -14,7 +14,8 @@ import { inWater, floodWorld } from './water.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { msg, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
-import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf } from './tricks.js';
+import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
+import { Flight } from './over.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
@@ -605,6 +606,11 @@ function owned(p) {
 }
 
 // ---------------- events → score ----------------
+const flight = new Flight();                          // what you're jumping right now (over.js)
+const streetCars = () => (live && live.st ? live.st.cars : cars && cars.cars) || null;
+function cleared(ev) {
+  for (const t of flight.land(s.pos, level.world, { vert: ev.air && ev.air.vert, popped: !!(ev.air && ev.air.popped), unit: settings.units === 'mph' ? 'ft' : 'm' })) if (addTrick(t, { ground: true })) { prog.over(t.name); if (g.time - learnT > 0.5) toast(`${t.name} +${fmt(t.points)}`, 'good', 1500); }
+}
 function handle(evs) {
   for (const ev of evs) {
     if (tour && tour.here) owned(tour.event(ev, { rail: s.grind && s.grind.rail, y: s.pos.y }));
@@ -613,14 +619,15 @@ function handle(evs) {
     prog.event(ev);
     if (story && story.on) story.event(ev);
     switch (ev.type) {
-      case 'pop': sound.pop(); break;
+      case 'pop': sound.pop(); if (!s.walk && !s.grounded && ev.late == null) flight.start(s.pos); break;
+      case 'launch': if (!s.walk) flight.start(s.pos); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); break;
-      case 'grindStart':
+      case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); cleared(ev); break;
+      case 'grindStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
-        g.live = ev.name; sound.grind(true, ev.rail); sound.clack(); break;
-      case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(ev.name, ev.time, ev.pts)); break;
-      case 'wallStart':
+        g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
+      case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); break;
+      case 'wallStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.clack(); break;
       case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
@@ -635,6 +642,7 @@ function handle(evs) {
       case 'push': sound.push(); break;
       case 'edge': sound.edge(); toast(msg('edge', CTL)); break;
       case 'bail': {
+        flight.stop();
         crew.note('slam', ev.speed); crew.skate('miss', '', { tried: ev.tried });
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
@@ -658,10 +666,20 @@ function addTrick(t, opts) {
   const added = combo.add(t, opts);
   if (!(opts && opts.ground)) crew.skate('land', t.name, opts);
   if (t.landing) landTag(t.landing);
+  learned(prog.learn(t.name));
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
   return added;
+}
+
+// the first time you land a trick it is ticked off in the trick book
+let learnT = -9;
+function learned(names) {
+  if (!names.length || (tut && !tut.done)) return;
+  learnT = g.time;
+  if (!(story && story.run)) toast(`New trick: ${names.join(' and ')} · ${prog.stat('book')} of ${bookNames().length}`, 'good', 2000);
+  renderKeys();
 }
 
 function banked(res) {
@@ -1064,9 +1082,10 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   const rows = KEY_ROWS;
   $('keyList').innerHTML = (isTouch ? TOUCH_ROWS : rows).map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
-  const book = moveBook();
+  const book = moveBook(), all = bookNames().length;
+  $('moveCount').textContent = `${prog.stat('book')} of ${all} landed`;
   const groups = [...new Set(book.map((r) => r.group))];
-  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(isTouch ? touchInput(gr) : gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
+  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(isTouch ? touchInput(gr) : gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr${r.key && prog.d.book[r.key] ? ' class="got"' : ''}><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
 }
 
 function bindSettings() {
@@ -1562,6 +1581,7 @@ function frame(now) {
         inp.press = edges.take();
         if (tow && s.bail <= 0 && towStep(level.world, s, inp, tow, DT)) continue;
         if (tow) letGo();
+        if (s.air) flight.move(s.pos, DT, streetCars());
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
         if (level.world.water) wade();
       }
