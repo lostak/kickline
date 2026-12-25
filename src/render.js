@@ -452,17 +452,19 @@ function groundDetail(mat) {
     prev(sh, r);
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { vec3 c0 = diffuseColor.rgb;
-        float near = 1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition));
-        if (near > 0.0) {
+        // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
+        float near = (1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition))) * (1.0 - vConc);
+        if (near > 0.002) {
           float green = smoothstep(0.015, 0.06, c0.g - max(c0.r, c0.b) * 0.92);
-          vec2 p = vWp.xz;
-          float blade = kH(floor(p * 38.0)) * 0.6 + kH(floor(p * 17.0) + 5.0) * 0.4;
-          float clump = kN(p * 1.3) * 0.6 + kN(p * 4.1) * 0.4;
-          vec3 grass = c0 * (0.72 + 0.5 * blade) * (0.85 + 0.3 * clump);
-          grass = mix(grass, grass * vec3(1.08, 1.0, 0.72), smoothstep(0.65, 0.9, kN(p * 0.35 + 7.0)) * 0.6);
-          float grit = kH(floor(p * 60.0));
-          vec3 paved = c0 * (0.9 + 0.18 * grit) * (0.94 + 0.12 * kN(p * 2.3));
-          diffuseColor.rgb = mix(c0, mix(paved, grass, green), near * (1.0 - vConc));
+          vec2 p = vWp.xz; vec3 grass = c0, paved = c0;
+          if (green > 0.0) {
+            float blade = kH(floor(p * 38.0)) * 0.6 + kH(floor(p * 17.0) + 5.0) * 0.4;
+            float clump = kN(p * 1.3) * 0.6 + kN(p * 4.1) * 0.4;
+            grass = c0 * (0.72 + 0.5 * blade) * (0.85 + 0.3 * clump);
+            grass = mix(grass, grass * vec3(1.08, 1.0, 0.72), smoothstep(0.65, 0.9, kN(p * 0.35 + 7.0)) * 0.6);
+          }
+          if (green < 1.0) paved = c0 * (0.9 + 0.18 * kH(floor(p * 60.0))) * (0.94 + 0.12 * kN(p * 2.3));
+          diffuseColor.rgb = mix(c0, mix(paved, grass, green), near);
         } }`);
   };
   return mat;
@@ -717,7 +719,7 @@ export class Scene3D {
     this.isCity = !level.geo; this.climate = level.geo ? level.geo.climate : 'city'; this.tankTown = !!level.geo && isTankTown(level.lat, level.lon);
     this.setMood(level.geo ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
-      this.buildGeoGround(level.geo);
+      this.buildGeoGround(level.geo); this.buildPlaza();
       this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo);
       this.buildRoads(level.geo);
       this.buildBridges(level.geo);
@@ -951,7 +953,7 @@ export class Scene3D {
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
   buildGeoGround(geo) {
     const w = this.world, T = GROUND_TILE, N = Math.ceil(w.size / T);
-    const fine = this.settings.quality === 'high' ? 0.4 : this.settings.quality === 'medium' ? 0.5 : 0.7;
+    const fine = T / (this.settings.quality === 'high' ? 24 : this.settings.quality === 'medium' ? 20 : 16);
     const lite = this.settings.quality !== 'high';
     // Tiles touched by a ramp, bowl, quarter or wedge need fine triangles; find them from the grid.
     const builtTile = (x0, z0) => {
@@ -973,7 +975,7 @@ export class Scene3D {
     const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
     const hb = (x, z) => w.height(x, z, true);
     const nat = (x, z) => w.natural(x, z);
-    const pos = [], nor = [], uv = [], conc = [], idx = [];
+    const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
@@ -991,17 +993,19 @@ export class Scene3D {
         const t = uvOf(x, z); uv.push(t[0], t[1]);
         conc.push(built && Math.abs(y - nat(x, z)) > 0.02 ? 1 : poly && pointInPoly(x, z, poly) ? 0.6 : 0);
       }
-      for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
+      // the flat of a finely cut tile, most of it, in big triangles
+      if (built || lid) flatPatches(raw, base, n, 4);
+      else for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
         const p = base + a * n + b;
         idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n);
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('conc', new THREE.Float32BufferAttribute(conc, 1));
-    g.setIndex(idx);
+    const g = new THREE.BufferGeometry(), lean = dropUnused(raw);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(lean.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(lean.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(lean.uv, 2));
+    g.setAttribute('conc', new THREE.Float32BufferAttribute(lean.wood, 1));
+    g.setIndex(lean.idx);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = true;
     this.L.add(m); this.groundMesh = m; m.renderOrder = GROUND_ORDER;
     if (w.water && geo.surround && geo.surround.water) this.settleGround(geo.surround.water);
@@ -1250,7 +1254,7 @@ export class Scene3D {
       (this.planted ||= []).push(t);
       // nothing grows in the river: dark water in a photo can pass for a tree top
       if (w.water && w.water(t.x, t.z) > -0.5) continue;
-      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && aside(t.x, t.z); if (to) t = { ...t, ...to };
+      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
       const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring;
@@ -1300,7 +1304,7 @@ export class Scene3D {
   // the paths arrived after the trees: the ones standing on the paving step to its edge, crown and all
   parkTrees(paths) {
     const aside = (this.aside = besidePaths(paths)), cell = 4, moves = new Map(), K = (x, z) => Math.floor(x / cell) * 65536 + Math.floor(z / cell); let n = 0;
-    for (const t of this.planted) { const p = aside(t.x, t.z); if (!p) continue; n++; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = K(t.x + i * cell, t.z + j * cell); if (!moves.has(k)) moves.set(k, []); moves.get(k).push({ t, dx: p.x - t.x, dz: p.z - t.z }); } }
+    for (const t of this.planted) { const p = !t.fixed && aside(t.x, t.z); if (!p) continue; n++; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = K(t.x + i * cell, t.z + j * cell); if (!moves.has(k)) moves.set(k, []); moves.get(k).push({ t, dx: p.x - t.x, dz: p.z - t.z }); } }
     if (!n) return 0;
     if (this.leaves) this.leaves.stale();
     const m = new THREE.Matrix4();
@@ -1504,6 +1508,8 @@ export class Scene3D {
   buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
+  // a street plaza in a real park (plaza.js)
+  buildPlaza() { const P = this.world.plaza; if (P) for (const p of P) this.L.add(spotMesh(p)); }
   raiseTown() {
     const had = this.L.children.length;
     this.townSteps.shift()();

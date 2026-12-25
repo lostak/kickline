@@ -19,6 +19,7 @@ import { stopsFromTiles, inBay } from './bus.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { findStart } from './startspot.js';
+import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
@@ -146,7 +147,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     mapped.push({ kind, pts, tags: el.tags, area: pts.length > 2 ? polyArea(pts) : 0, incline: el.tags.incline, height: parseFloat(el.tags.height) || undefined });
   }
   const equipment = equipmentFromTags(parkTags);
-  const park = buildPark({ seed, rect, mapped, equipment, blocked, lidarRelief });
+  const park = buildPark({ seed, rect, mapped, equipment, blocked, lidarRelief, style: styleAt(lat, lon) });
 
   // buildings become solid walls, trees are scenery
   const buildings = [], trees = [], extra = [], climate = climateOf(lat, lon);
@@ -171,6 +172,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
+  if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
   const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors });
   extra.push(...streets.features);
 
@@ -218,6 +220,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal,
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
+  if (park.plaza) world.plaza = [park.plaza];           // (drawn by spotview.js)
   spot.start = findStart(world, park.start, { bounds: [park.bounds[0] + 4, park.bounds[1] - 4, park.bounds[2] + 4, park.bounds[3] - 4], center: park.center, inside: inPark });
   if (bridges.decks.length) world.ceiling = bridges.ceiling;
   // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
@@ -382,7 +385,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); }
   }
   const dressing = lvl.dress(stops);
-  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h }));
+  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed }));
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
   // first frame drawn) they're read after it instead of before you can skate, and arrive in `later`

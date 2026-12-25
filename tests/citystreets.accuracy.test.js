@@ -95,12 +95,12 @@ test('everyone in a party gets the same city', () => {
   assert.equal(pick(b), pick(city));
 });
 
-test('flat ground is drawn with a fifth of the triangles, curved ground with all of them, and no cracks', () => {
-  const n = 41, res = 0.25;
+for (const [n, res, K] of [[41, 0.25, 10], [25, 10 / 24, 4], [21, 0.5, 4], [17, 0.625, 4]]) test(`flat ground takes few triangles, curved ground all of them, and no cracks (${n - 1} cells a tile)`, () => {
+  const M = (n - 1) / K, all = 2 * (n - 1) ** 2, plane = 4 * M * K + 4 * M * (M - 1);      // a whole rim, one triangle to a side inside
   const mesh = (f) => {
     const d = { pos: [], nor: [], uv: [], wood: [], idx: [] };
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const x = a * res, z = b * res; d.pos.push(x, f(x, z), z); const e = 0.05, nx = f(x - e, z) - f(x + e, z), nz = f(x, z - e) - f(x, z + e), l = Math.hypot(nx, 2 * e, nz); d.nor.push(nx / l, 2 * e / l, nz / l); d.wood.push(0); d.uv.push(x / 4, z / 4); }
-    flatPatches(d, 0, n);
+    flatPatches(d, 0, n, K);
     return d;
   };
   const check = (d, f, tris) => {
@@ -117,13 +117,13 @@ test('flat ground is drawn with a fifth of the triangles, curved ground with all
     // every inner edge is shared by exactly two triangles: no crack, no overlap
     for (const [s, c] of edges) { const [u, v] = s.split(',').map(Number), rim = [0, n - 1].some((e) => (Math.floor(u / n) === e && Math.floor(v / n) === e) || (u % n === e && v % n === e)); assert.equal(c, rim ? 1 : 2, 'edge ' + s); }
   };
-  check(mesh(() => 0), () => 0, 16 * 40);
+  assert.ok(plane < all * 0.45); check(mesh(() => 0), () => 0, plane);
   // dropping the unused points moves no triangle, and leaves only points in use
   const full = mesh(() => 0), lean = dropUnused(full), at = (d, k, q, m) => d[q].slice(d.idx[k] * m, d.idx[k] * m + m);
   for (let k = 0; k < full.idx.length; k++) for (const [q, m] of [['pos', 3], ['nor', 3], ['uv', 2], ['wood', 1]]) assert.deepEqual(at(lean, k, q, m), at(full, k, q, m));
-  assert.equal(new Set(lean.idx).size, lean.pos.length / 3); assert.ok(lean.pos.length < full.pos.length / 2, `${lean.pos.length / 3} of ${full.pos.length / 3} points`);
-  const ramp = (x) => x * 0.5; check(mesh(ramp), ramp, 16 * 40);
-  const curve = (x) => 0.05 * x * x; check(mesh(curve), curve, 3200);
+  assert.equal(new Set(lean.idx).size, lean.pos.length / 3); assert.ok(lean.pos.length < full.pos.length * 0.55, `${lean.pos.length / 3} of ${full.pos.length / 3} points`);
+  const ramp = (x) => x * 0.5; check(mesh(ramp), ramp, plane);
+  const curve = (x) => 0.05 * x * x; check(mesh(curve), curve, all);
   const half = (x) => (x > 5 ? 0.05 * (x - 5) ** 2 : 0); const h = mesh(half);
-  assert.ok(h.idx.length / 3 > 640 && h.idx.length / 3 < 3200); check(h, half, h.idx.length / 3);
+  assert.ok(h.idx.length / 3 > plane && h.idx.length / 3 < all); check(h, half, h.idx.length / 3);
 });

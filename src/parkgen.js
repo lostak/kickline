@@ -1,5 +1,6 @@
 // Builds a skate spot on a real footprint: measured/mapped features first, improvised ones only to fill the gaps.
 // Pure and deterministic: the same inputs and seed always give the same park.
+import { plaza, bowlPlan } from './plaza.js';
 import { box, wedge, bowl, quarter, poolShape, poolCoping, POOL_SHAPES, pool, polyPart, polyFeature, turned, turnPt } from './world.js';
 import { rng } from './daily.js';
 import { minAreaRect } from './geo.js';
@@ -414,12 +415,24 @@ export function buildPark(opt) {
   // 3) improvise to fill the rest, unless measured terrain already gives the park its shape
   const area = rect.w * rect.d;
   const lidar = !!opt.lidarRelief;
+  // a place known for something, and nothing mapped to go by: a street plaza, or the biggest pools that fit (plaza.js)
+  const square = opt.style === 'plaza' && !lidar && !mappedCount && !invCount ? plaza(rect, opt.seed) : null;
+  if (square) {
+    features.push(...square.features); rails.push(...square.rails); placed.push(...square.placed); notes.push('Improvised as a street plaza: terrace, stairs and ledges');
+    return { features, rails, gates: square.gates, start: square.start, quality: 'generated', notes, placed, solids, plaza: square, bounds: [X0 - 4, X1 + 4, Z0 - 4, Z1 + 4], center: [rect.cx, rect.cz] };
+  }
+  let pools = 0;
+  if (opt.style === 'bowls' && !lidar && mappedCount < 3) for (const q of bowlPlan(rect, opt.seed)) {
+    const f = poolShape(q.kind, q.x, q.z, q.size, q.rot); if (!free(f.bx0, f.bx1, f.bz0, f.bz1, 1.2)) continue;
+    features.push(f); rails.push(poolCoping(f)); claim(f.bx0, f.bx1, f.bz0, f.bz1, 'bowl', 'gen'); pools++;
+  }
+  if (pools) notes.push(`${pools} big pool${pools > 1 ? 's' : ''} improvised, as it is known for its bowls`);
   let genCount = 0;
   const known = mappedCount + invCount;
   if (!lidar || known === 0) {
     const plan = [];
     const long = rect.w / Math.max(1, rect.d) > 1.8;
-    if (area > 260 && !lidar) {
+    if (area > 260 && !lidar && !pools) {
       const first = long ? 'halfpipe' : r() < 0.55 ? 'bowl' : 'halfpipe';
       plan.push(first);
       // big parks almost always have both transition and a pool: add the other one
@@ -428,7 +441,10 @@ export function buildPark(opt) {
     if (!lidar) plan.push('quarter', 'quarter');
     plan.push('ledge', 'rail', 'funbox', 'steps', 'ledge', 'ramp', 'rail', 'ledge', 'funbox', 'ramp');
     // a park mapped in detail is built as it is: nothing invented between its real features
-    const budget = mappedCount >= 3 ? 0 : known > 3 ? 3 : 14;
+    // (a long bowl park gets more between its pools)
+    const more = pools ? Math.min(2, Math.floor(area / 3000)) : 0;
+    for (let i = 0; i < more; i++) plan.push('funbox', 'ledge', 'quarter', 'rail');
+    const budget = mappedCount >= 3 ? 0 : known > 3 ? 3 : 14 + more * 4;
     for (const k of plan) {
       if (genCount >= budget) break;
       if (placeKind(k, 'gen')) genCount++;
