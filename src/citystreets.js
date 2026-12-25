@@ -13,6 +13,7 @@ import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
 import { dressStreets, dressSolids } from './dressing.js';
 import { frontYards } from './gardens.js';
+import { chooseMurals } from './murals.js';
 import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
@@ -57,6 +58,7 @@ export function createCity() {
 
   const blocks = cityBlocks({ spots, size: SIZE }, roads);
   for (const b of blocks.near) extra.push(polyFeature(b.pts, b.h));
+  chooseMurals(blocks.near, { roads, climate: 'city', max: 16 });
   const walls = blocks.near.map((b) => b.pts);
   const built = makeBlocker({ polys: walls });
   const taken = makeBlocker({ polys: walls, segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });

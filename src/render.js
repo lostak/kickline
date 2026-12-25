@@ -31,6 +31,9 @@ import { footing } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
+import { paintOne } from './muralart.js';
+import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
@@ -716,7 +719,7 @@ export class Scene3D {
     if (this.texCache) this.texCache.clear();
     this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = null;
     this.skyline = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1118,7 +1121,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [];
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [];
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4], white = [1, 1, 1];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     for (const b of geo.buildings) {
@@ -1129,7 +1132,9 @@ export class Scene3D {
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
       let slope = look.pitched ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep ? 0 : parapetOf(b, { ...look, pitched: false });
       const plan = planWalls(b, look, { ground: y0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
-      pushPlan(W, plan.quads, look, b.id); if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) chimneys(T, slope, b, geo.climate);
+      if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, plan.quads.filter((q) => !q.paint), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
+      else pushPlan(W, plan.quads, look, b.id);
+      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) chimneys(T, slope, b, geo.climate);
       const col = photo ? white : slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col);
@@ -1159,9 +1164,19 @@ export class Scene3D {
     const rm = new THREE.Mesh(roofGeometry(roofs), new THREE.MeshStandardMaterial({ ...(photo ? { map: this.imageryTex(photo.canvas, 8) } : { vertexColors: true }), roughness: 0.9, side: THREE.DoubleSide }));
     rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
-    this.buildHung(hung, gear);
+    this.buildHung(hung, gear); this.muralsDue = murals.length ? murals : null;
     // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
     const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
+  }
+  // The paintings on bare side walls (murals.js, muralart.js), once everything else stands: one of them a frame onto one
+  // sheet, then all of them as one mesh. Paint only colors the wall under it, so it is lit, wet and in shade as the wall is.
+  paintMurals() {
+    const Q = this.muralsDue, k = this.settings && this.settings.quality === 'low' ? 0.5 : 1; if (!muralSheet || muralSheet.k !== k) { const c = document.createElement('canvas'); c.width = SHEET_W * k; c.height = SHEET_H * k; muralSheet = { k, x: c.getContext('2d'), c, has: new Set() }; }
+    const S = muralSheet, next = Q.find((q) => !S.has.has(q.art)); if (next) { paintOne(S.x, next.art, k); S.has.add(next.art); S.tex = null; return; } this.muralsDue = null;
+    const t = new THREE.CanvasTexture(S.c), pos = [], uv = [], idx = []; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    for (const q of Q.flatMap((m) => m.quads)) { const o = pos.length / 3, [a, b, c, d] = q.uv; for (const p of q.pts) pos.push(...p); uv.push(a, b, c, b, c, d, a, d); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, onWhat(new THREE.MeshBasicMaterial({ map: t }))); m.name = 'murals'; m.renderOrder = 1; this.L.add(m);
   }
   // Water tanks on roofs (tanks.js): one shape, a shade and a size for each. far: past the park, no more than an outline
   buildTanks(list, far = false) {
@@ -1748,6 +1763,17 @@ export class Scene3D {
       mm.receiveShadow = true; mm.renderOrder = 2;
       this.L.add(mm);
     }
+    this.wearDue = { roads, js, ok: okAt, left: geo.left, y: (x, z) => yb(x, z) + ROAD_LIFT + 0.02 };
+  }
+
+  // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
+  layWear() {
+    const D = this.wearDue;
+    if (!D.items) { D.items = streetWear(D.roads, D.js, D); if (!D.items.length) this.wearDue = null; return; }
+    if (!wearSheet) { wearSheet = document.createElement('canvas'); wearSheet.width = WS; wearSheet.height = WH; paintWear(wearSheet.getContext('2d')); return; }
+    this.wearDue = null; const { pos, uv, idx } = wearGeometry(D.items, D.y), t = new THREE.CanvasTexture(wearSheet), g = new THREE.BufferGeometry(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, onWhat(new THREE.MeshBasicMaterial({ map: t }), -6)); m.name = 'wear'; m.renderOrder = 1; this.L.add(m);
   }
 
   // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
@@ -2258,7 +2284,7 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
@@ -3015,6 +3041,21 @@ function lookFromIds(str) {
 // a little canvas texture for the underside of special decks
 // ---- buildings: facade.js (walls, windows, looks) and trim.js (what stands out from them) ----
 export { buildingLook, facadeRhythm, facadeMaterial, glassShare, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON };
+// what is painted on something: it multiplies what is there, and fades out of the way in the haze
+let muralSheet = null, wearSheet = null;
+const PRIMER = new THREE.Color(0.92, 0.91, 0.88);
+function onWhat(mat, pull = -2) {
+  Object.assign(mat, { transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, polygonOffset: true, polygonOffsetFactor: pull, polygonOffsetUnits: pull });
+  mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
+    #ifdef FOG_EXP2
+      float kF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+    #else
+      float kF = smoothstep(fogNear, fogFar, vFogDepth);
+    #endif
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), kF);
+  #endif`); };
+  mat.customProgramCacheKey = () => 'onwhat'; return mat;
+}
 function wallMesh(W, mat) {
   if (!W.pos.length) return null;
   return new THREE.Mesh(wallGeometry(W), mat);

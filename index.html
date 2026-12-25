@@ -231,7 +231,7 @@ body.making #hud,body.making #tbtns,body.making #attrib,body.making #stTop,body.
 #make .hide,#mkShare.none,.appmode #mkShare{display:none}#make button.go{background:var(--lime);border-color:var(--lime);color:#14180a}#make button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .mk-top{position:absolute;left:calc(12px + var(--sal));right:calc(12px + var(--sar));top:calc(10px + var(--sat));display:flex;align-items:center;gap:8px}.mk-top b{font:700 22px "Chakra Petch",sans-serif;text-shadow:0 2px 8px rgba(0,0,0,.6)}.mk-top span{flex:1;font:700 13px Manrope;color:var(--ink);opacity:.85;text-shadow:0 1px 5px rgba(0,0,0,.8);white-space:nowrap}
 #mkKit{position:absolute;left:var(--sal);right:var(--sar);top:calc(64px + var(--sat));display:flex;gap:8px;overflow-x:auto;padding:2px 12px 8px;pointer-events:auto;scrollbar-width:none;touch-action:pan-x}#mkKit::-webkit-scrollbar{display:none}#make #mkKit button{flex:none;display:grid;justify-items:center;gap:2px;padding:7px 8px 6px;min-width:78px;font-size:11.5px;white-space:nowrap}#make #mkKit button.on{border-color:var(--lime);color:var(--lime);background:rgba(30,36,20,.86)}
-@media(min-width:900px){#mkKit{justify-content:safe center}}
+@media(min-width:900px){#mkKit{justify-content:safe center}}@media(max-width:520px){#make:not(.job) .mk-top b{display:none}}
 #mkTip{position:absolute;left:50%;transform:translateX(-50%);top:calc(146px + var(--sat));margin:0;width:max-content;max-width:calc(100vw - 40px);text-align:center;font:600 13px/1.35 Manrope;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.9)}
 .mk-act{position:absolute;right:calc(14px + var(--sar));bottom:calc(22px + var(--sab));width:min(214px,48vw);display:grid;gap:10px}.mk-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}#make .mk-row button{min-height:54px;padding:0;display:grid;place-items:center}#make #mkPut{min-height:64px;font:700 18px "Chakra Petch",sans-serif;line-height:1.15}#make #mkPut:disabled{background:rgba(120,30,24,.86);border-color:#ff8a7a;color:#ffd9d2;font:700 14px/1.2 Manrope;cursor:default}
 @media(orientation:landscape) and (max-height:500px){#mkKit{top:calc(58px + var(--sat))}#mkTip{top:calc(132px + var(--sat));max-width:36vw}.mk-act{bottom:calc(14px + var(--sab))}#make #mkPut{min-height:54px}}
@@ -389,6 +389,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <div id="liveCard"></div>
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
+    <div id="builtList"></div>
     <div class="sec" id="secCity">Special maps · Kickline City</div>
     <div id="specialList" style="display:grid;gap:8px"></div>
     <div class="sec" id="secFeatured">Featured parks</div>
@@ -454,10 +455,10 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 </div>
 
 <div id="make" class="hide" role="region" aria-label="Build your own spot">
-  <div class="mk-top"><b>Build</b><span id="mkN"></span><button id="mkClear" type="button">Clear</button><button id="mkShare" type="button" data-label="Share">Share</button><button id="mkDone" type="button" class="go">Skate it</button></div>
+  <div class="mk-top"><b>Build</b><span id="mkN"></span><button id="mkUndo" type="button" class="hide">Undo</button><button id="mkClear" type="button">Clear</button><button id="mkShare" type="button" data-label="Share">Share</button><button id="mkDone" type="button" class="go">Skate it</button></div>
   <div id="mkKit" aria-label="Pieces"></div>
   <p id="mkTip"></p>
-  <div class="mk-act"><button id="mkTake" type="button" class="hide">Pick it up</button><div class="mk-row"><button id="mkLeft" type="button" aria-label="Turn left"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 14"/></svg></button><button id="mkRight" type="button" aria-label="Turn right"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v5h-5M19.4 10A8 8 0 1 0 20 14"/></svg></button></div><button id="mkPut" type="button" class="go">Put it here</button></div>
+  <div class="mk-act"><div id="mkOver" class="mk-row hide"><button id="mkTake" type="button">Pick up</button><button id="mkCopy" type="button">Copy</button></div><div class="mk-row"><button id="mkLeft" type="button" aria-label="Turn left"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 14"/></svg></button><button id="mkRight" type="button" aria-label="Turn right"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v5h-5M19.4 10A8 8 0 1 0 20 14"/></svg></button></div><button id="mkPut" type="button" class="go">Put it here</button></div>
 </div>
 
 <div class="modal hide" id="area"><div class="glass">

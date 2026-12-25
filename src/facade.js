@@ -157,7 +157,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   const E = ring.map((a, i) => {
     const c = ring[(i + 1) % n], dx = c.x - a.x, dz = c.z - a.z, l = Math.hypot(dx, dz) || 1;
     const e = { a, c, l, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l }, mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
-    e.blank = !!(blank && blank(mid, e)); e.street = !street || street(mid, e);
+    e.paint = !!(b.mural && b.mural.i === i); e.blank = e.paint || !!(blank && blank(mid, e)); e.street = !street || street(mid, e);      // (a painted wall has no windows: murals.js)
     return e;
   });
   if (!E.some((e) => e.street && !e.blank)) for (const e of E) e.street = true;       // (off the street: its door is where it can be)
@@ -198,7 +198,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     // one doorstep for the whole front, however many corners the map gives it
     if (lift && shop) { for (const e of ch) if (e.street) { up_ += e.l * lift({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e); wide += e.l; } up_ = wide ? up_ / wide : 0; }
     for (const e of ch) {
-      const put = (y0, y1, zero, row, by, fl, nb, nf, flags, dr = 255) => quads.push({ a: e.a, c: e.c, y0, y1, u0: at / by, u1: (at + e.l) / by, v0: (y0 - zero) / fl, v1: (y1 - zero) / fl, nx: e.nx, nz: e.nz, row, bay: by, floor: fl, bays: Math.min(254, nb), floors: Math.min(255, nf), flags, door: dr });
+      const put = (y0, y1, zero, row, by, fl, nb, nf, flags, dr = 255) => quads.push({ a: e.a, c: e.c, y0, y1, u0: at / by, u1: (at + e.l) / by, v0: (y0 - zero) / fl, v1: (y1 - zero) / fl, nx: e.nx, nz: e.nz, row, bay: by, floor: fl, bays: Math.min(254, nb), floors: Math.min(255, nf), flags, door: dr, ...(e.paint ? { paint: true } : null) });
       const no = narrow || e.blank ? FLAG.blank : 0, front = shop && e.street && !no && (trade || !!row);
       if (front) {
         const g0 = up_ > 0.4 && roof - ground - up_ > SHOP_H + (split ? 0.3 : -0.4) ? ground + up_ : ground, y1 = split ? g0 + SHOP_H : top;
