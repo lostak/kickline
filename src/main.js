@@ -312,6 +312,12 @@ function keepTick() {
 crew.onKept = (sec) => { const best = sec > (prog.stat('keptAlive') || 0); prog.best('keptAlive', sec); saveProgress(); return best; };
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
+// a trick landed right next to somebody landing theirs: it goes into your line, if you are still on your board
+crew.onDoubles = (h) => {
+  prog.add('doubles'); if (!s || s.bail) return;
+  const t = combo.add({ name: h.name, points: h.points }); if (t) sheet.push(g.time, { name: h.name, points: t.points });
+  toast(h.same ? `${h.name} with ${h.who}: the same trick! +${fmt(t.points)}` : `${h.name} with ${h.who} +${fmt(t.points)}`, 'good', 2200); sound.goal();
+};
 crew.onEvent = (k) => { if (k === 'session') prog.add('sessions'); if (k === 'jamWon') prog.add('jamsWon'); };
 const sound = new Sound().bindPage();
 if (PORTAL) {
@@ -754,7 +760,7 @@ function landTag(kind) {
 function addTrick(t, opts) {
   if (!t) return;
   const added = combo.add(t, opts); if (added) sheet.push(g.time, { name: t.name, points: added.points });
-  if (!(opts && opts.ground)) crew.skate('land', t.name, opts);
+  if (!(opts && opts.ground)) { crew.skate('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
   learned(prog.learn(t.name));
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }

@@ -21,7 +21,7 @@ import { newGame, report, expire, drop, standings, cleanGame, phaseMs, canGo, MI
 export const PARTY_MAX = 8;
 export const LENGTHS = [0, 1, 2, 3, 5, 10];          // minutes; 0 = no time limit
 export const MODES = {
-  free: { name: 'Free skate', short: 'Free skate', desc: 'Just skate together. Points are tallied for fun.', unit: 'pts' },
+  free: { name: 'Free skate', short: 'Free skate', desc: 'Just skate together. Points are tallied for fun, and tricks landed side by side pay Doubles.', unit: 'pts' },
   points: { name: 'Most points', short: 'Points', desc: 'Every banked combo adds up. Highest total wins.', unit: 'pts' },
   line: { name: 'Best line', short: 'Best line', desc: 'Only your single best banked combo counts.', unit: 'pts' },
   tricks: { name: 'Trick hunt', short: 'Trick hunt', desc: 'Most different tricks landed in banked combos.', unit: 'tricks' },
@@ -116,6 +116,10 @@ export function successor(members) {
   return [...members].sort((a, b) => (a.since || 0) - (b.since || 0) || String(a.id).localeCompare(String(b.id)))[0] || null;
 }
 
+// how long a round went on, ms, as whoever leads it counted: two screens that each worked it out from when the news came
+// were a few ms apart, and now and then a whole second in the table
+const lenOf = (r) => r.len ?? r.end - r.start;
+const cleanLen = (w) => (w.endIn != null && Number.isFinite(w.len) && w.len >= 0 ? w.len : null);
 export class Party {
   constructor(transport, me, opts = {}) {
     this.t = transport;
@@ -296,7 +300,7 @@ export class Party {
     if (!this.isLeader || !this.round || this.round.ended) return false;
     const now = this.now();
     if (now < this.round.start) { this.clearRound(); return this.bump({ round: null }); }   // called off in the countdown
-    this.round.end = Math.min(this.round.end || Infinity, now);
+    this.round.end = Math.min(this.round.end || Infinity, now); this.round.len = null;
     return this.bump({ round: this.wireRound() });
   }
   promote(id) {
@@ -314,7 +318,7 @@ export class Party {
   wireRound() {
     const r = this.round; if (!r) return null;
     const now = this.now();
-    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, by: r.by, mode: r.mode, minutes: r.minutes, ...(r.route && { route: r.route }), ...(r.tag && { tag: r.tag }), ...(r.keep && { keep: r.keep }), ...(r.game ? { game: r.game, dueIn: r.due == null ? null : r.due - now } : {}) };
+    return { id: r.id, startIn: r.start - now, endIn: r.end == null ? null : r.end - now, ...(r.end != null && { len: lenOf(r) }), by: r.by, mode: r.mode, minutes: r.minutes, ...(r.route && { route: r.route }), ...(r.tag && { tag: r.tag }), ...(r.keep && { keep: r.keep }), ...(r.game ? { game: r.game, dueIn: r.due == null ? null : r.due - now } : {}) };
   }
   sendHi() {
     if (!this.joined) return;
@@ -574,6 +578,7 @@ export class Party {
       const start = base + (Number(w.startIn) || 0);
       this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : base + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0, ...(route && { route }), ...(tag && { tag }), ...(keep && { keep }) });
       if (game) { this.round.game = game; this.round.due = due; }
+      this.round.len = cleanLen(w);
       // joined after a round already finished: show it as over, without announcing a result
       if (this.round.end != null && now > this.round.end + GRACE) this.round.ended = true;
       this.onChange('round');
@@ -583,7 +588,7 @@ export class Party {
     // ms" as of when it was SENT, so the later one arrives, the later it puts the clock: the copy
     // that came through quickest is the truest. Keep the earliest start and end seen, so a first
     // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
-    const r = this.round; if (tag && r.tag) this.setTag(tag); if (keep && truth) this.keepTake(keep);
+    const r = this.round; r.len = cleanLen(w) ?? r.len; if (tag && r.tag) this.setTag(tag); if (keep && truth) this.keepTake(keep);
     if (game && r.game) {
       if (truth ? JSON.stringify(game) !== JSON.stringify(cleanGame(r.game)) : game.v > r.game.v) { r.game = game; r.due = due; this.onChange('skate'); }
       else if (game.v === r.game.v && due != null && r.due != null && due < r.due) r.due = due;      // a quicker copy
@@ -622,7 +627,7 @@ export class Party {
       return rankRows(standings(this.game).map((p) => ({ id: p.id, name: p.name, color: (by.get(p.id) || {}).color, sk: p.value, l: p.l, out: p.out, you: p.id === this.me.id, gone: !by.has(p.id) })), mode);
     }
     const K = mode === 'keep' && this.round && this.round.keep, on = (id) => (K && K.by[id] ? Math.round(K.by[id][2] / 1000) : 0);
-    const T = mode === 'tag' && this.round && this.round.tag, end = T ? Math.max(0, Math.min(this.now(), this.round.end ?? Infinity) - this.round.start) : 0, free = (id, s) => (T && s.since != null ? freeFor(T, id, end, s.since) : 0);
+    const T = mode === 'tag' && this.round && this.round.tag, end = T ? Math.max(0, this.round.end != null && this.now() >= this.round.end ? lenOf(this.round) : this.now() - this.round.start) : 0, free = (id, s) => (T && s.since != null ? freeFor(T, id, end, s.since) : 0);
     const rows = [], own = mode === 'own' ? this.owned() : null, spots = (id) => (own ? spotsOf(own, id) : 0);
     for (const m of this.members()) {
       const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0, air: 0, slam: 0 };

@@ -131,6 +131,14 @@ try {
   assert.match(await k(B, () => document.getElementById('netLine') ? document.getElementById('netLine').textContent : 'none'), /none|1 direct/);
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
+  // Doubles: a trick each, side by side and within a moment, goes into both lines and floats over the friend
+  await k(B, () => { const K = window.__kickline, id = [...K.crew.session.peers.keys()][0], g = K.crew.liveGhosts().find((q) => q.id === id); Object.assign(K.s.pos, { x: g.s.pos.x + 2, y: g.s.pos.y, z: g.s.pos.z }); });
+  await A.waitForFunction(() => { const K = window.__kickline; return K.crew.liveGhosts().some((g) => Math.hypot(g.s.pos.x - K.s.pos.x, g.s.pos.z - K.s.pos.z) < 6); }, null, { timeout: 60000 });
+  for (const p of [A, B]) await k(p, () => { const K = window.__kickline; K.was = K.prog.stat('doubles') || 0; K.got = []; const f = K.crew.onDoubles; K.crew.onDoubles = (h) => { f(h); K.got.push([h.name, h.who, h.same, document.getElementById('toast').textContent, K.crew.session.peers.get(h.id).bubble.text, K.combo.tricks.some((t) => t.name === 'Doubles') || !!K.s.bail, K.prog.stat('doubles')]); K.crew.onDoubles = f; }; });
+  // (each lands one every 0.6 s until it has happened: these tabs draw 2 or 3 pictures a second)
+  await Promise.all([A, B].map((p) => k(p, () => { const K = window.__kickline, i = setInterval(() => { if (K.got.length) return clearInterval(i); K.crew.land('Kickflip', K.s.pos); }, 600); })));
+  for (const p of [A, B]) { await p.waitForFunction(() => window.__kickline.got.length, null, { timeout: 30000 }); const [name, who, same, toast, bubble, inLine, stat] = await k(p, () => window.__kickline.got[0]); assert.equal(name, 'Doubles'); assert.ok(same && inLine && stat >= 1, JSON.stringify([same, inLine, stat])); assert.equal(toast.startsWith(`Doubles with ${who}: the same trick! +`), true, toast); assert.equal(bubble, 'Doubles! Kickflip'); }
+
   // options: only the leader has the pickers; members see them read-only
   await A.selectOption('#ptyMode', 'points');
   await A.selectOption('#ptyLen', '1');
@@ -142,6 +150,8 @@ try {
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
   // the round: same countdown, same standings, the HUD tag shows your place
+  // (the lines the Doubles went into end here: on a slow machine they were banked in the middle of the round)
+  for (const p of [A, B]) await k(p, () => window.__kickline.combo.bail());
   await A.click('#ptyStart');
   await B.waitForFunction(() => /Points starts in [1-5]/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
   await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });

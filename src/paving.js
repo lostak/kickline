@@ -1,0 +1,117 @@
+// Where a real town is paved from the curb to the walls. The aerial photo is a blur of shadows between the sidewalk
+// we lay and the front of a building; in a built-up street that strip is sidewalk too, right up to the shop door.
+// This finds those strips (and the slivers between a street and a mapped footpath beside it) and draws them into a
+// small mask the ground's shader reads (render.js, groundDetail). Houses behind a front yard keep their grass, and so does everything the map
+// says nothing about. No DOM, no three (tests/paving.accuracy.test.js).
+import { makeBlocker } from './canopy.js';
+import { SIDEWALK_W } from './streets.js';
+
+export const PAVE = {
+  piece: 3,          // a street is gone along in steps of this many metres
+  reach: 9,          // how far from the curb a wall may stand for the ground up to it to be paved
+  yard: 4.7,         // a house further back than this has a front yard (gardens.js)
+  under: 0.7,        // the paving goes in under the wall this far: no seam at its foot
+  gap: 4,            // an alley of this many steps between two paved fronts is paved as well
+  urban: 0.35,       // a side of a street with this share of it built up is a town street: its slivers are paved too
+  sliver: 6,         // how far from the curb a mapped footpath may run to be part of the sidewalk
+};
+const under = 0.4;   // and in under the street's edge
+
+/**
+ * roads: [{ pts, hw }], buildings: [{ pts, h0?, house? }] (house: it may have a yard), poly: the park, paths: footpaths (paths.js),
+ * R: how far out. Returns convex quads, each four { x, z }.
+ */
+export function pavingPlan({ roads = [], buildings = [], poly = null, paths = [], R = 400 } = {}) {
+  const near = buildings.filter((b) => !b.far && !(b.h0 > 0) && b.pts.length > 2);
+  const wall = makeBlocker({ polys: near.filter((b) => !b.house).map((b) => b.pts) }), home = makeBlocker({ polys: near.filter((b) => b.house).map((b) => b.pts) });
+  const segs = (list, pad) => list.flatMap((r, ri) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: pad(r), ri })));
+  const street = makeBlocker({ segs: segs(roads, (r) => r.hw) }), park = makeBlocker({ polys: [poly] }), path = makeBlocker({ segs: segs(paths.filter((p) => !p.soft), (p) => p.hw) });
+  // what a look from the curb meets first: how far off, and what
+  const look = (x, z, nx, nz) => {
+    let seen = 0;
+    for (let d = 0.5; d <= PAVE.reach; d += 0.5) {
+      const px = x + nx * d, pz = z + nz * d;
+      if (wall(px, pz)) return { d, wall: true };
+      if (home(px, pz)) return d <= PAVE.yard ? { d, wall: true } : { d: seen };
+      if (park(px, pz) || street(px, pz)) return { d: seen };
+      if (d <= PAVE.sliver && path(px, pz)) seen = d;
+    }
+    return { d: seen };
+  };
+  const quads = [];
+  for (const r of roads) for (const side of [-1, 1]) {
+    // the whole side at once, corner to corner, so an alley is seen between its neighbours
+    const P = [];
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 0.5) continue;
+      const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, nx = -dz * side, nz = dx * side, n = Math.max(1, Math.round(l / PAVE.piece));
+      for (let k = 0; k < n; k++) {
+        const s0 = (k / n) * l, s1 = ((k + 1) / n) * l, m = (s0 + s1) / 2, x = a.x + dx * m + nx * r.hw, z = a.z + dz * m + nz * r.hw;
+        if (Math.hypot(x, z) > R || street(x + nx * 0.4, z + nz * 0.4)) { P.push(null); continue; }
+        P.push({ a, dx, dz, nx, nz, s0, s1, ...look(x, z, nx, nz) });
+      }
+    }
+    const open = P.filter(Boolean), built = open.filter((p) => p.wall).length; if (!built) continue;
+    const town = built >= open.length * PAVE.urban;
+    let last = -1;
+    P.forEach((p, i) => { if (p && p.wall) { if (last >= 0 && i - last - 1 <= PAVE.gap) for (let k = last + 1; k < i; k++) if (P[k]) P[k].to = Math.min(P[last].d, p.d); last = i; } });
+    // on to the corner: the last house stands back from the side street as well, and the corner between the two is sidewalk
+    P.forEach((p, i) => {
+      if (!p || p.wall || p.to) return;
+      const run = (step) => { for (let k = 1; k <= PAVE.gap; k++) { const q = P[i + step * k]; if (!q || q.wall) return q || 'end'; } return null; }, a = run(-1), b = run(1);
+      if (a === 'end' && b && b.wall) p.to = b.d; else if (b === 'end' && a && a.wall) p.to = a.d;
+    });
+    P.forEach((p, i) => {
+      if (!p) return;
+      // (a wall that isn't square to the street: as far as it goes at the deeper of the ends)
+      let to = p.wall ? p.d + PAVE.under : Math.max(p.to || 0, town ? Math.max(p.d, SIDEWALK_W * 0.5) : 0); if (!to) return;
+      if (p.wall) for (const q of [P[i - 1], P[i + 1]]) if (q && q.wall && q.d > p.d && q.d - p.d < 2) to = Math.max(to, (p.d + q.d) / 2 + PAVE.under);
+      const at = (s, o) => ({ x: p.a.x + p.dx * s + p.nx * (r.hw + o), z: p.a.z + p.dz * s + p.nz * (r.hw + o) }), e = 0.15;
+      quads.push([at(p.s0 - e, -under), at(p.s1 + e, -under), at(p.s1 + e, to), at(p.s0 - e, to)]);
+    });
+  }
+  return quads;
+}
+
+/**
+ * The quads as a square picture of the ground, n x n over [-R, R], one byte a point: 128 at a quad's edge, more inside and less out
+ * (127 to a pixel). Read with smoothing between the points it gives straight, sharp edges from few of them.
+ * px: one begun earlier, to go on with.
+ */
+export function pavingMask(quads, R, n = 1024, px = new Uint8Array(n * n)) {
+  const k = n / (R * 2), clamp = (v) => Math.max(0, Math.min(n - 1, v));
+  for (const q of quads) {
+    let area = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; area += a.x * b.z - b.x * a.z; }
+    const sg = area >= 0 ? 1 : -1, E = q.map((a, i) => { const b = q[(i + 1) % 4], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [-(b.z - a.z) / l * sg, (b.x - a.x) / l * sg, a.x, a.z]; });
+    const X = q.map((p) => (p.x + R) * k - 0.5), Z = q.map((p) => (p.z + R) * k - 0.5);
+    if (Math.max(...X) < 0 || Math.max(...Z) < 0 || Math.min(...X) > n - 1 || Math.min(...Z) > n - 1) continue;
+    const x0 = clamp(Math.floor(Math.min(...X) - 1)), x1 = clamp(Math.ceil(Math.max(...X) + 1)), z0 = clamp(Math.floor(Math.min(...Z) - 1)), z1 = clamp(Math.ceil(Math.max(...Z) + 1));
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+      const x = (i + 0.5) / k - R, z = (j + 0.5) / k - R; let d = Infinity;
+      for (const [nx, nz, ax, az] of E) d = Math.min(d, (x - ax) * nx + (z - az) * nz);
+      const v = Math.max(0, Math.min(255, Math.round(128 + d * k * 127))), o = j * n + i; if (v > px[o]) px[o] = v;
+    }
+  }
+  return px;
+}
+
+/**
+ * The ground under the streets. Its mesh is coarse, and where the land bends it cut up through the asphalt in patches (0.3 m in Denver): so it is cut finer
+ * there, as fine as the bend asks for, and lies a little lower under the road, where nobody sees it. (What you roll on is the true height, not the mesh.)
+ */
+export const UNDER_ROAD = 0.1, ROAD_BEND = 0.03;
+export function roadbed(roads = [], base = null) {
+  const seg = (pad) => roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad })));
+  const on = makeBlocker({ segs: seg(-0.3) }), by = makeBlocker({ segs: seg(5) });
+  const any = (x0, z0, T) => by(x0 + T / 2, z0 + T / 2) || by(x0 + 0.5, z0 + 0.5) || by(x0 + T - 0.5, z0 + 0.5) || by(x0 + 0.5, z0 + T - 0.5) || by(x0 + T - 0.5, z0 + T - 0.5);
+  // the triangle size a tile needs: `res`, halved until no edge or diagonal is further than ROAD_BEND from the land at its middle
+  const res = (x0, z0, T, want) => {
+    if (!base || !any(x0, z0, T)) return want;
+    const H = [], n = 4, q = T / n; for (let i = 0; i <= n; i++) { H.push([]); for (let j = 0; j <= n; j++) H[i].push(base(x0 + i * q, z0 + j * q)); }
+    let bend = 0;                                    // at a spacing of 2q (T / 2); it goes with the square of the spacing
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) for (const [a, b] of [[1, 0], [0, 1], [1, -1]]) if (i - a >= 0 && i + a <= n && j - Math.abs(b) >= 0 && j + Math.abs(b) <= n) bend = Math.max(bend, Math.abs(H[i][j] - (H[i - a][j - b] + H[i + a][j + b]) / 2));
+    let r = want; while (r > 1.25 && bend * (r / (T / 2)) ** 2 > ROAD_BEND) r /= 2;
+    return r;
+  };
+  return { on, any, res };
+}

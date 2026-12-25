@@ -14,6 +14,7 @@ import { describe, trickKey, counts, letters, WORD, MIN_PLAYERS } from './net/sk
 import { edgeKey, tints } from './net/own.js';
 import { raceRead, raceTime } from './net/race.js';
 import { mmss } from './net/keep.js';
+import { DOUBLES } from './net/doubles.js';
 import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MAX, CODE_RE } from './net/party.js';
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,6 +37,7 @@ export class Crew {
     this.onJoinOpen = onJoinOpen || (() => {});   // join an open session somewhere else (load the park first)
     this.getPlace = getPlace;      // () => { key, name, lat, lon } of the park you're in, or null
     this.onFeed = onFeed; this.toast = toast; this.scene = scene; this.onGoto = onGoto || (() => {}); this.onWatch = onWatch || (() => {}); this.onEvent = () => {};
+    this.onDoubles = () => {};               // you and a friend landed a trick together (net/doubles.js)
     this.onFollow = onFollow || (() => {});   // load the party's park (a member following the leader)
     this.onPick = onPick || (() => {});       // the leader wants to pick a park: show the globe
     this.onOwned = onOwned || (() => {});     // the edges to paint changed (Own the spot)
@@ -191,7 +193,7 @@ export class Crew {
     let code = invite;
     if (!code && visibility === 'private') { const s = await this.b.createSession({ parkKey: place.key, parkName: place.name, lat: place.lat, lon: place.lon, visibility: 'private' }); code = s.invite_code; }
     this.counted = false;
-    this.session = new Session(this.transport(true), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what) });
+    this.session = new Session(this.transport(true), this.me(), { parkKey: place.key, invite: code, onChange: (what) => this.changed(what), onDoubles: (h) => this.onDoubles(h) });
     this.info = { invite: code, place };
     try { await this.session.join(); } catch (e) { this.session = null; this.toast('Could not join: ' + e.message, 'bad'); return; }
     this.wantLobby(); this.lobbySpot();
@@ -271,7 +273,7 @@ export class Crew {
     if (this.session && this.session.room === room) return;
     this.leave(true);
     this.counted = false;
-    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, friends: true, onChange: (what) => this.changed(what) });
+    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, friends: true, onChange: (what) => this.changed(what), onDoubles: (h) => this.onDoubles(h) });
     this.session = ses; this.info = { party: true, place: p.place };
     try { await ses.join(); } catch (e) { if (this.session === ses) { this.session = null; this.info = null; } this.toast('Could not connect to the party here: ' + e.message, 'bad'); }
     this.render();
@@ -747,6 +749,8 @@ export class Crew {
     if (this.session && this.scene && this.scene.updateGhosts) this.scene.updateGhosts(this.extra ? [...this.liveGhosts(world), this.extra] : this.liveGhosts(world), dt, world);
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
+  // a trick landed: said out loud only with somebody close enough to have landed one too (net/doubles.js)
+  land(name, pos) { if (this.session && this.session.count > 1 && this.liveGhosts().some((g) => Math.hypot(g.s.pos.x - pos.x, g.s.pos.z - pos.z) < DOUBLES.near)) this.session.land(name, pos.x, pos.z); }
   // a banked combo: to the park feed, and to the party round if one is live
   bank(res) {
     if (!res) return; this.combo(res.label, res.value);

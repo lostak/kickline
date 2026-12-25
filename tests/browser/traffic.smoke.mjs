@@ -85,8 +85,10 @@ try {
   // step out under its nose: down you go
   // (0.8 m in front of the bumper: from 5 m/s a car needs 1.6 m even braking its hardest. At 2 m, the slowest
   // cars this can pick did stop in time, and the test waited for a crash that rightly never came)
-  await got(0);
-  await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 40000 });
+  // (on a slow machine a frame is long enough for that car to turn off or be held up by somebody first: then the next one)
+  let down = false;
+  for (let i = 0; i < 4 && !down; i++) { await got(0); down = await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 20000 }).then(() => true, () => false); }
+  assert.ok(down, 'a car you step out in front of knocks you down');
   assert.match(await k(() => document.getElementById('toast').textContent), /car|bus/i);
   await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 40000 });
 

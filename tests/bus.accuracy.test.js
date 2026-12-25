@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as THREE from '../vendor/three.module.min.js';
+import { busMaterials } from '../src/carview.js';
 import { BUS, isBus, busShape, busLines, stopsFromTiles, madeUpStops, LIVERY } from '../src/bus.js';
 import { roadNet, Traffic, carLook, at, hitCar, bumper } from '../src/drive.js';
 import { dressStreets, streetNear, corners, KIT } from '../src/dressing.js';
@@ -72,4 +74,11 @@ test('the shape: inside its own size, every face outward, the number the right w
   // read from in front of it (looking along -z, so to the right is -x... which is +x seen from the front): a 1 then a 7: the 1 is all left of the 7
   const G = busShape({ line: 17 }).glass, lit = []; for (let i = 0; i < G.pos.length / 3; i++) if (G.col[i * 3] > 2) lit.push(G.pos.slice(i * 3, i * 3 + 2)); const top = lit.filter((p) => p[1] > 2.72).map((p) => p[0]), L = top.filter((x) => x < 0), R = top.filter((x) => x > 0); assert.ok(R.length > L.length * 2, 'the 7 has the wide top, and it comes second');
   assert.equal(readFileSync(new URL('../src/trafficview.js', import.meta.url), 'utf8').includes('BUS.most'), true);
+});
+
+test('a bus shines like the cars, its roof is round, and its windows show the street by day only over their glass', () => {
+  const { paint, pane } = busMaterials(), a = { fragmentShader: THREE.ShaderLib.standard.fragmentShader }, b = { vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader }; paint.onBeforeCompile(a); pane.onBeforeCompile(b);
+  assert.ok(a.fragmentShader.includes('radiance *= kShine')); assert.ok(b.vertexShader.includes('vBusR = reflect(') && b.fragmentShader.includes('normalize(vBusR)') && /step\(vColor\.r, 1\.5\)/.test(b.fragmentShader), 'not over the lit number');
+  const { body } = busShape(), at = new Map(); for (let i = 0; i < body.pos.length; i += 3) { const [x, y, z] = body.pos.slice(i, i + 3), n = body.nor.slice(i, i + 3); assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6); if (y > BUS.h - 0.45 && y < BUS.h && Math.abs(Math.abs(z) - BUS.len / 2) < 1e-6 && Math.abs(n[2]) < 0.5) { const k = [x.toFixed(3), y.toFixed(3), z.toFixed(1)].join(); (at.get(k) || at.set(k, []).get(k)).push(n); } }
+  assert.ok(at.size >= 12, `${at.size} corners`); for (const [k, N] of at) for (const n of N) assert.ok(Math.hypot(...n.map((v, i) => v - N[0][i])) < 1e-6, `one way at ${k}`);
 });
