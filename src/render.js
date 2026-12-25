@@ -35,6 +35,7 @@ import { drawDesert } from './desertview.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { drawWorks } from './works.js';
+import { shareSky } from './skyfog.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
@@ -1887,7 +1888,7 @@ export class Scene3D {
           float over = clamp(cloud - 1.0, 0.0, 1.0);                                              // full cloud: no sun in it (rain.js)
           float sd = max(dot(vP, sunDir), 0.) * (1.0 - over);
           c += vec3(1., .75, .45) * (pow(sd, 180.) * 1.4 + pow(sd, 10.) * 0.18) * (1.0 - stars);
-          if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.7, glow.r * 4.0));
+          if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.85, glow.r * 11.0));     // (a city's lights drown all but the brightest)
           if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
@@ -1909,7 +1910,7 @@ export class Scene3D {
     // sky shows. The big ground meshes likewise come after what stands on them (GROUND_ORDER).
     sky.renderOrder = SKY_ORDER;
     s.add(sky);
-    this.sky = sky;
+    this.sky = sky; shareSky(sky.material.uniforms);
     this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15);
     s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
@@ -3230,6 +3231,7 @@ function deckPattern(kind, color) {
   if (kind === 'six') ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { x.fillStyle = q; x.fillRect(0, Math.round(i * 128 / 6), 32, 22); });
   if (kind === 'film') { x.fillStyle = '#17181f'; x.fillRect(0, 0, 32, 128); x.fillStyle = '#e9ecff'; for (let j = 3; j < 128; j += 8) { x.fillRect(2, j, 3, 4); x.fillRect(27, j, 3, 4); } for (let j = 0; j < 4; j++) { x.fillStyle = color; x.fillRect(8, 2 + j * 32, 16, 28); x.fillStyle = 'rgba(20,22,40,.8)'; x.fillRect(8, 20 + j * 32, 16, 10); x.beginPath(); x.arc(12 + j * 2.6, 18 + j * 32 - (j % 3) * 3, 2.4, 0, 7); x.fill(); } }
   if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
+  if (kind === 'wave') [['#f4ead6', 34], ['#c9a97c', 44], ['#8a6a48', 66], ['#5a4632', 92]].forEach(([q, y], i) => { x.fillStyle = q; x.beginPath(); x.moveTo(0, 128); for (let u = 0; u <= 32; u += 2) x.lineTo(u, y + 6 * Math.sin(u / 5.1 + i * 0.5)); x.lineTo(32, 128); x.fill(); });
   if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
   if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }
   if (kind === 'stars') { x.fillStyle = '#fff4b0'; for (let i = 0; i < 22; i++) { const px = (i * 37) % 30 + 1, py = (i * 53) % 124 + 2, r = i % 5 === 0 ? 2 : 1; x.fillRect(px - r / 2, py - r / 2, r, r); } x.fillStyle = '#ffd84d'; x.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 3.5 : 8; x.lineTo(16 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } x.fill(); }

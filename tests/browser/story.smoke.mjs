@@ -233,8 +233,8 @@ for (const [name, view] of Object.entries(VIEWS)) {
   await until(p, () => __kickline.story.cine.i === 0 && !__kickline.story.fading && __kickline.story.filmT > 2.6 && __kickline.story.view.sheet && __kickline.story.view.sheet.sig instanceof HTMLCanvasElement); assert.deepEqual(await sheet(), { up: true, film: 'all', pic: true }); assert.equal((await light())[0], 'night'); await shot('nine-end-1');
   await until(p, () => __kickline.story.cine.i === 2 && !__kickline.story.fading && __kickline.story.cine.t > 1); assert.equal((await sheet()).film, 'pim'); await shot('nine-end-3');
   await p.evaluate(() => document.getElementById('stCineSkip').click()); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('nine-end'); assert.match(await p.textContent('#stResBtns button'), /Chapter Ten/); await p.tap('#stResBtns button');
-  // (Chapter Ten, over the bridge, has a test of its own: corners.smoke.mjs)
-  await until(p, () => !!__kickline.story.cine && !__kickline.story.fading); await p.evaluate(async () => { const S = __kickline.story; for (const m of (await import('./src/story/book.js')).CHAPTERS[9].missions) S.log.finish(m.id, 1); S.gather(); document.getElementById('stCineSkip').click(); }); await settled(p);
+  // (Chapters Ten and Eleven, in the other towns, have tests of their own: corners.smoke.mjs, highwater.smoke.mjs)
+  await until(p, () => !!__kickline.story.cine && !__kickline.story.fading); await p.evaluate(async () => { const S = __kickline.story; for (const c of (await import('./src/story/book.js')).CHAPTERS.slice(9)) for (const m of c.missions) S.log.finish(m.id, 1); S.gather(); document.getElementById('stCineSkip').click(); }); await settled(p);
   assert.equal((await light())[0], own); assert.equal((await sky()).rain, 0); assert.equal(await p.evaluate(() => __kickline.maker.count), 5, 'and it is still there');
   bus = await coach(); assert.ok(bus.c.parked && Math.abs(bus.c.x + 27.4) < 0.01, 'the 24 lives in its bay now');
   assert.ok(await p.evaluate(() => __kickline.story.log.finished && !__kickline.story.run)); await until(p, () => !__kickline.story.frozen);
@@ -265,7 +265,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
   // the map: people, jobs, a medal, and going to a job from it
   await until(p, () => !__kickline.story.frozen); await p.tap('#tCity'); await placed('#stMap [data-close]'); await placed('#stMapC'); await placed('#stSide');
-  assert.deepEqual(await p.evaluate(() => [document.querySelectorAll('#stSide [data-job]').length, (document.getElementById('stSide').textContent.match(/In Fogline Heights/g) || []).length]), [46, 4]); await shot('map');
+  assert.deepEqual(await p.evaluate(() => [document.querySelectorAll('#stSide [data-job]').length, (document.getElementById('stSide').textContent.match(/In Fogline Heights/g) || []).length, (document.getElementById('stSide').textContent.match(/In Dry Fork/g) || []).length]), [46, 4, 5]); await shot('map');
   await p.tap('#stSide [data-job="job-guards"]'); await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await until(p, () => __kickline.story.talk.n > 10); await through(p);
   await until(p, () => !!__kickline.story.run && !__kickline.story.frozen); await placed('#stCard', PADS); await shot('job');
   await p.evaluate(() => { __kickline.story.run.t = 31.9; }); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /Out of time/); await placed('#stResBtns button'); await shot('late');

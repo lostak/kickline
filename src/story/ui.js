@@ -70,10 +70,12 @@ export function buildUI() {
 
 // the city from above: streets, blocks, spots, people. Drawn once per opening.
 // half: how far the town goes from its middle; water: z of the shore, where it has one
-export function drawMap(cv, { town, half, water, places, people, me, target, found, stickers, streets, been, pockets = [] }) {
+export function drawMap(cv, { town, half, water, places, people, me, target, found, stickers, streets, been, rivers = [], pockets = [] }) {
   // `u`: one screen pixel, in the picture's own: the words are the same size on a small phone and a big one
   const g = cv.getContext('2d'), S = cv.width, u = S / Math.max(200, cv.clientWidth ? Math.min(cv.clientWidth, cv.clientHeight) : S), k = S / (half * 2), X = (x) => (x + half) * k, line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), X(p.z)) : g.moveTo(X(p.x), X(p.z)))); g.stroke(); };
   g.fillStyle = '#171a38'; g.fillRect(0, 0, S, S); if (water) { g.fillStyle = '#1d4a6b'; g.fillRect(0, X(water), S, S); } g.lineCap = 'butt'; g.lineJoin = 'round';
+  // (a river of concrete: its banks, and its floor)
+  for (const [f, c] of [[1, '#2b3f58'], [0.45, '#3d5a78']]) for (const w of rivers) { g.strokeStyle = c; g.lineWidth = w.hw * 2 * f * k; line(w.pts); }
   g.strokeStyle = '#3a3f6b'; for (const r of town.roads) { g.lineWidth = r.hw * 2 * k + 3; line(r.pts); }
   g.fillStyle = '#262a52'; for (const b of town.buildings) g.fillRect(X(b.x - b.sx / 2), X(b.z - b.sz / 2), b.sx * k, b.sz * k);
   // where you haven't been lies in the dark, soft at the edges: a pixel a square, drawn big

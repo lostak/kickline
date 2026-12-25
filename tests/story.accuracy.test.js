@@ -12,7 +12,7 @@ import { scoreAir, scoreGrind, scoreHold, fmt } from '../src/tricks.js';
 import { Run, StoryLog, Trail, cleanSave, freshSave, medalFor, meets, rivalAt, rivalTime, GROUP_LABEL, inZone, zoneAt } from '../src/story/engine.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from '../src/story/book.js';
 import { EASIER, TUNE, easeOf, tuned } from '../src/story/tune.js';
-import { FOG_SPOTS, hillAt, townOf } from '../src/story/towns.js';
+import { TOWNS, townOf } from '../src/story/towns.js';
 import { heights, reach } from './storybot.js';
 
 const { world, town } = createCity();
@@ -168,7 +168,7 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
     assert.ok(CAST[m.giver], m.id); if (m.after) { assert.ok(ids.has(m.after), m.id); assert.equal(chapterOf(m.after), chapterOf(m.id)); } if (m.gear) assert.ok(STORY_GEAR.some((g) => g.id === m.gear), m.gear);
     if (m.job) { assert.equal(m.medals.length, 3); assert.ok(m.medals[0] < m.medals[1] && m.medals[1] < m.medals[2]); assert.equal(medalFor(m, m.medals[2] + 0.01), null); const lim = m.stages.at(-1).time; if (lim) assert.equal(m.medals[2], lim, m.id + ': bronze is just finishing'); speech.push(m.ask, m.win); }
     for (const st of m.stages) {
-      if (st.zone) { const w = { storySpots: townOf(m) === 'city' ? [] : FOG_SPOTS, spot: (id) => world.spot(id), pockets: world.pockets }, q = w.storySpots.find((s) => s.id === st.zone) || world.spot(st.zone), a = q ? q.start : { x: zoneAt(w, st.zone).center[0], z: zoneAt(w, st.zone).center[1] }; assert.ok(inZone(w, st.zone, a) && !inZone(w, st.zone, { x: a.x + 90, z: a.z + 90 }), st.zone); } if (st.who) assert.ok(CAST[st.who]);
+      if (st.zone) { const w = { storySpots: townOf(m) === 'city' ? [] : TOWNS[townOf(m)].spots(), spot: (id) => world.spot(id), pockets: world.pockets }, q = w.storySpots.find((s) => s.id === st.zone) || world.spot(st.zone), a = q ? q.start : { x: zoneAt(w, st.zone).center[0], z: zoneAt(w, st.zone).center[1] }; assert.ok(inZone(w, st.zone, a) && !inZone(w, st.zone, { x: a.x + 90, z: a.z + 90 }), st.zone); } if (st.who) assert.ok(CAST[st.who]);
       if (st.tip) for (const touch of [true, false]) assert.ok(MESSAGES.includes(st.tip) && msg(st.tip, { touch }).length < 110, st.tip);
       for (const g of st.list || []) if (g[0] === '@') assert.ok(GROUP_LABEL[g], g);
       speech.push(st.text, st.note || ''); for (const l of st.done || []) { assert.ok(CAST[l.who]); speech.push(l.text); } for (const l of st.lines || []) { assert.ok(CAST[l.who]); speech.push(l.text); }
@@ -177,7 +177,7 @@ test('the chapter holds together: people, zones, gear, medals, words', () => {
   }
   for (const c of CHAPTERS) {
     assert.ok(c.missions.at(-1).finale && c.missions.filter((m) => m.finale).length === 1); assert.ok(STORY_GEAR.some((g) => g.id === JOB_GEAR[c.id]));
-    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (let i = 0; i <= 20; i++) { const v = q.a.map((c, k) => c + (q.b[k] - c) * i / 20); const y = c.ending.shots.includes(q) && townOf(c.missions.at(-1)) !== 'city' ? hillAt(v[0], v[2]) : world.height(v[0], v[2]); assert.ok(v[1] > y + 0.3, 'the camera is above ground, all the way: ' + q.text); } }
+    for (const q of [...c.shots, ...c.ending.shots]) { assert.ok([q.a, q.b, q.la, q.lb].every((v) => v.length === 3 && v.every(Number.isFinite)) && q.dur > 2); if (q.show) assert.ok(CAST[q.show]); if (q.at) assert.ok(world.spot(q.at)); speech.push(q.text); for (let i = 0; i <= 20; i++) { const v = q.a.map((c, k) => c + (q.b[k] - c) * i / 20); const y = c.ending.shots.includes(q) && townOf(c.missions.at(-1)) !== 'city' ? TOWNS[townOf(c.missions.at(-1))].ground(v[0], v[2]) : world.height(v[0], v[2]); assert.ok(v[1] > y + 0.3, 'the camera is above ground, all the way: ' + q.text); } }
   }
   for (const c of Object.values(CAST)) speech.push(...c.idle);
   assert.equal(new Set(STORY_GEAR.map((g) => g.id)).size, STORY_GEAR.length);

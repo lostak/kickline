@@ -5,6 +5,7 @@
 // its height, so none is cut by a corner or the roof line.
 import { NOISE2, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
+import { skyFog } from './skyfog.js';
 import { BLANK, madeUp, stockOf } from './shops.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 
@@ -630,6 +631,8 @@ const FRAG_COLOR = `
     kWarm *= kKind == 1.0 ? 0.42 : 0.62;                                  // (offices keep fewer lamps on than their glass would show)
     // far off: the street's average, still a little brighter here and darker there while blocks of windows are wide enough to see
     float kPatch = mix(1.0, 0.6 + 0.8 * fH(floor(kCell / vec2(5.0, 2.0)) + kSeed * 83.0), smoothstep(2.0, 5.0, kPx * 2.0));
+    // (and from further still a tower keeps whole stretches with the lights on, and whole stretches dark)
+    if (uGlow > 0.01) kPatch *= mix(1.0, 0.45 + 1.1 * fH(floor(kCell / vec2(9.0, 4.0)) + kSeed * 47.0), smoothstep(1.0, 3.0, kPx * 8.0));
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;
     vec3 kC = kCol, kG = kGlow; float kGl = 0.0;
     // shutters: folded back against the wall either side, or closed over the glass
@@ -772,6 +775,7 @@ export function facadeMaterial(doubleSide = false) {
           radiance *= kSees;
         #endif`)
       .replace('#include <lights_physical_fragment>', FRAG_SPEC.replace(/kTintF/g, '(kSeed < 0.3 ? vec3(0.02, 0.06, 0.12) : kSeed < 0.55 ? vec3(0.0, 0.07, 0.07) : kSeed < 0.75 ? vec3(0.12, 0.08, 0.02) : vec3(0.08))'));
+    skyFog(sh, 'kGlow');
   };
   return mat;
 }

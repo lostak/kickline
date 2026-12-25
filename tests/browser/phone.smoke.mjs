@@ -329,6 +329,7 @@ try {
     // the More sheet: four columns or fewer rows than the screen, every button inside the safe area,
     // clear of the thumb controls and the place and score cards; a tap elsewhere folds it
     const sheet = await page.evaluate((ins) => {
+      document.getElementById('tRiver').classList.remove('hide');                     // (only there in Dry Fork: the sheet has to have room for it)
       const b = [...document.querySelectorAll('#toolMore button')], out = [];
       if (!document.getElementById('tools').classList.contains('more')) out.push('More does not open it');
       const r = document.getElementById('toolMore').getBoundingClientRect();
@@ -337,6 +338,7 @@ try {
       for (const o of [document.getElementById('stick'), ...document.querySelectorAll('#tbtns button'), ...document.querySelectorAll('#hud .tl, #hud .tr')]) if (window.__overlap(document.getElementById('toolMore'), o)) out.push(`overlaps ${window.__name(o)}`);
       return out;
     }, ins);
+    await page.evaluate(() => document.getElementById('tRiver').classList.add('hide'));
     checks++; for (const c of sheet) gap(view, '#toolMore', c);
     await page.touchscreen.tap(view === 'portrait' ? 150 : 300, view === 'portrait' ? 560 : 330);
     ok(await page.evaluate(() => !document.getElementById('tools').classList.contains('more')), view, '#toolMore', 'a tap on the park leaves it open');

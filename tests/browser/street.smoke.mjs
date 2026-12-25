@@ -52,9 +52,9 @@ async function setup(ctx, name) {
   }, name);
 }
 const T = 60000;
-// Nobody looks at the pictures here: once a page is up it draws one a second, and the street runs at its full pace. With every
+// Nobody looks at the pictures here: once a page is up it draws one a second (fewer if one takes that long), and the street runs at its full pace. With every
 // frame drawn, the news of a tab on a crowded runner came too far apart to compare for a whole minute (seen Dec 25 2026).
-const SLOW = () => { const S = window.__kickline.scene, draw = S.render.bind(S); let last = 0; S.render = (...a) => { const t = performance.now(); if (t - last > 1000) { last = t; draw(...a); } }; };
+const SLOW = () => { const S = window.__kickline.scene, draw = S.render.bind(S); let next = 0; S.render = (...a) => { const t = performance.now(); if (t > next) { draw(...a); const e = performance.now(); next = e + Math.max(1000, 4 * (e - t)); } }; };
 try {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
   await setup(ctx, 'Ana');

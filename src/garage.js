@@ -33,7 +33,7 @@ export const STATIONS = [
   { id: 'hoodie', name: 'Hoodies', wall: 'left', u: -2.2, y: 1.65, cols: 6, rows: 0, du: 0.7, dy: 1.05, size: [0.7, 0.8] },
   { id: 'pants', name: 'Pants', wall: 'left', u: 2.5, y: 1.0, cols: 0, rows: 1, du: 0.46, dy: 0.5, size: [0.38, 0.14] },
   { id: 'hat', name: 'Hats', wall: 'left', u: 2.5, y: 2.15, cols: 0, rows: 1, du: 0.42, dy: 0.5, size: [0.3, 0.26] },
-  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.3, y: 1.6, cols: 12, rows: 0, du: 0.34, dy: 0.5, size: [0.22, 0.34] },
+  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.3, y: 1.65, cols: 12, rows: 0, du: 0.34, dy: 0.46, size: [0.22, 0.34] },
 ];
 export const stationById = (id) => STATIONS.find((s) => s.id === id);
 

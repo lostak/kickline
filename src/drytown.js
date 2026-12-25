@@ -166,7 +166,7 @@ export function buildDry({ canvas = null, far = DRY.far, pixels = 2048 } = {}) {
   const side = washWide(rivers()[0], riverD(0)); spot.start = { x: riverX(6) - side - 7, z: 6, yaw: Math.PI / 2, speed: 0 }; spot.gates = [6, 45, 85, 111, 150, 190, 225].map((q) => [riverX(q), q]); spot.kind = T.kind; spot.blurb = T.blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: p.sp === 'broad' ? 1.9 : 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farDry(far);
   return {
-    ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintDry(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'desert', course: { plan: riverRace, words: 'all the way along the river' }, clear: 1.7, paints: PAINTS.map((p) => bankArt(rivers()[0], p, { middle: riverX, deep: riverD })), cacti: plan.cacti,
+    ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintDry(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'desert', course: { plan: riverRace, words: 'all the way along the river', wet: { x: riverX, deep: riverD, bank: toBank, wide: (z) => washWide(rivers()[0], riverD(z)), river: () => rivers()[0] } }, clear: 1.7, paints: PAINTS.map((p) => bankArt(rivers()[0], p, { middle: riverX, deep: riverD })), cacti: plan.cacti,
     surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintDryFar(out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 }
