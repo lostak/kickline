@@ -23,6 +23,7 @@ import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, 
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
 import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
+import { dressMeshes } from './dressview.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
@@ -627,6 +628,7 @@ export class Scene3D {
       this.buildCars(level.geo);
       this.buildTraffic(level.geo);
       this.buildFurniture(level.geo);
+      this.buildDressing(level.geo);
       this.buildStreetBits(level.geo);
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
@@ -973,7 +975,7 @@ export class Scene3D {
       for (const p of ring) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const roof = y0 + b.h, look = buildingLook(b, geo.climate);
       const slope = look.pitched ? pitchedRoof(ring, roof) : null, para = slope ? 0 : parapetOf(b, { ...look, pitched: false });
-      const plan = planWalls(b, look, { ground: y0, roof, para, blank: b.far ? null : against(b), street: b.far ? null : street });
+      const plan = planWalls(b, look, { ground: y0, roof, para, blank: b.far ? null : against(b), street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
       pushPlan(W, plan.quads, look, b.id);
       const col = photo ? white : slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
@@ -985,7 +987,7 @@ export class Scene3D {
         crownEdge(T, plan, look, b, roof, para, !!b.far);
       }
       if (b.far) continue;
-      shopLedge(T, plan, y0); awnings(T, plan, b, y0);
+      shopLedge(T, plan); awnings(T, plan, b);
       const H = hangings(plan, look, b, { ground: y0, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       if (!slope) for (const q of roofGear(b, plan, roof)) gear.push(q);
@@ -1336,8 +1338,11 @@ export class Scene3D {
   // frame once the spot is on screen: each brings shaders to compile, and all at once they held up the first picture.
   buildTown(town) {
     this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture', 'buildPockets'].map((f) => () => this[f](town));
+    for (let i = 0; i < 5; i++) this.townSteps.push(() => this.buildDressing(town, i, 5));
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
   }
+  // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
+  buildDressing(geo, part = 0, of = 1) { const w = this.world, mat = trimMaterial(); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of)) this.L.add(m); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   raiseTown() {

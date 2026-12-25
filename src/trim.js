@@ -52,10 +52,10 @@ export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   sweep(T, plan.ring, [[-th, top], [-th, roof]], [c.r * 0.6, c.g * 0.6, c.b * 0.6]);
 }
 // a ledge between the shops and the floors above
-export function shopLedge(T, plan, ground) {
+export function shopLedge(T, plan) {
   for (const u of plan.units) {
     if (u.at !== 0) continue;
-    const { e } = u, y = ground + SHOP_H, P = [[0.02, y - 0.28], [0.16, y - 0.2], [0.18, y - 0.03], [0.02, y + 0.03]];
+    const { e } = u, y = u.y + SHOP_H, P = [[0.02, y - 0.28], [0.16, y - 0.2], [0.18, y - 0.03], [0.02, y + 0.03]];
     for (let k = 1; k < P.length; k++) {
       const [d0, y0] = P[k - 1], [d1, y1] = P[k], at = (p, d, yy) => [p.x + e.nx * d, yy, p.z + e.nz * d];
       quad(T, [at(e.a, d0, y0), at(e.c, d0, y0), at(e.c, d1, y1), at(e.a, d1, y1)], unit([e.nx * (y1 - y0), -(d1 - d0), e.nz * (y1 - y0)]), [0.50, 0.47, 0.40]);
@@ -65,14 +65,14 @@ export function shopLedge(T, plan, ground) {
 
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.55, 0.36, 0.06], [0.05, 0.05, 0.055], [0.40, 0.14, 0.04]], CREAM = [0.72, 0.68, 0.56];
 // Awnings over some of the shop windows, plain or striped, with a hanging edge. Returns how many.
-export function awnings(T, plan, b, ground) {
+export function awnings(T, plan, b) {
   let count = 0;
   for (const u of plan.units) {
     const { e, bay, bays } = u; if (u.at !== 0 || bays * bay > e.l + 0.05) continue;      // (straight fronts only)
     for (let i = 0; i < bays; i++) {
       const q = pick(b.id * 31 + i, 6); if (q > 0.42) continue;
       const cloth = CLOTH[Math.floor(pick(b.id * 31 + i, 7) * CLOTH.length)], striped = pick(b.id * 31 + i, 8) < 0.45;
-      const half = bay * 0.45, mid = (i + 0.5) * bay, y1 = ground + 3.0, y0 = ground + 2.42, out = 1.15, n = striped ? Math.max(4, 2 * Math.round(half / 0.32) + 1) : 1;
+      const half = bay * 0.45, mid = (i + 0.5) * bay, y1 = u.y + 3.0, y0 = u.y + 2.42, out = 1.15, n = striped ? Math.max(4, 2 * Math.round(half / 0.32) + 1) : 1;
       const at = (s, d, y) => [e.a.x + e.tx * s + e.nx * d, y, e.a.z + e.tz * s + e.nz * d], slope = unit([e.nx * (y1 - y0), out, e.nz * (y1 - y0)]);
       for (let k = 0; k < n; k++) {
         const s0 = mid - half + (2 * half * k) / n, s1 = mid - half + (2 * half * (k + 1)) / n, c = k % 2 ? CREAM : cloth;
@@ -101,11 +101,11 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
   const esc = climate !== 'dry' && look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < 0.7;
   const balc = !esc && look.style === 'mid' && (look.row === ROW.french || look.row === ROW.ribbon) && pick(b.id, 10) < (climate === 'dry' ? 0.75 : 0.5);
   for (const q of plan.quads) {
-    if (q.flags & FLAG.blank || q.row !== look.row || q.v0 > 0.01 || (plan.base && q.flags & FLAG.ground)) continue;
+    if (q.flags & FLAG.blank || q.row !== look.row || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, yaw = Math.atan2(q.nx, q.nz), o = opening(q.row, q.bay, F);
     const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw) spots.push([k, s]); }
     const at = (s, f, y) => ({ x: a.x + tx * s, y: y0 + f * F + y, z: a.z + tz * s, yaw });
-    const low = plan.base ? 0 : 1;                                                    // nothing over the pavement at street level
+    const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
     if (esc && spots.length >= 2 && l >= 7 && !seenEsc.size) { stair = Math.floor(spots.length / 2); seenEsc.add(q); for (let f = low; f < plan.floors; f++) out.escapes.push(at(spots[stair][1], f, F / 2 - o.hh - 0.12)); }
     if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if ((i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });

@@ -4,6 +4,7 @@
 // stone on what's left. Windows are whole: a wall gets as many bays as fit its length and as many floors as fit
 // its height, so none is cut by a corner or the roof line.
 import * as THREE from '../vendor/three.module.min.js';
+import { BLANK } from './shops.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -89,7 +90,7 @@ export function buildingLook(b, climate = 'mixed') {
   if (!col) col = new THREE.Color(pal[hash % pal.length]);
   const paint = col.clone();
   col = tintFor(style, col);
-  const shopfront = (kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower';
+  const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
   const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office'));
   const mat = wallMat(b.id, style, kind, paint, climate);
@@ -154,9 +155,10 @@ export function wallRing(pts) {
 
 // One building -> its wall quads. ground, roof: metres. opts: blank(mid, out) says a neighbour stands against that
 // wall, street(mid, out) that it looks onto a street; base: the wall's foot, below the ground so slopes don't show under it.
+// lift(mid, out): how far the ground there is above `ground`: on a slope a shop front stands on its own street.
 // para: how far the walls run on above the roof. Each quad: { a, c, y0, y1, u0, u1, v0, v1, nx, nz, row, bay, floor, bays, floors, flags, door }
 // (u counts bays along the wall and v floors up it, from the foot of the quad's own storey grid).
-export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, foot = 1, blank = null, street = null } = {}) {
+export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, foot = 1, blank = null, street = null, lift = null } = {}) {
   const ring = wallRing(b.pts), n = ring.length, quads = [], units = [];
   if (n < 3) return { ring, quads, units, floors: 0, floor: 0, base: 0 };
   const rh = facadeRhythm(b.id), h = roof - ground, top = roof + para;
@@ -176,6 +178,20 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   }
   const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + 1.5, base = split ? SHOP_H : 0;
   const up = shop && !split ? { n: 1, floor: SHOP_H } : fitFloors(h, base, rh.floor);
+  // the shops the map says are here (shops.js), each to the free bay nearest its dot, on the front nearest to it
+  const named = b.shops && b.shops.length ? new Map() : null;
+  if (shop && named) for (const s of b.shops) {
+    let best = null;
+    for (const ch of chains) {
+      let at = 0; const L = ch.reduce((n, e) => n + e.l, 0);
+      for (const e of ch) { if (e.street && !e.blank && L >= 2.6) { const t = Math.max(0, Math.min(e.l, (s.x - e.a.x) * e.tx + (s.z - e.a.z) * e.tz)), d = Math.hypot(s.x - e.a.x - e.tx * t, s.z - e.a.z - e.tz * t); if (!best || d < best.d - 1e-6) best = { ch, L, d, at: at + t }; } at += e.l; }
+    }
+    if (!best) continue;
+    const m = Math.max(1, Math.round(best.L / SHOP_BAY)), row = named.get(best.ch) || Array(m).fill(null), i = Math.min(m - 1, Math.floor(best.at / best.L * m));
+    for (let k = 0; k < m; k++) { const j = [i - k, i + k].find((q) => q >= 0 && q < m && !row[q]); if (j !== undefined) { row[j] = s; break; } }
+    named.set(best.ch, row);
+  }
+  const trade = b.kind === 'shop' || !(named && named.size);              // (only the fronts with a shop on them, unless it is all shops)
   // one front door, in the middle of the longest front on a street (shops have their own)
   let doorOf = null;
   if (!shop && look.style !== 'industrial' && look.kind !== 'garage') for (const ch of chains) {
@@ -186,13 +202,29 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     const L = ch.reduce((s, e) => s + e.l, 0), narrow = L < 1.8;
     const bays = Math.max(1, Math.round(L / rh.bay)), bay = L / bays, sbays = Math.max(1, Math.round(L / SHOP_BAY)), sbay = L / sbays;
     const door = doorOf && doorOf.ch === ch ? bays >> 1 : 255;
-    let at = 0;
+    let at = 0, up_ = 0, wide = 0; const row = (named && named.get(ch)) || null;
+    // one doorstep for the whole front, however many corners the map gives it
+    if (lift && shop) { for (const e of ch) if (e.street) { up_ += e.l * lift({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e); wide += e.l; } up_ = wide ? up_ / wide : 0; }
     for (const e of ch) {
       const put = (y0, y1, zero, row, by, fl, nb, nf, flags, dr = 255) => quads.push({ a: e.a, c: e.c, y0, y1, u0: at / by, u1: (at + e.l) / by, v0: (y0 - zero) / fl, v1: (y1 - zero) / fl, nx: e.nx, nz: e.nz, row, bay: by, floor: fl, bays: Math.min(254, nb), floors: Math.min(255, nf), flags, door: dr });
-      const no = narrow || e.blank ? FLAG.blank : 0, front = shop && e.street && !no;
+      const no = narrow || e.blank ? FLAG.blank : 0, front = shop && e.street && !no && (trade || !!row);
       if (front) {
-        put(ground - foot, split ? ground + SHOP_H : top, ground, ROW.shop, sbay, SHOP_H, sbays, 1, FLAG.ground);
-        units.push({ e, at, bay: sbay, bays: sbays });
+        const g0 = up_ > 0.4 && roof - ground - up_ > SHOP_H + (split ? 0.3 : -0.4) ? ground + up_ : ground, y1 = split ? g0 + SHOP_H : top;
+        if (g0 > ground) put(ground - foot, g0, ground, look.row, bay, SHOP_H, bays, 1, FLAG.blank);
+        const f0 = g0 > ground ? 0 : foot;
+        if (!b.shops) put(g0 - f0, y1, g0, ROW.shop, sbay, SHOP_H, sbays, 1, FLAG.ground);
+        // with names, a wall quad a bay: `door` says which name (a shop's own door is drawn by the shader)
+        else for (let i = Math.floor(at / sbay + 1e-6); i < sbays && i * sbay < at + e.l - 0.01; i++) {
+          const s0 = Math.max(0, i * sbay - at), s1 = Math.min(e.l, (i + 1) * sbay - at), p = (s) => ({ x: e.a.x + e.tx * s, z: e.a.z + e.tz * s });
+          quads.push({ a: s0 < 1e-6 ? e.a : p(s0), c: s1 > e.l - 1e-6 ? e.c : p(s1), y0: g0 - f0, y1, u0: (at + s0) / sbay, u1: (at + s1) / sbay, v0: -f0 / SHOP_H, v1: (y1 - g0) / SHOP_H, nx: e.nx, nz: e.nz, row: ROW.shop, bay: sbay, floor: SHOP_H, bays: Math.min(254, sbays), floors: 1, flags: FLAG.ground, door: row && row[i] ? row[i].slot : BLANK });
+        }
+        units.push({ e, at, bay: sbay, bays: sbays, shops: row || (b.shops ? [] : null), y: g0 });
+        // the floors above keep step with the other walls: the first whole one over the shop, and plain wall up to it
+        if (split && g0 > ground) {
+          const z = ground + SHOP_H, k = Math.min(up.n, Math.ceil((g0 - ground) / up.floor - 1e-6)), y = k < up.n ? z + k * up.floor : top;
+          put(g0 + SHOP_H, y, z, look.row, bay, up.floor, bays, up.n, FLAG.blank); if (k < up.n) put(y, top, z, look.row, bay, up.floor, bays, up.n, no);
+          at += e.l; continue;
+        }
       } else if (split) put(ground - foot, ground + SHOP_H, ground, look.row, bay, SHOP_H, bays, 1, no | FLAG.ground);
       if (split) put(ground + SHOP_H, top, ground + SHOP_H, look.row, bay, up.floor, bays, up.n, no);
       else if (!front) put(ground - foot, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door : 0), door);
@@ -323,19 +355,37 @@ export function wallTexture(texels = null) {
 // ---- shop names, one alpha sheet: 2 across, 16 down ----
 export const SIGNS = ['CORNER DELI', 'PRESS FLIP CAFE', 'TAILOR & SON', 'NINE LIVES RECORDS', 'PIZZA', 'COPING COFFEE', 'KEY & LOCK', 'BARBER', 'NOODLE BAR', 'THE PAWN ROOM', 'FLOWERS', 'LAUNDROMAT', 'GOOD BOOKS', 'BAKERY', 'WAX & WHEELS', 'TACOS',
   'HARDWARE', 'OPTICIAN', 'LUCKY GROCERY', 'TATTOO', 'BAGELS', 'PHARMACY', 'BIKE REPAIR', 'THRIFT', 'RAMEN', 'GYM', 'CAFE LUNA', 'PRINT SHOP', 'ICE CREAM', 'PET SUPPLY', 'NAILS', 'SEVENTH ST. DINER'];
+const SIGN_FACES = ['900 46px "Arial Black", Impact, sans-serif', '700 46px Georgia, serif', '700 44px "Trebuchet MS", sans-serif', 'italic 700 48px Georgia, serif', '600 42px "Courier New", monospace'];
+export const SIGN_SHEET = { value: null }, SIGN_GRID = { value: new THREE.Vector2(2, 16) };       // the sheet every wall reads, and how many names across and down
 let signTex = null;
+const signData = (px, w, h) => { const t = new THREE.DataTexture(px, w, h, THREE.RedFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
+// names -> the sheet's pixels, a row of names a step (each yield is a place to let a frame through)
+export function* signRows(names, cols, rows, cw = 512, ch = 64) {
+  const W = cols * cw, H = rows * ch, px = new Uint8Array(W * H), c = document.createElement('canvas'); c.width = W; c.height = ch;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let r = 0; r * cols < names.length; r++) {
+    x.fillStyle = '#000'; x.fillRect(0, 0, W, ch); x.fillStyle = '#fff';
+    for (let i = 0; i < cols && r * cols + i < names.length; i++) { const k = r * cols + i; x.font = SIGN_FACES[(k * 3) % SIGN_FACES.length].replace(/\d+px/, (v) => Math.round(parseInt(v, 10) * ch / 64) + 'px'); x.fillText(names[k], (i + 0.5) * cw, ch * 0.53, cw * 0.918); }
+    const d = x.getImageData(0, 0, W, ch); if (d && d.data) for (let j = 0; j < ch; j++) for (let i = 0; i < W; i++) px[(H - 1 - r * ch - j) * W + i] = d.data[(j * W + i) * 4];
+    yield r;
+  }
+  return px;
+}
 export function signTexture() {
   if (signTex) return signTex;
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
-  const x = c.getContext('2d', { willReadFrequently: true });
-  x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 1024); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const faces = ['900 46px "Arial Black", Impact, sans-serif', '700 46px Georgia, serif', '700 44px "Trebuchet MS", sans-serif', 'italic 700 48px Georgia, serif', '600 42px "Courier New", monospace'];
-  SIGNS.forEach((t, i) => { x.font = faces[(i * 3) % faces.length]; x.fillText(t, (i % 2) * 512 + 256, (i >> 1) * 64 + 34, 470); });
-  const d = x.getImageData(0, 0, 1024, 1024), px = new Uint8Array(1024 * 1024);
-  if (d && d.data) for (let j = 0; j < 1024; j++) for (let i = 0; i < 1024; i++) px[(1023 - j) * 1024 + i] = d.data[(j * 1024 + i) * 4];
-  const t = new THREE.DataTexture(px, 1024, 1024, THREE.RedFormat);
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return (signTex = t);
+  const g = signRows(SIGNS, 2, 16); let r = g.next(); while (!r.done) r = g.next();
+  return (signTex = signData(r.value, 1024, 1024));
+}
+// A map's own shop names (shops.js giveShops), after the game's: the sheet for that map. Painted a row at a time, so
+// loading never stands still for it; resolves when the walls can read it. No names: the game's own sheet.
+export const SHEET = [5, 42, 400, 48];          // names across and down, and the pixels of each
+export async function useSigns(names, later = () => new Promise((ok) => setTimeout(ok, 0))) {
+  const old = SIGN_SHEET.value; let next = signTexture(), grid = [2, 16];
+  if (names && names.length) {
+    const g = signRows([...SIGNS, ...names], ...SHEET); let r = g.next(); while (!r.done) { await later(); r = g.next(); }
+    next = signData(r.value, SHEET[0] * SHEET[2], SHEET[1] * SHEET[3]); grid = SHEET.slice(0, 2);
+  }
+  SIGN_SHEET.value = next; SIGN_GRID.value.set(...grid); if (old && old !== next && old !== signTex) old.dispose();
 }
 
 // ---- the material ----
@@ -365,7 +415,7 @@ const VERT_BODY = `#include <begin_vertex>
     vFuv = uv; vFv = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; }`;
 const FRAG_HEAD = `
 precision highp sampler2DArray;
-uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns;
+uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; uniform vec2 uSignGrid;
 flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec2 vFt;
 varying vec3 vFv; varying vec2 vFuv;
 `;
@@ -436,7 +486,7 @@ const FRAG_COLOR = `
     float kShop = 0.0, kRoll = 0.0;
     if (kKind == 2.0) {                                                   // a shop front: pillars, stall riser, glass, door, sign
       kShop = 1.0; kCy = -0.45; kO.y = 1.2;
-      float cl = step(0.93, kR1); kRoll = cl;
+      float cl = step(vFa.w > 254.5 ? 0.93 : vFa.w > 253.5 ? 0.74 : 2.0, kR1); kRoll = cl;      // shut: some of them, more of those with no name, none we know by name
       vec3 paint = kR2 < 0.2 ? vec3(0.02, 0.05, 0.035) : kR2 < 0.4 ? vec3(0.02, 0.03, 0.07) : kR2 < 0.55 ? vec3(0.11, 0.015, 0.015) : kR2 < 0.75 ? vec3(0.03) : kR2 < 0.88 ? vec3(0.62, 0.58, 0.48) : vec3(0.16, 0.08, 0.035);
       kTrim = paint;
       float in_ = fBox(vec2(kP.x, 0.0), vec2(kO.x, 9.0), kFw), y = kM.y;
@@ -446,9 +496,9 @@ const FRAG_COLOR = `
         float sg = in_ * clamp(0.5 - (abs(y - 3.42) - 0.36) / kFw.y, 0.0, 1.0);
         bool lightSign = kR3 > 0.55; vec3 bg = lightSign ? mix(vec3(0.78, 0.74, 0.64), vec3(0.75, 0.52, 0.16), step(0.85, kR3)) : paint * 0.6 + vec3(0.01);
         vec3 ink = lightSign ? paint * 0.7 : mix(vec3(0.80, 0.74, 0.60), vec3(0.85, 0.62, 0.2), step(0.3, kR3));
-        float id = floor(fH(kCell + kSeed * 177.0) * 31.99), tw = min(kO.x * 0.92, 2.35);
-        vec2 tq = vec2(kP.x / tw, (y - 3.42) / (tw * 0.125)) * 0.5 + 0.5, sc = vec2(0.5, 0.0625);
-        float tx = tq.x > 0.01 && tq.x < 0.99 && tq.y > 0.02 && tq.y < 0.98 ? textureGrad(uSigns, (vec2(mod(id, 2.0), 15.0 - floor(id / 2.0)) + tq) * sc, dFdx(kM) / vec2(tw * 2.0, tw * 0.25) * sc, dFdy(kM) / vec2(tw * 2.0, tw * 0.25) * sc).r : 0.0;
+        float id = vFa.w > 254.5 ? floor(fH(kCell + kSeed * 177.0) * 31.99) : vFa.w, tw = min(kO.x * 0.92, 2.35);
+        vec2 tq = vec2(kP.x / tw, (y - 3.42) / (tw * 0.125)) * 0.5 + 0.5, sc = 1.0 / uSignGrid;
+        float tx = abs(id - 254.0) > 0.5 && tq.x > 0.01 && tq.x < 0.99 && tq.y > 0.02 && tq.y < 0.98 ? textureGrad(uSigns, (vec2(mod(id, uSignGrid.x), uSignGrid.y - 1.0 - floor(id / uSignGrid.x)) + tq) * sc, dFdx(kM) / vec2(tw * 2.0, tw * 0.25) * sc, dFdy(kM) / vec2(tw * 2.0, tw * 0.25) * sc).r : 0.0;
         kCol = mix(kCol, mix(bg, ink, tx), sg); kGlow += sg * (lightSign ? bg * 0.35 * (1.0 - tx) : ink * tx) * uGlow * 0.7;
         kCol *= 1.0 - 0.45 * in_ * smoothstep(0.35, 0.0, abs(y - 2.85)) * step(y, 2.98);     // under its ledge
       }
@@ -545,7 +595,7 @@ export function facadeMaterial(doubleSide = false) {
   mat.userData.glass = true;
   mat.customProgramCacheKey = () => (FACADE_LITE.value ? 'facade-lite' : 'facade');
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uWallTex = { value: wallTexture() }; sh.uniforms.uSigns = { value: signTexture() };
+    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID;
     sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = (FACADE_LITE.value ? '#define FACADE_LITE\n' : '') + FRAG_HEAD + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_FUNCS)
