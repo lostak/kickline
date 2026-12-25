@@ -374,15 +374,17 @@ export const loudness = (cars, p) => Math.min(1, cars.reduce((a, c) => a + (0.12
 
 // Holding on: you roll behind the bumper at the car's speed, swinging side to side a little as you lean.
 // tow: { car, lat, t }. Returns false once you let go (or the car is gone).
+// how far behind the back of it you roll, and where your hand is on it: this far ahead of you, this high (m)
+export const TOW = { back: 0.62, reach: 0.6, high: 0.6 };
 export function towStep(world, s, inp, tow, dt) {
-  const c = tow.car; tow.t += dt;
+  const c = tow.car; tow.t += dt; s.tow = null;
   if (!inp.grab || inp.ollie || c.grow < 1) return false;
   tow.lat += ((inp.steer || 0) * 0.85 - tow.lat) * Math.min(1, dt * 3);
-  const back = c.len / 2 + 0.62; if (Math.hypot(s.pos.x - c.x, s.pos.z - c.z) > back + 5) return false;      // (moved elsewhere)
+  const back = c.len / 2 + TOW.back; if (Math.hypot(s.pos.x - c.x, s.pos.z - c.z) > back + 5) return false;      // (moved elsewhere)
   const x = c.x - c.dx * back - c.dz * tow.lat, z = c.z - c.dz * back + c.dx * tow.lat, k = 1 - Math.exp(-14 * dt);
   s.pos.x = lerp(s.pos.x + c.dx * c.v * dt, x, k); s.pos.z = lerp(s.pos.z + c.dz * c.v * dt, z, k); s.pos.y = world.height(s.pos.x, s.pos.z);
   s.vel.x = c.dx * c.v; s.vel.y = 0; s.vel.z = c.dz * c.v;
   const want = Math.atan2(c.dx, c.dz); let d = want - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); s.yaw += d * Math.min(1, dt * 10);
-  s.grounded = true; s.air = null; s.time += dt;
+  s.grounded = true; s.air = null; s.time += dt; s.pushPhase = 0; s.tow = { t: tow.t };
   return true;
 }
