@@ -84,6 +84,6 @@ test('what Sal asks for: every flatland trick there is counts, a plain manual do
 
 test('Sal is nowhere before you are sent there, Pim is told nothing, and it comes after Chapter Eight', () => {
   const met = order.indexOf('one-square'); assert.ok(CAST.sal.hidden && CAST.sal.when[0][0] === order[met - 2]); C.missions.forEach((m, i) => { if (i < met) assert.ok(!JSON.stringify([m.intro, m.stages, m.outro, m.place]).includes('"sal"'), m.id); }); for (const j of C.jobs) if (j.giver === 'sal') assert.ok(order.indexOf(j.after) >= met);
-  const log = new StoryLog(BOOK, null); for (const c of CHAPTERS.slice(0, 8)) for (const m of c.missions) log.finish(m.id); assert.equal(log.next().id, order[0]); for (const id of order) { assert.equal(log.next().id, id); log.finish(id); } assert.ok(log.finished);
+  const log = new StoryLog(BOOK, null); for (const c of CHAPTERS.slice(0, 8)) for (const m of c.missions) log.finish(m.id); assert.equal(log.next().id, order[0]); for (const id of order) { assert.equal(log.next().id, id); log.finish(id); } assert.equal(log.next(), CHAPTERS[9].missions[0]);
   assert.ok(M('saturday-night').intro.find((l) => l.who === 'pim' && /couldn't find one/.test(l.text)), 'Pim still thinks there is no ending');
 });

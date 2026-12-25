@@ -1,6 +1,5 @@
 // Story mode's screen furniture: the objective card, radio lines, dialogue, the pointer, result cards and the
 // city map. Built only when the app starts story mode, so the web page carries none of it.
-import { N } from './been.js';
 
 const CSS = `
 .st{display:none}body.story .st{display:block}
@@ -70,16 +69,16 @@ export function buildUI() {
 }
 
 // the city from above: streets, blocks, spots, people. Drawn once per opening.
-export const MAP_R = 250;
-export function drawMap(cv, { world, town, places, people, me, target, found, stickers, streets, been, pockets = [] }) {
+// half: how far the town goes from its middle; water: z of the shore, where it has one
+export function drawMap(cv, { town, half, water, places, people, me, target, found, stickers, streets, been, pockets = [] }) {
   // `u`: one screen pixel, in the picture's own: the words are the same size on a small phone and a big one
-  const g = cv.getContext('2d'), S = cv.width, u = S / Math.max(200, cv.clientWidth ? Math.min(cv.clientWidth, cv.clientHeight) : S), k = S / (MAP_R * 2), X = (x) => (x + MAP_R) * k, line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), X(p.z)) : g.moveTo(X(p.x), X(p.z)))); g.stroke(); };
-  g.fillStyle = '#171a38'; g.fillRect(0, 0, S, S); g.lineCap = 'butt'; g.lineJoin = 'round';
+  const g = cv.getContext('2d'), S = cv.width, u = S / Math.max(200, cv.clientWidth ? Math.min(cv.clientWidth, cv.clientHeight) : S), k = S / (half * 2), X = (x) => (x + half) * k, line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), X(p.z)) : g.moveTo(X(p.x), X(p.z)))); g.stroke(); };
+  g.fillStyle = '#171a38'; g.fillRect(0, 0, S, S); if (water) { g.fillStyle = '#1d4a6b'; g.fillRect(0, X(water), S, S); } g.lineCap = 'butt'; g.lineJoin = 'round';
   g.strokeStyle = '#3a3f6b'; for (const r of town.roads) { g.lineWidth = r.hw * 2 * k + 3; line(r.pts); }
   g.fillStyle = '#262a52'; for (const b of town.buildings) g.fillRect(X(b.x - b.sx / 2), X(b.z - b.sz / 2), b.sx * k, b.sz * k);
   // where you haven't been lies in the dark, soft at the edges: a pixel a square, drawn big
   if (been) {
-    const f = document.createElement('canvas'); f.width = f.height = N; const c = f.getContext('2d'); c.fillStyle = 'rgba(7,8,20,.74)';
+    const N = been.n, f = document.createElement('canvas'); f.width = f.height = N; const c = f.getContext('2d'); c.fillStyle = 'rgba(7,8,20,.74)';
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (!been.cell(i, j)) c.fillRect(i, j, 1, 1);
     g.imageSmoothingEnabled = true; g.drawImage(f, 0, 0, S, S);
   }

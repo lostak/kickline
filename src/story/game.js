@@ -7,7 +7,8 @@ import { startWalk } from '../walk.js';
 import { polyFeature } from '../world.js';
 import { msg } from '../controls.js';
 import { edgeSpot } from '../spectate.js';
-import { BOOK, CAST, CHAPTERS, JOB_GEAR, PROPS, STORY_GEAR, STREETS, chapterOf } from './book.js';
+import { BOOK, CAST, CHAPTERS, JOB_GEAR, STORY_GEAR, chapterOf } from './book.js';
+import { BRIDGE_OPEN, OVER, TOWNS, townOf } from './towns.js';
 import { StoryLog, Run, Trail, GROUP_LABEL, MEDALS, inZone, offLot } from './engine.js';
 import { kitById, read, write } from '../pieces.js';
 import { EASIER, easeOf, tuned } from './tune.js';
@@ -20,7 +21,7 @@ import { pocketAt } from '../pocketspots.js';
 import { Reel, framed } from './reel.js';
 import { snap } from './screen.js';
 import { StoryBus, atBay } from './storybus.js';
-import { addStyles, buildUI, drawMap, el, MAP_R } from './ui.js';
+import { addStyles, buildUI, drawMap, el } from './ui.js';
 
 // The story's own gear joins the Locker (before the saved progress is read, so a worn piece stays worn).
 export function registerGear() {
@@ -51,8 +52,22 @@ export class StoryGame {
   get ch() { const m = this.log.next(); return m ? chapterOf(m.id) : CHAPTERS[CHAPTERS.length - 1]; }
   get jobsLeft() { return BOOK.jobs.filter((j) => !this.log.has(j.id)).length; }
   get stickersLeft() { return BOOK.stickers.length - this.log.d.stickers.length; }
-  homes() { const o = {}; for (const id of Object.keys(CAST)) o[id] = this.log.home(CAST[id]); return o; }
-  save() { if (this.been) this.log.d.been = this.been.toString(); this.d.store.set('story', this.log.d); }
+  homes() { const o = {}; for (const id of Object.keys(CAST)) o[id] = this.log.home(CAST[id], this.here); return o; }
+  // ---------- two towns (towns.js) ----------
+  // the one you are in, and the other
+  get here() { return this.log.d.town || 'city'; }
+  get T() { return TOWNS[this.here]; }
+  get other() { return this.here === 'city' ? 'fogline' : 'city'; }
+  // the next mission is over the bridge
+  get away() { const m = this.log.next(); return !!m && townOf(m) !== this.here; }
+  get bridge() { return this.log.has(BRIDGE_OPEN); }
+  // whoever has something for you here; Bev, when it is over there
+  markOf(id) { return this.log.mark(id, this.here) || (id === 'bev' && this.away && this.bridge ? 'main' : null); }
+  // what is kept of each town: where you stood, and what you have seen of it
+  get mine() { const { d } = this.log; return this.here === 'city' ? d : ((d.away ||= {})[this.here] ||= {}); }
+  // over the bridge on the 24
+  ride() { const to = this.other; this.fade(() => { this.leave(); this.log.d.town = to === 'city' ? undefined : to; this.been = null; delete this.mine.pos; this.save(); this.d.travel(); }); }
+  save() { if (this.been) this.mine.been = this.been.toString(); this.d.store.set('story', this.log.d); }
 
   // ---------- the menu's card ----------
   menuHTML() {
@@ -63,27 +78,30 @@ export class StoryGame {
 
   // ---------- in and out ----------
   enter() {
-    const { d, log } = this, { world, town } = d.level();
+    const { d, log, T } = this, level = d.level(), { world } = level, town = T.town(level), first = !this.mine.been;
     buildUI(); this.bind();
-    this.world = world; this.town = town; this.on = true;
-    this.been = this.log.d.been ? new Been(this.log.d.been) : beenFrom(this.log.d, BOOK, world.spots);
+    this.world = world; this.town = town; this.on = true; this.spots = T.spots(world); if (this.here !== 'city') world.storySpots = this.spots;
+    this.been = !first ? new Been(this.mine.been, T.half) : this.here === 'city' ? beenFrom(log.d, BOOK, world.spots) : new Been('', T.half);
+    if (first && T.seen) T.seen.forEach((p, i, L) => i && this.been.line(L[i - 1], p));
     // the van and the cart are solid while the story runs
-    if (!world.storyProps) world.storyProps = PROPS.map((p) => { const f = polyFeature([{ x: p.x - p.hx, z: p.z - p.hz }, { x: p.x - p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z - p.hz }], p.h, 'car'); world.add(f); return f; });
-    world.storyProps.forEach((f, i) => { f.h = PROPS[i].h; });
+    if (!world.storyProps) world.storyProps = T.props.map((p) => { const f = polyFeature([{ x: p.x - p.hx, z: p.z - p.hz }, { x: p.x - p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z + p.hz }, { x: p.x + p.hx, z: p.z - p.hz }], p.h, 'car'); world.add(f); return f; });
+    world.storyProps.forEach((f, i) => { f.h = T.props[i].h; });
     if (this.view) this.view.dispose();
-    this.view = new StoryView(d.scene, world, BOOK, CAST, PROPS, this.homes());
+    this.view = new StoryView(d.scene, world, { stickers: this.here === 'city' ? BOOK.stickers : [] }, CAST, T.props, this.homes());
     document.body.classList.add('story');
     Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, mood: null, rival: null, crew: null, cutting: false, misses: {} });
     this.gather();
-    const at = log.d.pos; if (at) this.put(at);
-    el('stMap').classList.add('hide'); el('stResult').classList.add('hide');
+    const at = this.mine.pos || (this.here !== 'city' || this.bridge ? T.off : null); if (at) this.put({ ...at, speed: 0 }); if (at === T.off) this.armed = false;      // (just off the bus: no talking to Bev again at once)
+    for (const id of ['stMap', 'stResult']) el(id).classList.add('hide'); el('stWin').classList.add('off');
     this.resume();
     this.hud(true);
   }
-  resume() { const a = this.log.d.active, m = a && this.log.find(a.id); if (m) this.start(m, a.stage); else this.auto(); }
+  // your first look at a town, then on with it
+  resume() { const { T } = this, id = 'arrive:' + T.id; if (OVER[T.id] && !this.log.d.seen.includes(id)) this.play(OVER[T.id], () => { this.log.see(id); this.save(); this.goOn(); }); else this.goOn(); }
+  goOn() { const a = this.log.d.active, m = a && this.log.find(a.id); if (m) this.start(m, a.stage); else this.auto(); }
   leave() {
     if (!this.on) return;
-    this.keepPos(); this.save(); this.setSky(null); this.on = false; this.unstage();
+    this.keepPos(); this.save(); this.setSky(null); this.on = false; this.unstage(); if (this.d.scene.fence) this.d.scene.fence.visible = true;
     this.world.storyProps.forEach((f) => { f.h = 0; });
     this.view.dispose(); this.view = null; this.run = null; this.cine = null; this.talk = null; this.fading = null;
     document.body.classList.remove('story', 'talking');
@@ -110,7 +128,7 @@ export class StoryGame {
   }
   get frozen() { return this.on && !!(this.fading || this.talk || this.cine || this.count > 0 || this.card || this.d.building()); }
   // what you have put down for people so far, as text (make.js stands it up)
-  pieces() { return this.log.d.yard || ''; }
+  pieces() { return (this.here === 'city' && this.log.d.yard) || ''; }
   // what the sky does (sky.js). now: it changed while the screen was dark
   weather(how) {
     const now = !!this.newSky, c = this.cine; this.newSky = false;
@@ -134,18 +152,18 @@ export class StoryGame {
     const { cine: c, reel, log } = this, q = c && c.shots[Math.min(Math.max(0, c.i), c.shots.length - 1)]; this.filmT += dt;
     if (q && q.film && this.film !== q.film) { this.film = q.film; this.filmT = 0; } else if (!c) this.film = null;
     const live = this.run && this.run.st.reel === 'you' && reel.pics('you').at(-1), on = this.film ? reel.at(this.film, this.filmT) : live ? { pic: live } : this.view.dark ? (reel.count && log.has('saturday-night') ? reel.at('all', this.filmT, true) : { card: true }) : null;
-    this.view.film(log.has('dont-look-round'), on, c ? { x: 75.5, z: 170 } : p);
+    this.view.film(this.here === 'city' && log.has('dont-look-round'), on, c ? { x: 75.5, z: 170 } : p);
   }
 
   // where people wait for the mission that is up next, when that isn't at home
-  gather() { const m = this.log.next(); this.view.move(m && m.meet, this.homes()); }
+  gather() { const m = this.log.next(); this.view.move(m && !this.away && m.meet, this.homes()); }
 
   // ---------- moving you about ----------
   put(at) { const { d } = this, s = d.s(); s.walk = null; s.powerslide = null; placeSkater(this.world, s, at); d.chase.reset(at.yaw || 0); this.jumped = true; d.combo.bail(); d.cut(); this.name(s.pos); if (this.crew) this.lineUp(); }
   // the name of where you are, up in the corner
-  name(p) { const q = this.world.spotAt(p.x, p.z), pk = q ? null : pocketAt(this.world.pockets, p.x, p.z), at = q ? q.name : pk ? pk.name : this.street(p); if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; } return q; }
+  name(p) { const q = this.T.spotAt(this.world, p), pk = q ? null : pocketAt(this.world.pockets, p.x, p.z), at = q ? q.name : pk ? pk.name : this.street(p); if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; } return q; }
   fade(fn) { if (this.fading) { this.fading.fns.push(fn); return; } this.fading = { t: 0, fns: [fn], done: false }; }
-  keepPos() { const s = this.d.s(); if (s && s.grounded && !(s.bail > 0) && Math.abs(s.pos.y) < 0.4 && !(this.run && this.run.st.start)) this.log.d.pos = { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; }
+  keepPos() { const s = this.d.s(); if (s && s.grounded && !(s.bail > 0) && Math.abs(s.pos.y - this.T.ground(s.pos.x, s.pos.z)) < 0.4 && !(this.run && this.run.st.start)) this.mine.pos = { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; }
   // a clear spot beside somebody, facing them
   beside(id, from = null, r = 2.1) {
     const a = this.view.at(id), y = this.world.height(a.x, a.z), base = from ? Math.atan2(from.x - a.x, from.z - a.z) : a.yaw;
@@ -158,7 +176,7 @@ export class StoryGame {
   // back to the last safe place: this step's start, or the nearest spot's
   safe() {
     if (this.cp) return this.cp;
-    const s = this.d.s(); return this.world.spots.map((q) => q.start).sort((a, b) => Math.hypot(a.x - s.pos.x, a.z - s.pos.z) - Math.hypot(b.x - s.pos.x, b.z - s.pos.z))[0];
+    const s = this.d.s(); return this.spots.map((q) => q.start).sort((a, b) => Math.hypot(a.x - s.pos.x, a.z - s.pos.z) - Math.hypot(b.x - s.pos.x, b.z - s.pos.z))[0];
   }
   restart() { if (this.frozen) return; if (this.run) this.again(); else this.d.toast('Nothing to restart. Follow the light, or skate.'); }
   goBack() { if (!this.frozen) this.fade(() => this.put({ ...this.safe(), speed: 0 })); }
@@ -226,7 +244,7 @@ export class StoryGame {
   }
   // the chalk on the streets: what the story has drawn by now, or what a picture in it shows
   chalk(q = null) {
-    const M = BOOK.missions, at = q ? M.findIndex((m) => m.id === q.chalk) : -1, ms = at >= 0 ? M.slice(0, at + 1).filter((m) => m.chalk && chapterOf(m.id) === chapterOf(q.chalk)) : linesNow(this.log, M, this.run ? this.run.m.id : null);
+    const M = BOOK.missions, at = q ? M.findIndex((m) => m.id === q.chalk) : -1, ms = at >= 0 ? M.slice(0, at + 1).filter((m) => m.chalk && chapterOf(m.id) === chapterOf(q.chalk)) : linesNow(this.log, M, this.run ? this.run.m.id : null).filter((m) => townOf(m) === this.here);
     if (q && q.marks) return this.view.setChalk([], q.marks, chapterOf(this.log.next()?.id ?? BOOK.missions.at(-1).id).ink);
     this.view.setChalk(ms.flatMap((m) => [m.chalk, ...(m.also || [])]), ms.flatMap((m) => m.doodles || []), (q && q.ink) || (ms.length ? chapterOf(ms[0].id).ink : null));
   }
@@ -258,10 +276,12 @@ export class StoryGame {
     this.banner(m.name, `Mission complete · +${xp} XP`);
     if (last.type !== 'talk') this.radio(m.outro);
     this.auto(); this.hud(true);
+    // (Bev has the engine running)
+    if (m.off) this.ride();
   }
   // a new chapter opens by itself, and some missions follow straight on
   auto() {
-    const m = this.log.next(); if (!m || this.run) return;
+    const m = this.log.next(); if (!m || this.run || this.away) return;
     const c = chapterOf(m.id), first = c === CHAPTERS[0], id = 'opening:' + c.id;
     if (m === c.missions[0] && !(first ? this.log.d.intro : this.log.d.seen.includes(id))) this.opening(c, () => { this.log.d.intro = true; if (!first) this.log.see(id); });
     else if (m.auto) this.start(m);
@@ -272,7 +292,7 @@ export class StoryGame {
   unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); this.sky(); } }
   lost() {
     const { run, d } = this, st = run.st; d.sound.bail();
-    const [h, p] = run.why === 'lost' ? [`You lost ${named(st.lead.who)}`, `Stay within ${st.r} metres. ${CAST[st.lead.who].bus ? 'It eases' : 'They ease'} off when you drop back.`] : run.why === 'gone' ? [`${CAST[st.lead.who].name} got to the end`, 'Get up behind it, and hold on.'] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
+    const [h, p] = run.why === 'lost' ? [`You lost ${named(st.lead.who)}`, `Stay within ${st.r} meters. ${CAST[st.lead.who].bus ? 'It eases' : 'They ease'} off when you drop back.`] : run.why === 'gone' ? [`${CAST[st.lead.who].name} got to the end`, 'Get up behind it, and hold on.'] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
     // a few misses in, it offers an easier try
     const id = run.m.id, own = this.log.d.ease[id] || 1, n = (this.misses[id] = (this.misses[id] || 0) + 1), soft = n >= EASIER.after && own < EASIER.max;
     this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.rival || st.lead ? `Slow ${named((st.rival || st.lead).who)} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
@@ -309,9 +329,12 @@ export class StoryGame {
     const { run, log } = this; if (this.frozen) return;
     this.armed = false;
     if (run) { if (run.st.type === 'talk' && run.st.who === who) { const st = run.st, last = run.i === run.m.stages.length - 1; this.chat(who, last ? run.m.outro : st.lines || [], () => this.came(run.talked(who), st)); } else this.gossip(who); return; }
-    const m = log.offer(who); if (!m) return this.gossip(who);
+    if (who === 'bev' && this.away && this.bridge) return this.board();
+    const m = log.offer(who, this.here); if (!m) return who === 'bev' && this.bridge ? this.board() : this.gossip(who);
     if (m.job) this.chat(who, [{ who, text: m.ask }], () => this.start(m), m); else this.chat(who, m.intro, () => this.start(m));
   }
+  // Bev, at the front of the 24: over the bridge, for the next mission or just to go
+  board() { const m = this.log.next(), L = this.away && m.board; this.chat('bev', L || [{ who: 'bev', text: `${TOWNS[this.other].name}? I can do that. Hold on to something that isn't me.` }], () => this.ride(), L ? null : { ride: true }); }
   gossip(who) { const L = CAST[who].idle; if (!L.length) return; this.view.say(who, L[Math.floor(Math.random() * L.length)]); this.blip(who, 3); }
   chat(who, lines, then, job = null) {
     if (!lines.length) return then();
@@ -353,7 +376,7 @@ export class StoryGame {
   }
   setShot(q) {
     this.shown = q.show || null; this.chalk(q); this.view.washOff(!!q.wash, q.dur); this.newSky = true; el('stCine').classList.toggle('wet', !!q.rain);
-    this.setSky(q.mood || null); if (q.at) this.put({ ...this.world.spot(q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 });
+    this.setSky(q.mood || null); if (q.at) this.put({ ...this.spots.find((w) => w.id === q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 });
   }
   play(shots, then) { el('stWin').classList.add('off'); this.cine = { shots, i: -1, t: 0, then }; document.body.classList.add('talking'); el('stCine').classList.remove('hide'); this.shot(1, true); }
   shot(n, first = false) {
@@ -371,7 +394,7 @@ export class StoryGame {
   bank(res) { const { run } = this; if (!run || this.frozen || !res) return; const st = run.st; this.came(run.bank(res, this.world, this.d.s().pos), st); }
   event(ev) {
     const { run } = this; if (!run || this.frozen) return; const st = run.st;
-    if (ev.type === 'land') this.came(run.land(ev.height || 0, this.world, this.d.s().pos), st);
+    if (ev.type === 'land') this.came(run.land(ev.height || 0, this.world, this.d.s().pos, ev.air || {}), st);
     if (ev.type === 'bail' && run.bail()) { this.banner(`−${st.slip} seconds`, 'Stay on your feet'); this.winT = 1.1; this.hud(true); }
   }
 
@@ -384,10 +407,11 @@ export class StoryGame {
     const { d, run, view, log } = this, s = d.s(), p = s.pos;
     if (this.fading) {
       const f = this.fading; f.t += dt;
-      if (!f.done && f.t >= FADE) { f.done = true; const fns = f.fns; f.fns = []; for (const fn of fns) fn(); }
+      if (!f.done && f.t >= FADE) { f.done = true; const fns = f.fns; f.fns = []; for (const fn of fns) fn(); if (!this.on) { el('stFade').style.opacity = 0; return; } }   // (off on the 24)
       el('stFade').style.opacity = Math.max(0, 1 - Math.abs(f.t - FADE) / FADE).toFixed(2);
       if (f.t >= FADE * 2) { el('stFade').style.opacity = 0; const more = f.fns; this.fading = null; for (const fn of more) this.fade(fn); }
     }
+    if (d.scene.fence) d.scene.fence.visible = !this.cine;      // (no edge of the map in a picture)
     if (!this.cine && !this.fading) this.been.mark(p.x, p.z);   // (the opening's tour of the city doesn't count)
     if (this.count > 0 && !this.fading) {
       const was = Math.ceil(this.count); this.count -= dt / 0.75; const n = Math.ceil(this.count), c = el('stCount');
@@ -405,7 +429,7 @@ export class StoryGame {
     if (this.run && this.rival && !this.cutting) this.lead(this.run);
     if (this.run && this.crew && !this.fading) this.follow(dt);
     const riders = this.riders;
-    if (this.view) view.update(dt, p, { five: this.d.five, marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : log.mark(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, lit: !!(this.cine && this.cine.shots[Math.min(Math.max(0, this.cine.i), this.cine.shots.length - 1)].lit), face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
+    if (this.view) view.update(dt, p, { five: this.d.five, marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : this.markOf(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, lit: !!(this.cine && this.cine.shots[Math.min(Math.max(0, this.cine.i), this.cine.shots.length - 1)].lit), face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
     if (this.view) this.showing(dt, p);
     if ((this.hudT -= dt) <= 0) this.hud();
     this.pointer();
@@ -416,7 +440,7 @@ export class StoryGame {
     const { log, d } = this, p = s.pos, sp = Math.hypot(s.vel.x, s.vel.z);
     let near = null, nd = TALK_R;
     for (const id of Object.keys(CAST)) { const a = this.view.at(id); if (!a.here || CAST[id].bus || (this.rival && this.rival.who === id) || (this.crew && this.crew.some((c) => c.who === id && c.pose))) continue; const r = Math.hypot(a.x - p.x, a.z - p.z); if (r < nd) { nd = r; near = id; } }
-    const r = this.run, wants = near && (r ? r.st.type === 'talk' && r.st.who === near : log.mark(near)), show = near && s.grounded && (wants || !r) && (wants || nd < 5);
+    const r = this.run, wants = near && (r ? r.st.type === 'talk' && r.st.who === near : this.markOf(near)), show = near && s.grounded && (wants || !r) && (wants || nd < 5);
     if (!near || nd > 7) this.armed = true;
     if (r && r.st.type === 'build') {
       const on = s.grounded && !s.grind && inZone(this.world, r.st.zone, p); if (on !== (this.near === BUILD) || (!on && this.near)) { this.near = on ? BUILD : null; const b = el('stTalk'); b.classList.toggle('hide', !on); if (on) b.textContent = `Put the ${kitById(r.st.k).name.toLowerCase()} down`; }
@@ -425,7 +449,7 @@ export class StoryGame {
     if (show && wants && this.armed && nd < NEAR_R && sp < 1.4 && s.bail <= 0) { this.meet(near); return; }
     this.sayT -= dt;
     if (near && nd < 8 && r && r.m.cheer && r.m.cheer[near] && !this.cheered.has(near)) { this.cheered.add(near); this.view.say(near, r.m.cheer[near]); this.blip(near, 2); } else if (near && !wants && nd < 7 && this.sayT < 0) { this.sayT = 22; this.gossip(near); }
-    BOOK.stickers.forEach(([x, z], i) => {
+    if (this.here === 'city') BOOK.stickers.forEach(([x, z], i) => {
       if (Math.abs(x - p.x) > SEE_STICKER || Math.abs(z - p.z) > SEE_STICKER || Math.abs(p.y - this.world.height(x, z)) > 2 || !log.sticker(i)) return;
       const n = log.d.stickers.length, of = BOOK.stickers.length; d.sound.goal(); d.prog.addXp(25); this.gifts(); this.save();
       this.banner(`Sticker ${n} of ${of}`, n === 1 ? 'Five marks on one line. Somebody hid these all over the city.' : n === of ? 'Every last one.' : 'Stuck there twenty years');
@@ -438,8 +462,8 @@ export class StoryGame {
   }
   street(p) {
     let best = null, bd = 16;
-    for (const r of this.town.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / L)), q = Math.hypot(p.x - a.x - (b.x - a.x) * t, p.z - a.z - (b.z - a.z) * t); if (q < bd) { bd = q; best = STREETS[r.id - 900]; } }
-    return best || 'Kickline City';
+    for (const r of this.town.roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / L)), q = Math.hypot(p.x - a.x - (b.x - a.x) * t, p.z - a.z - (b.z - a.z) * t); if (q < bd) { bd = q; best = this.T.street(r); } }
+    return best || this.T.name;
   }
   tickTalk(dt) {
     const t = this.talk; if (!t || this.fading) return; t.t += dt; const L = t.lines[t.i]; if (t.n >= L.text.length) return;
@@ -454,7 +478,7 @@ export class StoryGame {
   }
   // the camera while you talk or watch; false: the game's own
   camera(dt) {
-    const cam = this.d.scene.camera, set = (pos, at, fov, see) => { cam.position.set(...pos); if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.lookAt(...at); this.d.scene.setHeading && this.d.scene.setHeading(Math.atan2(at[0] - pos[0], at[2] - pos[2])); this.d.scene.skater.root.visible = see; this.d.scene.followShadow({ x: at[0], y: 0, z: at[2] }); };
+    const cam = this.d.scene.camera, set = (pos, at, fov, see) => { cam.position.set(...pos); if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); } cam.lookAt(...at); this.d.scene.setHeading && this.d.scene.setHeading(Math.atan2(at[0] - pos[0], at[2] - pos[2])); this.d.scene.skater.root.visible = see; this.d.scene.followShadow({ x: at[0], y: this.T.ground(at[0], at[2]), z: at[2] }); };
     const tall = innerHeight > innerWidth;
     if (this.cine) { const c = this.cine, q = c.shots[Math.min(c.i, c.shots.length - 1)], k = ease(Math.min(1, c.t / q.dur)); set(mix(q.a, q.b, k), mix(q.la, q.lb, k), tall ? 74 : 52, true); return true; }
     if (this.talk) {
@@ -475,7 +499,7 @@ export class StoryGame {
   aim() {
     const { run, log } = this, p = this.d.s().pos, at = (id) => this.view.at(id);
     if (run) { const t = run.target(p, at, this.world); return t && ['trick', 'line', 'score', 'air'].includes(run.st.type) && inZone(this.world, run.st.zone, p) ? null : t; }
-    const m = log.next(); return m ? at(m.giver) : null;
+    const m = log.next(); return m ? at(this.away ? 'bev' : m.giver) : null;
   }
   hud(now = false) {
     this.hudT = 0.1; if (!this.on) return;
@@ -484,7 +508,7 @@ export class StoryGame {
       const st = run.st, left = run.left, pr = run.progress(this.d.fmt), lost = run.losing, tip = lost !== null ? `Too far back! ${Math.ceil(lost)}` : st.tip ? msg(st.tip, this.d.CTL) : st.note || '';
       const chips = st.list ? `<div class="chips">${st.list.map((g, i) => `<i class="${run.got.includes(i) ? 'ok' : ''}">${GROUP_LABEL[g] || g}</i>`).join('')}</div>` : '';
       html = `<small>${run.m.name}<span>${left != null ? this.d.clock(left).slice(0, -1) : st.list ? '' : pr}</span></small><b>${st.text}${left != null && pr && !st.list ? ` <span style="color:var(--dim)">${pr}</span>` : ''}</b>${chips}${tip ? `<p>${tip}</p>` : ''}${left != null ? `<div class="tb${left < 10 ? ' low' : ''}"><i style="transform:scaleX(${(left / st.time).toFixed(3)})"></i></div>` : ''}`; k = run.m.id + run.i;
-    } else if (m) { html = `<small>${log.d.done['new-wheels'] ? 'Next up' : 'Story'}<span>${log.percent(this.ch)}%</span></small><b>${log.d.done['new-wheels'] ? `Find ${CAST[m.giver].name}` : `Skate over to ${CAST[m.giver].name}`}</b><p>${CAST[m.giver].role}</p>`; k = 'next' + m.id; } else {
+    } else if (m && this.away) { html = `<small>Next up<span>${log.percent(this.ch)}%</span></small><b>Take the 24 to ${TOWNS[townOf(m)].name}</b><p>Bev is waiting by the bus</p>`; k = 'over' + m.id; } else if (m) { html = `<small>${log.d.done['new-wheels'] ? 'Next up' : 'Story'}<span>${log.percent(this.ch)}%</span></small><b>${log.d.done['new-wheels'] ? `Find ${CAST[m.giver].name}` : `Skate over to ${CAST[m.giver].name}`}</b><p>${CAST[m.giver].role}</p>`; k = 'next' + m.id; } else {
       const j = this.jobsLeft, n = this.stickersLeft;
       html = `<small>Free roam<span>${log.percent(this.ch)}%</span></small><b>${j || n ? `${j} side jobs, ${n} stickers left` : 'You found everything'}</b><p>Open the map to pick one</p>`; k = 'free';
     }
@@ -515,11 +539,12 @@ export class StoryGame {
   }
   drawMap() {
     const { log } = this, s = this.d.s(), t = this.aim();
-    const streets = this.town.roads.filter((r) => ![905, 915].includes(r.id)).map((r) => { const a = r.pts[0], b = r.pts[r.pts.length - 1], c = (v) => Math.max(-MAP_R, Math.min(MAP_R, v)), up = Math.abs(b.z - a.z) > Math.abs(b.x - a.x), ax = c(a.x), bx = c(b.x), az = c(a.z), bz = c(b.z), k = up ? 0.88 : 0.5; return { name: STREETS[r.id - 900], up, x: up ? a.x : ax + (bx - ax) * k, z: up ? az + (bz - az) * k : a.z }; });
+    const { T } = this, MAP_R = T.half, streets = this.town.roads.filter((r) => !T.unnamed.includes(r.id)).map((r) => { const a = r.pts[0], b = r.pts[r.pts.length - 1], c = (v) => Math.max(-MAP_R, Math.min(MAP_R, v)), up = Math.abs(b.z - a.z) > Math.abs(b.x - a.x), ax = c(a.x), bx = c(b.x), az = c(a.z), bz = c(b.z), k = up ? 0.88 : 0.5; return { name: T.street(r), up, x: up ? a.x : ax + (bx - ax) * k, z: up ? az + (bz - az) * k : a.z }; });
     const mine = this.d.prog.d.pockets, pockets = (this.world.pockets || []).map((p) => ({ bounds: p.bounds, found: !!mine[p.id], own: mine[p.id] === 2 }));
-    drawMap(el('stMapC'), { pockets, world: this.world, town: this.town, streets, stickers: BOOK.stickers, found: log.d.stickers, target: t, me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw },
-      places: this.world.spots.map((q) => ({ id: q.id, name: q.name, bounds: q.bounds, seen: log.d.seen.includes(q.id) })), been: this.been,
-      people: Object.entries(CAST).filter(([id]) => this.view.at(id).here).map(([id, c]) => ({ ...this.view.at(id), name: c.name, color: c.color, mark: !this.run && log.mark(id) })) });
+    el('stMapC').setAttribute('aria-label', 'Map of ' + T.name);
+    drawMap(el('stMapC'), { pockets, half: MAP_R, water: T.water, town: this.town, streets, stickers: BOOK.stickers, found: this.here === 'city' ? log.d.stickers : [], target: t, me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw },
+      places: this.spots.map((q) => ({ id: q.id, name: q.name, bounds: q.bounds, seen: log.d.seen.includes(q.id) })), been: this.been,
+      people: Object.entries(CAST).filter(([id]) => this.view.at(id).here).map(([id, c]) => ({ ...this.view.at(id), name: c.name, color: c.color, mark: !this.run && this.markOf(id) })) });
   }
   side() {
     const { log, run, ch } = this, m = log.next(), row = (cls, dot, b, sp, btn) => `<div class="st-it ${cls}">${dot}<div><b>${b}</b><span>${sp}</span></div>${btn}</div>`, dot = (id) => `<i class="dot" style="background:${CAST[id].color}"></i>`;
@@ -528,14 +553,17 @@ export class StoryGame {
     // going to somebody follows the same rule as the map: only where you've been
     const near = (id) => { const a = this.view.at(id); return this.been.has(a.x, a.z); };
     if (run) out.push(row('main', dot(run.m.giver), run.m.name, run.st.text, '<button class="btn" data-quit type="button">Drop it</button>'));
+    else if (m && this.away) out.push(row('main', dot('bev'), `Take the 24 to ${TOWNS[townOf(m)].name}`, near('bev') ? 'Bev is waiting by the bus' : 'Skate over to Bev: follow the arrow', near('bev') ? '<button class="btn go" data-who="bev" type="button">Go</button>' : ''));
     else if (m) out.push(row('main', dot(m.giver), m.name, near(m.giver) ? `${CAST[m.giver].name} is waiting` : `Skate over to ${CAST[m.giver].name}: follow the arrow`, near(m.giver) ? `<button class="btn go" data-who="${m.giver}" type="button">Go</button>` : ''));
-    // this chapter's jobs first
-    for (const j of log.jobs().sort((a, b) => ch.jobs.includes(b) - ch.jobs.includes(a))) { const md = log.medal(j.id); out.push(row('', `<i class="medal ${md || ''}" style="font-style:normal">${md ? MEDALS.indexOf(md) + 1 : '–'}</i>`, j.name, log.d.best[j.id] ? `Best ${this.d.clock(log.d.best[j.id])}` : `Side job from ${CAST[j.giver].name}`, run ? '' : near(j.giver) ? `<button class="btn" data-job="${j.id}" type="button">Go</button>` : '<span>Skate there first</span>')); }
+    // the 24, any time
+    if (!run && this.bridge && !this.away) out.push(row('', dot('bev'), `The 24 to ${TOWNS[this.other].name}`, 'Bev drives you over the bridge', near('bev') ? '<button class="btn" data-bus type="button">Get on</button>' : '<span>Skate there first</span>'));
+    // the jobs in this town first, and this chapter's before the others
+    const first = (j) => 2 * (townOf(j) === this.here) + ch.jobs.includes(j); for (const j of log.jobs().sort((a, b) => first(b) - first(a))) { const md = log.medal(j.id); out.push(row('', `<i class="medal ${md || ''}" style="font-style:normal">${md ? MEDALS.indexOf(md) + 1 : '–'}</i>`, j.name, log.d.best[j.id] ? `Best ${this.d.clock(log.d.best[j.id])}` : `Side job from ${CAST[j.giver].name}`, run ? '' : townOf(j) !== this.here ? `<span>In ${TOWNS[townOf(j)].name}</span>` : near(j.giver) ? `<button class="btn" data-job="${j.id}" type="button">Go</button>` : '<span>Skate there first</span>')); }
     const locked = BOOK.jobs.length - log.jobs().length; if (locked) out.push(`<p class="sum">${locked} more side jobs open as the story goes on.</p>`);
     el('stSide').innerHTML = out.join('');
   }
   mapTap(e) {
-    const r = el('stMapC').getBoundingClientRect(), z = Math.min(r.width, r.height), x = ((e.clientX - r.left - (r.width - z) / 2) / z) * MAP_R * 2 - MAP_R, y = ((e.clientY - r.top - (r.height - z) / 2) / z) * MAP_R * 2 - MAP_R;
+    const MAP_R = this.T.half, r = el('stMapC').getBoundingClientRect(), z = Math.min(r.width, r.height), x = ((e.clientX - r.left - (r.width - z) / 2) / z) * MAP_R * 2 - MAP_R, y = ((e.clientY - r.top - (r.height - z) / 2) / z) * MAP_R * 2 - MAP_R;
     const s = this.d.s(), been = (a, b) => this.been.has(a, b), say = (n) => { this.note = n; this.side(); };
     if (Math.abs(x) > MAP_R || Math.abs(y) > MAP_R) return;
     if (!canJump(this.run)) return say('Not in the middle of this one. Finish it, or drop it first.');
@@ -547,6 +575,7 @@ export class StoryGame {
     const b = e.target.closest('button'); if (!b || b.hasAttribute('data-close')) return; const shut = () => el('stMap').classList.add('hide'), go = (fn) => { shut(); this.fade(fn); };
     if (b.dataset.who) go(() => { this.armed = false; this.put(this.beside(b.dataset.who, null, 4.6)); });
     if (b.dataset.job) { const j = this.log.find(b.dataset.job); go(() => { this.put(this.beside(j.giver, null, 4)); this.chat(j.giver, [{ who: j.giver, text: j.ask }], () => this.start(j), j); }); }
+    if (b.hasAttribute('data-bus')) go(() => { this.armed = false; this.put(this.beside('bev', null, 4.6)); this.board(); });
     if (b.hasAttribute('data-quit')) { shut(); this.quit(); }
   }
 }

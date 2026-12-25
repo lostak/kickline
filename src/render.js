@@ -2126,7 +2126,7 @@ export class Scene3D {
 
   // A faint glowing fence where the roamable circle ends.
   buildEdge() {
-    const w = this.world;
+    const w = this.world; this.fence = null;
     if (!w.round) return;
     const N = 160, pos = [], uv = [], idx = [];
     for (let i = 0; i <= N; i++) {
@@ -2141,11 +2141,11 @@ export class Scene3D {
     g.setIndex(idx);
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-      uniforms: { c: { value: new THREE.Color(COLORS.lime) } },
+      uniforms: { c: { value: new THREE.Color(COLORS.lime) }, dim: { value: 1 } },
       vertexShader: 'varying vec2 vUv; varying float vFar; void main(){ vUv = uv; vec4 q = modelViewMatrix * vec4(position,1.0); vFar = -q.z; gl_Position = projectionMatrix * q; }',
-      fragmentShader: 'uniform vec3 c; varying vec2 vUv; varying float vFar; void main(){ if (vFar > 130.0) discard; float stripe = step(0.5, fract(vUv.x)); float a = (1.0 - vUv.y) * (0.18 + 0.14 * stripe) * (1.0 - smoothstep(50.0, 130.0, vFar)); gl_FragColor = vec4(c, a); }',
+      fragmentShader: 'uniform vec3 c; uniform float dim; varying vec2 vUv; varying float vFar; void main(){ if (vFar > 70.0) discard; float stripe = step(0.5, fract(vUv.x)); float a = (1.0 - vUv.y) * (0.18 + 0.14 * stripe) * (1.0 - smoothstep(18.0, 70.0, vFar)) * dim; gl_FragColor = vec4(c, a); }',
     });
-    this.L.add(new THREE.Mesh(g, mat));
+    this.L.add(this.fence = new THREE.Mesh(g, mat));
   }
 
   buildGates() {
@@ -2353,7 +2353,7 @@ export class Scene3D {
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
-    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
+    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;

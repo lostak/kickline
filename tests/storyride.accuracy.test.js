@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { createCity } from '../src/citystreets.js';
 import { lineOf, rivalTime } from '../src/story/engine.js';
 import { BOOK, CAST } from '../src/story/book.js';
+import { townOf } from '../src/story/towns.js';
 import { easeOf, tuned } from '../src/story/tune.js';
 import { solidHeights, ride } from './storybot.js';
 
 const { world } = createCity(), h = solidHeights(world);
-for (const m of [...BOOK.missions, ...BOOK.jobs].map((q) => tuned(q, easeOf(q.id)))) for (const [i, st] of m.stages.entries()) {
+for (const m of [...BOOK.missions, ...BOOK.jobs].filter((q) => townOf(q) === 'city').map((q) => tuned(q, easeOf(q.id)))) for (const [i, st] of m.stages.entries()) {
   const pts = st.pts || st.items || (st.to && [[...st.to, st.r]]);
   if (!pts || !(st.time || st.rival) || m.id === 'job-roofs') continue;   // (the roofs need ollies)
   test(`${m.name}: ${st.text}`, () => {

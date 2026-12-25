@@ -609,10 +609,10 @@ async function openMade(town, mode) {
     const build = await town.load(); await turn(); if (off()) return;
     const lite = coarse || settings.quality === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
     const key = 'city:' + town.id, { world, spot, frame, lat, lon, ...geo } = lv; prog.visit(key);
-    level = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
+    const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
     say('Pouring concrete…', 70); await turn();
     await useSigns(lv.signs); if (off()) return;
-    scene.setLevel(level); say('Letting the fog in…', 92); await turn(0); if (off()) return;
+    level = next; scene.setLevel(level); say('Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen) await turn(0); if (off()) return;
     await scene.prepare(); if (off()) return;
     startSpot(level.spot, mode);
     crew.arrived({ key, name: town.name, lat: 0, lon: 0, spot: town.id }, mode); sw.check(6000);
@@ -1849,12 +1849,13 @@ addEventListener('hashchange', fromHash);
 if (storyMod) {
   story = new storyMod.StoryGame({
     five: (id) => fives.pose(id),
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), build: buildFor, building: () => !!maker && maker.on, holding: () => tow && tow.car,
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), build: buildFor, building: () => !!maker && maker.on, travel: () => openStory(), holding: () => tow && tow.car,
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });
 }
-function openStory() { openCity('harbor-plaza', 'story'); story.enter(); }
+// (in the town the story is in; the other one takes a moment to load, and can be called off)
+async function openStory() { const { place } = story.T; await openCity(place, 'story'); if (g.mode === 'story' && !story.on && (level.made || 'harbor-plaza') === place) story.enter(); }
 function storyCard() {
   const box = $('stMenu'); if (!box || !story) return;
   box.innerHTML = story.menuHTML(); $('stStart').onclick = openStory;
