@@ -6,7 +6,7 @@ import { track, at } from '../drive.js';
 import { rounded } from './chalk.js';
 import { atPiece, kitById, read, write } from '../pieces.js';
 import { TOWNS, townOf } from './towns.js';
-import { floodOn } from './flood.js';
+import { floodOn } from '../flood.js';
 
 // ---------- what a step can ask for ----------
 //   talk   { who }                       speak to somebody

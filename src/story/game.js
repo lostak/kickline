@@ -13,8 +13,8 @@ import { StoryLog, Run, Trail, GROUP_LABEL, MEDALS, inZone, offLot } from './eng
 import { kitById, read, write } from '../pieces.js';
 import { EASIER, easeOf, tuned } from './tune.js';
 import { StoryView } from './view.js';
-import { StoryRiver } from './river.js';
-import { roarAt } from './flood.js';
+import { River } from '../river.js';
+import { roarAt } from '../flood.js';
 import { rivers } from '../drytown.js';
 import { linesNow } from './chalk.js';
 import { storySky } from './sky.js';
@@ -166,7 +166,7 @@ export class StoryGame {
     // (a mission that is over leaves its water to run off)
     if (fl) this.ebb = { front, deep }; else if (q || !ebb || (ebb.deep -= dt * 0.7) <= 0) this.ebb = null; else ({ front, deep } = ebb);
     this.view.gate(this.log.has('high-water'), q ? dt : 1); if (!deep && !this.water) return;
-    if (!this.water) this.water = new StoryRiver(this.view.root, rivers()[0]);
+    if (!this.water) this.water = new River(this.view.root, rivers()[0]);
     const S = this.d.scene; this.water.set(dt, front, deep, S.scene.fog && S.scene.fog.color, this.mood === 'night' ? 0 : 1 - S.weather.grey); this.d.sound.water(!deep ? 0 : fl ? roarAt(p.z - front) : 0.35);
   }
 

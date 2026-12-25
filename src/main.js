@@ -29,6 +29,8 @@ import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { OwnView } from './ownview.js';
 import { RaceView, turnTo } from './raceview.js';
+import { raceFront, wetRace } from './outrun.js';
+import { RiverRun } from './riverrun.js';
 import { TagView } from './tagview.js';
 import { TAG, nearest, safe } from './net/tag.js';
 import { leftOf, mmss } from './net/keep.js';
@@ -269,7 +271,7 @@ function paintOwned() {
 const raceView = new RaceView(scene.scene), raceHud = $('raceHud'), race = { id: null, txt: '' };
 function raceTick() {
   const p = crew.party, r = p && p.round, on = !!r && r.mode === 'race' && !!r.route && !r.ended && g.view === 'play' && level && p.place && p.at === p.place.seq, h = (x, z) => level.world.height(x, z);
-  if (!on) { if (race.id) { race.id = null; raceView.set(null); raceHud.classList.add('hide'); } return; }
+  race.wet = null; if (!on) { if (race.id) { race.id = null; raceView.set(null); raceHud.classList.add('hide'); } return; }
   const wait = r.start - p.now(), fresh = race.id !== r.id;
   if (fresh) { race.id = r.id; race.txt = ''; race.said = 0; raceHud.classList.remove('hide'); if (g.replay) stopReplay(); }
   // (a phone that was busy all through the countdown, or came in late, still starts from the line)
@@ -278,10 +280,11 @@ function raceTick() {
     if (fresh || Math.hypot(s.pos.x - to.x, s.pos.z - to.z) > 0.5) { combo.bail(); s.walk = null; s.powerslide = null; placeSkater(level.world, s, { ...to, speed: 0 }); chase.reset(); prevPose = stillView = null; }
     if (wait > 0) { s.vel.x = s.vel.z = 0; const n = Math.ceil(wait / 1000); if (n !== race.said && n <= 3) sound.gate(); race.said = n; }
   }
-  const last = r.route.length - 1, down = !isLoop(r.route), end = down ? 'Finish' : 'Home', n = p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`${down ? 'Down' : 'Home'} in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
-  const done = raceRead(p.mine.race).n; raceView.set(r.route, done, h);
-  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, ${!down ? 'back to here' : (level.geo && level.geo.course && level.geo.course.words) || 'all the way down the hill'}</span>`; else if (done >= last) txt = `<b>${end}</b><span>Waiting for the others</span>`; else {
-    const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? end : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>`;
+  const last = r.route.length - 1, down = !isLoop(r.route), end = down ? 'Finish' : 'Home', out = race.out === r.id, n = out ? 0 : p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`${down ? 'Down' : 'Home'} in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
+  const done = raceRead(p.mine.race).n, wet = wetRace(p.place, r.route); raceView.set(r.route, out ? last : done, h);
+  if (wet) race.wet = { front: raceFront(-wait), racing: wait <= 0 && done < last && !out };
+  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, ${wet ? 'and the river right behind you' : !down ? 'back to here' : (level.geo && level.geo.course && level.geo.course.words) || 'all the way down the hill'}</span>`; else if (done >= last) txt = `<b>${end}</b><span>Waiting for the others</span>`; else if (out) txt = `<span>The river got you at ring ${done + 1}. Watch the others</span>`; else {
+    const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? end : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>${wet ? `<span>The river is ${Math.max(0, Math.round((s.pos.z - race.wet.front) / 2) * 2)} m behind you</span>` : ''}`;
   }
   if (txt !== race.txt) raceHud.innerHTML = race.txt = txt;
 }
@@ -668,7 +671,7 @@ function startSpot(sp, mode) {
   renderGoals();
   toolSheet(false);
   $('feed').innerHTML = '';
-  g.view = 'play'; appPlaying(true);
+  g.view = 'play'; appPlaying(true); river.open(mode === 'free' ? level : null);
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
@@ -677,7 +680,7 @@ function startSpot(sp, mode) {
   if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
-function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (level) startSpot(level.spot, g.mode); }
+function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (river.again()) return; if (level) startSpot(level.spot, g.mode); }
 
 function saveBest() {
   if (!level || !level.spot || g.mode === 'daily' || g.mode === 'story' || !combo) return;
@@ -844,7 +847,7 @@ function banked(res) {
   while (f.children.length > 4) f.lastChild.remove();
   if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
   parkGoal({ kind: 'bank', count: res.count });
-  noteLine(res); maker.landed(res.value); liner.bank(res);
+  noteLine(res); river.bank(res.value); maker.landed(res.value); liner.bank(res);
   if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
@@ -1160,6 +1163,16 @@ function goBack() {
 }
 // ---------------- build your own spot (make.js) ----------------
 let maker = null, liner = null;
+// outrun the river, in Dry Fork (riverrun.js)
+const river = new RiverRun({
+  $, store, toast, sound, s: () => s, root: () => scene.scene, air: () => ({ haze: scene.scene.fog && scene.scene.fog.color, clear: scene.mood === 'night' ? 0 : 1 - scene.weather.grey }),
+  can: () => { const r = crew.party && crew.party.roundState(); return liner.can() || (liner.run ? 'Finish the line first' : g.replay || watch.on ? 'Not right now' : r && r.phase !== 'over' ? 'Not during a round' : ''); },
+  put: (at) => { toolSheet(false); if (tow) letGo(); stopReplay(); firstTip = false; putAt(at); },
+  hold: (at) => { if (Math.hypot(s.pos.x - at.x, s.pos.z - at.z) > 0.5) putAt(at); s.vel.x = s.vel.z = 0; },
+  soak: () => { sound.splash(); scene.splash(s.pos); chase.kick(4, true); if (s.walk) combo.bail(); else handle(knock(s, 'The river got you', { x: 0, z: 6 })); },
+  dry: (at) => { const to = landing(level.world, at.x, at.z, { yaw: at.yaw, reach: 6 }); if (to) putAt(to, !!s.walk); },
+  beat: (n) => { prog.best('riverStage', n); saveProgress(); syncProgress(); },
+});
 // where cars drive: within 1.9 m of the middle of a lane
 function carLanes() {
   if (!cars || !cars.net) return null; const G = new Set(), key = (x, z) => Math.floor(x) + ',' + Math.floor(z);
@@ -1373,7 +1386,7 @@ $('tMore').onclick = () => toolSheet(!$('tools').classList.contains('more'));
 $('toolMore').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !KEEP_OPEN.includes(b.id)) toolSheet(false); });
 addEventListener('pointerdown', (e) => { if (!e.target.closest || !e.target.closest('#tools')) toolSheet(false); }, true);
 $('hCenter').addEventListener('click', () => { if (isTouch) goalCard.tap(performance.now()); });
-$('tCrew').onclick = () => crew.open();
+$('tCrew').onclick = () => crew.open(); $('tRiver').onclick = () => { toolSheet(false); river.start(); }; $('riverChip').onclick = () => river.start();
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
 $('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; const url = placeLink(); copy(url, b, { title: 'Kickline', text: `Skate ${level.spot.name || 'this spot'} with me on Kickline`, url }); };
@@ -1967,7 +1980,7 @@ function frame(now) {
     if (!crew.session && (crew.extra || liner.drawn)) scene.updateGhosts(crew.extra ? [crew.extra] : [], still ? 0 : dt, level.world); liner.drawn = !!crew.extra;
     if (crew.session && crew.session.friends && !liner.can()) crew.session.shareLine(liner.mine());
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
-    raceTick(); tagTick(); keepTick(); riderEdges(now);
+    raceTick(); tagTick(); keepTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;
@@ -2001,4 +2014,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { river, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };

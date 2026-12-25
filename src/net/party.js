@@ -13,6 +13,7 @@
 //   skate  { round, n, k, kind, trick }                a go in a Game of S.K.A.T.E. (skate.js), to the leader, who keeps the game
 import { makeInvite } from './session.js';
 import { claim, mergeClaims, owners, spotsOf } from './own.js';
+import { RACE_DRY, wetRace } from '../outrun.js';
 import { newKeep, heard, cleanKeep, leftOf } from './keep.js';
 import { TAG, TAG_MIN, newTag, passTag, laterTag, cleanTag, canTag, freeFor, nearest } from './tag.js';
 import { RACE, cleanRoute, cleanScore, raceRead, raceScore, through } from './race.js';
@@ -28,7 +29,7 @@ export const MODES = {
   air: { name: 'Big air', short: 'Big air', desc: 'Your highest single air, in meters above where you took off.', unit: 'm' },
   skate: { name: 'Game of S.K.A.T.E.', short: 'S.K.A.T.E.', desc: 'One sets a trick, everyone else has to land the same one. Miss and take a letter. Last one in wins.', unit: 'letters' },
   own: { name: 'Own the spot', short: 'Own the spot', desc: 'Grind something in a line and bank it: it turns your color. Somebody banks a bigger line on it, and it\'s theirs. Most spots wins.', unit: 'spots' },
-  race: { name: 'Race', short: 'Race', desc: 'Everyone from one line, through the rings around the park and home again, or straight down the streets where there is a hill. First one through them all wins. A new way every time.', unit: 'rings' },
+  race: { name: 'Race', short: 'Race', desc: 'Everyone from one line, through the rings around the park and home again, or straight down the streets where there is a hill. First one through them all wins. A new way every time. Down the river in Dry Fork, the water comes too.', unit: 'rings' },
   tag: { name: 'Tag', short: 'Tag', desc: 'One of you is it, and pushes a little faster. Touch somebody and it\'s them. Nobody can be tagged on a rail. Longest free wins.', unit: 's' },
   keep: { name: 'Keep it alive', short: 'Keep it alive', desc: 'All of you against one clock. Every line anybody banks puts time back on it, a slam takes 2 seconds off, and it gets harder. How long can you last?', unit: 's' },
   slam: { name: 'Slam contest', short: 'Slams', desc: 'Bail on purpose. The hardest slam (fastest when it went wrong) wins.', unit: 'km/h' },
@@ -363,7 +364,10 @@ export class Party {
   // leader: once the first is home the others get a while, and nobody waits for riders who are all home
   raceBeat(now) {
     const r = this.round; if (!this.isLeader || !r || r.ended || r.mode !== 'race' || now < r.start) return;
-    const all = this.results('race').filter((x) => !x.gone && (x.value > 0 || (this.members().find((m) => m.id === x.id) || {}).at === (this.place || {}).seq)), home = all.filter((x) => raceRead(x.value).n >= r.route.length - 1); if (!home.length) return;
+    const all = this.results('race').filter((x) => !x.gone && (x.value > 0 || (this.members().find((m) => m.id === x.id) || {}).at === (this.place || {}).seq)), home = all.filter((x) => raceRead(x.value).n >= r.route.length - 1);
+    // (the river has been all the way down: whoever isn't home is wet)
+    if (wetRace(this.place, r.route) && now >= r.start + RACE_DRY && (r.end == null || r.end > now)) { r.end = now; return this.bump({ round: this.wireRound() }); }
+    if (!home.length) return;
     const last = Math.max(...home.map((x) => raceRead(x.value).ms)), end = home.length === all.length ? now : r.start + Math.min(...home.map((x) => raceRead(x.value).ms)) + RACE.wait;
     if (r.end == null || end < r.end - 500) { r.end = Math.max(end, r.start + last); this.bump({ round: this.wireRound() }); }
   }

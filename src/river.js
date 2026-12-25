@@ -2,7 +2,7 @@
 // and where the front is t seconds into a mission that has a `flood`. One flat strip a few meters at a time from bank to
 // bank, moved along by the front: 2,000 triangles in one draw, and none at all while the river is dry.
 // The numbers are in flood.js.
-import * as THREE from '../../vendor/three.module.min.js';
+import * as THREE from '../vendor/three.module.min.js';
 import { BORE, depthAt, reach } from './flood.js';
 
 // brown water with everything in it that lay in the river: slow clouds of silt, the light on its ripples, laces of foam
@@ -17,7 +17,7 @@ function water() {
 }
 
 const BLUE = new THREE.Color('#4f7fb8');
-export class StoryRiver {
+export class River {
   // w: the river (drytown.js rivers()[0]); its line runs with z, a point every few meters
   constructor(root, w) {
     this.w = w; const { step, cols } = BORE, z0 = w.line[0].z, z1 = w.line.at(-1).z, n = this.n = Math.ceil((z1 - z0) / step) + 1; this.rows = [];
@@ -32,6 +32,7 @@ export class StoryRiver {
     };
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false; root.add(this.mesh); this.t = 0;
   }
+  dispose() { this.mesh.removeFromParent(); this.geo.dispose(); this.mesh.material.map.dispose(); this.mesh.material.dispose(); }
   // front: z it has got to (Infinity: it fills the river); level: m deep, 0 for none
   // haze: the color of the air; clear: how much blue sky there is over it, 0 to 1
   set(dt, front, level, haze = null, clear = 0) {

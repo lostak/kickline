@@ -1,4 +1,4 @@
-// Chapter Eleven, High Water (src/story/chapter11.js, flood.js, river.js, towns.js): a third town on the 24. Everybody in Dry
+// Chapter Eleven, High Water (src/story/chapter11.js and towns.js, src/flood.js and river.js): a third town on the 24. Everybody in Dry
 // Fork stands where there is room, every ride there can be done by a plain rider with the game's own physics and isn't given
 // away, the river that comes after you is where it is drawn, reaches as far up the banks as it is deep, and can be outrun.
 import test from 'node:test';
@@ -9,7 +9,7 @@ import { createSkater, step, emptyInput, wrapAngle } from '../src/physics.js';
 import { HILL } from '../src/hill.js';
 import { Run, StoryLog, cleanSave, inZone, lineOf, medalFor, rivalTime, zoneAt } from '../src/story/engine.js';
 import { BOOK, CAST, CHAPTERS } from '../src/story/book.js';
-import { BORE, RUSH, depthAt, floodOn, reach, roarAt } from '../src/story/flood.js';
+import { BORE, RUSH, depthAt, floodOn, reach, roarAt } from '../src/flood.js';
 import { EASIER, tuned } from '../src/story/tune.js';
 import { COACH, DRY_SPOTS, OVER, TOWNS, dryAt, dryMap, stopsFrom, townOf } from '../src/story/towns.js';
 import { Been } from '../src/story/been.js';

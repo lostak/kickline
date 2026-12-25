@@ -30,6 +30,8 @@ export const ACHIEVEMENTS = [
   A('doubles-1', 'In Sync', 'Doubles: land a trick next to a friend as they land theirs.', 'doubles', 1, 200),
   A('hill-1', 'Hill Bomber', 'A Hill Bomb of 10 meters down or more.', 'hillDrop', 10, 250),
   A('hill-60', 'Terminal', 'Reach 60 km/h on a hill, and get to the bottom of it.', 'hillTop', 60, 900),
+  A('river-1', 'High and Dry', 'Outrun the river in Dry Fork, all the way down.', 'riverStage', 1, 250),
+  A('river-5', 'Flood Stage', 'Beat stage 5 of outrunning the river.', 'riverStage', 5, 900),
   A('fives-1', 'Up High', 'High five a friend: roll past them, close.', 'fives', 1, 150),
   A('fives-100', 'Hand Stings', 'High five friends 100 times.', 'fives', 100, 900),
   A('doubles-50', 'Mirror Image', 'Land 50 doubles.', 'doubles', 50, 900),
@@ -157,7 +159,7 @@ export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie:
 export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
 const COUNTERS = ['fives', 'doubles', 'flats', 'spotBeaten', 'lineBeaten', 'distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'built', 'combos', 'points', 'overs', 'cars'];
-const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop'];
+const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive', 'hillDrop', 'hillTop', 'riverStage'];
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
