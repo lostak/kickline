@@ -1,7 +1,7 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
 import { CURB, findCurb } from './curb.js';
-import { hillStep, tucks, windOf } from './hill.js';
+import { crests, hillStep, tucks, windOf } from './hill.js';
 import { NATAS, POST_ID, postNear, postPull, startRate, startSide, natasName } from './natas.js';
 import { FLAT, flatMove, poseNamed } from './flatland.js';
 import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS, HIPPIE_OVER } from './tricks.js';
@@ -319,6 +319,7 @@ function moveGrounded(world, s, n, dt, ev) {
     takeoff(world, s, ev, false);
     return;
   }
+  if (crests(world, s, G * (s.grav || 1))) { s.pos = v3(nx, Math.max(h, predY), nz); takeoff(world, s, ev, false); s.pos.y += 0.01; return; }     // over the brow of a hill (hill.js)
   const bump = h - s.pos.y > 0.08 && h - predY > 0.1;
   s.pos = v3(nx, h, nz);
   const n2 = rideNormal(world, nx, nz);

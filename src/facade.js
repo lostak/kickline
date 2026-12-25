@@ -224,11 +224,27 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
         put(ground - foot, ground + LOBBY_H, ground, ROW.lobby, by, LOBBY_H, n, 1, no | FLAG.ground | (door !== 255 ? FLAG.door : 0), door !== 255 ? n >> 1 : 255);
         put(ground + LOBBY_H, top, ground + LOBBY_H, look.row, bay, up.floor, bays, up.n, no);
       } else if (split) put(ground + SHOP_H, top, ground + SHOP_H, look.row, bay, up.floor, bays, up.n, no);
-      else if (!front) put(ground - foot, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0), door);
+      else if (!front) {
+        // (on a slope the floors start at the front door, gradeOf: under them is plain wall)
+        const low = foot > 1.2 ? 0 : foot; if (!low) put(ground - foot, ground, ground, look.row, bay, up.floor, bays, 1, FLAG.blank);
+        put(ground - low, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0), door);
+      }
       at += e.l;
     }
   }
   return { ring, edges: E, quads, units, floors: up.n, floor: up.floor, base };
+}
+
+// How far over its lowest corner a house on a slope has its ground floor: level with the sidewalk before its front wall,
+// or the lower windows and the door would be under the street. Never so far that less than STOREY is left standing over it.
+export const STOREY = 3.4;
+export function gradeOf(ring, h, street, base) {
+  let low = Infinity, sum = 0, wide = 0; for (const p of ring) low = Math.min(low, base(p.x, p.z));
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], c = ring[(i + 1) % ring.length], dx = c.x - a.x, dz = c.z - a.z, l = Math.hypot(dx, dz) || 1, mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 }, e = { nx: -dz / l, nz: dx / l };
+    if (street(mid, e)) { sum += l * base(mid.x + e.nx * 1.2, mid.z + e.nz * 1.2); wide += l; }
+  }
+  const up = wide ? Math.min(sum / wide - low, h - STOREY) : 0; return up > 0.45 ? up : 0;
 }
 
 // Which walls stand against a neighbour (no windows there), and which look onto a street. Both answer (mid, wall).

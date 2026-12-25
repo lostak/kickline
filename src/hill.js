@@ -20,6 +20,17 @@ export const tucks = (s, inp, speed, ny) => !!s.hill && !!inp.push && !inp.ollie
 export const windOf = (tuck) => (tuck ? HILL.air : HILL.wind);
 export const hillPoints = (drop, top) => Math.min(4000, Math.round((200 + 60 * drop) * Math.max(0.8, Math.min(1.8, top / 12)) / 10) * 10);
 
+// Fast over the brow of a hill (or out of a level crossing into the next block) the street drops away quicker than you can
+// fall: then you are in the air, as on the real ones. Looked for a quarter of a second ahead, so that a dip in the road or
+// the grain of a map's heights is ridden over: the ground has to stay under your flight all that way, clear of it at the end.
+export const CREST = { from: 12, at: [0.08, 0.16, 0.25], clear: 0.2 };
+export function crests(world, s, g) {
+  if (!s.hill || s.manual || s.powerslide || s.vertAir) return false;
+  const v = Math.hypot(s.vel.x, s.vel.z); if (v < CREST.from) return false;
+  for (const t of CREST.at) { const y = s.pos.y + s.vel.y * t - 0.5 * g * t * t - (t === CREST.at.at(-1) ? CREST.clear : 0); if (world.height(s.pos.x + s.vel.x * t, s.pos.z + s.vel.z * t) > y) return false; }
+  return true;
+}
+
 // after every physics step. ev: a `hill` once it is over, { name, drop, top, time, pts }. -> true if the shakes just threw you
 export function hillStep(s, inp, dt, ev) {
   const v = Math.hypot(s.vel.x, s.vel.z), y = s.pos.y; let h = s.hill;
