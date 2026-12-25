@@ -10,6 +10,7 @@ import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import { Weather, WET, rainMesh } from './rain.js';
+import { Rainbow, bowOf } from './rainbow.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
@@ -837,6 +838,10 @@ export class Scene3D {
     WET.k.value.set(W.wet, W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain !== was) this.greyOver();
     if (W.rain > 0.01 && !this.rainFall) { this.rainFall = rainMesh(this.settings.quality); this.scene.add(this.rainFall); }
     if (this.rainFall) this.rainFall.visible = W.rain > 0.01;
+    // the sun out over wet streets (w.bow: there is to be one, whatever the ground is like)
+    const u = this.sky.material.uniforms, k = W.wet > 0 || w.bow ? bowOf({ sun: u.sunDir && u.sunDir.value, wet: Math.max(W.wet, w.bow || 0), rain: W.rain, grey: W.grey, dark: this.clearSky ? this.clearSky.stars : 0 }) : 0;
+    if (k > 0.01 && !this.rainbow) { this.rainbow = new Rainbow(); this.scene.add(this.rainbow.mesh); }
+    if (this.rainbow) this.rainbow.set(k, u.sunDir.value);
   }
 
   // a light of its own for a while (a story at night), whatever the city is set to; null: back to that
@@ -3054,6 +3059,7 @@ function deckPattern(kind, color) {
   x.fillStyle = color; x.fillRect(0, 0, 32, 128);
   x.fillStyle = 'rgba(0,0,0,.75)';
   if (kind === 'checker') for (let i = 0; i < 4; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) x.fillRect(i * 8, j * 8, 8, 8);
+  if (kind === 'six') ['#e0301e', '#ff7a2e', '#ffd23f', '#35b257', '#2f7dff', '#8b4fd6'].forEach((q, i) => { x.fillStyle = q; x.fillRect(0, Math.round(i * 128 / 6), 32, 22); });
   if (kind === 'stripes') for (let j = 0; j < 128; j += 16) x.fillRect(0, j, 32, 6);
   if (kind === 'flame') { x.fillStyle = '#ffd84d'; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(i * 6, 128); x.quadraticCurveTo(i * 6 + 8, 70 - i * 4, i * 6 + 3, 40 + (i % 3) * 10); x.quadraticCurveTo(i * 6 + 6, 90, i * 6 + 6, 128); x.fill(); } }
   if (kind === 'globe') { x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.arc(16, 64, 13, 0, Math.PI * 2); x.moveTo(3, 64); x.lineTo(29, 64); x.ellipse(16, 64, 6, 13, 0, 0, Math.PI * 2); x.stroke(); }

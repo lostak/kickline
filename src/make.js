@@ -8,7 +8,7 @@ export const KEEP_PLACES = 60;            // places with something of yours on t
 const SPEED = 6.5, SOON = 700;            // m/s the piece moves at a full stick; ms before a friend's piece that would be under you is tried again
 
 export class Maker {
-  // o: { $, store, scene, toast, say, level(), s(), session(), me(), hidden(), road(), made(k), changed() }
+  // o: { $, store, scene, toast, say, level(), s(), session(), me(), hidden(), tale(), road(), made(k), changed() }: tale() is what the story has standing here, as text
   constructor(o) {
     Object.assign(this, o); this.on = false; this.mine = []; this.at = null; this.k = KIT[0].id; this.yard = null; this.sig = ''; this.v = 0; this.view = { yaw: 0, tilt: 0.5 }; this.gift = null; this.retry = 0; this.why = '';
     this.wire();
@@ -25,43 +25,44 @@ export class Maker {
     if (this.lev !== L) { this.lev = L; this.yard = new Yard(L.world); this.sig = ''; this.mine = read(this.all()[this.key()]); this.drawn = 0; this.v++; if (this.on) this.close(); this.scene().setPieces([]); }
     if (this.gift && this.gift.key === this.key()) { const more = read(this.gift.text), n = this.mine.length; this.mine = together([['a', this.mine], ['b', more]]).slice(0, MAX); this.gift = null; this.v++; if (this.mine.length > n) this.toast(`${more.length} ${more.length === 1 ? 'piece' : 'pieces'} built here. Have a go`, 'good', 2600); }
     const ses = this.session(), hide = this.hidden(); if (ses && ses.shareBuild) ses.shareBuild(hide ? ses.buildText : this.text());
-    const sig = `${hide}|${this.v}|${ses ? ses.buildV : ''}|${!!(L.geo && L.geo.settled)}`;
+    const tale = (hide && this.tale && this.tale()) || '', sig = `${hide}|${this.v}|${ses ? ses.buildV : ''}|${!!(L.geo && L.geo.settled)}|${tale}`;
     if (sig === this.sig && !(this.retry && now > this.retry)) return;
     // (the sidewalks came in after the pieces: stand them on those)
     const again = this.sig && this.sig.split('|')[3] !== sig.split('|')[3]; this.sig = sig; this.retry = 0;
-    let list = hide ? [] : together([[this.me(), this.mine], ...(ses ? [...ses.builds].map(([id, t]) => [id, read(t)]) : [])]);
+    let list = hide ? read(tale) : together([[this.me(), this.mine], ...(ses ? [...ses.builds].map(([id, t]) => [id, read(t)]) : [])]);
     const s = this.s(), up = new Set(this.yard.up.map((u) => u.key)), own = new Set(this.mine.map(writeOne));
     if (s) list = list.filter((p) => { const k = writeOne(p); if (own.has(k) || up.has(k) || offPiece(p, s.pos.x, s.pos.z) > 0.7) return true; this.retry = now + SOON; return false; });
     if (this.yard.set(list, again)) { this.scene().setPieces(this.yard.up); this.changed(this.yard); }
   }
 
-  open(heading) {
-    const s = this.s(), L = this.level(); if (this.on || !L) return; this.on = true; document.body.classList.add('making'); this.$('make').classList.remove('hide');
+  // job: one piece to put down for somebody else, { k, title, tip, ok(p): '' or why not, done(p) }. It isn't yours, and there is nothing to choose
+  open(heading, job = null) {
+    const s = this.s(), L = this.level(); if (this.on || !L) return; this.on = true; this.job = job; if (job) this.k = job.k; document.body.classList.add('making'); this.$('make').classList.toggle('job', !!job); this.$('make').querySelector('b').textContent = job ? job.title : 'Build'; this.$('mkDone').textContent = job ? 'Not now' : 'Skate it'; this.$('make').classList.remove('hide');
     this.view.yaw = heading; this.at = { x: s.pos.x + Math.sin(heading) * 6, z: s.pos.z + Math.cos(heading) * 6, yaw: s.yaw }; this.cam = null; this.roads = this.road(); this.kit();
     // it starts where there is room for it: ahead of you, or as near that as can be
-    search: for (const far of [6, 4.5, 8, 11]) for (const a of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2, 3.1]) { const x = s.pos.x + Math.sin(heading + a) * far, z = s.pos.z + Math.cos(heading + a) * far; if (!whyNot(L.world, snap({ k: this.k, x, z, yaw: s.yaw }), { rider: s.pos, road: this.roads })) { this.at.x = x; this.at.z = z; break search; } }
+    search: for (const far of [6, 4.5, 8, 11]) for (const a of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2, 3.1]) { const x = s.pos.x + Math.sin(heading + a) * far, z = s.pos.z + Math.cos(heading + a) * far; if (!whyNot(L.world, snap({ k: this.k, x, z, yaw: s.yaw }), { rider: s.pos, road: this.roads }) && !(job && job.ok({ x, z }))) { this.at.x = x; this.at.z = z; break search; } }
     this.look(true);
   }
-  close() { if (!this.on) return; this.on = false; this.scene().ghostPiece(null); document.body.classList.remove('making'); this.$('make').classList.add('hide'); this.lastLook = ''; }
+  close() { if (!this.on) return; this.on = false; this.scene().ghostPiece(null); document.body.classList.remove('making'); this.$('make').classList.add('hide'); this.lastLook = ''; this.job = null; }
   piece() { return snap({ k: this.k, x: this.at.x, z: this.at.z, yaw: this.at.yaw }); }
   // one of mine that the piece in your hand is on top of: the last put down first
   under() { const p = this.piece(); for (let i = this.mine.length - 1; i >= 0; i--) if (offPiece(this.mine[i], p.x, p.z) < 0.3) return i; return -1; }
   look(force = false) {
     const p = this.piece(), k = writeOne(p) + this.v; if (!force && k === this.lastLook) return; this.lastLook = k;
-    const W = this.level().world, s = this.s(); this.why = whyNot(W, p, { rider: { x: s.pos.x, z: s.pos.z }, road: this.roads, mine: this.mine.length, all: this.yard.up.length }); const i = this.under();
+    const W = this.level().world, s = this.s(); this.why = whyNot(W, p, { rider: { x: s.pos.x, z: s.pos.z }, road: this.roads, mine: this.job ? 0 : this.mine.length, all: this.yard.up.length }) || (this.job ? this.job.ok(p) : ''); const i = this.job ? -1 : this.under();
     this.scene().ghostPiece(p, footing(W, p).lift, !this.why);
-    const b = this.$('mkPut'); b.disabled = !!this.why; b.textContent = this.why || 'Put it here'; this.$('mkTake').classList.toggle('hide', i < 0); this.$('mkN').textContent = `${this.mine.length} of ${MAX}`; this.$('mkClear').classList.toggle('hide', !this.mine.length); this.$('mkShare').classList.toggle('none', !this.mine.length);
+    const b = this.$('mkPut'); b.disabled = !!this.why; b.textContent = this.why || 'Put it here'; this.$('mkTake').classList.toggle('hide', i < 0); this.$('mkN').textContent = this.job ? '' : `${this.mine.length} of ${MAX}`; this.$('mkClear').classList.toggle('hide', !!this.job || !this.mine.length); this.$('mkShare').classList.toggle('none', !!this.job || !this.mine.length);
   }
   put() {
-    this.look(true); if (this.why) return; const p = this.piece(); this.mine.push(p); this.save(); this.made(p.k); this.tick(performance.now());
+    this.look(true); if (this.why) return; const p = this.piece(); if (this.job) { const { done } = this.job; this.close(); done(p); return; } this.mine.push(p); this.save(); this.made(p.k); this.tick(performance.now());
     // the next one a step on: a row of ledges is a row of taps, and quarter pipes stand side by side
     const [a, b, c, d] = kitById(p.k).size, side = p.k === 'quarter', [x, z] = atPiece(p, side ? 0 : Math.ceil((b - a) / SNAP) * SNAP, side ? Math.ceil((d - c) / SNAP) * SNAP : 0), q = snap({ ...p, x, z });
     if (!whyNot(this.level().world, q, { road: this.roads })) { this.at.x = q.x; this.at.z = q.z; } this.look(true);
   }
-  take() { const i = this.under(); if (i < 0) return; const [p] = this.mine.splice(i, 1); this.k = p.k; this.at = { x: p.x, z: p.z, yaw: p.yaw }; this.save(); this.tick(performance.now()); this.kit(); this.look(true); }
+  take() { if (this.job) return; const i = this.under(); if (i < 0) return; const [p] = this.mine.splice(i, 1); this.k = p.k; this.at = { x: p.x, z: p.z, yaw: p.yaw }; this.save(); this.tick(performance.now()); this.kit(); this.look(true); }
   clear() { const b = this.$('mkClear'); if (!this.sure) { this.sure = setTimeout(() => { this.sure = 0; b.textContent = 'Clear'; }, 2500); b.textContent = 'Sure?'; return; } clearTimeout(this.sure); this.sure = 0; b.textContent = 'Clear'; this.mine = []; this.save(); this.tick(performance.now()); this.look(true); }
   turn(d) { const T = (Math.PI * 2) / TURNS; this.at.yaw = (Math.round(this.at.yaw / T) + d) * T; this.look(); }
-  pick(k) { if (!kitById(k)) return; this.k = k; this.kit(); this.look(true); }
+  pick(k) { if (!kitById(k) || (this.job && k !== this.job.k)) return; this.k = k; this.kit(); this.look(true); }
   step(d) { const i = KIT.findIndex((q) => q.id === this.k); this.pick(KIT[(i + d + KIT.length) % KIT.length].id); }
 
   // the camera: behind and above the piece; mv: { x, y } the stick, -1 to 1, y away from you

@@ -20,7 +20,7 @@ test('the codes a weather service sends: rain is rain, snow and fog are only gre
 test('what it should be: the setting first, then the place, then a shower now and then in the city, and never over a story', () => {
   const dry = { rain: 0, grey: 0 }; assert.deepEqual(wanted({ how: 'clear', live: { code: 65, cloud: 100 } }), dry); assert.ok(wanted({ how: 'rain', live: { code: 0, cloud: 0 } }).rain > 0.5); assert.deepEqual(wanted({}), dry, 'not known: clear');
   assert.deepEqual(wanted({ live: { code: 63, cloud: 90 } }), { rain: 0.8, grey: 1 }); assert.deepEqual(wanted({ at: 400 }), dry, 'a real place never gets the city\'s showers');
-  let rain = 0, start = null; for (let t = 0; t < RAIN.first + RAIN.every; t++) { const w = wanted({ city: true, at: t }); if (w.rain) { rain++; start = start ?? t; assert.equal(w.grey, 1, 'never out of a clear sky'); } assert.deepEqual(wanted({ city: true, at: t, calm: true }), dry); }
+  let rain = 0, start = null; for (let t = 0; t < RAIN.first + RAIN.every; t++) { const w = wanted({ city: true, at: t }); if (w.rain) { rain++; start = start ?? t; assert.equal(w.grey, 1, 'never out of a clear sky'); } }
   assert.ok(Math.abs(rain - RAIN.long) <= 1 && start > 240, `${rain} s from ${start}`); assert.ok(wanted({ city: true, at: start + RAIN.every }).rain > 0, 'and again'); assert.ok(rain / RAIN.every < 0.25, 'dry most of the time');
 });
 

@@ -24,11 +24,11 @@ export function greyOf(code, cover) {
   if (rainOf(code) > 0) return 1; if (code === 45 || code === 48 || (code >= 71 && code <= 77) || code === 85 || code === 86) return 0.9;
   return Math.max(0, Math.min(0.85, (cover - 55) / 45));
 }
-/** What the weather should be: { rain, grey }. how: the setting; at: s since you got here; live: { code, cloud } of a real place, null if not known; city: Kickline City; calm: no showers (a story is on). */
-export function wanted({ how = 'live', at = 0, live = null, city = false, calm = false } = {}) {
+/** What the weather should be: { rain, grey }. how: the setting; at: s since you got here; live: { code, cloud } of a real place, null if not known; city: Kickline City; */
+export function wanted({ how = 'live', at = 0, live = null, city = false } = {}) {
   if (how === 'rain') return { rain: 0.85, grey: 1 }; if (how === 'clear') return { rain: 0, grey: 0 };
   if (!city) return live ? { rain: rainOf(live.code), grey: greyOf(live.code, live.cloud) } : { rain: 0, grey: 0 };
-  const t = at - RAIN.first; if (calm || t < 0) return { rain: 0, grey: 0 };
+  const t = at - RAIN.first; if (t < 0) return { rain: 0, grey: 0 };
   // (the sky goes grey first, and clears after)
   const u = t % RAIN.every; return { rain: u > 25 && u < 25 + RAIN.long ? 0.55 + 0.45 * Math.sin(((u - 25) / RAIN.long) * Math.PI) : 0, grey: u < 45 + RAIN.long ? 1 : 0 };
 }

@@ -6,6 +6,7 @@ import { spotGeometry, SURF } from './spotview.js';
 import { shapeOf, atPiece, angOf } from './pieces.js';
 
 const POLE = [0.92, 0.55, 0.05], CHROME = [0.62, 0.64, 0.68], PLY = [0.80, 0.57, 0.33], SIDE = [0.46, 0.32, 0.19];
+const SIX = [[0.80, 0.10, 0.09], [0.92, 0.36, 0.05], [0.95, 0.70, 0.06], [0.12, 0.56, 0.20], [0.10, 0.34, 0.78], [0.42, 0.18, 0.66]];
 const cache = new Map();
 /** One piece in its own frame: { pos, nor, col, pat } as plain arrays, three corners to a face. */
 export function pieceGeometry(id) {
@@ -23,7 +24,8 @@ export function pieceGeometry(id) {
       if (f[0] * a.n[0] + f[1] * a.n[1] + f[2] * a.n[2] > 0) quad(a.p, b.p, c.p, e.p, a.n, b.n, c.n, e.n, col); else quad(a.p, e.p, c.p, b.p, a.n, e.n, c.n, b.n, col); }
     for (const [i, s] of [[0, -1], [R.length - 1, 1]]) { const o = pts[i], q = pts[i ? i - 1 : 1], l = Math.hypot(o[0] - q[0], o[1] - q[1], o[2] - q[2]) || 1, m = [(o[0] - q[0]) / l, (o[1] - q[1]) / l, (o[2] - q[2]) / l]; for (let k = 0; k < n; k++) { const a = R[i][k].p, b = R[i][(k + 1) % n].p; if (s > 0) tri(o, a, b, m, m, m, col, 0); else tri(o, b, a, m, m, m, col, 0); tri(o, s > 0 ? b : a, s > 0 ? a : b, m, m, m, col, 0); } }
   };
-  for (const r of S.rails) if (r.kind !== 'ledge') tube(r.pts, r.kind === 'coping' ? 0.045 : 0.04, r.kind === 'coping' ? CHROME : POLE);
+  // (the rainbow rail is one: six colors, end to end)
+  for (const r of S.rails) if (id === 'rainbow') for (let i = 1; i < r.pts.length; i++) tube([r.pts[i - 1], r.pts[i]], 0.04, SIX[Math.min(5, Math.floor(((i - 1) / (r.pts.length - 1)) * 6))]); else if (r.kind !== 'ledge') tube(r.pts, r.kind === 'coping' ? 0.045 : 0.04, r.kind === 'coping' ? CHROME : POLE);
   for (const q of S.look) {
     if (q.t === 'foot') { const y0 = q.y0 || 0; tube([[q.u, y0, 0], [q.u, q.h - 0.02, 0]], 0.03, POLE, 6); tube([[q.u, y0 + 0.02, -0.2], [q.u, y0 + 0.02, 0.2]], 0.03, POLE, 6); }
     if (q.t === 'curve') {

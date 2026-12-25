@@ -55,11 +55,11 @@ export function spotGeometry(spots) {
     for (const q of p.look) {
       const { x0, x1, z0, z1 } = q;
       if (q.t === 'pad') {
-        paint(x0, x1, z0, z1, q.mat);
-        const e = 0.32, y = PAD + 0.004;                    // a border of darker stone, where the paving stops
+        const up = PAD + (q.up || 0); paint(x0, x1, z0, z1, q.mat, up); if (x1 - x0 < 2 || z1 - z0 < 0.2) continue;      // (a drain, not a square)
+        const e = 0.32, y = up + 0.004;                    // a border of darker stone, where the paving stops
         if (q.mat !== 'lot' && q.mat !== 'asphalt') { paint(x0, x1, z0, z0 + e, 'edge', y); paint(x0, x1, z1 - e, z1, 'edge', y); paint(x0, x0 + e, z0 + e, z1 - e, 'edge', y); paint(x1 - e, x1, z0 + e, z1 - e, 'edge', y); }
         // the bays of a car park, along its far side
-        if (q.mat === 'lot') for (let x = x0 + 2.1; x < x1 - 1; x += 2.8) paint(x - 0.05, x + 0.05, z0 + 0.4, z0 + 5, 'line', PAD + 0.004);
+        if (q.mat === 'lot') for (let x = x0 + 2.1; x < x1 - 1; x += 2.8) paint(x - 0.05, x + 0.05, z0 + 0.4, z0 + 5, 'line', y);
       } else if (q.t === 'block') solid(x0, x1, z0, z1, q.y0 || 0, q.h, q.mat, q.mat);
       else if (q.t === 'bank') solid(x0, x1, z0, z1, 0, 0, q.mat, q.mat, q);
       else if (q.t === 'feet') { const alongX = x1 - x0 > z1 - z0; for (const s of [0.12, 0.76]) { if (alongX) { const a = x0 + (x1 - x0) * s; solid(a, a + 0.24, z0 + 0.05, z1 - 0.05, 0, q.h, 'stone'); } else { const a = z0 + (z1 - z0) * s; solid(x0 + 0.05, x1 - 0.05, a, a + 0.24, 0, q.h, 'stone'); } } }

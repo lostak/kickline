@@ -1,9 +1,10 @@
 // Street spots: the places between the parks that skaters find for themselves. A stair set behind the school, banks
-// outside the library, a loading dock, a red curb in a car park. Eight of them stand in Kickline City's empty lots,
+// outside the library, a loading dock, a red curb in a car park. Nine of them stand in Kickline City's empty lots,
 // a few pushes off a street, with a run-up and room to roll away. Each is laid out along its own line: u is the way
 // you ride it, v is across. Pure (tests/pocketspots.accuracy.test.js); spotview.js draws what `look` lists.
 import { polyFeature } from './world.js';
 
+export const LOT_DRAIN = 27;          // the drain in the empty lot, so far along it
 const TREAD = 0.44, HAND = 0.86;      // depth of a step; a handrail over the step it stands on
 
 // turn: how many quarter turns the spot's own axes are from the world's (0: u runs to +x and v to +z)
@@ -19,7 +20,7 @@ export class Pocket {
   at(u, v) { const p = TURN[this.turn](u, v); return [this.x + p[0], this.z + p[1]]; }
   rect(u0, u1, v0, v1) { const a = this.at(u0, v0), b = this.at(u1, v1); return [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])]; }
   // paving under it all: only paint
-  pad(u0, u1, v0, v1, mat) { const [x0, x1, z0, z1] = this.rect(u0, u1, v0, v1); this.look.push({ t: 'pad', x0, x1, z0, z1, mat }); return this; }
+  pad(u0, u1, v0, v1, mat, up = 0) { const [x0, x1, z0, z1] = this.rect(u0, u1, v0, v1); this.look.push({ t: 'pad', x0, x1, z0, z1, mat, up }); return this; }
   // a solid block, y from the ground up to h. grind: the edges that take a board ('u': the two along the run, 'all')
   block(u0, u1, v0, v1, h, mat = 'stone', grind = '', from = 0, tag = '') {
     const [x0, x1, z0, z1] = this.rect(u0, u1, v0, v1);
@@ -122,6 +123,12 @@ export function pocketSpots() {
   p.pad(-32, 34, -11, 11, 'slab').bank(-27, -23, -7, 5, 1.2, 0, 'patch').block(-29.5, -27, -7, 5, 1.2, 'patch').bank(23, 27, -7, 5, 0, 1.2, 'patch').block(27, 29.5, -7, 5, 1.2, 'patch');
   p.bank(-9, -5.5, -5, 1, 0, 0.7, 'patch').block(-5.5, -1.5, -5, 1, 0.7, 'patch', 'u').bank(-1.5, 2, -5, 1, 0.7, 0, 'patch');
   p.rail('rail', [[-4, 0.45, 5], [6, 0.45, 5]]).block(9, 16, 6.4, 7, 0.45, 'stone', 'u').block(9, 14, -8.6, -6.8, 0.28, 'patch', 'u').rail('ledge', [[-27, 1.2, -6.9], [-27, 1.2, 4.9]]).rail('ledge', [[27, 1.2, -6.9], [27, 1.2, 4.9]]);
+
+  // nothing at all, on purpose: a strip of old tarmac behind the houses with a drain in the middle. What goes here is up to you
+  p = add({ type: 'build', label: 'Build something here' }, 'empty-lot', 'The Empty Lot', 'Flat, bare and nobody\'s. Build something here.', 75.5, 129, 1, [0, 58, -8, 8]);
+  p.pad(0, 58, -8, 8, 'asphalt').pad(LOT_DRAIN - 0.55, LOT_DRAIN + 0.55, -0.55, 0.55, 'edge');
+  for (let v = -0.36; v < 0.4; v += 0.24) p.pad(LOT_DRAIN - 0.42, LOT_DRAIN + 0.42, v - 0.045, v + 0.045, 'soil', 0.012);
+  p.block(0, 58, -8, -7.82, 0.14, 'stone', 'u').block(0, 58, 7.82, 8, 0.14, 'stone', 'u');
   return out;
 }
 
@@ -158,6 +165,7 @@ export class PocketTour {
     if (ev.type === 'land' && G.type === 'drop') ok = !!ev.air && ev.air.flips.length > 0 && ev.air.startY - y >= G.h;
     return ok ? this.own() : null;
   }
+  built() { const G = this.here && this.here.goal; return G && G.type === 'build' ? this.own() : null; }
   bank(res) { const G = this.here && this.here.goal; return res && G && G.type === 'combo' && res.count >= G.n ? this.own() : null; }
   own() { return this.prog.pocket(this.here.id, true) ? this.here : null; }
 }

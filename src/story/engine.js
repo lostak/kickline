@@ -4,6 +4,7 @@
 import { trickMatches } from '../daily.js';
 import { track, at } from '../drive.js';
 import { rounded } from './chalk.js';
+import { atPiece, kitById, read, write } from '../pieces.js';
 
 // ---------- what a step can ask for ----------
 //   talk   { who }                       speak to somebody
@@ -18,18 +19,21 @@ import { rounded } from './chalk.js';
 //   line   { count | points }            one banked line
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
+//   build  { k, zone, name }             put that piece (pieces.js) down there, wherever and whichever way round you like. It stays
+// (`rain`, on a step, a mission or a whole chapter: how hard it rains meanwhile, 0 to 1. The nearest one counts)
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
 // (`cut` { x, z, yaw }: you are put there, behind a fade, when that step begins)
 // (a mission's `mood`: the light it is played in, whatever the city's own is)
-// and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
+// and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (the id of a spot or a street spot: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
   '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i, '@slappy': /^slappy/i, '@wallplant': /wallplant/i,
   '@hippie': /^hippie jump/i, '@bar': /^over a rail/i,
+  '@bench': /^over a bench/i,
   '@natas': /^natas spin/i, '@natas720': /^natas spin (720|900|1\d{3})/i,
 };
-export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@hippie': 'A hippie jump', '@bar': 'A rail', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
+export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@hippie': 'A hippie jump', '@bar': 'A rail', '@bench': 'Over a bench', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
 export function meets(trick, goal) {
   if (goal === '@flip') return !!(trick.flips && trick.flips.length);
   const g = GROUPS[goal];
@@ -37,9 +41,10 @@ export function meets(trick, goal) {
 }
 export const ITEM_R = 1.9, GATE_R = 4.5, ZONE_PAD = 8;
 
+export const zoneAt = (world, id) => world.spot(id) || (world.pockets || []).find((q) => q.id === id);
 export function inZone(world, zone, p) {
   if (!zone) return true;
-  const b = world.spot(zone).bounds;
+  const b = zoneAt(world, zone).bounds;
   return p.x > b[0] - ZONE_PAD && p.x < b[1] + ZONE_PAD && p.z > b[2] - ZONE_PAD && p.z < b[3] + ZONE_PAD;
 }
 
@@ -83,6 +88,15 @@ export class Trail {
     return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
   }
 }
+
+// Why a piece can't go there: all of it stays on the lot, and off its two long sides, where people stand
+export const LOT_EDGE = 1.7;
+export function offLot(world, zone, p) {
+  const B = zoneAt(world, zone).bounds, [a, b, c, d] = kitById(p.k).size;
+  return [[a, c], [a, d], [b, c], [b, d]].every(([u, v]) => { const [x, z] = atPiece(p, u, v); return x > B[0] + LOT_EDGE && x < B[1] - LOT_EDGE && z > B[2] && z < B[3]; }) ? '' : 'Keep it on the lot';
+}
+// (tricks that only count on the lot: show the way back to it)
+const zoneIsLot = (st) => st.zone === 'empty-lot';
 
 // One mission being played, a step at a time. Every call returns what just happened: 'tick' (progress),
 // 'step' (this step is done, the next one is up), 'done', 'fail'.
@@ -135,6 +149,7 @@ export class Run {
     return ++this.n >= (st.n || 1) ? this.next() : 'tick';
   }
   bail() { if (this.over || !this.live || !this.st.slip) return null; this.t += this.st.slip; return 'tick'; }
+  built(k) { return !this.over && this.st.type === 'build' && this.st.k === k ? this.next() : null; }
   talked(who) { return !this.over && this.st.type === 'talk' && this.st.who === who ? this.next() : null; }
 
   // held: you have hold of whoever leads
@@ -165,10 +180,11 @@ export class Run {
   }
 
   // where the pointer aims: the next thing to reach, or null when it is a matter of tricks
-  target(p, places) {
+  target(p, places, world = null) {
     const st = this.st, q = (a) => ({ x: a[0], z: a[1], y: a[3] });
     if (st.type === 'talk') return places(st.who);
     if (st.type === 'go') return q(st.to);
+    if (world && (st.type === 'build' || zoneIsLot(st))) { const c = zoneAt(world, st.zone).center; return { x: c[0], z: c[1] }; }
     if (st.type === 'gates' || st.type === 'race') return q(st.pts[Math.min(this.n, st.pts.length - 1)]);
     if (st.type === 'follow') return this.rider();
     if (st.type === 'get') return st.items.filter((_, i) => !this.got.includes(i)).map(q).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
@@ -207,6 +223,7 @@ export function cleanSave(d, chapter) {
   const a = d.active, m = a && [...chapter.missions, ...chapter.jobs].find((x) => x.id === a.id);
   if (m) out.active = { id: m.id, stage: Math.max(0, Math.min(m.stages.length - 1, a.stage | 0)) };
   if (typeof d.been === 'string') out.been = d.been;
+  if (typeof d.yard === 'string' && d.yard) out.yard = write(read(d.yard));
   const p = d.pos; if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && Math.abs(p.x) < 240 && Math.abs(p.z) < 240) out.pos = { x: p.x, z: p.z, yaw: p.yaw };
   return out;
 }
