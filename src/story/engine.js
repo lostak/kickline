@@ -23,8 +23,9 @@ export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
   '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i, '@slappy': /^slappy/i, '@wallplant': /wallplant/i,
+  '@natas': /^natas spin/i, '@natas720': /^natas spin (720|900|1\d{3})/i,
 };
-export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant' };
+export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant', '@natas': 'A hydrant spin', '@natas720': 'Twice round on a hydrant' };
 export function meets(trick, goal) {
   if (goal === '@flip') return !!(trick.flips && trick.flips.length);
   const g = GROUPS[goal];

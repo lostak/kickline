@@ -5,14 +5,15 @@ import { CAST2, CHAPTER2 as TWO, GEAR2 } from './chapter2.js';
 import { CAST3, CHAPTER3 as THREE, GEAR3 } from './chapter3.js';
 import { CAST4, CHAPTER4 as FOUR, GEAR4 } from './chapter4.js';
 import { CAST5, CHAPTER5 as FIVE, GEAR5 } from './chapter5.js';
+import { CAST6, CHAPTER6 as SIX, GEAR6 } from './chapter6.js';
 
 export { PROPS, STREETS };
-export const CHAPTERS = [ONE, TWO, THREE, FOUR, FIVE];
+export const CHAPTERS = [ONE, TWO, THREE, FOUR, FIVE, SIX];
 export const CAST = { ...CAST1 };
-for (const [id, c] of Object.entries({ ...CAST2, ...CAST3, ...CAST4, ...CAST5 })) CAST[id] = { ...CAST[id], ...c };
-export const STORY_GEAR = [...GEAR1, ...GEAR2, ...GEAR3, ...GEAR4, ...GEAR5];
+for (const [id, c] of Object.entries({ ...CAST2, ...CAST3, ...CAST4, ...CAST5, ...CAST6 })) CAST[id] = { ...CAST[id], ...c };
+export const STORY_GEAR = [...GEAR1, ...GEAR2, ...GEAR3, ...GEAR4, ...GEAR5, ...GEAR6];
 // the gear for finishing all of a chapter's side jobs
-export const JOB_GEAR = { ch1: 'shoes-courier', ch2: 'deck-finch', ch3: 'hoodie-six', ch4: 'shoes-chalk', ch5: 'shoes-green' };
+export const JOB_GEAR = { ch1: 'shoes-courier', ch2: 'deck-finch', ch3: 'hoodie-six', ch4: 'shoes-chalk', ch5: 'shoes-green', ch6: 'shoes-hydrant' };
 export const BOOK = {
   missions: CHAPTERS.flatMap((c) => c.missions), jobs: CHAPTERS.flatMap((c) => c.jobs), stickers: ONE.stickers, stickerGear: ONE.stickerGear,
 };

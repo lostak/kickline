@@ -43,7 +43,8 @@ function chalkTexture() {
     rain() { ring(92, 92, 40, 1.6, 5.2); ring(140, 70, 44, 3.4, 6.1); ring(186, 100, 32, 4.6, 7.9); way([90, 132], [186, 132]); for (const x of [84, 128, 172]) way([x, 164], [x - 16, 214]); },
   };
   Object.assign(draw, {
-    // the sole of a skate shoe, a crescent, a wave
+    // the sole of a skate shoe, a crescent, a wave, an arrow that goes round
+    round() { ring(128, 128, 88, -0.9, 4.6); way([90, 4], [128, 40], [84, 74]); ring(128, 128, 20); },
     shoe() {
       g.beginPath(); g.moveTo(128, 6); g.bezierCurveTo(196, 6, 204, 78, 184, 122); g.bezierCurveTo(174, 146, 178, 168, 178, 206); g.bezierCurveTo(178, 262, 88, 262, 86, 206); g.bezierCurveTo(86, 168, 84, 146, 74, 116); g.bezierCurveTo(60, 68, 66, 6, 128, 6); g.fill();
       g.save(); g.globalCompositeOperation = 'destination-out'; g.lineWidth = 9; for (const y of [40, 62, 84, 106]) way([78, y + 7], [130, y - 7], [184, y + 7]); for (const y of [200, 220]) way([98, y], [166, y]); g.lineWidth = 12; way([84, 152], [178, 146]); g.restore();

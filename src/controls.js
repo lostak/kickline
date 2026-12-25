@@ -62,6 +62,7 @@ const M = {
   storyPlant: (c) => c.touch ? 'Ride up to the lip with the stick in a top corner and hold SPECIAL' : 'Ride up to the lip holding W and A, then hold I',
   storyFoot: (c) => c.touch ? 'Hold OLLIE, hold GRAB, let go of OLLIE. Stick up or down: the other two' : 'Hold Space, hold K, let go of Space. Add W or S for the other two',
   storySlappy: (c) => c.touch ? 'Roll along beside a curb and hold SPECIAL' : 'Roll along beside a curb and hold I',
+  storyNatas: (c) => c.touch ? 'Ollie onto a fire hydrant and steer to stay up. OLLIE again to leave the way you face' : 'Ollie onto a fire hydrant and steer to stay up. Space again to leave the way you face',
   storyWall: (c) => c.touch ? 'Ollie straight at the wall, then tap OLLIE again as you get there' : 'Ollie straight at the wall, then tap Space again as you get there',
   storyGreen: (c) => c.touch ? 'SPECIAL by a curb. OLLIE at a wall, and OLLIE again as you reach it' : 'I by a curb. Space at a wall, and Space again as you reach it',
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',

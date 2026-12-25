@@ -61,7 +61,7 @@ test('Teo is out at night: the light changes with the mission and the lines are 
   for (const c of CHAPTERS) for (const m of [...c.missions, ...c.jobs, ...c.shots, ...c.ending.shots]) assert.ok(!m.mood || ['day', 'golden', 'dusk', 'night'].includes(m.mood));
   const log = new StoryLog(BOOK, null); for (const c of CHAPTERS.slice(0, 4)) for (const m of c.missions) log.finish(m.id);
   let want = 0; for (const m of C.missions) { want += m.chalk ? 1 : 0; const on = linesNow(log, BOOK.missions); assert.equal(on.length, want, m.id); assert.ok(on.every((q) => chapterOf(q.id).ink === '#7dff8a')); log.finish(m.id); }
-  assert.equal(linesNow(log, BOOK.missions).length, 0, 'washed off'); assert.ok(log.finished);
+  assert.deepEqual(linesNow(log, BOOK.missions).map((m) => m.id), ['somebody-blue'], 'washed off, and a blue one is there');
   // an old mission skated again has its own chapter's lines, up to its own
   const old = linesNow(log, BOOK.missions, 'size-two').map((m) => m.id); assert.deepEqual(old, ['not-ours', 'through-lunch', 'size-two']); assert.equal(chapterOf('size-two').ink, undefined, 'in Juno\'s own purple');
 });

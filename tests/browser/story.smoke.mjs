@@ -112,7 +112,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
     const S = __kickline.story, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = [], C = (await import('./src/story/book.js')).CHAPTERS[ch], mine = (m) => m && C.missions.includes(m);
     const calm = async () => { for (let i = 0; i < 400 && (S.fading || S.count > 0 || (S.run && S.run.st.start && !S.run.live)); i++) await wait(10); };
     const talk = async () => { for (let i = 0; i < 60 && (S.talk || S.fading); i++) { if (S.talk && !S.fading) S.endTalk(true); await wait(40); } await calm(); };
-    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' }, '@stairs': { name: 'Down 5 stairs' }, '@table': { name: 'Over a lunch table' }, '@gap': { name: '4 m gap' }, '@slappy': { name: 'Slappy 50-50 Grind' }, '@wallplant': { name: 'Wallplant' }, '@plant': { name: 'Invert' } };
+    const T = { '@flip': { name: 'Kickflip', flips: ['Kickflip'] }, '@rail': { name: '50-50 Grind' }, '@coping': { name: 'Rock to Fakie' }, '@stairs': { name: 'Down 5 stairs' }, '@table': { name: 'Over a lunch table' }, '@gap': { name: '4 m gap' }, '@slappy': { name: 'Slappy 50-50 Grind' }, '@wallplant': { name: 'Wallplant' }, '@plant': { name: 'Invert' }, '@natas': { name: 'Natas Spin 720' } };
     const at = (x, z) => { const s = S.d.s(); s.pos.x = x; s.pos.z = z; s.pos.y = S.world.height(x, z); s.vel = { x: 0, y: 0, z: 0 }; };
     const play = async () => {
       for (let guard = 0; S.run && guard < 80; guard++) {
@@ -171,7 +171,15 @@ for (const [name, view] of Object.entries(VIEWS)) {
   await until(p, () => __kickline.story.cine.i === 0 && !__kickline.story.fading && __kickline.story.cine.t > 2); assert.equal((await light())[0], 'night'); await shot('five-end-1');
   await until(p, () => __kickline.story.cine.i === 1 && !__kickline.story.fading && __kickline.story.cine.t > 4); const off = await p.evaluate(() => { const v = __kickline.story.view; return [!!v.rain && v.rain.visible, v.chalk.material.opacity]; }); assert.ok(!off[0] && off[1] > 0.02 && off[1] < 0.6, 'Teo\'s brush, not the rain ' + off); await shot('five-end-2');
   await until(p, () => __kickline.story.cine.i === 2 && !__kickline.story.fading && __kickline.story.cine.t > 3); assert.deepEqual(await p.evaluate(() => { const v = __kickline.story.view, g = v.chalk.geometry; g.computeBoundingBox(); return [v.chalk.visible, g.index.count, g.boundingBox.min.y > 0.5, v.chalk.material.opacity]; }), [true, 6, true, 0.92], 'one footprint, on the wall'); await shot('five-end-3'); await p.evaluate(() => document.getElementById('stCineSkip').click());
-  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('five-end'); assert.match(await p.textContent('#stResBtns button'), /Keep skating/); await p.tap('#stResBtns button'); await settled(p); assert.equal(await p.evaluate(() => __kickline.story.view.chalk.visible), false, 'washed off'); assert.equal((await light())[0], own);
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('five-end'); assert.match(await p.textContent('#stResBtns button'), /Chapter Six/); await p.tap('#stResBtns button');
+  // Chapter Six: a blue line to a hydrant, and Ro, who is only there once you have caught up
+  await until(p, () => !!__kickline.story.cine && __kickline.story.cine.i === 1 && __kickline.story.cine.t > 2 && !__kickline.story.fading); assert.deepEqual(await light(), [own, own, '5ab8ff'], 'blue, by day'); await shot('six-opening');
+  await until(p, () => __kickline.story.cine.i === 2 && __kickline.story.cine.t > 2 && !__kickline.story.fading); await shot('six-round'); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled(p);
+  const ro = () => p.evaluate(() => { const q = __kickline.story.view.people.get('ro'); return !!q && q.sk.root.visible; }); assert.equal(await ro(), false, 'nobody has met Ro');
+  const six = await playChapter(5); assert.deepEqual(six.done, six.all, 'Chapter Six, every mission, in order'); assert.ok(six.cine);
+  await until(p, () => __kickline.story.cine.i === 0 && !__kickline.story.fading && __kickline.story.cine.t > 2); assert.equal(await ro(), true); await shot('six-end-1');
+  await until(p, () => __kickline.story.cine.i === 1 && !__kickline.story.fading && __kickline.story.cine.t > 2); await shot('six-end-2'); await until(p, () => __kickline.story.cine.i === 2 && !__kickline.story.fading && __kickline.story.cine.t > 2); await shot('six-end-3'); await p.evaluate(() => document.getElementById('stCineSkip').click());
+  await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('six-end'); assert.match(await p.textContent('#stResBtns button'), /Keep skating/); await p.tap('#stResBtns button'); await settled(p); assert.equal(await p.evaluate(() => __kickline.story.view.chalk.visible), false, 'washed off'); assert.equal((await light())[0], own);
   assert.ok(await p.evaluate(() => __kickline.story.log.finished && !__kickline.story.run)); await until(p, () => !__kickline.story.frozen);
   await p.evaluate(() => { const S = __kickline.story; S.start(S.log.find('one-push')); }); await until(p, () => __kickline.story.count > 0 && !__kickline.story.fading && __kickline.story.riders.length === 5); assert.ok(await p.evaluate(() => { const S = __kickline.story, c = S.d.scene.camera.position, q = S.d.s().pos; return c.y > q.y + 1.2 && Math.hypot(c.x - q.x, c.z - q.z) < 8; }), 'the camera is up there with you from the first moment'); await shot('line-up');
   await until(p, () => !!__kickline.story.run.live);
@@ -200,7 +208,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
   // the map: people, jobs, a medal, and going to a job from it
   await until(p, () => !__kickline.story.frozen); await p.tap('#tCity'); await placed('#stMap [data-close]'); await placed('#stMapC'); await placed('#stSide');
-  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 30); await shot('map');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#stSide [data-job]').length), 34); await shot('map');
   await p.tap('#stSide [data-job="job-guards"]'); await until(p, () => !!__kickline.story.talk && !__kickline.story.fading); await until(p, () => __kickline.story.talk.n > 10); await through(p);
   await until(p, () => !!__kickline.story.run && !__kickline.story.frozen); await placed('#stCard', PADS); await shot('job');
   await p.evaluate(() => { __kickline.story.run.t = 31.9; }); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); assert.match(await p.textContent('#stResult'), /Out of time/); await placed('#stResBtns button'); await shot('late');
