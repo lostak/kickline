@@ -63,7 +63,17 @@ try {
       const wallW = 2 * dist * Math.tan(Math.PI / 12);          // metres across the 256 px
       return { mean: sum / n, jump: jump / n / 2, winPx: 256 / wallW * 3.2 * 0.5 };
     };
-    if (window.__dbg) return [40,85,150,300,600,1000,1900].map((d) => [d, measure(d)]); return { near: measure(85), far: measure(600) };
+    // a street of one kind of shop after another: each window shows its own things, from close up only, and Low shows none of them
+    const shops = (lite) => {
+      F.FACADE_LITE.value = lite; scene.clear(); scene.add(new THREE.AmbientLight(0xffffff, 3)); const S = F.newWalls(), sb = 5.2;
+      F.pushPlan(S, [{ a: { x: -sb / 2, z: 0 }, c: { x: sb / 2, z: 0 }, y0: 0, y1: F.SHOP_H, u0: 0, u1: 1, v0: 0, v1: 1, nx: 0, nz: 1, row: F.ROW.shop, bay: sb, floor: F.SHOP_H, bays: 1, floors: 1, flags: 0, door: 3 }], { col: new THREE.Color(0.6, 0.6, 0.6), mat: 0 }, 12);
+      scene.add(new THREE.Mesh(F.wallGeometry(S), R.facadeMaterial())); F.WINDOW_GLOW.value = 1;
+      const look = (stock, dist) => { renderer.render(scene, cam); const t = F.SIGN_STOCK.value; t.image.data.fill(stock); t.needsUpdate = true; cam.position.set(0, 1.7, dist); cam.lookAt(0, 1.7, 0); renderer.render(scene, cam); gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.slice(); };
+      const apart = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n / (a.length / 4); };
+      const near = Array.from({ length: 10 }, (_, k) => look(k, 7)), least = Math.min(...near.flatMap((a, i) => near.slice(i + 1).map((b) => apart(a, b)))); return { least, far: apart(look(5, 260), look(6, 260)) };
+    };
+    if (!window.__dbg) { const near = measure(85), far = measure(600); return { near, far, shops: shops(false), lite: shops(true) }; }
+    if (window.__dbg) return [40,85,150,300,600,1000,1900].map((d) => [d, measure(d)]);
   }, origin);
   if (process.env.FACADE_DBG) { console.log(JSON.stringify(out)); process.exit(0); }
   assert.deepEqual(errors, [], 'no shader or page errors');
@@ -75,5 +85,6 @@ try {
   assert.ok(ratio(out.far) < 0.12, `far facade is an even glow, not a checkerboard (${JSON.stringify(out.far)})`);
   assert.ok(out.far.mean > 2, `far facade still glows (${out.far.mean})`);
   assert.ok(out.far.mean > out.near.mean * 0.6 && out.far.mean < out.near.mean * 1.7, `far glow keeps about the near total (${out.near.mean} vs ${out.far.mean})`);
+  assert.ok(out.shops.least > 0.02, `no two kinds of shop look alike (${out.shops.least})`); assert.equal(out.shops.far, 0, 'nothing of it far away'); assert.equal(out.lite.least, 0, 'Low draws none of it');
   console.log('facade smoke ok', JSON.stringify(out));
 } finally { await browser.close(); srv.close(); }

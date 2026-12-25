@@ -15,7 +15,7 @@ import { LOTS_GLSL } from './lots.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
-import { forward, rideNormal } from './physics.js';
+import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
@@ -644,7 +644,7 @@ export class Scene3D {
   }
 
   applySettings(st) {
-    if (this.isCity && st.cityMood && this.mood !== st.cityMood) { this.settings = st; this.setMood(st.cityMood); }
+    const light = this.heldMood || st.cityMood; if (this.isCity && light && this.mood !== light) { this.settings = st; this.setMood(light); }
     const q = st.quality; FACADE_LITE.value = q === 'low';
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
@@ -778,6 +778,8 @@ export class Scene3D {
     if (this.shadowCache) { if (this.skyLive && !changed) this.shadowCache.slide(); else this.shadowCache.invalidate(); }
   }
 
+  // a light of its own for a while (a story at night), whatever the city is set to; null: back to that
+  holdMood(m) { this.heldMood = m; const want = m || this.settings.cityMood || 'dusk'; if (this.isCity && this.L && this.mood !== want) this.setMood(want); }
   setMood(m) {
     this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
@@ -1199,7 +1201,7 @@ export class Scene3D {
     const crownOf = (kind, ring) => (kind === 'palm' ? once('palm' + ring, () => palmGeometry(ring === 1 || low)) : farCrown(kind));
     const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
-    const groups = new Map(), stems = new Map();         // crowns by kind, trunks (all kinds alike) by slice: fewer draws
+    const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
     const S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
     for (let t of T) {
@@ -1209,7 +1211,7 @@ export class Scene3D {
       const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1), to = aside && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
-      const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring * SECT + slice(t, SECT);
+      const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring;
       if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
       if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
       const e = { t, h, kind, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null) };
@@ -2480,9 +2482,9 @@ export function buildSkater(look = {}) {
   // slams: the board shoots off on its own (thrown on, bouncing, spinning, rolling out) while the
   // rider goes down toward where they were heading; both come back together when you get up
   let slam = null, slamB = 0, wheelA = 0, wheelW = 0, wallW = 0;
-  const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0);
+  const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
-  let bailT = 0, pushW = 0, boneW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
   const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.68, 0.04);
@@ -2750,6 +2752,11 @@ export function buildSkater(look = {}) {
       body.quaternion.premultiply(qa);
       body.position.y -= 0.12 * wallW;
     }
+    // wallplant: the back foot reaches out and stands on the wall while the rest of you comes round, leaning off it
+    const wp = s.wallplant, wpT = wp ? Math.sin(Math.PI * Math.min(1, 0.25 + 0.6 * wp.t / PLANT.time)) : 0;
+    wpW += Math.max(-dt * 8, Math.min(dt * 14, wpT - wpW));
+    if (wp) { const c = Math.cos(s.yaw), q = Math.sin(s.yaw); wallAt.set(-wp.w.x * c + wp.w.z * q, 0, -wp.w.x * q - wp.w.z * c); }
+    if (wpW > 1e-3) { qa.setFromUnitVectors(Y_AX, vWall.set(-wallAt.x * 0.38, 1, -wallAt.z * 0.38).normalize()); qWall.identity().slerp(qa, wpW); body.quaternion.premultiply(qWall); }
     if (walkW > 1e-3) {
       // the board under your arm: on its side by your hip, grip toward you, wheels out
       board.position.lerp(vCarry, walkW);
@@ -2784,6 +2791,7 @@ export function buildSkater(look = {}) {
     boneW += Math.max(-dt * 9, Math.min(dt * 9, boneT - boneW));
     if (s.bone) boneBack = s.bone === 'd'; const boneLeg = boneBack ? pushLeg : 1 - pushLeg;
     if (boneW > 1e-3) footT[boneLeg].lerp(tmp.set(-0.27, ANKLE + 0.005 - (s.grounded ? 0 : 0.2), legs[boneLeg].z * 2.6), boneW);
+    if (wpW > 1e-3) { footT[pushLeg].lerp(tmp.set(wallAt.x * 0.42, DECK + 0.42, wallAt.z * 0.42), wpW); body.position.y -= 0.06 * wpW; }
     if (walkW > 1e-3) {
       // gait (walk.js gaitFoot): planted feet move back at your speed, swinging feet lift with the knee
       // bent and plant ahead; feet a little under the hips. Climbing: knees come up high in turn.
@@ -2808,7 +2816,8 @@ export function buildSkater(look = {}) {
       const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
       L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)) * (1 - walkW), 0, 'YXZ');
       qa.setFromEuler(L.foot.rotation);
-      if (onBoard && !(back && pushing) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
+      if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
+      if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
       if (walkW > 1e-3) L.foot.rotateX(tips[i] * walkW);

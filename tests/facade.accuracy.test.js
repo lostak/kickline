@@ -38,7 +38,7 @@ test('no window is cut by a corner, the pavement or the roof: whole bays along, 
     const h = 3 + (id % 60), b = { id: id * 7919, h, pts: rect(0, 0, 6 + (id % 23), 7 + (id % 17)), kind: ['yes', 'shop', 'office', 'apartments', 'house', 'industrial'][id % 6] }, look = F.buildingLook(b);
     const p = F.planWalls(b, look, { ground: 2, para: 0.8 });
     for (const q of p.quads) {
-      assert.ok(whole(q.u0) && whole(q.u1) && q.u1 - q.u0 >= 1, `bays ${q.u0}..${q.u1}`);
+      assert.ok(whole(q.u0) && whole(q.u1) && q.u1 - q.u0 > 1 - 1e-6, `bays ${q.u0}..${q.u1}`);
       assert.ok(Math.abs((q.u1 - q.u0) * q.bay - len(q)) < 1e-6, 'bays fill the wall');
       const o = F.opening(q.row, q.bay, q.floor), zero = q.y0 - q.v0 * q.floor;
       if (q.row === F.ROW.shop) assert.ok(zero + 3.78 <= q.y1, 'the shop sign fits under the roof');
@@ -60,7 +60,7 @@ test('a round tower keeps its windows: its many short walls share one row of bay
 test('a two-storey shop: a 4.2 m shop front on the street, windows above, plain sides', () => {
   const b = { id: 7, h: 9, pts: rect(0, 0, 14, 10), kind: 'shop' }, look = F.buildingLook(b), street = F.streetSide([{ pts: [{ x: -50, z: -12 }, { x: 50, z: -12 }], hw: 4 }]);
   const p = F.planWalls(b, look, { street }), shops = p.quads.filter((q) => q.row === F.ROW.shop);
-  assert.equal(shops.length, 1, 'only the side on the street'); assert.ok(shops[0].nz < -0.99);
+  assert.equal(shops.length, 3, 'only the side on the street, a wall a shop'); assert.ok(shops.every((q) => q.nz < -0.99)); assert.equal(new Set(shops.map((q) => q.door)).size, 3, 'three shops, three names');
   assert.deepEqual([shops[0].y0, shops[0].y1], [-1, 4.2]); assert.equal(shops[0].bays, 3);
   const up = p.quads.filter((q) => q.y0 === 4.2); assert.equal(up.length, 4); assert.ok(up.every((q) => q.y1 === 9 && q.row === look.row));
   assert.equal(p.units.length, 1);

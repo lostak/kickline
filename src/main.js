@@ -635,12 +635,14 @@ function handle(evs) {
       case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); cleared(ev); break;
       case 'grindStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
-        if (s.grind) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
-      case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) { addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); combo.onRail(ev.on); } break;
+        if (s.grind && !s.grind.rail.curb) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
+      case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) { addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); if (ev.on >= 0) combo.onRail(ev.on); } break;
       case 'wallStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
         g.live = ev.name; sound.clack(); break;
       case 'wallEnd': g.live = null; if (ev.time > 0.15) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
+      case 'wallPlant': addTrick({ name: ev.name, points: Math.round(ev.pts * (1 + 0.5 * (ev.nth - 1))) }); sound.stall(); chase.kick(3); break;
+      case 'plantOff': sound.pop(); break;
       case 'manualStart': g.live = ev.name; combo.hold = true; break;
       case 'manualEnd': g.live = null; combo.hold = false; if (ev.clean && ev.time > 0.3) addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'lipStart': g.live = ev.name; combo.hold = true; sound.stall(); break;
@@ -1525,7 +1527,7 @@ addEventListener('hashchange', fromHash);
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level,
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m),
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });

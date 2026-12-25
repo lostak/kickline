@@ -5,7 +5,7 @@
 // its height, so none is cut by a corner or the roof line.
 import { NOISE2, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { BLANK } from './shops.js';
+import { BLANK, madeUp, stockOf } from './shops.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -203,7 +203,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     const L = ch.reduce((s, e) => s + e.l, 0), narrow = L < 1.8;
     const bays = Math.max(1, Math.round(L / rh.bay)), bay = L / bays, sbays = Math.max(1, Math.round(L / SHOP_BAY)), sbay = L / sbays;
     const door = doorOf && doorOf.ch === ch ? bays >> 1 : 255;
-    let at = 0, up_ = 0, wide = 0; const row = (named && named.get(ch)) || null;
+    let at = 0, up_ = 0, wide = 0; const row = shop && !b.shops ? madeUp((b.id || 0) * 8 + chains.indexOf(ch), sbays, SIGNS) : (named && named.get(ch)) || null;
     // one doorstep for the whole front, however many corners the map gives it
     if (lift && shop) { for (const e of ch) if (e.street) { up_ += e.l * lift({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e); wide += e.l; } up_ = wide ? up_ / wide : 0; }
     for (const e of ch) {
@@ -213,13 +213,12 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
         const g0 = up_ > 0.4 && roof - ground - up_ > SHOP_H + (split ? 0.3 : -0.4) ? ground + up_ : ground, y1 = split ? g0 + SHOP_H : top;
         if (g0 > ground) put(ground - foot, g0, ground, look.row, bay, SHOP_H, bays, 1, FLAG.blank);
         const f0 = g0 > ground ? 0 : foot;
-        if (!b.shops) put(g0 - f0, y1, g0, ROW.shop, sbay, SHOP_H, sbays, 1, FLAG.ground);
-        // with names, a wall quad a bay: `door` says which name (a shop's own door is drawn by the shader)
-        else for (let i = Math.floor(at / sbay + 1e-6); i < sbays && i * sbay < at + e.l - 0.01; i++) {
+        // a wall quad a bay: `door` says which name (a shop's own door is drawn by the shader)
+        for (let i = Math.floor(at / sbay + 1e-6); i < sbays && i * sbay < at + e.l - 0.01; i++) {
           const s0 = Math.max(0, i * sbay - at), s1 = Math.min(e.l, (i + 1) * sbay - at), p = (s) => ({ x: e.a.x + e.tx * s, z: e.a.z + e.tz * s });
-          quads.push({ a: s0 < 1e-6 ? e.a : p(s0), c: s1 > e.l - 1e-6 ? e.c : p(s1), y0: g0 - f0, y1, u0: (at + s0) / sbay, u1: (at + s1) / sbay, v0: -f0 / SHOP_H, v1: (y1 - g0) / SHOP_H, nx: e.nx, nz: e.nz, row: ROW.shop, bay: sbay, floor: SHOP_H, bays: Math.min(254, sbays), floors: 1, flags: FLAG.ground, door: row && row[i] ? row[i].slot : BLANK });
+          quads.push({ a: s0 < 1e-6 ? e.a : p(s0), c: s1 > e.l - 1e-6 ? e.c : p(s1), y0: g0 - f0, y1, u0: (at + s0) / sbay, u1: (at + s1) / sbay, v0: -f0 / SHOP_H, v1: (y1 - g0) / SHOP_H, nx: e.nx, nz: e.nz, row: ROW.shop, bay: sbay, floor: SHOP_H, bays: Math.min(254, sbays), floors: 1, flags: FLAG.ground, door: row && row[i] ? row[i].slot : b.shops ? BLANK : 255 });
         }
-        units.push({ e, at, bay: sbay, bays: sbays, shops: row || (b.shops ? [] : null), y: g0 });
+        units.push({ e, at, bay: sbay, bays: sbays, shops: row || [], y: g0 });
         // the floors above keep step with the other walls: the first whole one over the shop, and plain wall up to it
         if (split && g0 > ground) {
           const z = ground + SHOP_H, k = Math.min(up.n, Math.ceil((g0 - ground) / up.floor - 1e-6)), y = k < up.n ? z + k * up.floor : top;
@@ -362,6 +361,10 @@ export const SIGNS = ['CORNER DELI', 'PRESS FLIP CAFE', 'TAILOR & SON', 'NINE LI
 const SIGN_FACES = ['900 46px "Arial Black", Impact, sans-serif', '700 46px Georgia, serif', '700 44px "Trebuchet MS", sans-serif', 'italic 700 48px Georgia, serif', '600 42px "Courier New", monospace'];
 export const SIGN_SHEET = { value: null }, SIGN_GRID = { value: new THREE.Vector2(2, 16) };       // the sheet every wall reads, and how many names across and down
 let signTex = null;
+// what each name on the sheet sells (shops.js STOCK), a texel a name: 256 of them, since a wall has a byte for its name
+export const SIGN_STOCK = { value: null };
+export const stockRow = (names, stock = []) => { const px = new Uint8Array(256); [...SIGNS, ...names].forEach((n, i) => { px[i] = i < SIGNS.length ? stockOf(n) : stock[i - SIGNS.length] ?? stockOf(n); }); return px; };
+function setStock(names) { const t = SIGN_STOCK.value || (SIGN_STOCK.value = new THREE.DataTexture(new Uint8Array(256), 256, 1, THREE.RedFormat)); t.image.data.set(stockRow(names, names.stock)); t.needsUpdate = true; }
 const signData = (px, w, h) => { const t = new THREE.DataTexture(px, w, h, THREE.RedFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
 // names -> the sheet's pixels, a row of names a step (each yield is a place to let a frame through)
 export function* signRows(names, cols, rows, cw = 512, ch = 64) {
@@ -389,7 +392,7 @@ export async function useSigns(names, later = () => new Promise((ok) => setTimeo
     const g = signRows([...SIGNS, ...names], ...SHEET); let r = g.next(); while (!r.done) { await later(); r = g.next(); }
     next = signData(r.value, SHEET[0] * SHEET[2], SHEET[1] * SHEET[3]); grid = SHEET.slice(0, 2);
   }
-  SIGN_SHEET.value = next; SIGN_GRID.value.set(...grid); if (old && old !== next && old !== signTex) old.dispose();
+  setStock(names || []); SIGN_SHEET.value = next; SIGN_GRID.value.set(...grid); if (old && old !== next && old !== signTex) old.dispose();
 }
 
 // ---- the material ----
@@ -419,7 +422,7 @@ const VERT_BODY = `#include <begin_vertex>
     vFuv = uv; vFv = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; }`;
 const FRAG_HEAD = `
 precision highp sampler2DArray;
-uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; uniform vec2 uSignGrid;
+uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; uniform sampler2D uStock; uniform vec2 uSignGrid;
 flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec2 vFt;
 varying vec3 vFv; varying vec2 vFuv;
 `;
@@ -446,7 +449,7 @@ vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
     float along = d == t.x ? d : h.x, up = h.y + room.y;
     if (shop > 0.5) {
       float g0 = fH(vec2(seed * 91.0, 2.0));
-      if (g0 < 0.55) {                                                   // shelves of stock, in one shop's few colours
+      if (g0 < 0.55 && shop < 1.5) {                                                   // shelves of stock, in one shop's few colours
         vec2 k = vec2(floor(along * 4.0), floor(up * 2.2)); float g = fH(k + seed * 31.0), f = fract(up * 2.2), a = fract(along * 4.0);
         vec3 own = 0.25 + 0.5 * vec3(fH(vec2(seed, 11.0)), fH(vec2(seed, 12.0)), fH(vec2(seed, 13.0))), item = mix(own, vec3(0.75, 0.70, 0.60), step(0.55, g)) * (0.55 + 0.6 * fH(k + 4.0));
         c = up > 2.3 ? c : f < 0.1 ? vec3(0.34, 0.25, 0.17) : f < 0.35 + 0.5 * g && a > 0.08 ? item : c * 0.42;
@@ -458,6 +461,84 @@ vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
     }
   }
   return c * (1.0 - 0.5 * d / deep);
+}
+// What a shop has in its window and who is in it, over the room c: flat shapes standing at their own depths, so they move
+// against each other as you go by. p: metres across the bay and up from the floor there; w: a pixel. sells: shops.js STOCK
+float fDisc(vec2 p, vec2 r, vec2 w) { float l = length(p / r); return clamp(0.5 - (l - 1.0) * min(r.x, r.y) / w.x, 0.0, 1.0); }
+float fRod(vec2 p, vec2 a, vec2 b, float r, vec2 w) { p -= a; b -= a; return clamp(0.5 - (length(p - b * clamp(dot(p, b) / dot(b, b), 0.0, 1.0)) - r) / w.x, 0.0, 1.0); }
+vec3 fSoft(float h) { return h < 0.2 ? vec3(0.62, 0.20, 0.16) : h < 0.4 ? vec3(0.16, 0.25, 0.42) : h < 0.55 ? vec3(0.72, 0.62, 0.40) : h < 0.7 ? vec3(0.20, 0.36, 0.28) : h < 0.85 ? vec3(0.78, 0.75, 0.68) : vec3(0.10, 0.10, 0.12); }
+// somebody standing with their feet at up = low
+void fOne(inout vec3 c, vec2 p, float low, float h, vec2 w) {
+  p.y -= low; if (abs(p.x) > 0.3 || p.y > 1.85) return;
+  c = mix(c, mix(vec3(0.05, 0.06, 0.09), vec3(0.20, 0.17, 0.13), step(0.5, fract(h * 5.0))), fBox(p - vec2(0.0, 0.45), vec2(0.13, 0.46), w));
+  c = mix(c, fSoft(fract(h * 7.0)) * 0.8, max(fBox(p - vec2(0.0, 1.13), vec2(0.17, 0.27), w), fDisc(p - vec2(0.0, 1.32), vec2(0.225, 0.13), w)));
+  vec3 skin = mix(vec3(0.62, 0.42, 0.30), vec3(0.24, 0.14, 0.09), fract(h * 11.0)); c = mix(c, skin, fDisc(p - vec2(0.0, 1.62), vec2(0.095, 0.125), w));
+  c = mix(c, vec3(0.07, 0.045, 0.03) + 0.25 * step(0.75, fract(h * 13.0)), fDisc(p - vec2(0.0, 1.69), vec2(0.105, 0.09), w));
+}
+vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w) {
+  vec2 p = q + s * 2.7; vec2 wb = w * 1.6; int k = int(sells + 0.5);
+  if (abs(p.x) < half_) {
+    float a = fH(vec2(seed * 61.0, 5.0)), b = fH(vec2(seed * 67.0, 6.0));
+    if (a < 0.7) fOne(c, p - vec2((a / 0.7 - 0.5) * (half_ * 1.5), 0.0), 0.0, a, wb);
+    if (b < 0.4) fOne(c, p - vec2((0.5 - b / 0.4) * (half_ * 1.4), 0.0), -0.06, b, wb);
+  }
+  if (k == 1 || k == 2 || k == 3) {                                        // lamps on cords, lit
+    p = q + s * 1.7; float x = (fract(p.x / 1.3 + 0.5) - 0.5) * 1.3;
+    if (abs(p.x) < half_) { c = mix(c, vec3(0.05), fBox(vec2(x, p.y - 3.2), vec2(0.008, 0.55), w)); c = mix(c, vec3(0.10, 0.09, 0.08), fDisc(vec2(x, max(p.y - 2.52, -0.0)), vec2(0.2, 0.14), w) * step(2.52, p.y)); c = mix(c, vec3(3.0, 2.6, 2.0), fDisc(vec2(x, p.y - 2.5), vec2(0.13, 0.055), w)); }
+  }
+  p = q + s * (k == 3 ? 1.0 : 0.55); if (abs(p.x) > half_) return vec4(c, 0.0);
+  vec3 was = c; float up = p.y; vec3 wood = mix(vec3(0.34, 0.22, 0.13), vec3(0.70, 0.67, 0.60), step(0.55, seed));
+  if (k == 1) {                                                           // dressed forms on stands
+    float i = floor(p.x / 1.15), x = (fract(p.x / 1.15) - 0.5) * 1.15, h = fH(vec2(i, seed * 41.0)), y = up - 0.62; vec3 cl = fSoft(h), lo = fSoft(fract(h * 3.7));
+    c = mix(c, wood, fBox(vec2(x, up - 0.31), vec2(9.0, 0.24), w));
+    c = mix(c, vec3(0.12), fBox(vec2(x, y - 0.3), vec2(0.012, 0.32), w));
+    float flare = h < 0.5 ? 0.13 + 0.16 * clamp((0.75 - y) / 0.5, 0.0, 1.0) : 0.13; c = mix(c, lo, fBox(vec2(x, y - 0.52), vec2(flare, 0.27), w));
+    c = mix(c, cl, max(fBox(vec2(x, y - 1.0), vec2(0.15, 0.25), w), fDisc(vec2(x, y - 1.18), vec2(0.215, 0.11), w))); c = mix(c, vec3(0.80, 0.76, 0.68), fBox(vec2(x, y - 1.33), vec2(0.035, 0.05), w));
+  } else if (k == 2) {                                                    // loaves and cakes on two shelves
+    c = mix(c, wood * 0.8, fBox(vec2(p.x, up - 0.42), vec2(9.0, 0.36), w)); c = mix(c, vec3(0.75, 0.80, 0.80), fBox(vec2(p.x, up - 1.17), vec2(9.0, 0.012), w));
+    for (int r = 0; r < 2; r++) { float st = r == 0 ? 0.36 : 0.27, i = floor(p.x / st), x = (fract(p.x / st) - 0.5) * st, h = fH(vec2(i, seed * 43.0 + float(r))), y = up - (r == 0 ? 0.78 : 1.182);
+      vec3 b = h < 0.6 ? mix(vec3(0.55, 0.32, 0.13), vec3(0.78, 0.55, 0.28), h / 0.6) : h < 0.75 ? vec3(0.80, 0.45, 0.48) : h < 0.9 ? vec3(0.86, 0.82, 0.72) : vec3(0.22, 0.11, 0.07);
+      float on = h < 0.6 ? fDisc(vec2(x, max(y - 0.01, 0.0)), vec2(st * 0.44, 0.075 + 0.05 * h), w) : max(fBox(vec2(x, y - 0.075), vec2(st * 0.3, 0.075), w), fDisc(vec2(x, y - 0.165), vec2(0.022), w));
+      c = mix(c, b * (0.75 + 2.4 * y), on * step(0.0, y) * step(h, 0.95)); }
+  } else if (k == 3) {                                                    // tables by the window, some taken
+    float i = floor(p.x / 1.7), x = (fract(p.x / 1.7) - 0.5) * 1.7;
+    for (int r = 0; r < 2; r++) { float sd = r == 0 ? -1.0 : 1.0, h = fH(vec2(i + 7.0 * sd, seed * 47.0)), X = x - sd * 0.56;
+      c = mix(c, wood * 0.5, max(fBox(vec2(X - sd * 0.17, up - 0.68), vec2(0.02, 0.3), w), fBox(vec2(X, up - 0.45), vec2(0.18, 0.02), w))); if (h < 0.55) fOne(c, vec2(X, up), -0.42, h * 1.7, w); }
+    c = mix(c, mix(wood, vec3(0.80, 0.78, 0.74), 0.4), fBox(vec2(x, up - 0.76), vec2(0.36, 0.02), w)); c = mix(c, vec3(0.08), fBox(vec2(x, up - 0.38), vec2(0.02, 0.37), w));
+    c = mix(c, vec3(0.70, 0.78, 0.78), max(fBox(vec2(x - 0.12, up - 0.85), vec2(0.03, 0.07), w), fBox(vec2(x + 0.15, up - 0.84), vec2(0.03, 0.06), w))); c = mix(c, vec3(2.4, 1.6, 0.8), fDisc(vec2(x, up - 0.86), vec2(0.03, 0.045), w));
+  } else if (k == 4) {                                                    // covers, face out
+    vec2 g = vec2(0.31, 0.37), i = floor(vec2(p.x, up - 0.55) / g), f = (fract(vec2(p.x, up - 0.55) / g) - 0.5) * g; float h = fH(i + seed * 37.0);
+    c = mix(c, wood * 0.75, fBox(vec2(p.x, up - 0.28), vec2(9.0, 0.27), w));
+    if (i.y >= 0.0 && i.y < 3.0) { c = mix(c, wood * 0.6, fBox(vec2(f.x, f.y + g.y * 0.5), vec2(9.0, 0.014), w)); if (h < 0.93) { vec3 a = fSoft(h), b = fSoft(fract(h * 5.3)); c = mix(c, mix(a, b, step(0.02, f.y + (h - 0.5) * 0.2) * step(0.3, fract(h * 9.0))) * 1.1, fBox(f, vec2(0.115, 0.15), w)); c = mix(c, vec3(0.85), fBox(f - vec2(0.0, 0.08), vec2(0.07, 0.012), w) * step(0.4, fract(h * 17.0))); } }
+  } else if (k == 5) {                                                    // buckets of flowers
+    for (int r = 1; r >= 0; r--) { float st = 0.4, X = p.x + float(r) * 0.2, i = floor(X / st), x = (fract(X / st) - 0.5) * st, h = fH(vec2(i, seed * 59.0 + float(r))), y = up - (r == 1 ? 0.75 : 0.42);
+      c = mix(c, vec3(0.30, 0.33, 0.35), fBox(vec2(x, y - 0.14), vec2(0.11 + 0.1 * y, 0.14), w));
+      vec2 d = floor(vec2(x, y) / 0.062); float b = fH(d + i * 3.0 + seed * 23.0), in_ = fDisc(vec2(x, y - 0.44), vec2(0.19, 0.2), w + 0.03);
+      vec3 fl = h < 0.3 ? vec3(0.85, 0.22, 0.30) : h < 0.55 ? vec3(0.92, 0.72, 0.18) : h < 0.8 ? vec3(0.88, 0.60, 0.72) : vec3(0.90, 0.88, 0.80);
+      c = mix(c, mix(vec3(0.10, 0.22, 0.08), fl, step(0.5, b) * fDisc(fract(vec2(x, y) / 0.062) - 0.5, vec2(0.55), w / 0.062)), in_ * step(0.12, b)); c = mix(c, vec3(0.10, 0.22, 0.08), fBox(vec2(x, y - 0.29), vec2(0.07, 0.06), w)); }
+  } else if (k == 6) {                                                    // crates of fruit, stepped up
+    for (int r = 1; r >= 0; r--) { float st = 0.52, X = p.x + float(r) * 0.17, i = floor(X / st), x = (fract(X / st) - 0.5) * st, h = fH(vec2(i, seed * 29.0 + float(r))), y = up - (r == 1 ? 0.82 : 0.45);
+      vec3 fr = h < 0.22 ? vec3(0.90, 0.42, 0.08) : h < 0.42 ? vec3(0.30, 0.50, 0.12) : h < 0.6 ? vec3(0.72, 0.10, 0.08) : h < 0.78 ? vec3(0.90, 0.72, 0.16) : vec3(0.34, 0.20, 0.10);
+      vec2 g = vec2(0.092, 0.075), z = vec2(x + 0.046 * mod(floor(y / g.y), 2.0), y), d = (fract(z / g) - 0.5) * g;
+      c = mix(c, mix(fr * 0.35, fr * (0.75 + 0.5 * fH(floor(z / g) + i)), fDisc(d, vec2(0.046), w)), fBox(vec2(x, y - 0.24), vec2(0.225, 0.13), w));
+      c = mix(c, vec3(0.50, 0.36, 0.20) * (0.8 + 0.3 * step(0.5, fract(y * 8.0))), fBox(vec2(x, y - 0.09), vec2(0.24, 0.1), w)); }
+    c = mix(c, wood * 0.6, fBox(vec2(p.x, up - 0.22), vec2(9.0, 0.24), w));
+  } else if (k == 7) {                                                    // a bicycle on the plinth
+    float x = p.x - (seed - 0.5) * 0.8, y = up - 0.55; vec3 fr = fSoft(fract(seed * 8.0)) * 1.3; c = mix(c, wood * 0.7, fBox(vec2(x, up - 0.27), vec2(9.0, 0.27), w)); vec2 z = vec2(x, y - 0.36);
+    for (int r = 0; r < 2; r++) { float l = length(z - vec2(r == 0 ? -0.52 : 0.52, 0.0)); c = mix(c, vec3(0.03), clamp(0.5 - (abs(l - 0.34) - 0.018) / w.x, 0.0, 1.0)); c = mix(c, vec3(0.55), clamp(0.5 - (abs(l - 0.315) - 0.007) / w.x, 0.0, 1.0) * 0.8); }
+    vec2 A = vec2(-0.52, 0.0), B = vec2(-0.05, -0.04), C = vec2(-0.2, 0.44), D = vec2(0.36, 0.46), E = vec2(0.52, 0.0); float t = max(max(fRod(z, A, B, 0.014, w), fRod(z, B, C, 0.018, w)), max(max(fRod(z, C, D, 0.018, w), fRod(z, D, B, 0.02, w)), max(fRod(z, A, C, 0.012, w), fRod(z, E, D, 0.016, w))));
+    c = mix(c, fr, t); c = mix(c, vec3(0.04), max(fRod(z, vec2(-0.32, 0.55), vec2(-0.12, 0.56), 0.025, w), max(fRod(z, D, vec2(0.33, 0.6), 0.013, w), fRod(z, vec2(0.33, 0.6), vec2(0.46, 0.57), 0.016, w))));
+  } else if (k == 8) {                                                    // big chairs, and a mirror for each
+    float i = floor(p.x / 1.5), x = (fract(p.x / 1.5) - 0.5) * 1.5; vec3 lt = fSoft(fract(seed * 6.0)) * 0.6; c = mix(c, vec3(0.85, 0.92, 0.95), fBox(vec2(x, up - 1.75), vec2(0.3, 0.42), w) * 0.5);
+    c = mix(c, vec3(0.55), max(fBox(vec2(x, up - 0.3), vec2(0.03, 0.25), w), fBox(vec2(x, up - 0.06), vec2(0.22, 0.03), w))); c = mix(c, lt, max(fBox(vec2(x, up - 0.6), vec2(0.28, 0.075), w), max(fBox(vec2(x + 0.23, up - 0.92), vec2(0.06, 0.32), w), fBox(vec2(x + 0.26, up - 1.32), vec2(0.045, 0.09), w)))); c = mix(c, vec3(0.62), fBox(vec2(x - 0.04, up - 0.82), vec2(0.22, 0.018), w));
+  } else if (k == 9) {                                                    // skateboard decks hung in rows
+    vec2 g = vec2(0.29, 0.98), z = vec2(p.x, up - 0.58) / g, i = floor(z), f = (fract(z) - 0.5) * g; float h = fH(i + seed * 53.0), art = step(0.0, sin(f.y * (12.0 + 30.0 * h) + f.x * 20.0 * (h - 0.5)));
+    c = mix(c, wood * 0.75, fBox(vec2(p.x, up - 0.27), vec2(9.0, 0.27), w)); if (i.y >= 0.0 && i.y < 2.0) c = mix(c, mix(fSoft(h), fSoft(fract(h * 6.1)), art) * 1.25, fRod(f, vec2(0.0, -0.31), vec2(0.0, 0.31), 0.1, w));
+  } else {                                                                // boxes and tins in stacks
+    float st = 0.4, i = floor(p.x / st), x = (fract(p.x / st) - 0.5) * st, h = fH(vec2(i, seed * 19.0)), y = up - 0.58, top = 0.16 + 0.16 * floor(h * 4.0), l = floor(y / 0.16); vec3 own = fSoft(fract(seed * 4.3 + h * 0.35)) * (0.8 + 0.3 * fH(vec2(i, l)));
+    c = mix(c, wood * 0.75, fBox(vec2(p.x, up - 0.29), vec2(9.0, 0.29), w)); if (y > 0.0 && y < top) { c = mix(c, own, fBox(vec2(x, (fract(y / 0.16) - 0.5) * 0.16), vec2(0.165, 0.074), w)); c = mix(c, vec3(0.82, 0.79, 0.70), fBox(vec2(x, (fract(y / 0.16) - 0.5) * 0.16), vec2(0.09, 0.03), w)); }
+  }
+  return vec4(c, min(1.0, 12.0 * dot(abs(c - was), vec3(1.0))));     // a: standing in the window, in the daylight
 }
 #endif
 `;
@@ -486,11 +567,12 @@ const FRAG_COLOR = `
     float kR1 = fH(kCell + kSeed * 255.0), kR2 = fH(kCell * 1.7 + kSeed * 311.0 + 9.0), kR3 = fH(kCell + kSeed * 71.0 + 40.0);
     vec3 kTrim = mix(vec3(0.045, 0.05, 0.055), vec3(0.72, 0.70, 0.65), step(1.0 - vFw.w, fract(kSeed * 7.31)));
     if (vFw.w > 0.9) kTrim = vec3(0.80, 0.79, 0.75);
-    float kShop = 0.0, kRoll = 0.0;
+    float kShop = 0.0, kRoll = 0.0, kSells = 0.0;
     if (kKind == 2.0) {                                                   // a shop front: pillars, stall riser, glass, door, sign
       kShop = 1.0; kCy = -0.45; kO.y = 1.2;
       float cl = step(vFa.w > 254.5 ? 0.93 : vFa.w > 253.5 ? 0.74 : 2.0, kR1); kRoll = cl;      // shut: some of them, more of those with no name, none we know by name
       vec3 paint = kR2 < 0.2 ? vec3(0.02, 0.05, 0.035) : kR2 < 0.4 ? vec3(0.02, 0.03, 0.07) : kR2 < 0.55 ? vec3(0.11, 0.015, 0.015) : kR2 < 0.75 ? vec3(0.03) : kR2 < 0.88 ? vec3(0.62, 0.58, 0.48) : vec3(0.16, 0.08, 0.035);
+      float id = vFa.w > 254.5 ? floor(fH(kCell + kSeed * 177.0) * 31.99) : vFa.w; kSells = texelFetch(uStock, ivec2(int(id + 0.5), 0), 0).r * 255.0;
       kTrim = paint;
       float in_ = fBox(vec2(kP.x, 0.0), vec2(kO.x, 9.0), kFw), y = kM.y;
       float board = in_ * clamp(0.5 - (abs(y - 1.95) - 1.95) / kFw.y, 0.0, 1.0);
@@ -499,7 +581,7 @@ const FRAG_COLOR = `
         float sg = in_ * clamp(0.5 - (abs(y - 3.42) - 0.36) / kFw.y, 0.0, 1.0);
         bool lightSign = kR3 > 0.55; vec3 bg = lightSign ? mix(vec3(0.78, 0.74, 0.64), vec3(0.75, 0.52, 0.16), step(0.85, kR3)) : paint * 0.6 + vec3(0.01);
         vec3 ink = lightSign ? paint * 0.7 : mix(vec3(0.80, 0.74, 0.60), vec3(0.85, 0.62, 0.2), step(0.3, kR3));
-        float id = vFa.w > 254.5 ? floor(fH(kCell + kSeed * 177.0) * 31.99) : vFa.w, tw = min(kO.x * 0.92, 2.35);
+        float tw = min(kO.x * 0.92, 2.35);
         vec2 tq = vec2(kP.x / tw, (y - 3.42) / (tw * 0.125)) * 0.5 + 0.5, sc = 1.0 / uSignGrid;
         float tx = abs(id - 254.0) > 0.5 && tq.x > 0.01 && tq.x < 0.99 && tq.y > 0.02 && tq.y < 0.98 ? textureGrad(uSigns, (vec2(mod(id, uSignGrid.x), uSignGrid.y - 1.0 - floor(id / uSignGrid.x)) + tq) * sc, dFdx(kM) / vec2(tw * 2.0, tw * 0.25) * sc, dFdy(kM) / vec2(tw * 2.0, tw * 0.25) * sc).r : 0.0;
         kCol = mix(kCol, mix(bg, ink, tx), sg); kGlow += sg * (lightSign ? bg * 0.35 * (1.0 - tx) : ink * tx) * uGlow * 0.7;
@@ -557,8 +639,13 @@ const FRAG_COLOR = `
             frame *= 1.0 - 0.5 * (fBox(vec2(pn.x, q.y + 0.78), vec2(0.28, 0.24), kFw) - fBox(vec2(pn.x, q.y + 0.78), vec2(0.25, 0.21), kFw));
           }
           vec2 rq = q + vec2(kP.x - kQ.x, kCy); if (kDoor > 0.5) rq.x = q.x;
-          vec3 room = fRoom(clamp(rq, -kSz * 0.5, kSz * 0.5), kS, kSz * 0.5, kShop > 0.5 ? 5.0 : 3.6, kR1, kShop);
-          in3 = room * (kShop > 0.5 ? 0.17 : 0.075); em = room * kWarm * kLit * uGlow * (kShop > 0.5 ? 0.85 : 1.15) + kShop * room * 0.045; gl = 1.0;
+          vec3 room = vec3(0.0); if (seen * (1.0 - bars) > 0.0) room = fRoom(clamp(rq, -kSz * 0.5, kSz * 0.5), kS, kSz * 0.5, kShop > 0.5 ? 5.0 : 3.6, kR1, kShop * (kSells > 0.5 && kSells < 3.5 || kSells > 7.5 ? 2.0 : 1.0));
+          float kDay = 0.17;
+          #ifndef FACADE_LITE
+          // (near enough to make them out)
+          if (kShop > 0.5 && kPx > 26.0 && seen * (1.0 - bars) > 0.0) { vec4 st = fStock(room, rq + vec2(0.0, kSz.y * 0.5), kS, kSz.x * 0.5, kR1, kSells, kFw); float k = smoothstep(26.0, 60.0, kPx); room = mix(room, st.rgb, k); kDay = 0.17 + 0.34 * st.a * k; }
+          #endif
+          in3 = room * (kShop > 0.5 ? kDay : 0.075); em = room * kWarm * kLit * uGlow * (kShop > 0.5 ? 0.85 : 1.15) + kShop * room * 0.045; gl = 1.0;
           if (kShop < 0.5 && kDoor < 0.5) {                                // blinds part way down, or curtains drawn back
             vec2 b = q + kS * 0.07; float cover = 0.0; vec3 cl = mix(vec3(0.78, 0.74, 0.65), vec3(0.62, 0.64, 0.66), step(0.5, kR1));
             if (kR3 < (kKind == 1.0 ? 0.3 : 0.42)) { cover = clamp(0.5 + (b.y - kO.y * (0.9 - 2.0 * fract(kR3 * 23.0) * 0.8)) / kFw.y, 0.0, 1.0); cl *= 0.86 + 0.14 * smoothstep(0.2, 0.5, abs(fract(b.y * 14.0) - 0.5)) * step(kFw.y, 0.04); }
@@ -599,7 +686,7 @@ export function facadeMaterial(doubleSide = false) {
   mat.customProgramCacheKey = () => (FACADE_LITE.value ? 'facade-lite' : 'facade');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID;
+    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
     sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = (FACADE_LITE.value ? '#define FACADE_LITE\n' : '') + FRAG_HEAD + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_FUNCS)

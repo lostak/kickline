@@ -41,6 +41,15 @@ function chalkTexture() {
     pigeon() { ring(176, 78, 34); way([208, 74], [240, 84], [206, 92]); dots([184, 70]); way([150, 100], [70, 118], [18, 100], [54, 166], [128, 196], [186, 160], [196, 108]); way([86, 140], [128, 160], [156, 132]); way([112, 196], [104, 238]); way([140, 194], [146, 238]); },
     rain() { ring(92, 92, 40, 1.6, 5.2); ring(140, 70, 44, 3.4, 6.1); ring(186, 100, 32, 4.6, 7.9); way([90, 132], [186, 132]); for (const x of [84, 128, 172]) way([x, 164], [x - 16, 214]); },
   };
+  Object.assign(draw, {
+    // the sole of a skate shoe, a crescent, a wave
+    shoe() {
+      g.beginPath(); g.moveTo(128, 6); g.bezierCurveTo(196, 6, 204, 78, 184, 122); g.bezierCurveTo(174, 146, 178, 168, 178, 206); g.bezierCurveTo(178, 262, 88, 262, 86, 206); g.bezierCurveTo(86, 168, 84, 146, 74, 116); g.bezierCurveTo(60, 68, 66, 6, 128, 6); g.fill();
+      g.save(); g.globalCompositeOperation = 'destination-out'; g.lineWidth = 9; for (const y of [40, 62, 84, 106]) way([78, y + 7], [130, y - 7], [184, y + 7]); for (const y of [200, 220]) way([98, y], [166, y]); g.lineWidth = 12; way([84, 152], [178, 146]); g.restore();
+    },
+    moon() { g.beginPath(); g.arc(120, 128, 100, 0.95, 5.33); g.bezierCurveTo(70, 70, 70, 186, 178, 209); g.fill(); },
+    wave() { way(...Array.from({ length: 41 }, (_, i) => [22 + i * 5.3, 100 - 44 * Math.sin(i / 40 * Math.PI * 4)])); way(...Array.from({ length: 41 }, (_, i) => [22 + i * 5.3, 178 - 44 * Math.sin(i / 40 * Math.PI * 4)])); },
+  });
   g.lineWidth = 17; DOODLES.forEach((k, i) => { g.save(); g.translate(i * S, 32); draw[k](); g.restore(); });
   // the grain of the road shows through
   g.globalCompositeOperation = 'destination-out'; let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
@@ -100,6 +109,18 @@ function bird(c) {
   g.scale.setScalar(1.35); return { root: g, wings, head };
 }
 
+// Teo's cart: a tank, a bucket, two brushes and the orange light you see coming. Its light is only ever seen, it lights nothing
+function washer() {
+  const g = new THREE.Group(), paint = 0x4fae62, black = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.9 });
+  box(g, 0.62, 0.5, 0.95, 0, 0.62, 0, 0xf0efe6); box(g, 0.66, 0.14, 1.0, 0, 0.36, 0, paint); box(g, 0.4, 0.06, 0.4, 0, 0.9, 0.18, paint);
+  for (const x of [-1, 1]) box(g, 0.035, 0.5, 0.035, x * 0.27, 0.98, -0.6, 0x8b8f98).rotation.x = -0.5; box(g, 0.58, 0.04, 0.04, 0, 1.2, -0.72, 0x2a2d35);
+  const wheel = new THREE.CylinderGeometry(0.2, 0.2, 0.08, 18); for (const x of [-1, 1]) for (const z of [-0.3, 0.32]) { const w = new THREE.Mesh(wheel, black); w.rotation.z = Math.PI / 2; w.position.set(x * 0.35, 0.2, z); g.add(w); }
+  const brush = new THREE.CylinderGeometry(0.24, 0.3, 0.12, 20), hair = new THREE.MeshStandardMaterial({ color: 0x2f4a86, roughness: 1 }), spin = [-1, 1].map((x) => { const b = new THREE.Mesh(brush, hair); b.position.set(x * 0.24, 0.07, 0.66); g.add(b); return b; });
+  const pole = box(g, 0.03, 1.35, 0.03, 0.4, 0.95, -0.32, 0xc49a62); pole.rotation.z = -0.1; box(g, 0.3, 0.1, 0.08, 0.47, 1.62, -0.32, 0x2f4a86);
+  box(g, 0.04, 0.45, 0.04, -0.2, 1.1, 0.1, 0x2a2d35); const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.13, 14), new THREE.MeshStandardMaterial({ color: 0xff9a2e, emissive: 0xff8a1e, emissiveIntensity: 1, roughness: 0.3 })); lamp.position.set(-0.2, 1.38, 0.1); g.add(lamp);
+  return { root: g, lamp, spin };
+}
+
 export class StoryView {
   // homes: { id: { at, yaw } | null } (StoryLog.home), who lives where by now; null: not in the city
   constructor(scene3d, world, chapter, cast, props, homes) {
@@ -124,7 +145,7 @@ export class StoryView {
       lampAll(sk.root); fuse(sk.root); this.root.add(sk.root);
       const tag = nameTag(c.name, c.color); tag.position.set(0, 2.3, 0); sk.root.add(tag); if (c.size) sk.root.scale.setScalar(c.size);
       const a = this.at(id), s = createSkater(this.world, { x: a.x, z: a.z, yaw: a.yaw }); s.walk = { v: 0, vy: 0, air: false, climb: 0, dist: 0 };
-      q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; this.people.set(id, q);
+      q = { id, c, sk, s, tag, face: f, mark: null, bubble: null }; if (c.kit === 'washer') { q.kit = washer(); lampAll(q.kit.root); this.root.add(q.kit.root); } this.people.set(id, q);
       sk.root.visible = false;
     }
     return q;
@@ -165,26 +186,29 @@ export class StoryView {
       const to = pts[i + 1] || pts[i - 1]; if (to) m.lookAt(to[0], m.position.y, to[1]);
     });
   }
-  // chalk lines (chalk.js) and the drawings by them, all in one mesh; ink: another colour than Juno's
+  // chalk lines (chalk.js) and the drawings by them, all in one mesh; ink: another colour than Juno's. A drawing with a
+  // height is on a wall: its yaw is the way the wall faces
   setChalk(lines, doodles = [], ink = null) {
-    const sig = lines.map((l) => l.join()).join('|') + ink; if (sig === this.chalkSig) return; this.chalkSig = sig;
-    if (!lines.length) { if (this.chalk) this.chalk.visible = false; return; }
+    const sig = lines.map((l) => l.join()).join('|') + doodles.join('|') + ink; if (sig === this.chalkSig) return; this.chalkSig = sig;
+    if (!lines.length && !doodles.length) { if (this.chalk) this.chalk.visible = false; return; }
     const n = DOODLES.length, top = 32 / 288, W = this.world, height = (x, z) => W.height(x, z), out = { pos: [], uv: [], idx: [] };
     for (const l of lines) strip(l, height, out);
     for (let i = 0; i < out.uv.length; i += 2) { out.uv[i] /= 9; out.uv[i + 1] = 1 - out.uv[i + 1] * top; }
-    for (const [kind, x, z, yaw] of doodles) {
+    for (const [kind, x, z, yaw, up] of doodles) {
       const c = DOODLES.indexOf(kind), k = out.pos.length / 3, h = CHALK.doodle / 2, s = Math.sin(yaw), co = Math.cos(yaw);
-      for (const [a, b] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { const X = x - a * h * co + b * h * s, Z = z + a * h * s + b * h * co; out.pos.push(X, height(X, Z) + CHALK.lift, Z); out.uv.push((c + (a + 1) / 2) / n, b > 0 ? 1 - top : 0); }
+      for (const [a, b] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { if (up) { out.pos.push(x + a * CHALK.foot * co, up + b * CHALK.foot, z - a * CHALK.foot * s); out.uv.push((c + (a + 1) / 2) / n, b > 0 ? 1 - top : 0); continue; } const X = x - a * h * co + b * h * s, Z = z + a * h * s + b * h * co; out.pos.push(X, height(X, Z) + CHALK.lift, Z); out.uv.push((c + (a + 1) / 2) / n, b > 0 ? 1 - top : 0); }
       out.idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
     }
     if (!this.chalk) {
       this.chalk = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ map: chalkTexture(), transparent: true, depthWrite: false, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-      this.chalk.receiveShadow = true; this.chalk.renderOrder = 3; lampAll(this.chalk); this.root.add(this.chalk);
+      this.chalk.material.emissiveIntensity = this.dark ? 0.5 : 0; this.chalk.receiveShadow = true; this.chalk.renderOrder = 3; lampAll(this.chalk); this.root.add(this.chalk);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2)); g.setIndex(out.idx);
     g.setAttribute('normal', new THREE.Float32BufferAttribute(out.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    this.chalk.geometry.dispose(); this.chalk.geometry = g; this.chalk.visible = true; this.chalk.material.opacity = 0.92; this.chalk.material.color.set(ink || '#c078ff');
+    this.chalk.geometry.dispose(); this.chalk.geometry = g; this.chalk.visible = true; this.chalk.material.opacity = 0.92; this.chalk.material.color.set(ink || '#c078ff'); this.chalk.material.emissive.copy(this.chalk.material.color);
   }
+  // paint you can still make out by street light
+  night(on) { this.dark = on; if (this.chalk) this.chalk.material.emissiveIntensity = on ? 0.5 : 0; }
   // rain in a picture of the story; wash: it takes the chalk with it over `dur` seconds
   weather(rain, wash = false, dur = 6) {
     this.wash = wash ? { t: 0, dur } : null; if (this.chalk && !wash) this.chalk.material.opacity = 0.92;
@@ -220,7 +244,7 @@ export class StoryView {
       const home = this.at(id), a = riding || home;
       const d = Math.hypot(a.x - p.x, a.z - p.z), show = o.show === id || (d < SEE && home.here) || !!riding || o.face === id;
       let q = this.people.get(id);
-      if (!show) { if (q) q.sk.root.visible = false; continue; }
+      if (!show) { if (q) { q.sk.root.visible = false; if (q.kit) q.kit.root.visible = false; } continue; }
       if (!q) q = this.person(id);
       q.sk.root.visible = true; const s = q.s; s.time += dt;
       if (riding) {
@@ -231,6 +255,14 @@ export class StoryView {
         // they turn to look at you when you come by
         const want = (d < 14 && home.here && !home.posed) || o.face === id ? Math.atan2(p.x - a.x, p.z - a.z) : home.yaw, e = wrapAngle(want - s.yaw);
         s.yaw = wrapAngle(s.yaw + Math.sign(e) * Math.min(Math.abs(e), dt * Math.min(3.2, 0.4 + Math.abs(e) * 3)));
+      }
+      // somebody you talk to at night: enough light on them to see who it is
+      const lit = !!this.dark && o.face === id;
+      if (lit !== !!q.lit) { q.lit = lit; q.sk.root.traverse((m) => { const M = m.material; if (!m.isMesh || !M || !M.emissive || M.isMeshBasicMaterial || M.emissiveMap) return; if (!M.userData.own) M.userData.own = { c: M.emissive.clone(), i: M.emissiveIntensity }; if (lit) { M.emissive.copy(M.color); M.emissiveIntensity = 0.2; } else { M.emissive.copy(M.userData.own.c); M.emissiveIntensity = M.userData.own.i; } }); }
+      if (q.kit) {
+        // it stands at their elbow, the light going round
+        const k = q.kit, X = home.x + Math.cos(home.yaw) * 1.05 - Math.sin(home.yaw) * 0.35, Z = home.z - Math.sin(home.yaw) * 1.05 - Math.cos(home.yaw) * 0.35;
+        k.root.visible = !riding; k.root.position.set(X, this.world.height(X, Z), Z); k.root.rotation.y = home.yaw + 0.25; k.lamp.material.emissiveIntensity = (this.dark ? 5 : 0.9) * Math.max(0.12, Math.sin(this.t * 4.6)); if (this.dark) for (const b of k.spin) b.rotation.y = this.t * 7;
       }
       const f = q.face, talk = o.speak === id; f.blink -= dt; if (f.blink < -0.13) f.blink = 1.6 + Math.random() * 3.4;
       for (const e of f.eyes) e.scale.y = f.blink < 0 ? 0.12 : 1;

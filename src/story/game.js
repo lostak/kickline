@@ -63,7 +63,7 @@ export class StoryGame {
     if (this.view) this.view.dispose();
     this.view = new StoryView(d.scene, world, BOOK, CAST, PROPS, this.homes());
     document.body.classList.add('story');
-    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, rival: null, crew: null, misses: {} });
+    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, mood: null, rival: null, crew: null, misses: {} });
     this.gather();
     const at = log.d.pos; if (at) this.put(at);
     el('stMap').classList.add('hide'); el('stResult').classList.add('hide');
@@ -73,7 +73,7 @@ export class StoryGame {
   resume() { const a = this.log.d.active, m = a && this.log.find(a.id); if (m) this.start(m, a.stage); else this.auto(); }
   leave() {
     if (!this.on) return;
-    this.keepPos(); this.save(); this.on = false; this.unstage();
+    this.keepPos(); this.save(); this.setSky(null); this.on = false; this.unstage();
     this.world.storyProps.forEach((f) => { f.h = 0; });
     this.view.dispose(); this.view = null; this.run = null; this.cine = null; this.talk = null; this.fading = null;
     document.body.classList.remove('story', 'talking');
@@ -134,7 +134,7 @@ export class StoryGame {
     const { run } = this, st = run.st, s = this.d.s();
     this.cp = st.start ? { ...st.start } : { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; this.shown = st.shows || null; this.rival = null; this.crew = null; this.view.move({ ...run.m.place, ...st.place }, this.homes());
     this.log.d.active = { id: run.m.id, stage: run.i };
-    this.lights();
+    this.lights(); this.sky();
     if (st.start) this.toLine(); else this.hud(true);
   }
   // a start line: you're put on it, 3, 2, 1
@@ -184,8 +184,9 @@ export class StoryGame {
   lead(run) { const q = run ? run.rider() : null; this.rival = q ? { who: q.who, pose: q } : null; }
   // the chalk on the streets: what the story has drawn by now, or what a picture in it shows
   chalk(q = null) {
-    const M = BOOK.missions, at = q ? M.findIndex((m) => m.id === q.chalk) : -1, ms = at >= 0 ? M.slice(0, at + 1).filter((m) => m.chalk) : linesNow(this.log, M, this.run ? this.run.m.id : null);
-    this.view.setChalk(ms.map((m) => m.chalk), ms.flatMap((m) => m.doodles || []), q && q.ink);
+    const M = BOOK.missions, at = q ? M.findIndex((m) => m.id === q.chalk) : -1, ms = at >= 0 ? M.slice(0, at + 1).filter((m) => m.chalk && chapterOf(m.id) === chapterOf(q.chalk)) : linesNow(this.log, M, this.run ? this.run.m.id : null);
+    if (q && q.marks) return this.view.setChalk([], q.marks, chapterOf(this.log.next()?.id ?? BOOK.missions.at(-1).id).ink);
+    this.view.setChalk(ms.flatMap((m) => [m.chalk, ...(m.also || [])]), ms.flatMap((m) => m.doodles || []), (q && q.ink) || (ms.length ? chapterOf(ms[0].id).ink : null));
   }
   // whoever is on a board just now: the rival, the friends behind you
   get riders() { return [...(this.rival ? [this.rival] : []), ...(this.crew || []).filter((c) => c.pose)]; }
@@ -223,7 +224,10 @@ export class StoryGame {
     if (m === c.missions[0] && !(first ? this.log.d.intro : this.log.d.seen.includes(id))) this.opening(c, () => { this.log.d.intro = true; if (!first) this.log.see(id); });
     else if (m.auto) this.start(m);
   }
-  unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); } }
+  // the light: a mission's own, or the one the city is set to. Changed while the screen is dark
+  sky() { const want = (this.run && this.run.m.mood) || null; if (want !== this.mood) this.fade(() => { if (!this.cine) this.setSky((this.run && this.run.m.mood) || null); }); }
+  setSky(m) { if (m === this.mood) return; this.mood = m; this.d.mood(m); this.view.night(m === 'night'); }
+  unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); this.sky(); } }
   lost() {
     const { run, d } = this, st = run.st; d.sound.bail();
     const [h, p] = run.why === 'lost' ? [`You lost ${CAST[st.lead.who].name}`, `Stay within ${st.r} metres. They ease off when you drop back.`] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
@@ -299,14 +303,14 @@ export class StoryGame {
   }
   setShot(q) {
     this.shown = q.show || null; this.chalk(q); this.view.weather(!!q.rain, !!q.wash, q.dur); el('stCine').classList.toggle('wet', !!q.rain);
-    if (q.at) this.put({ ...this.world.spot(q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 });
+    this.setSky(q.mood || null); if (q.at) this.put({ ...this.world.spot(q.at).start, speed: 0 }); if (q.you) this.put({ x: q.you[0], z: q.you[1], yaw: q.you[2], speed: 0 });
   }
   play(shots, then) { el('stWin').classList.add('off'); this.cine = { shots, i: -1, t: 0, then }; document.body.classList.add('talking'); el('stCine').classList.remove('hide'); this.shot(1, true); }
   shot(n, first = false) {
     const c = this.cine; if (!c || (this.fading && !first)) return;
     const go = () => {
       if (n > 1) while (c.i < c.shots.length) { const q = c.shots[++c.i]; if (q) this.setShot(q); } else c.i++;
-      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.weather(false); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
+      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.weather(false); this.setSky(null); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
       const q = c.shots[c.i]; c.t = 0; this.setShot(q); el('stCine').children[0].innerHTML = q.title || ''; el('stCine').children[1].textContent = q.text;
     };
     if (first) go(); else this.fade(go);

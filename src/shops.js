@@ -24,6 +24,30 @@ export function shopKind(cls, sub) {
   return null;
 }
 
+// what stands in its window and who is inside (facade.js fStock draws them by this number): by the map's own word for the
+// place first, then by what its name says, then by its kind
+export const STOCK = { boxes: 0, clothes: 1, bakery: 2, tables: 3, books: 4, flowers: 5, fruit: 6, bikes: 7, chairs: 8, decks: 9 };
+const SELLS = [
+  ['decks', /skate|\bwax\b|\bdecks?\b/i],
+  ['tables', /pizz|ramen|noodle|taco|diner|restaurant|ristorante|osteria|trattoria|bistro|brasserie|grill|sushi|burger|kebab|\bpub\b|\bbar\b|tavern|steak|bbq|fast_food|beer|thai|curry|pho\b/i],
+  ['bakery', /baker|bagel|boulanger|p[aâ]tisserie|b[aä]cker|konditor|pastel|panader|caf[eé]|coffee|\btea\b|donut|cake|ice.?cream|gelat|juice|espresso/i],
+  ['clothes', /cloth|tailor|thrift|boutique|fashion|shoes|sneaker|apparel|vintage|jeans|\bdress/i], ['bikes', /\bbi(ke|cycle)|cycles|velo|fahrrad/i],
+  ['books', /book|record|librair|libro|buch|music|vinyl|comic|print|stationer|art_gallery|gallery|newsagent/i], ['flowers', /flower|floris|fleur|blumen|flor(es|al)\b|garden|plant/i],
+  ['fruit', /deli\b|grocer|market|supermarket|convenience|fruit|butcher|seafood|farm|bodega|mart\b/i], ['chairs', /barber|hair|salon|nail|beauty|tattoo|\bspa\b|dentist|coiff|fris[eö]|peluquer/i],
+];
+export function stockOf(name, kind = null, sub = null) {
+  for (const v of [sub, name]) { const k = v && SELLS.find((q) => q[1].test(v)); if (k) return STOCK[k[0]]; }
+  return STOCK[{ food: 'tables', bike: 'bikes', grocer: 'fruit' }[kind] || 'boxes'];
+}
+
+// the game's own shops, where a map knows none: a name for each bay of a front, never the same twice in a row, and the
+// kind that goes with it, so that what stands outside matches (now and then null: the wall picks, and may be shut)
+const TRADE = { fruit: 'grocer', bakery: 'food', tables: 'food', bikes: 'bike' }, NAMED = Object.keys(STOCK);
+export function madeUp(id, bays, signs) {
+  const h = (n) => { const v = Math.sin((id + 1) * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); }, from = Math.floor(h(0) * OWN);
+  return Array.from({ length: bays }, (_, i) => { if (h(i + 1) < 0.06) return null; const slot = (from + i * 7) % OWN; return { name: signs[slot], slot, kind: TRADE[NAMED[stockOf(signs[slot])]] || 'shop' }; });
+}
+
 // a name as it is painted on a board: no legal tail, no address, cut at a word if it is too long. Any script
 export function signName(p) {
   let n = [p.name, p['name:latin'], p.name_en].find((v) => typeof v === 'string' && v.trim()); if (!n) return null;
@@ -42,7 +66,7 @@ export function shopsFromTiles(tiles, frame, R = 420) {
     for (const f of L.features) {
       const p = f.type === 1 && f.rings[0] && f.rings[0][0]; if (!p || p[0] < 0 || p[1] < 0 || p[0] >= E || p[1] >= E) continue;
       const kind = shopKind(f.props.class, f.props.subclass), name = kind && signName(f.props); if (!name) continue;
-      const q = frame.toLocal(pxToLat((t.y + p[1] / E) * 256, t.z), pxToLon((t.x + p[0] / E) * 256, t.z)); if (Math.hypot(q.x, q.z) < R) out.push({ x: q.x, z: q.z, kind, name });
+      const q = frame.toLocal(pxToLat((t.y + p[1] / E) * 256, t.z), pxToLon((t.x + p[0] / E) * 256, t.z)); if (Math.hypot(q.x, q.z) < R) out.push({ x: q.x, z: q.z, kind, name, sub: f.props.subclass || f.props.class });
     }
   }
   return out;
@@ -61,15 +85,16 @@ export function giveShops(buildings, shops) {
     for (let i = Math.floor(q.x0 / cell); i <= Math.floor(q.x1 / cell); i++) for (let j = Math.floor(q.z0 / cell); j <= Math.floor(q.z1 / cell); j++) { const k = i * 65536 + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
   }
   // (sorted, so that it doesn't matter which tile came first)
-  const list = shops.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || a.x - b.x || (a.name < b.name ? -1 : 1)), names = [], slots = new Map();
+  const list = shops.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z) || a.x - b.x || (a.name < b.name ? -1 : 1)), names = [], slots = new Map(), stock = [];
   for (const s of list) {
     let best = null, d = SHOPS.REACH;
     for (const q of grid.get(Math.floor(s.x / cell) * 65536 + Math.floor(s.z / cell)) || []) { if (s.x < q.x0 || s.x > q.x1 || s.z < q.z0 || s.z > q.z1) continue; const e = inRing(s.x, s.z, q.b.pts) ? 0 : offRing(s.x, s.z, q.b.pts); if (e < d) { d = e; best = q.b; } }
     if (!best) continue; const key = s.name.toLowerCase(), had = best.shops || (best.shops = []); if (had.some((o) => o.name.toLowerCase() === key)) continue;
-    if (!slots.has(key) && names.length < SHOPS.NAMES) { slots.set(key, OWN + names.length); names.push(s.name); }
+    if (!slots.has(key) && names.length < SHOPS.NAMES) { slots.set(key, OWN + names.length); names.push(s.name); stock.push(stockOf(s.name, s.kind, s.sub)); }
     had.push({ ...s, slot: slots.has(key) ? slots.get(key) : BLANK });
   }
   // a street whose shops are on the map gets no made-up ones among them: the rest keep a plain board
   if (names.length >= SHOPS.KNOWN) for (const b of buildings) if (!b.shops && !b.far) b.shops = [];
+  Object.defineProperty(names, 'stock', { value: stock });               // what each sells, for the windows (facade.js useSigns)
   return names;
 }

@@ -25,7 +25,7 @@ export function snapRide(s, t) {
     t, time: s.time || 0,
     pos: { x: s.pos.x, y: s.pos.y, z: s.pos.z }, vel: { x: s.vel.x, y: s.vel.y, z: s.vel.z }, yaw: s.yaw,
     grounded: !!s.grounded, bail: s.bail || 0, switchStance: !!s.switchStance, crouch: s.crouch || 0, pushPhase: s.pushPhase || 0, bone: !!s.bone,
-    air: null, flip: null, grab: null, grind: null, manual: null, lip: null, wallride: null, powerslide: null,
+    air: null, flip: null, grab: null, grind: null, manual: null, lip: null, wallride: null, wallplant: null, powerslide: null,
     walk: s.walk ? { v: s.walk.v || 0, air: !!s.walk.air, climb: s.walk.climb || 0 } : null,
   };
   if (s.air) f.air = { ...prim(s.air), nf: s.air.flips ? s.air.flips.length : 0, ng: s.air.grabs ? s.air.grabs.length : 0 };
@@ -35,6 +35,7 @@ export function snapRide(s, t) {
   if (s.manual) f.manual = prim(s.manual);
   if (s.lip) f.lip = prim(s.lip);
   if (s.wallride) f.wallride = { ...prim(s.wallride), w: s.wallride.w ? { x: s.wallride.w.x, y: s.wallride.w.y || 0, z: s.wallride.w.z } : { x: 0, y: 0, z: 1 } };
+  if (s.wallplant) f.wallplant = { t: s.wallplant.t, w: { x: s.wallplant.w.x, y: 0, z: s.wallplant.w.z } };
   if (s.powerslide) f.powerslide = prim(s.powerslide);
   return f;
 }
