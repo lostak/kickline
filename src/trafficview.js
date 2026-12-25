@@ -56,7 +56,7 @@ export class TrafficView {
   update(cars, height, night = 0) {
     const n = Math.min(this.max, cars.length), { X, Y, Z, c } = this; let L = 0, B = 0;
     for (let i = 0; i < n; i++) {
-      const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w), b = height(q.x - q.dx * w, q.z - q.dz * w), g = Math.max(0.001, q.grow);
+      const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w, q), b = height(q.x - q.dx * w, q.z - q.dz * w, q), g = Math.max(0.001, q.grow);
       q.y = (f + b) / 2 + LIFT;
       Z.set(q.dx * 2 * w, f - b, q.dz * 2 * w).normalize(); X.set(q.dz, 0, -q.dx); Y.crossVectors(Z, X);
       const own = q.bus && this.bus && B < BUS.most, k = own ? 0 : g;                 // (a bus leaves its place among the cars empty)

@@ -45,7 +45,7 @@ export class StreetShare {
   due(now) { return this.from == null && now - this.sent >= SEND_MS - 4; }
   pack(cars, folk, seeds, now, since) {
     this.sent = now; const c = [], p = [];
-    for (const q of cars.slice(0, MAX_CARS)) c.push(int(q.x * 20), int(q.z * 20), head(q), int(q.v * 20), (q.brake ? 1 : 0) | (q.blocked === 'rider' ? 2 : 0), q.id);
+    for (const q of cars.slice(0, MAX_CARS)) c.push(int(q.x * 20), int(q.z * 20), head(q), int(q.v * 20), (q.brake ? 1 : 0) | (q.blocked === 'rider' ? 2 : 0) | (q.up ? 4 : 0), q.id);
     for (const q of folk.slice(0, MAX_FOLK)) p.push(int(q.x * 20), int(q.z * 20), head(q), int(q.alarm * 20), q.hop && q.hop.cross && q.hop.go ? 1 : 0, q.id);
     return { type: 'st', t: int(now), a: int(now - since), sd: [seeds[0] >>> 0, seeds[1] >>> 0], c, p };
   }
@@ -93,7 +93,7 @@ export class StreetShare {
       return go(x, z, h);
     };
     const near = k > 0.5 && b ? b : a;
-    this.cars.forEach((q, j) => { const m = place(q, a.c, b && b.c, j * CAR, true); if (m < 0) q.grow = 0; q.grow = Math.min(1, q.grow + dt * 2); const f = near.c[j * CAR + 4] | 0; q.brake = !!(f & 1); q.blocked = f & 2 ? 'rider' : null; });
+    this.cars.forEach((q, j) => { const m = place(q, a.c, b && b.c, j * CAR, true); if (m < 0) { q.grow = 0; q.y = undefined; } q.grow = Math.min(1, q.grow + dt * 2); const f = near.c[j * CAR + 4] | 0; q.brake = !!(f & 1); q.blocked = f & 2 ? 'rider' : null; q.up = !!(f & 4); });
     this.folk.forEach((q, j) => {
       const m = Math.max(0, place(q, a.p, b && b.p, j * MAN, false) || 0); q.v = m / dt; q.phase = (q.phase + (m / (STRIDE * q.scale)) * Math.PI * 2) % (Math.PI * 2);
       q.amp += (Math.min(1.25, q.v / 1.35) - q.amp) * Math.min(1, dt * 7); q.alarm = Math.max((near.p[j * MAN + 3] || 0) / 20, q.alarm - dt * 1.1); q.over = near.p[j * MAN + 4] === 1;

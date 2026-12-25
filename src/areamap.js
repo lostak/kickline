@@ -63,6 +63,8 @@ export class AreaMap {
       g.fillStyle = '#262a52';
       for (const b of from.buildings || []) { if (b.pts) { path(b.pts, true); g.fill(); } else g.fillRect(b.x - b.sx / 2, b.z - b.sz / 2, b.sx, b.sz); }
     }
+    // (a place made by hand has no photo with its bridges on it)
+    if (geo && geo.view && geo.bridges) for (const d of geo.bridges.decks) for (const [w, c] of [[d.hw * 2, '#cfc8ba'], [d.hw * 2 - 1.6, '#55534f']]) { g.strokeStyle = c; g.lineWidth = w; path(d.line); g.stroke(); }
     const spots = city ? world.spots : spot ? [spot] : [], pockets = city ? world.pockets || [] : [];
     // street spots: a hint of something there until you have ridden it, then all of it
     for (const q of pockets) { const b = q.bounds, k = found[q.id]; g.fillStyle = k ? 'rgba(255,154,77,.22)' : 'rgba(255,255,255,.05)'; g.fillRect(b[0], b[2], b[1] - b[0], b[3] - b[2]); }

@@ -566,7 +566,7 @@ export class Crew {
     if (!this.session) return [];
     const t = performance.now();
     if (this.gc && t - this.gc.t < 4) return this.gc.list;
-    const list = this.session.ghosts(undefined, world && world.height ? (x, z) => world.height(x, z) : null);
+    const list = this.session.ghosts(undefined, world && world.height ? (x, z, y) => world.height(x, z, false, y) : null);
     this.gc = { t, list };
     return list;
   }

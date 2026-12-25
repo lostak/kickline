@@ -390,7 +390,7 @@ test('every baked featured park assembles and draws its bridges (no throw, finit
   const dir = new URL('../data/places/', import.meta.url);
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
   assert.ok(files.length >= 40, `${files.length} baked parks`);
-  let decks = 0;
+  let decks = 0, rolls = 0;
   for (const f of files) {
     const d = unpackPlace(JSON.parse(readFileSync(new URL(f, dir))));
     if (!d.park) continue;                          // (a spot baked without a park outline)
@@ -398,8 +398,10 @@ test('every baked featured park assembles and draws its bridges (no throw, finit
     const ctx = { world: lv.world, settings: { quality: 'low' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
     Scene3D.prototype.buildBridges.call(ctx, { bridges: lv.bridges });
     for (const m of ctx.L.kids) if (!m.isInstancedMesh) assert.ok(m.geometry.attributes.position.array.every(Number.isFinite), `${f}: finite deck geometry`);
-    for (const q of lv.bridges.decks) { decks++; assert.ok(q.top.every((t) => Number.isFinite(t) && t > -50 && t < 120), `${f}: deck heights ${q.top.slice(0, 4)}`); }
+    for (const q of lv.bridges.decks) { decks++; let y = null, ok = true; for (let s = 0.1; s < q.len - 0.1 && ok; s += 0.4) { const a = q.at(s), h = lv.world.tops(a.x, a.z, y ?? a.top); ok = h !== null && (y === null || Math.abs(h - y) < 0.25); y = h; } if (ok) rolls++; assert.ok(q.top.every((t) => Number.isFinite(t) && t > -50 && t < 120), `${f}: deck heights ${q.top.slice(0, 4)}`); }
     if (lv.world.ceiling) for (const [x, z] of [[0, 0], [20, 0], [0, 20], [-20, -20]]) { const c = lv.world.ceiling(x, z); assert.ok(c === Infinity || (c > lv.world.height(x, z) + 2 && c < 200), `${f}: ceiling ${c} at ${x},${z}`); }
   }
   assert.ok(decks > 0, 'some baked parks have bridges');
+  // (the rest run into another bridge's embankment on the way: big stations, stacked junctions)
+  assert.ok(rolls / decks > 0.85, `${rolls} of ${decks} can be ridden end to end without a step`);
 });

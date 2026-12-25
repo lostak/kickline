@@ -76,6 +76,10 @@ export function emptyInput() {
 
 // Advance by dt seconds. inp.ollie is "held"; release pops.
 export function step(world, s, inp, dt) {
+  const was = world.eye; world.eye = s.pos.y;           // (on the bridge, or under it: world.js height)
+  try { return stepOn(world, s, inp, dt); } finally { world.eye = was; }
+}
+function stepOn(world, s, inp, dt) {
   const ev = [];
   s.time += dt; s.tow = null;       // (holding on to a car is drive.js towStep's, and never lasts past it)
   s.dir = inp.dir || 'n';
@@ -382,7 +386,7 @@ export const HIPPIE_JUMP = { step: 0.1, drop: 0.5, bar: 0.24 };
 function hippieStep(world, s, dt, ev) {
   const a = s.air, from = { ...s.pos }, b = a.board;
   s.vel.y -= G * (s.grav || 1) * dt; s.pos = add(s.pos, scale(s.vel, dt));
-  if (world.ceiling && s.vel.y > 0) { const c = world.ceiling(s.pos.x, s.pos.z); if (s.pos.y + HEAD_ROOM > c) { s.pos.y = Math.min(s.pos.y, Math.max(from.y, c - HEAD_ROOM)); s.vel.y = -s.vel.y * 0.2; } }
+  if (world.ceiling && s.vel.y > 0) { const c = world.ceiling(s.pos.x, s.pos.z, world.eye); if (s.pos.y + HEAD_ROOM > c) { s.pos.y = Math.min(s.pos.y, Math.max(from.y, c - HEAD_ROOM)); s.vel.y = -s.vel.y * 0.2; } }
   a.maxY = Math.max(a.maxY, s.pos.y);
   const h = world.height(s.pos.x, s.pos.z), run = Math.hypot(s.pos.x - from.x, s.pos.z - from.z);
   if (!a.lost) { if (h - b.y > Math.max(HIPPIE_JUMP.step, run * 0.9) || b.y - h > Math.max(HIPPIE_JUMP.drop, run * 1.5)) a.lost = true; else { b.x = s.pos.x; b.y = h; b.z = s.pos.z; } }
@@ -410,7 +414,7 @@ function airMove(world, s, dt, ev, bailing) {
   s.pos = add(s.pos, scale(s.vel, dt));
   // a bridge deck overhead (world.ceiling, bridges.js): your head meets it and you drop back down
   if (world.ceiling && s.vel.y > 0) {
-    const c = world.ceiling(s.pos.x, s.pos.z);
+    const c = world.ceiling(s.pos.x, s.pos.z, world.eye);
     if (s.pos.y + HEAD_ROOM > c && prev.y + HEAD_ROOM <= c + 0.05) { s.pos.y = c - HEAD_ROOM; s.vel.y = -s.vel.y * 0.2; }
   }
   if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
@@ -930,7 +934,7 @@ function leaveGrind(world, s, ev, popped = false) {
 
 // Put the skater somewhere fresh (spot start, checkpoint or clicked point).
 export function placeSkater(world, s, at) {
-  s.pos = v3(at.x, world.height(at.x, at.z), at.z);
+  s.pos = v3(at.x, world.height(at.x, at.z, false, at.y), at.z);       // (at.y: up on a bridge)
   s.yaw = at.yaw || 0;
   s.vel = scale(forward(s.yaw), at.speed || 0);
   s.grounded = true; s.air = null; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.lastPost = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;

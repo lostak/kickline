@@ -92,7 +92,7 @@ export function worksSolids(list, h = WORKS.deck) {
 // The underside of the decks, for the camera and the top of your head (as bridges.js has it for a bridge)
 export function worksCeiling(list, under = null) {
   const sheds = list.filter((w) => w.shed); if (!sheds.length) return under;
-  return (x, z) => { let y = under ? under(x, z) : Infinity; for (const w of sheds) { const ex = x - w.a[0], ez = z - w.a[1], s = ex * w.tx + ez * w.tz; if (s < 0 || s > w.l) continue; const d = ex * w.nx + ez * w.nz; if (d > 0 && d < w.out + 0.1) y = Math.min(y, w.y + WORKS.deck); } return y; };
+  return (x, z, eye) => { let y = under ? under(x, z, eye) : Infinity; for (const w of sheds) { const ex = x - w.a[0], ez = z - w.a[1], s = ex * w.tx + ez * w.tz; if (s < 0 || s > w.l) continue; const d = ex * w.nx + ez * w.nz; if (d > 0 && d < w.out + 0.1) y = Math.min(y, w.y + WORKS.deck); } return y; };
 }
 
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];

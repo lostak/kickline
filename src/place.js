@@ -73,7 +73,8 @@ export function overAny(polys, cell = 16) {
 const BLEND = 12;                     // m: over this much ground the flat park runs into the real slope around it
 
 // Pure assembly step (no network), so it can be tested with fixture data.
-export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS }) {
+// carve: concrete rivers (world.js wash) dug into it, which its bridges go over
+export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [] }) {
   const RAD = radius;
   // frame aligned to the park's long axis
   const f0 = makeFrame(lat, lon, 0);
@@ -155,6 +156,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // buildings become solid walls, trees are scenery
   const buildings = [], trees = [], extra = [], climate = climateOf(lat, lon);
   if (surf) extra.push(surf);
+  extra.push(...carve);
+  const dug = (x, z) => { let h = 0; for (const f of carve) h = Math.min(h, featureHeight(f, x, z) ?? 0); return h + (base ? base(x, z) : 0); };
   for (const el of around) {
     const t = el.tags || {};
     if (t.building && t.building !== 'no') {
@@ -180,8 +183,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   extra.push(...streets.features);
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
-  const bridges = buildBridges({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), base: base || (() => 0), roads: streets.roads, poly, buildings, radius: RAD });
-  for (const q of bridges.solids) extra.push(polyFeature(q.pts, q.h, q.kind));
+  const bridges = buildBridges({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), base: base || (() => 0), floor: carve.length ? dug : undefined, roads: streets.roads, poly, buildings, radius: RAD });
+  for (const q of bridges.solids) if (q.kind === 'pier') extra.push(polyFeature(q.pts, q.h, q.kind));
   // railways and tram tracks (rails.js): drawn only, nothing solid
   const rails = railLines({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), radius: RAD });
   const underBridge = bridges.solids.length ? makeBlocker({ polys: bridges.solids.map((q) => q.pts) }) : () => false;
@@ -225,7 +228,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const world = new World([spot], { base, size: RAD, extra, round: true });
   if (park.plaza) world.plaza = [park.plaza];           // (drawn by spotview.js)
   spot.start = findStart(world, park.start, { bounds: [park.bounds[0] + 4, park.bounds[1] - 4, park.bounds[2] + 4, park.bounds[3] - 4], center: park.center, inside: inPark });
-  if (bridges.decks.length) world.ceiling = bridges.ceiling;
+  if (bridges.decks.length) { world.ceiling = bridges.ceiling; world.tops = bridges.tops; }
   // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
   // the end. Solid like the rest. Returns the list, for the drawing
   const dress = (stops = [], paths = []) => {

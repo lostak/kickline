@@ -24,7 +24,7 @@ export function groundUnder(path, height, step = OVER.step) {
   const out = []; let d = 0, next = 0;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-9) continue;
-    for (; next <= d + l; next += step) { const t = (next - d) / l, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; out.push({ d: next, h: height(x, z), x, z }); }
+    for (; next <= d + l; next += step) { const t = (next - d) / l, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = a.y + (b.y - a.y) * t; out.push({ d: next, h: height(x, z, y), x, z, y }); }
     d += l;
   }
   return out;
@@ -45,27 +45,27 @@ export function countStairs(G) {
 
 export class Flight {
   constructor() { this.on = false; }
-  start(p) { this.on = true; this.t = 0; this.path = [{ x: p.x, z: p.z }]; this.cars = new Set(); this.last = null; }
+  start(p) { this.on = true; this.t = 0; this.path = [{ x: p.x, y: p.y, z: p.z }]; this.cars = new Set(); this.last = null; }
   stop() { this.on = false; }
   // each physics step in the air. cars: the ones driving; carY(c): the street under them
   move(p, dt, cars = null, carY = (c) => c.y || 0) {
     if (!this.on) return; this.t += dt;
-    const e = this.path[this.path.length - 1]; if (Math.hypot(p.x - e.x, p.z - e.z) > 0.05) this.path.push({ x: p.x, z: p.z });
+    const e = this.path[this.path.length - 1]; if (Math.hypot(p.x - e.x, p.z - e.z) > 0.05) this.path.push({ x: p.x, y: p.y, z: p.z });
     if (cars) for (const c of cars) {
       const ex = p.x - c.x, ez = p.z - c.z; if (ex * ex + ez * ez > 16) continue;
-      if (Math.abs(ex * c.dx + ez * c.dz) < c.len / 2 && Math.abs(-ex * c.dz + ez * c.dx) < c.wid / 2 && p.y > carY(c) + c.h * 0.9) this.cars.add(c);
+      if (Math.abs(ex * c.dx + ez * c.dz) < c.len / 2 && Math.abs(-ex * c.dz + ez * c.dx) < c.wid / 2 && p.y > carY(c) + c.h * 0.9 && p.y < carY(c) + c.h + 4) this.cars.add(c);
     }
   }
   // you're down: everything you cleared, as tricks. world: height() and cellAt(); unit: 'm' | 'ft'
   land(p, world, { vert = false, popped = true, unit = 'm' } = {}) {
     if (!this.on) return []; this.on = false;
     if (vert || this.t < OVER.air) return [];
-    this.path.push({ x: p.x, z: p.z });
-    const out = [], add = (name, points) => { if (!out.some((o) => o.name === name)) out.push({ name, points }); }, G = groundUnder(this.path, (x, z) => world.height(x, z)); if (G.length < 8) return [];
+    this.path.push({ x: p.x, y: p.y, z: p.z });
+    const out = [], add = (name, points) => { if (!out.some((o) => o.name === name)) out.push({ name, points }); }, G = groundUnder(this.path, (x, z, y) => world.height(x, z, false, y)), deck = (q) => !!world.tops && world.tops(q.x, q.z, q.y) !== null; if (G.length < 8) return [];
     const st = countStairs(G), size = (m) => (unit === 'ft' ? `${Math.round(m * 3.281)} ft` : `${Math.round(m)} m`);
     if (st.n >= OVER.stairs) add(`${st.up ? 'Up' : 'Down'} ${st.n} stairs`, stairPoints(st.n, st.up));
     // things standing in the way, unless you came down on them or took off from them
-    const a = G[0], z = G[G.length - 1], under = (q) => (world.cellAt ? world.cellAt(q.x, q.z).pos : []).filter((f) => f.type === 'poly' && f.h > 0.3 && THINGS[f.thing || f.kind] && pointInPoly(q.x, q.z, f.pts)), ends = new Set([...under(a), ...under(z)]), seen = new Set();
+    const a = G[0], z = G[G.length - 1], under = (q) => (world.cellAt && !deck(q) ? world.cellAt(q.x, q.z).pos : []).filter((f) => f.type === 'poly' && f.h > 0.3 && THINGS[f.thing || f.kind] && pointInPoly(q.x, q.z, f.pts)), ends = new Set([...under(a), ...under(z)]), seen = new Set();
     for (let i = 3; i < G.length; i += 3) for (const f of under(G[i])) if (!ends.has(f) && !seen.has(f)) { seen.add(f); const T = THINGS[f.thing || f.kind]; add(T[0], T[1]); }
     if (this.cars.size) { const moving = [...this.cars].some((c) => (c.v || 0) > 1); add(...(moving ? MOVING : THINGS.car)); }
     // a hole with ground on both sides, or one long way down

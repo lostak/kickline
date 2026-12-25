@@ -203,7 +203,7 @@ export class Interp {
     }
     this.newestSeen = newest;
     const s = this.raw(t);
-    if (s.coasting && ground) { const g = ground(s.pos.x, s.pos.z); if (Number.isFinite(g) && s.pos.y < g) s.pos = { ...s.pos, y: g }; }
+    if (s.coasting && ground) { const g = ground(s.pos.x, s.pos.z, s.pos.y); if (Number.isFinite(g) && s.pos.y < g) s.pos = { ...s.pos, y: g }; }
     // small errors melt away in ~0.1 s; big ones are skated off at no more than CORR_SPEED
     const cm = Math.hypot(this.corr.x, this.corr.y, this.corr.z);
     if (cm < 0.002) this.corr = { x: 0, y: 0, z: 0 };

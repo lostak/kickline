@@ -1,4 +1,4 @@
-// Fogline Heights in the real page: picked from the app's menu with no network at all, ridden down, left for a city park and
+// Fogline Heights and Dry Fork (drytown.js) in the real page: picked from the app's menu with no network at all, ridden down, left for a city park and
 // come back to; on the web by its link, on Low, with the map and the light working there; and a party that follows its
 // leader into it and races down its streets.
 import { createServer } from 'node:http';
@@ -27,7 +27,7 @@ async function open(query, hash, stored, size) {
   await page.addInitScript((stored) => { localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }, stored);
   await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); return { ctx, page };
 }
-const inTown = (page) => page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level && k.level.made === 'fogline'; }, null, { timeout: 110000 });
+const inTown = (page, id = 'fogline') => page.waitForFunction((id) => { const k = window.__kickline; return k.g.view === 'play' && k.level && k.level.made === id && document.getElementById('loading').classList.contains('hide'); }, id, { timeout: 110000 });
 try {
   {
     const { ctx, page } = await open('?app=android', '', { settings: { quality: 'medium', appQ: 4, autoRes: false, cityMood: 'golden' } }, { width: 412, height: 915 });
@@ -39,6 +39,11 @@ try {
     await page.evaluate(() => { const k = window.__kickline; k.s.vel.z = 12; k.s.pos.z = -224; }); await page.waitForFunction((y) => window.__kickline.s.pos.y < y - 5, a.y, { timeout: 60000 });
     await page.evaluate(() => { location.hash = '#mini-ramp'; }); await page.waitForFunction(() => { const k = window.__kickline; return k.level && k.level.key === 'city' && k.g.view === 'play' && !k.scene.view; }, null, { timeout: 40000 });
     await page.evaluate(() => { location.hash = '#fogline'; }); await inTown(page);
+    // Dry Fork: over the edge of the bank and down into the river, with the desert round it
+    await page.evaluate(() => { location.hash = '#dryfork'; }); await inTown(page, 'dryfork');
+    const d = await page.evaluate(() => { const k = window.__kickline, S = k.scene; return { named: ['mesas', 'saguaros', 'watertower', 'tumbleweeds'].map((n) => !!S.L.getObjectByName(n)), bay: !!S.L.getObjectByName('bridge'), tris: S.groundMesh.geometry.index.count / 3, hud: document.getElementById('hSpot').textContent, water: !!k.level.world.water, y: k.s.pos.y }; });
+    assert.ok(d.named.every(Boolean) && !d.bay && !d.water, JSON.stringify(d)); assert.equal(d.hud, 'Dry Fork'); assert.ok(d.tris < 160000, `${d.tris} triangles of ground`); assert.ok(Math.abs(d.y) < 0.1);
+    await page.evaluate(() => { const s = window.__kickline.s; s.vel.x = 6; }); await page.waitForFunction(() => window.__kickline.s.pos.y < -4, null, { timeout: 60000 });
     assert.deepEqual(asked.filter(([q, u]) => q.includes('android') && !u.startsWith('https://fonts.googleapis.com/')), [], 'the app asked the network for something'); await ctx.close();
   }
   {
