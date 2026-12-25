@@ -102,6 +102,13 @@ export function floorPlan() {
 /** What is painted on its banks: nothing where a bridge puts its foot or the ditch comes in. side: 1 toward x+ */
 export const PAINTS = [['rolling', 14, 1], ['fish', -9, -1], ['cat', -92, -1], ['bands', -112, 1], ['blocks', 92, 1], ['heron', 106, -1], ['hand', 205, 1], ['poppies', -196, -1], ['push', -178, 1], ['ad-ice', 148, -1]].map(([id, z, side]) => ({ id, z, side, art: ART.findIndex((a) => a.id === id) }));
 
+/** A race the length of the river (net/race.js route), bank to bank, one way or the other: rings clear of the ledges, and of the bridges. rnd: 0..1 numbers */
+export function riverRace(rnd = Math.random) {
+  const F = floorPlan(), things = [...F.boxes.map((b) => [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.z1 - b.z0) / 2]), ...F.rails.map((r) => [r.pts[0][0], (r.pts[0][2] + r.pts[1][2]) / 2, (r.pts[1][2] - r.pts[0][2]) / 2])], clear = (x, z) => things.every(([a, b, l]) => Math.abs(x - a) > 2.2 || Math.abs(z - b) > l + 4), one = (v) => Math.round(v * 10) / 10;
+  let side = rnd() < 0.5 ? -1 : 1; const out = [-226, -200, -166, -114, -80, -44, -8, 28, 86, 118, 150, 216].map((z, i, all) => { if (!i || i === all.length - 1) return [one(riverX(z)), z]; side = -side; for (let k = 0; k < 20; k++) { const x = riverX(z) + side * (5.5 + 5 * rnd()); if (clear(x, z)) return [one(x), z]; } return [one(riverX(z)), z]; });
+  return rnd() < 0.5 ? out : out.reverse();
+}
+
 const GENUS = { palm: 'Washingtonia', broad: 'Parkinsonia' };
 /** ...and as the elements the map server sends */
 export function dryElements(plan = dryPlan(), frame = makeFrame(DRY.lat, DRY.lon, 0)) {
@@ -159,7 +166,7 @@ export function buildDry({ canvas = null, far = DRY.far, pixels = 2048 } = {}) {
   const side = washWide(rivers()[0], riverD(0)); spot.start = { x: riverX(6) - side - 7, z: 6, yaw: Math.PI / 2, speed: 0 }; spot.gates = [6, 45, 85, 111, 150, 190, 225].map((q) => [riverX(q), q]); spot.kind = T.kind; spot.blurb = T.blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: p.sp === 'broad' ? 1.9 : 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farDry(far);
   return {
-    ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintDry(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'desert', clear: 1.7, paints: PAINTS.map((p) => bankArt(rivers()[0], p, { middle: riverX, deep: riverD })), cacti: plan.cacti,
+    ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintDry(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'desert', course: { plan: riverRace, words: 'all the way along the river' }, clear: 1.7, paints: PAINTS.map((p) => bankArt(rivers()[0], p, { middle: riverX, deep: riverD })), cacti: plan.cacti,
     surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintDryFar(out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 }

@@ -3,12 +3,14 @@
 // both; and none of it needs a network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRY, PAINTS, buildDry, dryPlan, dryFar, farDry, floorPlan, riverD, riverX, rivers, toBank } from '../src/drytown.js';
+import { DRY, PAINTS, riverRace, buildDry, dryPlan, dryFar, farDry, floorPlan, riverD, riverX, rivers, toBank } from '../src/drytown.js';
 import { MESAS, SAGUARO, mesaShape, weedAt } from '../src/desertview.js';
 import { MADE, madePlace } from '../src/made.js';
 import { ART } from '../src/muralart.js';
 import { washWide } from '../src/world.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
+import { cleanRoute, isLoop, slot, through } from '../src/net/race.js';
+import { rng } from '../src/daily.js';
 import { offlineGroups } from '../src/appmode.js';
 import { buildSpots } from '../src/world.js';
 import { roadNet, Traffic } from '../src/drive.js';
@@ -80,4 +82,15 @@ test('the traffic goes over the bridges and up on the freeway, and none of it en
   const L = town(), w = L.world, N = roadNet(L.roads.concat(bridgeRoads(L.bridges.decks, L.roads)), { R: w.size - 8, left: false, signals: L.traffic.signals, signs: L.traffic.signs }), T = new Traffic(N, { count: 28, seed: 3 }); let over = 0, high = 0;
   for (let i = 0; i < 30 * 60; i++) { T.step(1 / 30, { t: i * 33 }); for (const c of T.cars) { c.y = carHeight(w, c.x, c.z, c); assert.ok(c.y > -0.1, `a car in the river at ${c.x.toFixed()},${c.z.toFixed()}`); if (toBank(c.x, c.z) < -4) over++; if (c.y > 5) high++; } }
   assert.ok(over > 100 && high > 100, `${over}, ${high}`);
+});
+
+test('a party race runs the length of the river: rings up both banks, a line everybody stands level on, and no pier in the way', () => {
+  const { world: w } = town(), ways = new Set(); assert.ok(town().course.plan === riverRace && /river/.test(town().course.words));
+  for (let seed = 1; seed < 25; seed++) {
+    const rnd = rng(seed), R = riverRace(rnd); assert.deepEqual(cleanRoute(R), R); assert.ok(!isLoop(R)); assert.deepEqual(riverRace(rng(seed)), R); ways.add(Math.sign(R[1][1] - R[0][1])); for (let k = 0; k < 8; k++) { const q = slot(R, k); assert.ok(Math.abs(w.height(q.x, q.z) - w.height(...R[0])) < 0.3); }
+    for (let i = 1; i < R.length; i++) { assert.ok(toBank(...R[i]) < -5, 'down in it'); for (let t = 0; t <= 1; t += 0.02) { const x = R[i - 1][0] + (R[i][0] - R[i - 1][0]) * t, z = R[i - 1][1] + (R[i][1] - R[i - 1][1]) * t; assert.ok(w.height(x, z) < -1.5, `something in the way at ${x.toFixed(1)},${z.toFixed(1)}: ${w.height(x, z)}`); } }
+  }
+  assert.equal(ways.size, 2, 'up it as well as down it');
+  const R = riverRace(rng(3)), s = createSkater(w, { ...slot(R, 0), speed: 0 }); let n = 0, t = 0; for (; t < 150 && n < R.length - 1 && !(s.bail > 0); t += 1 / 120) { const was = { x: s.pos.x, z: s.pos.z }, a = R[n + 1], d = Math.atan2(a[0] - s.pos.x, a[1] - s.pos.z) - s.yaw; step(w, s, { ...emptyInput(), steer: Math.max(-1, Math.min(1, -2.5 * Math.atan2(Math.sin(d), Math.cos(d)))), push: Math.hypot(s.vel.x, s.vel.z) < 8 }, 1 / 120); if (through(R, n, was, s.pos)) n++; }
+  assert.ok(!(s.bail > 0), `fell at ${s.pos.x.toFixed(1)},${s.pos.z.toFixed(1)}`); assert.equal(n, R.length - 1, `${n} rings`); assert.ok(t > 35 && t < 110, `${t} s`);
 });

@@ -247,7 +247,8 @@ const crew = new Crew({
   onOwned: () => paintOwned(),
   // (where there is a hill, down its streets more often than not; a phone's map of a real place ends sooner than a computer's)
   onRace: () => {
-    if (g.view !== 'play' || !level || !s) return null; const W = level.world, down = level.made || Math.random() < 0.65 ? planDownhill(W, level.town ? level.town.roads : level.geo ? level.geo.roads : [], { near: s.pos, size: level.made ? W.size : Math.min(W.size, RADIUS_LITE) }) : null;
+    if (g.view !== 'play' || !level || !s) return null; const W = level.world, own = level.geo && level.geo.course; if (own && Math.random() < 0.75) return own.plan();
+    const down = level.made || Math.random() < 0.65 ? planDownhill(W, level.town ? level.town.roads : level.geo ? level.geo.roads : [], { near: s.pos, size: level.made ? W.size : Math.min(W.size, RADIUS_LITE) }) : null;
     return down || planRace(W, s.pos);
   },
   // "Skating now" on the globe: load that park and join its open session
@@ -279,7 +280,7 @@ function raceTick() {
   }
   const last = r.route.length - 1, down = !isLoop(r.route), end = down ? 'Finish' : 'Home', n = p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`${down ? 'Down' : 'Home'} in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
   const done = raceRead(p.mine.race).n; raceView.set(r.route, done, h);
-  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, ${down ? 'all the way down the hill' : 'back to here'}</span>`; else if (done >= last) txt = `<b>${end}</b><span>Waiting for the others</span>`; else {
+  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, ${!down ? 'back to here' : (level.geo && level.geo.course && level.geo.course.words) || 'all the way down the hill'}</span>`; else if (done >= last) txt = `<b>${end}</b><span>Waiting for the others</span>`; else {
     const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? end : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>`;
   }
   if (txt !== race.txt) raceHud.innerHTML = race.txt = txt;
