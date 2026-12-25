@@ -14,6 +14,8 @@ import { personLook, STRIDE } from '../people.js';
 export const SEND_MS = 200;                      // 5 a second
 export const DELAY = 300;                        // drawn this far behind the host, ms
 export const GONE = 2600;                        // nothing for this long: they've gone, somebody takes over
+const OFFS = 25;                                  // deliveries looked back on for that: about 5 s
+const STALE = 4;                                  // this many in a row already past when they came: it is slower now, don't wait for that
 const TIE = 500, SETTLE = 3000, AHEAD = 400, JUMP = 14, MAX_CARS = 40, MAX_FOLK = 60, CAR = 6, MAN = 6;
 
 const int = (v) => (Number.isFinite(v) ? Math.round(v) : 0);
@@ -24,7 +26,7 @@ export class StreetShare {
   constructor({ id, clock = () => performance.now() }) {
     this.id = id; this.clock = clock; this.hosts = new Map(); this.from = null; this.sent = -1e9; this.reset();
   }
-  reset() { this.snaps = []; this.off = null; this.play = null; this.cars = []; this.folk = []; this.seeds = null; }
+  reset() { this.snaps = []; this.off = null; this.offs = []; this.stale = 0; this.play = null; this.cars = []; this.folk = []; this.seeds = null; }
   // Who runs the streets. `since`: when this game's own streets started (or last picked up after a pause).
   // The one who has run theirs longest; when that's too close to call, the lower id. Two who both think it's
   // them (a slow link can do that) settle it by id after a few seconds.
@@ -57,8 +59,10 @@ export class StreetShare {
   }
   drop(id) { this.hosts.delete(id); }
   take(m, at) {
-    // their clock on ours: the quickest delivery is the truest (creeping, for clocks that drift)
-    const o = at - m.t; this.off = this.off == null || Math.abs(o - this.off) > 5000 ? o : Math.min(this.off + 1, o);
+    // their clock on ours: the quickest delivery of the last few seconds is the truest. (Of all time, it was: when their
+    // game or the link got slower for good, everything here ran out of news and stood still, up to a minute and a half.)
+    const o = at - m.t; if (this.off == null || Math.abs(o - this.off) > 5000) this.offs = []; this.offs.push(o); if (this.offs.length > OFFS) this.offs.shift();
+    this.stale = this.play != null && this.play > m.t ? this.stale + 1 : 0; if (this.stale >= STALE) this.offs = this.offs.slice(-STALE); this.off = Math.min(...this.offs);
     this.snaps.push({ t: m.t, c: m.c, p: m.p }); if (this.snaps.length > 8) this.snaps.shift();
     if (!this.seeds || this.seeds[0] !== m.sd[0] || this.seeds[1] !== m.sd[1]) { this.seeds = m.sd.slice(); this.cars = []; this.folk = []; }
     const nc = m.c.length / CAR, np = m.p.length / MAN;
@@ -69,8 +73,8 @@ export class StreetShare {
   }
   step(dt, now = this.clock()) {
     const S = this.snaps; if (!S.length || !(dt > 0)) return;
-    // the drawing clock runs smoothly: a better idea of their clock pulls it over, a tenth faster or slower
-    const goal = now - this.off - DELAY, e = this.play == null ? 0 : goal - (this.play + (now - this.at)); this.play = this.play == null || Math.abs(e) > 1000 ? goal : goal - e + Math.max(-0.1, Math.min(0.1, e / 200)) * Math.min(100, now - this.at); this.at = now;
+    // the drawing clock runs smoothly: a better idea of their clock pulls it over, a tenth faster or slower (much slower when it has run past the news)
+    const goal = now - this.off - DELAY, e = this.play == null ? 0 : goal - (this.play + (now - this.at)); this.play = this.play == null || Math.abs(e) > 1000 ? goal : goal - e + Math.max(this.play > S[S.length - 1].t ? -0.6 : -0.1, Math.min(0.1, e / 200)) * Math.min(100, now - this.at); this.at = now;
     const t = this.play; let i = S.length - 1; while (i > 0 && S[i].t > t) i--;
     const a = S[i], b = S[i + 1] || null, span = b ? b.t - a.t : 1, k = b ? Math.max(0, Math.min(1, (t - a.t) / span)) : 0, on = b ? 0 : Math.max(0, Math.min(AHEAD, t - a.t)) / 1000;
     const place = (q, A, B, o, speed) => {

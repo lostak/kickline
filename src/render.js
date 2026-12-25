@@ -42,6 +42,7 @@ import { Cells } from './cells.js';
 import { Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
+import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
@@ -2614,6 +2615,18 @@ export function buildSkater(look = {}) {
     'Rock to Fakie': { pitch: 0.12, dy: -0.07 }, 'Disaster': { pitch: -0.12, dy: -0.07 }, 'Nose Stall': { pitch: 0.12, dz: -0.34, dy: -0.06 },
     'Tail Stall': { pitch: -0.12, dz: 0.34, dy: -0.06 }, 'Blunt to Fakie': { pitch: -1.05, dz: 0.134, dy: 0.234 },
   };
+  // manuals and flatland (flatland.js FLAT_POSE), eased from one to the next: board pitch, roll, height and swing; the rider's
+  // shift; how much each foot has left the deck and where it is instead; how far over a handstand is
+  const fl = { on: 0, pitch: 0, roll: 0, y: 0, swing: 0, bx: 0, by: 0, up: 0, w: [0, 0], at: [new THREE.Vector3(), new THREE.Vector3()] }, vHold = new THREE.Vector3(), eUp = new THREE.Euler();
+  function flatten(s, dt) {
+    const p = s.manual && !(s.bail > 0) ? FLAT_POSE[s.manual.name] || FLAT_POSE.Manual : null;
+    if (!p && fl.on < 1e-3 && fl.up < 1e-3) { if (fl.on) { for (const k of ['on', 'pitch', 'roll', 'y', 'swing', 'bx', 'by', 'up']) fl[k] = 0; fl.w[0] = fl.w[1] = 0; } return false; }
+    const k = 1 - Math.exp(-11 * dt), to = (key, v) => { fl[key] += (v - fl[key]) * k; }, b = (p && p.body) || [0, 0];
+    to('on', p ? 1 : 0); to('pitch', p && p.pitch ? p.pitch + (s.manual.bal || 0) * 0.1 : 0); to('roll', (p && p.roll) || 0); to('y', (p && p.y) || 0); to('swing', (p && p.swing) || 0); to('bx', b[0]); to('by', b[1]);
+    fl.up += Math.max(-2.3 * dt, Math.min(2.3 * dt, (p && p.upside ? 1 : 0) - fl.up));
+    for (let i = 0; i < 2; i++) { const f = p && p.feet && p.feet[i]; fl.w[i] += ((f ? 1 : 0) - fl.w[i]) * k; if (f) fl.at[i].lerp(vHold.set(f[0], f[1], f[2]), fl.w[i] < 0.1 ? 1 : k); }
+    return true;
+  }
   const PLANT_TUCK = { Invert: 1.5, Andrecht: 1.15, Eggplant: 1.75, 'Ho-Ho': 0.1 };
   let plantW = 0, plantN = ''; const vHand = new THREE.Vector3(), vHand2 = new THREE.Vector3();        // handplants: how far over you are, and which one
   // rider stands sideways on the board, facing +x in board space
@@ -2683,6 +2696,7 @@ export function buildSkater(look = {}) {
     A.quaternion.slerp(qa, w); const el = A.userData.elbow; el.rotation.z += (e - el.rotation.z) * w;
   }
   const mArm = new THREE.Matrix4(), qArm = new THREE.Quaternion();
+  const HAND_UP = 1.36 + 0.62;          // m from the soles to a hand held straight up
   const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
   function update(s, dt, world) {
@@ -2876,7 +2890,11 @@ export function buildSkater(look = {}) {
       arms[i].userData.elbow.rotation.set(0, 0, Math.max(0, Math.min(2.2, P[3])));
     }
     body.rotation.x = s.grind ? (s.grind.bal || 0) * 0.35 : 0;
-    if (s.manual) { board.rotation.z = 0; board.rotation.x = (s.manual.name === 'Nose Manual' ? 0.25 : -0.25) + s.manual.bal * 0.1; board.position.y = 0.05; }
+    const flatOn = flatten(s, dt), sway = flatOn ? fl.swing * Math.sin(s.time * SWING_RATE) : 0;
+    if (flatOn && !s.grind && !s.lip && !s.wallride && !s.walk) {
+      board.rotation.x += fl.pitch; board.rotation.y += sway; board.rotation.z += fl.roll; board.position.y += fl.y;
+      body.position.x += fl.bx; body.position.y += fl.by; torso.rotation.y -= sway * 0.9;
+    }
     // bails: the rider goes down toward where they were heading, the board flies off on its own
     bailT = s.bail > 0 ? Math.min(1, bailT + dt * 4) : Math.max(0, bailT - dt * 3);
     if (s.bail > 0 && !slam) slam = startSlam(s);
@@ -2929,7 +2947,17 @@ export function buildSkater(look = {}) {
       board.quaternion.slerp(qCarry, walkW);
       if (climbW > 0.01) board.position.y += 0.35 * climbW;
     }
+    const upK = Math.max(0, (fl.up - 0.3) / 0.7), upW = flatOn ? upK * upK * (3 - 2 * upK) : 0;
+    if (flatOn && fl.up > 1e-3) {
+      // a handstand: bend down till your hands are on the deck, then kick up over your own toes, about the hips, till your
+      // arms are straight between the deck and your shoulders
+      const bend = Math.sin(Math.PI * Math.min(1, fl.up / 0.72)); torso.rotation.z -= 1.15 * bend; body.position.y -= 0.2 * bend * (1 - upW);
+      const a = -Math.PI * upW + (s.manual ? (s.manual.bal || 0) * 0.16 * upW : 0), hipAt = body.position.y + 0.86 + (0.115 + HAND_UP - 0.86 - body.position.y - 0.86) * upW;
+      body.quaternion.slerp(qa.identity(), upW).multiply(qz.setFromEuler(eUp.set(0, 0, a)));
+      body.position.set(body.position.x * (1 - upW), hipAt, body.position.z * (1 - upW)).sub(vHold.set(0, 0.86, 0).applyQuaternion(body.quaternion));
+    }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
+    if (flatOn && fl.up > 1e-3) for (let i = 0; i < 2; i++) reachFor(i, vHold.set(0.03, DECK + 0.03, i ? 0.24 : -0.24).applyMatrix4(board.matrix), Math.min(1, fl.up * 3.5));
     if (tw > 0) reachFor(1, vT.set(0, TOW.high, TOW.reach), tw);
     const pushing = pw > 0.001;
     for (let i = 0; i < 2; i++) {
@@ -2944,6 +2972,10 @@ export function buildSkater(look = {}) {
         if (w > 0) f.lerp(tmp.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix), w);
       } else if (hip) { f.set(0.03, DECK + 0.16 * Math.min(1, -hipY / 0.35), L.z * 1.7); f.y = Math.max(f.y, DECK + board.position.y); }
       else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
+      if (flatOn && !s.flip) {
+        if (fl.w[i] > 1e-3) f.lerp(fl.at[i], fl.w[i]);
+        if (upW > 1e-3) f.lerp(tmp.set(i ? 0.16 : -0.02, 0.1, L.z * 1.7).applyMatrix4(body.matrix), Math.min(1, upW * 3));     // (up there with you, one a little ahead of the other)
+      }
       if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
     }
@@ -2984,7 +3016,9 @@ export function buildSkater(look = {}) {
       const toe = back && pushing && !contact ? -0.3 * Math.sin(u * Math.PI) : 0;
       L.foot.rotation.set(0, Math.PI / 2 * (1 - mir * pw * (back ? 0.9 : 0.7)) * (1 - walkW), 0, 'YXZ');
       qa.setFromEuler(L.foot.rotation);
-      if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
+      if (upW > 1e-3) qa.premultiply(qz.identity().slerp(body.quaternion, Math.min(1, upW * 2.5)));
+      else if (flatOn && fl.w[i] > 0.5) { /* off the deck: the sole stays level */ }
+      else if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);

@@ -15,6 +15,8 @@ export const POSES = [
   { id: 'christ', name: 'Christ air', air: 0.75, grab: 'Christ Air' },
   { id: 'manual', name: 'Manual', manual: 'Manual' },
   { id: 'nose', name: 'Nose manual', manual: 'Nose Manual' },
+  { id: 'casper', name: 'Casper', manual: 'Casper' },
+  { id: 'hand', name: 'Handstand', manual: 'Handstand' },
   { id: 'slide', name: 'Powerslide', slide: true, crouch: 0.2 },
 ];
 export const poseById = (id) => POSES.find((p) => p.id === id) || POSES[0];

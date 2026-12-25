@@ -24,6 +24,9 @@ export function portalHtml(html, portal = 'crazygames') {
   return html.replace('<link href="vendor/fonts/fonts.css" rel="stylesheet">', '<link href="vendor/fonts/fonts.css" rel="stylesheet">\n' + flag);
 }
 
+// Lines that are nothing but a comment (a sixth of the game's code) stay here: the player's download has no use for them.
+export const bare = (js) => js.replace(/^[ \t]*\/\/.*(?:\r?\n|$)/gm, '');
+
 // The portal build: the same ES modules GitHub Pages serves (relative paths throughout), the vendored
 // libraries the game uses (three, supabase, fonts, the globe's MapLibre), and the featured parks'
 // baked map data (data/places) plus their baked photos (data/imagery) when there are any. No service
@@ -32,7 +35,7 @@ export function buildPortal(out = join(ROOT, 'dist-portal'), { portal = 'crazyga
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'index.html'), portalHtml(readFileSync(join(root, 'index.html'), 'utf8'), portal));
-  cpSync(join(root, 'src'), join(out, 'src'), { recursive: true });
+  cpSync(join(root, 'src'), join(out, 'src'), { recursive: true }); for (const f of listFiles(join(out, 'src'))) if (f.path.endsWith('.js')) { const p = join(out, 'src', f.path); writeFileSync(p, bare(readFileSync(p, 'utf8'))); }
   mkdirSync(join(out, 'vendor'), { recursive: true });
   for (const f of ['three.module.min.js', 'supabase.js', 'supabase.LICENSE', 'fonts', 'maplibre-gl.js', 'maplibre-gl.css', 'maplibre-LICENSE.txt']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
   for (const d of ['places', 'imagery']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });

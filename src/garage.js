@@ -644,6 +644,7 @@ export class Garage {
     });
     this.root.querySelector('#gShot')?.addEventListener('click', (e) => {
       if (e.target.closest('#gsShare')) this.shareShot();
+      if (e.target.closest('#gsSave')) { e.preventDefault(); this.saveShot(); }
       else if (e.target.closest('#gsClose')) this.closeShot();
     });
     this.root.querySelector('#gStations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { this.go(b.dataset.st); this.renderPanel(); } });
@@ -807,14 +808,16 @@ export class Garage {
     this.h.onPhoto?.();
     return url;
   }
+  async saveShot() { const url = this.shotUrl; if (!url) return; const { mediaOut } = await import('./clipper.js'); await mediaOut(await (await fetch(url)).blob(), photoName(), 'save'); }
   async shareShot() {
     if (!this.shotUrl) return;
     try {
+      if (globalThis.KicklineApp && globalThis.KicklineApp.mediaBegin) { const { mediaOut } = await import('./clipper.js'); if (await mediaOut(await (await fetch(this.shotUrl)).blob(), photoName(), 'share') !== 'failed') return; }
       const blob = await (await fetch(this.shotUrl)).blob();
       const file = new File([blob], photoName(), { type: 'image/jpeg' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Kickline' }); return; }
     } catch (e) { if (e && e.name === 'AbortError') return; }
-    this.root.querySelector('#gsSave')?.click();
+    await this.saveShot();
   }
   closeShot() { this.shotUrl = null; this.root.querySelector('#gShot')?.classList.add('hide'); }
 

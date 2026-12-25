@@ -15,7 +15,7 @@ import { FEATURED } from '../src/featured.js';
 import { createWorld } from '../src/world.js';
 import { createSkater, placeSkater, step, emptyInput } from '../src/physics.js';
 import { msg } from '../src/controls.js';
-import { portalHtml, buildPortal, listFiles, SDK_TAG } from '../build.mjs';
+import { bare, portalHtml, buildPortal, listFiles, SDK_TAG } from '../build.mjs';
 
 const loc = (search = '', href = 'https://lostak.github.io/kickline/' + search) => ({ search, href, protocol: 'https:' });
 
@@ -280,6 +280,8 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(files.length <= 1500, `${files.length} files`);
   assert.ok(total <= 250 * 1048576, `${(total / 1048576).toFixed(1)} MB`);
   const has = new Set(files.map((f) => f.path));
+  // the code goes without its comment lines, and with everything else
+  assert.equal(bare('a(); // stays\n  // goes\nconst u = "https://x"; \n//goes\nb();'), 'a(); // stays\nconst u = "https://x"; \nb();'); const mine = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').split('\n'), theirs = readFileSync(join(out, 'src/main.js'), 'utf8').split('\n'); assert.deepEqual(theirs, mine.filter((l) => !/^\s*\/\//.test(l))); assert.ok(theirs.length > 1000);
   for (const f of ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/supabase.js', 'vendor/fonts/fonts.css', 'build.json', 'data/parks.json']) assert.ok(has.has(f), f);
   for (const f of ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/maplibre-LICENSE.txt']) assert.ok(has.has(f), 'the globe: ' + f);
   assert.ok(!has.has('sw.js'), 'no service worker');

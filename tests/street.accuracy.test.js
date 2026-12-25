@@ -97,6 +97,17 @@ test('at a hand-over no car moves, wherever it is: on a street, round a corner o
   assert.ok(worst < 0.6 && turn < 20, `moved ${worst.toFixed(2)} m, turned ${turn.toFixed(0)} degrees at most`);
 });
 
+test('a link or a phone that gets slower for good: the cars are driving smoothly again within seconds', () => {
+  const st = new StreetShare({ id: 'b', clock: () => 0 }), at = (t) => 40 + 6 * t / 1000; let late = 40, still = 0, worst = 0, last = null; const stood = [];
+  for (let now = 0; now < 30000; now += 20) {
+    if (now === 8000) late = 1040;                                 // from here every piece of news takes a second longer
+    st.clock = () => now; const sent = now - late; if (sent >= 0 && Math.round(sent / 20) % 10 === 0) st.receive({ type: 'st', t: sent, a: sent, sd: [1, 2], c: [Math.round(at(sent) * 20), 0, Math.round(Math.PI / 2 * 1000), 120, 0, 3], p: [] }, 'a');
+    st.lead(now, now - 1); st.step(0.02, now); const q = st.cars[0]; if (!q || !Number.isFinite(q.x)) continue;
+    if (last !== null) { const m = q.x - last; if (now > 11500) worst = Math.max(worst, Math.abs(m)); if (now > 1000) { still = m < 0.02 ? still + 20 : 0; if (still > 60) stood.push(now); } } last = q.x;
+  }
+  assert.ok(worst < 0.2, `${worst} m in one frame`); assert.ok(!stood.some((t) => t > 11500), `standing still as late as ${stood.at(-1)}`);
+});
+
 test('starting at the same moment settles on one host, whoever is quicker', () => {
   for (let k = 1; k <= 12; k++) { const N = new Net(k * 31), r = rnd(k); N.riders = ['q', 'd', 'x'].map((id, i) => new Rider(id, 0, r() * 1e5, i + k, N)); N.riders.forEach((p) => { p.since = N.now + p.skew - r() * 900; }); N.run(6); assert.equal(N.riders.filter((p) => p.from == null).length, 1, `round ${k}`); const h = N.riders.find((p) => p.from == null).id; assert.ok(N.riders.every((p) => p.from == null || p.from === h)); }
 });
