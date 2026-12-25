@@ -2,9 +2,9 @@
 // just now. Pure (tests/chalk.accuracy.test.js); view.js draws it.
 import { track, at } from '../drive.js';
 
-export const CHALK = { step: 0.4, width: 0.26, round: 4.5, lift: 0.06, jump: 0.45, doodle: 2.6 };
+export const CHALK = { step: 0.4, width: 0.26, round: 4.5, lift: 0.06, jump: 0.45, doodle: 2.6, foot: 0.27 };
 // the drawings beside a line, by their place in the picture they come from (view.js, chalkTexture)
-export const DOODLES = ['arrow', 'sandwich', 'flip', 'star', 'pigeon', 'rain'];
+export const DOODLES = ['arrow', 'sandwich', 'flip', 'star', 'pigeon', 'rain', 'shoe', 'moon', 'wave'];
 
 // The points [x, z], joined up, with the corners taken the way a board takes them: [{ x, z }]
 export function rounded(pts, r = CHALK.round) {
@@ -31,8 +31,10 @@ export function strip(pts, height, out = { pos: [], uv: [], idx: [] }) {
 }
 
 // The missions whose lines are on the streets by now: the ones done, the one that is up next (it's there before you
-// are) and the one being skated. Nothing before the first of them, and nothing after the rain.
+// are) and the one being skated. A chapter's lines go when its finale is done (the rain, Teo's brush), and the next
+// chapter's begin. Skate an old mission again and its own chapter's lines are back for it.
 export function linesNow(log, missions, active = null) {
-  const last = missions.find((m) => m.washed); if (last && log.has(last.id) && active !== last.id) return [];
-  const next = log.next(); return missions.filter((m) => m.chalk && (log.has(m.id) || m === next || m.id === active));
+  const washed = missions.map((m, i) => (m.washed ? i : -1)).filter((i) => i >= 0), on = missions.findIndex((m) => m.id === active && m.chalk);
+  const last = washed.filter((i) => log.has(missions[i].id)).pop() ?? -1, from = on >= 0 && on <= last ? (washed.filter((i) => i < on).pop() ?? -1) : last;
+  const next = log.next(); return missions.filter((m, i) => m.chalk && i > from && (from === last ? log.has(m.id) || m === next || m.id === active : i <= on));
 }

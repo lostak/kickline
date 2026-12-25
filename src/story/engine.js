@@ -17,13 +17,14 @@ import { rounded } from './chalk.js';
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
+// (a mission's `mood`: the light it is played in, whatever the city's own is)
 // and any of: with [[who, from gate n]...] (they ride with you), place { id: [x, z] } (who stands somewhere else meanwhile), zone (a spot id: only there), time (seconds), slip (seconds a slam costs), start { x, z, yaw }
 export const GROUPS = {
   '@rail': /grind|50-50|5-0|overcrook|hurricane|boardslide|noseslide|tailslide|lipslide|bluntslide|darkslide|primo/i,
   '@coping': /coping|rock to fakie|stall|disaster|blunt to fakie/i,
-  '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i,
+  '@stairs': /^(down|up) \d+ stairs/i, '@table': /^over a lunch table/i, '@gap': / gap$/i, '@plant': /invert|andrecht|eggplant|ho-ho/i, '@slappy': /^slappy/i, '@wallplant': /wallplant/i,
 };
-export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant' };
+export const GROUP_LABEL = { '@rail': 'Any grind or slide', '@coping': 'Any coping trick', '@flip': 'Any flip', '@stairs': 'Any stairs', '@table': 'A lunch table', '@gap': 'Any gap', '@plant': 'Any handplant', '@slappy': 'A slappy', '@wallplant': 'A wallplant' };
 export function meets(trick, goal) {
   if (goal === '@flip') return !!(trick.flips && trick.flips.length);
   const g = GROUPS[goal];

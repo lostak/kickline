@@ -636,7 +636,7 @@ export class Scene3D {
   }
 
   applySettings(st) {
-    if (this.isCity && st.cityMood && this.mood !== st.cityMood) { this.settings = st; this.setMood(st.cityMood); }
+    const light = this.heldMood || st.cityMood; if (this.isCity && light && this.mood !== light) { this.settings = st; this.setMood(light); }
     const q = st.quality; FACADE_LITE.value = q === 'low';
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, st.prMax || 9);
     const shadows = q !== 'low' && !st.noShadows, envOff = q === 'low' || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
@@ -770,6 +770,8 @@ export class Scene3D {
     if (this.shadowCache) { if (this.skyLive && !changed) this.shadowCache.slide(); else this.shadowCache.invalidate(); }
   }
 
+  // a light of its own for a while (a story at night), whatever the city is set to; null: back to that
+  holdMood(m) { this.heldMood = m; const want = m || this.settings.cityMood || 'dusk'; if (this.isCity && this.L && this.mood !== want) this.setMood(want); }
   setMood(m) {
     this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;

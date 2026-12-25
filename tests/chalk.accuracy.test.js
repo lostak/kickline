@@ -27,7 +27,7 @@ test('the strip lies on the ground, as wide as chalk, and stops at a wall instea
 test('chalk appears with its mission, stays, and the rain takes all of it', () => {
   const log = new StoryLog(BOOK, null), M = BOOK.missions, n = () => linesNow(log, M).length; assert.equal(n(), 0, 'none in Chapter One'); for (const c of CHAPTERS.slice(0, 3)) for (const m of c.missions) log.finish(m.id);
   let want = 0; for (const m of C.missions) { want += m.chalk ? 1 : 0; assert.equal(n(), want, 'there before ' + m.id); assert.equal(linesNow(log, M, m.id).length, want); if (!m.washed) log.finish(m.id); }
-  log.finish('chalk'); assert.equal(n(), 0, 'washed off'); assert.ok(linesNow(log, M, 'chalk').length, 'drawn again to skate it again');
+  log.finish('chalk'); assert.deepEqual(linesNow(log, M).map((m) => m.id), ['green-one'], 'Juno\'s are washed off, a green one is there'); const again = linesNow(log, M, 'chalk'); assert.equal(again.length, want, 'drawn again to skate it again'); assert.ok(again.every((m) => C.missions.includes(m)));
 });
 test('the lines are drawn on real ground: on streets and squares, the drawings flat, none inside a wall', () => {
   for (const m of C.missions) for (const [kind, x, z] of m.doodles || []) {
