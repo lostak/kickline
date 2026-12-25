@@ -55,6 +55,7 @@ import { PocketTour } from './pocketspots.js';
 import { useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
+import { CallSheet, clipSounds } from './clip.js';
 import { parkRank } from './rank.js';
 import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
@@ -355,7 +356,7 @@ $('attrib').innerHTML = attributionHTML(); // constant markup (credit links), no
 
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
 let city = null;                // the fictional city, built on demand
-const combo = new ComboTracker();
+const combo = new ComboTracker(), sheet = new CallSheet(); sheet.follow(combo, () => g.time);     // (what a video of a replay says and when: clip.js)
 let s = null;
 const g = {
   view: 'globe', mode: 'free', camMode: 0,
@@ -577,7 +578,7 @@ function followParty(pl) {
 function startSpot(sp, mode) {
   saveBest();
   if (story && story.on) story.leave();
-  stopReplay(); replays.clear(); liner.stop(); liner.tape.clear();
+  stopReplay(); replays.clear(); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
   level.spot = sp;
   g.mode = mode;
   if (!s) s = createSkater(level.world, sp.start);
@@ -752,7 +753,7 @@ function landTag(kind) {
 }
 function addTrick(t, opts) {
   if (!t) return;
-  const added = combo.add(t, opts);
+  const added = combo.add(t, opts); if (added) sheet.push(g.time, { name: t.name, points: added.points });
   if (!(opts && opts.ground)) crew.skate('land', t.name, opts);
   if (t.landing) landTag(t.landing);
   learned(prog.learn(t.name));
@@ -773,6 +774,7 @@ function learned(names) {
 
 function banked(res) {
   if (!res) return;
+  sheet.push(g.time, { bank: res.value });
   sound.bank();
   crew.bank(res);
   prog.combo(res.value, { label: res.label, count: res.count, park: level && (level.spot ? level.spot.name : level.name) });
@@ -785,6 +787,7 @@ function banked(res) {
   if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
+  if (res.mult >= 3 && worthIt(res.value)) offerReplay();
 }
 
 // ---------------- lines ----------------
@@ -1213,12 +1216,13 @@ function startReplay() {
   if (g.replay) return stopReplay();
   const clip = replays.clip();
   if (!clip) return toast('Nothing to replay yet: skate a line first');
-  g.replay = new Playback(clip); film.reset();
+  g.replay = new Playback(clip); film.reset(); replayWas = null; videoReady();
   document.body.classList.add('replaying'); $('tReplay').setAttribute('aria-pressed', 'true');
 }
-function stopReplay() {
+function stopReplay(done = false) {
   if (!g.replay) return;
-  g.replay = null; film.reset();
+  if (clipper && clipper.on) clipper.stop(done === true);
+  g.replay = null; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
 }
@@ -1235,13 +1239,51 @@ function replayFrame(dt) {
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
   sound.wind(!frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
   sound.tick();
+  if (replayWas && replayWas !== frame) for (const [k, ...a] of clipSounds(replayWas, frame)) sound[k](...a); replayWas = frame;
   $('rRate').textContent = r.rate < 0.75 ? 'SLOW-MO' : '';
   $('rProg').style.width = (r.progress * 100).toFixed(1) + '%';
   const out = { frame, dt: rdt };
-  if (r.done) stopReplay();
+  if (r.done) stopReplay(true);
   return out;
 }
-function photo() { try { $('photoImg').src = scene.snapshot(); open('photo'); } catch { toast('Photo failed', 'bad'); } }
+// A line worth seeing again (as good as your best here since you came, or nearly) offers its replay for a few seconds
+let chipT = 0, bestHere = 0;
+function worthIt(v) { const ok = v >= Math.max(3000, bestHere * 0.8); bestHere = Math.max(bestHere, v); return ok; }
+function offerReplay() {
+  if (g.replay || g.daily || watch.on || maker.on || (tut && !tut.done) || (story && story.on)) return;
+  $('clipChip').classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
+}
+$('clipChip').onclick = () => { $('clipChip').classList.add('hide'); startReplay(); };
+let replayWas = null;                                 // the frame before, for what a replay sounds like
+// ---- a replay as a video (clipper.js, fetched with the first replay)
+let clipper = null, clipperAt = null;
+async function videoReady() {
+  if (!clipper) {
+    try { const m = await (clipperAt = clipperAt || import('./clipper.js')); clipper = clipper || new m.Clipper({ canvas: () => scene.renderer.domElement, sound, sheet, place: () => (level.key === 'city' ? `${$('hSpot').textContent || level.spot.name}, Kickline City` : level.spot.name || level.name || 'Kickline'), toast, done: videoCard }); }
+    catch { clipperAt = null; }
+  }
+  $('rSave').classList.toggle('hide', !(clipper && clipper.can));
+}
+// from the top, filmed: at its end the card opens. Pressed again it stops there and keeps what it has.
+$('rSave').onclick = () => {
+  if (!g.replay || !clipper) return; if (clipper.on) return stopReplay(true);
+  g.replay = new Playback(g.replay.f); film.reset(); replayWas = null; if (clipper.start()) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); }
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden && clipper && clipper.on) stopReplay(); });
+let clipUrl = null;
+function videoCard(v) {
+  if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
+  mediaRow('clip', () => v);
+}
+new MutationObserver(() => { if ($('clip').classList.contains('hide')) $('clipV').pause(); }).observe($('clip'), { attributes: true, attributeFilter: ['class'] });
+// Share and Save under a picture or a video; what() gives { blob, name }
+async function mediaRow(id, what) {
+  const m = await import('./clipper.js'), f = what(), ways = m.mediaWays(new File([f.blob], f.name, { type: f.blob.type })), box = $(id), share = box.querySelector('[data-out=share]'), save = box.querySelector('[data-out=save]');
+  share.classList.toggle('hide', !ways.share); for (const b of [share, save]) b.onclick = async () => { b.disabled = true; try { const r = await m.mediaOut(f.blob, f.name, b.dataset.out); if (r === 'saved') toast(ways.app ? 'Saved to your gallery' : 'Saved', 'good'); if (r === 'failed') toast('Saving didn\'t work', 'bad'); } finally { b.disabled = false; } };
+}
+function photo() {
+  try { const url = scene.snapshot(); $('photoImg').src = url; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(level.spot.name || level.name, 'jpg') })))); } catch { toast('Photo failed', 'bad'); }
+}
 // share (phone share sheet) or copy (desktop), and say so on the button for a moment
 async function copy(text, btn, data = null) {
   const r = await shareOrCopy(data || { copy: text, text }, { touch: isTouch });
@@ -1868,6 +1910,7 @@ function frame(now) {
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
       tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal;
+      if (clipper && clipper.on && g.replay) clipper.frame(g.replay.t, g.replay.end);
       if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }
     } else autoCap.light(raw);                       // a skipped draw: the refresh interval itself
   } else autoCap.light(raw);

@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     TextView banner;
     int inL, inT, inR, inB;      // notch + bar insets (device px), handed to the page as CSS variables
     Updater updater;
+    final MediaOut media = new MediaOut(this);
     boolean selfTest;
 
     @Override
@@ -310,6 +311,9 @@ public class MainActivity extends Activity {
             + "var tut=document.getElementById('wTut');if(tut&&tut.offsetParent){tut.click()}"
             // story mode (spot "story"): skip the opening, talk to Pim, take the first mission, then skate it
             + "setInterval(function(){var S=k&&k.story;if(!S||!S.on||S.fading)return;var b=function(i){document.getElementById(i).click()};if(S.cine)b('stCineSkip');else if(S.talk)b('stNext');else if(!S.run)S.meet('pim')},700);"
+            // a photo into the gallery through the bridge (MediaOut), as the page does it; and what videos this phone can write
+            + "setTimeout(function(){try{var c=document.createElement('canvas');c.width=c.height=64;var b=c.toDataURL('image/jpeg').split(',')[1],A=window.KicklineApp,i=A.mediaBegin('kickline-selftest.jpg','image/jpeg'),R=window.MediaRecorder;"
+            + "console.log('KLMEDIA '+JSON.stringify({id:i,chunk:A.mediaChunk(i,b),end:A.mediaEnd(i,false),types:R?['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].filter(function(t){return R.isTypeSupported(t)}):null}))}catch(e){console.log('KLMEDIA failed '+e)}},15000);"
             + "var step=0;setInterval(function(){step++;var s=step%8;key('KeyW',true);key('KeyA',s<4);key('KeyD',s>=4);if(step%5==0){key('Space',true);setTimeout(function(){key('Space',false)},150)}},500);"
             + "var rep=function(){var gl=k&&k.scene&&k.scene.renderer&&k.scene.renderer.getContext();var tt=document.getElementById('tut');"
             + "console.log('KLSTATE '+JSON.stringify({t:Math.round((Date.now()-t0)/1000),app:document.body.classList.contains('appmode'),view:k&&k.g&&k.g.view,"
@@ -332,5 +336,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void playing(boolean on) { runOnUiThread(() -> { playing = on; drawBanner(); }); }
         @JavascriptInterface public String lastExit() { String e = lastExit; lastExit = "other"; return e; }
         @JavascriptInterface public String insets() { return insetsJson(); }
+        @JavascriptInterface public int mediaBegin(String name, String type) { return media.begin(name, type); }
+        @JavascriptInterface public boolean mediaChunk(int id, String b64) { return media.chunk(id, b64); }
+        @JavascriptInterface public boolean mediaEnd(int id, boolean share) { return media.end(id, share); }
     }
 }

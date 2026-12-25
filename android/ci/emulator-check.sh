@@ -63,4 +63,9 @@ import json,sys
 d=json.loads(sys.stdin.read() or "{}"); n=(d.get("nat") or {}).get("t"); h=d.get("hudTop")
 print("insets", d.get("nat"), "hud top", h)
 sys.exit(0 if n is None or h is None or (n <= h <= n + 30) else 1)' || { echo "FAIL: HUD not right under the notch"; ok=0; }
+# a picture saved from the game is whole and in the phone's own gallery (MediaOut.java)
+grep -o 'KLMEDIA.*' "$L" | sed 's/ @https.*//' | head -2
+grep -q 'KLMEDIA {"id":[1-9][0-9]*,"chunk":true,"end":true' "$L" || { echo "FAIL: saving to the gallery"; ok=0; }
+timeout 15 adb shell content query --uri content://media/external/images/media --projection _display_name:relative_path:_size:is_pending 2>/dev/null | tee /tmp/gallery.txt | grep selftest | head -2
+grep -qE '_display_name=kickline-selftest[^,]*, relative_path=Pictures/Kickline/, _size=[1-9][0-9]*, is_pending=0' /tmp/gallery.txt || { echo "FAIL: the picture is not in the gallery"; ok=0; }
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

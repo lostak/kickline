@@ -65,6 +65,11 @@ export class Sound {
     p.setTargetAtTime(this.on && !this.asleep ? this.want[k] : 0, t, TC[k]);
     p.setTargetAtTime(0, t + LEASE, 0.06);              // dead man's switch, run by the audio thread
   }
+  // everything the game plays, for a video (clipper.js); null when the sound is off
+  listen() {
+    if (!this.live() || !this.master || !this.ctx.createMediaStreamDestination) return null; const d = this.ctx.createMediaStreamDestination(), m = this.master; m.connect(d);
+    return { stream: d.stream, off() { try { m.disconnect(d); } catch { /* already gone */ } } };
+  }
   live() { return !!this.ctx && this.on && !this.asleep && this.ctx.state === 'running'; }
 
   // ---- page lifecycle ----
