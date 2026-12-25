@@ -3,7 +3,7 @@ import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { fuse, disposeFused } from './fuse.js';
-import { riderGeo, hatKind, lookYaw } from './rider.js';
+import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -2280,6 +2280,8 @@ function deckGeometry() {
     p.setXYZ(i, x, y, z);
   }
   g.computeVertexNormals();
+  const top = g.groups[2], uv = g.attributes.uv;                       // the grip is one of the rider's plain colours
+  for (let i = top.start; i < top.start + top.count; i++) uv.setXY(g.index.getX(i), (TONE.ink + 0.5) / 4, 0.5);
   return g;
 }
 const WHEEL_GEO = (() => {
@@ -2400,10 +2402,11 @@ export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
-  const grip = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.95 });
+  const tones = new Tones(COLORS.skin); root.userData.tones = tones;                 // skin, hair, and the plain black and off-white
+  const matte = new THREE.MeshStandardMaterial({ map: tones.tex, roughness: 0.84 });
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
-  const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, grip, deckMat, deckMat, deckMat]);
+  const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, matte, deckMat, deckMat, deckMat]);
   deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
   const wheels = [], trucks = [];
@@ -2428,10 +2431,8 @@ export function buildSkater(look = {}) {
   const body = new THREE.Group(); tilt.add(body);
   const hoodie = new THREE.MeshStandardMaterial({ color: look.hoodie || COLORS.hoodie, roughness: 0.8 });
   const pants = new THREE.MeshStandardMaterial({ color: COLORS.pants, roughness: 0.9 });
-  const skin = new THREE.MeshStandardMaterial({ color: COLORS.skin, roughness: 0.7 });
   const beanie = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.8 });
   const shoe = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
-  const sole = new THREE.MeshStandardMaterial({ color: 0xd9d2c3, roughness: 0.85 });
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
@@ -2443,18 +2444,19 @@ export function buildSkater(look = {}) {
     const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
     add(knee, riderGeo.shin(), pants);
     const foot = new THREE.Group(); tilt.add(foot);
-    add(foot, riderGeo.shoe(), shoe); add(foot, riderGeo.sole(), sole, false);
+    add(foot, riderGeo.shoe(), shoe); add(foot, riderGeo.sole(), matte, false);
     body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
   add(body, riderGeo.seat(), pants).position.y = 0.86;
-  add(torso, riderGeo.hoodie(), hoodie); add(torso, riderGeo.strings(), sole, false); add(torso, riderGeo.neck(), skin);
-  // the head turns on the neck (lookYaw); hair, brows and pupils share the grip tape's black, eyes the soles' white
+  add(torso, riderGeo.hoodie(), hoodie); add(torso, riderGeo.strings(), matte, false); add(torso, riderGeo.neck(), matte);
+  // the head turns on the neck (lookYaw)
   const head = new THREE.Group(); head.position.y = 0.722; torso.add(head);
-  add(head, riderGeo.skull(), skin);
-  if (look.face !== false) { add(head, riderGeo.nose(), skin, false); add(head, riderGeo.whites(), sole, false); add(head, riderGeo.dark(), grip); }
+  add(head, riderGeo.skull(), matte);
+  add(head, riderGeo.nose(), matte, false); const hair = add(head, riderGeo.hair(), matte); let cut = 'short', hatOn = 'beanie';
+  if (look.face !== false) { add(head, riderGeo.whites(), matte, false); add(head, riderGeo.dark(), matte, false); add(head, riderGeo.brows(), matte, false); }
   const hats = {};
-  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie); if (k === 'helmet') add(h, riderGeo.straps(), grip, false); }
+  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie); if (k === 'helmet') add(h, riderGeo.straps(), matte, false); }
   // arms: shoulder -> upper arm -> elbow -> forearm -> hand, posed every frame by a spring toward a
   // target pose (riding, carving, pushing, air, flips, grinds, grabs), so they follow through and settle
   // instead of snapping. arms[0] is on the tail side, arms[1] on the nose side.
@@ -2464,7 +2466,7 @@ export function buildSkater(look = {}) {
     add(arm, riderGeo.upperArm(), hoodie);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; arm.add(elbow);
     add(elbow, riderGeo.foreArm(), hoodie);
-    const hand = add(elbow, riderGeo.hand(z), skin); hand.position.y = -0.31;
+    const hand = add(elbow, riderGeo.hand(z), matte); hand.position.y = -0.31;
     arm.userData = { elbow, hand, side: z };
     torso.add(arm); arms.push(arm);
   }
@@ -2857,7 +2859,7 @@ export function buildSkater(look = {}) {
     void forward;
   }
   const bottomMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5 });
-  deck.material = [deckMat, deckMat, grip, bottomMat, deckMat, deckMat];
+  deck.material = [deckMat, deckMat, matte, bottomMat, deckMat, deckMat];
   // gear from progress.js: { deck, wheels, hoodie, pants, hat, shoes } each { color, glow?, pattern? }
   const paint = (m, g, glow = true) => { m.color.set(g.color); if (m.emissive) { m.emissive.set(g.color); m.emissiveIntensity = glow ? (g.glow || 0) + (m === deckMat ? 0.15 : 0) : 0; } };
   function setGear(look) {
@@ -2870,12 +2872,15 @@ export function buildSkater(look = {}) {
     }
     if (look.wheels) paint(wheelMat, look.wheels);
     for (const [m, k] of [[hoodie, 'hoodie'], [pants, 'pants'], [shoe, 'shoes']]) if (look[k]) paint(m, look[k]);
+    if (look.skin || look.dye) tones.set({ skin: look.skin && look.skin.color, hair: look.dye && look.dye.color });
+    if (look.hair) cut = look.hair.cut;
     if (look.hat) {
-      const kind = hatKind(look.hat); for (const k in hats) hats[k].visible = k === kind;
+      const kind = hatOn = hatKind(look.hat); for (const k in hats) hats[k].visible = k === kind;
       beanie.roughness = kind === 'helmet' ? 0.35 : kind === 'crown' ? 0.3 : 0.8; beanie.metalness = kind === 'crown' ? 0.7 : 0;
       const c = look.hat.color === 'deck' ? (look.deck ? look.deck.color : deckCol) : look.hat.color;
       if (c) { beanie.color.set(c); beanie.emissive.set(c); beanie.emissiveIntensity = look.hat.glow || 0; }
     }
+    if (look.hair || look.hat) { hair.visible = cut !== 'none'; if (hair.visible) hair.geometry = riderGeo.hair(cut, hatOn); }     // flat under a hat
   }
   function startSlam(s) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z); root.updateMatrixWorld(true);
@@ -2888,13 +2893,13 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
-  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, legs, arms, wheels, trucks }, skin, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)
 function lookFromIds(str) {
   const out = {};
-  for (const id of String(str || '').split(',').slice(0, 8)) { const g = gearById(id.trim()); if (g && !out[g.slot]) out[g.slot] = g; }
+  for (const id of String(str || '').split(',').slice(0, 12)) { const g = gearById(id.trim()); if (g && !out[g.slot]) out[g.slot] = g; }
   return out;
 }
 

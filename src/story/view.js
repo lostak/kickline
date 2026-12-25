@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { fuse } from '../fuse.js';
 import { buildSkater, nameTag, speechBubble } from '../render.js';
-import { riderGeo, EYE } from '../rider.js';
+import { riderGeo, tint, EYE } from '../rider.js';
 import { lampAll } from '../nightlight.js';
 import { createSkater, wrapAngle } from '../physics.js';
 import { CHALK, DOODLES, strip } from './chalk.js';
@@ -84,17 +84,16 @@ function cart(p) {
 
 // A face for somebody you talk to (the riders seen from behind have none): eyes that blink, brows, a nose, a
 // mouth that moves with the words, hair under the hat. The head faces +x.
-const dot = (r, hex, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45 })); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
+const dot = (tone, r, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(tint(new THREE.SphereGeometry(r, 8, 6), tone)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
 function face(sk, look) {
   const g = new THREE.Group();
-  sk.skin.color.set(look.skin);                             // (the hands and neck share it)
-  const eyes = [-1, 1].map((z) => { const e = new THREE.Group(); e.position.set(EYE.x - 0.0035, EYE.y, z * EYE.z); e.add(dot(0.02, 0xf7f4ee, 0, 0, 0, 0.55, 0.66, 1), dot(0.0095, 0x1b1a22, 0.0085, -0.0005, 0, 0.45, 1.05, 1)); g.add(e); return e; });
-  const brows = [-1, 1].map((z) => { const b = dot(0.024, look.hair, 0.106, 0.036, z * 0.044, 0.35, 0.22, 1); b.rotation.x = z * (look.brow || 0); g.add(b); return b; });
-  g.add(new THREE.Mesh(riderGeo.nose(), sk.skin));
-  const mouth = dot(0.026, 0x5a2320, 0.098, -0.063, 0, 0.4, 0.2, 1); g.add(mouth);
-  g.add(new THREE.Mesh(riderGeo.hair(look.long), new THREE.MeshStandardMaterial({ color: look.hair, roughness: 0.9 })));
-  if (look.beard) g.add(new THREE.Mesh(riderGeo.beard(), new THREE.MeshStandardMaterial({ color: look.hair, roughness: 0.95 })));
-  if (look.glasses) for (const z of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0045, 6, 18), new THREE.MeshStandardMaterial({ color: 0x17171c, roughness: 0.3 })); r.position.set(0.116, 0.003, z * 0.043); r.rotation.y = Math.PI / 2; g.add(r); }
+  sk.setGear({ skin: { color: look.skin }, dye: { color: look.hair }, hair: { cut: look.cut || (look.long ? 'long' : 'short') } });
+  const eyes = [-1, 1].map((z) => { const e = new THREE.Group(); e.position.set(EYE.x - 0.0035, EYE.y, z * EYE.z); e.add(dot('pale', 0.02, 0, 0, 0, 0.55, 0.66, 1), dot('ink', 0.0095, 0.0085, -0.0005, 0, 0.45, 1.05, 1)); g.add(e); return e; });
+  const brows = [-1, 1].map((z) => { const b = dot('hair', 0.024, 0.106, 0.036, z * 0.044, 0.35, 0.22, 1); b.rotation.x = z * (look.brow || 0); g.add(b); return b; });
+  const mouth = dot('ink', 0.026, 0.098, -0.063, 0, 0.4, 0.2, 1); g.add(mouth);
+  if (look.beard) g.add(new THREE.Mesh(riderGeo.beard()));
+  if (look.glasses) for (const z of [-1, 1]) { const r = new THREE.Mesh(tint(new THREE.TorusGeometry(0.029, 0.0045, 6, 18), 'ink')); r.position.set(0.116, 0.003, z * 0.043); r.rotation.y = Math.PI / 2; g.add(r); }
+  g.traverse((o) => { if (o.isMesh) o.material = sk.matte; });      // the whole face in the draw that has the skin
   sk.parts.head.add(g);
   return { eyes, mouth, brows, blink: Math.random() * 3 };
 }

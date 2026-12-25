@@ -1,7 +1,7 @@
 // Profile page: who you are as a skater. Level and title, lifetime numbers, records, your best lines,
 // trophies and the fit you wear, for you and (signed in) as a public page other skaters can open
 // from a #skater/NAME link. Pure: main.js supplies the data and puts the HTML on screen.
-import { ACHIEVEMENTS, GEAR, SLOTS, levelFor, gearById, DEFAULT_LOOK } from './progress.js';
+import { ACHIEVEMENTS, GEAR, SLOTS, BODY, levelFor, gearById, DEFAULT_LOOK } from './progress.js';
 
 // titles by level: a word for where you are on the road to 40
 export const TITLES = [[1, 'Grom'], [5, 'Local'], [10, 'Shredder'], [15, 'Ripper'], [20, 'Sponsored'], [28, 'Pro'], [35, 'Legend'], [40, 'Icon']];
@@ -44,6 +44,7 @@ export function ownedGear(card) {
 export function lookOf(card) {
   const own = new Set(ownedGear(card).map((g) => g.id)), out = {};
   for (const slot of SLOTS) { const g = gearById(card.look[slot]); out[slot] = g && own.has(g.id) ? g : gearById(DEFAULT_LOOK[slot]); }
+  for (const slot of BODY) { const g = gearById(card.look[slot]); out[slot] = g && g.slot === slot ? g : gearById(DEFAULT_LOOK[slot]); }
   return out;
 }
 

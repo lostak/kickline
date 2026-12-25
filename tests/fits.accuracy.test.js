@@ -1,7 +1,7 @@
 // Saved fits, follows and you-vs-them (progress.js + profilepage.js): numbers and merge rules.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Progress, freshProgress, mergeProgress, mergePresets, mergeFollows, cleanFit, PRESET_N, FOLLOW_MAX, DEFAULT_LOOK, GEAR, gearById, levelFor, xpToNext } from '../src/progress.js';
+import { Progress, freshProgress, mergeProgress, mergePresets, mergeFollows, cleanFit, PRESET_N, FOLLOW_MAX, DEFAULT_LOOK, SLOTS, GEAR, gearById, levelFor, xpToNext } from '../src/progress.js';
 import { cardFrom, compareCards, COMPARE, profileModel, profileHTML, followingHTML } from '../src/profilepage.js';
 
 let clock = 1000;
@@ -16,7 +16,8 @@ test('saving a fit stores exactly what you wear, wearing it puts every owned pie
   assert.ok(p.equip(deck.id) && p.equip(wh.id));
   assert.ok(p.savePreset(1));
   assert.equal(p.preset(0), null);
-  assert.deepEqual(p.preset(1).ids, { ...DEFAULT_LOOK, deck: deck.id, wheels: wh.id });
+  const clothes = Object.fromEntries(SLOTS.map((k) => [k, DEFAULT_LOOK[k]]));
+  assert.deepEqual(p.preset(1).ids, { ...clothes, deck: deck.id, wheels: wh.id }, 'clothes and board; your skin and hair are not part of a fit');
   assert.equal(p.wearingPreset(), 1);
   p.equip(DEFAULT_LOOK.deck); p.equip(DEFAULT_LOOK.wheels);
   assert.equal(p.wearingPreset(), -1);

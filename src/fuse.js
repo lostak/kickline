@@ -16,22 +16,28 @@ export function fusible(o) {
 // is it drawn at all: itself and everything above it, up to the rider's root
 const shown = (o, root) => { for (; o && o !== root; o = o.parent) if (!o.visible) return false; return true; };
 
+// a part's points as they are in its own geometry. A part may be given another shape later (a haircut), as long as it
+// has the same points in the same order: the triangles stay
+function shape(p) {
+  const g = p.o.geometry, A = g.attributes; p.geo = g; p.was = null;
+  if (!g.boundingBox) g.computeBoundingBox();
+  for (let i = 0; i < p.n; i++) {
+    p.pos[i * 3] = A.position.getX(i); p.pos[i * 3 + 1] = A.position.getY(i); p.pos[i * 3 + 2] = A.position.getZ(i);
+    p.nor[i * 3] = A.normal.getX(i); p.nor[i * 3 + 1] = A.normal.getY(i); p.nor[i * 3 + 2] = A.normal.getZ(i);
+  }
+}
+
 export function fuse(root) {
   root.updateMatrixWorld(true);
   const parts = [], byMat = new Map();
   let nv = 0;
-  root.traverse((o) => { if (fusible(o)) { parts.push({ o, at: nv, n: o.geometry.attributes.position.count, was: null, box: new THREE.Box3() }); nv += o.geometry.attributes.position.count; } });
+  root.traverse((o) => { if (fusible(o)) { parts.push({ o, at: nv, n: o.geometry.attributes.position.count, was: null, geo: null, box: new THREE.Box3() }); nv += o.geometry.attributes.position.count; } });
   if (parts.length < 2) return null;
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
   for (const p of parts) {
     const g = p.o.geometry, mats = [].concat(p.o.material), A = g.attributes;
-    if (!g.boundingBox) g.computeBoundingBox();
-    p.pos = new Float32Array(p.n * 3); p.nor = new Float32Array(p.n * 3);
-    for (let i = 0; i < p.n; i++) {
-      p.pos[i * 3] = A.position.getX(i); p.pos[i * 3 + 1] = A.position.getY(i); p.pos[i * 3 + 2] = A.position.getZ(i);
-      p.nor[i * 3] = A.normal.getX(i); p.nor[i * 3 + 1] = A.normal.getY(i); p.nor[i * 3 + 2] = A.normal.getZ(i);
-      if (A.uv) { uv[(p.at + i) * 2] = A.uv.getX(i); uv[(p.at + i) * 2 + 1] = A.uv.getY(i); }
-    }
+    p.pos = new Float32Array(p.n * 3); p.nor = new Float32Array(p.n * 3); shape(p);
+    if (A.uv) for (let i = 0; i < p.n; i++) { uv[(p.at + i) * 2] = A.uv.getX(i); uv[(p.at + i) * 2 + 1] = A.uv.getY(i); }
     const total = g.index ? g.index.count : p.n;
     const groups = Array.isArray(p.o.material) ? g.groups : [{ start: 0, count: total, materialIndex: 0 }];
     for (const gr of groups) {
@@ -66,6 +72,7 @@ export function fuse(root) {
     let moved = 0;
     _inv.copy(root.matrixWorld).invert();
     for (const p of parts) {
+      if (p.o.geometry !== p.geo && p.o.geometry.attributes.position.count === p.n) shape(p);
       const on = shown(p.o, root), e = _rel.multiplyMatrices(_inv, p.o.matrixWorld).elements;
       if (!on) e.fill(0);
       const was = p.was || (p.was = new Float64Array(16).fill(NaN));
@@ -97,4 +104,4 @@ export function fuse(root) {
   return root.userData.rider;
 }
 // an outfit or board gone for good: its shared vertices with it
-export function disposeFused(root) { const r = root.userData.rider; if (r) for (const m of [...r.meshes, r.caster]) m.geometry.dispose(); }
+export function disposeFused(root) { const r = root.userData.rider; if (r) { for (const m of [...r.meshes, r.caster]) m.geometry.dispose(); if (root.userData.tones) root.userData.tones.tex.dispose(); } }

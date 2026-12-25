@@ -44,11 +44,11 @@ test('a fused rider is the loose one, vertex for vertex, in every pose', () => {
   const casting = new Set(parts.filter((p) => p.casts).flatMap((p) => [].concat(p.o.material)));
   const F = fuse(sk.root);
   assert.equal(F.parts.length, parts.length);
-  assert.ok(draws === 46 && F.meshes.length === 11, `${draws} draws are now ${F.meshes.length}`);
+  assert.ok(draws === 48 && F.meshes.length === 9, `${draws} draws are now ${F.meshes.length}`);
   const poses = [state(), state({ yaw: 2.2, vel: { x: 5, y: 0, z: 2 } }), state({ grounded: false, pos: { x: 813, y: 4.4, z: -454 }, vel: { x: 1, y: 2, z: 6 }, air: { t: 0.2, popped: true, spin: 0 } }), state({ bail: 1, vel: { x: 1, y: 0, z: 2 } })];
   for (const [i, s] of poses.entries()) {
     if (i === 1) sk.setGear({ hat: { id: 'none', color: null } });          // bare head
-    if (i === 2) sk.setGear({ hat: { id: 'hat-helmet', color: 0x3355ff } });
+    if (i === 2) sk.setGear({ hat: { id: 'hat-helmet', color: 0x3355ff }, hair: { cut: 'afro' } });   // another hat, and another shape of hair in place
     for (let k = 0; k < 6; k++) { s.time += 1 / 60; sk.update(s, 1 / 60, world); }
     scene.updateMatrixWorld();
     const want = loose(parts), whole = [...want].filter(([m]) => casting.has(m)).flatMap(([, t]) => t);

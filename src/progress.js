@@ -133,8 +133,15 @@ export const GEAR = [
   G('shoes-gold', 'shoes', 'Gold', '#ffcc33', { ach: 'perfect-250' }, { glow: 0.3 }),
 ];
 export const SLOTS = ['deck', 'wheels', 'hoodie', 'pants', 'hat', 'shoes'];
-export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white' };
-export const gearById = (id) => GEAR.find((g) => g.id === id);
+// You: skin, haircut and hair colour. Free from the start, not gear, and a saved fit leaves them as they are.
+export const BODY = ['skin', 'hair', 'dye'];
+export const SELF = [
+  ...['#f3d3bd', '#e6b898', '#d9a07a', '#c58c6b', '#a8704c', '#8a5637', '#6a3f28', '#4a2b1c'].map((c, i) => G(`skin-${i + 1}`, 'skin', `Tone ${i + 1}`, c, { level: 1 })),
+  ...[['short', 'Short'], ['buzz', 'Buzz'], ['curly', 'Curly'], ['afro', 'Afro'], ['long', 'Long'], ['tail', 'Ponytail'], ['bun', 'Bun'], ['none', 'Shaved']].map(([cut, name]) => G(`hair-${cut}`, 'hair', name, '', { level: 1 }, { cut })),
+  ...[['black', 'Black', '#15151a'], ['espresso', 'Dark brown', '#3a2418'], ['brown', 'Brown', '#6b4226'], ['auburn', 'Auburn', '#8a3a1c'], ['blond', 'Blond', '#d9b46a'], ['grey', 'Grey', '#8f9096'], ['white', 'White', '#ece9e2'], ['pink', 'Pink', '#ff5fa8'], ['blue', 'Blue', '#3f7dff'], ['green', 'Green', '#45d06a']].map(([id, name, c]) => G(`dye-${id}`, 'dye', name, c, { level: 1 })),
+];
+export const DEFAULT_LOOK = { deck: 'deck-lime', wheels: 'wheels-white', hoodie: 'hoodie-red', pants: 'pants-dark', hat: 'hat-beanie', shoes: 'shoes-white', skin: 'skin-4', hair: 'hair-short', dye: 'dye-black' };
+export const gearById = (id) => GEAR.find((g) => g.id === id) || SELF.find((g) => g.id === id);
 
 const COUNTERS = ['distance', 'ollies', 'flips', 'grinds', 'grindTime', 'manualTime', 'grabs', 'perfect', 'vertAirs', 'pumps', 'slides', 'dailies', 'sessions', 'jamsWon', 'bails', 'tutorial', 'combos', 'points', 'overs', 'cars'];
 const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs'];
@@ -263,7 +270,7 @@ export class Progress {
   gear(slot) { return GEAR.filter((g) => g.slot === slot); }
   look() {
     const out = {};
-    for (const slot of SLOTS) { const g = gearById(this.d.look[slot]); out[slot] = this.unlocked(g) ? g : gearById(DEFAULT_LOOK[slot]); }
+    for (const slot of [...SLOTS, ...BODY]) { const g = gearById(this.d.look[slot]); out[slot] = this.unlocked(g) ? g : gearById(DEFAULT_LOOK[slot]); }
     return out;
   }
   equip(id) {

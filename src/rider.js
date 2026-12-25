@@ -1,7 +1,8 @@
 // What the rider is made of: a head with a face, ears and hair, five hats, a hoodie with its hood down, a pocket and
 // drawstrings, hands with fingers, trousers that bunch over the shoes, and skate shoes with soles and laces. Shapes
 // only: render.js hangs them on the bones and poses them, fuse.js draws them (one draw a material, so a new part
-// costs vertices and never a draw). All of it is in metres, facing +x, and made once for every rider.
+// costs vertices and never a draw). Skin, hair and everything plain black or off-white is one material: a picture of
+// four colours (Tones), and each shape's uv says which of them it is. All of it is in metres, facing +x, and made once for every rider.
 import * as THREE from '../vendor/three.module.min.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -31,6 +32,20 @@ export function loft(rows, seg, { low = null, high = null } = {}) {
   const a = rows[0], b = rows[rows.length - 1];
   return skin(rows.map(ring), { first: [a[3] || 0, low ?? a[0], a[4] || 0], last: [b[3] || 0, high ?? b[0], b[4] || 0] });
 }
+// ---- the plain colours of a rider: one material, one draw ----
+export const TONE = { skin: 0, ink: 1, pale: 2, hair: 3 };
+export function tint(geo, tone) {
+  const n = geo.attributes.position.count, u = (TONE[tone] + 0.5) / 4, uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { uv[i * 2] = u; uv[i * 2 + 1] = 0.5; }
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return geo;
+}
+export class Tones {
+  constructor(skin) {
+    this.px = new Uint8Array(16).fill(255); this.tex = new THREE.DataTexture(this.px, 4, 1); this.tex.colorSpace = THREE.SRGBColorSpace; this.c = new THREE.Color();
+    this.set({ skin, ink: 0x15151a, pale: 0xd9d2c3, hair: 0x15151a });
+  }
+  set(o) { for (const k in o) if (o[k] != null) { const h = this.c.set(o[k]).getHex(), i = TONE[k] * 4; this.px[i] = h >> 16; this.px[i + 1] = (h >> 8) & 255; this.px[i + 2] = h & 255; } this.tex.needsUpdate = true; }
+  get(k) { const i = TONE[k] * 4; return (this.px[i] << 16) | (this.px[i + 1] << 8) | this.px[i + 2]; }
+}
 // several shapes as one (one part to pose, one matrix to check)
 export function join(list) {
   const pos = [], nor = [], idx = [];
@@ -49,15 +64,33 @@ const onSkull = (y, a, out = 0) => [along(SKULL, y, 3) + (along(SKULL, y, 1) + o
 export const EYE = { x: 0.1, y: 0.004, z: 0.042 };
 // where the hair stops, by how far round from the nose (radians): brow, temple, over the ear, nape
 export const HAIRLINE = [[0, 0.074], [0.75, 0.07], [1.0, 0.03], [1.2, -0.012], [1.42, 0.012], [1.85, 0.0], [2.1, -0.06], [Math.PI, -0.078]];
-function hairGeo(long = false) {
-  const seg = 20, rows = [0, 0.02, 0.3, 0.6, 0.82, 0.96], top = 0.128;
+// How each style stands off the head: `out` metres, `puff` how much of the way up it takes to get there, `bumps` for
+// curls, `long` how far it hangs behind the ears, `back` what is tied at the back: [x, y, half width, half height] along it
+export const HAIR = {
+  short: { out: 0.0085 }, buzz: { out: 0.005 },
+  curly: { out: 0.03, puff: 0.3, bumps: 0.007 }, afro: { out: 0.068, puff: 0.5 },
+  long: { out: 0.0085, long: 0.12 },
+  tail: { out: 0.007, back: [[-0.1, 0.012, 0.012, 0.01], [-0.128, 0.012, 0.018, 0.016], [-0.158, -0.012, 0.025, 0.02], [-0.176, -0.06, 0.028, 0.02], [-0.18, -0.12, 0.024, 0.018], [-0.176, -0.17, 0.014, 0.011]] },
+  bun: { out: 0.007, back: [[-0.1, -0.012, 0.012, 0.012], [-0.112, -0.012, 0.034, 0.034], [-0.13, -0.012, 0.043, 0.043], [-0.15, -0.012, 0.041, 0.041], [-0.166, -0.012, 0.028, 0.028], [-0.172, -0.012, 0.012, 0.012]] },
+};
+// how low a hat comes: hair above that lies flat
+const COVER = { beanie: 0.0, cap: 0.01, crown: 0.02, helmet: -0.035 };
+const NOBACK = Array.from({ length: 6 }, (_, i) => [-0.02 - i * 0.002, 0, 0.004, 0.004]);        // tucked away in the skull
+// Every style has the same points in the same order, so one rider's hair can change shape where it stands (fuse.js)
+function hairGeo(style = 'short', hat = null) {
+  const S = HAIR[style] || HAIR.short, long = S.long || 0, seg = 20, rows = [0, 0.02, 0.3, 0.6, 0.79, 0.9, 0.975], top = 0.128;
   const at = (j, t, i) => {
-    const a = (j / seg) * Math.PI * 2, r = a > Math.PI ? 2 * Math.PI - a : a, low = along(HAIRLINE, r) - (long ? 0.12 * Math.max(0, Math.min(1, (r - 1.05) / 0.5)) : 0);
-    const y = lerp(low, top, t), out = i === 0 ? -0.006 : i === 1 && !long ? 0.005 : 0.0085;
+    const a = (j / seg) * Math.PI * 2, r = a > Math.PI ? 2 * Math.PI - a : a, low = along(HAIRLINE, r) - long * Math.max(0, Math.min(1, (r - 1.05) / 0.5));
+    const y = lerp(low, top, t); let out = S.out;
+    if (S.puff) { const u = Math.min(1, 0.12 + t / S.puff); out = out * Math.sqrt(1 - (1 - u) ** 2) + (hat ? 0 : S.bumps || 0) * Math.sin(j * 2.5 + i * 2) * Math.min(1, t * 6); }
+    if (hat) out = Math.min(out, 0.0085 + Math.max(0, COVER[hat] - y) * 0.9);
+    if (i === 0) out = -0.006; else if (i === 1 && !long) out = Math.min(out, 0.005 + (S.puff ? out * 0.6 : 0));
     if (y < -0.04) { const q = onSkull(-0.04, a, out + (long ? 0.01 : 0)); return [q[0] - (long ? 0.02 : 0.1 * (-0.04 - y)), y, q[2] * (long ? 1.02 : 0.94)]; }
-    return onSkull(y, a, out);
+    const q = onSkull(y, a, out); if (S.puff && !hat) q[1] += out * t ** 1.5 * 0.78; return q;
   };
-  return skin(rows.map((t, i) => Array.from({ length: seg }, (_, j) => at(j, t, i))), { last: [-0.01, 0.145, 0] });
+  const crown = Math.min(hat ? 0.0085 : 1, S.out), shell = skin(rows.map((t, i) => Array.from({ length: seg }, (_, j) => at(j, t, i))), { last: [-0.01, 0.134 + crown * (S.puff && !hat ? 0.95 : 0.35), 0] });
+  const B = S.back || NOBACK, ring = ([x, y, w, h], i) => { const p = B[Math.max(0, i - 1)], q = B[Math.min(B.length - 1, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / l, ny = (q[0] - p[0]) / l; return Array.from({ length: 7 }, (_, j) => { const a = -(j / 7) * Math.PI * 2; return [x + h * Math.sin(a) * nx, y + h * Math.sin(a) * ny, w * Math.cos(a)]; }); };
+  return join([shell, skin(B.map(ring), { first: [B[0][0], B[0][1], 0], last: [B[5][0], B[5][1], 0] })]);
 }
 const nose = () => skin([[[0.105, -0.034, -0.017], [0.13, -0.03, 0], [0.105, -0.034, 0.017]], [[0.103, -0.018, -0.013], [0.129, -0.02, 0], [0.103, -0.018, 0.013]], [[0.106, 0.018, -0.007], [0.115, 0.018, 0], [0.106, 0.018, 0.007]]], { open: true });
 const under = () => skin([[[0.105, -0.034, 0.017], [0.13, -0.03, 0], [0.105, -0.034, -0.017]], [[0.1, -0.036, 0.017], [0.1, -0.036, 0], [0.1, -0.036, -0.017]]], { open: true });
@@ -129,21 +162,22 @@ const laces = () => join([0.022, 0.043, 0.064, 0.085].map((z) => { const y = alo
 const made = new Map();
 const once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
 export const riderGeo = {
-  skull: () => once('skull', () => join([loft(SKULL.map(([y, a, b, c]) => [y, a, b, c]), 16, { low: -0.131, high: 0.133 }), ball(-0.008, -0.008, 0.098, 0.018, 0.029, 0.01), ball(-0.008, -0.008, -0.098, 0.018, 0.029, 0.01)])),
-  // nose and eyelids (skin), eye whites, and all that is dark: hair, brows, pupils, mouth
-  nose: () => once('nose', () => join([nose(), under(), ...[-1, 1].map((s) => ball(EYE.x - 0.0055, EYE.y + 0.0105, s * EYE.z, 0.0135, 0.0075, 0.0215))])),
-  whites: () => once('whites', () => join([-1, 1].map((s) => ball(EYE.x - 0.0045, EYE.y, s * EYE.z, 0.0105, 0.011, 0.019)))),
-  dark: () => once('dark', () => join([hairGeo(), ...[-1, 1].flatMap((s) => [ball(EYE.x + 0.003, EYE.y - 0.001, s * EYE.z * 0.97, 0.0042, 0.0085, 0.008, 8, 5), ball(0.1045, 0.034, s * 0.043, 0.008, 0.0042, 0.022, 6, 4).rotateX(s * -0.1)]), smile()])),
-  hair: (long) => once(`hair${!!long}`, () => hairGeo(!!long)),
-  beard: () => once('beard', beardGeo),
+  skull: () => once('skull', () => tint(join([loft(SKULL.map(([y, a, b, c]) => [y, a, b, c]), 16, { low: -0.131, high: 0.133 }), ball(-0.008, -0.008, 0.098, 0.018, 0.029, 0.01), ball(-0.008, -0.008, -0.098, 0.018, 0.029, 0.01)]), 'skin')),
+  // nose and eyelids (skin), eye whites, brows, and all that is dark: pupils, mouth
+  nose: () => once('nose', () => tint(join([nose(), under(), ...[-1, 1].map((s) => ball(EYE.x - 0.0055, EYE.y + 0.0105, s * EYE.z, 0.0135, 0.0075, 0.0215))]), 'skin')),
+  whites: () => once('whites', () => tint(join([-1, 1].map((s) => ball(EYE.x - 0.0045, EYE.y, s * EYE.z, 0.0105, 0.011, 0.019))), 'pale')),
+  dark: () => once('dark', () => tint(join([...[-1, 1].map((s) => ball(EYE.x + 0.003, EYE.y - 0.001, s * EYE.z * 0.97, 0.0042, 0.0085, 0.008, 8, 5)), smile()]), 'ink')),
+  brows: () => once('brows', () => tint(join([-1, 1].map((s) => ball(0.1045, 0.034, s * 0.043, 0.008, 0.0042, 0.022, 6, 4).rotateX(s * -0.1))), 'hair')),
+  hair: (style = 'short', hat = null) => { const h = hat in COVER ? hat : null; return once(`hair ${style} ${h}`, () => tint(hairGeo(style, h), 'hair')); },
+  beard: () => once('beard', () => tint(beardGeo(), 'hair')),
   hat: (k) => once(`hat${k}`, HATS[k]),
-  straps: () => once('straps', () => join([-1, 1].flatMap((s) => [[0.03, 0.02], [-0.045, -0.03]].map(([x, x1]) => skin([[x1 * 0.4 + 0.012, -0.132, s * 0.012], [x1 * 0.8 + 0.006, -0.1, s * 0.079], [x, 0.0, s * 0.112]].map(([X, y, z]) => (s > 0 ? [1, -1] : [-1, 1]).map((d) => [X + d * 0.006, y, z])), { open: true }))))),
-  neck: () => once('neck', () => loft([[0.52, 0.05, 0.052], [0.61, 0.047, 0.048, 0.002], [0.67, 0.05, 0.05, 0.004]], 10)),
+  straps: () => once('straps', () => tint(join([-1, 1].flatMap((s) => [[0.03, 0.02], [-0.045, -0.03]].map(([x, x1]) => skin([[x1 * 0.4 + 0.012, -0.132, s * 0.012], [x1 * 0.8 + 0.006, -0.1, s * 0.079], [x, 0.0, s * 0.112]].map(([X, y, z]) => (s > 0 ? [1, -1] : [-1, 1]).map((d) => [X + d * 0.006, y, z])), { open: true })))), 'ink')),
+  neck: () => once('neck', () => tint(loft([[0.52, 0.05, 0.052], [0.61, 0.047, 0.048, 0.002], [0.67, 0.05, 0.05, 0.004]], 10), 'skin')),
   hoodie: () => once('hoodie', () => join([loft(TORSO, 18), hoodGeo(), pocket()])),
-  strings: () => once('strings', () => join([string(1), string(-1)])),
-  upperArm: () => once('upperArm', upperArm), foreArm: () => once('foreArm', foreArm), hand: (side) => once(`hand${side}`, () => handGeo(side)),
+  strings: () => once('strings', () => tint(join([string(1), string(-1)]), 'pale')),
+  upperArm: () => once('upperArm', upperArm), foreArm: () => once('foreArm', foreArm), hand: (side) => once(`hand${side}`, () => tint(handGeo(side), 'skin')),
   seat: () => once('seat', seat), thigh: () => once('thigh', thigh), shin: () => once('shin', shin),
-  shoe: () => once('shoe', shoe), sole: () => once('sole', () => join([soleGeo(), laces()])),
+  shoe: () => once('shoe', shoe), sole: () => once('sole', () => tint(join([soleGeo(), laces()]), 'pale')),
 };
 
 // ---- where the rider looks ----

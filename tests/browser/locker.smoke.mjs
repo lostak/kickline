@@ -75,6 +75,28 @@ try {
     assert.ok(fit.saved && fit.other && fit.before === fit.other, `${name}: the deck changed after saving (${JSON.stringify(fit)})`);
     assert.equal(fit.after, fit.saved, `${name}: wearing fit 1 puts its deck back on`);
     assert.ok(fit.on === 0 && fit.onCell, `${name}: fit 1 shows as worn`);
+    // You: face to face, hat off, every swatch big enough for a thumb; what you pick is on the rider, saved and sent to friends
+    const you = await page.evaluate(async () => {
+      const K = window.__kickline, G = K.garage, p = G.h.prog, $ = (q) => document.querySelector(q), W = G.canvas.clientWidth, H = G.canvas.clientHeight;
+      $('#gStations [data-st="you"]').click(); for (let i = 0; i < 80 && (G.glide || i < 5); i++) await new Promise((r) => setTimeout(r, 100));
+      G.camera.updateMatrixWorld(true); G.sk.root.updateMatrixWorld(true);
+      const at = G.sk.parts.head.getWorldPosition(G.camera.position.clone()), up = at.clone(); up.y += 0.16; at.project(G.camera); up.project(G.camera);
+      const px = [(at.x + 1) / 2 * W, (1 - at.y) / 2 * H, (1 - up.y) / 2 * H], fr = G.freeRect(), was = G.sk.parts.hair.geometry, hat = p.look().hat.id;
+      for (const id of ['skin-7', 'hair-afro', 'dye-pink']) $(`#gPanel [data-pick="${id}"]`).click();
+      const btn = [...document.querySelectorAll('#gPanel .gself button')].map((b) => b.getBoundingClientRect()), pn = $('#gPanel').getBoundingClientRect();
+      const T = G.sk.root.userData.tones, bare = G.sk.parts.head.children.every((c) => !c.isGroup || !c.visible);
+      const out = { px, fr, bare, cut: G.sk.parts.hair.geometry !== was, skin: T.get('skin'), dye: T.get('hair'), n: btn.length, small: btn.filter((b) => b.width < 32 || b.height < 40).length, wide: btn.filter((b) => b.left < pn.left || b.right > pn.right).length,
+        on: [...document.querySelectorAll('#gPanel .gself .on')].map((b) => b.dataset.pick), saved: JSON.parse(localStorage.getItem('kickline.progress') || '{}').look, ids: K.crew ? K.crew.lookIds() : null, hat };
+      $('#gStations [data-st="skater"]').click(); out.hatBack = G.sk.parts.head.children.some((c) => c.isGroup && c.visible); return out;
+    });
+    if (process.env.LOCKER_SHOTS) { await page.evaluate(() => document.querySelector('#gStations [data-st="you"]').click()); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.LOCKER_SHOTS}/you-${name}.png` }); await page.evaluate(() => document.querySelector('#gStations [data-st="skater"]').click()); await page.waitForTimeout(900); }
+    assert.ok(you.px[0] > you.fr.x && you.px[0] < you.fr.x + you.fr.w && you.px[2] > you.fr.y && you.px[1] < you.fr.y + you.fr.h, `${name}: your face is in the free part of the screen (${JSON.stringify([you.px, you.fr])})`);
+    assert.ok(you.px[1] - you.px[2] > you.fr.h * 0.12, `${name}: and close up`);
+    assert.ok(you.bare && you.cut && you.hatBack, `${name}: hat off in here, a new haircut, hat back on outside`);
+    assert.equal(you.skin, 0x6a3f28); assert.equal(you.dye, 0xff5fa8);
+    assert.deepEqual(you.on, ['skin-7', 'hair-afro', 'dye-pink']); assert.ok(you.n === 26 && !you.small && !you.wide, `${name}: 26 choices, all easy to hit and inside the panel (${you.n}, ${you.small}, ${you.wide})`);
+    if (you.saved) assert.deepEqual([you.saved.skin, you.saved.hair, you.saved.dye], ['skin-7', 'hair-afro', 'dye-pink'], `${name}: saved`);
+    if (you.ids) assert.ok(/skin-7,hair-afro,dye-pink$/.test(you.ids), `${name}: friends are told (${you.ids})`);
     // photo mode: the HUD gives way to the photo bar, poses and lights apply, a shot comes out sharp
     const ph = await page.evaluate(async () => {
       const G = window.__kickline.garage, $ = (q) => document.querySelector(q);
