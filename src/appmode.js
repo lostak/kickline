@@ -56,17 +56,39 @@ export function lossLog(prev, now = Date.now()) {
   return { list, giveUp: list.length >= 3 };
 }
 
-// The app's starting quality. 1.0.2 forced Low on every phone because the emulator "crashed" on
-// Medium/High; that turned out to be the emulator's own GPU mode (CI now uses swangle_indirect and
-// plays Medium and High), and Bradley's Pixel 10 crash was the driver bug keepPrograms() works around.
-// So from appQ 3 the app starts on Medium (real shadows and sky reflections), once: a phone that
-// already lost its graphics (gpuLost) or a quality the player picked is left alone, and a later
-// graphics reset still steps down (stepDown) and stays down.
-export const APP_Q = 3;
-export function appStartQuality(settings, lost) {
-  const s = settings || {};
-  if ((s.appQ || 0) >= APP_Q) return { quality: s.quality, appQ: s.appQ };
+// The app's starting quality. Since appQ 4 a fresh install starts on High, which fits itself to the phone
+// (perf.js Fit), except on a graphics chip whose driver is known to crash (riskyGPU) or that won't say what it
+// is: those start on Medium, as every phone did before. Nothing here ever moves a phone up that had a graphics
+// crash (gpuLost). Phones already on Medium stay there, because nobody wrote down whether that was the player's
+// own pick: they are asked once instead (offer), and picks are written down from now on (settings.picked).
+export const APP_Q = 4;
+// Imagination PowerVR (the Pixel 10's Tensor G5 and others): the driver crashes while taking down Vulkan
+// pipelines, still so in summer 2026, and it takes the whole app with it.
+export const riskyGPU = (name) => !name || /powervr|imagination|\bimg\b/i.test(name);
+export function gpuName(doc = globalThis.document) {
+  try {
+    const gl = doc.createElement('canvas').getContext('webgl2'); if (!gl) return '';
+    const x = gl.getExtension('WEBGL_debug_renderer_info'), n = gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext(); return String(n);
+  } catch { return ''; }
+}
+export function appStartQuality(settings, lost, { fresh = false, gpu = '' } = {}) {
+  const s = settings || {}, had = s.appQ || 0;
+  if (had >= APP_Q) return { quality: s.quality, appQ: s.appQ };
   if (lost) return { quality: s.quality || 'low', appQ: APP_Q };
-  if (!s.appQ || (s.appQ === 2 && s.quality === 'low')) return { quality: 'medium', appQ: APP_Q };
-  return { quality: s.quality, appQ: APP_Q };
+  if (fresh) return { quality: riskyGPU(gpu) ? 'medium' : 'high', appQ: APP_Q };
+  // (1.0.2 to 1.0.49 forced Low on every phone: that was never a pick)
+  const quality = !had || (had === 2 && s.quality === 'low') ? 'medium' : s.quality;
+  return { quality, appQ: APP_Q, ...(quality === 'medium' && !riskyGPU(gpu) ? { offer: true } : {}) };
+}
+
+// Did the last run end in a graphics crash? Three kinds: the page is told (webglcontextlost, main.js); the page's
+// own process dies and the app builds a new one (recovered=); or the driver takes the whole app down and nobody
+// is told. For the last, Android 11 and up says how the app ended (exit: 'native' or 'other', told once); an
+// older phone only has the note the page leaves while it is drawing. Returns the step down, or null.
+export function crashStep({ exit = '', drawing = null, recovered = false, url = null, quality = 'medium' } = {}) {
+  const why = recovered ? 'renderer' : exit === 'native' ? 'driver' : exit === 'other' ? null : drawing ? 'died' : null;
+  if (!why) return null;
+  let to = stepDown(quality); if (recovered && url === 'low') to = 'low';
+  return { from: quality, to, why };
 }

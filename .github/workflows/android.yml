@@ -18,6 +18,7 @@ jobs:
           - { name: tutorial, q: '', spot: '', extra: '', gpu: swangle_indirect, feat: '' }
           - { name: tutorial-medium, q: medium, spot: '', extra: '', gpu: swangle_indirect, feat: '' }
           - { name: titan-high, q: high, spot: titan-mega, extra: '', gpu: swangle_indirect, feat: '' }
+          - { name: crash, q: '', spot: '', extra: '', gpu: swangle_indirect, feat: '' }
           - { name: story, q: medium, spot: story, extra: '', gpu: swangle_indirect, feat: '' }
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -28,7 +29,7 @@ jobs:
       - name: SDK pieces
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
       - name: Unit test (app-mode menu)
-        run: node --test tests/appmode.accuracy.test.js
+        run: node --test tests/appmode.accuracy.test.js tests/appquality.accuracy.test.js
       - name: Build APK (unsigned) + a throwaway-key test copy
         run: |
           keytool -genkeypair -keystore /tmp/test.ks -storepass testtest -keypass testtest -alias kickline -keyalg RSA -keysize 2048 -validity 30 -dname CN=test
@@ -48,7 +49,7 @@ jobs:
           disable-animations: true
           ram-size: 4096M
           emulator-options: -no-window -gpu ${{ matrix.gpu }} ${{ matrix.feat }} -no-snapshot -noaudio -no-boot-anim -no-metrics
-          script: android/ci/emulator-check.sh android/build/out/Kickline.apk ${{ matrix.name }} '${{ matrix.q }}' '${{ matrix.spot }}' '${{ matrix.extra }}'
+          script: if [ '${{ matrix.name }}' = crash ]; then android/ci/crash-check.sh android/build/out/Kickline.apk; else android/ci/emulator-check.sh android/build/out/Kickline.apk ${{ matrix.name }} '${{ matrix.q }}' '${{ matrix.spot }}' '${{ matrix.extra }}'; fi
       - name: Unsigned build + screens (signed for release outside CI)
         if: always() && matrix.name == 'tutorial'
         env: { GH_TOKEN: '${{ github.token }}' }

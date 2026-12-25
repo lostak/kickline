@@ -344,7 +344,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 @media (max-width:520px){.pf-hero{grid-template-columns:96px 1fr}.pf-hero img,.pf-hero .pf-ph{width:96px;height:122px}.pf-hero h2{font-size:24px}}
 
 /* Kickline Offline (Android app, src/appmode.js): Kickline City only */
-.appupd{display:none}.appmode .appupd{margin:8px 0 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.appupd .btn{padding:0 14px;font-size:14px}
+.appupd{display:none}.appmode .appupd:not(.hide){margin:8px 0 4px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.appupd .btn{padding:0 14px;font-size:14px}
 #brand .app{display:none}.appmode #brand .app{display:block}.appmode #brand .web{display:none}
 .appmode #globe,.appmode #search,.appmode #dailyCard,.appmode #secCity,.appmode #secFeatured,.appmode #spotList,.appmode #hint,.appmode #liveCard,.appmode #partyCard,.appmode #attrib,.appmode #tCrew,.appmode #tLink,.appmode #tBoard,.appmode #reactBar,.appmode #watchBar,.appmode #riderPop,.appmode #edgeRiders{display:none!important}
 @media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
@@ -368,6 +368,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <form id="search" role="search"><input id="q" placeholder="Search a city or park" aria-label="Search a city or park" autocomplete="off"><button class="btn">Go</button></form>
     <div id="gStatus">Zoom in anywhere to see its skateparks.</div>
     <div id="appUpd" class="appupd"></div>
+    <div id="highOffer" class="appupd hide"></div>
     <div id="recapCard" class="hide"></div>
     <div id="skaterCard"></div>
     <div id="partyCard"></div>

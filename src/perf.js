@@ -18,17 +18,18 @@ export const FIT = {
 // One beat in ms, from the screen's own refresh interval: 60 is the aim on faster screens too, and a 50 Hz
 // screen can't show more than 50. Never slower than that: a device drawing 30 is slow, not a 30 Hz screen.
 export const beatOf = (refresh) => Math.min(21, Math.max(16.7, refresh || 0));
-// The list for a screen: css size w x h, dpr device pixels per css pixel, cap the quality's own limit.
-export function rungs({ w = 1280, h = 720, dpr = 1, cap = 2, post = true } = {}) {
-  const top = Math.min(dpr, cap), min = Math.min(top, Math.max(0.4, FIT.FLOOR / Math.min(w, h))), out = [];
+// The list for a screen: css size w x h, dpr device pixels per css pixel, cap the quality's own limit. steady: only
+// the pixels change (the Android app: some phones' drivers don't like being handed new kinds of picture as you skate).
+export function rungs({ w = 1280, h = 720, dpr = 1, cap = 2, post = true, steady = false } = {}) {
+  const top = Math.min(dpr, cap), min = Math.min(top, Math.max(0.4, FIT.FLOOR / Math.min(w, h))), out = [], few = steady ? 4 : 2;
   const put = (pr, msaa, bloom) => out.push({ pr: +pr.toFixed(3), msaa: post ? msaa : 0, bloom: post && bloom });
   let pr = top;
   for (; pr > 1.12; pr *= FIT.STEP) put(pr, 4, true);           // finer than the screen's own css pixels: hardly seen
   pr = Math.min(pr, 1);
   put(pr, 4, true);
-  if (post) put(pr, 2, true);                                    // edges a touch less smooth
-  for (pr *= FIT.STEP; pr > min * 1.02; pr *= FIT.STEP) put(pr, 2, pr > 0.7);
-  if (out[out.length - 1].pr > min + 0.01) put(min, 2, min > 0.7);
+  if (post && !steady) put(pr, 2, true);                                    // edges a touch less smooth
+  for (pr *= FIT.STEP; pr > min * 1.02; pr *= FIT.STEP) put(pr, few, pr > 0.7);
+  if (out[out.length - 1].pr > min + 0.01) put(min, few, min > 0.7);
   return out;
 }
 // what a rung costs next to another: mostly its pixels, and part of the frame doesn't go by pixels at all

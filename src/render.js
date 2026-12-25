@@ -569,7 +569,7 @@ export class Scene3D {
     this.settings = settings;
     // High smooths its edges in its own picture (post.js): smoothing the canvas as well would only cost time.
     // (it can't be changed later, so Medium and Low chosen in a session that began on High go through post.js too)
-    this.canvasAA = settings.quality !== 'high' || !!settings.noShadowCache || !floatProbe();
+    this.canvasAA = settings.quality !== 'high' || !!settings.steadyGL || !floatProbe();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.canvasAA, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -583,8 +583,8 @@ export class Scene3D {
     this.cells = new Cells();
     setTimeout(warmFacade, 60);
     this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
-    // depth-texture copies (the cache's blits) crash some phone GPU drivers: the Android app turns it off
-    if (settings && settings.noShadowCache) this.shadowCache.enabled = false;
+    // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
+    if (settings && settings.shadowCopy) { this.shadowCache.byDraw = settings.shadowCopy === 'draw'; this.shadowCache.enabled = settings.shadowCopy !== 'off'; }
     this.applySettings(settings);
   }
 
@@ -2093,10 +2093,10 @@ export class Scene3D {
     const r = this.rung, high = q === 'high', want = high || !this.canvasAA, cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
     if (want && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
     else if (!want && this.post) { this.post.dispose(); this.post = null; }
-    const pr = this.post ? Math.min(cap, draw * UPSCALE.MOST) : draw;
+    const pr = this.post ? (this.settings.steadyGL ? cap : Math.min(cap, draw * UPSCALE.MOST)) : draw;
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
     if (this.post) {
-      this.post.setSamples(r && r.msaa ? r.msaa : 4, !!r && r.msaa === 2 && !this.settings.noShadowCache);
+      this.post.setSamples(r && r.msaa ? r.msaa : 4, !!r && r.msaa === 2);
       this.post.use({ scale: draw / this.renderer.getPixelRatio(), bloom: high && !(r && !r.bloom), grade: high });
     }
   }

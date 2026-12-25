@@ -40,6 +40,14 @@ export function snapShadow(p, offset, step, zStep = step * Z_STEPS) {
   return { x: s[0], y: s[1], z: s[2], key: `${a},${b},${c}|${offset.x},${offset.y},${offset.z}|${step},${zStep}` };
 }
 
+// Copying depth by drawing it: a picture-wide triangle writes what the cache holds. For the Android app, where some
+// phones' drivers don't survive depth blits. Exact for float and whole-number depth alike.
+const depthCopy = () => new THREE.ShaderMaterial({
+  uniforms: { tex: { value: null } }, colorWrite: false, depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth,
+  vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: 'uniform highp sampler2D tex; void main() { gl_FragDepth = texelFetch(tex, ivec2(gl_FragCoord.xy), 0).r; gl_FragColor = vec4(1.0); }',
+});
+
 export class ShadowCache {
   // root() returns the group holding everything that never moves (the level)
   constructor(renderer, scene, camera, light, root) {
@@ -52,6 +60,7 @@ export class ShadowCache {
     this.stats = { refreshes: 0, frames: 0 };
     this.checks = 4;                  // frames whose depth copies are checked for GL errors
     this.next = null; this.job = null; this.due = false;
+    this.byDraw = false;              // copy by drawing (depthCopy) instead of by blitting
     this.depthOf = new Map([[THREE.BackSide, this.depth]]);
   }
 
@@ -119,6 +128,12 @@ export class ShadowCache {
     const R = this.renderer, L = this.light, sh = L.shadow, S = this.scene, cam = this.camera;
     const was = dyn.map((o) => o.castShadow);
     const prev = { rt: R.getRenderTarget(), auto: R.autoClear, bg: S.background, cam: cam.layers.mask, sc: sh.camera.layers.mask, light: L.layers.mask };
+    if (this.byDraw && sh.map && this.cache && this.cache.width === sh.mapSize.x && this.cache.height === sh.mapSize.y) {
+      // the level goes straight into the cache, all slices at once, and is drawn over from there
+      this.begin(this.root()); while (!this.advance());
+      this.map = sh.map; this.sig = sig; this.dirty = this.due = false; this.stats.refreshes++;
+      return;
+    }
     if (!this.probe) this.probe = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
     for (const o of dyn) o.castShadow = false;
     try {
@@ -138,7 +153,8 @@ export class ShadowCache {
     if (!this.cache || this.cache.width !== m.width || this.cache.height !== m.height || this.cache.depthTexture.type !== m.depthTexture.type) {
       this.cache?.dispose(); this.cache = this.target(m.depthTexture);
     }
-    R.copyTextureToTexture(m.depthTexture, this.cache.depthTexture);
+    // (the map is new here. Its picture can't be blitted into the cache by drawing alone: draw the level there once more)
+    if (this.byDraw) { this.begin(this.root()); while (!this.advance()); this.stats.swaps--; } else this.copy(m.depthTexture, this.cache);
     this.map = m; this.sig = sig; this.dirty = false;
     this.stats.refreshes++;
   }
@@ -195,7 +211,7 @@ export class ShadowCache {
     const moved = L.position.distanceTo(was[0]) > 1e-3;
     L.position.copy(was[0]); L.target.position.copy(was[1]); L.updateMatrixWorld(); L.target.updateMatrixWorld();
     [this.cache, this.next] = [this.next, this.cache];
-    R.copyTextureToTexture(this.cache.depthTexture, sh.map.depthTexture);
+    this.copy(this.cache.depthTexture, sh.map);
     this.job = null; this.rects = []; this.stats.swaps = (this.stats.swaps || 0) + 1;
     if (moved) this.due = true;                                                    // the rider is another step on already
     return true;
@@ -210,13 +226,28 @@ export class ShadowCache {
     return t;
   }
 
+  // depth from a texture into a target: all of it, or one box (texels)
+  copy(from, target, box = null) {
+    const R = this.renderer;
+    if (!this.byDraw) { if (box) R.copyTextureToTexture(from, target.depthTexture, box, box.min); else R.copyTextureToTexture(from, target.depthTexture); return; }
+    if (!this.quad) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+      const m = new THREE.Mesh(g, depthCopy()); m.frustumCulled = false; this.quad = new THREE.Scene(); this.quad.add(m); this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    }
+    const prev = R.getRenderTarget(), auto = R.autoClear, W = target.width, H = target.height;
+    this.quad.children[0].material.uniforms.tex.value = from;
+    if (box) { target.scissor.set(box.min.x, box.min.y, box.max.x - box.min.x, box.max.y - box.min.y); target.scissorTest = true; }
+    try { R.autoClear = false; R.setRenderTarget(target); R.render(this.quad, this.quadCam); }
+    finally { target.scissorTest = false; target.scissor.set(0, 0, W, H); R.autoClear = auto; R.setRenderTarget(prev); }
+  }
+
   // Put the cached level depth back where last frame's movers were drawn. A full-map depth copy
   // costs ~3 ms on an Intel iGPU; the rider's patch is a few dozen texels across.
   restore() {
     const R = this.renderer, map = this.light.shadow.map, W = map.width, H = map.height;
     const area = this.rects.reduce((a, r) => a + (r.max.x - r.min.x) * (r.max.y - r.min.y), 0);
-    if (area > W * H * 0.4) { R.copyTextureToTexture(this.cache.depthTexture, map.depthTexture); return; }
-    for (const r of this.rects) R.copyTextureToTexture(this.cache.depthTexture, map.depthTexture, r, r.min);
+    if (area > W * H * 0.4) { this.copy(this.cache.depthTexture, map); return; }
+    for (const r of this.rects) this.copy(this.cache.depthTexture, map, r);
   }
 
   // The shadow-map texel box each mover (grouped by its top-level object) covers, padded a little.
