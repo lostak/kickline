@@ -23,6 +23,8 @@ import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
 import { realSky } from './sun.js';
 import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, planWalls, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { LIVERY, busShape } from './bus.js';
+import { drivesLeft } from './drive.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, escapeShape, balconyShape, acShape } from './trim.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
@@ -1376,8 +1378,13 @@ export class Scene3D {
   setTraffic(max) {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
     if (!max) return;
-    this.traffic = new TrafficView({ ...this.carKit().moving, max }); lampAll(this.traffic.root);
+    this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); lampAll(this.traffic.root);
     this.L.add(this.traffic.root); if (this.carKit().near) this.carsDue = true;
+  }
+  // Buses (bus.js): one livery and one number a place, the same for everybody there
+  busKit() {
+    const P = this.realPlace, k = P ? Math.abs(Math.round(P.lat * 331) + Math.round(P.lon * 577)) : 22, S = busShape({ line: 2 + (k % 97), paint: LIVERY[k % LIVERY.length], left: !!P && drivesLeft(P.lat, P.lon) });
+    return { body: trimGeometry(S.body), glass: trimGeometry(S.glass), paint: trimMaterial(), pane: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true }) };
   }
   // The proper bodies (carview.js), a little a frame once you are in: for the parked cars near you, and all that move
   growCars() {

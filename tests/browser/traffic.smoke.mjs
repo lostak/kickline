@@ -39,8 +39,9 @@ try {
   const a = await k(() => window.__kickline.cars.cars.map((c) => [c.x, c.z]));
   assert.ok(a.length >= 8 && a.length <= 12, `${a.length} cars on Low`);
   await page.waitForFunction((was) => window.__kickline.cars.cars.filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 60000 });
-  const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.length, n: t.body.count, cars: window.__kickline.cars.cars.length }; });
+  const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.filter((m) => m !== t.bus.body && m !== t.bus.glass).length, n: t.body.count, cars: window.__kickline.cars.cars.length, buses: window.__kickline.cars.cars.filter((c) => c.bus).length, drawn: [t.bus.body.count, t.bus.glass.count] }; });
   assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw));
+  assert.ok(draw.buses >= 1 && draw.drawn.every((n) => n === draw.buses), `a bus on Market Street: ${JSON.stringify(draw)}`);
 
   // and people walk the sidewalks, everybody in two draw calls
   await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 60000 });
@@ -86,7 +87,7 @@ try {
   // cars this can pick did stop in time, and the test waited for a crash that rightly never came)
   await got(0);
   await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 40000 });
-  assert.match(await k(() => document.getElementById('toast').textContent), /car/i);
+  assert.match(await k(() => document.getElementById('toast').textContent), /car|bus/i);
   await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 40000 });
 
   // behind a bumper with GRAB held: a tow at the car's speed, then a Skitch in the combo

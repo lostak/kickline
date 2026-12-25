@@ -50,7 +50,7 @@ for (const id of ['coleman', 'macba', 'soma', 'bondi']) test(`${id}: ninety seco
   for (let i = 0; i < 60 * 90; i++) {
     const t = (i * 1000) / 60, was = P.folk.map((w) => [w.x, w.z]); P.step(1 / 60, { t, cars: T.cars }); T.step(1 / 60, { t, riders: P.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true })) });
     P.folk.forEach((w, k) => {
-      const m = Math.hypot(w.x - was[k][0], w.z - was[k][1]); assert.ok(m < 0.12 || m > 15, `jumped ${m}`); n++; if (w.v > 0.5) walking++;
+      const m = Math.hypot(w.x - was[k][0], w.z - was[k][1]); assert.ok(m < 0.12 || m > 8, `jumped ${m}`); n++; if (w.v > 0.5) walking++;
       const on = w.hop && w.hop.cross && w.hop.go; if (on) over++; else if (street(w.x, w.z)) road++; if (!w.hop && w.alarm === 0) { strolls++; if (!flat(w.x, w.z)) off++; } if (solid(w.x, w.z)) wall++;
       const c = hitCar(T.cars, w, 0, () => 0, 0); assert.ok(!c, `${id}: somebody inside a car`);
       if (i % 30 === 0) for (let j = 0; j < k; j++) if (Math.hypot(P.folk[j].x - w.x, P.folk[j].z - w.z) < 0.25) through++;

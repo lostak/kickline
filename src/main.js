@@ -932,7 +932,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop') }); cars.level = L;
     scene.setTraffic(CARS.high);
     return;                                          // (people a frame or two later: never both in one frame)
   }
@@ -985,7 +985,7 @@ function meetStreet(dt, inp, C, F) {
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
-  handle(knock(s, c.v > 2 ? 'Hit by a car' : 'Ran into a car', { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+  handle(knock(s, c.v > 2 ? `Hit by a ${c.bus ? 'bus' : 'car'}` : `Ran into a ${c.bus ? 'bus' : 'car'}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high); return; }
