@@ -101,7 +101,7 @@ test('on the model: carving puts the head over the inside of the turn (regular a
     // the model reads the lean from how fast the board is turning, so keep carving while it draws
     for (let i = 0; i < 30; i++) { for (let k = 0; k < 2; k++) { step(w, s, { ...emptyInput(), steer: 1 }, DT); vels.push({ ...s.vel }); } sk.update(s, 1 / 60, w); }
     sk.root.updateMatrixWorld(true);
-    const head = sk.parts.torso.children.find((m) => m.geometry && m.geometry.type === 'SphereGeometry' && Math.abs(m.position.y - 0.7) < 1e-6);
+    const head = sk.parts.head;
     const hp = head.getWorldPosition(new THREE.Vector3()).sub(sk.root.position);
     // the turn's inside is where the velocity is being pulled: its change over the last few steps
     const a = vels[vels.length - 11], b = vels[vels.length - 1];

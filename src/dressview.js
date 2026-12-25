@@ -5,11 +5,11 @@ import * as THREE from '../vendor/three.module.min.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
-const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.62, 0.56, 0.44], [0.55, 0.3, 0.04]], PAPER = [[0.42, 0.03, 0.02], [0.02, 0.08, 0.28], [0.52, 0.33, 0.02], [0.02, 0.15, 0.07], [0.5, 0.5, 0.48]];
+const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.62, 0.56, 0.44], [0.55, 0.3, 0.04]], BLOOM = [[0.62, 0.03, 0.05], [0.7, 0.2, 0.34], [0.75, 0.72, 0.68], [0.7, 0.42, 0.02], [0.26, 0.09, 0.5]], PAPER = [[0.42, 0.03, 0.02], [0.02, 0.08, 0.28], [0.52, 0.33, 0.02], [0.02, 0.15, 0.07], [0.5, 0.5, 0.48]];
 const FRUIT = [[0.5, 0.03, 0.02], [0.62, 0.22, 0.01], [0.12, 0.26, 0.02], [0.6, 0.42, 0.03], [0.2, 0.02, 0.08]];
 const pick = (list, k) => list[Math.floor((((k % 1) + 1) % 1) * list.length)];
 
-export const newBatch = () => ({ pos: [], nor: [], col: [], idx: [] });
+export const newBatch = () => ({ pos: [], nor: [], col: [], idx: [], bushes: [] });       // bushes: leaves.js grows leaves over the ones near you
 
 // one thing's own axes: x along the wall, y up, z out to the street
 function pen(T, q, ground) {
@@ -36,10 +36,17 @@ function pen(T, q, ground) {
     if (r1 >= 1e-3) face(Array.from({ length: n }, (_, i) => P(-(i / n) * 6.2832, r1, y + h)), [0, 1, 0], col);
   };
   // a wheel standing along x: two flat rings back to back are plenty at this size
-  const ring = (x, y, z, r, w, col, n = 10) => { for (const k of [1, -1]) for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832 * k, b = ((i + 1) / n) * 6.2832 * k, P = (t, q2) => [x + Math.cos(t) * q2, y + Math.sin(t) * q2, z + k * 0.012]; face([P(a, r - w), P(a, r), P(b, r), P(b, r - w)], [0, 0, k], col); } };
+  const ring = (x, y, z, r, w, col, n = 16) => { for (const k of [1, -1]) for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832 * k, b = ((i + 1) / n) * 6.2832 * k, P = (t, q2) => [x + Math.cos(t) * q2, y + Math.sin(t) * q2, z + k * 0.012]; face([P(a, r - w), P(a, r), P(b, r), P(b, r - w)], [0, 0, k], col); } };
   // a bar from a to b in the x-y plane
   const bar = (a, b, w, col, z = 0) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2; for (const k of [1, -1]) face([[a[0] - nx * k, a[1] - ny * k, z + k * 0.014], [b[0] - nx * k, b[1] - ny * k, z + k * 0.014], [b[0] + nx * k, b[1] + ny * k, z + k * 0.014], [a[0] + nx * k, a[1] + ny * k, z + k * 0.014]], [0, 0, k], col); };
-  const shrub = (x, y, z, r, k) => { drum(x, y, z, r * 0.7, r * 0.75, shade(LEAF, 0.7 + 0.5 * k), 6, r); drum(x, y + r * 0.75, z, r, r * 0.7, shade(LEAF, 1 + 0.6 * k), 6, r * 0.45); };
+  // blooms: flowers on top, of one colour, each five petals
+  const shrub = (x, y, z, r, k, bloom = null) => {
+    const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]);
+    // (five petals open to the outside, on the leaves)
+    if (bloom) for (let i = 0; i < 9; i++) { const a = i * 2.4 + k * 6, up = 1 - i * 0.085, o = Math.sqrt(1 - up * up), n = [Math.cos(a) * o, up, Math.sin(a) * o], m = [x + n[0] * r * 1.16, y + r * (0.76 + 1.0 * up), z + n[2] * r * 1.16], u = [-Math.sin(a), 0, Math.cos(a)], v = [-Math.cos(a) * up, o, -Math.sin(a) * up], h = 0.036 + 0.012 * ((k * 11 * (i + 1)) % 1);
+      face(Array.from({ length: 5 }, (_, j) => { const t = -j * 1.2566; return m.map((p, q2) => p + (u[q2] * Math.cos(t) + v[q2] * Math.sin(t)) * h); }), n, shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
+    drum(x, y, z, r * 0.7, r * 0.75, shade(LEAF, 0.7 + 0.5 * k), 6, r); drum(x, y + r * 0.75, z, r, r * 0.7, shade(LEAF, 1 + 0.6 * k), 6, r * 0.45);
+  };
   return { box, drum, ring, bar, shrub, face };
 }
 
@@ -59,7 +66,7 @@ const DRAW = {
   },
   planter(P, k) {
     const c = k < 0.6 ? STONE : WOOD; for (const s of [-1, 1]) { P.box(0, 0, s * 0.235, 1.7, 0.5, 0.08, c); P.box(s * 0.81, 0, 0, 0.08, 0.5, 0.39, c); }
-    P.box(0, 0.36, 0, 1.54, 0.06, 0.39, SOIL); for (let i = 0; i < 4; i++) P.shrub(-0.57 + i * 0.38, 0.41, ((k * 31 * (i + 1)) % 1 - 0.5) * 0.08, 0.2 + 0.07 * ((k * 53 * (i + 1)) % 1), (k * 19 * (i + 1)) % 1);
+    const bloom = (k * 13) % 1 < 0.6 ? pick(BLOOM, k * 29) : null; P.box(0, 0.36, 0, 1.54, 0.06, 0.39, SOIL); for (let i = 0; i < 4; i++) P.shrub(-0.57 + i * 0.38, 0.41, ((k * 31 * (i + 1)) % 1 - 0.5) * 0.08, 0.2 + 0.07 * ((k * 53 * (i + 1)) % 1), (k * 19 * (i + 1)) % 1, bloom);
   },
   tub(P, k) { P.drum(0, 0, 0, 0.21, 0.56, k < 0.5 ? STONE : IRON, 8, 0.29); P.shrub(0, 0.55, 0, 0.34, k); P.shrub(0, 0.98, 0, 0.23, 1 - k); },
   board(P, k) {
@@ -76,7 +83,11 @@ const DRAW = {
     for (const x of [-0.7, 0, 0.7]) { P.bar([x - 0.22, 0], [x - 0.22, 0.72], 0.05, STEEL, -0.1); P.bar([x + 0.22, 0], [x + 0.22, 0.72], 0.05, STEEL, -0.1); P.bar([x - 0.245, 0.72], [x + 0.245, 0.72], 0.05, STEEL, -0.1); }
     // locked to it: none, one or two bikes
     const n = Math.floor(k * 2.99); for (let i = 0; i < n; i++) { const o = i ? 0.42 : -0.42, z = i ? 0.1 : 0.02, c = pick(PAPER, k * 23 + i * 0.41), R = 0.33, A = [o - 0.5, R], B = [o + 0.5, R], S = [o - 0.16, 0.78], H = [o + 0.33, 0.8], M = [o - 0.05, 0.28];
-      P.ring(A[0], R, z, R, 0.035, IRON); P.ring(B[0], R, z, R, 0.035, IRON); for (const [a, b] of [[A, M], [A, S], [M, S], [S, H], [M, H], [H, B]]) P.bar(a, b, 0.035, c, z);
+      P.ring(A[0], R, z, R, 0.035, IRON); P.ring(B[0], R, z, R, 0.035, IRON);
+      // spokes, the chain wheel and the cranks
+      for (const q of [A, B]) for (let j = 0; j < 4; j++) { const t = j * 0.785 + k * 5 + i, u = Math.cos(t) * (R - 0.03), v = Math.sin(t) * (R - 0.03); P.bar([q[0] - u, R - v], [q[0] + u, R + v], 0.007, STEEL, z); }
+      P.ring(M[0], M[1], z + 0.03, 0.09, 0.03, IRON, 8); P.bar([M[0] - 0.13, M[1] - 0.09], [M[0] + 0.13, M[1] + 0.09], 0.022, STEEL, z + 0.05); P.bar(A, M, 0.014, IRON, z + 0.03);
+      for (const [a, b] of [[A, M], [A, S], [M, S], [S, H], [M, H], [H, B]]) P.bar(a, b, 0.035, c, z);
       P.box(S[0] - 0.02, 0.8, z, 0.22, 0.05, 0.1, IRON); P.bar([H[0], 0.8], [H[0] - 0.03, 0.96], 0.03, IRON, z); P.box(H[0] - 0.02, 0.95, z, 0.05, 0.03, 0.34, IRON); }
   },
   news(P, k) { const n = k < 0.4 ? 2 : 3; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * 0.42, c = pick(PAPER, k * 7 + i * 0.29); P.box(x, 0, 0, 0.07, 0.38, 0.2, IRON); P.box(x, 0.34, 0, 0.39, 0.72, 0.36, c); P.face([[x - 0.15, 0.62, 0.184], [x + 0.15, 0.62, 0.184], [x + 0.15, 0.98, 0.184], [x - 0.15, 0.98, 0.184]], [0, 0, 1], [0.03, 0.035, 0.04]); P.face([[x - 0.12, 0.64, 0.188], [x + 0.12, 0.64, 0.188], [x + 0.12, 0.84, 0.188], [x - 0.12, 0.84, 0.188]], [0, 0, 1], [0.5, 0.49, 0.45]); } },
@@ -96,8 +107,9 @@ export function dressTiles(items, ground = () => 0, part = 0, of = 1) {
 }
 
 // (plain meshes in place: cells.js leaves out the squares too far away to make out, their shadows stay in the cache)
-export function dressMeshes(items, ground, mat, part, of) {
+export function dressMeshes(items, ground, mat, part, of, bushes = null) {
   return dressTiles(items, ground, part, of).map(({ T }) => {
+    if (bushes) bushes.push(...T.bushes);
     const n = T.nor, nor = new Int8Array(n.length / 3 * 4); for (let i = 0, j = 0; i < n.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(n[i + c] * 127);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);
     const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.name = 'dressing'; return m;

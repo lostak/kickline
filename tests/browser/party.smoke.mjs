@@ -195,6 +195,22 @@ try {
   assert.deepEqual((await rows(A)), [[false, 1, 1], [true, 0, 2]]);
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
+  // Race: both are put on the line, side by side, and held there; the same rings in both games; Bo gets home first and it says so
+  await A.selectOption('#ptyMode', 'race'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'race', null, { timeout: 60000 }); assert.match(await crewText(A), /First one back wins/);
+  await A.click('#ptyStart'); for (const p of [A, B]) { await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'race' && r.phase === 'countdown' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000 }); await k(p, () => document.getElementById('crew').classList.add('hide')); }
+  const line2 = await Promise.all([A, B].map((p) => k(p, () => { const { s, crew } = window.__kickline, r = crew.party.round.route; return { r, d: Math.hypot(s.pos.x - r[0][0], s.pos.z - r[0][1]), x: s.pos.x, z: s.pos.z }; })));
+  assert.deepEqual(line2[0].r, line2[1].r); assert.ok(line2.every((q) => q.d < 3)); assert.ok(Math.hypot(line2[0].x - line2[1].x, line2[0].z - line2[1].z) > 0.8, 'side by side');
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });
+  if (process.env.RACE_SHOT) { await B.waitForTimeout(600); await B.screenshot({ path: process.env.RACE_SHOT }); }
+  // (rides by being put in one ring after another, as many as `n`)
+  const rings = (p, n) => k(p, async (n) => { const K = window.__kickline, P = K.crew.party, r = P.round.route, read = () => Math.floor(P.mine.race / 1e7); while (read() < Math.min(n, r.length - 1)) { const [x, z] = r[read() + 1], y = K.level.world.height(x, z); Object.assign(K.s.pos, { x, y, z }); await new Promise((ok) => setTimeout(ok, 60)); } return [read(), r.length - 1]; }, n);
+  await rings(A, 2); await A.waitForFunction(() => /of \d+ · \d+ m$/.test(document.getElementById('raceHud').textContent) && /Ring 3/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 });
+  const [got, all8] = await rings(B, 99); assert.equal(got, all8); await B.waitForFunction(() => /Home/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 });
+  await A.waitForFunction(() => { const r = window.__kickline.crew.party.results('race'); return !r[0].you && r[0].value > r[1].value && r[1].you; }, null, { timeout: 60000 });
+  await rings(A, 99); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('raceHud').classList.contains('hide'), null, { timeout: 60000 });
+  await B.waitForFunction(() => /Race · final/.test(document.getElementById('crewBody').textContent), null, { timeout: 60000 }); assert.match(await crewText(B), /Race · final\s*1\. \S+ \(you\)\s*\d+:\d\d\.\d/);
+  await k(B, () => document.getElementById('crew').classList.add('hide')); await k(A, () => window.__kickline.crew.open());
+
   // the leader moves the party: Bo follows to the new park, into the new park room
   await A.click('#ptyPick');
   assert.equal(await k(A, () => window.__kickline.g.view), 'globe', 'Move the party opens the globe');

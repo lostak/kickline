@@ -31,7 +31,7 @@ test('lean angle balances the turn: atan(v·ω / 9.8) × 0.5, capped at 18°', (
 
 test('carving at speed the rider leans into the turn (head toward the centre), riding straight they stand up', () => {
   const { sk, s } = rider({ vel: { x: 0, y: 0, z: 6 } });
-  const head = () => wp(sk.parts.torso.children.find((m) => m.geometry && m.geometry.type === 'SphereGeometry' && Math.abs(m.position.y - 0.7) < 1e-6));
+  const head = () => wp(sk.parts.head);
   for (let i = 0; i < 30; i++) frame(sk, s);
   const straight = head();
   near(straight.x, 0, 0.12, 'upright head x');

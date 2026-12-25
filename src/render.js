@@ -3,6 +3,7 @@ import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { fuse, disposeFused } from './fuse.js';
+import { riderGeo, hatKind, lookYaw } from './rider.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { treeKind, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -28,8 +29,9 @@ import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { Leaves, NEAR_U, SWAP, broadShape, pineShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -289,8 +291,13 @@ function mergeParts(parts) {
 // sides leaning in above the belt line) plus the roof. dark: glasshouse, tyres, hubs and lamps, coloured
 // per vertex so it stays one draw call. Wheels are made elliptical here so they come out round on a
 // 1.5 m tall, 4.6 m long car. low: the old two-box car.
+// A tall one is an SUV: aPos and aNor are how far each corner moves for that (carview.js carMaterial does it).
 export function carGeometry(low = false) {
-  if (low) return carBoxes();
+  const make = low ? carBoxes : plainCar, g = make(false), tall = make(true);
+  for (const k of ['body', 'dark']) for (const [name, from] of [['aPos', 'position'], ['aNor', 'normal']]) { const a = g[k].attributes[from].array; g[k].setAttribute(name, new THREE.BufferAttribute(tall[k].attributes[from].array.map((v, i) => v - a[i]), 3)); }
+  return g;
+}
+function plainCar(tall) {
   // side profile (z forward, y up), around the outline: under the car rearward, over the top forward
   const prof = [[0.47, 0.17]];
   for (const zc of [0.31, -0.31]) {
@@ -322,12 +329,12 @@ export function carGeometry(low = false) {
   const shell = new THREE.BufferGeometry();
   shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   shell.computeVertexNormals();
-  const roof = new THREE.BoxGeometry(0.76, 0.03, 0.23).translate(0, 0.982, -0.12);
+  const roof = new THREE.BoxGeometry(0.76, 0.03, tall ? 0.42 : 0.23).translate(0, 0.982, tall ? -0.2 : -0.12);
   const body = mergeParts([shell, roof]);
   // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
-  const cabin = new THREE.BoxGeometry(0.82, 0.3, 0.45).translate(0, 0.82, -0.105);
+  const cabin = new THREE.BoxGeometry(0.82, 0.3, tall ? 0.6 : 0.45).translate(0, 0.82, tall ? -0.17 : -0.105);
   const cp = cabin.attributes.position;
-  for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.9) { cp.setX(i, cp.getX(i) * 0.92); cp.setZ(i, cp.getZ(i) > -0.1 ? -0.005 : -0.235); }
+  for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.9) { cp.setX(i, cp.getX(i) * 0.92); cp.setZ(i, cp.getZ(i) > -0.1 ? (tall ? 0.012 : -0.005) : (tall ? -0.41 : -0.235)); }
   cabin.computeVertexNormals();
   const parts = [[cabin, CAR_TRIM.glass]];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
@@ -342,14 +349,14 @@ export function carGeometry(low = false) {
   return { body, dark: mergeColoured(parts) };
 }
 const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023' };
-function carBoxes() {
-  const cabin = new THREE.BoxGeometry(0.86, 0.33, 0.5).translate(0, 0.83, -0.06);
+function carBoxes(tall) {
+  const mid = tall ? -0.16 : -0.06, cabin = new THREE.BoxGeometry(0.86, 0.33, tall ? 0.62 : 0.5).translate(0, 0.83, mid);
   const p = cabin.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, -0.06 + (p.getZ(i) + 0.06) * 0.72); }
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, mid + (p.getZ(i) - mid) * (tall ? 0.8 : 0.72)); }
   cabin.computeVertexNormals();
   const body = mergeParts([
     new THREE.BoxGeometry(1, 0.46, 1).translate(0, 0.43, 0),
-    new THREE.BoxGeometry(0.8, 0.04, 0.37).translate(0, 1.0, -0.06),
+    new THREE.BoxGeometry(0.8, 0.04, tall ? 0.5 : 0.37).translate(0, 1.0, mid),
   ]);
   const wheels = [];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
@@ -490,7 +497,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
   mat.customProgramCacheKey = () => 'foliage' + (near ? 1 : 0);
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = NEAR_U; sh.uniforms.uSkyK = SKY_K; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
+    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = kind === 'bush' ? BUSH_U : NEAR_U; sh.uniforms.uSkyK = SKY_K; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
     sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         if (aFol.z == 0.0) objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));`)
@@ -591,10 +598,10 @@ const NIGHT_SKY_GLSL = `
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : crownGeometry(0, 3)));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
-const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'pine' ? pineShape : broadShape)(farCrown(kind)));
+const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : (kind === 'pine' ? pineShape : broadShape)(farCrown(kind))));
 const wearLeaves = (S) => {
   const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
-  return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind)));
+  const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[S.settings.quality], list: () => L.userData.bushes || [] }));
 };
 // every drawn set of trees, whole or cut into pieces (cells.js)
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(...(o.userData.cut ? o.children : [o])); return out; };
@@ -679,10 +686,10 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0);
+    this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true;
-    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1243,8 +1250,8 @@ export class Scene3D {
     if (this.leafSteps) return;
     if ((!this.opening && !this.townSteps) || leavesMade()) return void wearLeaves(this);
     this.leafSteps = [() => warmLeaves(3), () => nearCrown('broad'), () => nearCrown('pine'), () => {
-      const v = wearLeaves(this); v.waiting = true; for (const { o } of v.sets) lampAll(o);
-      this.compileLate(v.sets.map((q) => q.o)).then(() => v.show()); return true;
+      const v = wearLeaves(this); v.waiting = true; for (const o of v.meshes) lampAll(o);
+      this.compileLate(v.meshes).then(() => v.show()); return true;
     }];
   }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
@@ -1338,8 +1345,14 @@ export class Scene3D {
   setTraffic(max) {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
     if (!max) return;
-    this.traffic = new TrafficView({ ...this.carKit(), max }); lampAll(this.traffic.root);
-    this.L.add(this.traffic.root);
+    this.traffic = new TrafficView({ ...this.carKit().moving, max }); lampAll(this.traffic.root);
+    this.L.add(this.traffic.root); if (this.carKit().near) this.carsDue = true;
+  }
+  // The proper bodies (carview.js), a little a frame once you are in: for the parked cars near you, and all that move
+  growCars() {
+    if (!warmCars()) return; this.carsDue = false; const near = this.carKit().near, reach = CAR_NEAR[this.settings.quality];
+    if (this.traffic && !this.traffic.close) for (const o of this.traffic.wear({ ...near(MOVING.near), reach })) lampAll(o);
+    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach)); for (const o of [v.body, v.dark]) lampAll(o); }
   }
   // People on the sidewalks (people.js, peopleview.js)
   setPeople(max) {
@@ -1349,16 +1362,17 @@ export class Scene3D {
     this.L.add(this.people.root);
   }
   drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = (x, z) => this.world.height(x, z)), this.camera.position); }
-  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); }
+  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z) => this.world.height(x, z, true)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {
     if (this.carParts) return this.carParts;
     const low = this.settings && this.settings.quality === 'low', g = carGeometry(low);
     // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
-    const paint = this.settings && this.settings.quality === 'high'
-      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
+    const paint = () => this.settings && this.settings.quality === 'high'
+      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.28 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
-    return (this.carParts = { body: g.body, dark: g.dark, paint, trim: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }) });
+    const trim = () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }), kit = (g, range) => ({ body: g.body, dark: g.dark, paint: carMaterial(paint(), range), trim: carMaterial(trim(), range) });
+    return (this.carParts = { far: kit(g, CAR_RANGE.far), moving: kit(g, MOVING.far), near: low ? null : (range) => kit(carShape(), range) });
   }
 
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
@@ -1367,7 +1381,7 @@ export class Scene3D {
     const C = geo.cars || [];
     if (!C.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
-    const g = Scene3D.prototype.carKit.call(this), paint = g.paint, dark = g.trim;
+    const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
@@ -1378,12 +1392,13 @@ export class Scene3D {
         q.setFromAxisAngle(up, Math.atan2(c.dx, c.dz));
         m.compose(new THREE.Vector3(c.x, w.height(c.x, c.z, true), c.z), q, new THREE.Vector3(c.wid, c.h, c.len));
         B.setMatrixAt(i, m); D.setMatrixAt(i, m);
-        B.setColorAt(i, col.setStyle(c.colour));
+        B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, m: m.clone(), colour: c.colour });
       });
       B.computeBoundingSphere(); D.computeBoundingSphere();
       B.castShadow = D.castShadow = !low; B.receiveShadow = true;
       this.L.add(B, D);
     }
+    if (kit.near) { this.carList = near; this.carsDue = true; }
   }
 
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
@@ -1446,7 +1461,7 @@ export class Scene3D {
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
-  buildDressing(geo, part = 0, of = 1) { const w = this.world, mat = trimMaterial(); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of)) this.L.add(m); }
+  buildDressing(geo, part = 0, of = 1) { const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   raiseTown() {
@@ -2154,12 +2169,12 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
-    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); }
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.nearCars) this.nearCars.update(this.camera); }
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
@@ -2272,8 +2287,6 @@ const WHEEL_GEO = (() => {
   for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; pts.push(new THREE.Vector2(0.008 + 0.024 * Math.max(0, Math.cos(a)) ** 0.5, 0.018 * Math.sin(a))); }
   return new THREE.LatheGeometry(pts, 14).rotateZ(Math.PI / 2);
 })();
-const SHOE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.05, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.75, 1); return g; })();
-const SOLE_GEO = (() => { const g = new THREE.CapsuleGeometry(0.054, 0.17, 4, 10).rotateX(Math.PI / 2); g.scale(1.05, 0.22, 1.02); return g; })();
 
 // How far a rider leans into a carve (radians, + = toward the turn centre on the +yaw side):
 // the angle that balances the turn's sideways pull (v·ω) against gravity, softened to half because
@@ -2382,6 +2395,7 @@ export function stepSlam(sl, dt, world, g = 12.5) {
 export const WALL_TILT = 1.22;
 export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(WALL_TILT), z: w.z * Math.sin(WALL_TILT) }; }
 
+export const HEAD_V = 7, HEAD_A = 60;                           // rad/s, rad/s²: how fast a head turns
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
@@ -2421,39 +2435,36 @@ export function buildSkater(look = {}) {
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
+  const add = (to, geo, mat, casts = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = casts; to.add(m); return m; };   // (shapes: rider.js)
   const legs = [];
   for (const z of [-0.1, 0.1]) {
     const hip = new THREE.Group(); hip.position.set(0, 0.86, z);
-    const th = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, THIGH - 0.08, 4, 8), pants); th.position.y = -THIGH / 2; th.castShadow = true; hip.add(th);
+    add(hip, riderGeo.thigh(), pants);
     const knee = new THREE.Group(); knee.position.y = -THIGH; hip.add(knee);
-    const sn = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, SHIN - 0.06, 4, 8), pants); sn.position.y = -SHIN / 2; sn.castShadow = true; knee.add(sn);
+    add(knee, riderGeo.shin(), pants);
     const foot = new THREE.Group(); tilt.add(foot);
-    const sh = new THREE.Mesh(SHOE_GEO, shoe); sh.position.set(0, 0.042, 0.03); sh.castShadow = true; foot.add(sh);
-    const so = new THREE.Mesh(SOLE_GEO, sole); so.position.set(0, 0.011, 0.03); foot.add(so);
+    add(foot, riderGeo.shoe(), shoe); add(foot, riderGeo.sole(), sole, false);
     body.add(hip); legs.push({ hip, knee, foot, z });
   }
   const torso = new THREE.Group(); torso.position.y = 0.86; body.add(torso);
-  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.32, 4, 10), hoodie); chest.position.y = 0.3; chest.scale.z = 1.25; chest.castShadow = true; torso.add(chest);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 8), skin); neck.position.y = 0.6; torso.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), skin); head.position.y = 0.7; head.scale.set(0.95, 1.08, 0.92); head.castShadow = true; torso.add(head);
-  // hood bunched behind the neck plus a ribbed hem make the hoodie read as one
-  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.045, 8, 14, Math.PI * 1.2), hoodie);
-  hood.rotation.set(Math.PI / 2, 0, Math.PI * 0.9); hood.position.set(-0.03, 0.58, 0); hood.castShadow = true; torso.add(hood);
-  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 12), hoodie); hem.scale.z = 1.25; hem.position.y = 0.05; torso.add(hem);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), pants); belt.scale.z = 1.25; belt.position.y = 0.01; torso.add(belt);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), beanie); cap.position.y = 0.72; torso.add(cap);
+  add(body, riderGeo.seat(), pants).position.y = 0.86;
+  add(torso, riderGeo.hoodie(), hoodie); add(torso, riderGeo.strings(), sole, false); add(torso, riderGeo.neck(), skin);
+  // the head turns on the neck (lookYaw); hair, brows and pupils share the grip tape's black, eyes the soles' white
+  const head = new THREE.Group(); head.position.y = 0.722; torso.add(head);
+  add(head, riderGeo.skull(), skin);
+  if (look.face !== false) { add(head, riderGeo.nose(), skin, false); add(head, riderGeo.whites(), sole, false); add(head, riderGeo.dark(), grip); }
+  const hats = {};
+  for (const k of ['beanie', 'cap', 'helmet', 'crown', 'halo']) { const h = hats[k] = new THREE.Group(); h.visible = k === 'beanie'; head.add(h); add(h, riderGeo.hat(k), beanie); if (k === 'helmet') add(h, riderGeo.straps(), grip, false); }
   // arms: shoulder -> upper arm -> elbow -> forearm -> hand, posed every frame by a spring toward a
   // target pose (riding, carving, pushing, air, flips, grinds, grabs), so they follow through and settle
   // instead of snapping. arms[0] is on the tail side, arms[1] on the nose side.
   const arms = [];
   for (const z of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(0, 0.5, z * 0.2);
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), hoodie); sh.castShadow = true; arm.add(sh);
-    const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.2, 4, 8), hoodie); up.position.y = -0.15; up.castShadow = true; arm.add(up);
+    add(arm, riderGeo.upperArm(), hoodie);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; arm.add(elbow);
-    const fo = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 4, 8), hoodie); fo.position.y = -0.13; fo.castShadow = true; elbow.add(fo);
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.04, 10), hoodie); cuff.position.y = -0.255; elbow.add(cuff);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), skin); hand.position.y = -0.31; hand.scale.set(0.9, 1.15, 0.7); hand.castShadow = true; elbow.add(hand);
+    add(elbow, riderGeo.foreArm(), hoodie);
+    const hand = add(elbow, riderGeo.hand(z), skin); hand.position.y = -0.31;
     arm.userData = { elbow, hand, side: z };
     torso.add(arm); arms.push(arm);
   }
@@ -2486,6 +2497,7 @@ export function buildSkater(look = {}) {
   const vSlam = new THREE.Vector3();
   let bailT = 0, pushW = 0, boneW = 0, wpW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
+  let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
   const qCarry = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, -Math.PI / 2)), vCarry = new THREE.Vector3(-0.3, 0.68, 0.04);
   let leanA = 0, leanV = 0, leanYaw = null, spinL = 0;
@@ -2650,6 +2662,15 @@ export function buildSkater(look = {}) {
       body.position.z *= 1 - walkW;
       torso.rotation.x *= 1 - walkW; torso.rotation.y = torso.rotation.y * (1 - walkW) + Math.sin(th) * 0.12 * Math.min(1, hvW) * walkW;
       torso.rotation.z += (-0.04 - 0.12 * runK - 0.35 * climbW - torso.rotation.z) * walkW;
+    }
+    // ---- head: the eyes go where you're going while the body stands across the board, and stay level when you crouch
+    {
+      const lk = bailT > 0 || (s.lip && plant) ? 0 : walkW > 0.5 ? 1 : Math.min(1, hvW / 1.5);
+      const want = lookYaw(body.rotation.y + torso.rotation.y, mir, lk), e = want - headA;
+      if (dt > 0) { headV += Math.max(-HEAD_A * dt, Math.min(HEAD_A * dt, Math.sign(e) * Math.min(HEAD_V, 12 * Math.abs(e), Math.sqrt(2 * HEAD_A * Math.abs(e))) - headV)); headA += headV * dt; }
+      head.quaternion.setFromEuler(eHead.set(-torso.rotation.x * 0.7, 0, -torso.rotation.z * 0.75)).multiply(qz.setFromAxisAngle(up, headA));
+      if (s.grab || s.flip) lookDown += (0.35 - lookDown) * Math.min(1, dt * 8); else lookDown *= Math.exp(-6 * dt);     // an eye on the board
+      if (lookDown > 1e-3) head.rotateZ(-lookDown);
     }
     // ---- arms: pick a target pose, then let the springs carry them there ----
     if (lastYaw === null) lastYaw = s.yaw;
@@ -2850,10 +2871,10 @@ export function buildSkater(look = {}) {
     if (look.wheels) paint(wheelMat, look.wheels);
     for (const [m, k] of [[hoodie, 'hoodie'], [pants, 'pants'], [shoe, 'shoes']]) if (look[k]) paint(m, look[k]);
     if (look.hat) {
-      cap.visible = !!look.hat.color;
+      const kind = hatKind(look.hat); for (const k in hats) hats[k].visible = k === kind;
+      beanie.roughness = kind === 'helmet' ? 0.35 : kind === 'crown' ? 0.3 : 0.8; beanie.metalness = kind === 'crown' ? 0.7 : 0;
       const c = look.hat.color === 'deck' ? (look.deck ? look.deck.color : deckCol) : look.hat.color;
       if (c) { beanie.color.set(c); beanie.emissive.set(c); beanie.emissiveIntensity = look.hat.glow || 0; }
-      cap.scale.set(1, look.hat.id === 'hat-helmet' ? 1.15 : 1, 1);
     }
   }
   function startSlam(s) {
@@ -2867,7 +2888,7 @@ export function buildSkater(look = {}) {
       rx: 0, ry: 0, wx: side * (2 + hv * 0.7), wy: -side * (3 + hv * 0.5), dir: fw < -0.2 ? -1 : 1,
     };
   }
-  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, legs, arms, wheels, trucks }, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, legs, arms, wheels, trucks }, skin, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)

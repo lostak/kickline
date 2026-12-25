@@ -59,6 +59,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #crewBody .jam{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(200,255,46,.08);border:1px solid rgba(200,255,46,.3)}#crewBody .jam b{display:block;color:var(--lime);margin-bottom:4px}#crewBody .jam div{display:flex;font-size:14px}#crewBody .jam span{margin-left:auto}
 #crewBody .reacts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}#crewBody .reacts .btn{padding:6px 10px;font-size:18px}#crewBody .crew-list [data-goto]{margin-left:8px;padding:3px 8px;font-size:12px}
 .gbtn{display:inline-flex;align-items:center;gap:10px;background:#fff!important;color:#1f1f1f!important}
+#raceHud{position:absolute;left:50%;top:calc(22% + var(--sat));transform:translateX(-50%);display:grid;justify-items:center;gap:2px;pointer-events:none;text-shadow:0 2px 8px rgba(0,0,0,.7);color:#fff;text-align:center}#raceHud b{font:700 56px/1 "Chakra Petch",sans-serif;color:var(--lime)}#raceHud i{font:700 40px/1 Manrope;color:var(--lime);font-style:normal}#raceHud span{font:700 14px Manrope;white-space:nowrap}
 #feed .them b{color:var(--sky,#58c4ff)}#crewTag{position:absolute;left:calc(12px + var(--sal));top:calc(118px + var(--sat));font:700 12px Manrope;background:rgba(88,196,255,.85);color:#06202e;padding:3px 10px;border-radius:999px;pointer-events:none}
 .reg{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.reg summary{cursor:pointer;padding:10px 14px;font:700 15px "Chakra Petch",sans-serif;list-style:none;display:flex;justify-content:space-between}.reg summary::-webkit-details-marker{display:none}.reg summary span{color:var(--dim);font-weight:400}.reg[open] summary{color:var(--lime)}.regl{display:grid;gap:6px;padding:0 8px 8px}.regl .spot{padding:9px 12px}.regl .spot h3{font-size:16px}
 .spot .best{grid-column:1/-1;font-size:12px;color:var(--ink);opacity:.8}
@@ -405,6 +406,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div id="meters"><div class="meter hide" id="bal"><i></i></div><div class="meter hide" id="charge"><i></i></div></div>
   <div id="feed"></div>
   <div id="crewTag" class="hide"></div>
+  <div id="raceHud" class="hide" role="status"></div>
   <div id="watchBar" class="hide" role="status"><button id="wbPrev" type="button" aria-label="Previous rider">‹</button><div class="wb-t"><small>Watching</small><b id="wbName"></b><span id="wbDoing"></span></div><button id="wbNext" type="button" aria-label="Next rider">›</button><button id="wbRide" type="button" class="go" title="Back to riding (or just start riding)">Ride</button></div>
   <div id="edgeRiders" aria-label="Riders off screen"></div>
   <div id="riderPop" class="hide" role="dialog" aria-label="Rider"><b id="rpName"></b><div class="rp-b"><button id="rpWatch" type="button" class="go">Watch</button><button id="rpGo" type="button">Skate to</button></div></div>

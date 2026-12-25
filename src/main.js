@@ -24,6 +24,8 @@ import { startSW } from './swclient.js';
 import { FEATURED, REGIONS, featured } from './featured.js';
 import { Space } from './space.js';
 import { OwnView } from './ownview.js';
+import { RaceView, turnTo } from './raceview.js';
+import { planRace, raceRead, raceTime, slot } from './net/race.js';
 import { edgeKey } from './net/own.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
@@ -224,6 +226,7 @@ const crew = new Crew({
   onParty: () => setHash(g.hash || ''),
   // Own the spot: the edges somebody owns, in their colour
   onOwned: () => paintOwned(),
+  onRace: () => (g.view === 'play' && level && s ? planRace(level.world, s.pos) : null),
   // "Skating now" on the globe: load that park and join its open session
   onJoinOpen: (r) => {
     const here = crew.getPlace();
@@ -237,6 +240,25 @@ function paintOwned() {
   const c = g.view === 'play' && level ? crew.ownColors() : new Map(), list = [];
   if (c.size) for (const r of level.world.rails) { const key = edgeKey(r), color = c.get(key); if (color) list.push({ key, color, pts: r.pts }); }
   ownView.set(list);
+}
+// A race (net/race.js): everyone on the line through the countdown, then the next ring, and which way it is
+const raceView = new RaceView(scene.scene), raceHud = $('raceHud'), race = { id: null, txt: '' };
+function raceTick() {
+  const p = crew.party, r = p && p.round, on = !!r && r.mode === 'race' && !!r.route && !r.ended && g.view === 'play' && level && p.place && p.at === p.place.seq, h = (x, z) => level.world.height(x, z);
+  if (!on) { if (race.id) { race.id = null; raceView.set(null); raceHud.classList.add('hide'); } return; }
+  const wait = r.start - p.now(), fresh = race.id !== r.id;
+  if (fresh) { race.id = r.id; race.txt = ''; race.said = 0; raceHud.classList.remove('hide'); if (g.replay) stopReplay(); }
+  if (wait > 0) {
+    const at = slot(r.route, Math.max(0, p.members().findIndex((m) => m.you))), y = h(...r.route[0]), to = Math.abs(h(at.x, at.z) - y) < 0.3 ? at : { ...at, x: r.route[0][0], z: r.route[0][1] };
+    if (fresh || Math.hypot(s.pos.x - to.x, s.pos.z - to.z) > 0.5) { combo.bail(); s.walk = null; s.powerslide = null; placeSkater(level.world, s, { ...to, speed: 0 }); chase.reset(); prevPose = stillView = null; }
+    s.vel.x = s.vel.z = 0; const n = Math.ceil(wait / 1000); if (n !== race.said && n <= 3) sound.gate(); race.said = n;
+  }
+  const last = r.route.length - 1, n = p.ride(s.pos); if (n) { sound.gate(); if (n === last) { const res = p.results('race'), me = res.find((x) => x.you); toast(`Home in ${raceTime(raceRead(me.value).ms)}${me.place === 1 ? '. First!' : ''}`, 'good', 3000); } }
+  const done = raceRead(p.mine.race).n; raceView.set(r.route, done, h);
+  let txt; if (wait > 0) txt = `<b>${Math.ceil(wait / 1000)}</b><span>${last} rings, back to here</span>`; else if (done >= last) txt = '<b>Home</b><span>Waiting for the others</span>'; else {
+    const t = r.route[done + 1], d = scene.camera.getWorldDirection(race.dir || (race.dir = scene.camera.position.clone())), a = Math.round(turnTo(s.pos, d.x, d.z, t) * 180 / Math.PI / 5) * 5; txt = `<i style="transform:rotate(${a}deg)">↑</i><span>${done + 1 === last ? 'Home' : `Ring ${done + 1} of ${last}`} · ${Math.round(Math.hypot(t[0] - s.pos.x, t[1] - s.pos.z))} m</span>`;
+  }
+  if (txt !== race.txt) raceHud.innerHTML = race.txt = txt;
 }
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
 crew.lookIds = () => Object.values(prog.look()).map((g) => g.id).join(',');
@@ -1633,7 +1655,7 @@ function frame(now) {
     scene.updateSkater(view, skDt);
     // (friends see you stand still, not coast on and snap back)
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
-    riderEdges(now);
+    raceTick(); riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;

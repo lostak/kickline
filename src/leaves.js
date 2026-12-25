@@ -12,6 +12,8 @@ export const LEAF_PX = 256, LEAF_LEVELS = 9;          // the texture is two squa
 export const SWAP = { low: 0, medium: 45, high: 70 };   // m: where the leaves begin
 export const NEAR_MAX = 220, REPICK = 5;                // trees with leaves at once; m the camera moves before they are chosen again
 export const GROW_MS = 900;
+// the bushes in planters and tubs (dressview.js draws the plain ones, and lists them): leaves grow over those close to you
+export const BUSH = { low: 0, medium: 18, high: 28 }, BUSH_MAX = 96, BUSH_CARDS = 22, BUSH_U = { value: new THREE.Vector2(0, 0) };
 export const NEAR_U = { value: new THREE.Vector2(0, 0) };   // x: the distance leaves begin at now, y: where they are full
 
 // ---- the paint: R light (0.5 = the leaf's own colour), G how young and yellow, B wood, A cut-out ----
@@ -136,18 +138,40 @@ export function pineShape(far, tiers = 10) {
   return s.geometry();
 }
 
+// A clipped bush, 1 m of half-width and -1 to 1 high like a crown: sprays all over a rounded top, none under it
+export function bushShape(cards = BUSH_CARDS) {
+  const s = new Shape(), r = rng(5);
+  for (let k = 0; k < cards; k++) {
+    const y = 1 - (k + 0.5) / cards * 1.5, a = k * 2.39996 + r() * 0.3, q = Math.sqrt(1 - y * y), d = [Math.cos(a) * q, y, Math.sin(a) * q], c = [d[0] * 0.84, d[1] > 0 ? d[1] * 0.96 : d[1] * 0.7, d[2] * 0.84];
+    const f = [d[0] + (r() - 0.5) * 0.5, d[1] + 0.25, d[2] + (r() - 0.5) * 0.5], l = Math.hypot(...f); for (let i = 0; i < 3; i++) f[i] /= l;
+    let x = [f[2], 0, -f[0]]; const xl = Math.hypot(...x) || 1; x = x.map((v) => v / xl); const z = [f[1] * x[2] - f[2] * x[1], f[2] * x[0] - f[0] * x[2], f[0] * x[1] - f[1] * x[0]], t = r() * 6.28, h = 0.44 + 0.1 * r(), co = Math.cos(t) * h, si = Math.sin(t) * h;
+    s.card(c, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [0, 1, 2].map((n) => x[n] * (i * co - j * si) + z[n] * (i * si + j * co))), [[M, M * 2], [0.5 - M, M * 2], [0.5 - M, 1 - M * 2], [M, 1 - M * 2]], (p) => [p[0], p[1] + 0.4, p[2]]);
+  }
+  return s.geometry();
+}
+
 // ---- which trees are near ----
-const _m = new THREE.Matrix4();
+const _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 // The nearest `max` standing trees within `reach` of (x, z) in these far crowns: [{ o, i, d }], nearest first.
 export function nearest(crowns, x, z, reach, max = NEAR_MAX) {
   const out = []; for (const o of crowns) { const A = o.instanceMatrix.array; for (let i = 0; i < o.count; i++) { if (!A[i * 16 + 5]) continue; const d = Math.hypot(A[i * 16 + 12] - x, A[i * 16 + 14] - z); if (d < reach) out.push({ o, i, d }); } }
   return out.sort((a, b) => a.d - b.d).slice(0, max + 1);
 }
+// The same of the bushes, [x, foot y, z, half-width, r, g, b] each
+export function nearBushes(list, x, z, reach, max = BUSH_MAX) {
+  const out = []; for (const b of list) { const d = Math.hypot(b[0] - x, b[2] - z); if (d < reach) out.push({ b, d }); }
+  return out.sort((p, q) => p.d - q.d).slice(0, max + 1);
+}
 export class Leaves {
-  // kinds: { broad: { shape, material }, pine: ... }; crowns(kind): the far crowns standing in the level now
-  constructor(level, swap, kinds, crowns) {
-    this.level = level; this.swap = swap; this.crowns = crowns; this.at = null; this.waiting = false; this.t0 = 0; this.reach = [0, 0]; this.sets = Object.entries(kinds).map(([kind, { shape, material }]) => { const o = new THREE.InstancedMesh(shape, material, NEAR_MAX); o.setColorAt(0, new THREE.Color()); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'leaves'; o.userData.live = true; level.add(o); return { kind, o }; });
+  // kinds: { broad: { shape, material }, pine: ... }; crowns(kind): the far crowns standing in the level now.
+  // bushes: { shape, material, swap, list() }
+  constructor(level, swap, kinds, crowns, bushes = null) {
+    this.level = level; this.swap = swap; this.crowns = crowns; this.at = null; this.waiting = false; this.t0 = 0; this.reach = [0, 0];
+    const set = (shape, material, max) => { const o = new THREE.InstancedMesh(shape, material, max); o.setColorAt(0, new THREE.Color()); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'leaves'; o.userData.live = true; level.add(o); return o; };
+    this.sets = Object.entries(kinds).map(([kind, { shape, material }]) => ({ kind, o: set(shape, material, NEAR_MAX) }));
+    this.bushes = bushes && { ...bushes, o: set(bushes.shape, bushes.material, BUSH_MAX), reach: [0, 0] };
   }
+  get meshes() { return [...this.sets, ...(this.bushes ? [this.bushes] : [])].map((s) => s.o); }
   // after trees came, moved or went
   stale() { this.at = null; }
   // their shader is built (until then: plain crowns). They grow out over a moment, not all at once
@@ -155,7 +179,7 @@ export class Leaves {
   update(cam, now = performance.now()) {
     if (this.waiting) return false;
     const picked = this.pick(cam), k = this.t0 ? Math.min(1, (now - this.t0) / GROW_MS) : 1; if (k === 1) this.t0 = 0;
-    if (picked || k < 1 || this.k < 1) NEAR_U.value.set(Math.max(0.01, this.reach[0] * k), this.reach[1] * k);
+    if (picked || k < 1 || this.k < 1) for (const [u, r] of [[NEAR_U, this.reach], [BUSH_U, this.bushes ? this.bushes.reach : [0, 0]]]) u.value.set(Math.max(0.01, r[0] * k), r[1] * k);
     this.k = k; return picked;
   }
   pick(cam) {
@@ -169,6 +193,14 @@ export class Leaves {
       list.forEach((t, i) => { t.o.getMatrixAt(t.i, _m); o.setMatrixAt(i, _m); o.instanceColor.array.set(t.o.instanceColor.array.subarray(t.i * 3, t.i * 3 + 3), i * 3); });
       o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true;
     });
+    if (this.bushes) this.pickBushes(this.bushes, p);
     return true;
+  }
+  pickBushes(B, p) {
+    const got = nearBushes(B.list(), p.x, p.z, B.swap + REPICK), begin = got.length > BUSH_MAX ? Math.min(B.swap, got[BUSH_MAX].d - REPICK) : B.swap, list = got.slice(0, BUSH_MAX), { o } = B; B.reach = [begin, Math.max(0, begin * 0.6)];
+    o.count = list.length; o.visible = !!list.length;
+    // (each turned its own way, by where it stands)
+    list.forEach(({ b: [x, y, z, r, ...c] }, i) => { _m.makeRotationY((x * 7.3 + z * 3.1) % 6.2832).scale(_s.set(r * 1.12, r * 0.92, r * 1.12)).setPosition(x, y + r * 0.72, z); o.setMatrixAt(i, _m); o.instanceColor.array.set(c, i * 3); });
+    o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true;
   }
 }
