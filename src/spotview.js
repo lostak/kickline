@@ -1,5 +1,6 @@
 // Draws the street spots (pocketspots.js): every block, bank, bench and planter of one in one mesh, one material
 // for them all, the surface (pavers, brick, planks, ply, poured concrete, paint) picked per triangle in the shader.
+import { NOISE2, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 
@@ -73,35 +74,32 @@ export function spotGeometry(spots) {
   return { pos, nor, col, pat };
 }
 
-const GLSL = `
-float sH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float sN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(sH(i), sH(i + vec2(1, 0)), f.x), mix(sH(i + vec2(0, 1)), sH(i + vec2(1, 1)), f.x), f.y); }
+const GLSL = NOISE2 + `
 // fw: metres to a pixel. Joints and boards fade to their average before they get thinner than one, so nothing shimmers
 vec3 sSurf(vec3 c, float pat, vec3 wp, vec3 wn) {
   bool flat_ = abs(wn.y) > 0.6;
   vec2 p = flat_ ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
   float fw = max(length(dFdx(p)), length(dFdy(p)));
-  float m = sN(p * 2.3) * 0.5 + sN(p * 0.55) * 0.5;
+  float m = kN(p * 2.3) * 0.5 + kN(p * 0.55) * 0.5;
   c *= 0.86 + 0.26 * m;
   if (pat < 0.5) {                                       // poured: a joint every 2 m, specks up close
     vec2 e = abs(fract(p / 2.0) - 0.5) * 2.0; float j = flat_ ? smoothstep(0.985, 0.994, max(e.x, e.y)) * clamp(0.012 / fw, 0.0, 1.0) : 0.0;
-    c *= 1.0 - 0.35 * j; c *= 1.0 - 0.14 * step(0.95, sH(floor(p * 45.0))) * clamp(0.02 / fw, 0.0, 1.0);
+    c *= 1.0 - 0.35 * j; c *= 1.0 - 0.14 * step(0.95, kH(floor(p * 45.0))) * clamp(0.02 / fw, 0.0, 1.0);
   } else if (pat < 1.5) {                                // bricks: 22 x 7 cm in a wall, 20 x 10 flat
     vec2 z = flat_ ? vec2(0.2, 0.1) : vec2(0.225, 0.075), q = p / z; q.x += 0.5 * mod(floor(q.y), 2.0);
     vec2 f = abs(fract(q) - 0.5) * z; float near = clamp(0.03 / fw - 0.4, 0.0, 1.0);
     float j = max(smoothstep(z.x * 0.5 - 0.007, z.x * 0.5 - 0.002, f.x), smoothstep(z.y * 0.5 - 0.007, z.y * 0.5 - 0.002, f.y));
-    c *= mix(1.0, 0.8 + 0.4 * sH(floor(q)), near); c = mix(c, vec3(0.52, 0.49, 0.45) * (0.7 + 0.3 * m), j * near * 0.75);
+    c *= mix(1.0, 0.8 + 0.4 * kH(floor(q)), near); c = mix(c, vec3(0.52, 0.49, 0.45) * (0.7 + 0.3 * m), j * near * 0.75);
     c = mix(c, mix(c, vec3(0.52, 0.49, 0.45), 0.13), 1.0 - near);
   } else if (pat < 2.5) {                                // boards 14 cm wide, grain along them
     float q = p.y / 0.14, near = clamp(0.04 / fw - 0.3, 0.0, 1.0), g = abs(fract(q) - 0.5);
-    c *= mix(1.0, 0.82 + 0.36 * sH(vec2(floor(q), 3.0)), near); c *= mix(1.0, 0.86 + 0.28 * sN(vec2(p.x * 2.5, p.y * 60.0)), near);
+    c *= mix(1.0, 0.82 + 0.36 * kH(vec2(floor(q), 3.0)), near); c *= mix(1.0, 0.86 + 0.28 * kN(vec2(p.x * 2.5, p.y * 60.0)), near);
     c *= 1.0 - 0.55 * smoothstep(0.455, 0.485, g) * near;
   } else if (pat < 3.5) {                                // paint, scraped down to the concrete where boards slide
-    float w = smoothstep(0.52, 0.74, sN(p * vec2(3.0, 9.0)) * 0.6 + sN(p * 1.3) * 0.4); c = mix(c, vec3(0.62, 0.6, 0.57), w * 0.8);
+    float w = smoothstep(0.52, 0.74, kN(p * vec2(3.0, 9.0)) * 0.6 + kN(p * 1.3) * 0.4); c = mix(c, vec3(0.62, 0.6, 0.57), w * 0.8);
   } else if (pat < 4.5) {                                // leaves
-    c *= 0.72 + 0.62 * mix(0.5, sN(p * 17.0), clamp(0.05 / fw - 0.2, 0.0, 1.0));
-  } else c *= 0.84 + 0.32 * mix(0.5, sH(floor(p * 60.0)), clamp(0.02 / fw, 0.0, 1.0));   // tarmac, soil
+    c *= 0.72 + 0.62 * mix(0.5, kN(p * 17.0), clamp(0.05 / fw - 0.2, 0.0, 1.0));
+  } else c *= 0.84 + 0.32 * mix(0.5, kH(floor(p * 60.0)), clamp(0.02 / fw, 0.0, 1.0));   // tarmac, soil
   return c;
 }
 `;
@@ -111,6 +109,7 @@ export function spotMaterial() {
   mat.userData.kBase = 'pocket';
   mat.customProgramCacheKey = () => 'pocket';
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = 'attribute float pat;\nflat varying float vPat;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = pat;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = 'flat varying float vPat;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL).replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = sSurf(diffuseColor.rgb, vPat, vWp, vWn);');
   };

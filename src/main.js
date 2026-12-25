@@ -1,5 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
-import { ResScaler, shouldDraw, FrameCap, AutoCap, capOf } from './perf.js';
+import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
@@ -112,7 +112,7 @@ if (APP) {
   const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
 }
 const coarse = matchMedia('(pointer:coarse)').matches;
-const settings = store.get('settings', { units: 'kmh', quality: coarse ? 'medium' : 'high', steer: 1, fov: 72, beacons: true, sound: true });
+const settings = store.get('settings', { units: 'kmh', quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
 // the app (WebView on phone GPUs): no shadow-depth cache blits (render.js), unless a test asks (&sc=1)
 if (APP) {
   settings.noShadowCache = !/[?&]sc=1\b/.test(location.search);
@@ -133,10 +133,12 @@ if (settings.realSun === undefined) settings.realSun = true;
 if (settings.traffic === undefined) settings.traffic = true;
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
+// High is for every device now that it fits itself to them (perf.js Fit). Phone browsers used to be started
+// on Medium: they get High once, and whatever the player picks after that stays. (The app has its own start.)
+if (!APP && !settings.highV) { if (coarse && settings.quality === 'medium') settings.quality = 'high'; settings.highV = 1; store.set('settings', settings); }
 // frame-rate cap: 'auto' = full screen rate while frames keep up, an even 60 when they don't or the
 // battery is low / the device is hot (perf.AutoCap). v2 replaced the fixed 60 phones got briefly.
 if (settings.fpsCapV !== 2) { settings.fpsCap = 'auto'; settings.fpsCapV = 2; }
-const res = new ResScaler();   // dynamic resolution while playing
 let tut = null;               // first-time tutorial (tutorial.js) while it runs
 // story mode (src/story/): the app only, so the web page never loads it; its gear joins the Locker first
 const storyMod = APP ? await import('./story/game.js') : null;
@@ -169,6 +171,13 @@ if (APP) $('c').addEventListener('webglcontextlost', (e) => {
   if (L.giveUp) { toast('The phone\'s graphics keep resetting. Close Kickline and open it again.', 'bad', 60000); return; }
   toast('Graphics reset, reopening this spot…', '', 3000);
   setTimeout(() => location.reload(), 600);
+});
+
+// a browser gives the graphics back by itself after such a loss: draw what was only kept on the card again,
+// and on a phone go on one step lower, as the app does
+if (!APP) $('c').addEventListener('webglcontextrestored', () => {
+  if (coarse && settings.quality !== 'low') { settings.quality = stepDown(settings.quality); store.set('settings', settings); $('sQuality').value = settings.quality; }
+  scene.regained(); refit();
 });
 
 // crew: profile, live sessions and ghost riders
@@ -409,6 +418,8 @@ async function skatePlace(p, mode) {
     await useSigns(lv.signs);                        // the real shops' names, painted a few at a time
     if (ctrl.signal.aborted) return;
     scene.setLevel(level);
+    await new Promise((r) => setTimeout(r));         // (building the park and its shaders are two waits, not one long one)
+    if (ctrl.signal.aborted) return;
     await scene.prepare();                           // shaders compile behind the loading screen
     if (ctrl.signal.aborted) return;
     startSpot(level.spot, mode);
@@ -1049,8 +1060,8 @@ function bindSettings() {
     el.addEventListener('input', () => {
       settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
       store.set('settings', settings);
-      if (key === 'autoRes' && !settings.autoRes) { res.reset(); scene.setResScale(1); }
       scene.applySettings(settings);
+      if (key === 'autoRes' || key === 'quality') refit();
       sound.enabled(settings.sound);
     });
   }
@@ -1479,7 +1490,24 @@ function storyCard() {
 }
 
 // ---------------- loop ----------------
-function resize() { scene.resize(innerWidth, innerHeight); globe.resize(); }
+// The picture fits itself to the device (perf.js Fit): it starts where this device settled last time and
+// steps down or up from there while you skate. Switched off (Settings), everything is always drawn in full.
+const dayNo = () => Math.floor(Date.now() / 86400000);
+const fit = new Fit();
+function refit() {
+  if (settings.autoRes === false) { scene.setRung(null); return; }
+  const w = innerWidth || 1280, h = innerHeight || 720, q = settings.quality;
+  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, post: q === 'high' });
+  // (turning the phone or resizing the window keeps the sharpness it had)
+  const note = store.get('fit', { rung: null }), same = fit.q === q && list.findIndex((r) => sameRung(r, fit.rung));
+  fit.set(list, same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q }));
+  fit.q = q; scene.setRung(fit.rung);
+}
+function fitted(rung) {
+  scene.setRung(rung);
+  store.set('fit', { q: settings.quality, day: dayNo(), rung });
+}
+function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
 addEventListener('resize', resize);
 resize();
 
@@ -1565,7 +1593,8 @@ function frame(now) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
       const measured = steady && !modal && !document.hidden;
-      if (measured && settings.autoRes !== false) { const k = res.sample(capOf(now - lastDraw, capFps)); if (k != null) scene.setResScale(k); }
+      if (!measured) fit.rest();
+      else if (settings.autoRes !== false) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
       scene.render(); lastDraw = now; steady = !modal;

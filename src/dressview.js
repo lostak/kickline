@@ -3,7 +3,7 @@
 // enough to make out are drawn. The colours are in the corners: the caller brings the material (the buildings' trim).
 import * as THREE from '../vendor/three.module.min.js';
 
-export const TILE = 64, SHADED = 62, SEEN = 125;       // metres: a square's side; how far off it still has a shadow, and is drawn at all
+export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.62, 0.56, 0.44], [0.55, 0.3, 0.04]], PAPER = [[0.42, 0.03, 0.02], [0.02, 0.08, 0.28], [0.52, 0.33, 0.02], [0.02, 0.15, 0.07], [0.5, 0.5, 0.48]];
 const FRUIT = [[0.5, 0.03, 0.02], [0.62, 0.22, 0.01], [0.12, 0.26, 0.02], [0.6, 0.42, 0.03], [0.2, 0.02, 0.08]];
@@ -95,12 +95,11 @@ export function dressTiles(items, ground = () => 0, part = 0, of = 1) {
   });
 }
 
+// (plain meshes in place: cells.js leaves out the squares too far away to make out, their shadows stay in the cache)
 export function dressMeshes(items, ground, mat, part, of) {
-  return dressTiles(items, ground, part, of).map(({ x, z, T }) => {
+  return dressTiles(items, ground, part, of).map(({ T }) => {
     const n = T.nor, nor = new Int8Array(n.length / 3 * 4); for (let i = 0, j = 0; i < n.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(n[i + c] * 127);
-    const g = new THREE.BufferGeometry(), P = new Float32Array(T.pos); for (let i = 0; i < P.length; i += 3) { P[i] -= x; P[i + 2] -= z; }
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);
-    const M = [true, false].map((shade) => { const m = new THREE.Mesh(g, mat); m.castShadow = shade; m.receiveShadow = true; m.name = 'dressing'; return m; });
-    const L = new THREE.LOD(); L.addLevel(M[0], 0); L.addLevel(M[1], SHADED); L.addLevel(new THREE.Object3D(), SEEN); L.position.set(x, 0, z); L.name = 'dressing'; return L;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.name = 'dressing'; return m;
   });
 }

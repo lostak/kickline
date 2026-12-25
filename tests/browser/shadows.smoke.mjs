@@ -66,8 +66,23 @@ try {
     const r0 = C.stats.refreshes; for (let i = 0; i < 10; i++) S.render();
     out.stillRedraws = C.stats.refreshes - r0;
     const step = (S.sun.shadow.camera.right - S.sun.shadow.camera.left) / S.sun.shadow.mapSize.x * 192;
-    S.followShadow({ x: p0.x + step * 1.6, y: p0.y, z: p0.z }); S.render(); S.render();
-    out.moveRedraws = C.stats.refreshes - r0;
+    // (the camera sees the park from high up, so the edge of the old and the new box are both in the picture)
+    const cp = S.camera.position.clone(), cq = S.camera.quaternion.clone();
+    S.camera.position.set(p0.x + 6, p0.y + 45, p0.z + 38); S.camera.lookAt(p0.x + 6, p0.y, p0.z); S.camera.updateMatrixWorld();
+    S.render(); const before = grab();
+    S.followShadow({ x: p0.x + step * 1.1, y: p0.y, z: p0.z }); S.render();
+    out.during = diff(before, grab());                          // still the old box, not half a new one
+    out.slices = C.job ? C.job.slices.length : 0;
+    let guard = 0; while ((C.job || C.due) && guard++ < 60) S.render();
+    out.frames = guard; out.swaps = C.stats.swaps; const slid = grab();
+    C.enabled = false; S.render(); out.slid = diff(slid, grab()); C.enabled = true; C.invalidate(); S.render();
+    out.moveRedraws = C.stats.refreshes - r0 - 1;               // (the one asked for on the line above)
+    // the sun creeping on is a slide too; a teleport redraws at once
+    S.sunOffset = S.sunOffset.clone().applyAxisAngle({ x: 0, y: 1, z: 0 }, 0.004); S.followShadow(p0); S.render(); guard = 0;
+    while ((C.job || C.due) && guard++ < 60) S.render();
+    const sun = grab(); C.enabled = false; S.render(); out.sun = diff(sun, grab()); C.enabled = true; C.invalidate(); S.render();
+    const r1 = C.stats.refreshes; S.followShadow({ x: p0.x + 60, y: p0.y, z: p0.z }); S.render(); out.teleport = C.stats.refreshes - r1;
+    S.camera.position.copy(cp); S.camera.quaternion.copy(cq);
     out.enabledAfter = C.enabled;
     performance.now = realNow;
     return out;
@@ -77,7 +92,12 @@ try {
   for (const s of r.steps) assert.ok(s.px === 0, `cached frame differs from the full shadow pass: ${JSON.stringify(r.steps)}`);
   assert.ok(r.riderShadow.px > 20, `rider shadow drawn (${r.riderShadow.px} px)`);
   assert.equal(r.stillRedraws, 0, 'no level redraws while the box stays put');
-  assert.equal(r.moveRedraws, 1, 'one level redraw when the box moves');
+  assert.equal(r.moveRedraws, 0, 'the box moving on never redraws the whole level in one frame');
+  assert.ok(r.slices >= 2 && r.swaps >= 1, `it is drawn in slices (${r.slices}) and swapped in (${r.swaps})`);
+  assert.equal(r.during.px, 0, `until then the old shadows stay exactly as they were ${JSON.stringify(r.during)}`);
+  assert.equal(r.slid.px, 0, `the swapped-in shadows match a full shadow pass ${JSON.stringify(r.slid)}`);
+  assert.equal(r.sun.px, 0, `also when the sun moved ${JSON.stringify(r.sun)}`);
+  assert.equal(r.teleport, 1, 'a teleport redraws at once');
   assert.equal(r.enabledAfter, true);
   // battery: with a menu open the paused scene is drawn at 15 fps, and full rate again once it closes
   const draws = await page.evaluate(async () => {
@@ -108,7 +128,7 @@ try {
   assert.ok(draws.auto > 50, `auto on a 60 Hz screen: every refresh (${draws.auto}/s)`);
   assert.deepEqual(errors, [], 'no page errors');
   console.log('idle draws', JSON.stringify(draws));
-  console.log('shadow smoke ok', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow }));
+  console.log('shadow smoke ok', JSON.stringify({ size: r.size, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
 } finally {
   await browser.close();
   srv.close();

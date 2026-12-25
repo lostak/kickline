@@ -1,42 +1,103 @@
+// High fits itself to the device (perf.js Fit): what it gives up, in what order, how fast it gets there,
+// and that it neither hunts up and down nor blurs the picture for nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ResScaler } from '../src/perf.js';
+import { Fit, FIT, rungs, startRung, costOf, sameRung, beatOf } from '../src/perf.js';
 
-const run = (r, ms, secs) => { let last = null; for (let t = 0; t < secs * 1000; t += ms) { const v = r.sample(ms); if (v != null) last = v; } return last; };
+// a make-believe device: frame time from the rung's cost, shown on a 60 Hz screen (whole refreshes)
+const device = (fullMs, { fixed = 0, hz = 60, wobble = 0.06 } = {}) => {
+  let n = 0, carry = 0; const v = 1000 / hz;
+  return (fit) => {
+    const ms = fixed + fullMs * (costOf(fit.rung) / costOf(fit.list[0])) * (1 + wobble * Math.sin(n++ * 1.7));
+    const due = Math.max(v, ms) + carry, shown = Math.max(1, Math.floor(due / v + 0.02)) * v; carry = Math.max(0, due - shown); return shown;
+  };
+};
+function play(fit, dev, secs) {
+  let t = 0, late = 0, n = 0; const moves = [];
+  while (t < secs * 1000) { const ms = dev(fit); t += ms; n++; if (ms > 25) late++; const r = fit.sample(ms); if (r) moves.push([+(t / 1000).toFixed(1), fit.at]); }
+  return { late: late / n, moves };
+}
 
-test('steady 60 fps keeps full resolution', () => {
-  const r = new ResScaler();
-  assert.equal(run(r, 16.7, 20), null);
-  assert.equal(r.scale, 1);
+test('the list gives up unseen sharpness first, then edge samples, then softness and bloom', () => {
+  for (const s of [{ w: 1280, h: 720, dpr: 1 }, { w: 412, h: 915, dpr: 2.6 }, { w: 1920, h: 1080, dpr: 2 }, { w: 1366, h: 768, dpr: 1 }]) {
+    const L = rungs(s);
+    assert.deepEqual(L[0], { pr: Math.min(2, s.dpr), msaa: 4, bloom: true }, 'full High on top');
+    for (let i = 1; i < L.length; i++) {
+      assert.ok(costOf(L[i]) < costOf(L[i - 1]), 'every step down is cheaper');
+      assert.ok(L[i].pr <= L[i - 1].pr && L[i].msaa <= L[i - 1].msaa && L[i].bloom <= L[i - 1].bloom, 'and never gives anything back');
+    }
+    const soft = L.findIndex((r) => r.pr < 1);
+    assert.ok(L.slice(0, soft).every((r) => r.bloom), 'the glow stays while the picture is as sharp as the screen');
+    assert.ok(L.at(-1).pr * Math.min(s.w, s.h) >= FIT.FLOOR - 1, 'never fewer lines than the floor');
+  }
+  assert.ok(rungs({ dpr: 1, cap: 1, post: false }).every((r) => !r.bloom && !r.msaa), 'Medium and Low: sharpness only');
 });
 
-test('slow frames drop the scale step by step, never below the floor', () => {
-  const r = new ResScaler({ min: 0.5 });
-  run(r, 40, 3);
-  assert.ok(r.scale < 1 && r.scale >= 0.5);
-  run(r, 60, 30);
-  assert.equal(r.scale, 0.5);
+test('a device that keeps up is left alone at full High', () => {
+  const f = new Fit(rungs({ w: 1920, h: 1080, dpr: 1 }));
+  const r = play(f, device(9), 60);
+  assert.equal(f.at, 0); assert.deepEqual(r.moves, []);
 });
 
-test('recovers when frames get fast again', () => {
-  const r = new ResScaler();
-  run(r, 40, 3);
-  const low = r.scale;
-  run(r, 16, 40);
-  assert.ok(r.scale > low);
-  assert.equal(r.scale, 1);
+test('weak devices: smooth within 5 seconds, and steady from then on', () => {
+  for (const full of [20, 26, 34, 45, 52]) {
+    const f = new Fit(rungs({ w: 1920, h: 1080, dpr: 1 })), dev = device(full);
+    play(f, dev, 5);
+    const a = f.at, r = play(f, dev, 120);
+    assert.ok(a > 0, `${full} ms at full High has to give something up`);
+    assert.ok(r.late < 0.03, `${full} ms at full High: ${(r.late * 100).toFixed(1)}% late frames in the next 2 minutes`);
+    assert.ok(r.moves.length <= 8, `${full} ms: ${r.moves.length} changes in 2 minutes (${JSON.stringify(r.moves)})`);
+  }
 });
 
-test('stops raising after it keeps bouncing back down', () => {
-  const r = new ResScaler();
-  for (let i = 0; i < 6; i++) { run(r, 40, 2); run(r, 16, 6.5); }
-  assert.ok(r.strikes >= 2);
-  const s = r.scale; run(r, 16, 30);
-  assert.equal(r.scale, s, 'holds the lower scale');
+test('half the frames late used to pass for fine; now it is fixed', () => {
+  const f = new Fit(rungs({ w: 1920, h: 1080, dpr: 1 })), dev = device(23.5);      // about 42 a second, unevenly
+  assert.ok(play(f, dev, 1.4).late > 0.25);
+  play(f, dev, 3); assert.ok(play(f, dev, 30).late < 0.03);
 });
 
-test('ignores stalls like tab switches', () => {
-  const r = new ResScaler();
-  for (let i = 0; i < 20; i++) r.sample(1000);
-  assert.equal(r.scale, 1);
+test('only as far down as it has to: a device just short of 60 loses next to nothing', () => {
+  const f = new Fit(rungs({ w: 1440, h: 900, dpr: 2 })), dev = device(19);
+  play(f, dev, 60);
+  assert.ok(f.rung.pr >= 1.4 && f.rung.bloom && f.rung.msaa === 4, JSON.stringify(f.rung));
+});
+
+test('it climbs back when there is room, and a step that proves too much is not tried over and over', () => {
+  const L = rungs({ w: 1920, h: 1080, dpr: 1 }), f = new Fit(L, L.length - 1);
+  play(f, device(9), 90); assert.equal(f.at, 0, 'a fast device gets everything back');
+  const g = new Fit(L), dev = device(26);
+  const r = play(g, dev, 600), ups = r.moves.filter(([, at], i) => i && at < r.moves[i - 1][1]).length;
+  assert.ok(ups <= 5, `${ups} tries in 10 minutes`);
+});
+
+test('a screen held at 30, or a slow processor: the full picture comes back instead of a blur that helps nothing', () => {
+  const f = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1);
+  const at0 = f.at;
+  for (let t = 0; t < 14; t += 1 / 30) f.sample(33.4);
+  assert.equal(f.at, at0); assert.equal(f.futile, 1);
+  for (let t = 0; t < 40; t += 1 / 30) f.sample(33.4);
+  assert.equal(f.at, at0, 'and it stays');
+});
+
+test('a hitch, a tab switch or a loading park changes nothing', () => {
+  const f = new Fit(rungs({ w: 1920, h: 1080 }));
+  for (let i = 0; i < 600; i++) assert.equal(f.sample(i % 60 === 0 ? 120 : 16.7), null);
+  for (let i = 0; i < 20; i++) assert.equal(f.sample(4000), null);
+  f.rest(); for (let t = 0; t < FIT.GRACE - 0.1; t += 0.05) assert.equal(f.sample(50), null, 'the first moments count for nothing');
+});
+
+test('it starts where this device settled last time; a new one starts within its means', () => {
+  const s = { w: 412, h: 915, dpr: 2.6 }, L = rungs(s);
+  assert.equal(startRung(L, { ...s, note: { q: 'high', day: 100, rung: { ...L[3] } }, day: 104 }), 3);
+  const fresh = startRung(L, { ...s, touch: true, day: 104 });
+  assert.equal(startRung(L, { ...s, touch: true, note: { q: 'high', day: 100, rung: { ...L[3] } }, day: 100 + FIT.DAYS }), fresh, 'forgotten after a while');
+  assert.equal(startRung(L, { ...s, touch: true, note: { q: 'low', day: 104, rung: { ...L[3] } }, day: 104 }), fresh, "another quality's note doesn't count");
+  assert.ok(L[fresh].pr >= 1 && 412 * 915 * L[fresh].pr ** 2 <= FIT.START.touch);
+  const k4 = { w: 3840, h: 2160, dpr: 1 }; assert.ok(rungs(k4)[startRung(rungs(k4), k4)].pr === 1);
+  const hd = { w: 1920, h: 1080, dpr: 1 }; assert.equal(startRung(rungs(hd), hd), 0, 'an ordinary screen starts on full High');
+  assert.ok(sameRung(L[1], { ...L[1] }) && !sameRung(L[1], L[2]) && !sameRung(null, L[0]));
+});
+
+test('the beat: 60 on fast screens, the screen itself at 50 Hz, never 30', () => {
+  assert.equal(beatOf(8.3), 16.7); assert.equal(beatOf(20), 20); assert.equal(beatOf(33.3), 21); assert.equal(beatOf(undefined), 16.7);
 });

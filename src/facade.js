@@ -3,6 +3,7 @@
 // blinds and curtains, puts a room behind the glass and stock behind a shop window, and lays brick, boards or
 // stone on what's left. Windows are whole: a wall gets as many bays as fit its length and as many floors as fit
 // its height, so none is cut by a corner or the roof line.
+import { NOISE2, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { BLANK } from './shops.js';
 
@@ -419,10 +420,9 @@ uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; 
 flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec2 vFt;
 varying vec3 vFv; varying vec2 vFuv;
 `;
-const FRAG_FUNCS = `
+const FRAG_FUNCS = NOISE2 + `
 float fH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float fN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(fH(i), fH(i + vec2(1, 0)), f.x), mix(fH(i + vec2(0, 1)), fH(i + vec2(1, 1)), f.x), f.y); }
+#define fN kN
 // how much of this pixel (w metres across) a box of half size h covers
 float fBox(vec2 p, vec2 h, vec2 w) { vec2 d = clamp(0.5 - (abs(p) - h) / w, 0.0, 1.0); return d.x * d.y; }
 // bars that split a pane n ways: x runs 0..1 over size metres
@@ -595,6 +595,7 @@ export function facadeMaterial(doubleSide = false) {
   mat.userData.glass = true;
   mat.customProgramCacheKey = () => (FACADE_LITE.value ? 'facade-lite' : 'facade');
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID;
     sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = (FACADE_LITE.value ? '#define FACADE_LITE\n' : '') + FRAG_HEAD + sh.fragmentShader
