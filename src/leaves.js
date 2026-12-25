@@ -1,0 +1,174 @@
+// Leaves you can see. A tree near you wears sprays of leaves with cut-out edges on real branches (a conifer, drooping
+// boughs of needles); past `swap` metres it is the plain rounded crown it always was. One texture, painted here once
+// (no download), one more draw per kind of tree, and fewer triangles than the smooth crowns these replace up close.
+//
+// The hand-over can't be seen: a near tree is its far crown (same shape, same colours) with sprays that grow out of it
+// as you come closer. Which trees are near is read off the far crowns themselves (Leaves.update), so trees that arrive
+// late, are moved off a path or drown are right without anybody telling this file.
+import * as THREE from '../vendor/three.module.min.js';
+import { rng } from './daily.js';
+
+export const LEAF_PX = 256, LEAF_LEVELS = 9;          // the texture is two squares side by side: a leafy spray, a bough of needles
+export const SWAP = { low: 0, medium: 45, high: 70 };   // m: where the leaves begin
+export const NEAR_MAX = 220, REPICK = 5;                // trees with leaves at once; m the camera moves before they are chosen again
+export const GROW_MS = 900;
+export const NEAR_U = { value: new THREE.Vector2(0, 0) };   // x: the distance leaves begin at now, y: where they are full
+
+// ---- the paint: R light (0.5 = the leaf's own colour), G how young and yellow, B wood, A cut-out ----
+export const paintLeaves = (N = LEAF_PX) => run(paintSlices(N));
+function* paintSlices(N) {
+  const W = N * 2, px = new Uint8Array(W * N * 4), r = rng(2025), S = N / 256;
+  const dot = (x0, x, y, l, g, b) => { x = Math.round(x); y = Math.round(y); if (x < 1 || y < 1 || x > N - 2 || y > N - 2) return; const i = (y * W + x0 + x) * 4; px[i] = l; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255; };
+  const twig = (x0, ax, ay, bx, by, w) => { const n = Math.ceil(Math.hypot(bx - ax, by - ay)); for (let i = 0; i <= n; i++) { const t = i / n, k = w * (1 - 0.6 * t); for (let q = -k; q <= k; q += 0.7) dot(x0, ax + (bx - ax) * t + q * (by - ay) / n, ay + (by - ay) * t - q * (bx - ax) / n, 96 + 30 * q / k, 0, 255); } };
+  // one leaf from its stalk: a pointed oval, a pale rib, one half lighter than the other
+  const leaf = (x0, x, y, a, len, wid, l, g) => {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (let u = 0; u <= len; u += 0.6) { const t = u / len, w = wid * Math.sin(Math.PI * Math.pow(t, 0.72)); for (let v = -w; v <= w; v += 0.6) dot(x0, x + c * u - s * v, y + s * u + c * v, Math.max(0, Math.min(255, l + (Math.abs(v) < 0.7 ? 26 : v > 0 ? 9 : -12) + 14 * (t - 0.5))), g, 0); }
+  };
+  // a spray: twigs out from the middle and shoots off them, small leaves on all of it, the deeper ones first and darker
+  const mid = N / 2, shoots = [];
+  for (let k = 0; k < 8; k++) {
+    const a = k / 8 * Math.PI * 2 + (r() - 0.5) * 0.4, l = (0.7 + 0.24 * r()) * mid, x = mid + Math.cos(a) * l, y = mid + Math.sin(a) * l; twig(0, mid, mid, x, y, 1.5 * S); shoots.push([mid, mid, a, l]);
+    for (const [t, side] of [[0.38, 0.75], [0.6, -0.7]]) { const b = a + side * (0.8 + 0.4 * r()), q = (0.36 + 0.14 * r()) * mid, u = mid + Math.cos(a) * l * t, v = mid + Math.sin(a) * l * t; twig(0, u, v, u + Math.cos(b) * q, v + Math.sin(b) * q, S); shoots.push([u, v, b, q]); }
+  }
+  for (let pass = 0; pass < 3; pass++) for (const [x, y, a, l] of shoots) { yield; for (let i = 0, n = Math.round(l / (11 * S)); i < n; i++) {
+    const t = (0.12 + 0.88 * (i + r() * 0.8) / n) * l, side = (i + pass) % 2 ? 1 : -1, b = a + side * (0.45 + r() * 0.8), len = (13 + 7 * r()) * S;
+    leaf(0, x + Math.cos(a) * t, y + Math.sin(a) * t, b, len, len * 0.3, [82, 112, 140][pass] + (r() - 0.5) * 34, r() < 0.25 ? 150 + 100 * r() : 60 * r());
+  } }
+  for (let i = 0; i < 9; i++) leaf(0, mid + (r() - 0.5) * 16 * S, mid + (r() - 0.5) * 16 * S, r() * 6.28, 17 * S, 5 * S, 105 + 40 * r(), 60 * r());
+  // a bough: its stem up the middle of the second square, side shoots, needles thick along all of them
+  const bough = (ax, ay, a, l, w, n, nl) => {
+    twig(N, ax, ay, ax + Math.cos(a) * l, ay + Math.sin(a) * l, w);
+    for (let i = 0; i < n; i++) { const t = (i + r()) / n * l, side = i % 2 ? 1 : -1, b = a + side * (0.5 + r() * 0.6), k = nl * (0.75 + r() * 0.5), x = ax + Math.cos(a) * t, y = ay + Math.sin(a) * t, L = 84 + r() * 84, g = t > l * 0.8 ? 190 : 50 * r(); for (let u = 0; u < k; u += 0.6) for (let q = 0; q < 2; q++) dot(N, x + Math.cos(b) * u + q, y + Math.sin(b) * u, L + 22 * u / k, g, 0); }
+  };
+  for (let i = 0; i < 9; i++) { const t = 0.04 + 0.76 * i / 9, l = 0.5 * N * Math.sin(Math.PI * Math.min(0.96, 0.36 + t * 0.62)) * (0.8 + 0.25 * r()); yield; for (const s of [-1, 1]) bough(mid, (t + 0.02 * s) * N, Math.PI / 2 - s * (0.85 - 0.25 * t), l, 1.2 * S, Math.round(l / (0.8 * S)), 10 * S); }
+  bough(mid, 2, Math.PI / 2, N * 0.95, 2 * S, 230, 11 * S); yield;
+  // bare pixels take the colour of the paint beside them, or a dark rim shows round every leaf
+  let rim = []; for (let i = 0; i < W * N; i++) if (px[i * 4 + 3]) rim.push(i);
+  for (let pass = 0; pass < 6; pass++) { const next = []; for (const i of rim) for (const o of [1, -1, W, -W]) { const j = i + o; if (j < 0 || j >= W * N || px[j * 4] || px[j * 4 + 3]) continue; px[j * 4] = px[i * 4] || 1; px[j * 4 + 1] = px[i * 4 + 1]; px[j * 4 + 2] = px[i * 4 + 2]; next.push(j); } rim = next; yield; }
+  return px;
+}
+export const cover = (d, w, h, half) => { let n = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) if (d[(y * w + x + half * w / 2) * 4 + 3] > 127) n++; return n / (w / 2 * h); };
+// smaller and smaller copies, each as full as the first: plain shrinking would thin a tree out as you ride away
+export const leafLevels = (base = paintLeaves(), N = LEAF_PX) => run(levelSlices(base, N));
+function* levelSlices(base, N) {
+  const out = [{ data: base, width: N * 2, height: N }], want = [cover(base, N * 2, N, 0), cover(base, N * 2, N, 1)]; let soft = Float32Array.from(base); yield;
+  for (let l = 1; l < LEAF_LEVELS; l++) {
+    const w = N * 2 >> l, h = N >> l, W = w * 2, next = new Float32Array(w * h * 4);
+    for (let y = 0; y < h; y++) { if (y % 16 === 15) yield; for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; let a = 0, c = [0, 0, 0]; for (const i of [0, 4, W * 4, W * 4 + 4]) { const p = (y * 2 * W + x * 2) * 4 + i, k = soft[p + 3] + 0.01; a += soft[p + 3]; for (let q = 0; q < 3; q++) c[q] += soft[p + q] * k; } for (let q = 0; q < 3; q++) next[o + q] = c[q] / (a + 0.04); next[o + 3] = a / 4; } }
+    soft = next; const data = new Uint8Array(next.length);
+    for (let half = 0; half < 2; half++) {
+      const bins = new Uint32Array(256), at = (x, y) => next[(y * w + x + half * w / 2) * 4 + 3]; for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) bins[at(x, y) | 0]++;
+      let cut = 255; for (let left = Math.round(want[half] * w / 2 * h); cut > 1 && (left -= bins[cut]) > 0;) cut--;       // the level that keeps the share it had
+      for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) { const o = (y * w + x + half * w / 2) * 4; for (let q = 0; q < 3; q++) data[o + q] = next[o + q]; data[o + 3] = Math.min(255, next[o + 3] * 127.5 / cut); }
+    }
+    out.push({ data, width: w, height: h });
+  }
+  return out;
+}
+const run = (it) => { for (;;) { const q = it.next(); if (q.done) return q.value; } };
+function* textureSlices() {
+  const L = yield* levelSlices(yield* paintSlices(LEAF_PX), LEAF_PX), t = new THREE.DataTexture(L[0].data, L[0].width, L[0].height, THREE.RGBAFormat); t.mipmaps = L; t.generateMipmaps = false;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 2; t.needsUpdate = true; return t;
+}
+let tex = null, work = null;
+// The paint is made once, the first time a tree needs it. warmLeaves(ms) does that much of it and says if it is ready:
+// render.js gives it a moment a frame once you are in a park, so opening one never waits for leaves.
+export function warmLeaves(ms = Infinity) {
+  if (tex) return true;
+  work = work || textureSlices();
+  for (const t0 = performance.now(); ;) { const q = work.next(); if (q.done) { tex = q.value; work = null; return true; } if (performance.now() - t0 >= ms) return false; }
+}
+export function leafTexture() { warmLeaves(); return tex; }
+
+// ---- the shapes. aFol: u, v, what it is (1 leaves, 0 the crown behind them, -1 wood); aOff: a leaf card's corner from
+// its middle (position is the middle), so the card can grow; for the crown, the way back out to its full size. Crown space: 1 m of half-width, -1 to 1 high. ----
+export class Shape {
+  constructor() { this.pos = []; this.nor = []; this.fol = []; this.off = []; }
+  v(p, n, f, o = [0, 0, 0]) { const l = Math.hypot(...n) || 1; this.pos.push(...p); this.nor.push(n[0] / l, n[1] / l, n[2] / l); this.fol.push(...f); this.off.push(...o); }
+  // what the far crown is, `k` as big, behind the leaves
+  core(g, k) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)]; this.v(p.map((c) => c * k), [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c) => c * (1 - k))); } return this; }
+  tube(a, b, r0, r1, n = 4) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), u = Math.abs(d[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0], x = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], xl = Math.hypot(...x); for (let i = 0; i < 3; i++) x[i] /= xl;
+    const y = [(d[1] * x[2] - d[2] * x[1]) / l, (d[2] * x[0] - d[0] * x[2]) / l, (d[0] * x[1] - d[1] * x[0]) / l], N = (k) => { const t = k / n * Math.PI * 2; return [0, 1, 2].map((i) => x[i] * Math.cos(t) + y[i] * Math.sin(t)); }, P = (o, q, r) => o.map((c, i) => c + q[i] * r);
+    for (let k = 0; k < n; k++) { const p = N(k), q = N(k + 1); for (const [o, m, r] of [[a, p, r0], [b, p, r1], [a, q, r0], [a, q, r0], [b, p, r1], [b, q, r1]]) this.v(P(o, m, r), m, [0, 0, -1]); }
+    return this;
+  }
+  // four corners about a middle c, each lit as the crown is there
+  card(c, corners, uv, light) { for (const k of [0, 1, 2, 0, 2, 3]) this.v(c, light(c.map((q, i) => q + corners[k][i])), [...uv[k], 1], corners[k]); return this; }
+  geometry() {
+    const g = new THREE.BufferGeometry(); for (const [n, a, k] of [['position', this.pos, 3], ['normal', this.nor, 3], ['aFol', this.fol, 3], ['aOff', this.off, 3]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.8); return g;
+  }
+}
+// plain shapes (far crowns, trunks) drawn by the same shader: say what they are
+export function plain(g, what = 0) { const n = g.attributes.position.count, f = new Float32Array(n * 3); for (let i = 0; i < n; i++) f[i * 3 + 2] = what; g.setAttribute('aFol', new THREE.BufferAttribute(f, 3)); return g; }
+
+const M = 1.5 / LEAF_PX;
+export function broadShape(far, cards = 60) {
+  const s = new Shape(), r = rng(9), P = far.attributes.position, hit = new THREE.Vector3(), ray = new THREE.Ray(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  s.core(far, 0.68);
+  // how far out the far crown reaches that way: the leaves sit on it, so the lumps stay
+  const reach = (d) => { let best = 0.6; ray.origin.set(0, 0, 0); ray.direction.set(...d); for (let i = 0; i < P.count; i += 3) if (ray.intersectTriangle(A.fromBufferAttribute(P, i), B.fromBufferAttribute(P, i + 1), C.fromBufferAttribute(P, i + 2), false, hit)) best = Math.max(best, hit.length()); return best; };
+  for (let k = 0; k < cards; k++) {
+    const y = 1 - (k + 0.5) / cards * 1.86, a = k * 2.39996 + r() * 0.25, q = Math.sqrt(1 - y * y), d = [Math.cos(a) * q, y, Math.sin(a) * q], R = reach(d) * (k % 3 ? 0.86 + 0.1 * r() : 0.98 + 0.1 * r()), c = d.map((v) => v * R);
+    // faces out and somewhat up, turned any way round; a few stand nearly edge-on, for a loose outline
+    const f = [d[0] + (r() - 0.5) * 0.7, d[1] * 0.85 + 0.2 + (r() - 0.5) * 0.5, d[2] + (r() - 0.5) * 0.7], l = Math.hypot(...f); for (let i = 0; i < 3; i++) f[i] /= l;
+    let x = [f[2], 0, -f[0]]; const xl = Math.hypot(...x) || 1; x = x.map((v) => v / xl); const z = [f[1] * x[2] - f[2] * x[1], f[2] * x[0] - f[0] * x[2], f[0] * x[1] - f[1] * x[0]], t = r() * 6.28, h = (0.31 + 0.08 * r()) * Math.max(1, R / 0.85), co = Math.cos(t) * h, si = Math.sin(t) * h;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [0, 1, 2].map((n) => x[n] * (i * co - j * si) + z[n] * (i * si + j * co)));
+    s.card(c, corners, [[M, M * 2], [0.5 - M, M * 2], [0.5 - M, 1 - M * 2], [M, 1 - M * 2]], (p) => [p[0], p[1] + 0.25, p[2]]);
+  }
+  // the fork of the trunk and the limbs under the leaves
+  for (let k = 0; k < 5; k++) { const a = k * 1.2566 + r() * 0.6, o = 0.42 + 0.22 * r(), e = [Math.cos(a) * o, -0.2 + 0.25 * r(), Math.sin(a) * o]; s.tube([0, -1.02, 0], e, 0.055, 0.018, 3); }
+  return s.geometry();
+}
+export function pineShape(far, tiers = 10) {
+  const s = new Shape(), r = rng(31); s.core(far, 0.5);
+  for (let k = 0; k < tiers; k++) {
+    const t = (k + 0.4) / tiers, y0 = 0.93 - t * 1.72, R = 0.16 + 0.88 * Math.pow(t, 0.8), n = 4 + Math.round(t * 3), turn = k * 1.1;
+    for (let i = 0; i < n; i++) {
+      const a = turn + (i + (r() - 0.5) * 0.4) / n * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), len = R * (0.86 + 0.24 * r()), w = Math.min(0.46, 0.2 + len * 0.34), y = y0 + (r() - 0.5) * 0.06, drop = 0.13 + 0.17 * t + 0.05 * r(), fold = 0.07 + w * 0.12;
+      // a roof of two halves along the bough, hanging to its tip
+      const at = (along, side) => [c * len * along - q * w * side, y - drop * along * along - Math.abs(side) * fold, q * len * along + c * w * side], m = at(0.5, 0);
+      for (const sd of [-1, 1]) s.card(m, [[0, 0], [0, sd], [1.04, sd], [1.04, 0]].map(([u, v]) => at(u, v).map((p, j) => p - m[j])), [[0.75, M * 2], [0.75 + sd * (0.25 - M), M * 2], [0.75 + sd * (0.25 - M), 1 - M * 2], [0.75, 1 - M * 2]], (p) => [p[0], 0.55, p[2]]);
+    }
+  }
+  return s.geometry();
+}
+
+// ---- which trees are near ----
+const _m = new THREE.Matrix4();
+// The nearest `max` standing trees within `reach` of (x, z) in these far crowns: [{ o, i, d }], nearest first.
+export function nearest(crowns, x, z, reach, max = NEAR_MAX) {
+  const out = []; for (const o of crowns) { const A = o.instanceMatrix.array; for (let i = 0; i < o.count; i++) { if (!A[i * 16 + 5]) continue; const d = Math.hypot(A[i * 16 + 12] - x, A[i * 16 + 14] - z); if (d < reach) out.push({ o, i, d }); } }
+  return out.sort((a, b) => a.d - b.d).slice(0, max + 1);
+}
+export class Leaves {
+  // kinds: { broad: { shape, material }, pine: ... }; crowns(kind): the far crowns standing in the level now
+  constructor(level, swap, kinds, crowns) {
+    this.level = level; this.swap = swap; this.crowns = crowns; this.at = null; this.waiting = false; this.t0 = 0; this.reach = [0, 0]; this.sets = Object.entries(kinds).map(([kind, { shape, material }]) => { const o = new THREE.InstancedMesh(shape, material, NEAR_MAX); o.setColorAt(0, new THREE.Color()); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'leaves'; o.userData.live = true; level.add(o); return { kind, o }; });
+  }
+  // after trees came, moved or went
+  stale() { this.at = null; }
+  // their shader is built (until then: plain crowns). They grow out over a moment, not all at once
+  show(now = performance.now()) { if (this.waiting) { this.waiting = false; this.t0 = now; } }
+  update(cam, now = performance.now()) {
+    if (this.waiting) return false;
+    const picked = this.pick(cam), k = this.t0 ? Math.min(1, (now - this.t0) / GROW_MS) : 1; if (k === 1) this.t0 = 0;
+    if (picked || k < 1 || this.k < 1) NEAR_U.value.set(Math.max(0.01, this.reach[0] * k), this.reach[1] * k);
+    this.k = k; return picked;
+  }
+  pick(cam) {
+    const p = cam.position; if (this.at && Math.hypot(p.x - this.at.x, p.z - this.at.z) < REPICK) return false;
+    this.at = { x: p.x, z: p.z }; let begin = this.swap; const got = this.sets.map((s) => nearest(this.crowns(s.kind), p.x, p.z, this.swap + REPICK));
+    // a wood: more trees than that near you. The leaves begin nearer, where the last one still fits
+    for (const g of got) if (g.length > NEAR_MAX) begin = Math.min(begin, g[NEAR_MAX].d - REPICK);
+    this.reach = [begin, Math.max(0, begin * 0.6)];
+    this.sets.forEach(({ o }, k) => {
+      const list = got[k].slice(0, NEAR_MAX); o.count = list.length; o.visible = !!list.length;
+      list.forEach((t, i) => { t.o.getMatrixAt(t.i, _m); o.setMatrixAt(i, _m); o.instanceColor.array.set(t.o.instanceColor.array.subarray(t.i * 3, t.i * 3 + 3), i * 3); });
+      o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true;
+    });
+    return true;
+  }
+}

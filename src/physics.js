@@ -738,7 +738,7 @@ function grindStep(world, s, inp, dt, ev) {
     const nt = inp.press === 'special' ? GRIND_SPECIALS[inp.dir] : g.kind === 'straight' ? (inp.dir === 'u' ? FEEBLE : inp.dir === 'd' ? OVERCROOK : GRINDS[inp.dir]) : SLIDES[inp.dir];
     const name = prefixName(g.rail.kind, nt.name);
     if (name !== g.name) {
-      ev.push({ type: 'grindEnd', name: g.name, side: g.side, time: g.time, clean: true, pts: g.pts });
+      ev.push({ type: 'grindEnd', name: g.name, side: g.side, time: g.time, clean: true, pts: g.pts, on: g.rail.id });
       g.name = name; g.pts = nt.pts; g.time = 0;
       ev.push({ type: 'grindStart', name, side: g.side, rail: g.rail.kind || 'rail', air: null, height: 0 });
     }
@@ -789,7 +789,7 @@ function grindStep(world, s, inp, dt, ev) {
 function endGrind(s, ev, clean) {
   const g = s.grind;
   if (!g) return;
-  ev.push({ type: 'grindEnd', name: g.name, side: g.side, time: g.time, clean, pts: g.pts });
+  ev.push({ type: 'grindEnd', name: g.name, side: g.side, time: g.time, clean, pts: g.pts, on: g.rail.id });
   s.lastRail = g.rail.id; s.lastSide = g.side; s.railCooldown = 0.25;
   s.grind = null;
 }

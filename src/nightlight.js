@@ -113,7 +113,7 @@ const BODY = `#include <lights_fragment_end>
   } }`;
 // Adds the light field to a lit material (once), on top of any shader changes it already has.
 export function withLamps(mat) {
-  if (!mat || !(mat.isMeshStandardMaterial) || mat.userData.lamps) return mat;
+  if (!mat || !(mat.isMeshStandardMaterial || (mat.userData.foliage && mat.isMeshLambertMaterial)) || mat.userData.lamps) return mat;
   mat.userData.lamps = true;
   const prev = mat.onBeforeCompile, own = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);

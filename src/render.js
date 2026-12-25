@@ -11,6 +11,7 @@ import { SparkPool } from './sparks.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
+import { LOTS_GLSL } from './lots.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -27,6 +28,7 @@ import { bridgeDeckGeometry, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
+import { Leaves, NEAR_U, SWAP, broadShape, pineShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
@@ -430,6 +432,23 @@ function groundDetail(mat) {
   return mat;
 }
 
+// The ground between the app city's streets and houses, by its plan (lots.js): lawns, courtyards, car parks.
+function lotsMaterial(plan) {
+  const tex = new THREE.DataTexture(plan.px, plan.n, plan.n, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  mat.userData.lots = tex;
+  mat.addEventListener('dispose', () => tex.dispose());
+  mat.customProgramCacheKey = () => 'lots';
+  mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
+    sh.uniforms.uLots = { value: tex }; sh.uniforms.uLotsR = { value: new THREE.Vector2(plan.half, 1 / (plan.half * 2)) };
+    sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normal;');
+    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE2 + LOTS_GLSL).replace('#include <map_fragment>', 'diffuseColor.rgb = kLots(vWp, distance(vWp, cameraPosition));');
+  };
+  return mat;
+}
+
 // Asphalt in the shader (world space): aggregate grain, darker wheel tracks, patches and wear.
 function asphaltMaterial(mat) {
   mat.onBeforeCompile = (sh) => {
@@ -448,48 +467,65 @@ function asphaltMaterial(mat) {
 
 // Leafy crowns in the shader, for the plain instanced blobs of buildTrees: rounded (normals bent out
 // from the crown's centre, so light wraps like it does on a real canopy instead of facets), leaf clumps
-// from 3D noise (stable per tree), darker underneath, a slow sway in the wind, and near trees get a
-// ragged outline (the noise cuts the rim away where the crown turns from the camera). No textures and
-// no extra triangles. FOLIAGE_TIME drives the wind (render() moves it).
+// from 3D noise (stable per tree), darker underneath, a slow sway in the wind. FOLIAGE_TIME drives the wind
+// (render() moves it). near: the trees close by, in sprays of leaves on branches (leaves.js); the same tree's plain
+// crown is left out there. Trunks are drawn by it as well (aFol.z below 0: wood).
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 export const FOLIAGE_TIME = { value: 0 };
-export function foliageMaterial({ cut = true, color = 0xffffff, side = THREE.FrontSide } = {}) {
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side });
-  mat.userData.foliage = { cut };
-  mat.customProgramCacheKey = () => 'foliage' + (cut ? 1 : 0);
+// Sky light on leaves: with reflections of the sky on, everything else gets part of its light from those instead
+export const SKY_K = { value: 1 };
+const FOLIAGE_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );');
+export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
+  // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
+  const mat = new THREE.MeshLambertMaterial({ color, side });
+  mat.userData.foliage = { near, kind };
+  mat.customProgramCacheKey = () => 'foliage' + (near ? 1 : 0);
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uFolT = FOLIAGE_TIME;
-    sh.vertexShader = 'uniform float uFolT;\nvarying vec3 vLeaf;\nvarying float vLy;\n' + sh.vertexShader
+    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = NEAR_U; sh.uniforms.uSkyK = SKY_K; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
+    sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-        objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));`)
+        if (aFol.z == 0.0) objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 kIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         #else
           vec3 kIp = vec3(0.0);
         #endif
-        float kSw = (position.y + 0.9) * 0.03;
+        vFol = aFol; float kAway = distance(kIp.xz, cameraPosition.xz);
+        ${near ? `// leaves grow out of the plain crown, and the crown draws in behind them, as you come closer
+        vGrow = 1.0 - smoothstep(uNear.y, uNear.x, kAway);
+        transformed = kAway < uNear.x ? transformed + aOff * (aFol.z > 0.5 ? vGrow : 1.0 - vGrow) : vec3(0.0);`
+          : 'if (kAway < uNear.x && aFol.z > -0.5) transformed = vec3(0.0);       // (drawn with its leaves on instead)'}
+        float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
         vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`);
-    sh.fragmentShader = 'varying vec3 vLeaf;\nvarying float vLy;\n' + sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + NOISE3)
+    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3)
+      .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
         float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist);
+        ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy); if (vFol.z > 0.5 && (kT.a < 0.5 || kDist < 1.3)) discard;       // (none right in front of the camera)` : ''}
+        if (vFol.z < -0.5) {                                    // bark: furrows up and down
+          ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
+          diffuseColor.rgb *= 0.55 + 0.75 * kN3(vec3(vLeaf.x * 9.0, vLeaf.y * 1.3, vLeaf.z * 9.0));
+        }${near ? ` else if (vFol.z > 0.5) {                    // a leaf
+          vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vLy));
+          kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
+          diffuseColor.rgb = mix(kC, vec3(0.075, 0.05, 0.032), kT.b);
+        }` : ''} else {
         float kLeaf = kN3(vLeaf);
         if (kFine > 0.0) kLeaf = mix(kLeaf, kLeaf * 0.55 + kN3(vLeaf * 2.9 + 13.0) * 0.45, kFine);
         float kNear = 1.0 - smoothstep(8.0, 30.0, kDist);      // up close: single leaf clusters
         if (kNear > 0.0) kLeaf = mix(kLeaf, kLeaf * 0.7 + kN3(vLeaf * 8.3 + 29.0) * 0.3, kNear);
         float kGap = smoothstep(0.22, 0.72, kLeaf);
         diffuseColor.rgb *= (0.42 + 0.8 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * vGrow;' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
-        if (kFine > 0.0) normal = normalize(normal + 0.7 * kFine * (vec3(kN3(vLeaf * 0.8 + 3.0), kN3(vLeaf * 0.8 + 7.0), kN3(vLeaf * 0.8 + 11.0)) - 0.5));
-        ${cut ? `{ float kF = abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
-          if (kF < 0.55 && kLeaf < 0.66 - kF * 1.05) discard; }` : ''}`);
+        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (vec3(kN3(vLeaf * 0.8 + 3.0), kN3(vLeaf * 0.8 + 7.0), kN3(vLeaf * 0.8 + 11.0)) - 0.5));`);
   };
   return mat;
 }
@@ -543,11 +579,20 @@ const NIGHT_SKY_GLSL = `
           return mix(c, mix(c * 0.9, vec3(0.93, 0.94, 1.0) * (0.6 + 0.25 * z) * seas, lit), (1.0 - smoothstep(1.0 - e, 1.0 + e, r)) * ph.z);
         }`;
 
+// a tree's plain crown, and the one with leaves on: made once
+const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
+const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : crownGeometry(0, 3)));
+const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
+const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'pine' ? pineShape : broadShape)(farCrown(kind)));
+const wearLeaves = (S) => {
+  const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
+  return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind)));
+};
 // every drawn set of trees, whole or cut into pieces (cells.js)
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(...(o.userData.cut ? o.children : [o])); return out; };
 
 // With reflections of the sky on, the plain sky light gives up this much for them.
-const ENV_HEMI = 0.8;
+const ENV_HEMI = 0.8, ENV_SKY = 1.6;
 // Has the real sky changed enough since it was last baked into reflections? The sun by 2 degrees, or a
 // colour by 3%. (a: the sky baked last, or none)
 export function skyMoved(a, b) {
@@ -626,8 +671,9 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
+    this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false;
+    this.townSteps = null; this.townDue = false; this.opening = true;
     this.skyline = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -646,7 +692,8 @@ export class Scene3D {
       this.buildCars(level.geo);
       this.buildTraffic(level.geo);
       this.buildFurniture(level.geo);
-      this.buildDressing(level.geo);
+      // the small things on the sidewalks go up a share a frame once you are in (raiseTown): no wait for them
+      if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
       this.buildStreetBits(level.geo);
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths);
       if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
@@ -669,6 +716,7 @@ export class Scene3D {
     // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
     this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
     this.applySettings(this.settings);
+    this.opening = false;
   }
 
   // Sky, light and shadows from the real sun over the real place; refreshed once a minute while you play.
@@ -1106,8 +1154,8 @@ export class Scene3D {
       if (trunk.count) this.L.add(trunk);
       for (const [kind, list] of Object.entries(byKind)) {
         if (!list.length) continue;
-        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : kind === 'pine' ? pineGeometry(true) : new THREE.IcosahedronGeometry(1, 0),
-          kind === 'palm' ? palmMaterial() : foliageMaterial({ cut: false, color: kind === 'pine' ? 0x2f4a30 : 0x4a7436, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
+        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : kind === 'pine' ? plain(pineGeometry(true)) : plain(new THREE.IcosahedronGeometry(1, 0)),
+          kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, color: kind === 'pine' ? 0x2f4a30 : 0x4a7436, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
         list.forEach(([p, h], i) => {
           const k = p.k, y0 = gy(p.x, p.z);
           if (kind === 'broad') {
@@ -1137,13 +1185,12 @@ export class Scene3D {
     const w = this.world, low = this.settings.quality === 'low';
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2 };
     if (geo.treeMix) this.treeMix = geo.treeMix;
-    const trunks = [new THREE.CylinderGeometry(0.1, 0.17, 1, 6, 1, true).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.1, 0.17, 1, 4, 1, true).translate(0, 0.5, 0)];
-    // near crowns get the ragged rim; far ones don't need it (a pixel or two of edge at that range)
+    // a trunk: wide at the roots, its thickness from there on up
+    const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
-    const crownOf = (kind, ring) => once(kind + ring, () => (kind === 'palm' ? palmGeometry(ring === 1 || low) : kind === 'pine' ? pineGeometry(ring === 1 || low)
-      : ring ? crownGeometry(0, 3) : crownGeometry(low ? 0 : 1, low ? 3 : 5)));
-    const matOf = (kind, ring) => once('m' + (kind === 'broad' ? ring : kind), () => (kind === 'palm' ? palmMaterial() : foliageMaterial(kind === 'pine' ? { cut: false, side: THREE.DoubleSide } : { cut: ring === 0 && !low })));
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+    const crownOf = (kind, ring) => (kind === 'palm' ? once('palm' + ring, () => palmGeometry(ring === 1 || low)) : farCrown(kind));
+    const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
+    const trunkMat = matOf('broad');
     const groups = new Map(), stems = new Map();         // crowns by kind, trunks (all kinds alike) by slice: fewer draws
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
     const S0 = geo.surround, aside = (this.aside = S0 && S0.paths && S0.paths.length ? besidePaths(S0.paths) : this.aside);
@@ -1180,13 +1227,30 @@ export class Scene3D {
       else if (kind === 'pine') col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06);
       else col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09);
     }).receiveShadow = ring === 0;
+    // the ones near you wear leaves: at once if those have been painted, else a little a frame once you are in (growLeaves)
+    if (!SWAP[this.settings.quality]) return;
+    if (this.leaves && this.leaves.level === this.L) return this.leaves.stale();
+    if (this.leafSteps) return;
+    if ((!this.opening && !this.townSteps) || leavesMade()) return void wearLeaves(this);
+    this.leafSteps = [() => warmLeaves(3), () => nearCrown('broad'), () => nearCrown('pine'), () => {
+      const v = wearLeaves(this); v.waiting = true; for (const { o } of v.sets) lampAll(o);
+      this.compileLate(v.sets.map((q) => q.o)).then(() => v.show()); return true;
+    }];
   }
-  // the water came after the trees: take out the ones standing in it
+  growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
+  // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
+  compileLate(list) {
+    const R = this.renderer, was = R.getRenderTarget(), seen = list.map((o) => o.visible); let p;
+    for (const o of list) o.visible = true;
+    try { if (this.post) R.setRenderTarget(this.post.main); p = Promise.all(list.map((o) => R.compileAsync(o, this.camera, this.scene))); } catch { p = Promise.resolve(); } finally { R.setRenderTarget(was); list.forEach((o, i) => { o.visible = seen[i]; }); }
+    return p.catch(() => {});
+  }
   // the paths arrived after the trees: the ones standing on the paving step to its edge, crown and all
   parkTrees(paths) {
     const aside = (this.aside = besidePaths(paths)), cell = 4, moves = new Map(), K = (x, z) => Math.floor(x / cell) * 65536 + Math.floor(z / cell); let n = 0;
     for (const t of this.planted) { const p = aside(t.x, t.z); if (!p) continue; n++; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = K(t.x + i * cell, t.z + j * cell); if (!moves.has(k)) moves.set(k, []); moves.get(k).push({ t, dx: p.x - t.x, dz: p.z - t.z }); } }
     if (!n) return 0;
+    if (this.leaves) this.leaves.stale();
     const m = new THREE.Matrix4();
     for (const o of treesIn(this.L)) {
       let hit = false; const reach = o.name === 'trunks' ? 0.05 : 1.2;
@@ -1200,7 +1264,9 @@ export class Scene3D {
     if (this.shadowCache) this.shadowCache.invalidate();
     return n;
   }
+  // the water came after the trees: take out the ones standing in it
   drownTrees(depth) {
+    if (this.leaves) this.leaves.stale();
     const m = new THREE.Matrix4(), p = new THREE.Vector3(); let n = 0;
     for (const o of treesIn(this.L)) {
       let hit = false;
@@ -1251,7 +1317,9 @@ export class Scene3D {
   }
   // how lit the lamps are, 0 by day to 1 at night
   setLamps(k) {
-    if (k > 0 && this.lampField) { setLightField(this.lampField()); this.lampField = null; }
+    // (opening a park at night doesn't wait for it: the pools of light come up a few frames in, with the sidewalks)
+    const light = () => { if (this.lampField) { setLightField(this.lampField()); this.lampField = null; } };
+    if (k > 0 && this.lampField) { if (this.opening) (this.townSteps || (this.townSteps = [])).push(light); else light(); }
     LAMPS.k.value = this.isCity && !this.townLit ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }
@@ -1376,7 +1444,7 @@ export class Scene3D {
     const had = this.L.children.length;
     this.townSteps.shift()();
     for (const o of this.L.children.slice(had)) lampAll(o);
-    if (this.shadowCache) this.shadowCache.invalidate();
+    if (this.shadowCache && (!this.realPlace || !this.townSteps.length)) this.shadowCache.invalidate();
   }
 
   // Traffic signals (pole, mast arm over the lanes, signal head with a lit lens) and stop signs.
@@ -1688,7 +1756,8 @@ export class Scene3D {
     const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
     const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
     // (with streets drawn on it, what's between them is paving, not one endless road)
-    const asphalt = withAO(new THREE.MeshStandardMaterial(this.townLit ? { map: concreteTex(), color: 0xa39d92, roughness: 0.95 } : { map: asphaltTex(), roughness: 0.95 }), this.ao);
+    const plan = this.townLit && this.world.lots;
+    const asphalt = withAO(plan ? lotsMaterial(plan) : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
     const flatA = [], flatC = [], parts = new Map();
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
@@ -1737,7 +1806,7 @@ export class Scene3D {
       const dm = add(g, park); dm.castShadow = true;
     }
     // far ground beyond the city so the horizon isn't a cliff
-    const far = new THREE.Mesh(new THREE.RingGeometry(w.size * 0.98, 1600, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x24222c, roughness: 1 }));
+    const far = new THREE.Mesh(new THREE.RingGeometry(w.size * 0.98, 1600, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: plan ? 0x5d5f55 : 0x24222c, roughness: 1 }));
     far.position.y = -0.02; this.L.add(far);
   }
 
@@ -2076,10 +2145,12 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
+    else if (this.leafSteps) this.growLeaves();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
     this.bakeDue();
-    if (this.L) { this.cells.step(this.L); this.cells.cull(this.camera); }
+    SKY_K.value = this.scene.environment ? ENV_SKY : 1;
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); }
     FOLIAGE_TIME.value = performance.now() / 1000; WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)

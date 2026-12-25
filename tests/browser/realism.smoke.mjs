@@ -64,6 +64,8 @@ try {
     const k = window.__kickline, sc = k.scene;
     const level = { world: lvl.world, spot: lvl.spot, geo: { imagery, surround: null, buildings: lvl.buildings, trees, poly: lvl.poly, streets: lvl.streets, roads: lvl.roads, region: regionOf(lat, lon) } };
     sc.setLevel(level);
+    // (the leaves come a little a frame after a park opens: have them all now)
+    while (sc.leafSteps) sc.growLeaves(); sc.leaves.show(-1e9);
     sc.setRung(null);
     const gl = sc.renderer.getContext();
     // look straight down on the street: asphalt dark, centre line yellow, sidewalks light
@@ -129,7 +131,9 @@ try {
     clock = Date.parse('2026-06-22T07:00:00Z');
     const night = sc.updateSky(true, clock), nightLum = meanLum(), nightLamp = sc.lampGlass ? sc.lampGlass.emissiveIntensity : null; snap('night');
     // facade glass: some windows of the 3-storey block across the street light up warm at night, none by day
+    // (without the trees in front: a leaf or a trunk in the sun is as warm as a lamp)
     const warm = () => {
+      sc.leaves = null; for (const o of sc.L.children) if (/^(crowns|trunks|leaves)$/.test(o.name)) o.visible = false;
       sc.camera.position.set(45, 5, 38); sc.camera.lookAt(45, 5, 60); sc.camera.updateMatrixWorld(); sc.render();
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
