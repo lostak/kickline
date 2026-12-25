@@ -2,6 +2,7 @@
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
+import { pavingPlan, pavingMask, roadbed, UNDER_ROAD } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
@@ -452,13 +453,17 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
 // Up close the satellite photo is a blur (each pixel is 25-50 cm). Add fine world-space detail on top of
 // it, by what the photo shows there: grass blades and clumps where it is green, grit and cracks where it is
 // paved. Fades out with distance, so far ground keeps the photo as is. Shader only: no extra geometry.
-function groundDetail(mat) {
+// pave: where the town is paved from the curb to the walls (paving.js): a mask over the ground, { tex, R }.
+function groundDetail(mat, pave) {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
   mat.customProgramCacheKey = () => 'ground' + key();
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) };
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { vec3 c0 = diffuseColor.rgb;
+        // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
+        c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
         // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
         float near = (1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition))) * (1.0 - vConc);
         if (near > 0.002) {
@@ -472,7 +477,11 @@ function groundDetail(mat) {
           }
           if (green < 1.0) paved = c0 * (0.9 + 0.18 * kH(floor(p * 60.0))) * (0.94 + 0.12 * kN(p * 2.3));
           diffuseColor.rgb = mix(c0, mix(paved, grass, green), near);
-        } }`);
+        }
+        // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
+        float pv = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).r, pw = max(fwidth(pv), 0.02);
+        pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - vConc);
+        if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn), pv); }`);
   };
   return mat;
 }
@@ -720,7 +729,7 @@ export class Scene3D {
     if (this.texCache) this.texCache.clear();
     this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
     this.skyline = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -927,8 +936,8 @@ export class Scene3D {
     const R = this.renderer, was = R.getRenderTarget();
     try { if (this.post) R.setRenderTarget(this.post.main); p = R.compileAsync(this.scene, this.camera); } catch { p = Promise.resolve(); } finally { R.setRenderTarget(was); }
     p = p.then(() => { if (this.post) { this.post.warm(); R.setRenderTarget(was); } });       // (a turn of its own: no longer stall)
-    const capped = new Promise((r) => setTimeout(() => r(false), maxMs));
-    return Promise.race([p.then(() => true, () => false), capped]).then((ok) => {
+    const capped = new Promise((r) => setTimeout(() => r(false), maxMs)), paved = this.layPaving();
+    return Promise.race([p.then(() => paved).then(() => true, () => false), capped]).then((ok) => {
       this.prepared = { ok, ms: performance.now() - t0, programs: (this.renderer.info.programs || []).length };
       return ok;
     });
@@ -991,6 +1000,23 @@ export class Scene3D {
     return t;
   }
 
+  // Paved ground between the sidewalks and the walls (paving.js), as a mask for groundDetail: empty at first, filled in by layPaving
+  pavingTex(geo) {
+    const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n), n, n, THREE.RedFormat);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+    return { tex, R: this.world.size, n, geo };
+  }
+  // A few turns' work, behind the loading screen while the shaders compile (prepare); and again once the footpaths are known
+  async layPaving(paths = null) {
+    const P = this.pave; if (!P) return;
+    const go = (P.go = {}), turn = () => new Promise((r) => setTimeout(r)), off = () => this.pave !== P || P.go !== go, geo = P.geo;
+    await turn(); if (off()) return;
+    const buildings = geo.buildings.map((b) => (buildingLook(b, geo.climate).style === 'house' ? { ...b, house: true } : b));
+    const quads = pavingPlan({ roads: geo.roads, buildings, poly: geo.poly, paths: paths || (geo.surround && geo.surround.paths) || [], R: P.R });
+    let px; for (let i = 0; i < quads.length; i += 1500) { await turn(); if (off()) return; px = pavingMask(quads.slice(i, i + 1500), P.R, P.n, px); }
+    if (px) { P.tex.image.data.set(px); P.tex.needsUpdate = true; } P.laid = quads.length;
+  }
+
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
   buildGeoGround(geo) {
     const w = this.world, T = GROUND_TILE, N = Math.ceil(w.size / T);
@@ -1011,24 +1037,24 @@ export class Scene3D {
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
     concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc');
-    if (tex) groundDetail(mat);
+    if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat);
     const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
     const hb = (x, z) => w.height(x, z, true);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
-    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4];
+    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed(geo.roads, w.base);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
       const dist = Math.hypot(Math.max(0, Math.abs(x0 + T / 2) - T / 2), Math.max(0, Math.abs(z0 + T / 2) - T / 2));
       if (w.round && dist > w.size + 12) continue;     // the skirt covers beyond the edge
       const built = builtTile(x0, z0);
       const lid = !built && w.surf.some((f) => f.bx0 <= x0 + T && f.bx1 >= x0 && f.bz0 <= z0 + T && f.bz1 >= z0);
-      const res = built || lid ? fine : dist < 120 ? 2.5 : lite ? 10 : 5;
+      const res = built || lid ? fine : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5), under = !built && !lid && laid.any(x0, z0, T);
       const n = Math.round(T / res) + 1, base = pos.length / 3;
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
         const x = x0 + a * res, z = z0 + b * res, y = hb(x, z);
-        pos.push(x, y, z);
+        pos.push(x, under && laid.on(x, z) ? y - UNDER_ROAD : y, z);
         const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz);
         nor.push(nx / l, (2 * e) / l, nz / l);
         const t = uvOf(x, z); uv.push(t[0], t[1]);
@@ -1069,7 +1095,7 @@ export class Scene3D {
       far.position.y = y; this.L.add(far); this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
     }
     this.buildSurround(S);
-    if (S.paths && S.paths.length) { this.buildPaths(S.paths); this.parkTrees(S.paths); }
+    if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths); this.parkTrees(S.paths); }
     lampAll(this.L);
     this.applySettings(this.settings);
   }
@@ -1753,7 +1779,7 @@ export class Scene3D {
     g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     asphaltMaterial(mat);
-    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1;
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'road';
     this.L.add(m);
     for (const [c, arr] of Object.entries(mk)) {
       if (!arr.length) continue;

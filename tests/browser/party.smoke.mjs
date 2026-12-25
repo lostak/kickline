@@ -150,6 +150,8 @@ try {
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
   // the round: same countdown, same standings, the HUD tag shows your place
+  // (the lines the Doubles went into end here: on a slow machine they were banked in the middle of the round)
+  for (const p of [A, B]) await k(p, () => window.__kickline.combo.bail());
   await A.click('#ptyStart');
   await B.waitForFunction(() => /Points starts in [1-5]/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
   await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });
