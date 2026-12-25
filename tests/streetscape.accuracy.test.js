@@ -248,7 +248,7 @@ test('car and traffic meshes: round wheels at real size, one instance per car/po
 
 // Round 9: a parked car is shaped like one (arches, lamps where they belong, glass) and stays cheap
 test('car shape: wheel arches cut into the body, red lamps at the back, white at the front, triangle budget', () => {
-  const hi = carGeometry(), lo = carGeometry(true);
+  const flat = (g) => ({ body: g.body.toNonIndexed(), dark: g.dark.toNonIndexed() }), hi = flat(carGeometry()), lo = flat(carGeometry(true));
   const tris = (g) => g.attributes.position.count / 3;
   assert.ok(tris(hi.body) + tris(hi.dark) <= 360, `high car ${tris(hi.body) + tris(hi.dark)} triangles`);
   assert.ok(tris(lo.body) + tris(lo.dark) <= 120, `low car ${tris(lo.body) + tris(lo.dark)} triangles`);
