@@ -329,6 +329,7 @@ try {
     // the More sheet: four columns or fewer rows than the screen, every button inside the safe area,
     // clear of the thumb controls and the place and score cards; a tap elsewhere folds it
     const sheet = await page.evaluate((ins) => {
+      document.getElementById('tRiver').classList.remove('hide');                     // (only there in Dry Fork: the sheet has to have room for it)
       const b = [...document.querySelectorAll('#toolMore button')], out = [];
       if (!document.getElementById('tools').classList.contains('more')) out.push('More does not open it');
       const r = document.getElementById('toolMore').getBoundingClientRect();
