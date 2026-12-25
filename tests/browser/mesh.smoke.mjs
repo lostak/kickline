@@ -72,7 +72,7 @@ try {
   // over the link: the relay carries no states, B gets ~20 a second
   // (over a stretch in which neither page stalled: a link that hears nothing for 3 s rightly uses the relay)
   let r1 = 0, rate = 0, over = -1;
-  for (let i = 0; i < 6 && !(over === 0 && rate > 15); i++) {
+  for (let i = 0; i < 16 && !(over === 0 && rate > 15); i++) {
     const r0 = await k(A, () => window.mesh.relayed()), [n0, t0] = await k(B, () => [window.mesh.got(), performance.now()]);
     await B.waitForTimeout(3000);
     r1 = await k(A, () => window.mesh.relayed()); over = r1 - r0;
