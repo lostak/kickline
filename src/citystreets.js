@@ -8,6 +8,7 @@ import { buildStreets, SIDEWALK_W } from './streets.js';
 import { rng } from './daily.js';
 import { junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
 import { makeBlocker } from './canopy.js';
+import { pocketSpots } from './pocketspots.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
 // [axis it runs along, where it sits across, from, to, class]: threaded between the spots by hand
@@ -41,7 +42,8 @@ export function cityWays() {
 }
 
 export function createCity() {
-  const spots = buildSpots(), extra = [];
+  const spots = buildSpots(), extra = [], pockets = pocketSpots();
+  for (const p of pockets) extra.push(...p.features);
   const inSpot = (x, z, pad = 0) => spots.some(({ bounds: b }) => x > b[0] - pad && x < b[1] + pad && z > b[2] - pad && z < b[3] + pad);
   const inside = (x, z) => Math.abs(x) < SIZE - 6 && Math.abs(z) < SIZE - 6;
   const streets = buildStreets({ around: cityWays(), frame: { toLocal: (lat, lon) => ({ x: lon, z: lat }) }, inPark: inSpot, radius: SIZE * 1.45 });
@@ -75,12 +77,15 @@ export function createCity() {
   const wall = (x, z, pad) => blocks.near.some((b) => Math.abs(x - b.x) < b.sx / 2 + pad && Math.abs(z - b.z) < b.sz / 2 + pad);
   for (let x = -228; x <= 228; x += 12) for (let z = -228; z <= 228; z += 12) {
     const p = { x: x + (r() - 0.5) * 5, z: z + (r() - 0.5) * 5, r: 1.9 + r() * 1.1 }, skip = r() < 0.4;
-    if (!skip && !inSpot(p.x, p.z, 5) && !yard(p.x, p.z) && !wall(p.x, p.z, 3.4)) trees.push(p);
+    if (!skip && !pockets.some(({ bounds: b }) => p.x > b[0] - 2 && p.x < b[1] + 2 && p.z > b[2] - 2 && p.z < b[3] + 2) && !inSpot(p.x, p.z, 5) && !yard(p.x, p.z) && !wall(p.x, p.z, 3.4)) trees.push(p);
   }
 
-  const world = new World(spots, { size: SIZE, extra, rails: streets.rails });
-  const plain = new World(spots, { size: SIZE });
+  for (const p of pockets) trees.push(...p.trees);
+
+  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails] });
+  const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
+  world.pockets = pockets;
   const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, buildings: blocks.near, region: 'na', settled: true };
   return { world, blocks, town };
 }

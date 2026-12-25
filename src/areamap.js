@@ -49,7 +49,7 @@ export class AreaMap {
   open(what) { Object.assign(this, { what, ptrs: new Map() }); const w = what.world; this.v.fit(this.cv.clientWidth, this.cv.clientHeight, w.size, (what.geo && what.geo.rot) || 0); this.draw(); }
   soon() { if (!this.due) this.due = requestAnimationFrame(() => { this.due = 0; this.draw(); }); }
   draw() {
-    const { cv, v } = this, { world, geo, town, spot, city, me, riders, mark } = this.what, g = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
+    const { cv, v } = this, { world, geo, town, spot, city, me, riders, mark, found = {} } = this.what, g = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(v.w * dpr) || cv.height !== Math.round(v.h * dpr)) { cv.width = Math.round(v.w * dpr); cv.height = Math.round(v.h * dpr); }
     const px = 1 / v.k, path = (pts, shut) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); if (shut) g.closePath(); };
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#12152e'; g.fillRect(0, 0, v.w, v.h);
@@ -63,10 +63,12 @@ export class AreaMap {
       g.fillStyle = '#262a52';
       for (const b of from.buildings || []) { if (b.pts) { path(b.pts, true); g.fill(); } else g.fillRect(b.x - b.sx / 2, b.z - b.sz / 2, b.sx, b.sz); }
     }
-    const spots = city ? world.spots : spot ? [spot] : [];
-    for (const q of spots) {
+    const spots = city ? world.spots : spot ? [spot] : [], pockets = city ? world.pockets || [] : [];
+    // street spots: a hint of something there until you have ridden it, then all of it
+    for (const q of pockets) { const b = q.bounds, k = found[q.id]; g.fillStyle = k ? 'rgba(255,154,77,.22)' : 'rgba(255,255,255,.05)'; g.fillRect(b[0], b[2], b[1] - b[0], b[3] - b[2]); }
+    for (const q of [...spots, ...pockets.filter((p) => found[p.id])]) {
       const b = q.bounds, on = q === spot;
-      if (!shown) { g.fillStyle = on ? 'rgba(200,255,46,.2)' : 'rgba(200,255,46,.09)'; g.fillRect(b[0], b[2], b[1] - b[0], b[3] - b[2]); }
+      if (!shown && q.kind) { g.fillStyle = on ? 'rgba(200,255,46,.2)' : 'rgba(200,255,46,.09)'; g.fillRect(b[0], b[2], b[1] - b[0], b[3] - b[2]); }
       // what there is to skate: ramps and boxes, bowls, every rail and lip
       g.fillStyle = 'rgba(243,241,236,.3)';
       for (const f of q.features) {
@@ -85,6 +87,7 @@ export class AreaMap {
     // names, you and the others: the same size however far in you are
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const label = (t, x, y, color, font) => { g.font = font; const w = g.measureText(t).width / 2 + 4, a = Math.max(w, Math.min(v.w - w, x)); g.lineWidth = 3.5; g.strokeStyle = INK; g.strokeText(t, a, y); g.fillStyle = color; g.fillText(t, a, y); };
+    for (const q of pockets) { const k = found[q.id], [x, y] = v.toScreen(q.center[0], q.center[1]); if (k) { if (v.k > v.min * 1.3) label((k === 2 ? '★ ' : '') + q.name, x, y, '#ffb27a', '700 11.5px "Chakra Petch", sans-serif'); else label(k === 2 ? '★' : '•', x, y, '#ffb27a', '700 14px sans-serif'); } else label('?', x, y, '#aeb4dd', '700 14px "Chakra Petch", sans-serif'); }
     if (city) for (const q of spots) { const [x, y] = v.toScreen((q.bounds[0] + q.bounds[1]) / 2, (q.bounds[2] + q.bounds[3]) / 2); label(q.name, x, y, q === spot ? '#c8ff2e' : '#f3f1ec', '700 12.5px "Chakra Petch", sans-serif'); }
     if (mark) { const [x, y] = v.toScreen(mark.x, mark.z); g.strokeStyle = INK; g.fillStyle = '#ffd84d'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 17); g.lineTo(x + 11, y - 12.5); g.lineTo(x + 1.5, y - 8); g.closePath(); g.stroke(); g.fill(); }
     for (const r of riders || []) { const [x, y] = v.toScreen(r.pos.x, r.pos.z); g.fillStyle = r.color || '#58c4ff'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6.5, 0, 7); g.fill(); g.stroke(); label(r.name || 'Skater', x, y - 16, '#fff', '700 12px Manrope, sans-serif'); }

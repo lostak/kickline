@@ -70,7 +70,7 @@ export function buildUI() {
 
 // the city from above: streets, blocks, spots, people. Drawn once per opening.
 export const MAP_R = 250;
-export function drawMap(cv, { world, town, places, people, me, target, found, stickers, streets, been }) {
+export function drawMap(cv, { world, town, places, people, me, target, found, stickers, streets, been, pockets = [] }) {
   // `u`: one screen pixel, in the picture's own: the words are the same size on a small phone and a big one
   const g = cv.getContext('2d'), S = cv.width, u = S / Math.max(200, cv.clientWidth ? Math.min(cv.clientWidth, cv.clientHeight) : S), k = S / (MAP_R * 2), X = (x) => (x + MAP_R) * k, line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), X(p.z)) : g.moveTo(X(p.x), X(p.z)))); g.stroke(); };
   g.fillStyle = '#171a38'; g.fillRect(0, 0, S, S); g.lineCap = 'butt'; g.lineJoin = 'round';
@@ -93,6 +93,9 @@ export function drawMap(cv, { world, town, places, people, me, target, found, st
     const [x0, x1, z0, z1] = p.bounds, t = p.seen ? p.name : '?', w = g.measureText(t).width / 2 + 4 * u, x = Math.max(w + 4, Math.min(S - w - 4, X((x0 + x1) / 2))), y = X((z0 + z1) / 2);
     g.fillStyle = 'rgba(12,14,32,.82)'; g.beginPath(); g.roundRect(x - w, y - 8 * u, w * 2, 16 * u, 5 * u); g.fill(); g.fillStyle = p.seen ? '#f3f1ec' : '#9aa0cc'; g.fillText(t, x, y + 1);
   }
+  // the street spots: a dot once you have found one, a star when it is yours, a small question until then
+  g.font = `700 ${8.5 * u}px "Chakra Petch", sans-serif`;
+  for (const p of pockets) { const [x0, x1, z0, z1] = p.bounds, t = p.own ? '★' : p.found ? '•' : '?'; g.fillStyle = p.found ? 'rgba(255,154,77,.3)' : 'rgba(255,255,255,.07)'; g.fillRect(X(x0), X(z0), (x1 - x0) * k, (z1 - z0) * k); g.fillStyle = p.found ? '#ffb27a' : '#aeb4dd'; g.fillText(t, X((x0 + x1) / 2), X((z0 + z1) / 2) + 1); }
   g.fillStyle = '#ff9a4d'; for (const i of found) { const [x, z] = stickers[i]; g.beginPath(); g.arc(X(x), X(z), 2.5 * u, 0, 7); g.fill(); }
   for (const p of people) {
     g.fillStyle = p.color; g.strokeStyle = p.mark ? '#fff' : 'rgba(0,0,0,.5)'; g.lineWidth = (p.mark ? 2 : 1) * u; g.beginPath(); g.arc(X(p.x), X(p.z), 8 * u, 0, 7); g.fill(); g.stroke();

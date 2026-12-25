@@ -52,6 +52,15 @@ try {
   const gain = (S.night.lamp / S.night.dark) / (S.day.lamp / S.day.dark);
   assert.ok(gain > 1.5, `lamps light the street at night and are off by day: ${gain.toFixed(2)}x ${JSON.stringify(S)}`);
 
+  // a street spot: riding onto it says so, it is on the city map from then on, and its trick makes it yours
+  await play('harbor-plaza');
+  const F = await page.evaluate(async () => {
+    const k = window.__kickline, P = k.level.world.pockets, p = P.find((q) => q.id === 'red-curb'), frame = () => new Promise((ok) => requestAnimationFrame(ok)), said = () => document.getElementById('toast').textContent;
+    const before = { ...k.prog.d.pockets }; k.s.pos.x = p.center[0]; k.s.pos.z = p.center[1]; k.s.vel.x = k.s.vel.z = 0; await frame(); await frame(); await frame();
+    return { before, found: { ...k.prog.d.pockets }, said: said(), hud: document.getElementById('hSpot').textContent, drawn: !!k.scene.L.getObjectByName('pocket') || k.scene.townSteps.length > 0 };
+  });
+  assert.deepEqual(F.before, {}); assert.deepEqual(F.found, { 'red-curb': 1 }); assert.match(F.said, /Found Red Curb Lot · 1 of 8/); assert.equal(F.hud, 'Red Curb Lot'); assert.ok(F.drawn, 'drawn');
+
   await play('titan-mega');
   const T = await page.evaluate(() => {
     const k = window.__kickline, sc = k.scene, sp = k.level.spot.start, all = [...k.level.blocks.near, ...k.level.blocks.ring];
