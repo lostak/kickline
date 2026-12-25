@@ -12,6 +12,8 @@ import { railLines } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
+import { dressStreets, dressSolids } from './dressing.js';
+import { giveShops, shopsFromTiles } from './shops.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
@@ -207,7 +209,20 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
   if (bridges.decks.length) world.ceiling = bridges.ceiling;
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
+  // the end. Solid like the rest. Returns the list, for the drawing
+  const dress = () => {
+    const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
+    const items = dressStreets({
+      buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate: climateOf(lat, lon), reach: RAD - 12, max: RAD < RADIUS ? 160 : 300,
+      ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z),
+      keep: [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)],
+    });
+    const S = dressSolids(items, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) });
+    for (const f of S.features) world.add(f); world.addRails(S.rails);
+    return items;
+  };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -220,6 +235,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 // It used to be one after another: up to ~75 s on a busy Overpass day in New York.
 export const AROUND_DEADLINE = 10000;
 export const QUICK_GRACE = 250;   // ms the sharp photo gets after the quick one before we start without it
+export const SHOP_GRACE = 600;    // ms more the map tiles get, if they aren't here when all else is, for the shops' names
 // which photo to start on: the sharp one if it's in (or lands within `grace` ms of the quick one),
 // else the quick one; whichever exists if the other failed
 export async function pickImagery(sharpP, quickP, grace = QUICK_GRACE) {
@@ -345,6 +361,14 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     }
   }
   if (surround && surround.water) floodWorld(lvl.world, surround.water);
+  // the shops by name, from the same tiles (they are nearly always here by now), and what stands outside them
+  let signs = [];
+  if (tilesP) {
+    let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt);
+    if (signal && signal.aborted) throw new Error('aborted');
+    if (tiles) signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20));
+  }
+  const dressing = lvl.dress();
   const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h }));
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
@@ -354,7 +378,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const trees = sharp && !deferTrees ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
   const later = deferTrees ? Promise.resolve(treesAfter).then(() => ({ imagery, trees: canopyTrees(lvl, imagery, radius) })).catch(() => null)
     : imagery && imagery.quick ? imageryP.then((full) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
-  return { ...lvl, trees, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
+  return { ...lvl, trees, signs, dressing, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
 // Sea, rivers, lakes and pools around the level (water.js), kept off the park, buildings and streets.

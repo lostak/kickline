@@ -300,6 +300,8 @@ export class World {
   // something solid that comes later (a parked van); hidden again by giving it no height
   add(f) { this.features.push(f); this.pos.push(f); this.put(f, 'pos'); }
 
+  addRails(list) { for (const r of list) { r.id = this.rails.length; this.rails.push(r); } this.railGrid = null; }
+
   cellAt(x, z) { return this.grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || this.empty; }
 
   // Terrain height at (x,z). skipBoxes: ignore boxes and buildings (used to mesh the ground).

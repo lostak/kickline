@@ -113,7 +113,7 @@ export function pocketSpots() {
 
   // lunch tables and something to launch off
   p = add({ type: 'rail', tag: 'table', label: 'Grind a lunch table' }, 'picnic', 'Picnic Corner', 'Three lunch tables and a kicker somebody left behind.', 138.5, 18, 0, [0, 21, -7, 7]);
-  p.pad(0, 21, -7, 7, 'slab').table(8.6, -4).table(13.2, -4).table(12, 3.6).bank(5, 6.6, -4.7, -3.3, 0, 0.42, 'ply').bank(8, 9.6, 2.9, 4.3, 0, 0.42, 'ply').bench(18, 0, false);
+  p.pad(0, 21, -7, 7, 'slab').table(8.6, -4).table(13.2, -4).table(6.4, 3.6).bank(5, 6.6, -4.7, -3.3, 0, 0.42, 'ply').bank(2.4, 4, 2.9, 4.3, 0, 0.42, 'ply').bench(18, 0, false);
 
   // DIY concrete in the yard in the middle of a block
   p = add({ type: 'combo', n: 5, label: 'Land a 5-trick combo in the yard' }, 'courtyard', 'The Courtyard', 'Hidden in the middle of the block: banks somebody poured at night.', -16, 78, 0, [-32, 34, -11, 11]);

@@ -9,6 +9,7 @@ import { rng } from './daily.js';
 import { junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
 import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
+import { dressStreets, dressSolids } from './dressing.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
 // [axis it runs along, where it sits across, from, to, class]: threaded between the spots by hand
@@ -71,6 +72,13 @@ export function createCity() {
   for (const q of furniture.hydrants) square(q.x, q.z, 0.16, 0.8, 'furniture');
   for (const q of furniture.bins) square(q.x, q.z, 0.3, 0.95, 'furniture');
 
+  // what the shops and houses put out on the sidewalk (dressing.js)
+  const paved = new World([], { size: SIZE * 1.5, extra: streets.features }), stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
+  const offPocket = (x, z) => !pockets.some(({ bounds: b }) => x > b[0] - 1 && x < b[1] + 1 && z > b[2] - 1 && z < b[3] + 1);
+  const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, ok: (x, z) => curbside(x, z) && offPocket(x, z), keep: [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)] });
+  const put = dressSolids(dressing, { lift: (x, z) => paved.height(x, z) });
+  extra.push(...put.features);
+
   // trees in the yards and squares between the buildings, in loose rows with some missing
   const r = rng(41), trees = [];
   const yard = makeBlocker({ polys: [], segs: roads.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: corridor(w) + 1 }))) });
@@ -82,11 +90,11 @@ export function createCity() {
 
   for (const p of pockets) trees.push(...p.trees);
 
-  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails] });
+  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   world.pockets = pockets;
-  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, buildings: blocks.near, region: 'na', settled: true };
+  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

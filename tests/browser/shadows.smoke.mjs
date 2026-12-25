@@ -39,7 +39,8 @@ try {
   });
   await page.goto(`${origin}/#city`);
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
-  await page.waitForFunction(() => window.__kickline.scene.shadowCache.stats.frames > 5, null, { timeout: 20000 });
+  // (the street goes up a piece a frame after you're in: compare two frames once it all stands)
+  await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length); }, null, { timeout: 60000 });
   // the web copies the kept shadows by blitting, the Android app by drawing: the same picture either way
   for (const byDraw of [false, true]) {
   const r = await page.evaluate((byDraw) => {

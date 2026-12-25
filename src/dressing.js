@@ -1,0 +1,110 @@
+// What stands on a sidewalk besides lamps and hydrants: café tables outside the shops, a bench, planters, a sandwich
+// board, a grocer's stand, planters either side of a front door; and at the curb bike racks, news boxes and mailboxes.
+// Planned from the map alone (streets, buildings), so everyone on a street sees and hits the same things. Nothing
+// stands in the strip people walk along, in front of a shop's door, on a driveway or by a crossing. Benches and
+// planters have edges that grind. Pure (tests/dressing.accuracy.test.js); dressview.js draws it.
+import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG } from './facade.js';
+import { BLANK } from './shops.js';
+import { LANE } from './people.js';
+import { polyFeature } from './world.js';
+
+// w: along the wall or curb, d: out from it, h: metres. edge: its top edges take a board. gap: from the wall
+export const KIT = {
+  cafe: { w: 1.9, d: 0.7, h: 0.74 },
+  bench: { w: 1.8, d: 0.5, h: 0.46, edge: true },
+  planter: { w: 1.7, d: 0.55, h: 0.5, edge: true },
+  tub: { w: 0.6, d: 0.6, h: 0.62 },
+  board: { w: 0.6, d: 0.5, h: 0.95 },           // (stands side on, to be read from along the sidewalk)
+  stand: { w: 1.9, d: 0.7, h: 0.85 },
+  rack: { w: 2.5, d: 0.4, h: 0.85 },
+  news: { w: 1.25, d: 0.38, h: 1.1 },
+  mail: { w: 0.55, d: 0.42, h: 1.25 },
+};
+export const CLEAR = 0.56;                // metres kept free each side of where people walk
+const FRONT = ['cafe', 'cafe', 'cafe', 'bench', 'planter', 'board', 'stand'], CURB = ['rack', 'rack', 'news', 'planter', 'mail'];
+// what a shop we know puts out: tables outside a café, crates outside a grocer's
+const OF = { food: ['cafe', 'cafe', 'cafe', 'cafe', 'board', 'planter'], grocer: ['stand', 'stand', 'stand', 'planter', 'board'], bike: ['board', 'bench'], shop: ['bench', 'planter', 'board'] };
+const CURB_GAP = 0.14, WALL_GAP = 0.14, JUNCTION = 11;
+const NARROW = 4;                         // half a street's width: narrower ones keep their curbs free, to skate past the parked cars
+
+export function corners(q) {              // the footprint, on the ground
+  const { w, d } = KIT[q.t], c = Math.cos(q.yaw), s = Math.sin(q.yaw);         // yaw turns +z to face the street
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => { const a = i * w / 2, b = k * d / 2; return { x: q.x + a * c + b * s, z: q.z - a * s + b * c }; });
+}
+
+// the nearest street to a point: { r, ri, d (to its middle), s (along it), dx, dz, side (+1: its right), x, z }
+export function streetNear(roads, reach = 22, cell = 24) {
+  const grid = new Map();
+  roads.forEach((r, ri) => { let s = 0; for (let i = 1; i < r.pts.length; i++) {
+    const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const g = { r, ri, a, b, l, s };
+    for (let p = Math.floor((Math.min(a.x, b.x) - reach) / cell); p <= Math.floor((Math.max(a.x, b.x) + reach) / cell); p++) for (let q = Math.floor((Math.min(a.z, b.z) - reach) / cell); q <= Math.floor((Math.max(a.z, b.z) + reach) / cell); q++) { const k = p * 65536 + q; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(g); }
+    s += l;
+  } });
+  return (x, z) => {
+    let best = null, gap = reach;
+    for (const { r, ri, a, b, l, s } of grid.get(Math.floor(x / cell) * 65536 + Math.floor(z / cell)) || []) {
+      const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, t = Math.max(0, Math.min(l, (x - a.x) * dx + (z - a.z) * dz)), d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+      if (d - r.hw < gap) { gap = d - r.hw; best = { r, ri, d, s: s + t, dx, dz, side: (x - a.x) * -dz + (z - a.z) * dx >= 0 ? 1 : -1, x: a.x + dx * t, z: a.z + dz * t }; }
+    }
+    return best;
+  };
+}
+
+/**
+ * buildings, roads as the renderer gets them; js: junctions; cuts: driveways (streets.js); ok(x, z): free ground (streets are kept off here);
+ * keep: other things standing about ({ x, z, r }). Returns [{ t, x, z, yaw, k (0..1, its own fixed number) }].
+ */
+export function dressStreets({ buildings = [], roads = [], js = [], cuts = null, ok = () => true, keep = [], region = 'na', climate = 'mixed', reach = 200, max = 240 } = {}) {
+  const out = [], near = streetNear(roads), taken = new Map(), cell = 4, key = (i, j) => i * 65536 + j;
+  const note = (x, z, r) => { const k = key(Math.floor(x / cell), Math.floor(z / cell)); if (!taken.has(k)) taken.set(k, []); taken.get(k).push({ x, z, r }); };
+  const clash = (x, z, r) => { const i = Math.floor(x / cell), j = Math.floor(z / cell); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((taken.get(key(i + a, j + b)) || []).some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r)) return true; return false; };
+  for (const q of keep) note(q.x, q.z, q.r || 0.4);
+  const put = (t, x, z, yaw, k) => {
+    const q = { t, x, z, yaw, k }, K = KIT[t], r = Math.max(K.w, K.d) / 2, C = corners(q);
+    if (out.length >= max || clash(x, z, r + 0.25)) return false;
+    // clear of walls, roads and the walking line at its corners and along its long sides
+    const P = [...C, { x, z }, ...[[0, 1], [2, 3]].map(([a, b]) => ({ x: (C[a].x + C[b].x) / 2, z: (C[a].z + C[b].z) / 2 }))];
+    for (const p of P) { if (!ok(p.x, p.z)) return false; const e = near(p.x, p.z); if (e) { const c = e.d - e.r.hw; if (c < 0.1 || Math.abs(c - LANE) < CLEAR) return false; } }
+    for (const j of js) if (Math.hypot(j.x - x, j.z - z) < JUNCTION) return false;
+    note(x, z, r); out.push(q); return true;
+  };
+  const street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far));
+  const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d);
+  for (const { b } of list) {
+    if (out.length >= max) break;
+    const look = buildingLook(b, climate); if (look.kind === 'garage' || look.style === 'industrial') continue;
+    const plan = planWalls(b, look, { blank: against(b), street });
+    for (const u of plan.units) for (let i = 0; i < u.bays; i++) {
+      const { e } = u, s = (i + 0.5) * u.bay - u.at, n = b.id * 31 + i; if (s < 1.1 || s > e.l - 1.1) continue;
+      const x = e.a.x + e.tx * s, z = e.a.z + e.tz * s, yaw = Math.atan2(e.nx, e.nz), own = u.shops && u.shops[i] && u.shops[i].slot !== BLANK && u.shops[i].kind, q = pick(n, 41), L = OF[own] || FRONT;
+      if (u.shops && !own ? q < 0.12 : q < (own === 'food' || own === 'grocer' ? 0.85 : 0.62)) {                                        // out from the wall, in the middle of the shop
+        const t = L[Math.floor(pick(n, 42) * L.length)], side = t === 'board', D = KIT[t][side ? 'w' : 'd'] / 2 + WALL_GAP, awning = pick(n, 6) <= 0.42;      // (trim.js: no parasol under one)
+        put(t, x + e.nx * D, z + e.nz * D, yaw + (side ? Math.PI / 2 : 0), pick(n, 43) * (t === 'cafe' && awning ? 0.55 : 1));
+      }
+      if (pick(n, 44) < (own === 'bike' ? 1 : 0.4)) {                               // and at the curb across the sidewalk from it
+        const t0 = CURB[Math.floor(pick(n, 45) * CURB.length)], t = own === 'bike' || (t0 === 'mail' && region !== 'na') ? 'rack' : t0, r = near(x + e.nx * 0.5, z + e.nz * 0.5);
+        if (!r || r.r.hw < NARROW || !(r.r.walk && (r.side > 0 ? r.r.walk.right : r.r.walk.left))) continue;
+        if (cuts && cuts[r.ri] && cuts[r.ri].some(([c0, c1, sd]) => sd === r.side && c0 < r.s + 2 && c1 > r.s - 2)) continue;
+        const ox = -r.dz * r.side, oz = r.dx * r.side, D = r.r.hw + CURB_GAP + KIT[t].d / 2;
+        put(t, r.x + ox * D, r.z + oz * D, Math.atan2(ox, oz), pick(n, 46));
+      }
+    }
+    // planters either side of a big building's front door
+    for (const w of plan.quads) if (w.flags & FLAG.door && look.kind !== 'house' && b.h > 9 && pick(b.id, 47) < 0.3) {
+      const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z) || 1, tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay; if (m < 1.8 || m > l - 1.8) continue;
+      for (const k of [-1, 1]) { const s = m + k * 1.35, D = KIT.tub.d / 2 + WALL_GAP; put('tub', w.a.x + tx * s + w.nx * D, w.a.z + tz * s + w.nz * D, Math.atan2(w.nx, w.nz), pick(b.id, 48)); }
+    }
+  }
+  return out;
+}
+
+// What the board and the rider meet: { features, rails }. lift(x, z): how much paving there is on the bare ground
+export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
+  const features = [], rails = [], g = base || (() => 0);
+  for (const q of items) {
+    const K = KIT[q.t], C = corners(q); q.up = Math.max(...C.map((p) => lift(p.x, p.z)), lift(q.x, q.z));
+    const h = q.up + K.h; features.push(polyFeature(C, h, 'furniture'));
+    if (K.edge) for (const [a, b] of [[C[2], C[3]], [C[0], C[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + h, p.z]) });
+  }
+  return { features, rails };
+}

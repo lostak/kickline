@@ -11,7 +11,7 @@ import * as THREE from '../vendor/three.module.min.js';
 export const PIECE = 12000;           // triangles in a piece, at most (unless they all stand in one spot)
 export const WORTH = 8000;             // a mesh smaller than this stays whole: one more draw costs more
 export const BIN = 16;                // m: pieces are made of whole squares this big
-export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, roofGear: 300, railSteel: 170, furniture: 140 };   // m
+export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, roofGear: 300, railSteel: 170, furniture: 140, dressing: 95 };   // m
 
 // Group items (triangles or instances) by square, then halve the squares until each group is small enough.
 // at(i, out) puts item i's place into out[0], out[1]; weight = triangles per item. Returns [[square ids], ...]
