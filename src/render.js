@@ -2,7 +2,7 @@
 import { TrafficView } from './trafficview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
-import { pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
+import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, lampHalos } from './nightlight.js';
@@ -2059,7 +2059,7 @@ export class Scene3D {
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0;
     const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { col.push(...cl); conc.push(cc); } };
-    for (const sb of geo.streets) {
+    for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' ? 1 : 0;      // poured concrete, with joints
       // curb ramps (and their warning pads) slope: a height per corner
