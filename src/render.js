@@ -31,6 +31,7 @@ import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
 import { Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
+import { isNatas } from './natas.js';
 import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
@@ -2095,11 +2096,12 @@ export class Scene3D {
     if (sp.update(dt) || g) { this.sparkPts.visible = true; this.sparkPts.geometry.attributes.position.needsUpdate = true; }
     else this.sparkPts.visible = false;
     const a = this.arrow;
-    a.material.opacity += ((s.grounded && !s.bail ? this.headingA : 0) * 0.75 - a.material.opacity) * Math.min(1, dt * 6);
+    const spin = isNatas(s);                                                     // (which way you'd pop off)
+    a.material.opacity += ((spin ? 1 : s.grounded && !s.bail ? this.headingA : 0) * 0.75 - a.material.opacity) * Math.min(1, dt * 6);
     a.visible = a.material.opacity > 0.02;
     if (a.visible) {
       const yaw = s.yaw + (s.switchStance ? Math.PI : 0);
-      a.position.set(s.pos.x, this.world.height(s.pos.x, s.pos.z) + 0.05, s.pos.z);
+      a.position.set(s.pos.x, this.world.height(s.pos.x, s.pos.z) + (spin ? 0.12 : 0.05), s.pos.z);
       a.rotation.set(0, yaw, 0);
     }
   }
@@ -2496,7 +2498,7 @@ export function buildSkater(look = {}) {
     'Tailslide': { pitch: -0.15, dz: 0.32, dy: -0.1 }, 'Bluntslide': { pitch: -0.6, dz: 0.36, dy: -0.06 },
     'Darkslide': { roll: Math.PI, dy: -0.2 }, 'Primo Slide': { roll: Math.PI / 2, dy: -0.12 },
     'Hurricane': { pitch: -0.18, yaw: 0.5, roll: 0.2, dz: 0.27, dy: -0.08 }, 'Salad Grind': { pitch: -0.18, yaw: 0.3, dz: 0.27, dy: -0.07 },
-    'Willy Grind': { pitch: -0.18, yaw: -0.3, dz: 0.27, dy: -0.07 },
+    'Willy Grind': { pitch: -0.18, yaw: -0.3, dz: 0.27, dy: -0.07 }, 'Natas Spin': { pitch: -0.07, dy: -0.07 },
   };
   const gp = { pitch: 0, yaw: 0, roll: 0, dz: 0, dy: 0 };
   // stalls and blunts on the lip, the same way: where the board rests on the coping

@@ -658,7 +658,7 @@ function handle(evs) {
       case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); cleared(ev); break;
       case 'grindStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });
-        if (s.grind && !s.grind.rail.curb) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
+        if (s.grind && s.grind.rail.id >= 0) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
       case 'grindEnd': sound.grind(false); g.live = null; if (ev.clean) { addTrick(scoreGrind(sided(ev.name, ev.side), ev.time, ev.pts)); if (ev.on >= 0) combo.onRail(ev.on); } break;
       case 'wallStart': flight.stop();
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0 }, ev.height), { approach: true });

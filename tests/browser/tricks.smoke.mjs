@@ -42,7 +42,7 @@ try {
   assert.ok(A.bail <= 0 && A.tricks.some(([n]) => /Kickflip/.test(n)) && A.tricks.some(([n, p]) => n === 'Down 5 stairs' && p === 480), JSON.stringify(A)); assert.ok(A.book.includes('Kickflip')); assert.equal(A.stairs, 5); assert.match(A.toast, /New trick: Kickflip/);
   const list = await page.evaluate(() => { const m = document.getElementById('moves'); m.classList.remove('hide'); const r = { count: document.getElementById('moveCount').textContent, got: [...document.querySelectorAll('#moveList tr.got td:first-child')].map((e) => e.textContent) }; return r; });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/book.png` });
-  assert.match(list.count, /^\d+ of 71 landed$/); assert.ok(list.got.includes('Kickflip') && !list.got.includes('Heelflip'), JSON.stringify(list)); await page.evaluate(() => document.getElementById('moves').classList.add('hide'));
+  assert.match(list.count, /^\d+ of 72 landed$/); assert.ok(list.got.includes('Kickflip') && !list.got.includes('Heelflip'), JSON.stringify(list)); await page.evaluate(() => document.getElementById('moves').classList.add('hide'));
   await page.evaluate(() => { put(10, 2, Math.PI / 2, 11.5); let on = false; drive((s) => { if (!on && s.air && s.air.vert && s.vel.y < 2.5) { key('KeyW', true); key('KeyA', true); key('KeyI', true); on = true; } return on; }); });
   await wait(page, () => window.__kickline.s.lip && window.__kickline.s.lip.t > 0.7); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plant.png` });
   const B = await page.evaluate(() => { const k = window.__kickline, p = k.scene.skater.parts, V = k.scene.camera.position.clone(), y = (o) => o.getWorldPosition(V).y; const r = { lip: k.s.lip && k.s.lip.name, over: y(p.board) - y(p.legs[0].hip) }; for (const c of ['KeyI', 'KeyW', 'KeyA']) key(c, false); return r; });
@@ -63,5 +63,17 @@ try {
   });
   await wait(page, () => window.__kickline.combo.tricks.some((t) => t.name === 'Wallplant') || window.__kickline.s.bail > 0); await wait(page, () => window.__kickline.s.grounded);
   const D = await page.evaluate(() => { const k = window.__kickline; return { bail: k.s.bail, away: k.s.vel.z > 1, book: ['Slappy', 'Wallplant'].filter((t) => k.prog.d.book[t]) }; }); assert.ok(D.bail <= 0 && D.away, JSON.stringify(D)); assert.ok(D.book.includes('Wallplant'), JSON.stringify(D));
+  // and round and round on top of a hydrant: the camera holds still, and you leave the way you face
+  await page.evaluate(async () => {
+    const K = window.__kickline, W = K.world, { postsIn } = await import('/src/natas.js'), P = [...postsIn(W).values()].flat(), base = (p) => W.height(p.x, p.z + 1.2);
+    const p = P.find((q) => [2, 3, 4, 5, 6].every((d) => [-0.6, 0, 0.6].every((e) => Math.abs(W.height(q.x + e, q.z + d) - base(q)) < 0.01))); let k = 0; window.post = p;
+    window.key('Space', false); K.s.wallplant = null; put(p.x + 0.1, p.z + 5.5, Math.PI, 6); drive((s) => { const d = s.pos.z - p.z; if (k === 0) { key('Space', true); k = 1; } else if (k === 1 && d < 3.9) { key('Space', false); k = 2; } return s.grind || s.bail > 0 || (k === 2 && s.grounded && d < 1); });
+  });
+  await wait(page, () => { const s = window.__kickline.s; return (s.grind && s.grind.post && s.grind.turn > 3.2) || s.bail > 0 || s.pos.z < post.z - 1.5; });
+  const E = await page.evaluate(() => { const k = window.__kickline, s = k.s, r = { grind: s.grind && s.grind.name, top: s.pos.y - k.world.height(s.pos.x + 1, s.pos.z), at: Math.hypot(s.pos.x - post.x, s.pos.z - post.z), meter: !!document.querySelector('#balance, #bal, .balance'), aim: k.chase ? k.chase.aim.x : null, arrow: k.scene.arrow.material.opacity }; return r; });
+  assert.equal(E.grind, 'Natas Spin', JSON.stringify(E)); assert.ok(E.at < 0.01 && E.top > 0.5, JSON.stringify(E)); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/natas.png` });
+  await wait(page, () => { const s = window.__kickline.s; return !s.grind || s.grind.turn > 6.6; }); await page.evaluate(() => { key('Space', true); }); await wait(page, () => window.__kickline.s.prevOllie || window.__kickline.s.bail > 0); await page.evaluate(() => { window.face = window.__kickline.s.yaw; key('Space', false); });
+  await wait(page, () => !window.__kickline.s.grind); const F = await page.evaluate(() => { const k = window.__kickline; return { bail: k.s.bail, tricks: k.combo.tricks.map((t) => t.name), last: k.combo.feed[0] && k.combo.feed[0].names, book: !!k.prog.d.book['Natas Spin'] }; });
+  assert.ok(F.bail <= 0 && [...F.tricks, ...(F.last || [])].some((n) => /^Natas Spin \d+$/.test(n)), JSON.stringify(F));
   assert.deepEqual(errors, [], 'no page errors'); console.log('tricks smoke ok', JSON.stringify({ ...A, ...list, ...B }));
 } finally { await browser.close(); srv.close(); }

@@ -4,6 +4,7 @@
 // speed AND acceleration are capped. A sudden change of target (stance flips, a wall pulls the camera
 // in, the pool cam takes over, a landing) becomes a quick but smooth move, never a step.
 // Pure: no three.js; main.js applies the result to the scene camera.
+import { isNatas } from './natas.js';
 import { thumpStep, chaseDistance, THUMP_MAX } from './feel.js';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -74,11 +75,11 @@ export class ChaseCam {
     const hv = Math.hypot(s.vel.x, s.vel.z);
     const vert = !!((s.air && s.air.vert) || s.lip);
     // heading: where the board points (honouring fakie), toward the travel line once there's speed;
-    // held still through a vert air, a lip trick or a slam
+    // held still through a vert air, a lip trick, a natas spin or a slam
     const d = s.switchStance ? -1 : 1;
     let aim = Math.atan2(Math.sin(s.yaw) * d, Math.cos(s.yaw) * d);
     if (hv > 1.5 && !vert) aim += wrap(Math.atan2(s.vel.x, s.vel.z) - aim) * Math.min(1, (hv - 1.5) / 3);
-    if (vert || s.bail > 0) aim = this.aim.x;
+    if (vert || s.bail > 0 || isNatas(s)) aim = this.aim.x;
     const grounded = s.grounded || s.grind || s.wallride;
     followScalar(this.aim, aim, dt, AIM_K, AIM_ACC, grounded ? AIM_RATE : AIM_RATE_AIR, true);
     const f = this.dir;

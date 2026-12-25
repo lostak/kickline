@@ -114,6 +114,7 @@ export const REVERT = { name: 'Revert', pts: 150 };
 export const WALLRIDE = { name: 'Wallride', pts: 400 };
 export const WALLPLANT = { name: 'Wallplant', pts: 450 };            // a foot on the wall, round, and off it
 export const SLAPPY = { name: 'Slappy', pts: 100 };                  // on top of the grind's own points: no ollie, straight up the curb
+export const NATAS_SPIN = { name: 'Natas Spin', pts: 600 };           // round and round on top of a hydrant (natas.js)
 export const BONELESS = { name: 'Boneless', pts: 200 };   // front foot planted, jump off it (K while loading the ollie)
 export const NO_COMPLY = { name: 'No Comply', pts: 250 };   // front foot steps off, the back foot pops the tail (W + K while loading)
 export const FASTPLANT = { name: 'Fastplant', pts: 300 };  // off the back foot, higher still (S + K while loading)
@@ -240,6 +241,7 @@ export function moveBook() {
   add('Wallrides', 'ollie into a wall at a shallow angle; Space again to wallie off', WALLRIDE);
   add('Wallrides', 'ollie straight at a wall; Space again as you reach it', WALLPLANT);
   add('Curbs', 'I while rolling along a curb (add a direction for the other grinds)', { name: 'Slappy (any curb, no ollie)', pts: GRINDS.n.pts + SLAPPY.pts }, 'Slappy');
+  add('Hydrants and trash cans', 'ollie onto one; steer to stay up, Space to pop off the way you face', NATAS_SPIN);
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then K', { name: 'Boneless (front foot planted; jumps higher)', pts: BONELESS.pts }, 'Boneless');
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then W + K', NO_COMPLY);
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then S + K', FASTPLANT);

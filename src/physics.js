@@ -1,7 +1,8 @@
 // Skater simulation: rolling on the terrain, airs, grinds and bails.
 // Pure module: step() mutates the skater state and returns gameplay events.
 import { CURB, findCurb } from './curb.js';
-import { WALLRIDE, WALLPLANT, SLAPPY, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS } from './tricks.js';
+import { NATAS, POST_ID, postNear, postPull, startRate, startSide, natasName } from './natas.js';
+import { WALLRIDE, WALLPLANT, SLAPPY, NATAS_SPIN, flipFor, GRABS, GRAB_SPECIAL, GRINDS, SLIDES, FEEBLE, OVERCROOK, MANUALS, lipFor, TURNED, FOOTJUMPS, GRIND_SPECIALS } from './tricks.js';
 
 export const HEAD_ROOM = 1.8;       // m from your feet to the top of your head (what meets a deck overhead)
 export const G = 12.5;            // arcade gravity (m/s²)
@@ -373,6 +374,7 @@ function airMove(world, s, dt, ev, bailing) {
   if (s.air) s.air.maxY = Math.max(s.air.maxY, s.pos.y);
   // rolling off a lip (no ollie) drops in; it doesn't lock onto the coping you just rolled over
   const meant = s.air && (s.air.popped || s.air.vert || s.air.t > 0.25);
+  if (!bailing && meant && s.railCooldown <= 0 && !s.air.vert && !s.lastPost) { const m = s.air.popped && postPull(world, s.pos, s.vel, G * (s.grav || 1), dt); if (m) { s.pos.x += m.x; s.pos.z += m.z; } if (tryNatas(world, s, prev, ev)) return; }
   if (!bailing && meant && s.railCooldown <= 0) railPull(world, s, dt);
   if (!bailing && meant && s.railCooldown <= 0 && s.vel.y < 2.5 && tryGrind(world, s, prev, ev)) return;
   const h = world.height(s.pos.x, s.pos.z);
@@ -447,6 +449,31 @@ function trySlappy(world, s, inp, ev) {
   ev.push({ type: 'grindStart', name: s.grind.name, side: '', rail: 'ledge', air: null, height: 0 });
   return true;
 }
+// ---------- natas spins ----------
+// Come down on a hydrant or a trash can and you spin on top of it (natas.js says what there is and how fast). It is
+// a grind that goes nowhere: the same balance, the same points for staying on, the same pop to get off, but you leave
+// the way you are facing at that moment. One go on each before you touch the ground.
+function tryNatas(world, s, prev, ev) {
+  if (s.vel.y > 1.5 || !s.air || s.air.vert) return false;
+  const p = postNear(world, s.pos.x, s.pos.z); if (!p || p === s.lastPost) return false;
+  const top = world.height(p.x, p.z), now = s.pos.y - top, was = prev.y - top; if (now > 0.25 || was < -GRIND.under) return false;
+  const speed = Math.hypot(s.vel.x, s.vel.z), a = s.air, side = startSide(a.spin, s.pos, s.vel, p);
+  endGrab(s); if (s.flip) { if (s.flip.t / s.flip.dur > 0.7) a.flips.push(s.flip.spec.name); s.flip = null; } s.flipQueue = null;
+  s.grind = { post: p, rail: { id: POST_ID, kind: 'post' }, seg: 0, t: 0, sgn: 1, speed, rate: startRate(speed) * side, turn: 0, bal: -side * Math.min(0.3, Math.hypot(p.x - s.pos.x, p.z - s.pos.z) * 0.5), time: 0, kind: 'straight', name: NATAS_SPIN.name, pts: NATAS_SPIN.pts, side: '' };
+  s.lastPost = p; s.pos = v3(p.x, top, p.z); s.vel = v3(); s.air = null;
+  ev.push({ type: 'grindStart', name: s.grind.name, side: '', rail: 'post', air: a, height: a.maxY - a.startY });
+  return true;
+}
+function natasStep(world, s, inp, dt, ev) {
+  const g = s.grind, f = forward(s.yaw), off = (least, up, popped) => { const d = s.switchStance ? -1 : 1, v = Math.max(least, g.speed * NATAS.keep) * d; g.name = natasName(g.turn); s.vel = v3(f.x * v, up, f.z * v); leaveGrind(world, s, ev, popped); };
+  g.bal += (g.bal * Math.min(GRIND.tipMax, GRIND.tip * (1 + g.time * GRIND.tipGrow)) + Math.sin(s.time * 3.1) * GRIND.sway) * dt - inp.steer * GRIND.steer * dt;
+  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = v3(f.x * 2.4, 0.8, f.z * 2.4); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance'); return; }
+  if (inp.press === 'flip' || inp.press === 'shove') bufferFlip(s, inp, true);
+  g.rate *= Math.exp(-NATAS.fade * dt); g.turn += Math.abs(g.rate) * dt; s.yaw = wrapAngle(s.yaw + g.rate * dt);
+  if (!inp.ollie && s.prevOllie) { off(NATAS.least, NATAS.up, true); fireBufferedFlip(s); return; }
+  if (Math.abs(g.rate) < NATAS.over) off(2.2, 2, false);                         // (spun out: you step off it rolling)
+}
+
 // what there is to lock on to near you: the place's rails, and the curb you just popped off
 const railsBy = (world, s) => { const r = world.railsNear ? world.railsNear(s.pos.x, s.pos.z) : world.rails; return s.curb && !s.grounded ? [...r, s.curb] : r; };
 
@@ -554,7 +581,7 @@ function land(world, s, h, ev, bailing) {
   const impact = -dot(s.vel, n);
   s.vel = tangent(s.vel, n);
   s.grounded = true;
-  s.flipBuf = null; s.lastRail = -1; s.curb = null;
+  s.flipBuf = null; s.lastRail = -1; s.curb = null; s.lastPost = null;
   const a = s.air; s.air = null;
   if (bailing) return;
   const f = norm(tangent(forward(s.yaw), n));
@@ -624,7 +651,7 @@ function startBail(s, ev, reason, air = s.air) {
   // going for something (a flip, grab, spin, grind), or just a trip over a kerb?
   const a = air, tried = !!(s.grind || s.flip || s.grab || s.lip || s.wallride || (a && ((a.flips || []).length || (a.grabs || []).length || Math.abs(a.spin || 0) > 1.2)));
   if (s.powerslide) { s.powerslide = null; ev.push({ type: 'slideEnd', clean: false }); }
-  s.bail = 1.5; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
+  s.bail = 1.5; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.lastPost = null; s.flip = null; s.flipQueue = null; s.flipBuf = null; s.grab = null; s.manual = null; s.lip = null;
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
@@ -784,6 +811,7 @@ export function grindName(railKind, kind) {
 function grindStep(world, s, inp, dt, ev) {
   const g = s.grind;
   g.time += dt;
+  if (g.post) { natasStep(world, s, inp, dt, ev); return; }
   let { a, b } = segOf(g.rail, g.seg);
   let dir = scale(norm(sub(b, a)), g.sgn);
   g.speed += -G * (s.grav || 1) * dir.y * dt - grindDrag(g.rail.kind, g.kind) * dt;
@@ -863,7 +891,7 @@ export function placeSkater(world, s, at) {
   s.pos = v3(at.x, world.height(at.x, at.z), at.z);
   s.yaw = at.yaw || 0;
   s.vel = scale(forward(s.yaw), at.speed || 0);
-  s.grounded = true; s.air = null; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
+  s.grounded = true; s.air = null; s.grind = null; s.wallride = null; s.wallplant = null; s.curb = null; s.lastPost = null; s.bail = 0; s.flip = null; s.flipQueue = null; s.charge = 0; s.grab = null; s.manual = null; s.lip = null;
   s.lastRail = -1; s.railCooldown = 0; s.flipBuf = null;
 }
 
