@@ -3,6 +3,7 @@
 // Four draw calls for every car together, and two more for the ones near you (carview.js), which have proper bodies.
 import * as THREE from '../vendor/three.module.min.js';
 import { KINDS, kindOf } from './carkinds.js';
+import { BUS } from './bus.js';
 
 const soft = (f, N = 32) => {
   const px = new Uint8Array(N * N * 4);
@@ -13,7 +14,7 @@ export const CLOSE = 16;                     // moving cars near you, at most
 export const LIFT = 0.06;                    // the street's surface above the ground (render.js ROAD_LIFT)
 
 export class TrafficView {
-  constructor({ body, dark, paint, trim, max }) {
+  constructor({ body, dark, paint, trim, max, bus = null }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'traffic';
     const inst = (geo, mat, n, order) => { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.frustumCulled = false; m.renderOrder = order; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; };
     this.body = inst(body, paint, max, 0); this.dark = inst(dark, trim, max, 0); this.body.receiveShadow = true;
@@ -23,6 +24,8 @@ export class TrafficView {
     const glow = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
     this.beam = inst(flat, glow(soft((x, z) => { /* brightest at the bumper */ const u = (1 - z) / 2, w = 0.35 + 0.65 * u; return 0.75 * (1 - u) ** 1.3 * Math.min(1, u * 7) * Math.max(0, 1 - (x / w) ** 2); })), max, 5);
     this.lamps = inst(new THREE.PlaneGeometry(1, 1), glow(soft((x, y) => { const p = (c) => Math.max(0, 1 - Math.hypot((x - c) * 2.4, y)); return Math.max(p(-0.6), p(0.6)) ** 2 * 1.3; })), max * 2, 6);
+    // buses: a body and its windows, which are lit after dark (bus.js)
+    this.bus = bus && { body: inst(bus.body, bus.paint, BUS.most, 0), glass: inst(bus.glass, bus.pane, BUS.most, 0) }; if (bus) { this.bus.body.receiveShadow = true; this.bus.body.visible = this.bus.glass.visible = false; }
     this.X = new THREE.Vector3(); this.Y = new THREE.Vector3(); this.Z = new THREE.Vector3(); this.c = new THREE.Color(); this.names = [];
   }
   // one instance of a car's part: up and ahead of the car's middle along its own axes (X, Y, Z), and its size
@@ -41,7 +44,7 @@ export class TrafficView {
   near(cars, eye) {
     const C = this.close, n = this.body.count, r2 = (C.reach + 1) ** 2; let k = 0;
     for (let i = 0; i < n && k < CLOSE; i++) {
-      const q = cars[i]; if ((q.x - eye.x) ** 2 + (q.z - eye.z) ** 2 > r2) continue;
+      const q = cars[i]; if (q.bus || (q.x - eye.x) ** 2 + (q.z - eye.z) ** 2 > r2) continue;
       const from = this.body.instanceMatrix.array.subarray(i * 16, i * 16 + 16); C.body.instanceMatrix.array.set(from, k * 16); C.dark.instanceMatrix.array.set(from, k * 16);
       if (C.names[k] !== q.colour) { C.names[k] = q.colour; C.body.setColorAt(k, this.c.setStyle(q.colour)); C.body.instanceColor.needsUpdate = true; } k++;
     }
@@ -51,20 +54,22 @@ export class TrafficView {
   }
   // height(x, z): the street there. night: 0 by day .. 1 after dark
   update(cars, height, night = 0) {
-    const n = Math.min(this.max, cars.length), { X, Y, Z, c } = this; let L = 0;
+    const n = Math.min(this.max, cars.length), { X, Y, Z, c } = this; let L = 0, B = 0;
     for (let i = 0; i < n; i++) {
       const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w), b = height(q.x - q.dx * w, q.z - q.dz * w), g = Math.max(0.001, q.grow);
       q.y = (f + b) / 2 + LIFT;
       Z.set(q.dx * 2 * w, f - b, q.dz * 2 * w).normalize(); X.set(q.dz, 0, -q.dx); Y.crossVectors(Z, X);
-      this.put(this.body, i, q, 0, 0, q.wid * g, q.h * g, q.len * g); this.put(this.dark, i, q, 0, 0, q.wid * g, q.h * g, q.len * g);
+      const own = q.bus && this.bus && B < BUS.most, k = own ? 0 : g;                 // (a bus leaves its place among the cars empty)
+      this.put(this.body, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); this.put(this.dark, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); if (own) { this.put(this.bus.body, B, q, 0, 0, g, g, g); this.put(this.bus.glass, B++, q, 0, 0, g, g, g); }
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
       this.put(this.shade, i, q, 0.025, 0, q.wid * 1.3 * g, 1, q.len * 1.14 * g);
       if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, 4.4, 1, 9.4);
-      const lamp = KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
+      const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
       if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
       if (red > 0.02) { this.put(this.lamps, L, q, lamp[1], -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
     }
     this.body.count = this.dark.count = this.shade.count = n; this.lamps.count = L; this.beam.count = n; this.beam.visible = night > 0.02; this.lamps.visible = L > 0;
+    if (this.bus) { for (const m of [this.bus.body, this.bus.glass]) { m.count = B; m.visible = B > 0; m.instanceMatrix.needsUpdate = true; } this.bus.glass.material.color.setRGB(0.13 + 0.72 * night, 0.18 + 0.52 * night, 0.24 + 0.22 * night); }
     this.beam.material.color.setRGB(0.55 * night, 0.52 * night, 0.44 * night);
     for (const q of [this.body, this.dark, this.shade]) q.instanceMatrix.needsUpdate = true;
     if (night > 0.02) this.beam.instanceMatrix.needsUpdate = true; if (L) this.lamps.instanceMatrix.needsUpdate = true;

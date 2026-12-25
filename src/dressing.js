@@ -19,6 +19,8 @@ export const KIT = {
   rack: { w: 2.5, d: 0.4, h: 0.85 },
   news: { w: 1.25, d: 0.38, h: 1.1 },
   mail: { w: 0.55, d: 0.42, h: 1.25 },
+  busstop: { w: 0.16, d: 0.12, h: 2.75 },       // the pole with the sign
+  shelter: { w: 3.4, d: 0.8, h: 2.4 },
 };
 export const CLEAR = 0.56;                // metres kept free each side of where people walk
 const FRONT = ['cafe', 'cafe', 'cafe', 'bench', 'planter', 'board', 'stand'], CURB = ['rack', 'rack', 'news', 'planter', 'mail'];
@@ -52,16 +54,17 @@ export function streetNear(roads, reach = 22, cell = 24) {
 
 /**
  * buildings, roads as the renderer gets them; js: junctions; cuts: driveways (streets.js); ok(x, z): free ground (streets are kept off here);
+ * stops: where buses stop ({ x, z }, bus.js), as near to it as there is room; left: they drive on the left.
  * keep: other things standing about ({ x, z, r }). Returns [{ t, x, z, yaw, k (0..1, its own fixed number) }].
  */
-export function dressStreets({ buildings = [], roads = [], js = [], cuts = null, ok = () => true, keep = [], region = 'na', climate = 'mixed', reach = 200, max = 240 } = {}) {
+export function dressStreets({ buildings = [], roads = [], js = [], cuts = null, ok = () => true, keep = [], region = 'na', climate = 'mixed', reach = 200, max = 240, stops = [], left = false } = {}) {
   const out = [], near = streetNear(roads), taken = new Map(), cell = 4, key = (i, j) => i * 65536 + j;
   const note = (x, z, r) => { const k = key(Math.floor(x / cell), Math.floor(z / cell)); if (!taken.has(k)) taken.set(k, []); taken.get(k).push({ x, z, r }); };
   const clash = (x, z, r) => { const i = Math.floor(x / cell), j = Math.floor(z / cell); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((taken.get(key(i + a, j + b)) || []).some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r)) return true; return false; };
   for (const q of keep) note(q.x, q.z, q.r || 0.4);
   const put = (t, x, z, yaw, k) => {
     const q = { t, x, z, yaw, k }, K = KIT[t], r = Math.max(K.w, K.d) / 2, C = corners(q);
-    if (out.length >= max || clash(x, z, r + 0.25)) return false;
+    if (out.length >= max + (t === 'busstop' || t === 'shelter' ? 60 : 0) || clash(x, z, r + 0.25)) return false;
     // clear of walls, roads and the walking line at its corners and along its long sides
     const P = [...C, { x, z }, ...[[0, 1], [2, 3]].map(([a, b]) => ({ x: (C[a].x + C[b].x) / 2, z: (C[a].z + C[b].z) / 2 }))];
     for (const p of P) { if (!ok(p.x, p.z)) return false; const e = near(p.x, p.z); if (e) { const c = e.d - e.r.hw; if (c < 0.1 || Math.abs(c - LANE) < CLEAR) return false; } }
@@ -94,6 +97,14 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
       const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z) || 1, tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay; if (m < 1.8 || m > l - 1.8) continue;
       for (const k of [-1, 1]) { const s = m + k * 1.35, D = KIT.tub.d / 2 + WALL_GAP; put('tub', w.a.x + tx * s + w.nx * D, w.a.z + tz * s + w.nz * D, Math.atan2(w.nx, w.nz), pick(b.id, 48)); }
     }
+  }
+  // the bus stops the map knows: a pole at the curb, up to a bus's length from the dot, and a shelter where the sidewalk has room behind it
+  for (const p of stops) {
+    if (Math.hypot(p.x, p.z) > reach) continue; const r = near(p.x, p.z); if (!r || r.d - r.r.hw > 12 || r.r.hw < NARROW) continue;
+    const way = /^(yes|1)$/.test((r.r.tags || {}).oneway || '') || r.d < 1 ? (left ? -1 : 1) : r.side, ox = -r.dz * way, oz = r.dx * way; if (!(r.r.walk && (way > 0 ? r.r.walk.right : r.r.walk.left))) continue;
+    const go = left ? -way : way, dx = r.dx * go, dz = r.dz * go, yaw = Math.atan2(ox, oz), D = r.r.hw + CURB_GAP + KIT.busstop.d / 2;       // (dx, dz: the way the buses go on that side)
+    if (out.some((q) => q.t === 'busstop' && Math.hypot(q.x - p.x, q.z - p.z) < 25 && Math.sin(q.yaw) * ox + Math.cos(q.yaw) * oz > 0)) continue;
+    for (const m of [0, 3, -3, 6, -6, 9, -9]) { const x = r.x + dx * m, z = r.z + dz * m; if (!put('busstop', x + ox * D, z + oz * D, yaw, pick(Math.round(p.x * 7 + p.z), 53))) continue; const E = r.r.hw + LANE + CLEAR + 0.02 + KIT.shelter.d / 2; for (const b of [2.6, 4.2, -2.6]) if (put('shelter', x + ox * E - dx * b, z + oz * E - dz * b, yaw + Math.PI, 0.5)) break; break; }
   }
   return out;
 }

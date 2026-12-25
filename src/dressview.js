@@ -91,6 +91,17 @@ const DRAW = {
       P.box(S[0] - 0.02, 0.8, z, 0.22, 0.05, 0.1, IRON); P.bar([H[0], 0.8], [H[0] - 0.03, 0.96], 0.03, IRON, z); P.box(H[0] - 0.02, 0.95, z, 0.05, 0.03, 0.34, IRON); }
   },
   news(P, k) { const n = k < 0.4 ? 2 : 3; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * 0.42, c = pick(PAPER, k * 7 + i * 0.29); P.box(x, 0, 0, 0.07, 0.38, 0.2, IRON); P.box(x, 0.34, 0, 0.39, 0.72, 0.36, c); P.face([[x - 0.15, 0.62, 0.184], [x + 0.15, 0.62, 0.184], [x + 0.15, 0.98, 0.184], [x - 0.15, 0.98, 0.184]], [0, 0, 1], [0.03, 0.035, 0.04]); P.face([[x - 0.12, 0.64, 0.188], [x + 0.12, 0.64, 0.188], [x + 0.12, 0.84, 0.188], [x - 0.12, 0.84, 0.188]], [0, 0, 1], [0.5, 0.49, 0.45]); } },
+  // a pole with the sign: a bus from the side, white on blue
+  busstop(P) {
+    const blue = [0.012, 0.07, 0.3], white = [0.7, 0.7, 0.68]; P.box(0, 0, 0, 0.06, 2.75, 0.06, STEEL); P.box(0, 2.1, 0.32, 0.03, 0.62, 0.5, blue); P.box(0, 1.15, 0, 0.05, 0.42, 0.24, white);
+    for (const s of [-1, 1]) { const f = (z0, y0, z1, y1, c, o = 0.019) => P.face(s > 0 ? [[o, y0, z1], [o, y0, z0], [o, y1, z0], [o, y1, z1]] : [[-o, y0, z0], [-o, y0, z1], [-o, y1, z1], [-o, y1, z0]], [s, 0, 0], c); f(0.13, 2.33, 0.51, 2.6, white); f(0.16, 2.44, 0.48, 2.55, blue, 0.022); for (const z of [0.22, 0.42]) f(z - 0.035, 2.28, z + 0.035, 2.35, white, 0.021); f(0.13, 2.16, 0.51, 2.2, white); }
+  },
+  // glass at the back and one end, a flat roof, a bench inside. Open to the street (+z)
+  shelter(P) {
+    const glass = [0.2, 0.25, 0.28], IR = IRON; for (const x of [-1.62, 1.62]) for (const z of [-0.34, 0.34]) P.box(x, 0, z, 0.07, 2.3, 0.07, IR); P.box(0, 2.3, 0.05, 3.5, 0.1, 1.0, IR, { under: true }); P.box(0, 2.16, 0.37, 3.24, 0.14, 0.04, [0.012, 0.07, 0.3]);
+    for (const x of [-0.81, 0.81]) P.box(x, 0.28, -0.36, 1.54, 1.86, 0.02, glass); P.box(0, 0.12, -0.36, 0.05, 2.1, 0.05, IR); P.box(-1.62, 0.28, 0, 0.02, 1.86, 0.6, [0.55, 0.52, 0.46]); P.box(-1.605, 0.5, 0, 0.02, 1.45, 0.46, [0.36, 0.06, 0.05]);
+    P.box(0.3, 0.42, -0.14, 2.0, 0.05, 0.34, WOOD, { under: true }); for (const x of [-0.5, 1.1]) P.box(x, 0, -0.14, 0.06, 0.42, 0.28, IR);
+  },
   mail(P) { const c = [0.012, 0.045, 0.16]; for (const x of [-0.22, 0.22]) for (const z of [-0.16, 0.16]) P.box(x, 0, z, 0.06, 0.16, 0.06, c); P.box(0, 0.14, 0, 0.55, 0.88, 0.42, c); for (let i = 0; i < 5; i++) { const a = Math.PI * i / 5, b = Math.PI * (i + 1) / 5, p = (t, x) => [x, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; P.face([p(a, -0.275), p(a, 0.275), p(b, 0.275), p(b, -0.275)], [0, Math.sin((a + b) / 2), Math.cos((a + b) / 2)], c.map((v) => v * 1.15)); }
     for (const s of [-1, 1]) P.face(Array.from({ length: 6 }, (_, i) => { const t = Math.PI * (s > 0 ? 5 - i : i) / 5; return [s * 0.275, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; }), [s, 0, 0], c); P.face([[-0.19, 0.98, 0.216], [0.19, 0.98, 0.216], [0.19, 1.05, 0.216], [-0.19, 1.05, 0.216]], [0, 0, 1], [0.4, 0.41, 0.42]); },
 };
