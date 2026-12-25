@@ -29,7 +29,7 @@ jobs:
       matrix:
         smokes:
           - boot load city sw shadows rows locker realism facade
-          - traffic street phone regrind tricks teleport
+          - traffic street phone regrind tricks teleport build
           - story
           - party mesh lobby portal appstart
     env:

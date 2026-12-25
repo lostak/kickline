@@ -1,0 +1,93 @@
+// Building your own spot: the screen for it. You stand still, the stick moves the piece in your hand over the ground
+// (or tap where you want it), a drag looks round, and one button puts it down. What there is and where it may go is
+// pieces.js; pieceview.js draws it. Every place keeps what you built there on this phone; friends in a party see it.
+import { KIT, MAX, TURNS, SNAP, kitById, snap, offPiece, footing, whyNot, Yard, write, read, together, writeOne, atPiece } from './pieces.js';
+import { pieceIcon } from './pieceview.js';
+
+export const KEEP_PLACES = 60;            // places with something of yours on them that are remembered
+const SPEED = 6.5, SOON = 700;            // m/s the piece moves at a full stick; ms before a friend's piece that would be under you is tried again
+
+export class Maker {
+  // o: { $, store, scene, toast, say, level(), s(), session(), me(), hidden(), road(), made(k), changed() }
+  constructor(o) {
+    Object.assign(this, o); this.on = false; this.mine = []; this.at = null; this.k = KIT[0].id; this.yard = null; this.sig = ''; this.v = 0; this.view = { yaw: 0, tilt: 0.5 }; this.gift = null; this.retry = 0; this.why = '';
+    this.wire();
+  }
+  get count() { return this.yard ? this.yard.up.length : 0; }
+  key() { const L = this.level(); return !L ? '' : L.key === 'city' ? 'city' : L.key; }
+  all() { return this.store.get('built', {}) || {}; }
+  save() { const a = this.all(), k = this.key(), t = write(this.mine); delete a[k]; if (t) a[k] = t; const ks = Object.keys(a); while (ks.length > KEEP_PLACES) delete a[ks.shift()]; this.store.set('built', a); this.v++; }
+  text() { return write(this.mine); }
+
+  // every frame: what stands here is what you and your friends have built, and nothing of it during a story mission or the daily
+  tick(now) {
+    const L = this.level(); if (!L) return;
+    if (this.lev !== L) { this.lev = L; this.yard = new Yard(L.world); this.sig = ''; this.mine = read(this.all()[this.key()]); this.drawn = 0; this.v++; if (this.on) this.close(); this.scene().setPieces([]); }
+    if (this.gift && this.gift.key === this.key()) { const more = read(this.gift.text), n = this.mine.length; this.mine = together([['a', this.mine], ['b', more]]).slice(0, MAX); this.gift = null; this.v++; if (this.mine.length > n) this.toast(`${more.length} ${more.length === 1 ? 'piece' : 'pieces'} built here. Have a go`, 'good', 2600); }
+    const ses = this.session(), hide = this.hidden(); if (ses && ses.shareBuild) ses.shareBuild(hide ? ses.buildText : this.text());
+    const sig = `${hide}|${this.v}|${ses ? ses.buildV : ''}|${!!(L.geo && L.geo.settled)}`;
+    if (sig === this.sig && !(this.retry && now > this.retry)) return;
+    // (the sidewalks came in after the pieces: stand them on those)
+    const again = this.sig && this.sig.split('|')[3] !== sig.split('|')[3]; this.sig = sig; this.retry = 0;
+    let list = hide ? [] : together([[this.me(), this.mine], ...(ses ? [...ses.builds].map(([id, t]) => [id, read(t)]) : [])]);
+    const s = this.s(), up = new Set(this.yard.up.map((u) => u.key)), own = new Set(this.mine.map(writeOne));
+    if (s) list = list.filter((p) => { const k = writeOne(p); if (own.has(k) || up.has(k) || offPiece(p, s.pos.x, s.pos.z) > 0.7) return true; this.retry = now + SOON; return false; });
+    if (this.yard.set(list, again)) { this.scene().setPieces(this.yard.up); this.changed(this.yard); }
+  }
+
+  open(heading) {
+    const s = this.s(), L = this.level(); if (this.on || !L) return; this.on = true; document.body.classList.add('making'); this.$('make').classList.remove('hide');
+    this.view.yaw = heading; this.at = { x: s.pos.x + Math.sin(heading) * 6, z: s.pos.z + Math.cos(heading) * 6, yaw: s.yaw }; this.cam = null; this.roads = this.road(); this.kit();
+    // it starts where there is room for it: ahead of you, or as near that as can be
+    search: for (const far of [6, 4.5, 8, 11]) for (const a of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2, 3.1]) { const x = s.pos.x + Math.sin(heading + a) * far, z = s.pos.z + Math.cos(heading + a) * far; if (!whyNot(L.world, snap({ k: this.k, x, z, yaw: s.yaw }), { rider: s.pos, road: this.roads })) { this.at.x = x; this.at.z = z; break search; } }
+    this.look(true);
+  }
+  close() { if (!this.on) return; this.on = false; this.scene().ghostPiece(null); document.body.classList.remove('making'); this.$('make').classList.add('hide'); this.lastLook = ''; }
+  piece() { return snap({ k: this.k, x: this.at.x, z: this.at.z, yaw: this.at.yaw }); }
+  // one of mine that the piece in your hand is on top of: the last put down first
+  under() { const p = this.piece(); for (let i = this.mine.length - 1; i >= 0; i--) if (offPiece(this.mine[i], p.x, p.z) < 0.3) return i; return -1; }
+  look(force = false) {
+    const p = this.piece(), k = writeOne(p) + this.v; if (!force && k === this.lastLook) return; this.lastLook = k;
+    const W = this.level().world, s = this.s(); this.why = whyNot(W, p, { rider: { x: s.pos.x, z: s.pos.z }, road: this.roads, mine: this.mine.length, all: this.yard.up.length }); const i = this.under();
+    this.scene().ghostPiece(p, footing(W, p).lift, !this.why);
+    const b = this.$('mkPut'); b.disabled = !!this.why; b.textContent = this.why || 'Put it here'; this.$('mkTake').classList.toggle('hide', i < 0); this.$('mkN').textContent = `${this.mine.length} of ${MAX}`; this.$('mkClear').classList.toggle('hide', !this.mine.length); this.$('mkShare').classList.toggle('none', !this.mine.length);
+  }
+  put() {
+    this.look(true); if (this.why) return; const p = this.piece(); this.mine.push(p); this.save(); this.made(p.k); this.tick(performance.now());
+    // the next one a step on: a row of ledges is a row of taps, and quarter pipes stand side by side
+    const [a, b, c, d] = kitById(p.k).size, side = p.k === 'quarter', [x, z] = atPiece(p, side ? 0 : Math.ceil((b - a) / SNAP) * SNAP, side ? Math.ceil((d - c) / SNAP) * SNAP : 0), q = snap({ ...p, x, z });
+    if (!whyNot(this.level().world, q, { road: this.roads })) { this.at.x = q.x; this.at.z = q.z; } this.look(true);
+  }
+  take() { const i = this.under(); if (i < 0) return; const [p] = this.mine.splice(i, 1); this.k = p.k; this.at = { x: p.x, z: p.z, yaw: p.yaw }; this.save(); this.tick(performance.now()); this.kit(); this.look(true); }
+  clear() { const b = this.$('mkClear'); if (!this.sure) { this.sure = setTimeout(() => { this.sure = 0; b.textContent = 'Clear'; }, 2500); b.textContent = 'Sure?'; return; } clearTimeout(this.sure); this.sure = 0; b.textContent = 'Clear'; this.mine = []; this.save(); this.tick(performance.now()); this.look(true); }
+  turn(d) { const T = (Math.PI * 2) / TURNS; this.at.yaw = (Math.round(this.at.yaw / T) + d) * T; this.look(); }
+  pick(k) { if (!kitById(k)) return; this.k = k; this.kit(); this.look(true); }
+  step(d) { const i = KIT.findIndex((q) => q.id === this.k); this.pick(KIT[(i + d + KIT.length) % KIT.length].id); }
+
+  // the camera: behind and above the piece; mv: { x, y } the stick, -1 to 1, y away from you
+  frame(dt, mv, cam) {
+    const W = this.level().world, c = Math.cos(this.view.yaw), n = Math.sin(this.view.yaw), l = Math.hypot(mv.x, mv.y);
+    if (l > 0.12) { const v = SPEED * dt * Math.min(1, l) * Math.min(1, l); this.at.x += ((n * mv.y - c * mv.x) / l) * v; this.at.z += ((c * mv.y + n * mv.x) / l) * v; const lim = W.size - 3, r = W.round ? Math.hypot(this.at.x, this.at.z) : Math.max(Math.abs(this.at.x), Math.abs(this.at.z)); if (r > lim) { this.at.x *= lim / r; this.at.z *= lim / r; } }
+    const K = kitById(this.k).size, far = 6.2 + (K[1] - K[0]) * 0.55, y = W.height(this.at.x, this.at.z), g = this.cam || (this.cam = { x: this.at.x, y, z: this.at.z }), e = 1 - Math.exp(-dt * 9); g.x += (this.at.x - g.x) * e; g.z += (this.at.z - g.z) * e; g.y += (Math.min(y, g.y + 3) - g.y) * e;
+    let px = g.x - n * far * Math.cos(this.view.tilt), pz = g.z - c * far * Math.cos(this.view.tilt), py = g.y + far * Math.sin(this.view.tilt) + 0.6;
+    // (never inside a house or under the ground)
+    for (let i = 0; i < 12 && W.height(px, pz) + 0.7 > py; i++) { px += (g.x - px) * 0.12; pz += (g.z - pz) * 0.12; py += 0.25; }
+    cam.position.set(px, py, pz); cam.lookAt(g.x, g.y + 0.4, g.z); this.look();
+  }
+  orbit(dx, dy) { this.view.yaw -= dx * 0.006; this.view.tilt = Math.max(0.22, Math.min(1.25, this.view.tilt + dy * 0.004)); }
+  // tapped the ground: the piece goes there. ray: { x, y, z, dx, dy, dz }
+  aim(ray) {
+    const W = this.level().world; for (let t = 1; t < 90; t += 0.15) { const x = ray.x + ray.dx * t, z = ray.z + ray.dz * t, y = ray.y + ray.dy * t; if (W.height(x, z) >= y) { const lim = W.size - 3; if (Math.max(Math.abs(x), Math.abs(z)) < lim) { this.at.x = x; this.at.z = z; this.look(); } return true; } }
+    return false;
+  }
+  hit(code) {
+    const f = { KeyJ: () => this.turn(-1), KeyL: () => this.turn(1), Space: () => this.put(), KeyK: () => this.take(), KeyI: () => this.step(1), KeyU: () => this.step(-1), Escape: () => this.close(), Enter: () => this.close() }[code]; if (f) f(); return !!f;
+  }
+
+  kit() { const box = this.$('mkKit'); if (!box.children.length) box.innerHTML = KIT.map((k) => `<button type="button" data-p="${k.id}">${pieceIcon(k.id)}<span>${k.name}</span></button>`).join(''); for (const b of box.children) { const on = b.dataset.p === this.k; if (on && !b.classList.contains('on') && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'center' }); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } }
+  wire() {
+    const $ = this.$; $('mkKit').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) this.pick(b.dataset.p); }); $('mkPut').onclick = () => this.put(); $('mkTake').onclick = () => this.take(); $('mkDone').onclick = () => this.close(); $('mkClear').onclick = () => this.clear(); $('mkShare').onclick = (e) => this.share(e.currentTarget);
+    // held down, it goes on turning
+    for (const [id, d] of [['mkLeft', -1], ['mkRight', 1]]) { const b = $(id); let t = 0; const stop = () => { clearInterval(t); t = 0; }; b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.turn(d); stop(); t = setInterval(() => (this.on ? this.turn(d) : stop()), 170); }); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, stop); }
+  }
+}

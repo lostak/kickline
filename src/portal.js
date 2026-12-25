@@ -66,5 +66,5 @@ export function linkFor(hash = '', loc = globalThis.location) {
 // the #hash an invite link carries back in (crazysdk inviteParams().kl), or null
 export function inviteHash(params) {
   const h = params && typeof params.kl === 'string' ? params.kl.replace(/^#/, '') : '';
-  return /^[A-Za-z0-9/_.,:%@-]{1,200}$/.test(h) ? h : null;
+  return /^[A-Za-z0-9/_.,:%@-]{1,480}$/.test(h) ? h : null;
 }

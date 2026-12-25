@@ -271,7 +271,7 @@ export class Crew {
     if (this.session && this.session.room === room) return;
     this.leave(true);
     this.counted = false;
-    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, onChange: (what) => this.changed(what) });
+    const ses = new Session(this.transport(true), this.me(), { parkKey: p.place.key, room, friends: true, onChange: (what) => this.changed(what) });
     this.session = ses; this.info = { party: true, place: p.place };
     try { await ses.join(); } catch (e) { if (this.session === ses) { this.session = null; this.info = null; } this.toast('Could not connect to the party here: ' + e.message, 'bad'); }
     this.render();

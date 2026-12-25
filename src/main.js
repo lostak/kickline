@@ -36,7 +36,7 @@ import { footNet, pavement, People, bump } from './people.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
-import { roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
+import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML } from './geodata.js';
 import { RAIN, wanted, fetchWeather } from './rain.js';
@@ -47,6 +47,7 @@ import { route, submitFor } from './keys.js';
 import { keepTaps } from './taps.js';
 import { landing } from './teleport.js';
 import { AreaMap } from './areamap.js';
+import { Maker } from './make.js';
 import { PocketTour } from './pocketspots.js';
 import { useSigns } from './facade.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
@@ -846,6 +847,7 @@ addEventListener('keydown', (e) => {
   if (r.act === 'close' && r.field) { e.target.blur(); if (anyModal()) closeAll(); return; }
   if (r.act === 'text') return;
   const k = e.code;
+  if (maker.on && !anyModal()) { if (k !== 'Tab') e.preventDefault(); if (!e.repeat || k === 'KeyJ' || k === 'KeyL') maker.hit(k); keys.add(k); return; }
   if (!e.repeat) {
     if (TRICK_OF[k] && !paused()) edges.push(TRICK_OF[k]);
     if (DIR_OF[k]) { const i = dirOrder.indexOf(k); if (i >= 0) dirOrder.splice(i, 1); dirOrder.push(k); }
@@ -866,6 +868,7 @@ addEventListener('keydown', (e) => {
       if (k === 'KeyC') cycleCam();
       if (k === 'KeyP') photo();
       if (k === 'KeyE') toggleWalk();
+      if (k === 'KeyU') openBuild();
     } else if (k === 'Escape') closeAll();
   }
   if (g.view === 'play' && (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k))) e.preventDefault();
@@ -923,14 +926,14 @@ function readInput(dt = 0) {
     const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
     knob.style.transform = `translate(${dx * r.width * 0.3}px,${dy * r.width * 0.3}px)`;
     tState.steer = Math.abs(dx) > 0.15 ? dx : 0;
-    tState.push = dy < -0.35; tState.brake = dy > 0.45;
+    tState.push = dy < -0.35; tState.brake = dy > 0.45; tState.x = dx; tState.y = -dy;
     tState.dir = Math.hypot(dx, dy) < 0.5 ? 'n' : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : dy < 0 ? 'u' : 'd';
     // the stick pushed toward a corner (both axes past 0.38): a two-direction big flip
     tState.diag = Math.abs(dx) > 0.38 && Math.abs(dy) > 0.38 ? diagOf(dy < 0, dy > 0, dx < 0, dx > 0) : null;
   };
   stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); sound.wake(settings.sound); });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
-  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; tState.steer = 0; tState.push = tState.brake = false; tState.dir = 'n'; tState.diag = null; };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; tState.steer = 0; tState.push = tState.brake = false; tState.dir = 'n'; tState.diag = null; tState.x = tState.y = 0; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   document.querySelectorAll('#tbtns button').forEach((b) => {
     const k = b.dataset.k;
@@ -996,7 +999,7 @@ function driveCars(dt, inp) {
     live.from = boss;
   }
   if (boss != null) { live.st = ses.street; ses.street.step(dt, tick); return meetStreet(dt, inp, ses.street.cars, ses.street.folk); }
-  folk.step(dt, { t: now, riders: tow ? riders.slice(1) : riders, cars: cars.cars, focus: s.pos });
+  folk.step(dt, { t: now, riders: tow ? riders.slice(1) : riders, cars: pieceBlocks().length ? cars.cars.concat(pieceBlocks()) : cars.cars, focus: s.pos });
   // cars give way to whoever is on the crossing
   cars.step(dt, { t: now, riders: riders.concat(folk.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true }))), focus: s.pos });
   if (ses) ses.shareStreet(cars.cars, folk.folk, [cars.seed, folk.seed], live.since, tick);
@@ -1062,6 +1065,43 @@ function goBack() {
   const at = g.check || level.spot.start;
   combo.bail(); placeSkater(level.world, s, { ...at, speed: g.check ? 0 : at.speed }); chase.reset(); prevPose = stillView = null;
 }
+// ---------------- build your own spot (make.js) ----------------
+let maker = null;
+// where cars drive: within 1.9 m of the middle of a lane
+function carLanes() {
+  if (!cars || !cars.net) return null; const G = new Set(), key = (x, z) => Math.floor(x) + ',' + Math.floor(z);
+  for (const a of cars.net.arcs) for (let d = 0; d <= a.lane.len; d += 0.8) { const p = laneAt(a.lane, d); if (Math.abs(p.x) < 260 && Math.abs(p.z) < 260) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) G.add(key(p.x + i * 1.2, p.z + j * 1.2)); }
+  return (x, z) => G.has(key(x, z));
+}
+function spotLink() {
+  const L = level, t = maker.text(), k = L.key === 'city' ? 'city:' + L.spot.id : L.key;
+  return linkFor(`spot/${encodeURIComponent(k)}/${L.key === 'city' ? '' : `${L.lat.toFixed(5)},${L.lon.toFixed(5)}`}/${encodeURIComponent((L.spot.name || '').slice(0, 40))}/${t}`);
+}
+maker = new Maker({
+  $, store, scene: () => scene, toast, level: () => (g.view === 'play' ? level : null), s: () => s, me: () => (crew.session ? crew.session.me.id : 'me'), session: () => (crew.session && crew.session.joined ? crew.session : null),
+  hidden: () => !!((story && story.on) || g.mode === 'daily' || (tut && !tut.done)), road: carLanes, changed: () => { blocksV = null; },
+  made: () => { prog.add('built'); saveProgress(); sound.clack(); const L = g.line; if (g.mode === 'free' && level.spot.gates.length && !L.done && !L.off) { L.off = true; scene.setGates(level.spot.id, 999); } },
+  share: (b) => { const url = spotLink(); b.dataset.label = 'Share'; copy(url, b, { title: 'Kickline', text: `Skate the spot I built at ${level.spot.name || 'this place'}`, url }); },
+});
+let blocksV = null;
+const pieceBlocks = () => blocksV || (blocksV = maker.yard ? maker.yard.blocks() : []);
+function openBuild() {
+  if (g.view !== 'play' || !s || !level || g.replay || anyModal() || maker.on) return;
+  if (story && story.on) return toast('Not during the story'); if (g.mode === 'daily') return toast('Not during the daily session'); if (tut && !tut.done) return toast('Finish the tutorial first');
+  if (!s.grounded || s.grind || s.bail > 0 || tow) return toast('Stop first, then build');
+  toolSheet(false); if (watch.on) endWatch(); banked(combo.tick(0, true)); s.vel.x = s.vel.y = s.vel.z = 0; edges.clear(); dirOrder.length = 0; sound.grind(false); sound.scrape(false);
+  $('mkTip').textContent = msg('buildTip', CTL); maker.open(chase.yaw ?? s.yaw);
+}
+$('tBuild').onclick = openBuild;
+// a drag on the picture looks round, a tap on the ground puts the piece there
+{ let d = null; const c = $('c');
+  c.addEventListener('pointerdown', (e) => { if (maker.on) d = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: e.timeStamp }; });
+  c.addEventListener('pointermove', (e) => { if (d && maker.on && e.pointerId === d.id) { maker.orbit(e.clientX - d.x, e.clientY - d.y); d.x = e.clientX; d.y = e.clientY; } });
+  c.addEventListener('pointerup', (e) => { if (d && maker.on && e.pointerId === d.id && isTap({ x: d.x0, y: d.y0, t: d.t }, { x: e.clientX, y: e.clientY, t: e.timeStamp })) maker.aim(scene.rayAt(e.clientX, e.clientY)); d = null; });
+  c.addEventListener('pointercancel', () => { d = null; });
+}
+// the stick or the keys, as a push: x right, y away from you
+const push2 = () => ({ x: tState.x || (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), y: tState.y || (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0) });
 // ---------------- the map (areamap.js): tap a point and you're there ----------------
 const carSpots = () => ((live && live.st ? live.st.cars : cars && cars.cars) || []).map((c) => ({ x: c.x, z: c.z, r: 4 }));
 const area = new AreaMap($('areaC'), (x, z) => teleportTo(x, z));
@@ -1278,6 +1318,7 @@ let lineT = 60;
 const parkKeyNow = () => (!level || !level.spot ? null : level.key === 'city' ? 'city:' + level.spot.id : level.key);
 function noteLine(res) {
   const pk = parkKeyNow(); if (!pk || g.mode !== 'free' || res.value < 1000 || res.value > 400000) return;
+  if (maker && maker.count) return;                // (a spot somebody built isn't the park the others skated)
   const cur = lineQ.get(pk);
   if (!cur || res.value > cur.value) lineQ.set(pk, { value: res.value, count: res.count || 1 });
 }
@@ -1441,6 +1482,7 @@ function updateHUD() {
 // camera.js: every move eased, speed and acceleration capped, so the view never jerks
 function updatePlayCamera(dt, s, inp = null) {
   const cam = scene.camera;
+  if (maker.on) { maker.frame(dt, push2(), cam); scene.setHeading && scene.setHeading(maker.view.yaw); scene.skater.root.visible = true; scene.followShadow({ x: maker.at.x, y: s.pos.y, z: maker.at.z }); return; }
   // watching a friend (spectate.js): the same chase camera, on their ghost; riding takes it back
   if (watch.on) {
     const r = watch.update(dt, crew.liveGhosts(level.world), level.world, inp, { fov: settings.fov, touch: isTouch });
@@ -1509,7 +1551,7 @@ $('wbRide').onclick = () => { if (watch.on) endWatch('ride'); };
 let tapDown = null, popTimer = 0, popId = null;
 function hideRiderPop() { clearTimeout(popTimer); popId = null; $('riderPop').classList.add('hide'); }
 function riderAt(x, y) {
-  if (g.view !== 'play' || g.replay || !crew.session || anyModal()) return null;
+  if (g.view !== 'play' || g.replay || !crew.session || anyModal() || maker.on) return null;
   crew.liveGhosts(level && level.world);
   return pickRider(scene.ghostSpots(), (p) => scene.screenOf(p), x, y);
 }
@@ -1613,6 +1655,12 @@ function fromHash() {
     // an invite link: load the park, then join the private session
     return skateKey(jn.key, jn.lat, jn.lon, 'Session', () => crew.join({ invite: jn.invite }));
   }
+  const sp = !APP && /^spot\/([^/]{1,80})\/(-?[\d.]+,-?[\d.]+)?\/([^/]{0,160})\/([\w-]{7,210})$/.exec(h);
+  if (sp) {
+    // a spot somebody built: the park first, then what they put there
+    const un = (t) => { try { return decodeURIComponent(t); } catch { return ''; } }, k = un(sp[1]), [lat, lon] = (sp[2] || '').split(',').map(Number); if (!k || (!k.startsWith('city:') && !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180))) return;
+    maker.gift = { key: k.startsWith('city:') ? 'city' : k, text: sp[4] }; return skateKey(k, lat, lon, un(sp[3]).slice(0, 40), () => {});
+  }
   if (featured(h)) return skatePlace(trip(featured(h)), 'free');
   if (h === 'story' && storyMod) return openStory();
   if (h === 'city') return openCity();
@@ -1682,7 +1730,7 @@ function frame(now) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       s.pace = tagOn() && crew.party.round.tag.it === crew.party.me.id ? TAG.pace : 1;
       // story: a conversation, a countdown or a card holds you still; the city goes on around you
-      const held = !!story && story.frozen, inp = held ? emptyInput() : readInput(dt);
+      const held = maker.on || (!!story && story.frozen), inp = held ? emptyInput() : readInput(dt);
       if (held) { edges.clear(); inp.push = inp.brake = false; }
       const jx = s.pos.x, jz = s.pos.z;
       // fixed 120 Hz physics; the screen draws a blend of the last two steps (smooth at 60/144/165 Hz)
@@ -1701,7 +1749,7 @@ function frame(now) {
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
       replays.push(snapRide(view, g.time));            // the last few seconds, for an instant replay (Z)
       banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0));
-      updateLine(dt); tourAt();
+      if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
       if (g.daily && !g.daily.over) {
         g.daily.t -= dt;
@@ -1729,6 +1777,7 @@ function frame(now) {
       if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
     }
     scene.updateSkater(view, skDt);
+    maker.tick(now);                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
     raceTick(); tagTick(); keepTick(); riderEdges(now);
@@ -1763,4 +1812,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get prog() { return prog; }, get story() { return story; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };

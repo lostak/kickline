@@ -27,6 +27,7 @@ import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tin
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
+import { piecesGeometry, Ghost } from './pieceview.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
@@ -715,7 +716,7 @@ export class Scene3D {
     this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true;
-    this.skyline = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1539,6 +1540,18 @@ export class Scene3D {
   buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
+  // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
+  setPieces(up) {                                  // (drawn before the ground, so the ground under them costs nothing)
+    const was = this.pieces; this.pieces = null; if (was) { if (was.parent) was.parent.remove(was); was.geometry.dispose(); }
+    if (up.length) { const w = this.world, m = this.pieces = new THREE.Mesh(piecesGeometry(up, w.base ? (x, z) => w.base(x, z) : undefined), this.pieceMat || (this.pieceMat = spotMaterial())); m.name = 'pieces'; m.renderOrder = -5; m.castShadow = m.receiveShadow = true; this.L.add(m); lampAll(m); }
+    if (this.shadowCache) this.shadowCache.invalidate();
+  }
+  // the one you're about to put down; null: none
+  ghostPiece(p, lift = 0, ok = true) {
+    if (!p) { if (this.ghostP) { this.scene.remove(this.ghostP.root); this.ghostP.dispose(); this.ghostP = null; } return; }
+    if (!this.ghostP) { this.ghostP = new Ghost(); this.scene.add(this.ghostP.root); }
+    const w = this.world; this.ghostP.show(p, lift, ok, w.base ? (x, z) => w.base(x, z) : undefined);
+  }
   // a street plaza in a real park (plaza.js)
   buildPlaza() { const P = this.world.plaza; if (P) for (const p of P) this.L.add(spotMesh(p)); }
   raiseTown() {
@@ -2218,6 +2231,11 @@ export class Scene3D {
     const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight;
     return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, on: v.z > -1 && v.z < 1, n: { x: v.x, y: v.y, z: v.z } };
+  }
+  // a line from the eye through a point of the screen: { x, y, z, dx, dy, dz }
+  rayAt(x, y) {
+    const el = this.renderer.domElement, o = this.camera.position, d = new THREE.Vector3((x / el.clientWidth) * 2 - 1, 1 - (y / el.clientHeight) * 2, 0.5).unproject(this.camera).sub(o).normalize();
+    return { x: o.x, y: o.y, z: o.z, dx: d.x, dy: d.y, dz: d.z };
   }
   // the riders drawn right now: id and the middle of their body (for tapping them)
   ghostSpots() {

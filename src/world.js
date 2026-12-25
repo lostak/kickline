@@ -209,7 +209,7 @@ export function featureHeight(f, x, z) {
     case 'turned': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
       const dx = x - f.cx, dz = z - f.cz;
-      return featureHeight(f.inner, dx * f.c + dz * f.s, -dx * f.s + dz * f.c);
+      const h = featureHeight(f.inner, dx * f.c + dz * f.s, -dx * f.s + dz * f.c); return h === null || !f.lift ? h : h + f.lift;      // (lift: it stands on a sidewalk)
     }
     case 'poly': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
@@ -302,7 +302,9 @@ export class World {
   // take away features that `add` or `extra` put in (before anything is drawn from them)
   drop(list) { const gone = new Set(list); if (!gone.size) return; this.features = this.features.filter((f) => !gone.has(f)); this.pos = this.pos.filter((f) => !gone.has(f)); for (const c of this.grid.values()) if (c.pos.some((f) => gone.has(f))) c.pos = c.pos.filter((f) => !gone.has(f)); }
 
-  addRails(list) { for (const r of list) { r.id = this.rails.length; this.rails.push(r); } this.railGrid = null; }
+  // (a rail taken away leaves its number free: the others keep theirs, lines being skated know them by it)
+  addRails(list) { for (const r of list) { const free = this.freeRails && this.freeRails.pop(); r.id = free ?? this.rails.length; this.rails[r.id] = r; } this.railGrid = null; }
+  dropRails(list) { for (const r of list) { if (this.rails[r.id] !== r) continue; this.rails[r.id] = { id: r.id, kind: 'ledge', hidden: true, gone: true, pts: [[1e6, -1e4, 1e6], [1e6 + 1, -1e4, 1e6]] }; (this.freeRails = this.freeRails || []).push(r.id); } this.railGrid = null; }
 
   cellAt(x, z) { return this.grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || this.empty; }
 
