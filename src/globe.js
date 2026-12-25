@@ -75,10 +75,17 @@ export class Globe {
             { id: 'parks', type: 'circle', source: 'parks', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 7], 'circle-color': '#c8ff2e', 'circle-stroke-color': '#14160a', 'circle-stroke-width': 1.5 } },
           ],
         },
-        center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: this.open ? false : { compact: true },   // open: the page's own credit line says it all
+        center: [-40, 30], zoom: 1.6, pitch: 0, maxPitch: 80, attributionControl: false,
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-left');
+      // every source's credit in full, one tap away under the zoom buttons: in the map's bottom corner the park list
+      // covered it, and on a phone a white strip of it stuck out under the list. open: the page's own credit line says it all
+      if (!this.open) {
+        this.map.addControl(new ml.AttributionControl({ compact: true }), 'top-left');
+        const c = this.map.getContainer().querySelector('.maplibregl-ctrl-attrib');   // folded from the start (the map unfolds one that isn't marked compact yet)
+        c.classList.add('maplibregl-compact'); c.classList.remove('maplibregl-compact-show'); c.removeAttribute('open');
+      }
       this.pad();
       this.ok = true;
       if (this.open) this.onCredit(OPEN_CREDIT);
