@@ -3,7 +3,7 @@
 // tank up top; the tallest towers keep theirs behind walls.
 import { pick } from './facade.js';
 
-export const TANK = { r: 1.8, h: 3.7, lift: 2.7, low: 18, high: 75, share: 0.7, reach: 520, most: 260 };   // meters as built; floors that have one; how many of them; how far out, and how many, are drawn past the park
+export const TANK = { r: 1.8, h: 3.7, lift: 2.7, low: 18, high: 75, share: 0.7, close: 130, reach: 520, most: 260 };   // meters as built; floors that have one; how many of them; how near the middle of a park they get their hoops and ladders; how far out, and how many, are drawn past the park
 export const isTankTown = (lat, lon) => lat > 40.57 && lat < 40.91 && lon > -74.04 && lon < -73.75;
 // (x, z) is inside the ring and at least r meters from its edges
 export function clear(ring, x, z, r) {

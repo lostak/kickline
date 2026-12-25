@@ -1114,7 +1114,9 @@ export class Scene3D {
     const rm = new THREE.Mesh(roofGeometry(roofs), new THREE.MeshStandardMaterial({ ...(photo ? { map: this.imageryTex(photo.canvas, 8) } : { vertexColors: true }), roughness: 0.9, side: THREE.DoubleSide }));
     rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
     this.L.add(rm);
-    this.buildHung(hung, gear); this.buildTanks(tanks);
+    this.buildHung(hung, gear);
+    // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
+    const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
   }
   // Water tanks on roofs (tanks.js): one shape, a shade and a size for each. far: past the park, no more than an outline
   buildTanks(list, far = false) {
