@@ -103,20 +103,28 @@ export function withBuildings(height, blocks, cell = 26) {
   };
 }
 
-// Triangles for an n x n square of ground points (n - 1 a multiple of 10). Where a 10 x 10 patch is one plane it
-// gets a fan round its edge, 40 triangles for 200: every edge point stays, so it can't crack against its neighbours.
+// Triangles for an n x n square of ground points (n - 1 a multiple of K, K even). Where a K x K patch is one plane it
+// gets a fan round its middle instead of 2 K K triangles. Towards another flat patch a side is one triangle; towards
+// anything else every edge point stays, so it can't crack against its neighbours.
 export function flatPatches(d, base, n, K = 10) {
-  const { pos, wood, nor, idx } = d, at = (a, b) => base + a * n + b;
-  for (let A = 0; A < n - 1; A += K) for (let B = 0; B < n - 1; B += K) {
-    const o = at(A, B), y0 = pos[o * 3 + 1], ya = (pos[at(A + K, B) * 3 + 1] - y0) / K, yb = (pos[at(A, B + K) * 3 + 1] - y0) / K;
-    let flat = true;
-    for (let a = 0; a <= K && flat; a++) for (let b = 0; b <= K; b++) {
+  const { pos, wood, nor, idx } = d, at = (a, b) => base + a * n + b, M = (n - 1) / K, flat = new Uint8Array(M * M);
+  for (let I = 0; I < M; I++) for (let J = 0; J < M; J++) {
+    const A = I * K, B = J * K, o = at(A, B), y0 = pos[o * 3 + 1], ya = (pos[at(A + K, B) * 3 + 1] - y0) / K, yb = (pos[at(A, B + K) * 3 + 1] - y0) / K;
+    let ok = 1;
+    for (let a = 0; a <= K && ok; a++) for (let b = 0; b <= K; b++) {
       const p = at(A + a, B + b);
-      if (Math.abs(pos[p * 3 + 1] - y0 - ya * a - yb * b) > 5e-4 || wood[p] !== wood[o] || Math.abs(nor[p * 3] - nor[o * 3]) + Math.abs(nor[p * 3 + 2] - nor[o * 3 + 2]) > 1e-3) { flat = false; break; }
+      if (Math.abs(pos[p * 3 + 1] - y0 - ya * a - yb * b) > 5e-4 || wood[p] !== wood[o] || Math.abs(nor[p * 3] - nor[o * 3]) + Math.abs(nor[p * 3 + 2] - nor[o * 3 + 2]) > 1e-3) { ok = 0; break; }
     }
-    if (flat) {
-      const c = at(A + K / 2, B + K / 2);
-      for (let k = 0; k < K; k++) idx.push(c, at(A, B + k), at(A, B + k + 1), c, at(A + k, B + K), at(A + k + 1, B + K), c, at(A + K, B + k + 1), at(A + K, B + k), c, at(A + k + 1, B), at(A + k, B));
+    flat[I * M + J] = ok;
+  }
+  for (let I = 0; I < M; I++) for (let J = 0; J < M; J++) {
+    const A = I * K, B = J * K;
+    if (flat[I * M + J]) {
+      const c = at(A + K / 2, B + K / 2), step = (i, j) => (i >= 0 && j >= 0 && i < M && j < M && flat[i * M + j] ? K : 1);
+      for (let k = 0, q = step(I - 1, J); k < K; k += q) idx.push(c, at(A, B + k), at(A, B + k + q));
+      for (let k = 0, q = step(I, J + 1); k < K; k += q) idx.push(c, at(A + k, B + K), at(A + k + q, B + K));
+      for (let k = 0, q = step(I + 1, J); k < K; k += q) idx.push(c, at(A + K, B + k + q), at(A + K, B + k));
+      for (let k = 0, q = step(I, J - 1); k < K; k += q) idx.push(c, at(A + k + q, B), at(A + k, B));
     } else for (let a = A; a < A + K; a++) for (let b = B; b < B + K; b++) { const p = at(a, b); idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n); }
   }
 }

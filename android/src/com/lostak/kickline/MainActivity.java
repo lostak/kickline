@@ -295,7 +295,7 @@ public class MainActivity extends Activity {
     }
     void pushInsets() {
         if (web == null) return;
-        web.evaluateJavascript("(function(i){window.__klInsets=i;var s=document.documentElement.style;"
+        web.evaluateJavascript("(function(i){window.__klInsets=i;var d=document.documentElement;if(!d)return;var s=d.style;"
             + "s.setProperty('--nat-t',i.t+'px');s.setProperty('--nat-r',i.r+'px');s.setProperty('--nat-b',i.b+'px');s.setProperty('--nat-l',i.l+'px')})(" + insetsJson() + ")", null);
     }
 
