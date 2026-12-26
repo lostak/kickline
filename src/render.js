@@ -69,6 +69,7 @@ import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
+import { LIFE, lifeOn, drawLife } from './rooflife.js';
 import { CURB_GLSL } from './curbstone.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
@@ -1404,7 +1405,10 @@ export class Scene3D {
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
-      if (!slope && !up && !b.ridden) for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) gear.push(q);
+      if (!slope && !up && !b.ridden) {
+        const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
+        const life = !steep && !b.works && !(b.h0 > 0) && lifeOn(b, look, plan, taken, geo.climate === 'city' ? LIFE.city : LIFE.reach); if (life) drawLife(T, life, roof);
+      }
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {

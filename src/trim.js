@@ -231,7 +231,7 @@ export function chimneys(T, slope, b, climate = 'mixed') {
 }
 const stackCol = (b, t) => (t * 7) % 1 < 0.7 ? [0.26, 0.12, 0.08] : [0.40, 0.36, 0.30];
 // an upright box: half its width along (tx, tz), half its depth across; no underside
-function block(T, x, z, tx, tz, w, d, y0, y1, c) {
+export function block(T, x, z, tx, tz, w, d, y0, y1, c) {
   const at = (s, o, y) => [x + tx * s - tz * o, y, z + tz * s + tx * o];
   quad(T, [at(w, d, y0), at(w, -d, y0), at(w, -d, y1), at(w, d, y1)], [tx, 0, tz], c); quad(T, [at(-w, -d, y0), at(-w, d, y0), at(-w, d, y1), at(-w, -d, y1)], [-tx, 0, -tz], c);
   quad(T, [at(-w, d, y0), at(w, d, y0), at(w, d, y1), at(-w, d, y1)], [-tz, 0, tx], c); quad(T, [at(w, -d, y0), at(-w, -d, y0), at(-w, -d, y1), at(w, -d, y1)], [tz, 0, -tx], c);
