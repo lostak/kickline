@@ -5,13 +5,14 @@
 import { pointAlong, junctionClear } from './streetscape.js';
 import { inCurb } from './streets.js';
 
-export const WS = 1024, WH = 512;                       // the sheet, px
+export const WS = 1024, WH = 768;                       // the sheet, px
 // each: its place on the sheet (x, y, w, h), how long (along the street) and wide it is on the ground, m
 export const WEAR = {
   cover: { at: [0, 0, 256, 256], size: [0.76, 0.76] }, cover2: { at: [256, 0, 256, 256], size: [0.7, 0.7] },
   patch: { at: [512, 0, 256, 256], size: [3.4, 1.7] }, patch2: { at: [768, 0, 256, 256], size: [1.7, 1.5] },
   crack: { at: [0, 256, 512, 128], size: [7, 1.7] }, crack2: { at: [512, 256, 512, 128], size: [5.6, 1.4] },
   skid: { at: [0, 384, 512, 128], size: [6.5, 1.66] }, oil: { at: [512, 384, 128, 128], size: [1.5, 1.3] }, grate: { at: [640, 384, 256, 128], size: [0.92, 0.46] }, oil2: { at: [896, 384, 128, 128], size: [0.9, 0.8] },
+  pit: { at: [0, 512, 288, 232], size: [1.44, 1.16] }, pit2: { at: [288, 512, 288, 232], size: [1.44, 1.16] },      // (round the trees in a sidewalk: treepits.js)
 };
 const PAVED = /^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway|busway)/;
 const hash = (a, b) => { let h = Math.imul(Math.round(a * 8) | 0, 73856093) ^ Math.imul(Math.round(b * 8) | 0, 19349663); h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; h = Math.imul(h, 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -50,7 +51,7 @@ export function wearGeometry(items, y) {
   const pos = [], uv = [], idx = [];
   for (const q of items) {
     const [px, py, pw, ph] = WEAR[q.t].at, n = Math.max(1, Math.ceil(q.l / 1.8)), o = pos.length / 3, m = 1.5;
-    for (let i = 0; i <= n; i++) for (const v of [-0.5, 0.5]) { const u = i / n, a = (u - 0.5) * q.l, b = v * q.w, x = q.x + q.dx * a - q.dz * b, z = q.z + q.dz * a + q.dx * b; pos.push(x, y(x, z), z); uv.push((px + m + u * (pw - 2 * m)) / WS, 1 - (py + m + ((q.flip ? -v : v) + 0.5) * (ph - 2 * m)) / WH); }
+    for (let i = 0; i <= n; i++) for (const v of [-0.5, 0.5]) { const u = i / n, a = (u - 0.5) * q.l, b = v * q.w, x = q.x + q.dx * a - q.dz * b, z = q.z + q.dz * a + q.dx * b; pos.push(x, y(x, z) + (q.up || 0), z); uv.push((px + m + u * (pw - 2 * m)) / WS, 1 - (py + m + ((q.flip ? -v : v) + 0.5) * (ph - 2 * m)) / WH); }
     for (let i = 0; i < n; i++) { const k = o + i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
   }
   return { pos, uv, idx };
@@ -75,5 +76,15 @@ export function paintWear(x) {
   box('crack', (w, h) => crack(w, h, 4)); box('crack2', (w, h) => crack(w, h, 1));
   box('skid', (w, h) => { for (const y of [0.17, 0.83]) for (let i = 0; i < 190; i++) { const u = i / 190, k = Math.min(1, u * 1.3) * Math.min(1, (1 - u) * 9) * 0.3 * (0.7 + 0.3 * R()); x.fillStyle = `rgba(20,20,24,${k.toFixed(3)})`; for (const d of [-6, 1, 8]) x.fillRect(10 + u * (w - 26), h * y + d - 3 + Math.sin(u * 3) * 3, 3.2, 5); } });
   for (const [k, n, dark] of [['oil', 24, 0.1], ['oil2', 12, 0.15]]) box(k, (w, h) => { for (let i = 0; i < n; i++) { const a = R() * 6.28, d = Math.sqrt(R()) * 0.26, r = w * (0.06 + R() * 0.17), X = w * (0.5 + Math.cos(a) * d), Y = h * (0.5 + Math.sin(a) * d), G = x.createRadialGradient(X, Y, 0, X, Y, r); G.addColorStop(0, `rgba(26,24,28,${dark})`); G.addColorStop(0.7, `rgba(26,24,28,${dark * 0.8})`); G.addColorStop(1, 'rgba(26,24,28,0)'); x.fillStyle = G; x.fillRect(0, 0, w, h); } });
+  // soil in an iron rim, with old leaves and a little that grows by itself; and an iron grate, its slits going round the trunk
+  const soil = (a, b, w, h) => { x.fillStyle = 'rgb(136,110,88)'; x.fillRect(a, b, w, h); for (let i = 0; i < 1500; i++) { const v = R(), k = 0.75 + 0.5 * R(); x.fillStyle = v < 0.05 ? `rgba(${150 * k},${170 * k},${90 * k},0.8)` : v < 0.09 ? `rgba(${200 * k},${160 * k},${96 * k},0.8)` : `rgba(${136 * k},${108 * k},${86 * k},0.55)`; const q = 1.5 + R() * 3.5; x.fillRect(a + R() * (w - q), b + R() * (h - q), q, q * (0.5 + R())); } };
+  const rim = (w, h, k) => { x.fillStyle = g(92); x.fillRect(3, 3, w - 6, h - 6); x.fillStyle = g(150); x.fillRect(5, 5, w - 10, 2); x.fillRect(5, 5, 2, h - 10); return [3 + k, 3 + k, w - 6 - 2 * k, h - 6 - 2 * k]; };
+  box('pit', (w, h) => { const q = rim(w, h, 9); soil(...q); const G = x.createLinearGradient(0, q[1], 0, q[1] + 14); G.addColorStop(0, 'rgba(20,16,14,0.45)'); G.addColorStop(1, 'rgba(20,16,14,0)'); x.fillStyle = G; x.fillRect(...q); });
+  box('pit2', (w, h) => {
+    const [a, b, c, d] = rim(w, h, 7), X = w / 2, Y = h / 2; x.fillStyle = g(118); x.fillRect(a, b, c, d); x.save(); x.beginPath(); x.rect(a + 5, b + 5, c - 10, d - 10); x.clip(); x.lineWidth = 5; x.strokeStyle = g(34);
+    for (let q = 50; q < 180; q += 12) for (let i = 0; i < 12; i++) { x.beginPath(); x.arc(X, Y, q, (i + 0.09 + ((q / 12) & 1) * 0.5) * Math.PI / 6, (i + 0.91 + ((q / 12) & 1) * 0.5) * Math.PI / 6); x.stroke(); }
+    x.restore(); x.save(); x.beginPath(); x.arc(X, Y, 40, 0, 7); x.clip(); soil(X - 40, Y - 40, 80, 80); x.restore(); x.lineWidth = 4; x.strokeStyle = g(72); x.beginPath(); x.arc(X, Y, 40, 0, 7); x.stroke(); x.fillStyle = g(60); x.fillRect(a, Y - 1.5, c, 3);
+    x.beginPath(); x.arc(X, Y, 38, 0, 7); x.save(); x.clip(); soil(X - 40, Y - 40, 80, 80); x.restore();
+  });
   box('grate', (w, h) => { x.fillStyle = g(120); x.fillRect(5, 5, w - 10, h - 10); x.fillStyle = g(84); x.fillRect(13, 13, w - 26, h - 26); for (let i = 0; i < 11; i++) { x.fillStyle = g(18); x.fillRect(22 + i * 20, 22, 11, h - 44); } x.fillStyle = g(110); x.fillRect(13, h / 2 - 5, w - 26, 10); });
 }

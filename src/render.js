@@ -80,6 +80,7 @@ import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, doorHood, f
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
+import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase, carStand } from './streetscape.js';
 import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
@@ -2169,13 +2170,13 @@ export class Scene3D {
       mm.receiveShadow = true; mm.renderOrder = 2;
       this.L.add(mm);
     }
-    this.wearDue = { roads, js, ok: okAt, left: geo.left, y: (x, z) => yb(x, z) + ROAD_LIFT + 0.02 };
+    this.wearDue = { roads, js, ok: okAt, left: geo.left, pits: () => treePits((this.planted || geo.trees || []).map((t) => { const to = !t.fixed && this.aside && this.aside(t.x, t.z); return to ? { ...t, ...to } : t; }), geo.streets || [], { ok: okAt, iron: inTown(geo.buildings || []) }).map((q) => ({ ...q, up: q.up - ROAD_LIFT - 0.012 })), y: (x, z) => yb(x, z) + ROAD_LIFT + 0.02 };
   }
 
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
   layWear() {
     const D = this.wearDue;
-    if (!D.items) { D.items = streetWear(D.roads, D.js, D); if (!D.items.length) this.wearDue = null; return; }
+    if (!D.items) { D.items = streetWear(D.roads, D.js, D).concat(D.pits()); if (!D.items.length) this.wearDue = null; return; }
     if (!wearSheet) { wearSheet = document.createElement('canvas'); wearSheet.width = WS; wearSheet.height = WH; paintWear(wearSheet.getContext('2d')); return; }
     this.wearDue = null; const { pos, uv, idx } = wearGeometry(D.items, D.y), t = new THREE.CanvasTexture(wearSheet), g = new THREE.BufferGeometry(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);

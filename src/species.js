@@ -5,8 +5,9 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { localTrees, shaped } from './habits.js';
 
-const PALM = /palm|phoenix|washingtonia|cocos|syagrus|roystonea|sabal|trachycarpus|chamaerops|livistona|butia|arecaceae|howea|archontophoenix|dypsis/i;
-const PINE = /pinus|picea|\babies|cedrus|sequoia|pseudotsuga|thuja|cupress|larix|taxus|tsuga|juniperus|taxodium|araucaria|cryptomeria|chamaecyparis|\b(pine|spruce|fir|cedar|cypress|larch|yew|redwood)\b/i;
+// (a hornbeam, Carpinus, is no Pinus, and a Japanese maple, Acer palmatum, no palm)
+const PALM = /palm(?!at)|phoenix|washingtonia|cocos|syagrus|roystonea|sabal|trachycarpus|chamaerops|livistona|butia|arecaceae|howea|archontophoenix|dypsis/i;
+const PINE = /\bpinus|picea|\babies|cedrus|sequoia|pseudotsuga|thuja|cupress|larix|taxus|tsuga|juniperus|taxodium|araucaria|cryptomeria|chamaecyparis|\b(pine|spruce|fir|cedar|cypress|larch|yew|redwood)\b/i;
 export function speciesOf(tags) {
   if (!tags) return null;
   const n = [tags.genus, tags.species, tags.taxon, tags['species:en'], tags['genus:en'], tags['taxon:en'], tags.type].filter(Boolean).join(' ');

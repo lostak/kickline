@@ -88,8 +88,8 @@ export function leafTexture() { warmLeaves(); return tex; }
 export class Shape {
   constructor() { this.pos = []; this.nor = []; this.fol = []; this.off = []; }
   v(p, n, f, o = [0, 0, 0]) { const l = Math.hypot(...n) || 1; this.pos.push(...p); this.nor.push(n[0] / l, n[1] / l, n[2] / l); this.fol.push(...f); this.off.push(...o); }
-  // what the far crown is, `k` as big, behind the leaves
-  core(g, size) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)], k = typeof size === 'number' ? size : size(p); this.v(p.map((c) => c * k), [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c) => c * (1 - k))); } return this; }
+  // what the far crown is, `size` as big (or that along x, y and z), behind the leaves
+  core(g, size) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)], k = [].concat(typeof size === 'function' ? size(p) : size), q = p.map((c, j) => c * k[j % k.length]); this.v(q, [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c, j) => c - q[j])); } return this; }
   tube(a, b, r0, r1, n = 4) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), u = Math.abs(d[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0], x = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], xl = Math.hypot(...x); for (let i = 0; i < 3; i++) x[i] /= xl;
     const y = [(d[1] * x[2] - d[2] * x[1]) / l, (d[2] * x[0] - d[0] * x[2]) / l, (d[0] * x[1] - d[1] * x[0]) / l], N = (k) => { const t = k / n * Math.PI * 2; return [0, 1, 2].map((i) => x[i] * Math.cos(t) + y[i] * Math.sin(t)); }, P = (o, q, r) => o.map((c, i) => c + q[i] * r);
@@ -153,8 +153,10 @@ export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   for (let k = 0; k < 5; k++) { const a = k * 1.2566 + r() * 0.6, o = 0.42 + 0.22 * r(), e = [Math.cos(a) * o, -0.2 + 0.25 * r(), Math.sin(a) * o]; s.tube([0, -1.02, 0], e, 0.055, 0.018, 3); }
   return s.geometry();
 }
+export const PINE_CORE = [0.17, 0.88, 0.17];
 export function pineShape(far, tiers = 10) {
-  const s = new Shape(), r = rng(31); s.core(far, 0.5);
+  // (slim, and as tall as the tree: half as tall, its skirts' hems stood between the boughs like a dark tent)
+  const s = new Shape(), r = rng(31); s.core(far, PINE_CORE);
   for (let k = 0; k < tiers; k++) {
     const t = (k + 0.4) / tiers, y0 = 0.93 - t * 1.72, R = 0.16 + 0.88 * Math.pow(t, 0.8), n = 4 + Math.round(t * 3), turn = k * 1.1;
     for (let i = 0; i < n; i++) {

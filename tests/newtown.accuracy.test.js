@@ -71,3 +71,9 @@ test('houses past the edge of a made town have colors of their own, not all whit
   for (const b of S.buildings) { assert.match(b.colour, /^#[0-9a-f]{6}$/i); assert.equal(b.own, true); assert.equal(b.colour, b.tags['building:colour']); seen.add(b.colour); }
   assert.ok(S.buildings.length > 60 && seen.size >= 4, `${seen.size} colors on ${S.buildings.length} houses`); if (buildDry) for (const b of buildDry().surround.buildings) assert.ok(b.colour);
 });
+
+test('no street in a made town is lined with conifers: people walk under street trees', async () => {
+  const { speciesOf } = await import('../src/species.js'); let n = 0;
+  for (let k = 1; k <= 12; k++) for (const t of townPlan(k).trees) if (t.street) { n++; assert.notEqual(speciesOf({ natural: 'tree', genus: t.g }), 'pine', `town ${k}: ${t.g}`); }
+  assert.ok(n > 2000, `${n}`);
+});
