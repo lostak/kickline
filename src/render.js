@@ -1,6 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import './litelight.js';
 import { TrafficView } from './trafficview.js';
+import { BirdView } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -1705,7 +1706,14 @@ export class Scene3D {
     this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))), this.camera.position, this.weather.rain); }
+  // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
+  setBirds(max) {
+    if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
+    const v = this.birds = new BirdView(max), L = this.L; lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
+  }
+  groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
+  drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
+  drawPeople(folk) { if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {

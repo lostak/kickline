@@ -42,6 +42,7 @@ import { planDownhill } from './net/downhill.js';
 import { edgeKey } from './net/own.js';
 import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
+import { Birds, birdMax, BIRDS } from './birds.js';
 import { footNet, pavement, People, bump } from './people.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint } from './dressing.js';
@@ -1170,6 +1171,18 @@ function waiting(geo) {
   const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop' && q.t !== 'path').map(footprint) });
   return { poles, free: (x, z) => !solid(x, z) };
 }
+// Pigeons: on open ground off the streets, up when somebody rides or drives at them (birds.js)
+let birds = null;
+function birdTick(dt) {
+  const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads) && (g.sessionT > 3 || !!birds);
+  if (birds && (birds.level !== L || !want)) { birds = null; scene.setBirds(0); } if (!want) return;
+  if (!birds) {
+    const near = { polys: (geo.buildings || []).map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.4 }))) }, solid = makeBlocker(near), wet = L.world.water;
+    birds = new Birds(L.world, { blocked: (x, z) => solid(x, z) || (wet ? wet(x, z) > -1 : false), count: BIRDS.flocks[settings.quality] || 2, seed: Math.floor(Math.random() * 1e6) + 1, focus: s.pos }); birds.level = L; scene.setBirds(birdMax(settings.quality)); return;
+  }
+  const who = [{ x: s.pos.x, z: s.pos.z, v: Math.hypot(s.vel.x, s.vel.z) }]; for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) who.push({ x: o.s.pos.x, z: o.s.pos.z, v: o.s.vel ? Math.hypot(o.s.vel.x, o.s.vel.z) : 0 }); for (const c of streetCars() || []) who.push({ x: c.x, z: c.z, v: c.v, car: true });
+  for (const F of birds.step(dt, s.pos, who)) { const d = Math.hypot(F.x - s.pos.x, F.z - s.pos.z); if (d < 26) sound.flutter(1 - d / 26); }
+}
 function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high); return; }
   const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
@@ -1979,7 +1992,7 @@ function frame(now) {
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
         if (level.world.water) wade();
       }
-      driveCars(dt, inp);
+      driveCars(dt, inp); birdTick(dt);
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
@@ -2001,6 +2014,7 @@ function frame(now) {
       if (story && story.on && story.tick(dt)) view = Object.assign(Object.create(s), { pos: { ...s.pos }, yaw: s.yaw });
       fiveTick(dt, view);
       if (!(story && story.on && story.camera(dt))) updatePlayCamera(dt, view, inp);
+      if (birds) scene.drawBirds(birds);
       updateHUD();
       if (tut && tut.tick(s)) tutDone();
       if (firstTip && g.time - g.tipT > TIP_SECS) tipOff();
@@ -2056,4 +2070,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { river, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
