@@ -64,7 +64,7 @@ import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings,
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
-import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase, carStand } from './streetscape.js';
 import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
@@ -1748,13 +1748,13 @@ export class Scene3D {
     const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const m = new THREE.Matrix4(), up = new THREE.Vector3(), ahead = new THREE.Vector3(), side = new THREE.Vector3(), k = new THREE.Vector3(), col = new THREE.Color();
     for (const list of quads) {
       if (!list.length) continue;
       const B = new THREE.InstancedMesh(g.body, paint, list.length), D = new THREE.InstancedMesh(g.dark, dark, list.length);
       list.forEach((c, i) => {
-        q.setFromAxisAngle(up, Math.atan2(c.dx, c.dz));
-        m.compose(new THREE.Vector3(c.x, w.height(c.x, c.z, true), c.z), q, new THREE.Vector3(c.wid, c.h, c.len));
+        const S = carStand(c, (x, z) => w.height(x, z, true)); up.fromArray(S.up); ahead.fromArray(S.ahead);
+        m.makeBasis(side.crossVectors(up, ahead).normalize(), up, ahead).scale(k.set(c.wid, c.h, c.len)).setPosition(c.x, S.y, c.z);
         B.setMatrixAt(i, m); D.setMatrixAt(i, m);
         B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, m: m.clone(), colour: c.colour });
       });

@@ -337,6 +337,13 @@ export function carFootprint(c) {
   return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([a, b]) => ({ x: c.x + c.dx * a + vx * b, z: c.z + c.dz * a + vz * b }));
 }
 
+/** How a parked car stands on its four wheels where the street goes up or falls to the side: { y (under its middle), ahead: [x, y, z], up: [x, y, z] }, unit vectors. height(x, z): the ground */
+export function carStand(c, height) {
+  const a = c.len * 0.29, b = c.wid * 0.42, vx = -c.dz, vz = c.dx, at = (s, t) => height(c.x + c.dx * s * a + vx * t * b, c.z + c.dz * s * a + vz * t * b), P = [at(1, 1), at(1, -1), at(-1, 1), at(-1, -1)];
+  const rise = (P[0] + P[1] - P[2] - P[3]) / (4 * a), lean = (P[0] + P[2] - P[1] - P[3]) / (4 * b), n = Math.hypot(1, rise, lean), l = Math.hypot(1, rise);
+  return { y: (P[0] + P[1] + P[2] + P[3]) / 4, ahead: [c.dx / l, rise / l, c.dz / l], up: [-(rise * c.dx + lean * vx) / n, 1 / n, -(rise * c.dz + lean * vz) / n] };
+}
+
 /**
  * Traffic control at junctions. Two major roads meeting: a signal on each approach, on a pole at the
  * right-hand corner with a mast arm over the lanes. North America, a side street meeting a major road:
