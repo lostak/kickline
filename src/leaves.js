@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 
 export const LEAF_PX = 256, LEAF_LEVELS = 9;          // the texture is two squares side by side: a leafy spray, a bough of needles
-export const SWAP = { low: 0, medium: 45, high: 70 };   // m: where the leaves begin
+export const SWAP = { low: 0, medium: 45, high: 58 };   // m: where the leaves begin
 export const NEAR_MAX = 220, REPICK = 5;                // trees with leaves at once; m the camera moves before they are chosen again
 export const GROW_MS = 900;
 // the bushes in planters and tubs (dressview.js draws the plain ones, and lists them): leaves grow over those close to you
@@ -108,7 +108,7 @@ export function plain(g, what = 0) { const n = g.attributes.position.count, f = 
 
 const M = 1.5 / LEAF_PX;
 // CORE: the crown behind the leaves, of its full size at most, and this far under them. A spray: at most this far out against those around it
-export const CORE = 0.68, SPRAY_OUT = 1.06, SPRAY_CLEAR = 0.15;
+export const CORE = 0.68, SPRAY_OUT = 1.02, SPRAY_CLEAR = 0.15;
 // where the sprays of a broad tree sit: which way (ways), how far out (tied), and near(d, of, n): what the n nearest to that way have, least first
 export const SPRAYS = 60;
 function sprays(far, cards, r) {
@@ -119,7 +119,7 @@ function sprays(far, cards, r) {
   const ways = Array.from({ length: cards }, (_, k) => { const y = 1 - (k + 0.5) / cards * 1.86, a = k * 2.39996 + r() * 0.25, q = Math.sqrt(1 - y * y); return [Math.cos(a) * q, y, Math.sin(a) * q]; });
   const out = ways.map((d, k) => reach(d) * (k % 3 ? 0.86 + 0.1 * r() : 0.98 + 0.1 * r()));
   const near = (d, of, n) => ways.map((e, j) => [d[0] * e[0] + d[1] * e[1] + d[2] * e[2], of[j]]).sort((p, q) => q[0] - p[0]).slice(0, n).map((e) => e[1]).sort((p, q) => p - q);
-  const tied = ways.map((d, k) => Math.min(out[k], near(d, out, 6)[3] * SPRAY_OUT));
+  const mean = (d, of) => near(d, of, 6).reduce((a, b) => a + b, 0) / 6, tie = (of) => ways.map((d, k) => Math.min(of[k], mean(d, of) * SPRAY_OUT)), tied = tie(tie(out));
   return { ways, tied, near };
 }
 // The whole tree from far off (and every one on Low): one closed skin round where its sprays reach, so it is the same tree
@@ -179,27 +179,30 @@ export function bushShape(cards = BUSH_CARDS) {
 // Every broad tree is one crown, instanced; what makes it an elm, a maple or a round linden is done to it on the way to
 // the screen, near and far alike (render.js foliageMaterial), by where it stands: spreading like a vase or drawn up to a
 // point, and boughs that bulge and hollows between them, which catch the light on their own. FORM.lump: the three waves
-// (how far in and out; along which way) that make them.
-export const FORM = { lump: [[0.2, 2.7, 1.5, -2.1], [0.19, -2.4, 3.3, 3.1], [0.13, 5.2, -4.4, 2.6]], vase: 0.5, point: 0.5, flat: 0.34, tall: 0.24, lit: 0.8 };
+// (how far in and out; along which way) that make them; most: a bough may reach out further than this, but only a third as much further.
+export const FORM = { lump: [[0.2, 2.7, 1.5, -2.1], [0.19, -2.4, 3.3, 3.1], [0.13, 5.2, -4.4, 2.6]], vase: 0.5, point: 0.5, flat: 0.34, tall: 0.24, lit: 0.8, most: 0.16 };
 const frac = (v) => v - Math.floor(v), step01 = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 // the same in script, for the tests: a point of the plain crown of the tree at (x, z) -> where it is drawn (crown space)
 export const formSeed = (x, z) => [frac(x * 0.137 + z * 0.311), frac(x * 0.271 - z * 0.173), frac(x * 0.093 + z * 0.219)];
+const bulge = (k) => Math.min(k, FORM.most + (k - FORM.most) / 3);
 export function formed([x, y, z], [a, b, c]) {
-  const F = FORM, k = 1 + F.lump.reduce((s, [h, u, v, w], i) => s + h * Math.sin(x * u + y * v + z * w + [a, b, c][i] * 6.2832), 0), vase = step01(0.45, 0.6, a), pt = step01(0.42, 0.3, a);
+  const F = FORM, l = Math.max(Math.hypot(x, y, z), 0.001), k = 1 + bulge(F.lump.reduce((s, [h, u, v, w], i) => s + h * Math.sin((x * u + y * v + z * w) / l + [a, b, c][i] * 6.2832), 0)), vase = step01(0.45, 0.6, a), pt = step01(0.42, 0.3, a);
   const wide = (1 - F.vase * vase * step01(0.5, -1, y)) * (1 - F.point * pt * step01(-0.3, 1, y)) * k * (1 + 0.5 * F.tall * (vase - pt)), up = (y + F.flat * step01(-0.25, -1, y) * (0.4 + 0.6 * c)) * (1 + F.tall * (pt - vase));
   return [x * wide, up * (1 + (k - 1) * 0.6), z * wide];
 }
 // ... which way the skin faces there, n: which way it did (kFormSkin below)
 export function formedSkin(n, p, s) {
-  const q = FORM.lump.map(([, u, v, w], i) => p[0] * u + p[1] * v + p[2] * w + s[i] * 6.2832), g = [1, 2, 3].map((k) => FORM.lump.reduce((t, l, i) => t + l[0] * l[k] * Math.cos(q[i]), 0)), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], k = 1 + FORM.lump.reduce((t, l, i) => t + l[0] * Math.sin(q[i]), 0);
-  const o = n.map((c, i) => c * Math.max(0.2, k + dot(p, g)) - g[i] * dot(p, n)), l = Math.hypot(...o); return o.map((c) => c / l);
+  const l = Math.hypot(...p), e = p.map((c) => c / l), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], q = FORM.lump.map(([, u, v, w], i) => e[0] * u + e[1] * v + e[2] * w + s[i] * 6.2832), G = [1, 2, 3].map((k) => FORM.lump.reduce((t, m, i) => t + m[0] * m[k] * Math.cos(q[i]), 0)), g = G.map((c, i) => c - e[i] * dot(e, G)), b = FORM.lump.reduce((t, m, i) => t + m[0] * Math.sin(q[i]), 0), k = 1 + bulge(b), soft = b > FORM.most ? 1 / 3 : 1;
+  const o = n.map((c, i) => c * k - g[i] * soft * dot(e, n)), r = Math.hypot(...o); return o.map((c) => c / r);
 }
 const n3 = (v) => v.toFixed(3);
 export const FORM_GLSL = `uniform float uForm;
-vec3 kLump(vec3 p, vec3 s) { return vec3(${FORM.lump.map(([, u, v, w], i) => `dot(p, vec3(${n3(u)}, ${n3(v)}, ${n3(w)})) + s.${'xyz'[i]} * 6.2832`).join(', ')}); }
+// (told by the way out from the middle alone: the crown behind the leaves bulges where they do)
+vec3 kLump(vec3 p, vec3 s) { p /= max(length(p), 0.001); return vec3(${FORM.lump.map(([, u, v, w], i) => `dot(p, vec3(${n3(u)}, ${n3(v)}, ${n3(w)})) + s.${'xyz'[i]} * 6.2832`).join(', ')}); }
 vec3 kSeed(vec2 q) { return fract(vec3(q.x * 0.137 + q.y * 0.311, q.x * 0.271 - q.y * 0.173, q.x * 0.093 + q.y * 0.219)); }
+float kBulge(float k) { return min(k, ${n3(FORM.most)} + (k - ${n3(FORM.most)}) / 3.0); }
 vec3 kFormed(vec3 p, vec3 s) {
-  float k = dot(sin(kLump(p, s)), vec3(${FORM.lump.map((l) => n3(l[0])).join(', ')})), vase = smoothstep(0.45, 0.6, s.x), pt = 1.0 - smoothstep(0.3, 0.42, s.x);
+  float k = kBulge(dot(sin(kLump(p, s)), vec3(${FORM.lump.map((l) => n3(l[0])).join(', ')}))), vase = smoothstep(0.45, 0.6, s.x), pt = 1.0 - smoothstep(0.3, 0.42, s.x);
   float wide = (1.0 - ${n3(FORM.vase)} * vase * (1.0 - smoothstep(-1.0, 0.5, p.y))) * (1.0 - ${n3(FORM.point)} * pt * smoothstep(-0.3, 1.0, p.y)) * (1.0 + k) * (1.0 + ${n3(FORM.tall * 0.5)} * (vase - pt));
   float up = (p.y + ${n3(FORM.flat)} * (1.0 - smoothstep(-1.0, -0.25, p.y)) * (0.4 + 0.6 * s.z)) * (1.0 + ${n3(FORM.tall)} * (pt - vase));
   return mix(p, vec3(p.x * wide, up * (1.0 + 0.6 * k), p.z * wide), uForm);
@@ -208,9 +211,9 @@ vec3 kFormed(vec3 p, vec3 s) {
 vec3 kPuffed(vec3 p, vec3 s, float k) { vec3 u = p / max(length(p), 0.001) * (${n3(PUFF)} * k * uForm); return kFormed(p - u, s) + u; }
 // how the skin really lies once it is in that form (kFormLight below is softer, for the light)
 vec3 kFormSkin(vec3 n, vec3 p, vec3 s) {
-  vec3 q = kLump(p, s), c = cos(q), g = ${FORM.lump.map(([h, u, v, w], i) => `c.${'xyz'[i]} * vec3(${n3(h * u)}, ${n3(h * v)}, ${n3(h * w)})`).join(' + ')};
-  float k = 1.0 + dot(sin(q), vec3(${FORM.lump.map((l) => n3(l[0])).join(', ')}));
-  return mix(n, normalize(n * max(0.2, k + dot(p, g)) - g * dot(p, n)), uForm);
+  vec3 e = p / max(length(p), 0.001), q = kLump(p, s), c = cos(q), g = ${FORM.lump.map(([h, u, v, w], i) => `c.${'xyz'[i]} * vec3(${n3(h * u)}, ${n3(h * v)}, ${n3(h * w)})`).join(' + ')};
+  g -= e * dot(e, g); float k = dot(sin(q), vec3(${FORM.lump.map((l) => n3(l[0])).join(', ')}));
+  return mix(n, normalize(n * (1.0 + kBulge(k)) - g * ((k > ${n3(FORM.most)} ? 0.333 : 1.0) * dot(e, n))), uForm);
 }
 vec3 kFormLight(vec3 n, vec3 p, vec3 s) { vec3 c = cos(kLump(p, s)); return normalize(n - uForm * ${n3(FORM.lit)} * (${FORM.lump.map(([h, u, v, w], i) => `c.${'xyz'[i]} * vec3(${n3(h * u)}, ${n3(h * v)}, ${n3(h * w)})`).join(' + ')})); }
 `;

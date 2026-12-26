@@ -655,12 +655,12 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         }` : ''} else {
         float kLeaf = kN3(vLeaf); kClump.xz = vec2(kLeaf);
         if (kFine > 0.0) { kClump.y = kN3(vLeaf * 2.9 + 13.0); kLeaf = mix(kLeaf, kLeaf * 0.55 + kClump.y * 0.45, kFine); }
-        float kNear = 1.0 - smoothstep(25.0, 60.0, kDist);      // up close: single leaf clusters
+        float kNear = 1.0 - smoothstep(35.0, 70.0, kDist);      // single leaf clusters
         if (kNear > 0.0) { float kOne = kN3(vLeaf * 6.1 + 29.0); kClump.z = mix(kLeaf, kOne, kNear); kLeaf = mix(kLeaf, kLeaf * 0.6 + (smoothstep(0.3, 0.7, kOne) * 0.7 + 0.15) * 0.4, kNear); }
-        float kGap = smoothstep(0.26, 0.68, kLeaf);
         // the outline is leaves too: toward the rim, where you look along the crown, there are gaps between them
         if (vRim < 0.55 && kFine > 0.0 && vRim < kFine * ${near ? 'min(1.0, 2.0 - 2.0 * vGrow) * ' : ''}0.6 * (0.92 - mix(kClump.y, kClump.z, 0.55))) discard;
-        diffuseColor.rgb *= (0.52 + 1.0 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
+        float kGap = smoothstep(0.26, 0.68, kLeaf);
+        diffuseColor.rgb *= (0.4 + 0.96 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
