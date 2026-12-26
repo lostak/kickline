@@ -738,6 +738,8 @@ const NIGHT_SKY_GLSL = `
 
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
+// the green of a tree, by its kind and its number
+const leafColor = (col, kind, h) => (kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06) : col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09));
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
 const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
@@ -1525,16 +1527,16 @@ export class Scene3D {
       this.L.add(new THREE.Mesh(roofGeometry(P.roofs), roofMat));
     }
     if (S.trees && S.trees.length) {
-      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), byKind = { broad: [], palm: [], pine: [] };
-      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z); byKind[treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, street(p.x, p.z))].push([p, h]); } }
-      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 5), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
+      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (this.settings.quality === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [] };      // (round: broad ones too far off to see more than a ball)
+      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, street(p.x, p.z)); byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h]); } }
+      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-      const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.palm.length + byKind.pine.length); let ti = 0;
+      const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length); let ti = 0;
       if (trunk.count) this.L.add(trunk);
-      for (const [kind, list] of Object.entries(byKind)) {
-        if (!list.length) continue;
-        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : kind === 'pine' ? plain(pineGeometry(true)) : plain(new THREE.IcosahedronGeometry(1, 0)),
-          kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, color: kind === 'pine' ? 0x2f4a30 : 0x4a7436, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
+      for (const [group, list] of Object.entries(byKind)) {
+        if (!list.length) continue; const kind = group === 'round' ? 'broad' : group;
+        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : group === 'round' ? plain(new THREE.IcosahedronGeometry(1, 0)) : farCrown(kind),
+          kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
         list.forEach(([p, h], i) => {
           const k = p.k, y0 = gy(p.x, p.z);
           if (kind === 'broad') {
@@ -1545,7 +1547,7 @@ export class Scene3D {
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem / 2, p.z), q, new THREE.Vector3(0.7, sh.stem / 3, 0.7)); trunk.setMatrixAt(ti++, m);
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem, p.z), q, new THREE.Vector3(sh.w, sh.hh, sh.w)); crown.setMatrixAt(i, m);
           }
-          if (kind === 'palm') col.setHSL(0.26, 0.4, 0.32); else col.setHSL(0.27 + (k - 1) * 0.05, 0.45, (kind === 'pine' ? 0.4 : 0.28) + (k - 0.7) * 0.08);
+          leafColor(col, kind, h);      // (the green of the trees close by)
           crown.setColorAt(i, col);
         });
         this.L.add(crown);
@@ -1602,9 +1604,7 @@ export class Scene3D {
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);
       m.compose(new THREE.Vector3(t.x + top.x, y + top.y, t.z + top.z), qy, new THREE.Vector3(S.w, S.hh, S.w));
-      if (kind === 'palm') col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08);
-      else if (kind === 'pine') col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06);
-      else col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09);
+      leafColor(col, kind, h);
     }).receiveShadow = ring === 0;
     // the ones near you wear leaves: at once if those have been painted, else a little a frame once you are in (growLeaves)
     if (!SWAP[this.settings.quality]) return;

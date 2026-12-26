@@ -11,6 +11,7 @@ import { SIDEWALK_W } from './streets.js';
 import { wash, washWide, box, wedge } from './world.js';
 import { hash, rect, sheet } from './hilltown.js';
 import { collapse, turns } from './wfc.js';
+import { farWoods, fieldsOf } from './farwoods.js';
 import { bigThing, townGreens, onIt } from './towngreens.js';
 import { townWays, homeDrives, lotCars, bays, toWay, LOT } from './townways.js';
 
@@ -172,10 +173,12 @@ function elements(plan, frame) {
 // Past the edge: the land rolls a little, with more houses, and hills behind them (madeland.js)
 const wave = (x, z) => Math.sin(x / 103 + 0.4) * Math.sin(z / 89) + 0.4 * Math.sin(x / 47 - z / 61);
 export const newFar = (x, z) => { const t = Math.max(0, Math.min(1, (Math.hypot(x, z) - NEW.radius) / 240)); return t * t * (3 - 2 * t) * 2.4 * wave(x, z); };
+// the roads that go on past the edge, as far as they are painted: [[a, b]]
+const roadsOut = (plan, R) => [[{ x: mid(plan.grid.column), z: -NEW.radius }, { x: mid(plan.grid.column), z: -R }], [{ x: mid(plan.grid.column), z: NEW.radius }, { x: mid(plan.grid.column), z: R }], ...plan.roads.flatMap((q) => [q.pts[0], q.pts.at(-1)].flatMap((p) => { const L = Math.hypot(p.x, p.z), down = Math.abs(q.pts[0].x - q.pts.at(-1).x) < 0.01; return L > NEW.radius - 8 && !(down && Math.abs(p.x - mid(plan.grid.column)) < 1) ? [[p, down ? { x: p.x, z: p.z + Math.sign(p.z) * (520 - L * 0.5) } : { x: p.x + Math.sign(p.x) * (520 - L * 0.5), z: p.z }]] : []; }))];
 function farHouses(plan, R) {
-  const r = rng(plan.n * 13 + 3), out = [], trees = []; let id = 8700000;
+  const r = rng(plan.n * 13 + 3), out = []; let id = 8700000;
   for (let i = 0; i < 1400 && out.length < 260; i++) { const a = r() * 6.283, d = NEW.radius + 22 + (R * 0.7 - NEW.radius) * Math.sqrt(r()) * r(), x = Math.round(Math.cos(a) * d / 23) * 23, z = Math.round(Math.sin(a) * d / 23) * 23, w = 9 + 4 * r(), l = 9 + 6 * r(), pts = rect(x - w / 2, x + w / 2, z - l / 2, z + l / 2); if (Math.hypot(x, z) + 16 > R || pts.some((p) => Math.hypot(p.x, p.z) < NEW.radius + 8) || Math.abs(x - mid(plan.grid.column)) < 16 || out.some((q) => Math.abs(q.cx - x) < 20 && Math.abs(q.cz - z) < 20)) continue; const h = 3.8 + 3.4 * Math.floor(r() * 2); const colour = plan.look.house[Math.floor(r() * plan.look.house.length)]; out.push({ id: id++, pts, h, h0: 0, own: true, colour, cx: x, cz: z, tags: { building: 'house', 'building:colour': colour, 'roof:shape': 'gabled', height: String(h) } }); }
-  return { buildings: out, trees };
+  const roads = roadsOut(plan, R); return { buildings: out, trees: farWoods({ n: plan.n, look: plan.look.id, near: NEW.radius, R, houses: out, fields: fieldsOf(plan.n, hash), roads }), roads };
 }
 
 // ---- the pictures of the ground ----
@@ -191,8 +194,8 @@ function paint(plan, canvas, n = 2048) {
 }
 function paintFar(plan, far, canvas, R, n = 1024) {
   const S = sheet(R + 4, n, canvas), { g, poly, line } = S; g.fillStyle = plan.look.ground; g.fillRect(0, 0, n, n); S.blobs(1300, 12, 60, GREENS, 5 + plan.n);
-  for (let i = 0; i < 26; i++) { const a = hash(i, plan.n) * 6.283, d = 520 + 700 * hash(i, 3), x = Math.cos(a) * d, z = Math.sin(a) * d, w = 60 + 90 * hash(i, 9); poly(rect(x - w, x + w, z - w * 0.7, z + w * 0.7), ['rgba(150,142,84,.45)', 'rgba(96,116,56,.5)', 'rgba(172,158,104,.4)'][i % 3]); }      // (fields)
-  line([{ x: mid(plan.grid.column), z: -R }, { x: mid(plan.grid.column), z: R }], 12, '#5b5955'); for (const q of plan.roads) for (const p of [q.pts[0], q.pts.at(-1)]) if (Math.hypot(p.x, p.z) > NEW.radius - 8) { const L = Math.hypot(p.x, p.z), down = Math.abs(q.pts[0].x - q.pts.at(-1).x) < 0.01; line([p, down ? { x: p.x, z: p.z + Math.sign(p.z) * (520 - L * 0.5) } : { x: p.x + Math.sign(p.x) * (520 - L * 0.5), z: p.z }], 7, '#66635d'); }
+  for (const f of fieldsOf(plan.n, hash)) poly(rect(f.x - f.w, f.x + f.w, f.z - f.d, f.z + f.d), ['rgba(150,142,84,.45)', 'rgba(96,116,56,.5)', 'rgba(172,158,104,.4)'][f.i % 3]);
+  line([{ x: mid(plan.grid.column), z: -R }, { x: mid(plan.grid.column), z: R }], 12, '#5b5955'); for (const q of far.roads.slice(2)) line(q, 7, '#66635d');
   for (const b of far.buildings) { poly(rect(b.cx - 11, b.cx + 11, b.cz - 11, b.cz + 11), 'rgba(110,130,66,.6)'); poly(b.pts, '#7d7268'); }
   return S.imagery;
 }
@@ -208,6 +211,6 @@ export const buildNew = (n) => ({ canvas = null, far = NEW.far, pixels = 2048 } 
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farHouses(plan, far);
   return {
     ...lvl, trees, signs: [], dressing, name: plan.name, notes: [blurb], imagery: canvas ? paint(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'none', clear: 1.3, course: { plan: () => ditchRace(plan), words: 'along the ditch, under the bridges' },
-    surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintFar(plan, out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
+    surround: { R: far, buildings: out.buildings, trees: out.trees, roads: out.roads, imagery: canvas ? paintFar(plan, out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 };
