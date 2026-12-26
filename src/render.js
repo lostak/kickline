@@ -34,6 +34,7 @@ import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
 import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
+import { elbowRoom, easeRoom } from './elbowroom.js';
 import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
@@ -3187,11 +3188,14 @@ export function buildSkater(look = {}) {
   const HAND_UP = 1.36 + 0.62;          // m from the soles to a hand held straight up
   const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
+  const roomAt = { x: 0, z: 0 }, roomTo = { x: 0, z: 0 };
   function update(s, dt, world) {
     root.position.set(s.pos.x, s.pos.y, s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
     const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind && !s.walk ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
+    // beside a wall the rider stands off it as far as the arms and the board reach (elbowroom.js)
+    if (world.height) { easeRoom(roomAt, elbowRoom(world, s, n.y, roomTo), dt); root.position.x += roomAt.x; root.position.z += roomAt.z; }
     // the board tips onto the surface through a follower with capped speed and acceleration: a ramp
     // is met in one smooth motion, and a one-frame kink in the ground (a ledge edge) barely shows
     const ns = followTilt(tiltSm, n, dt, s.grounded || s.wallride);
