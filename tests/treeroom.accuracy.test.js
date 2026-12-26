@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { settleTrees, CURB_OFF } from '../src/treeroom.js';
+import { settleTrees, CURB_OFF, BEHIND } from '../src/treeroom.js';
 import { unpackPlace } from '../src/baked.js';
 import { ringOf } from '../src/geodata.js';
 import { pointInPoly } from '../src/geo.js';
@@ -24,6 +24,11 @@ test('gone: in the middle of a street, in a house, or where the other side of th
 test('near a crossing it ends up off both streets', () => {
   const X = [...R, { hw: 3, pts: [{ x: 0, z: -80 }, { x: 0, z: 80 }] }];
   for (const [x, z] of [[2.5, 3.6], [-2.9, 3], [2, -3.8]]) { const t = settle(x, z, X); assert.ok(t && Math.abs(t.z) >= 4 + CURB_OFF - 0.03 && Math.abs(t.x) >= 3 + CURB_OFF - 0.03, `${x}, ${z}: ${t && t.x}, ${t && t.z}`); }
+});
+
+test('not in a curb ramp or a drive: behind the sidewalk there', () => {
+  const ramp = { pts: [{ x: 8, z: 4 }, { x: 12, z: 4 }, { x: 12, z: 6.2 }, { x: 8, z: 6.2 }], curb: { x: 8, z: 4, dx: 1, dz: 0, nx: 0, nz: 1 } }, at = (x, z, hit = none) => settleTrees([{ x, z }], R, hit, [ramp])[0];
+  for (const z of [2, 4.7, 6]) assert.ok(Math.abs(at(10, z).z - (4 + BEHIND)) < 0.01); assert.ok(Math.abs(at(14, 2).z - (4 + CURB_OFF)) < 0.02, 'beside it at the curb'); assert.equal(at(10, 7.5).z, 7.5); assert.equal(at(10, 5, (x, z) => z > 6.5), undefined);
 });
 
 test('real places: nearly all of the trees are kept, none stands on a street or in a house', () => {

@@ -212,7 +212,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   for (const q of traffic.signals) post(q.x, q.z, 6);
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
   const bHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
-  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, bHit));
+  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, bHit, streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon),
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
