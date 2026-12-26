@@ -1,7 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import './litelight.js';
 import { TrafficView } from './trafficview.js';
-import { BirdView } from './birdview.js';
+import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -52,7 +52,7 @@ import { skyProbe, withPlain } from './skyprobe.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
-import { powerLines } from './powerlines.js';
+import { powerLines, perchRows } from './powerlines.js';
 import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { plainShadows } from './penumbra.js';
@@ -777,7 +777,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.wires = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
@@ -2598,7 +2598,8 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
-    if (this.wires && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = wireMesh(this.wires, this.settings.quality === 'low' ? 4 : 6); this.wires = null; if (L) this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); }
+    if (this.wires && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = wireMesh(this.wires, this.settings.quality === 'low' ? 4 : 6), rows = perchRows(this.wires), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
+    if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const L = this.L, v = new Brackets(this.ledges, trimMaterial(), this.settings.quality); this.ledges = null; if (!L) return; lampAll(v.mesh); this.compileLate([v.mesh]).then(() => { if (this.L === L) { L.add(v.mesh); this.brackets = v; } });
     }

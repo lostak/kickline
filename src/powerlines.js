@@ -52,3 +52,15 @@ export function powerLines({ lamps = [], buildings = [], roads = [], climate = '
 }
 /** Points along a wire from a to b ({ x, y, z }), n pieces, hanging `sag` m through in the middle */
 export const hang = (a, b, sag, n = 6) => Array.from({ length: n + 1 }, (_, k) => { const t = k / n; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t - 4 * sag * t * (1 - t), z: a.z + (b.z - a.z) * t }; });
+
+/** Birds on the wires: a row of them here and there, close together, most looking the same way. wires: powerview.js wiresOf's.
+ *  Returns rows: [{ x, z (their middle), birds: [{ x, y, z, yaw, nod }] }] */
+export const PERCH = { rows: 0.09, each: [4, 9], gap: 0.17, show: 2, reach: 75 };      // share of the long thin wires that have a row; birds in one; m between two; how many rows are drawn at once; m
+export function perchRows(wires) {
+  const rows = []; wires.forEach((w, i) => {
+    const l = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z), id = Math.round(w.a.x * 7 + w.a.z * 13) * 31 + i; if (l < 22 || w.r > 0.02 || w.a.y < w.b.y - 6 || pick(id, 71) >= PERCH.rows) return;
+    const n = Math.round(PERCH.each[0] + pick(id, 72) * (PERCH.each[1] - PERCH.each[0])), way = pick(id, 73) < 0.5 ? 1 : -1, birds = []; let s = l * (0.2 + 0.45 * pick(id, 74));
+    for (let k = 0; k < n && s < l - 2; k++) { const t = s / l, turn = pick(id + k * 17, 75) < 0.82 ? way : -way; birds.push({ x: w.a.x + (w.b.x - w.a.x) * t, y: w.a.y + (w.b.y - w.a.y) * t - 4 * w.sag * t * (1 - t) + w.r, z: w.a.z + (w.b.z - w.a.z) * t, yaw: Math.atan2(turn * (w.b.z - w.a.z), -turn * (w.b.x - w.a.x)) + 0.5 * (pick(id + k * 17, 76) - 0.5), nod: pick(id + k * 17, 77) < 0.2 ? 0.35 : 0 }); s += PERCH.gap * (1 + 2.2 * pick(id + k * 17, 78) ** 3); }
+    const m = birds[birds.length >> 1]; rows.push({ x: m.x, z: m.z, birds });
+  }); return rows;
+}

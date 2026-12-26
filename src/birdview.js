@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { loft } from './rider.js';
 import { soarAt, soarReach } from './soar.js';
+import { PERCH } from './powerlines.js';
 
 const SIZE = 1.18;            // (a little bigger than life, or nobody sees them)
 // most are grey; some dark, some nearly white, some rust
@@ -57,6 +58,19 @@ export function drawSoarers(S, base) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), k = new THREE.Vector3(S.size, S.size, S.size), c = new THREE.Color(...S.coat); for (let i = 0; i < S.n; i++) mesh.setColorAt(i, c);
   const tick = (t) => { for (let i = 0; i < S.n; i++) { const b = soarAt(S, i, t); mesh.setMatrixAt(i, m.compose(p.set(b.x, base + b.y, b.z), q.setFromEuler(e.set(0, b.yaw, -b.bank)), k)); fly.setXYZW(i, b.flap, 1, 0, b.beat); } mesh.instanceMatrix.needsUpdate = fly.needsUpdate = true; };
   tick(0); mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(S.x, base + (S.y[0] + S.y[1]) / 2, S.z), soarReach(S) + 10); return { mesh, tick };
+}
+/** Small dark birds in rows on the power lines (powerlines.js perchRows): only the rows nearest to you are there */
+export class Perched {
+  constructor(rows) {
+    this.rows = rows; const max = PERCH.show * PERCH.each[1], g = birdGeometry(); this.fly = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); g.setAttribute('aFly', this.fly); this.at = null;
+    this.mesh = new THREE.InstancedMesh(g, birdMaterial(), max); this.mesh.name = 'perched'; this.mesh.frustumCulled = false; const c = new THREE.Color(0.3, 0.29, 0.34); for (let i = 0; i < max; i++) this.mesh.setColorAt(i, c); this.mesh.count = 0;
+  }
+  update(x, z) {
+    if (this.at && Math.hypot(x - this.at[0], z - this.at[1]) < 4) return; this.at = [x, z]; const d = (r) => Math.hypot(r.x - x, r.z - z), L = this.rows.filter((r) => d(r) < PERCH.reach).sort((a, b) => d(a) - d(b)).slice(0, PERCH.show); let n = 0;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), k = new THREE.Vector3(0.86, 0.86, 0.86);
+    for (const r of L) for (const b of r.birds) { this.mesh.setMatrixAt(n, m.compose(p.set(b.x, b.y, b.z), q.setFromAxisAngle(up, b.yaw), k)); this.fly.setXYZW(n++, 0, 0, b.nod, 0); }
+    this.mesh.count = n; this.mesh.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = this.fly.needsUpdate = true;
+  }
 }
 export class BirdView {
   constructor(max) {

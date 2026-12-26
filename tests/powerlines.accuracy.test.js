@@ -2,10 +2,11 @@
 // houses and high enough over the street.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { powerLines, POLE, WIRES, sagOf, hang } from '../src/powerlines.js';
+import { powerLines, POLE, WIRES, sagOf, hang, perchRows, PERCH } from '../src/powerlines.js';
 import { wiresOf, wireGeometry, poleShape, ROOM } from '../src/powerview.js';
 import { streetLamps, junctions } from '../src/streetscape.js';
 import { newTrim } from '../src/trim.js';
+import { Perched } from '../src/birdview.js';
 
 const rect = (x, z, w, d) => [{ x: x - w / 2, z: z - d / 2 }, { x: x + w / 2, z: z - d / 2 }, { x: x + w / 2, z: z + d / 2 }, { x: x - w / 2, z: z + d / 2 }];
 // a small town: streets every 70 m both ways, a house every 18 m along each
@@ -49,4 +50,13 @@ test('a town of them is a light thing to draw', () => {
   for (let i = 0; i < g.attributes.aDir.count; i += 7) assert.ok(Math.abs(Math.hypot(g.attributes.aDir.getX(i), g.attributes.aDir.getY(i), g.attributes.aDir.getZ(i)) - 1) < 1e-5);
   const S = newTrim(); poleShape(S, { x: 5, z: 9, ax: 1, az: 0, can: true }, 2, { h: 6.3, out: 1.6 }); assert.ok(S.idx.length / 3 <= 160, String(S.idx.length / 3)); const y = S.pos.filter((_, i) => i % 3 === 1); assert.ok(Math.abs(Math.max(...y) - (2 + POLE.h)) < 0.05 && Math.min(...y) < 2); assert.ok(S.pos.every(Number.isFinite));
   const L = newTrim(); poleShape(L, { x: 5, z: 9, ax: 1, az: 0, can: true }, 2, { h: 6.3, out: 1.6 }, true); assert.ok(L.idx.length / 3 < 80, String(L.idx.length / 3));
+});
+
+test('birds sit in rows on the thin wires, feet on them, looking across, the same ones for everybody', () => {
+  const wires = wiresOf(W, () => 0, () => 0), R = perchRows(wires); assert.ok(R.length >= 3 && R.length < wires.length * 0.15, `${R.length} rows on ${wires.length} wires`); assert.deepEqual(perchRows(wires), R);
+  for (const r of R) {
+    assert.ok(r.birds.length >= 3 && r.birds.length <= PERCH.each[1]); const w = wires.find((q) => r.birds.every((b) => { const l = Math.hypot(q.b.x - q.a.x, q.b.z - q.a.z), t = Math.hypot(b.x - q.a.x, b.z - q.a.z) / l, p = hang(q.a, q.b, q.sag, 1000)[Math.round(t * 1000)]; return p && Math.hypot(p.x - b.x, p.z - b.z) < 0.05 && Math.abs(p.y + q.r - b.y) < 0.01; })); assert.ok(w && w.r < 0.02, 'all on one wire');
+    const l = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z); r.birds.forEach((b, i) => { const along = Math.abs(Math.sin(b.yaw) * (w.b.x - w.a.x) + Math.cos(b.yaw) * (w.b.z - w.a.z)) / l; assert.ok(along < 0.3, `looks across: ${along}`); if (i) { const d = Math.hypot(b.x - r.birds[i - 1].x, b.z - r.birds[i - 1].z); assert.ok(d > 0.16 && d < 0.6, String(d)); } });
+  }
+  const v = new Perched(R); v.update(R[0].x, R[0].z); assert.ok(v.mesh.count >= R[0].birds.length && v.mesh.count <= PERCH.show * PERCH.each[1]); v.update(5000, 0); assert.equal(v.mesh.count, 0);
 });
