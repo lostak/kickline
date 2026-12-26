@@ -116,7 +116,7 @@ try {
   // Some 60 to 100 texels of the million, along edges, have always come out one way or the other; Dec 25 2026 two of them
   // were in this picture for the first time, on a post of a bus shelter)
   assert.ok(r.slid.px <= 8 && r.slid.max < 40, `the swapped-in shadows match a full shadow pass ${JSON.stringify(r.slid)}`);      // (of 129,600: a few on the edge of a shadow round the other way; a slice left out is hundreds, and dark)
-  assert.ok(r.sun.px <= 4, `also when the sun moved ${JSON.stringify(r.sun)}`);
+  assert.ok(r.sun.px <= 8 && r.sun.max < 40, `also when the sun moved ${JSON.stringify(r.sun)}`);
   assert.equal(r.teleport, 1, 'a teleport redraws at once');
   assert.equal(r.enabledAfter, true);
   }
