@@ -282,11 +282,13 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(total <= 250 * 1048576, `${(total / 1048576).toFixed(1)} MB`);
   const has = new Set(files.map((f) => f.path));
   // the code goes without its comments, and with everything else: each file still reads as JavaScript, and nothing but comments is gone from it
-  assert.equal(bare('a(); // stays\n  // goes\n/** goes\n * too */\nconst u = "https://x"; \n//goes\nb();      // goes\nc(`x;  // ${"stays"}`);      // it\'s staying'), 'a(); // stays\nconst u = "https://x"; \nb();\nc(`x;  // ${"stays"}`);      // it\'s staying');
-  const code = files.filter((f) => /^src\/.*\.js$/.test(f.path)).map((f) => f.path); assert.ok(code.length > 150); const check = `const vm = require('node:vm'), fs = require('node:fs'); for (const f of JSON.parse(fs.readFileSync(0, 'utf8'))) { try { new vm.SourceTextModule(fs.readFileSync(f, 'utf8')); } catch (e) { console.log(f, e.message); } }`;
-  assert.equal(execFileSync(process.execPath, ['--no-warnings', '--experimental-vm-modules', '-e', check], { input: JSON.stringify(code.map((f) => join(out, f))), encoding: 'utf8' }), '');
-  const comment = (t) => t.replace(/^\s*\/\*\*[\s\S]*?\*\//gm, '').replace(/^\s*\/\/.*$/gm, '').trim() === '';
-  for (const f of code) { const mine = readFileSync(new URL('../' + f, import.meta.url), 'utf8').split(/\r?\n/); let at = 0; for (const line of readFileSync(join(out, f), 'utf8').split(/\r?\n/)) { const from = at; while (at < mine.length && mine[at] !== line && !(line && mine[at].startsWith(line) && /^\s{2,}\/\//.test(mine[at].slice(line.length)))) at++; assert.ok(at < mine.length || !line, `${f}: ${line.slice(0, 80)}`); assert.ok(comment(mine.slice(from, at).join('\n')), `${f}: gone from ${mine.slice(from, at).join(' ').slice(0, 120)}`); at++; } }
+  assert.equal(bare('a(); // goes\n  // goes\n/** goes\n * too */\nconst u = "https://x"; \n    b(6 / 2, /[/*]"\\/\\//g, 1 / 3);      // it\'s going\nc(`x;  // ${"stays" + { k: `\n    ${1} // too` }.k}`); /* goes */ d();\n'), 'a();\nconst u = "https://x"; \nb(6 / 2, /[/*]"\\/\\//g, 1 / 3);\nc(`x;  // ${"stays" + { k: `\n    ${1} // too` }.k}`);  d();\n');
+  const code = files.filter((f) => /^src\/.*\.js$/.test(f.path)).map((f) => f.path); assert.ok(code.length > 150);
+  // both versions of every file, read by the JavaScript reader that is in node itself: the same program, to the last letter of its texts
+  const check = `const { parse } = require('internal/deps/acorn/acorn/dist/acorn'), fs = require('fs'), read = (f) => JSON.stringify(parse(fs.readFileSync(f, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' }), (k, v) => (k === 'start' || k === 'end' ? undefined : typeof v === 'bigint' ? String(v) : v));
+    for (const [a, b] of JSON.parse(fs.readFileSync(0, 'utf8'))) { try { if (read(a) !== read(b)) console.log(b, 'is another program now'); } catch (e) { console.log(b, e.message); } }`;
+  assert.equal(execFileSync(process.execPath, ['--no-warnings', '--expose-internals', '-e', check], { input: JSON.stringify(code.map((f) => [fileURLToPath(new URL('../' + f, import.meta.url)), join(out, f)])), encoding: 'utf8' }), '');
+  const bytes = (dir) => code.reduce((n, f) => n + statSync(join(dir, f)).size, 0), mine = bytes(fileURLToPath(new URL('..', import.meta.url))), theirs = bytes(out); assert.ok(theirs < mine * 0.84, `${(theirs / mine).toFixed(2)} of the code goes out`);
   for (const f of ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/supabase.js', 'vendor/fonts/fonts.css', 'build.json', 'data/parks.json']) assert.ok(has.has(f), f);
   for (const f of ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/maplibre-LICENSE.txt']) assert.ok(has.has(f), 'the globe: ' + f);
   assert.ok(!has.has('sw.js'), 'no service worker');
@@ -302,10 +304,11 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(graph.length > 30, 'walked the real graph');
   const size = (p) => statSync(join(out, p)).size;
   const fonts = files.filter((f) => f.path.startsWith('vendor/fonts/')).reduce((n, f) => n + f.size, 0);
-  const bakes = files.filter((f) => f.path.startsWith('data/places/')).map((f) => f.size);
-  const photos = files.filter((f) => f.path.startsWith('data/imagery/')).map((f) => f.size);
+  // (a park's own bake with its own photo. Only the build on main has the photos: elsewhere the biggest is counted in, so a pull request is stopped, not main)
+  const name = (f) => f.path.split('/').pop().replace(/\.\w+$/, ''), photos = new Map([['macba', 1778585]]); for (const f of files) if (f.path.startsWith('data/imagery/')) photos.set(name(f), Math.max(f.size, photos.get(name(f)) || 0));
+  const park = Math.max(...files.filter((f) => f.path.startsWith('data/places/')).map((f) => f.size + (photos.get(name(f)) || 0)));
   const code1 = new Set([...graph, 'index.html', 'vendor/three.module.min.js', 'vendor/supabase.js']);      // (each file once: three is in the graph as well)
-  const first = [...code1].reduce((n, f) => n + size(f), 0) + fonts + Math.max(0, ...bakes) + Math.max(0, ...photos);
+  const first = [...code1].reduce((n, f) => n + size(f), 0) + fonts + park;
   assert.ok(first < 20 * 1048576, `first download ${(first / 1048576).toFixed(2)} MB`);
   assert.ok(first < 5.4 * 1048576, `kept lean: ${(first / 1048576).toFixed(2)} MB (budget 5.4 MB of the 20)`);
 });
