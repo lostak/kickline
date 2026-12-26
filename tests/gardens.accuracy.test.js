@@ -30,7 +30,7 @@ const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner', 'ballard
 test('every kind of place has its yards, and they turn up on real streets', () => {
   assert.deepEqual(Object.keys(YARDS).sort(), Object.keys(BUILT).sort());
   for (const y of Object.values(YARDS)) { let last = 0; for (const [k, s] of y.line) { assert.ok(KIT[k].yard && s > last && s <= 1); last = s; } }
-  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed' && !q.rear && !q.plain).length, plain = L.yards.filter((q) => q.plain); assert.ok(n > 60 && n <= 178, `${id}: ${n}`); assert.ok(plain.length <= 140 && plain.every((q) => q.t === 'path'), `${id}: ${plain.length}`); }      // (flower beds, the slabs at back doors and the paths of the houses further off are counted on their own)
+  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed' && !q.rear && !q.plain && !q.more).length, more = L.yards.filter((q) => q.more), plain = L.yards.filter((q) => q.plain); assert.ok(n > 60 && n <= 178, `${id}: ${n}`); assert.ok(more.length <= 45 && more.every((q) => q.t === 'porch' || q.t === 'stoop'), `${id}: ${more.length} more front doors`); assert.ok(plain.length <= 140 && plain.every((q) => q.t === 'path'), `${id}: ${plain.length}`); }      // (flower beds, the slabs at back doors and the paths of the houses further off are counted on their own)
   const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
   // no picket fences in Tokyo or Bristol, and porches only where houses have them
   for (const [id, L] of PLACES) assert.equal(L.yards.some((q) => q.t === 'porch'), !['deanlane', 'komazawa'].includes(id), id);

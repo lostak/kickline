@@ -107,8 +107,8 @@ export class Shape {
 export function plain(g, what = 0) { const n = g.attributes.position.count, f = new Float32Array(n * 3); for (let i = 0; i < n; i++) f[i * 3 + 2] = what; g.setAttribute('aFol', new THREE.BufferAttribute(f, 3)); return g; }
 
 const M = 1.5 / LEAF_PX;
-// CORE: the crown behind the leaves, of its full size at most, and this far under them. A spray: at most this far out against those around it
-export const CORE = 0.68, SPRAY_OUT = 1.02, SPRAY_CLEAR = 0.15;
+// CORE: the crown behind the leaves, of its full size at most, and this far under them. A spray: at most this far out against those around it, and no corner of it further over them than SPRAY_RISE
+export const CORE = 0.68, SPRAY_OUT = 1.02, SPRAY_CLEAR = 0.15, SPRAY_RISE = 0.18;
 // where the sprays of a broad tree sit: which way (ways), how far out (tied), and near(d, of, n): what the n nearest to that way have, least first
 export const SPRAYS = 60;
 function sprays(far, cards, r) {
@@ -145,6 +145,8 @@ export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
     const f = [d[0] + (r() - 0.5) * 0.7, d[1] * 0.85 + 0.2 + (r() - 0.5) * 0.5, d[2] + (r() - 0.5) * 0.7], l = Math.hypot(...f); for (let i = 0; i < 3; i++) f[i] /= l;
     let x = [f[2], 0, -f[0]]; const xl = Math.hypot(...x) || 1; x = x.map((v) => v / xl); const z = [f[1] * x[2] - f[2] * x[1], f[2] * x[0] - f[0] * x[2], f[0] * x[1] - f[1] * x[0]], t = r() * 6.28, h = (0.31 + 0.08 * r()) * Math.max(1, R / 0.85), co = Math.cos(t) * h, si = Math.sin(t) * h;
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [0, 1, 2].map((n) => x[n] * (i * co - j * si) + z[n] * (i * si + j * co)));
+    // (a flat sheet stands off a round crown like a wing where it faces sideways: its corners bend in to the sprays about them)
+    for (const o of corners) { const p = o.map((v, i) => v + c[i]), m = Math.hypot(...p), n = near(p.map((v) => v / m), tied, 4), most = (n[0] + n[1] + n[2] + n[3]) / 4 + SPRAY_RISE; if (m > most) for (let i = 0; i < 3; i++) o[i] = p[i] * most / m - c[i]; }
     s.card(c, corners, [[M, M * 2], [0.5 - M, M * 2], [0.5 - M, 1 - M * 2], [M, 1 - M * 2]], (p) => [p[0], p[1] + 0.25, p[2]]);
   }
   // the fork of the trunk and the limbs under the leaves

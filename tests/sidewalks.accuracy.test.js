@@ -1,7 +1,7 @@
 // Sidewalks along real roads (src/streets.js) and the trees read from the photo around them (place.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H, RAMP_LIP, FLARE } from '../src/streets.js';
+import { buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H, RAMP_LIP, SLOPE, FLARE } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
 import { World, featureHeight } from '../src/world.js';
 import { canopyTrees } from '../src/place.js';
@@ -163,7 +163,7 @@ test('curb ramps and driveways are solid to ride but invisible to the ground mes
   ];
   const st = buildStreets({ around, frame, radius: 200 });
   const ramps = st.features.filter((f) => f.type === 'turned');
-  assert.equal(ramps.length, 8);
+  assert.equal(ramps.length, 8 + st.solids.filter((q) => q.kind === 'slope').length);      // (and where a sidewalk ends at the rim of the world it slopes down)
   assert.ok(ramps.every((f) => f.street));
   const w = new World([], { extra: st.features, size: 200, round: true });
   const r = st.solids.find((s) => s.kind === 'ramp');
@@ -190,5 +190,17 @@ test('a curb ramp has flared sides where the sidewalk goes on: drawn and rolled 
     // and rolls onto it from the sidewalk without a drop
     const ux = (foot.x - front.x) / FLARE, uz = (foot.z - front.z) / FLARE, mx = (front.x * 3 + back.x) / 4, mz = (front.z * 3 + back.z) / 4;
     const y0 = w.height(mx - ux * 0.02, mz - uz * 0.02), y1 = w.height(mx + ux * 0.02, mz + uz * 0.02); assert.ok(Math.abs(y0 - y1) < 0.01, `${y0} ${y1}`);
+  }
+});
+
+test('a sidewalk that ends without a crossing slopes down to the street, both to ride and to see; none where it goes on', () => {
+  // a side street without sidewalks of its own meets a street that has them, and a house of the park's stands on one
+  const around = [way(1, { highway: 'residential' }, [[-150, 0], [0, 0], [150, 0]]), way(2, { highway: 'service' }, [[0, 0], [0, 150]])];
+  const st = buildStreets({ around, frame, radius: 200 }), w = new World([], { extra: st.features, size: 200, round: true }), slopes = st.solids.filter((s) => s.kind === 'slope'), slabs = st.solids.filter((s) => s.kind === 'sidewalk'); assert.ok(slopes.length >= 2, `${slopes.length}`);
+  for (const { pts, hs } of slopes) {
+    assert.ok(hs[0] === hs[3] && hs[1] === hs[2] && Math.min(...hs) === RAMP_LIP && Math.max(...hs) === CURB_H, JSON.stringify(hs)); const long = Math.hypot(pts[1].x - pts[0].x, pts[1].z - pts[0].z); assert.ok(long <= SLOPE + 1e-6 && long >= 0.6 - 1e-6);
+    for (const u of [0.05, 0.3, 0.7, 0.95]) for (const v of [0.1, 0.5, 0.9]) { const at = (k) => (pts[0][k] * (1 - u) + pts[1][k] * u) * (1 - v) + (pts[3][k] * (1 - u) + pts[2][k] * u) * v, y = hs[0] * (1 - u) + hs[1] * u; assert.ok(Math.abs(w.height(at('x'), at('z')) - y) < 1e-3, `${w.height(at('x'), at('z'))} where ${y} is drawn`); }
+    // its high end is a slab's end
+    const [p, q] = hs[0] > hs[1] ? [pts[0], pts[3]] : [pts[1], pts[2]], m = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }; assert.ok(slabs.some((s) => s.pts.some((_, i) => { const a = s.pts[i], b = s.pts[(i + 1) % 4]; return Math.hypot((a.x + b.x) / 2 - m.x, (a.z + b.z) / 2 - m.z) < 1e-6; })), 'a slope that leads nowhere');
   }
 });

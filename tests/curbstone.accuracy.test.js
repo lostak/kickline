@@ -16,7 +16,7 @@ test('how far inside a stretch of curb: 0 at its ends, below 0 between two of th
 });
 
 test('every slab knows its street edge: u is 0 there and its width at the back', () => {
-  assert.ok(slabs.length > 200, `${slabs.length}`); assert.ok(T.streets.every((q) => !!q.curb === ['sidewalk', 'curb', 'ramp', 'driveway', 'flare'].includes(q.kind))); for (const f of T.streets.filter((q) => q.kind === 'flare')) assert.ok(slabs.some((q) => q.curb === f.curb));
+  assert.ok(slabs.length > 200, `${slabs.length}`); assert.ok(T.streets.every((q) => !!q.curb === ['sidewalk', 'curb', 'ramp', 'driveway', 'flare', 'slope'].includes(q.kind))); for (const f of T.streets.filter((q) => q.kind === 'flare')) assert.ok(slabs.some((q) => q.curb === f.curb));
   for (const q of slabs) for (const piece of followLand(q, (x) => 0.1 * Math.sin(x * 0.4))) {
     const c = piece.curb, u = piece.pts.map((p) => (p.x - c.x) * c.nx + (p.z - c.z) * c.nz), w = q.kind === 'curb' ? 0.3 : SIDEWALK_W; assert.ok(Math.abs(Math.hypot(c.nx, c.nz) - 1) < 1e-9 && Math.abs(c.nx * c.dx + c.nz * c.dz) < 1e-9);
     assert.equal(u.filter((v) => Math.abs(v) < 1e-6).length, 2, `${u}`); assert.equal(u.filter((v) => Math.abs(v - w) < 1e-6).length, 2, `${u}`);

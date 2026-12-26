@@ -1,7 +1,7 @@
 // What stands out from a building's walls: cornices and parapets, awnings, fire escapes, balconies, window air
 // conditioners, rooftop gear, eaves and chimneys. Worked out as plain numbers from the wall plan (facade.js),
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
-import { MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, pick, opening } from './facade.js';
+import { MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening } from './facade.js';
 import { builtIn } from './region.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
@@ -118,6 +118,73 @@ export function hoods(T, plan, b = {}) {
     quad(T, [at(m - w, out, y), at(m + w, out, y), at(m + w, 0, y + drop), at(m - w, 0, y + drop)], [q.nx * drop / N, out / N, q.nz * drop / N], STEEL); quad(T, [at(m - w, 0, y + drop - thick), at(m + w, 0, y + drop - thick), at(m + w, out, y - thick), at(m - w, out, y - thick)], [-q.nx * drop / N, -out / N, -q.nz * drop / N], [0.3, 0.3, 0.29]);
     quad(T, [at(m - w, out, y - thick), at(m + w, out, y - thick), at(m + w, out, y), at(m - w, out, y)], [q.nx, 0, q.nz], STEEL);
     for (const s of [-1, 1]) { const e = m + s * w, P = [at(e, 0, y - 0.22), at(e, out, y - thick), at(e, out, y), at(e, 0, y + drop)]; quad(T, s > 0 ? [P[1], P[0], P[3], P[2]] : P, [tx * s, 0, tz * s], STEEL); }
+    count++;
+  }
+  return count;
+}
+
+// The little roof over the front door of a house: a gable with a pale face, or one slope down to the front, on two wooden
+// brackets. Not where there is a porch, which has a roof of its own. Returns 'gable', 'shed' or null.
+export const EAVE = { half: 0.98, out: 0.95, y: 2.5, thick: 0.1, rise: 0.5, drop: 0.2, brace: 0.55, gable: 0.42, shed: 0.8, room: 0.12 };
+const SHINGLE = [[0.075, 0.07, 0.07], [0.12, 0.075, 0.055], [0.1, 0.105, 0.11]], JOINERY = [[0.78, 0.76, 0.7], [0.78, 0.76, 0.7], [0.2, 0.13, 0.085]];
+export function doorHood(T, plan, look, b) {
+  if (look.style !== 'house' || look.kind === 'garage' || b.porch || b.works) return null;
+  const { half: w, out, thick, rise, drop, brace, room } = EAVE, t = pick(b.id, 97); let kind = t < EAVE.gable ? 'gable' : t < EAVE.shed ? 'shed' : null; if (!kind) return null;
+  const q = plan.quads.find((v) => v.flags & FLAG.door && v.flags & FLAG.ground && !(v.flags & (FLAG.blank | FLAG.back))); if (!q) return null;
+  const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, m = (q.door + 0.5 - q.u0) * q.bay, g = q.y0 - q.v0 * q.floor, y = EAVE.y + (q.flags & FLAG.stoop ? STOOP_H : 0), most = Math.min(q.y1 - g, b.h) - room; if (m < w + 0.1 || m > l - w - 0.1) return null;
+  if (kind === 'gable' && y + rise + thick > most) kind = 'shed'; if (y + drop + thick > most) return null;
+  const tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, at = (s, d, v) => [q.a.x + tx * (m + s) + q.nx * d, g + y + v, q.a.z + tz * (m + s) + q.nz * d], n = (s, d, v) => unit([tx * s + q.nx * d, v, tz * s + q.nz * d]);
+  // a face looks the way n says, whichever way round its corners are given
+  const face = (P, N, c) => { const [p, , r, o] = P, u = P[1].map((v, k) => v - p[k]), v = (Math.hypot(r[0] - p[0], r[1] - p[1], r[2] - p[2]) > 1e-6 ? r : o).map((e, k) => e - p[k]); quad(T, (u[1] * v[2] - u[2] * v[1]) * N[0] + (u[2] * v[0] - u[0] * v[2]) * N[1] + (u[0] * v[1] - u[1] * v[0]) * N[2] < 0 ? [P[3], P[2], P[1], p] : P, N, c); };
+  const tar = SHINGLE[Math.floor(pick(b.id, 98) * 3)], wood = JOINERY[Math.floor(pick(b.id, 99) * 3)], dim = wood.map((v) => v * 0.55);
+  if (kind === 'gable') {
+    for (const s of [-1, 1]) {
+      const E = (d) => at(s * w, d, 0), R = (d) => at(0, d, rise), up = (p) => [p[0], p[1] + thick, p[2]];
+      face([up(E(out)), up(E(0)), up(R(0)), up(R(out))], n(s * rise, 0, w), tar);      // the slope
+      face([E(out - 0.12), E(out), R(out), R(out - 0.12)], n(-s * rise, 0, -w), dim);      // under it, past the face
+      face([E(out), up(E(out)), up(R(out)), R(out)], [q.nx, 0, q.nz], wood);      // the board along its front
+      face([E(0), E(out), up(E(out)), up(E(0))], n(s, 0, 0), wood);
+    }
+    const f = out - 0.12; face([at(-w + 0.1, f, 0.02), at(w - 0.1, f, 0.02), at(0, f, rise - 0.03), at(0, f, rise - 0.03)], [q.nx, 0, q.nz], wood);      // the face of the gable
+    face([at(-w + 0.1, 0, 0.02), at(w - 0.1, 0, 0.02), at(w - 0.1, f, 0.02), at(-w + 0.1, f, 0.02)], [0, -1, 0], dim);
+  } else {
+    const a = (s, d, v = 0) => at(s, d, drop * (1 - d / out) + v), N = n(0, drop, out);
+    face([a(-w, out, thick), a(w, out, thick), a(w, 0, thick), a(-w, 0, thick)], N, tar); face([a(-w, 0), a(w, 0), a(w, out), a(-w, out)], N.map((v) => -v), dim);
+    face([a(-w, out), a(w, out), a(w, out, thick), a(-w, out, thick)], [q.nx, 0, q.nz], wood);
+    for (const s of [-1, 1]) { const P = [a(s * w, out), a(s * w, 0), a(s * w, 0, thick), a(s * w, out, thick)]; face(P, n(s, 0, 0), wood); }
+  }
+  // two brackets: a slanted brace each, seen from both sides and from the front
+  const top = 0.02, r = 0.035; for (const s of [-1, 1]) {
+    const c = s * (w - 0.14), P = (o) => [at(c + o, 0.02, top - brace), at(c + o, out * 0.72, top), at(c + o, out * 0.72 - 0.13, top), at(c + o, 0.02, top - brace + 0.13)];
+    const A = P(-r), B = P(r); face(A, n(-1, 0, 0), wood); face(B, n(1, 0, 0), wood); face([A[0], B[0], B[1], A[1]], n(0, -out * 0.72, brace), wood);
+  }
+  return kind;
+}
+
+// Boxes of flowers under the windows by the front door, at about one house in four: a painted box on the sill's line, full of
+// leaves, with blossoms in the one or two colors that house likes. Returns how many.
+export const SILLBOX = { share: 0.22, high: 0.17, out: 0.22, under: 0.02, step: 0.1, bloom: 0.55 };
+const BLOOMS = [[0.52, 0.03, 0.04], [0.62, 0.17, 0.28], [0.72, 0.42, 0.04], [0.72, 0.7, 0.64], [0.24, 0.1, 0.46], [0.66, 0.17, 0.03]], LEAF = [[0.05, 0.11, 0.03], [0.075, 0.15, 0.04]];
+export function flowerBoxes(T, plan, look, b) {
+  if (look.style !== 'house' || look.kind === 'garage' || b.works || b.porch || pick(b.id, 100) > SILLBOX.share) return 0;
+  const q = plan.quads.find((v) => v.flags & FLAG.door && v.flags & FLAG.ground && !(v.flags & (FLAG.blank | FLAG.back))); if (!q) return 0;
+  const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, g = q.y0 - q.v0 * q.floor, o = opening(q.row, q.bay, q.floor), y = g + q.floor / 2 - o.hh - SILLBOX.under - 0.08, { high, out, step } = SILLBOX;
+  if (y - high - g < 0.35) return 0;                                                   // (a window down to the floor)
+  const wood = JOINERY[Math.floor(pick(b.id, 99) * 3)], like = Math.floor(pick(b.id, 101) * BLOOMS.length), also = Math.floor(pick(b.id, 102) * BLOOMS.length); let count = 0;
+  for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) {
+    const m = (k + 0.5 - q.u0) * q.bay, w = Math.min(o.hw + 0.04, 0.8); if (k === q.door || m < w + 0.05 || m > l - w - 0.05) continue;
+    const at = (s, d, v) => [q.a.x + tx * (m + s) + q.nx * d, y + v, q.a.z + tz * (m + s) + q.nz * d], N = [q.nx, 0, q.nz];
+    quad(T, [at(-w, out, -high), at(w, out, -high), at(w, out, 0), at(-w, out, 0)], N, wood); quad(T, [at(-w, 0, -high), at(w, 0, -high), at(w, out, -high), at(-w, out, -high)], [0, -1, 0], wood.map((v) => v * 0.5));
+    quad(T, [at(-w, 0, -high), at(-w, out, -high), at(-w, out, 0), at(-w, 0, 0)], [-tx, 0, -tz], wood); quad(T, [at(w, out, -high), at(w, 0, -high), at(w, 0, 0), at(w, out, 0)], [tx, 0, tz], wood);
+    // earth and leaves: a dark bed, blades standing up behind and hanging out over the edge in front, blossoms at their tips
+    quad(T, [at(-w + 0.02, out - 0.02, -0.02), at(w - 0.02, out - 0.02, -0.02), at(w - 0.02, 0.03, 0.05), at(-w + 0.02, 0.03, 0.05)], [0, 1, 0], LEAF[0].map((v) => v * 0.6));
+    const n = Math.round(2 * w / step), tri = (P, N, c) => { const v = T.pos.length / 3; for (const e of P) { T.pos.push(...e); T.nor.push(...N); T.col.push(...c); } T.idx.push(v, v + 1, v + 2); };
+    for (let i = 0; i < n; i++) for (const row of [0, 1]) {
+      const r = (j) => pick(b.id * 17 + k * 131 + i * 2 + row, j), s = -w + 2 * w * (i + 0.5 + 0.5 * row - 0.25 + 0.3 * (r(103) - 0.5)) / n, d = row ? out - 0.05 : 0.1, f = row ? out + 0.05 + 0.06 * r(104) : 0.1 + 0.05 * r(104), h = row ? 0.02 + 0.09 * r(105) : 0.1 + 0.12 * r(105), t = 0.06 * (r(106) - 0.5), z = row ? -0.05 : -0.01, N = unit([q.nx, 0.9, q.nz]);
+      tri([at(s - 0.06, d, z), at(s + 0.06, d, z), at(s + t, f, h)], N, LEAF[(i + row) & 1]);
+      if (r(107) > SILLBOX.bloom) continue; const e = 0.024 + 0.014 * r(108), u = s + t, c = BLOOMS[r(109) < 0.7 ? like : also];
+      quad(T, [at(u - e, f + 0.012, h), at(u, f + 0.012 + e * 0.5, h - e), at(u + e, f + 0.012, h), at(u, f + 0.012 - e * 0.5, h + e)], N, c);
+    }
     count++;
   }
   return count;

@@ -196,7 +196,7 @@ test('one draw for all the walls, one for the mouldings, and a budget for the re
   Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick' });
   const by = Object.fromEntries(ctx.L.kids.map((m) => [m.name, (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1)]));
   assert.ok(ctx.L.kids.length <= 8, `${ctx.L.kids.length} draws`); { const by = (n) => ctx.L.kids.filter((k) => k.name === n), [roofs] = by('roofs'), [flats] = by('flats'); assert.ok(flats && by('flats').length === 1 && by('roofs').length <= 1 && !flats.castShadow && flats.receiveShadow, 'flat roofs: one draw, no shadow of their own, or they stripe themselves when the sun is low'); if (roofs) assert.ok(roofs.castShadow); } assert.ok(by.walls < 6000 && by.trim < 60000, JSON.stringify(by));
-  assert.ok(Object.values(by).reduce((a, c) => a + c, 0) < 130000, JSON.stringify(by));
+  assert.ok(Object.values(by).reduce((a, c) => a + c, 0) < 135000, JSON.stringify(by));      // (130,000 until the little roofs over front doors came: 28 to 32 each, and the flower boxes, 60 each; both measured even in speed on Low and High)
   // (New York: the tanks on the roofs are two draws more, and light)
   assert.ok(!by.tanks); ctx.L.kids = []; Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick', tanks: true }); const T = ctx.L.kids.filter((m) => /anks$/.test(m.name)); assert.deepEqual(T.map((m) => m.name), ['tanks', 'farTanks']); assert.ok(T[0].count + T[1].count > 60); assert.ok(T.reduce((n, m) => n + m.count * m.geometry.index.count / 3, 0) < 30000);
 });

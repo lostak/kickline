@@ -81,7 +81,7 @@ export function personLook(seed, i) {
     cut: Math.floor(r() * 3), sleeves: r() < 0.6, cap: r() < 0.18, bag: r() < 0.22, white: r() < 0.4, brolly: Math.floor(r() * 8) } };          // (drawn last: everybody's game agrees on the rest)
 }
 // What people walk on, from the level: its sidewalks, curb ramps and driveways
-export const pavement = (streets) => makeBlocker({ polys: (streets || []).filter((q) => q.kind === 'sidewalk' || q.kind === 'ramp' || q.kind === 'driveway').map((q) => q.pts) });
+export const pavement = (streets) => makeBlocker({ polys: (streets || []).filter((q) => q.kind === 'sidewalk' || q.kind === 'ramp' || q.kind === 'slope' || q.kind === 'driveway').map((q) => q.pts) });
 
 export class People {
   constructor(net, { count = 24, seed = 1, focus = { x: 0, z: 0 }, poles = [], free } = {}) {

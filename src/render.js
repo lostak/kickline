@@ -74,7 +74,7 @@ import { CURB_GLSL } from './curbstone.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
-import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -662,7 +662,10 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
         float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5);
-        ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy); if (vFol.z > 0.5 && (kT.a < 0.5 || kDist < 1.3)) discard;       // (none right in front of the camera)` : ''}
+        ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy);
+        if (vFol.z > 0.5) {       // (none right in front of the camera, and a spray seen on its edge is let go, or it stands there as a green line)
+          vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 1.3 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
+        }` : ''}
         if (vFol.z < -0.5) {                                    // bark: furrows up and down
           ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
           diffuseColor.rgb *= 0.55 + 0.75 * kN3(vec3(vLeaf.x * 9.0, vLeaf.y * 1.3, vLeaf.z * 9.0));
@@ -1403,7 +1406,7 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
-      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); doorHood(T, plan, look, b); flowerBoxes(T, plan, look, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
@@ -2403,7 +2406,7 @@ export class Scene3D {
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
-      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' ? 1 : 0;      // poured concrete, with joints
+      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'slope' ? 1 : 0;      // poured concrete, with joints
       to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);

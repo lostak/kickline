@@ -9,6 +9,7 @@ import { junctions, crossingSpans } from './streetscape.js';
 export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5 };
 export const CURB_H = 0.14;
 export const SIDEWALK_W = 2.2;     // curb face to the back of the sidewalk, metres
+export const SLOPE = 1.3;          // m: a sidewalk that ends at a corner without a crossing goes down over this length, not in a step (less where there is no room)
 export const RAMP_LIP = 0.02;      // a curb ramp's lip above the street
 export const FLARE = 0.9;          // its sides come down over this much, where the sidewalk goes on beside it
 const BEND_MOST = 9;               // m: the longest stretch of short bits a sidewalk is carried across
@@ -61,7 +62,7 @@ function segDist(p, a, b) {
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [] }) {
   const features = [], rails = [], solids = [];
-  const count = { bend: 0, curb: 0, sidewalk: 0, ramp: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -161,13 +162,22 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           }
           // (a short bit is left out, unless the sidewalk may go on round a bend at one end of it)
           if (run && run[1] - run[0] >= ((run[0] < 0.01 && i > 0) || (run[1] > L - 0.01 && i < r.pts.length - 2) ? 1.4 : 2.5) && count.curb < LIMITS.curb) {
+            const wide = run[2] === 2, w = wide ? SIDEWALK_W : 0.3, [r0, r1] = run;
+            // an open end slopes down to the street, unless the sidewalk goes on round a bend there or is too short for it
+            const open = [wide && run[3] === 0 && !(r0 < 0.01 && i > 0), wide && next === 0 && !(r1 > L - 0.01 && i < r.pts.length - 2)]; const S = Math.min(SLOPE, (r1 - r0 - 0.8) / Math.max(1, open[0] + open[1])); if (S < 0.6) open.fill(false);
+            const slope = (s0, s1, up) => {
+              const P = (s) => ({ x: a.x + dx * s / L, z: a.z + dz * s / L }), q0 = P(s0), q1 = P(s1), lo = RAMP_LIP, h0 = up ? lo : CURB_H, h1 = up ? CURB_H : lo, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W); run[0] = s0; run[1] = s1;
+              features.push({ ...turned({ type: 'wedge', x0: (s0 - s1) / 2, x1: (s1 - s0) / 2, z0, z1: z0 + SIDEWALK_W, axis: 'x', h0, h1 }, (q0.x + q1.x) / 2, (q0.z + q1.z) / 2, Math.atan2(dz, dx)), street: true });
+              solids.push({ pts: strip(q0, q1, side * (r.hw + w / 2), w), h: CURB_H, hs: [h0, h1, h1, h0], kind: 'slope', curb: lay() }); count.slope++;
+            };
+            if (open[0]) slope(r0, r0 + S, true); run[0] = r0 + (open[0] ? S : 0); run[1] = r1 - (open[1] ? S : 0);
             const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
             const p1 = { x: a.x + dx * run[1] / L, z: a.z + dz * run[1] / L };
-            const wide = run[2] === 2, w = wide ? SIDEWALK_W : 0.3;
             const pts = strip(p0, p1, side * (r.hw + w / 2), w);
             const o = side * (r.hw + 0.05);
             const e0 = { x: p0.x + nx * o, z: p0.z + nz * o }, e1 = { x: p1.x + nx * o, z: p1.z + nz * o };
             solid(pts, CURB_H, wide ? 'sidewalk' : 'curb', { kind: 'curb', hidden: true, pts: [[e0.x, yAt(e0, CURB_H), e0.z], [e1.x, yAt(e1, CURB_H), e1.z]] }, lay());
+            if (open[1]) slope(r1 - S, r1, false); run[0] = r0; run[1] = r1;
             count.curb++;
             if (wide) count.sidewalk++;
             for (const e of [0, 1]) if (Math.abs(run[e] - e * L) < 0.01) ends.set(`${i}:${side}:${e}`, w);
