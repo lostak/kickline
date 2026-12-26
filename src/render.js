@@ -22,7 +22,7 @@ import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
-import { layOf, roofingOn } from './roofing.js';
+import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
@@ -1360,6 +1360,7 @@ export class Scene3D {
         pushFlat(flats, para > 0 && plan.ring.length <= 40 ? offsetRing(plan.ring, -0.2) : plan.ring, roof, uvOf, col);
         const K = crownEdge(T, plan, look, b, roof, para, !!b.far); if (K && K.list.length) (this.ledges || (this.ledges = [])).push(bracketGroup(K));
       }
+      if (b.ridden) pushFlat(flats, plan.ring, b.of.h, uvOf, kindOfRoof(layOf(plan.ring)[2], 0) === 'gravel' ? ROOF_COLS[2] : ROOF_COLS[1]);      // (skated: at the height the wheels are, and never gravel)
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) drawWorks(T, b.works, roof + para);
@@ -2260,13 +2261,13 @@ export class Scene3D {
     const by = new Map(), walled = new Set(ridden(this.world).map((b) => b.of));
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
-      const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, wood = isWoodAt(this.world, cx, cz) && !f.y0;      // (the platforms of a wooden ramp are part of it)
-      const mat = wood ? mats.deck : mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
       const y0 = f.y0 || 0;      // (what it stands on: the floor of a concrete river)
+      const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, wood = isWoodAt(this.world, cx, cz) && !f.y0;      // (the platforms of a wooden ramp are part of it)
+      if (!y0 && f.h >= 2) (this.solid || (this.solid = [])).push({ pts: [[f.x0, f.z0], [f.x0, f.z1], [f.x1, f.z1], [f.x1, f.z0]].map(([x, z]) => ({ x, z })), top: f.h });      // (what stands behind it isn't drawn, unseen.js)
+      if (walled.has(f)) continue;      // (a building, with a roof of its own: buildBuildings)
+      const mat = wood ? mats.deck : mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
       const g = new THREE.BoxGeometry(f.x1 - f.x0, f.h - y0, f.z1 - f.z0).translate(cx, (f.h + y0) / 2, cz);
       if (mat === mats.deck) boxSides(f, wood, (x, z) => this.world.height(x, z, true)).forEach((v, i) => g.attributes.uv.array.fill(v, i * 8, i * 8 + 8));
-      if (!y0 && f.h >= 2) (this.solid || (this.solid = [])).push({ pts: [[f.x0, f.z0], [f.x0, f.z1], [f.x1, f.z1], [f.x1, f.z0]].map(([x, z]) => ({ x, z })), top: f.h });      // (what stands behind it isn't drawn, unseen.js)
-      if (walled.has(f)) g.setIndex([...g.index.array.slice(12, 18)]);      // (a building stands round it: only its top is seen)
       by.get(mat).push(g);
     }
     for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }

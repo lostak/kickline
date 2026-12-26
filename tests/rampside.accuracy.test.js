@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { FRAME, RAMP_ART, SIDE_GLSL, boxSides, isDrop, markSides, rampArt } from '../src/rampside.js';
 import { createWorld } from '../src/world.js';
 import { ridden } from '../src/citylayout.js';
+import { kindOfRoof } from '../src/roofing.js';
 
 const W = createWorld(), hb = (x, z) => W.height(x, z, true);
 // the points of a square of ground, the way render.js lays them
@@ -63,14 +64,20 @@ test('the frame is drawn from the numbers it is described by, and no farther row
   assert.equal(SIDE_GLSL.match(/kRow\(/g).length, 5);      // (itself, three rows, the shade beside the first)
 });
 
-test('the platforms hide what is behind them, and under a skated roof only the top is drawn', async () => {
+test('the platforms hide what is behind them; a skated roof is drawn once, where the wheels are, and is no gravel', async () => {
   const THREE = await import('../vendor/three.module.min.js'), { Scene3D } = await import('../src/render.js');
   const self = { L: new THREE.Group(), ao: null, world: W, solid: null }; Scene3D.prototype.buildBoxes.call(self);
   const tall = W.features.filter((f) => f.type === 'box' && !f.y0 && f.h >= 2);
   assert.deepEqual(self.solid.map((b) => b.top), tall.map((f) => f.h));
   self.solid.forEach((b, i) => { const f = tall[i]; for (const p of b.pts) assert.ok((p.x === f.x0 || p.x === f.x1) && (p.z === f.z0 || p.z === f.z1), 'no wider than the box'); });
   const faces = self.L.children.reduce((n, m) => n + m.geometry.index.count / 6, 0), boxes = W.features.filter((f) => f.type === 'box').length;
-  assert.equal(faces, (boxes - 3) * 6 + 3);
+  assert.equal(faces, (boxes - 3) * 6, 'the three roofs are left to the buildings');
+  const city = Object.assign(Object.create(Scene3D.prototype), { L: new THREE.Group(), world: W, settings: { quality: 'medium' }, buildHung() {}, buildCranes() {}, buildTanks() {} });
+  city.buildBuildings({ buildings: ridden(W), climate: 'city', imagery: null, roads: null });
+  const flats = city.L.children.find((m) => m.name === 'flats').geometry, P = flats.attributes.position, C = flats.attributes.color, Y = flats.attributes.aLay;
+  const at = new Set(); for (let i = 0; i < P.count; i++) { at.add(+P.getY(i).toFixed(3)); assert.notEqual(kindOfRoof(Y.getZ(i), 0.3 * C.getX(i) + 0.6 * C.getY(i) + 0.1 * C.getZ(i)), 'gravel'); }
+  assert.deepEqual([...at].sort((a, b) => b - a), [12, 11, 9.5]);
+  assert.equal(flats.index ? flats.index.count / 3 : P.count / 3, 6, 'two triangles each');
 });
 
 test('paintings on the long concrete walls: on the wall, not over its edge, the right way round, no two alike in a row', () => {
