@@ -10,12 +10,25 @@ const house = (id, pts, o = {}) => { const b = { id, h: 6.6, pts, kind: 'house' 
 // the height of the roof's own slopes over (x, z)
 const over = (tris, x, z) => { let y = -Infinity; for (const [a, b, c] of tris) { const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z), u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d, v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d; if (u > -1e-6 && v > -1e-6 && u + v < 1 + 1e-6) y = Math.max(y, u * a.y + v * b.y + (1 - u - v) * c.y); } return y; };
 
-test('a plain house: a board up each half of both gables, two gutters, a pipe from each, and no more than a hundred quads', () => {
+test('a plain house: a board up each half of both gables, two gutters, a pipe from each, and no more than 118 quads', () => {
   for (let id = 1; id < 60; id++) for (const turn of [0, 0.7, 2.9]) {
-    const { T, did, b, slope, look } = house(id, rect(11, 8, turn)); assert.equal(did.rakes, 4); assert.equal(did.eaves, 2); assert.equal(did.pipes, 2); assert.equal(did.corners, look.mat === 2 ? 4 : 0); assert.ok(T.pos.length / 12 < 100, `${T.pos.length / 12}`);
+    const { T, did, b, slope, look } = house(id, rect(11, 8, turn)); assert.equal(did.rakes, 4); assert.equal(did.eaves, 2); assert.equal(did.pipes, 2); assert.equal(did.corners, look.mat === 2 ? 4 : 0); assert.ok(T.pos.length / 12 <= 118, `${T.pos.length / 12}`);
     for (let i = 0; i < T.pos.length; i += 3) { const y = T.pos[i + 1]; assert.ok(Number.isFinite(T.pos[i]) && Number.isFinite(y)); assert.ok(y > 0 && y < slope.ridge + 0.1); assert.ok(Math.abs(Math.hypot(T.nor[i], T.nor[i + 1], T.nor[i + 2]) - 1) < 0.02, 'a normal is a normal'); }
     assert.ok(b.h > 0);
   }
+});
+test('up in the gables: a little window, a vent or a round window, inside the triangle, clear of the boards, never between two houses', () => {
+  const n = { window: 0, vent: 0, round: 0 }; let all = 0;
+  for (let id = 1; id < 300; id++) for (const [w, d] of [[11, 8], [9, 7], [14, 10]]) {
+    const { did, slope, look } = house(id, rect(w, d, id * 0.37)); if (look.style !== 'house') continue; all += 2; for (const a of did.attics) {
+      n[a.kind]++; const g = slope.gables[a.g], l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z), rh = g.apex.y - g.y0, tx = (g.c.x - g.a.x) / l, tz = (g.c.z - g.a.z) / l; assert.ok(a.y - a.h > g.y0 + 0.1); assert.ok(Math.abs((a.x - g.a.x) * tz - (a.z - g.a.z) * tx) < 1e-6, 'on the wall');
+      // straight down from the roof to its upper corners: the depth of the boards and some wall
+      const c = a.kind === 'round' ? a.w * 0.414 : a.w; assert.ok(g.apex.y - (c / (l / 2)) * rh - (a.y + a.h) > HOUSE.rake + 0.05, `${a.kind} ${w}x${d}`);
+    }
+  }
+  assert.ok(n.window + n.vent + n.round > all * 0.9, 'nearly every gable has one'); for (const k in n) assert.ok(n[k] > all * 0.12, JSON.stringify(n));
+  for (let id = 1; id < 40; id++) assert.ok(house(id, rect(11, 8), { climate: 'dry' }).did.attics.every((a) => a.kind === 'vent'), 'desert houses let the heat out');
+  const pts = rect(6, 9), shared = (p, q) => Math.abs(p.x - q.x) < 0.01; assert.equal(house(3, pts, { party: wallRing(pts).map((p, i, r) => shared(p, r[(i + 1) % 4])), blank: () => true }).did.attics.length, 0);
 });
 test('a pipe runs down its wall: on it, never through a neighbor\'s, down to the ground', () => {
   for (let id = 1; id < 40; id++) { const { T, did } = house(id, rect(12, 8), { ground: 0.4 }); assert.equal(did.pipes, 2); let low = Infinity; for (let i = 0; i < T.pos.length; i += 3) { const [x, y, z] = T.pos.slice(i, i + 3); low = Math.min(low, y); if (y < 5.5) assert.ok((x > -0.2 && x < 12.2) && (z > -0.3 && z < 8.3) && (z < 0.05 || z > 7.95 || x < 0.05 || x > 11.95), `${x},${y},${z} in a room`); } assert.ok(low > 0.4 && low < 0.52, `${low}`); }

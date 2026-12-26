@@ -149,3 +149,13 @@ test('you see into them: every window is known as one, with seats behind it, lev
   assert.match(trim.vertexShader, /vPane = aPane;/); assert.match(trim.fragmentShader, /if \(vPane\.z > 0\.5\)/); assert.ok(trim.fragmentShader.indexOf('vec3 totalEmissiveRadiance') < trim.fragmentShader.indexOf('kGl = ')); assert.match(trim.fragmentShader, /kShine \* \(1\.0 \+ 1\.4 \* kGl\)/); assert.doesNotMatch(paint.vertexShader + paint.fragmentShader, /aPane|kGl/);
   assert.notEqual(kit.far.trim.customProgramCacheKey(), kit.far.paint.customProgramCacheKey());
 });
+
+test('the plain car has windows too: each pane knows how far up it is, posts between them in the body\'s color, on Low and Medium', async () => {
+  const { carGeometry } = await import('../src/render.js');
+  for (const low of [true, false]) {
+    const g = carGeometry(low), p = g.dark.attributes.position, w = g.dark.attributes.aPane, idx = g.dark.index.array; let panes = 0, y0 = 9, y1 = -9; for (const i of idx) if (w.getZ(i) > 0) { panes++; y0 = Math.min(y0, w.getY(i)); y1 = Math.max(y1, w.getY(i)); assert.ok(p.getY(i) > 0.66 && p.getY(i) < 0.98, 'only up in the cabin'); assert.ok(Math.abs(w.getX(i)) < 1.05, `${w.getX(i)} m`); }
+    assert.equal(panes, 24, 'four panes of two triangles'); assert.ok(Math.abs(y0) < 1e-3 && Math.abs(y1 - 1) < 1e-3); for (const k of ['aPos', 'bPos', 'cPos']) assert.equal(g.dark.attributes[k].count, w.count);
+    const b = g.body.attributes, n = g.body.index.count / 3; assert.ok(n < (low ? 27 : 190), `${n} triangles`); for (let i = 0; i < b.normal.count; i++) assert.ok(Math.abs(Math.hypot(b.normal.getX(i), b.normal.getY(i), b.normal.getZ(i)) - 1) < 0.02);
+    let out = 0; for (let i = 0; i < b.position.count; i++) if (b.position.getY(i) > 0.7 && b.position.getY(i) < 0.95 + 0.03 && Math.abs(b.position.getX(i)) > 0.38) out++; assert.ok(low || out >= 12, 'posts at the sides'); let painted = 0; for (const i of idx) if (w.getZ(i) === 3) painted++; assert.equal(painted, low ? 12 : 0, 'on Low they are painted on the two sides');
+  }
+});

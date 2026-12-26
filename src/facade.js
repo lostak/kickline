@@ -29,7 +29,7 @@ const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn les
 // What a front looks like. One row per kind; a wall's row number goes to the shader, which reads the same table.
 //   hw/hh: half the opening's width and height, as a share of the bay and floor, and at most in metres
 //   nx/ny: panes across and up; bar: half the width of the bars between them; set: how far the glass sits back
-//   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white); shut: wooden shutters
+//   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white); shut: wooden shutters (2: only for show, always open)
 export const ROWS = [
   { name: 'house-sash', kind: 0, hw: [0.27, 0.52], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1 },
   { name: 'house-wide', kind: 0, hw: [0.35, 0.9], hh: [0.25, 0.66], nx: 3, ny: 1, bar: 0.03, set: 0.10, ledge: 1, trim: 1 },
@@ -49,6 +49,7 @@ export const ROWS = [
   { name: 'shutters', kind: 0, hw: [0.17, 0.52], hh: [0.35, 1.1], nx: 2, ny: 3, bar: 0.025, set: 0.2, ledge: 0, trim: 0.7, shut: 1 },
   { name: 'lobby', kind: 1, hw: [0.47, 9], hh: [0.46, 9], nx: 3, ny: 1, bar: 0.035, set: 0.3, ledge: 0, trim: 0 },
   { name: 'sliding', kind: 0, hw: [0.4, 1.3], hh: [0.34, 1.05], nx: 2, ny: 1, bar: 0.028, set: 0.09, ledge: 0, trim: 0.35 },
+  { name: 'dressed', kind: 0, hw: [0.21, 0.48], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1, shut: 2 },      // a sash window between painted shutters nobody ever closes
 ];
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
@@ -108,7 +109,7 @@ export function rowOf(id, style, kind, mat, climate = 'mixed') {
   if (style === 'industrial') return ROW.industrial;
   if (style === 'tower') return from('curtain', 'curtain', 'bands', 'fins');
   const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
-  if (style === 'house') return kind === 'shop' || kind === 'office' ? from('pair', 'tall') : from('house-sash', 'house-sash', 'house-wide');
+  if (style === 'house') return kind === 'shop' || kind === 'office' ? from('pair', 'tall') : from('house-sash', mat === MAT.boards || mat === MAT.brick || climate === 'brick' ? 'dressed' : 'house-sash', 'house-wide');
   if (kind === 'office') return mat === MAT.concrete ? ROW.ribbon : from('tall', 'pair', 'ribbon');
   if (mat === MAT.brick) return from('pair', 'tall', 'tall', 'pair', 'factory');
   if (mat === MAT.stucco) return from('french', 'pair', 'ribbon');
@@ -173,7 +174,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     if (k && p.tx * e.tx + p.tz * e.tz > CORNER) chains[chains.length - 1].push(e); else chains.push([e]);
   }
   const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + 1.5, lobby = !shop && !b.far && look.style === 'tower' && look.kind !== 'garage', base = split ? SHOP_H : lobby ? LOBBY_H : 0;
-  const up = shop && !split ? { n: 1, floor: SHOP_H } : fitFloors(h, base, rh.floor);
+  const up = shop && !split ? { n: 1, floor: Math.max(SHOP_H, h - HEAD) } : fitFloors(h, base, rh.floor);
   // the shops the map says are here (shops.js), each to the free bay nearest its dot, on the front nearest to it
   const named = b.shops && b.shops.length ? new Map() : null;
   if (shop && named) for (const s of b.shops) {
@@ -423,6 +424,9 @@ export const FACADE_ROOM = 0.24;                    // what the bars, blinds, fu
 
 export const GLASS_STREET = 13;                     // m to the walls a window gives back, at the least (up to 8 more, by building)
 export const GLASS_GIVES = 2.4;                     // the sky's own light is turned well down for the walls it falls on; glass shows the sky itself
+export const PORCH = { up: 2.0, off: 0.3, on: 0.72, reach: 3.4 };      // the lamp by a front door: m over its step, m beside the door, how many leave it on after dark, m of wall it lights
+export const ARCH = { share: 0.55, rise: 0.17 };       // brick buildings whose windows have an arch over them; m from its springing to its crown
+export const BASE = { house: 0.3, other: 0.38 };        // m: the foundation a house shows, and the stone foot of anything bigger
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
@@ -588,6 +592,12 @@ const FRAG_COLOR = `
     float mort = clamp((kT.a - 0.905) * 11.0, 0.0, 1.0);
     kWall = mix(kWall * vec3(1.0, 0.97 + 0.10 * kStr, 0.95 + 0.14 * kStr), vec3(dot(vFc.rgb, vec3(0.3, 0.5, 0.2))) * 0.75 + vec3(0.13, 0.12, 0.105), mort * 0.8);
   }
+  // what it stands on: a house on its foundation, a bigger building on a foot of stone with a lip along the top
+  if (kGround && kM.y < 0.9 && (kKind == 0.0 || kKind == 3.0)) {
+    float up = vFw.w > 0.9 ? ${f2(BASE.house)} : ${f2(BASE.other)}, on = clamp(0.5 - (kM.y - up) / kFw.y, 0.0, 1.0), lip = clamp(0.5 - (abs(kM.y - up + 0.035) - 0.035) / kFw.y, 0.0, 1.0), fine_ = 1.0 - smoothstep(0.02, 0.06, kFw.x);
+    vec3 foot = mix(vFc.rgb * 0.5, vec3(0.40, 0.385, 0.36), vFw.w > 0.9 ? 0.85 : 0.62) * (0.8 + 0.3 * kStr) * (1.0 + 0.24 * lip); if (vFw.w <= 0.9) foot *= 1.0 - 0.3 * fine_ * step(0.982, fract(kM.x * 0.72 + kSeed * 3.0));
+    kWall = mix(kWall, foot, on);
+  }
   if (kGround) kWall *= mix(0.66, 1.0, smoothstep(-0.1, 1.3, kM.y + kWea * 0.7));
   vec3 kCol = kWall, kGlow = vec3(0.0); float kGlass = 0.0, kRough = kT.a, kMet = 0.0, kShade = 1.0; vec2 kBump = (kT.gb * 2.0 - 1.004) * 0.9;
   vec2 kDir = vec2(dot(vFv.xz, vFt.xy), vFv.y); float kInto = abs(dot(vFv.xz, vec2(-vFt.y, vFt.x)));
@@ -628,6 +638,9 @@ const FRAG_COLOR = `
     else if (kLobby) { kO.y = 2.44; kCy = -0.12; }
     else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, 1.18); kCy = 1.18 + (kFlags >= 8.0 ? ${f2(STOOP_H)} : 0.0) - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.35; }
     vec2 kQ = kP - vec2(0.0, kCy);
+    // brick likes an arch: the upper half of the opening, and what is over it, bends down to the sides
+    float kArch = kKind == 0.0 && vFa.y < 0.5 && kLedge > 0.5 && vFw.w < 0.9 && kDoor < 0.5 && fract(kSeed * 5.3) < ${f2(ARCH.share)} ? ${f2(ARCH.rise)} : 0.0;
+    if (kArch > 0.0) { float x = kQ.x / max(kO.x, 0.1); kQ.y += kArch * min(x * x, 1.7) * smoothstep(-0.3, 0.3, kQ.y); }
     float kPx = 2.0 * min(kO.x / kFw.x, kO.y / kFw.y);                     // the window's size on screen, pixels
     float kNear = kO.x < 0.01 ? 0.0 : smoothstep(${f2(FACADE_FAR_PX)}, ${f2(FACADE_FAR_PX * 2.5)}, kPx * (kKind == 1.0 ? 0.6 : 1.0));
     float kShare = min(1.0, 2.0 * kO.x / kSz.x) * min(1.0, 2.0 * kO.y / kSz.y) * step(kRoll, 0.5);
@@ -647,15 +660,18 @@ const FRAG_COLOR = `
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;
     vec3 kC = kCol, kG = kGlow; float kGl = 0.0;
     // shutters: folded back against the wall either side, or closed over the glass
-    float kShutR = kShop > 0.5 || kDoor > 0.5 ? 0.0 : vFx.w, kClosed = kShutR * step(kR2, ${f2(SHUT_CLOSED)}); vec3 kLeaf = vec3(0.0);
+    float kShutR = kShop > 0.5 || kDoor > 0.5 ? 0.0 : min(1.0, vFx.w), kShow = step(1.5, vFx.w), kShutC = ${f2(SHUT_CLOSED)} * (1.0 - kShow), kClosed = kShutR * step(kR2, kShutC); vec3 kLeaf = vec3(0.0);
     if (kShutR > 0.5) {
       float h = fract(kSeed * 13.7); kLeaf = h < 0.3 ? vec3(0.045, 0.11, 0.075) : h < 0.5 ? vec3(0.12, 0.062, 0.03) : h < 0.68 ? vec3(0.13, 0.19, 0.23) : h < 0.84 ? vec3(0.42, 0.41, 0.36) : vec3(0.16, 0.22, 0.17);
-      kFarGlow *= 1.0 - ${f2(SHUT_CLOSED)};
+      if (kShow > 0.5) kLeaf = h < 0.34 ? vec3(0.018, 0.02, 0.022) : h < 0.56 ? vec3(0.02, 0.055, 0.035) : h < 0.76 ? vec3(0.022, 0.04, 0.085) : h < 0.9 ? vec3(0.14, 0.022, 0.018) : vec3(0.09, 0.12, 0.14);
+      kFarGlow *= 1.0 - kShutC;
     }
     if (kNear > 0.0) {
+      vec2 kEdge = vec2(abs(kQ.x), kQ.y) - kO - 0.5 * kFw;                  // (how far outside the opening: most of a wall is too far for what follows, and skips it)
       // stone over and under the opening, and the shade it throws
-      if (kLedge > 0.5 && kDoor < 0.5) {
+      if (kLedge > 0.5 && kDoor < 0.5 && kEdge.x < 0.2 && kEdge.y < 0.25 && kQ.y > -kO.y - 1.7 - kFw.y) {
         vec3 stone = vFw.w > 0.9 ? kTrim : mix(vFc.rgb, vec3(0.62, 0.58, 0.50), 0.75);
+        if (kArch > 0.0 && kQ.y > 0.0) stone = mix(vFc.rgb * 0.62 * (1.0 - 0.4 * step(0.84, fract(kQ.x * 13.0)) * (1.0 - smoothstep(0.012, 0.03, kFw.x))), stone, clamp(0.5 - (abs(kQ.x) - 0.1) / kFw.x, 0.0, 1.0));      // bricks on end, a key of stone in the middle
         float sill = fBox(kQ + vec2(0.0, kO.y + 0.06), vec2(kO.x + 0.11, 0.065), kFw), lint = fBox(kQ - vec2(0.0, kO.y + 0.11), vec2(kO.x + 0.09, 0.12), kFw);
         kC *= 1.0 - 0.38 * fBox(kQ + vec2(0.0, kO.y + 0.22), vec2(kO.x + 0.08, 0.10), kFw + 0.12);
         kC *= 1.0 - 0.16 * fBox(kQ + vec2(0.0, kO.y + 0.75), vec2(kO.x * 0.9, 0.55), vec2(0.35, 0.7)) * kStr;
@@ -663,7 +679,7 @@ const FRAG_COLOR = `
         if (vFw.w > 0.9) kC = mix(kC, kTrim, fBox(kQ, kO + 0.09, kFw) * (1.0 - sill));       // a painted surround
       }
       float open_ = fBox(kQ, kO, kFw);
-      if (kShutR > 0.5) {
+      if (kShutR > 0.5 && kEdge.x < kO.x + 0.15 && abs(kQ.y) < kO.y + 0.12 + 0.5 * kFw.y) {
         float lw = kO.x * 0.48, x = kClosed > 0.5 ? abs(kQ.x) - kO.x * 0.5 : abs(kQ.x) - kO.x - lw - 0.03; lw = kClosed > 0.5 ? kO.x * 0.49 : lw;
         float leaf = fBox(vec2(x, kQ.y), vec2(lw, kO.y), kFw), in_ = fBox(vec2(x, abs(kQ.y) - kO.y * 0.5), vec2(lw - 0.05, kO.y * 0.5 - 0.05), kFw), sl = fract(kQ.y * 13.0);
         kC *= 1.0 - 0.35 * fBox(vec2(x, kQ.y) + vec2(-0.03, 0.06), vec2(lw, kO.y) + 0.02, kFw + 0.05);      // its shadow on the wall
@@ -714,9 +730,20 @@ const FRAG_COLOR = `
     }
     if (kKind != 2.0 || kNear > 0.0) {
       vec3 farC = kRoll > 0.5 || kO.x < 0.01 ? kC : mix(kCol, kTint * 0.9 + 0.012, kShare);
-      if (kShutR > 0.5) { farC = mix(kCol, kTint * 0.9 + 0.012, kShare * ${f2(1 - SHUT_CLOSED)}); farC += (kLeaf * 0.8 - kCol) * kShare * ${f2(SHUT_CLOSED + (1 - SHUT_CLOSED) * 0.96)}; kShare *= ${f2(1 - SHUT_CLOSED)}; }
+      if (kShutR > 0.5) { farC = mix(kCol, kTint * 0.9 + 0.012, kShare * (1.0 - kShutC)); farC += (kLeaf * 0.8 - kCol) * kShare * (kShutC + (1.0 - kShutC) * 0.96); kShare *= 1.0 - kShutC; }
       kCol = mix(farC, kC, kNear); kGlow = mix(kFarGlow, kG, kNear); kGlass = mix(kShare, kGl, kNear);
     } else { kCol = mix(kCol, vec3(0.05), kShare); kGlow = kFarGlow; kGlass = kShare; }
+    // the lamp beside a front door, and after dark its light on the wall round it
+    if (kGround && kKind == 0.0 && vFa.w < 252.5 && kM.y < 5.4) {
+      vec2 q = vec2(kM.x - (vFa.w + 0.5) * kSz.x, kM.y - ${f2(PORCH.up)} - (kFlags >= 8.0 ? ${f2(STOOP_H)} : 0.0)); q.x -= (kSeed < 0.5 ? -1.0 : 1.0) * ((kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85) + ${f2(PORCH.off)});
+      float d = dot(q, q);
+      if (d < (uGlow > 0.01 ? ${f2(PORCH.reach * PORCH.reach)} : 0.05)) {        // (by day only the lamp itself)
+        d = sqrt(d);
+        float lit = uGlow * step(fract(kSeed * 17.3), ${f2(PORCH.on)}), pane = fBox(q, vec2(0.055, 0.09), kFw), lamp = fBox(q - vec2(0.0, 0.02), vec2(0.085, 0.15), kFw);
+        kCol = mix(mix(kCol, vec3(0.02), lamp), vec3(0.55, 0.52, 0.44), pane); kGlass *= 1.0 - lamp;
+        kGlow += vec3(1.0, 0.66, 0.34) * lit * (pane * 2.2 + (1.0 - lamp) * kCol * 1.5 * smoothstep(${f2(PORCH.reach)}, 0.4, d) / (1.0 + 2.6 * d * d));
+      }
+    }
   }
   diffuseColor.rgb = kCol;`;
 const FRAG_SPEC = `#include <lights_physical_fragment>

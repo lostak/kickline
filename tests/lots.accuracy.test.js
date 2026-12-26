@@ -80,3 +80,9 @@ test('no lawn under a park\'s concrete, anywhere in the city: the grass would gr
   assert.ok(concrete > 200, String(concrete)); assert.ok(lawn > 20000, `the lawns are still there: ${lawn / 4} m2`); assert.equal(groundTiles(w), G, 'worked out once');
   assert.match((await import('node:fs')).readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'), /clearConcrete\(this\.world\.lots, w\)/, 'and the ground and the grass are drawn from that plan');
 });
+
+test('nothing narrower than a meter and a half is left on the ground, and hardly anything else goes', async () => {
+  const { clearConcrete, SLIVER } = await import('../src/lots.js'), { world: w } = createCity(), L = w.lots, area = () => { let s = 0; for (let i = 0; i < L.px.length; i += 4) s += L.px[i] + L.px[i + 1] + L.px[i + 2]; return s / 255 / 4; }, was = area(), parked = bays(L).length; clearConcrete(L, w); const now = area();
+  assert.ok(was - now > 20 && was - now < was * 0.08, `${(was - now).toFixed(0)} of ${was.toFixed(0)} m2 went`); assert.equal(bays(L).length, parked, 'every parking bay stays');
+  for (let k = 0; k < 3; k++) for (let j = 0; j < L.n; j++) { let sum = 0; for (let i = 0; i <= L.n; i++) { const v = i < L.n ? L.px[(i * L.n + j) * 4 + k] : 0; if (v) sum += v; else { if (sum) assert.ok((sum / 255) * L.cell > SLIVER - 0.1, `${KINDS[k]} ${(sum / 255) * L.cell} m wide`); sum = 0; } } }
+});

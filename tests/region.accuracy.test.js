@@ -54,13 +54,18 @@ test('fire escapes and window air conditioners are a North American thing', () =
   assert.ok(n.euro.mansard > 110); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && v.mansard).length, 0);
 });
 
-test('America is as it was: the same windows and walls as before other places got their own', () => {
-  for (const id of many(300, (i) => i)) for (const [style, kind, mat, rows] of [['mid', 'apartments', F.MAT.brick, ['pair', 'tall', 'factory']], ['mid', 'apartments', F.MAT.stucco, ['french', 'pair', 'ribbon']], ['house', 'house', F.MAT.boards, ['house-sash', 'house-wide']]])
+test('America keeps its own windows and walls; its houses of boards and brick may have shutters for show', () => {
+  for (const id of many(300, (i) => i)) for (const [style, kind, mat, rows] of [['mid', 'apartments', F.MAT.brick, ['pair', 'tall', 'factory']], ['mid', 'apartments', F.MAT.stucco, ['french', 'pair', 'ribbon']], ['house', 'house', F.MAT.boards, ['house-sash', 'dressed', 'house-wide']], ['house', 'house', F.MAT.stucco, ['house-sash', 'house-wide', 'dressed']]])
     for (const climate of ['mixed', 'brick', 'city', 'dry']) assert.ok(rows.includes(F.ROWS[F.rowOf(id, style, kind, mat, climate)].name));
+  const share = (mat, climate) => many(300, (i) => i).filter((id) => F.rowOf(id, 'house', 'house', mat, climate) === F.ROW.dressed).length / 300; assert.ok(Math.abs(share(F.MAT.boards, 'mixed') - 1 / 3) < 0.09); assert.equal(share(F.MAT.stucco, 'dry'), 0); assert.equal(share(F.MAT.stucco, 'mixed'), 0); assert.equal(share(F.MAT.boards, 'euro'), 0);
 });
 
 test('shutters have room: folded back they fit between one window and the next', () => {
   for (const id of many(400, (i) => i)) { const { bay, floor } = F.facadeRhythm(id), o = F.opening(F.ROW.shutters, bay, floor); assert.ok(2 * o.hw * 0.96 + 0.06 + o.hw * 1.0 <= bay / 2 + o.hw, `bay ${bay}, half window ${o.hw}`); assert.ok(o.hw + 0.03 + 0.96 * o.hw < bay / 2, 'never over the next bay'); }
+});
+
+test('shutters for show have room too, beside a window as tall as its neighbors\'', () => {
+  for (const id of many(400, (i) => i)) { const { bay, floor } = F.facadeRhythm(id), o = F.opening(F.ROW.dressed, bay, floor), s = F.opening(F.ROW['house-sash'], bay, floor); assert.ok(o.hw + 0.03 + 0.96 * o.hw < bay / 2 - 0.04, `bay ${bay}, half window ${o.hw}`); assert.equal(o.hh, s.hh); }
 });
 
 test('a balcony along every floor: level with the floors, off the street, on open walls only, clear of each other in a corner', () => {

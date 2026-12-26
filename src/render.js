@@ -73,7 +73,7 @@ import { FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, b
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -347,8 +347,22 @@ function mergeParts(parts) {
 export function carGeometry(low = false) {
   const make = low ? carBoxes : plainCar, g = make(PLAIN.sedan), away = (a, from) => new THREE.BufferAttribute(a.map((v, i) => v - from[i]), 3);
   for (const [kind, names] of Object.entries(CAR_MOVES)) { const k = make(PLAIN[kind]); for (const part of ['body', 'dark']) ['position', 'normal'].forEach((q, i) => g[part].setAttribute(names[i], away(k[part].attributes[q].array, g[part].attributes[q].array))); }
+  g.dark.setAttribute('aPane', plainPanes(g.dark.attributes, PLAIN.sedan, low));
   for (const part of ['body', 'dark']) indexed(g[part]);
   return g;
+}
+// What the good car's windows know of themselves (carview.js PANES), for the plain one's: m from the middle of the pane, how far up it, 2: two seats
+// behind it, 3: and posts painted on it (Low, where posts of their own cost too much). Its glass is what comes first in the dark part, a face at a time.
+function plainPanes({ position: p, color: c }, K, low) {
+  const out = new Float32Array(p.count * 3), [lo, hi, f, b] = K.cab; let n = 0; while (n < p.count && Math.abs(c.getX(n) - c.getX(0)) + Math.abs(c.getZ(n) - c.getZ(0)) < 1e-6) n++;
+  for (let i = 0; i < n; i += 6) { const flat = [...Array(6).keys()].every((k) => Math.abs(p.getY(i + k) - p.getY(i)) < 1e-6); if (flat) continue; let across = false; for (let k = 1; k < 6; k++) if (Math.sign(p.getX(i + k)) !== Math.sign(p.getX(i))) across = true; for (let k = 0; k < 6; k++) out.set([across ? p.getX(i + k) * 1.82 : (p.getZ(i + k) - (f + b) / 2) * 3.68, (p.getY(i + k) - lo) / (hi - lo), low && !across ? 3 : 2], (i + k) * 3); }
+  return new THREE.BufferAttribute(out, 3);
+}
+// the posts between its windows, in the body's color: at the front, in the middle and at the back of each side
+function posts(K, w, wide) {
+  const [lo, hi, f, b, tf, tb] = K.cab, pos = []; for (const s of [-1, 1]) for (const [t0, t1] of [[-0.01, 0.07], [0.47, 0.53], [0.9, 1.01]]) {
+    const at = (t, up) => [s * ((w / 2) * (up ? wide : 1) + 0.006), up ? hi : lo, up ? tf + (tb - tf) * t : f + (b - f) * t], q = [at(t0, 0), at(t1, 0), at(t1, 1), at(t0, 1)]; for (const i of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) pos.push(...q[i]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
 }
 // Each kind in the unit car. wheel: how high its middle, and half of its height; arch: what it turns in; sill, tail and
 // nose: the outline under it, up the back and over the front (z, y); cab: the glass, from y to y, front and back at its
@@ -402,9 +416,11 @@ function plainCar(K) {
   }
   const shell = new THREE.BufferGeometry();
   shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  shell.computeVertexNormals();
+  // (smooth where the real car bends, sharp where it folds)
+  const size = [1.82, 1.5, 4.6], soft = softNormals(Float32Array.from(pos, (v, i) => v * size[i % 3])); for (let i = 0; i < soft.length; i += 3) { const v = [0, 1, 2].map((c) => soft[i + c] * size[c]), l = Math.hypot(...v) || 1; for (let c = 0; c < 3; c++) soft[i + c] = v[c] / l; }
+  shell.setAttribute('normal', new THREE.BufferAttribute(soft, 3));
   const roof = new THREE.BoxGeometry(0.76, 0.03, K.roof[0] - K.roof[1]).translate(0, 0.982, (K.roof[0] + K.roof[1]) / 2);
-  const body = mergeParts([shell, roof, vanSides(K)]);
+  const body = mergeParts([shell, roof, vanSides(K), posts(K, 0.82, 0.92)]);
   // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
   const parts = [[glassOf(K, 0.82, 0.92), CAR_TRIM.glass], [truckBed(K), CAR_TRIM.bed], [cabSign(K), CAR_TRIM.sign]];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
@@ -412,10 +428,10 @@ function plainCar(K) {
     parts.push([new THREE.CircleGeometry(0.62, 6).rotateY(Math.sign(wx) * Math.PI / 2).scale(1, K.wheel, 0.068).translate(wx + Math.sign(wx) * 0.067, K.wheel, wz), CAR_TRIM.hub]);
   }
   for (const sx of [-1, 1]) {
-    parts.push([new THREE.BoxGeometry(0.2, 0.06, 0.02).translate(sx * 0.32, 0.5 * K.lamp, 0.497), CAR_TRIM.head]);
-    parts.push([new THREE.BoxGeometry(0.17, 0.08, 0.02).translate(sx * 0.35, 0.53 * K.lamp, -0.497), CAR_TRIM.tail]);
+    parts.push([faces(new THREE.BoxGeometry(0.2, 0.06, 0.02), [0, 1, 2, 3, 4]).translate(sx * 0.32, 0.5 * K.lamp, 0.497), CAR_TRIM.head]);
+    parts.push([faces(new THREE.BoxGeometry(0.17, 0.08, 0.02), [0, 1, 2, 3, 5]).translate(sx * 0.35, 0.53 * K.lamp, -0.497), CAR_TRIM.tail]);
   }
-  parts.push([new THREE.BoxGeometry(0.44, 0.07, 0.02).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
+  parts.push([faces(new THREE.BoxGeometry(0.44, 0.07, 0.02), [0, 1, 2, 3, 4]).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
   return { body, dark: mergeColoured(parts) };
 }
 const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
@@ -1309,7 +1325,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) }).map((q) => [q.b, q])); this.cranes = [];
@@ -1332,7 +1348,8 @@ export class Scene3D {
         for (const g of slope.gables) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else {
-        pushFlat(roofs, plan.ring, roof, uvOf, col);
+        // (in under the parapet, not out to the face of the wall: there its rim shaded the wall in a dotted line)
+        pushFlat(flats, para > 0 && plan.ring.length <= 40 ? offsetRing(plan.ring, -0.2) : plan.ring, roof, uvOf, col);
         const K = crownEdge(T, plan, look, b, roof, para, !!b.far); if (K && K.list.length) (this.ledges || (this.ledges = [])).push(bracketGroup(K));
       }
       if (b.far) continue;
@@ -1348,15 +1365,15 @@ export class Scene3D {
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
       const look = buildingLook(b, geo.climate), c = { pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => ({ x: x + (i * sx) / 2, z: z + (k * sz) / 2 })), h, id: b.id, far: true }, y0 = y - h / 2;
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
-      pushPlan(W, plan.quads, look, b.id); pushFlat(roofs, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
+      pushPlan(W, plan.quads, look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
-    const rm = new THREE.Mesh(roofGeometry(roofs), roofingOn(new THREE.MeshStandardMaterial({ ...(photo && { map: this.imageryTex(photo.canvas, 8) }), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
-    rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
-    this.L.add(rm);
+    // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
+    const rm = roofingOn(new THREE.MeshStandardMaterial({ ...(photo && { map: this.imageryTex(photo.canvas, 8) }), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+    for (const [name, q] of [['roofs', roofs], ['flats', flats]]) if (q.pos.length) { const m = new THREE.Mesh(roofGeometry(q), rm); m.name = name; m.castShadow = q === roofs; m.receiveShadow = true; this.L.add(m); }
     this.buildCranes(); this.buildHung(hung, gear); if (geo.paints) murals.push(...geo.paints); this.muralsDue = murals.length ? murals : null;
     // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
     const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
@@ -1434,13 +1451,13 @@ export class Scene3D {
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
-      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
+      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false || !b.colour ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
       const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
       if (!(b.h0 > 0)) (this.solid || (this.solid = [])).push({ pts: ring, top });
       const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });
       for (const q of plan.quads) q.door = 255;
       pushPlan(P.walls, plan.quads, look, b.id);
-      const col = [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];
+      const col = b.own && st === 'house' ? [0.5, 0.46, 0.43] : [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];      // (in a made town a house has a roof of shingles, whatever its walls are)
       try {
         const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
         if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col, layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
@@ -2277,32 +2294,36 @@ export class Scene3D {
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
-    const w = this.world, pos = [], col = [], conc = [];
+    const w = this.world, set = () => ({ pos: [], col: [], conc: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0;
-    const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { col.push(...cl); conc.push(cc); } };
+    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { to.col.push(...cl); to.conc.push(cc); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' ? 1 : 0;      // poured concrete, with joints
+      to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
-      for (let i = 1; i < n - 1; i++) { tri(top[0], top[i + 1], top[i], cl); tri(top[0], top[i], top[i + 1], cl); }
+      // every face looks one way, out: seen from both sides they shaded themselves in stripes when the sun was low
+      for (let i = 1; i < n - 1; i++) { const [a, b, c] = [top[0], top[i], top[i + 1]]; if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
       const dark = cl.map((c) => c * 0.82);
       if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
+      const round = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p.x * q.z - q.x * p.z; }, 0) > 0;
+      for (let k = 0; k < n; k++) {
+        const [i, j] = round ? [(k + 1) % n, k] : [k, (k + 1) % n];
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setAttribute('conc', new THREE.Float32BufferAttribute(conc, 1));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), [0.72, 0.71, 0.68], 'conc'), this.ao));
-    m.castShadow = m.receiveShadow = true;
-    this.L.add(m);
+    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc'), this.ao);
+    for (const q of [flat, tall]) {
+      if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(q.col, 3));
+      g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
+    }
   }
 
   // Background skyline past the edge, scaled to how built-up the real neighbourhood is.

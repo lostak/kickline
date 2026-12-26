@@ -195,8 +195,29 @@ test('one draw for all the walls, one for the mouldings, and a budget for the re
   const buildings = [...Array(480)].map((_, i) => ({ id: i * 7919 + 1, h: 5 + (i % 30), kind: ['yes', 'shop', 'apartments', 'house'][i % 4], pts: rect((i % 24) * 22, Math.floor(i / 24) * 20, 12, 11) }));
   Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick' });
   const by = Object.fromEntries(ctx.L.kids.map((m) => [m.name, (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1)]));
-  assert.ok(ctx.L.kids.length <= 7, `${ctx.L.kids.length} draws`); assert.ok(by.walls < 6000 && by.trim < 60000, JSON.stringify(by));
+  assert.ok(ctx.L.kids.length <= 8, `${ctx.L.kids.length} draws`); { const by = (n) => ctx.L.kids.filter((k) => k.name === n), [roofs] = by('roofs'), [flats] = by('flats'); assert.ok(flats && by('flats').length === 1 && by('roofs').length <= 1 && !flats.castShadow && flats.receiveShadow, 'flat roofs: one draw, no shadow of their own, or they stripe themselves when the sun is low'); if (roofs) assert.ok(roofs.castShadow); } assert.ok(by.walls < 6000 && by.trim < 60000, JSON.stringify(by));
   assert.ok(Object.values(by).reduce((a, c) => a + c, 0) < 130000, JSON.stringify(by));
   // (New York: the tanks on the roofs are two draws more, and light)
   assert.ok(!by.tanks); ctx.L.kids = []; Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick', tanks: true }); const T = ctx.L.kids.filter((m) => /anks$/.test(m.name)); assert.deepEqual(T.map((m) => m.name), ['tanks', 'farTanks']); assert.ok(T[0].count + T[1].count > 60); assert.ok(T.reduce((n, m) => n + m.count * m.geometry.index.count / 3, 0) < 30000);
+});
+
+test('arches and the stone foot have room: no window starts below the top of the foot, no arch comes down past half its window', async () => {
+  const { ROWS, ROW, opening, facadeRhythm, ARCH, BASE } = await import('../src/facade.js');
+  for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => {
+    if (r.kind !== 0) return; const o = opening(i, bay, floor), foot = r.trim > 0.9 ? BASE.house : BASE.other; assert.ok(floor / 2 - o.hh > foot, `${r.name}: glass at ${(floor / 2 - o.hh).toFixed(2)}, foot ${foot}`);
+    if (r.ledge && r.trim < 0.9) assert.ok(ARCH.rise < o.hh * 0.5);
+  }); }
+  assert.ok(ROW.dressed > 0);
+});
+
+test('a shop one storey high: its side windows sit in the middle of the wall, not low down on a tall blank one', async () => {
+  const { planWalls, buildingLook, HEAD, SHOP_H } = await import('../src/facade.js'); let seen = 0;
+  for (let id = 1; id < 60; id++) for (const h of [4.2, 5, 5.6]) { const b = { id, h, kind: 'shop', pts: [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 9 }, { x: 0, z: 9 }] }, look = buildingLook(b), p = planWalls(b, look, { ground: 0, roof: h, street: (m) => m.z < 1 }); if (!look.shopfront) continue; seen++; const side = p.quads.filter((q) => q.row === look.row && !(q.flags & 1)); assert.ok(side.length >= 3); for (const q of side) { assert.equal(q.floors, 1); assert.ok(Math.abs(q.floor - Math.max(SHOP_H, h - HEAD)) < 1e-9, `${h}: ${q.floor}`); } }
+  assert.ok(seen > 60, String(seen));
+});
+
+test('the lamp by a front door hangs on wall: between the door and the next window, whatever the windows are', async () => {
+  const { ROWS, opening, facadeRhythm, PORCH } = await import('../src/facade.js');
+  for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => { if (r.kind !== 0) return; const door = r.ledge && r.trim > 0.9 ? 0.5 : 0.85, at = door + PORCH.off, shut = r.shut ? opening(i, bay, floor).hw * 0.96 + 0.03 : 0; assert.ok(at - 0.085 > door + 0.05); assert.ok(at + 0.085 < bay * 0.93 - opening(i, bay, floor).hw - shut || r.name === 'ribbon' && at + 0.085 < bay - opening(i, bay, floor).hw, `${r.name} bay ${bay.toFixed(2)}`); }); }
+  assert.ok(PORCH.up > 1.7 && PORCH.up < 2.4 && PORCH.on > 0.5 && PORCH.on < 1);
 });
