@@ -416,6 +416,11 @@ const truckBed = (K) => { const g = new THREE.PlaneGeometry(0.76, 1).rotateX(-Ma
 // a taxi's sign: a speck over the roof, and where its corners go is kept where the SUV's would be (carview.js OVER)
 const cabSign = (K) => { const g = faces(new THREE.BoxGeometry(0.33, 0.075, 0.033), [0, 1, 2, 4, 5]); if (K !== PLAIN.suv) { speck(g); return g.translate(0, 1.01 - 0.4, -0.09); } return g.translate(0, 1.028, -0.09); };
 const glassOf = (K, w, wide) => { const [lo, hi, f, b, tf, tb] = K.cab, g = new THREE.BoxGeometry(w, hi - lo, f - b).translate(0, (lo + hi) / 2, (f + b) / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > (lo + hi) / 2) { p.setX(i, p.getX(i) * wide); p.setZ(i, p.getZ(i) > (f + b) / 2 ? tf : tb); } g.computeVertexNormals(); return g; };
+// smooth where the real car bends, sharp where it folds: a unit car's corners, normals worked out at real size
+function smoothUnit(pos) {
+  const size = [1.82, 1.5, 4.6], g = new THREE.BufferGeometry(), soft = softNormals(Float32Array.from(pos, (v, i) => v * size[i % 3])); for (let i = 0; i < soft.length; i += 3) { const v = [0, 1, 2].map((c) => soft[i + c] * size[c]), l = Math.hypot(...v) || 1; for (let c = 0; c < 3; c++) soft[i + c] = v[c] / l; }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(soft, 3)); return g;
+}
 let sides = null;                                                              // one way of cutting the side up, for all kinds
 function plainCar(K) {
   // side profile (z forward, y up), around the outline: under the car rearward, over the top forward
@@ -446,11 +451,7 @@ function plainCar(K) {
     const a = V(-halfW(y0), z0, y0), b = V(halfW(y0), z0, y0), c = V(halfW(y1), z1, y1), d = V(-halfW(y1), z1, y1);
     tri(a, b, c, out); tri(a, c, d, out);
   }
-  const shell = new THREE.BufferGeometry();
-  shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  // (smooth where the real car bends, sharp where it folds)
-  const size = [1.82, 1.5, 4.6], soft = softNormals(Float32Array.from(pos, (v, i) => v * size[i % 3])); for (let i = 0; i < soft.length; i += 3) { const v = [0, 1, 2].map((c) => soft[i + c] * size[c]), l = Math.hypot(...v) || 1; for (let c = 0; c < 3; c++) soft[i + c] = v[c] / l; }
-  shell.setAttribute('normal', new THREE.BufferAttribute(soft, 3));
+  const shell = smoothUnit(pos);
   const roof = new THREE.BoxGeometry(0.76, 0.03, K.roof[0] - K.roof[1]).translate(0, 0.982, (K.roof[0] + K.roof[1]) / 2);
   const body = mergeParts([shell, roof, vanSides(K), posts(K, 0.82, 0.92)]);
   // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
@@ -467,17 +468,32 @@ function plainCar(K) {
   return { body, dark: mergeColoured(parts) };
 }
 const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
+// Low's car past a few steps: the lower body in five slices from nose to tail (sill, belt, and the edge of the hood), so
+// the hood falls to the lamps and the corners are rounded, on about as many triangles as the plain box it once was.
+// Its wheels stand a hair out of the sides: a dark round where the good car has its arches.
+const hull = (K) => {
+  const [lo] = K.box, V = (x, y, z) => new THREE.Vector3(x, y, z), pos = [], quad = (a, b, c, d) => { for (const q of [a, b, c, a, c, d]) pos.push(q.x, q.y, q.z); };
+  const S = [[K.nose[4], 0.42], [K.nose[2], 0.49], [K.nose[0], 0.5], [K.tail[3], 0.492], [K.tail[1], 0.44]].map(([[z, y], w]) => [V(w - 0.01, lo, z), V(w, y - 0.1, z), V(w - 0.075, y, z)]), m = (q) => V(-q.x, q.y, q.z);
+  for (let i = 1; i < S.length; i++) { const A = S[i - 1], B = S[i]; for (const j of [0, 1]) { quad(A[j], B[j], B[j + 1], A[j + 1]); quad(m(B[j]), m(A[j]), m(A[j + 1]), m(B[j + 1])); } quad(A[2], B[2], m(B[2]), m(A[2])); }
+  const [N, T] = [S[0], S[4]]; for (const j of [0, 1]) { quad(m(N[j]), N[j], N[j + 1], m(N[j + 1])); quad(T[j], m(T[j]), m(T[j + 1]), T[j + 1]); }
+  return smoothUnit(pos);
+};
+const LOW_WHEEL = 8;                                                             // corners of its round
 function carBoxes(K) {
-  const [lo, hi] = K.box, body = mergeParts([
-    faces(new THREE.BoxGeometry(1, hi - lo, 1), [0, 1, 2, 4, 5]).translate(0, (lo + hi) / 2, 0),
-    faces(new THREE.BoxGeometry(0.8, 0.04, K.roof[0] - K.roof[1]), [0, 1, 2, 4, 5]).translate(0, 0.98, (K.roof[0] + K.roof[1]) / 2), vanSides(K, 0.88),
-  ]);
-  const wheels = [];
-  for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
-    const tyre = new THREE.CylinderGeometry(1, 1, 0.13, 5), inner = tyre.groups[wx > 0 ? 1 : 2]; tyre.setIndex(Array.from(tyre.index.array).filter((_, i) => i < inner.start || i >= inner.start + inner.count));
-    wheels.push([tyre.rotateZ(Math.PI / 2).scale(1, K.wheel, 0.068).translate(wx, K.wheel, wz), CAR_TRIM.tyre]);
+  const body = mergeParts([hull(K), faces(new THREE.BoxGeometry(0.8, 0.04, K.cab[4] - K.cab[5]), [0, 1, 2, 4, 5]).translate(0, 0.98, (K.cab[4] + K.cab[5]) / 2), vanSides(K, 0.88)]);
+  const parts = [[faces(glassOf(K, 0.86, 0.9), [0, 1, 4, 5]), CAR_TRIM.glass], [truckBed(K), CAR_TRIM.bed], [cabSign(K), CAR_TRIM.sign]], at = (i) => (i / LOW_WHEEL + 1 / 16) * Math.PI * 2;
+  for (const s of [-1, 1]) for (const z of [0.31, -0.31]) {
+    const flat = Math.cos(Math.PI / LOW_WHEEL), P = (i, x) => [s * x, K.wheel * (1 + Math.sin(at(i)) / flat), z + Math.cos(at(i)) * 0.068 / flat], pos = [], tri = (a, b, c) => pos.push(...a, ...(s > 0 ? [...c, ...b] : [...b, ...c]));
+    for (let i = 1; i < LOW_WHEEL - 1; i++) tri(P(0, 0.503), P(i, 0.503), P(i + 1, 0.503));
+    for (const i of [4, 5, 6]) { tri(P(i, 0.503), P(i, 0.36), P(i + 1, 0.36)); tri(P(i, 0.503), P(i + 1, 0.36), P(i + 1, 0.503)); }      // (its tread, where it shows under the sill)
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); parts.push([g, CAR_TRIM.tyre]);
   }
-  return { body, dark: mergeColoured([[faces(glassOf(K, 0.86, 0.9), [0, 1, 4, 5]), CAR_TRIM.glass], [truckBed(K), CAR_TRIM.bed], [cabSign(K), CAR_TRIM.sign], ...wheels]) };
+  // lamps on the slope between the bumper and the hood or the trunk, and a dark grille between the front ones' feet
+  const pane = (Q, hex) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => Q[i]), 3)); g.computeVertexNormals(); parts.push([g, hex]); };
+  const lamp = (d, [z0, y0], [z1, y1], [x0, x1], [t0, t1], hex) => { const at = (x, t) => [d * x, y0 + (y1 - y0) * t + 0.004, z0 + (z1 - z0) * t + d * 0.003]; pane([at(x0, t0), at(x1, t0), at(x1, t1), at(x0, t1)], hex); };
+  for (const x of [[0.16, 0.345], [-0.345, -0.16]]) { lamp(1, K.nose[4], K.nose[2], x, [0.12, 0.55], '#aebac3'); lamp(-1, K.tail[1], K.tail[3], x, [0.06, 0.55], CAR_TRIM.tail); }
+  pane([[-0.24, K.box[0] + 0.06, 0.503], [0.24, K.box[0] + 0.06, 0.503], [0.24, K.nose[4][1] - 0.06, 0.503], [-0.24, K.nose[4][1] - 0.06, 0.503]], CAR_TRIM.grille);
+  return { body, dark: mergeColoured(parts) };
 }
 // mergeParts with a flat colour per part (vertex colours)
 function mergeColoured(parts) {
@@ -790,6 +806,8 @@ const wearLeaves = (S) => {
   const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[S.settings.quality], list: () => L.userData.bushes || [] }));
 };
 // every drawn set of trees, whole or cut into pieces (cells.js)
+// what is drawn through a list of only those in the picture (inview.js): the trees, and the parked cars
+const listed = (L) => { const out = treesIn(L); for (const o of L.children) if (o.isInstancedMesh && o.name === 'parkedCars') out.push(o); return out; };
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(o); return out; };
 
 // With reflections of the sky on, the plain sky light gives up this much for them.
@@ -1881,7 +1899,7 @@ export class Scene3D {
   }
 
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
-  // instanced in four quadrant groups so the ones behind you are culled.
+  // instanced in four quadrant groups; the picture draws only those in it (inview.js).
   buildCars(geo) {
     const C = (geo.cars || []).concat((geo.out && geo.out.cars) || [], (geo.out && geo.out.parked) || []);
     if (!C.length) return;
@@ -1900,7 +1918,7 @@ export class Scene3D {
         B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, h: c.h, m: m.clone(), colour: c.colour });
       });
       B.computeBoundingSphere(); D.computeBoundingSphere();
-      B.castShadow = D.castShadow = !low; B.receiveShadow = true;
+      B.castShadow = D.castShadow = !low; B.receiveShadow = true; B.name = D.name = 'parkedCars'; B.userData.stiff = D.userData.stiff = true;
       this.L.add(B, D);
     }
     this.carList = near; this.carsDue = true;
@@ -2759,7 +2777,7 @@ export class Scene3D {
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     this.camera.updateMatrixWorld();      // (what is in the picture is worked out from here on)
-    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, treesIn); this.inView.update(this.camera, this.cells.unseen); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
