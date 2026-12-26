@@ -659,7 +659,7 @@ const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}
               if (kRidge > 0.0) kPlate *= mix(1.0, 0.6 + 0.8 * kN3(vLeaf * vec3(90.0, 30.0, 90.0)), kRidge);
               kBark = mix(kBark, kPlate, kSee);
             }
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.9), 0.55) * (0.3 + 1.2 * kBark) * (0.75 + 0.5 * kLow);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.9), 0.55) * (0.4 + 1.05 * kBark) * (0.75 + 0.5 * kLow);
           } else {
             float kMid = kN3(vec3(vLeaf.x * 15.0, vLeaf.y * 1.7, vLeaf.z * 15.0) + kLow * 2.5), kFlake = mix(0.6, smoothstep(0.47, 0.51, kMid * 0.5 + kLow * 0.5), kSee), kOld = smoothstep(0.60, 0.64, kLow);
             diffuseColor.rgb *= mix(vec3(0.62, 0.6, 0.55), vec3(1.05), kFlake) * mix(vec3(1.0), vec3(0.8, 0.84, 0.72), kOld);
@@ -717,7 +717,7 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
         }` : ''}
         float kBark = 0.0, kRidge = 1.0 - smoothstep(9.0, 22.0, kDist);
         if (vFol.z < -0.5) {
-          ${near ? 'diffuseColor.rgb = vec3(0.11, 0.08, 0.055);' : ''}
+          ${near ? 'diffuseColor.rgb = vec3(0.16, 0.12, 0.085);' : ''}
           ${BARK_GLSL}
         }${near ? ` else if (vFol.z > 0.5) {                    // a leaf
           vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vLy));
@@ -1664,7 +1664,7 @@ export class Scene3D {
     for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
       const { t, h, kind, habit, y, S } = e; lean(e);
       m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
-      if (kind === 'palm') col.setHSL(0.09, 0.14, 0.3 + h[0] * 0.08); else col.setHex(kind === 'pine' ? 0x4a3626 : HABITS[habit].bark);
+      if (kind === 'palm') col.setHSL(0.09, 0.14, 0.3 + h[0] * 0.08); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);
