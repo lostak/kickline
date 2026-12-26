@@ -2551,8 +2551,8 @@ export class Scene3D {
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     if (this.probe.visible && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
-    if (this.people) this.people.cull(this.camera);
-    if (this.hills && this.hills.visible) layHills(this.hills, this.camera);
+    if (this.people) this.people.cull(this.camera, this.cells.unseen);
+    if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) this.mirrorShore();
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now;
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)

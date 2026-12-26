@@ -23,7 +23,7 @@ function town(seed) {
 
 test('the distances: a wall counts only for what is farther than it', () => {
   for (const d of [1, 6, 7.9, 8, 30, 111.1, 250]) { const a = layerFrom(d), b = layerTo(d); assert.ok(b <= a && a - b <= 1, `${d}: ${a} ${b}`); }
-  const r = rng(3); for (let i = 0; i < 2000; i++) { const w = 1 + r() * 350, q = 1 + r() * 400; if (layerFrom(w) <= layerTo(q)) assert.ok(w <= q * (1 + 1e-6), `a wall ${w} away hides something ${q} away`); }
+  assert.equal(new Unseen().sky.length, UNSEEN.LAYERS); const r = rng(3); for (let i = 0; i < 2000; i++) { const w = 1 + r() * 350, q = 1 + r() * 400; if (layerFrom(w) <= layerTo(q)) assert.ok(w <= q * (1 + 1e-6), `a wall ${w} away hides something ${q} away`); }
 });
 
 test('whatever is left out could not be seen from anywhere in the picture, and most of a town is left out', () => {
@@ -55,4 +55,18 @@ test('the pieces of a town come and go with it, and keep their shadows', () => {
   const L = new THREE.Group(), o = new THREE.Mesh(g, new THREE.MeshBasicMaterial()), C = new Cells(), cam = new THREE.PerspectiveCamera(72, 1, 0.1, 2000); o.castShadow = true; L.add(o); C.step(L); assert.ok(o.children.length > 1);
   const drawn = () => o.children.filter((p) => p.layers.isEnabled(0)).length; cam.position.set(0, 2, 0); C.cull(cam); assert.equal(drawn(), o.children.length);
   C.solid([block(0, 40, 400, 10, 12)]); C.cull(cam); assert.equal(drawn(), 0); assert.ok(o.children.every((p) => p.castShadow)); cam.position.y = 30; C.cull(cam); assert.equal(drawn(), o.children.length);
+});
+
+test('hills and people behind houses are left out too, those over the roofs or beside them stay', async () => {
+  const { landOf, horizon, hillsMesh, layHills } = await import('../src/hills.js'), { People, footNet } = await import('../src/people.js'), { PeopleView } = await import('../src/peopleview.js');
+  // hills 300 m high all round from 3 km on
+  const land = landOf([0, 1, 2].map(() => ({ sample: (x, z) => { const d = Math.hypot(x, z); return d < 3000 ? 0 : Math.min(300, (d - 3000) * 0.2) * (0.8 + 0.2 * Math.sin(x / 700) * Math.sin(z / 900)); } }))), job = horizon(land, {}); let q; do q = job.next(); while (!q.done);
+  const m = hillsMesh(q.value, 0), cam = new THREE.PerspectiveCamera(60, 2, 0.1, 3000), U = new Unseen(); cam.position.set(0, 2, 0); cam.lookAt(0, 2, 10); cam.updateMatrixWorld(true);
+  const all = layHills(m, cam, U); assert.ok(all > 10); U.town([block(0, 40, 400, 10, 40)]); U.look(0, 2, 0); const few = layHills(m, cam, U); assert.ok(few <= all * 0.1, `${few} of ${all} behind a high wall`); assert.equal(layHills(m, cam, U), few);
+  U.town([block(0, 40, 400, 10, 3)]); U.look(0, 2, 0); const low = layHills(m, cam, U); assert.ok(low > 0 && low <= all, 'over a low one'); U.town([]); U.look(0, 2, 0); assert.equal(layHills(m, cam, U), all);
+  // everybody left standing in the ring is somebody the houses do not hide
+  const road = (id, pts) => ({ id, hw: 4, walk: { left: true, right: true }, tags: { highway: 'residential' }, pts }), net = footNet([road(1, [{ x: -150, z: 60 }, { x: 0, z: 60 }, { x: 150, z: 60 }]), road(2, [{ x: 0, z: -150 }, { x: 0, z: 60 }, { x: 0, z: 150 }])], { R: 190 }), P = new People(net, { count: 40, seed: 5 }), V = new PeopleView({ max: 40 }), town = [block(-40, 40, 60, 12, 9), block(40, 40, 60, 12, 9)];
+  cam.fov = 90; cam.updateProjectionMatrix(); V.update(P.folk, () => 0, cam.position); V.cull(cam); const free = V.mesh.count; U.town(town); U.look(0, 2, 0); V.cull(cam, U); assert.ok(free > V.mesh.count && V.mesh.count > 0, `${free} then ${V.mesh.count}`);
+  const M = V.mesh.instanceMatrix.array, there = new Set(); for (let k = 0; k < V.mesh.count; k++) there.add(`${M[k * 16 + 12].toFixed(2)},${M[k * 16 + 14].toFixed(2)}`); const v = new THREE.Vector3();
+  for (const w of P.folk) { v.set(w.x, 1.7, w.z).project(cam); if (v.z < 1 && Math.abs(v.x) < 1 && !blocked({ x: 0, y: 2, z: 0 }, { x: w.x, y: 1.7, z: w.z }, town)) assert.ok(there.has(`${Math.fround(w.x).toFixed(2)},${Math.fround(w.z).toFixed(2)}`), 'somebody you can see is missing'); }
 });
