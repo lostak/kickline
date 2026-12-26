@@ -2,8 +2,8 @@
 // every face looking the way its light says, and none where a porch has a roof of its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EAVE, doorHood, newTrim } from '../src/trim.js';
-import { FLAG, STOOP_H, buildingLook, planWalls } from '../src/facade.js';
+import { EAVE, doorHood, flowerBoxes, newTrim } from '../src/trim.js';
+import { FLAG, STOOP_H, buildingLook, opening, planWalls } from '../src/facade.js';
 
 const house = (id, more = {}) => ({ id, h: 6.4, kind: 'house', pts: [{ x: -6, z: -4 }, { x: 6, z: -4 }, { x: 6, z: 4 }, { x: -6, z: 4 }], ...more });
 function each(more, fn, n = 400) {
@@ -37,4 +37,16 @@ test('none under the roof of a porch, on a scaffolded house or on a garage; over
   each({ porch: true, stoop: true }, ({ kind }) => assert.equal(kind, null)); each({ works: { a: [0, 0], nx: 0, nz: 1 } }, ({ kind }) => assert.equal(kind, null));
   const top = (T) => { let y = -Infinity; for (let i = 1; i < T.pos.length; i += 3) y = Math.max(y, T.pos[i]); return y; }; let n = 0;
   each({}, ({ b, kind, T }) => { const s = { ...b, stoop: true }, look = buildingLook(s, 'mixed'), U = newTrim(), k = doorHood(U, planWalls(s, look), look, s); if (kind && k === kind) { n++; assert.ok(Math.abs(top(U) - top(T) - STOOP_H) < 1e-6); } }); assert.ok(n > 20, `${n}`);
+});
+
+test('flower boxes: under the windows beside the door, never under the door, at about one house in five, and every one full', () => {
+  let some = 0, all = 0; each({}, ({ plan, look, b, door }) => {
+    const T = newTrim(), n = flowerBoxes(T, plan, look, b); all++; if (!n) { assert.equal(T.pos.length, 0); return; } some++;
+    const l = Math.hypot(door.c.x - door.a.x, door.c.z - door.a.z), tx = (door.c.x - door.a.x) / l, tz = (door.c.z - door.a.z) / l, g = door.y0 - door.v0 * door.floor, o = opening(door.row, door.bay, door.floor), sill = door.floor / 2 - o.hh, bays = new Map();
+    for (let i = 0; i < T.pos.length / 3; i++) { const [x, y, z] = V(T, i), s = (x - door.a.x) * tx + (z - door.a.z) * tz, d = (x - door.a.x) * door.nx + (z - door.a.z) * door.nz, k = Math.round(s / door.bay + door.u0 - 0.5), off = s - (k + 0.5 - door.u0) * door.bay;
+      assert.notEqual(k, door.door, 'not before the door'); assert.ok(Math.abs(off) <= o.hw + 0.2, `${off} from the middle of its window`); assert.ok(d > -1e-6 && d < 0.4, `${d} m out`); assert.ok(y - g > 0.3 && y - g < sill + 0.2, `${y - g} with the sill at ${sill}`); bays.set(k, (bays.get(k) || 0) + 1); }
+    assert.equal(bays.size, n); for (const c of bays.values()) assert.ok(c > 60, `${c} corners in one box`);
+  });
+  assert.ok(some / all > 0.12 && some / all < 0.32, `${some} of ${all}`);
+  each({ porch: true, stoop: true }, ({ plan, look, b }) => assert.equal(flowerBoxes(newTrim(), plan, look, b), 0));
 });

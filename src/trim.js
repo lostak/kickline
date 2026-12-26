@@ -161,6 +161,35 @@ export function doorHood(T, plan, look, b) {
   return kind;
 }
 
+// Boxes of flowers under the windows by the front door, at about one house in four: a painted box on the sill's line, full of
+// leaves, with blossoms in the one or two colors that house likes. Returns how many.
+export const SILLBOX = { share: 0.22, high: 0.17, out: 0.22, under: 0.02, step: 0.1, bloom: 0.55 };
+const BLOOMS = [[0.52, 0.03, 0.04], [0.62, 0.17, 0.28], [0.72, 0.42, 0.04], [0.72, 0.7, 0.64], [0.24, 0.1, 0.46], [0.66, 0.17, 0.03]], LEAF = [[0.05, 0.11, 0.03], [0.075, 0.15, 0.04]];
+export function flowerBoxes(T, plan, look, b) {
+  if (look.style !== 'house' || look.kind === 'garage' || b.works || b.porch || pick(b.id, 100) > SILLBOX.share) return 0;
+  const q = plan.quads.find((v) => v.flags & FLAG.door && v.flags & FLAG.ground && !(v.flags & (FLAG.blank | FLAG.back))); if (!q) return 0;
+  const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, g = q.y0 - q.v0 * q.floor, o = opening(q.row, q.bay, q.floor), y = g + q.floor / 2 - o.hh - SILLBOX.under - 0.08, { high, out, step } = SILLBOX;
+  if (y - high - g < 0.35) return 0;                                                   // (a window down to the floor)
+  const wood = JOINERY[Math.floor(pick(b.id, 99) * 3)], like = Math.floor(pick(b.id, 101) * BLOOMS.length), also = Math.floor(pick(b.id, 102) * BLOOMS.length); let count = 0;
+  for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) {
+    const m = (k + 0.5 - q.u0) * q.bay, w = Math.min(o.hw + 0.04, 0.8); if (k === q.door || m < w + 0.05 || m > l - w - 0.05) continue;
+    const at = (s, d, v) => [q.a.x + tx * (m + s) + q.nx * d, y + v, q.a.z + tz * (m + s) + q.nz * d], N = [q.nx, 0, q.nz];
+    quad(T, [at(-w, out, -high), at(w, out, -high), at(w, out, 0), at(-w, out, 0)], N, wood); quad(T, [at(-w, 0, -high), at(w, 0, -high), at(w, out, -high), at(-w, out, -high)], [0, -1, 0], wood.map((v) => v * 0.5));
+    quad(T, [at(-w, 0, -high), at(-w, out, -high), at(-w, out, 0), at(-w, 0, 0)], [-tx, 0, -tz], wood); quad(T, [at(w, out, -high), at(w, 0, -high), at(w, 0, 0), at(w, out, 0)], [tx, 0, tz], wood);
+    // earth and leaves: a dark bed, blades standing up behind and hanging out over the edge in front, blossoms at their tips
+    quad(T, [at(-w + 0.02, out - 0.02, -0.02), at(w - 0.02, out - 0.02, -0.02), at(w - 0.02, 0.03, 0.05), at(-w + 0.02, 0.03, 0.05)], [0, 1, 0], LEAF[0].map((v) => v * 0.6));
+    const n = Math.round(2 * w / step), tri = (P, N, c) => { const v = T.pos.length / 3; for (const e of P) { T.pos.push(...e); T.nor.push(...N); T.col.push(...c); } T.idx.push(v, v + 1, v + 2); };
+    for (let i = 0; i < n; i++) for (const row of [0, 1]) {
+      const r = (j) => pick(b.id * 17 + k * 131 + i * 2 + row, j), s = -w + 2 * w * (i + 0.5 + 0.5 * row - 0.25 + 0.3 * (r(103) - 0.5)) / n, d = row ? out - 0.05 : 0.1, f = row ? out + 0.05 + 0.06 * r(104) : 0.1 + 0.05 * r(104), h = row ? 0.02 + 0.09 * r(105) : 0.1 + 0.12 * r(105), t = 0.06 * (r(106) - 0.5), z = row ? -0.05 : -0.01, N = unit([q.nx, 0.9, q.nz]);
+      tri([at(s - 0.06, d, z), at(s + 0.06, d, z), at(s + t, f, h)], N, LEAF[(i + row) & 1]);
+      if (r(107) > SILLBOX.bloom) continue; const e = 0.024 + 0.014 * r(108), u = s + t, c = BLOOMS[r(109) < 0.7 ? like : also];
+      quad(T, [at(u - e, f + 0.012, h), at(u, f + 0.012 + e * 0.5, h - e), at(u + e, f + 0.012, h), at(u, f + 0.012 - e * 0.5, h + e)], N, c);
+    }
+    count++;
+  }
+  return count;
+}
+
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.55, 0.36, 0.06], [0.05, 0.05, 0.055], [0.40, 0.14, 0.04]], CREAM = [0.72, 0.68, 0.56];
 // Awnings over some of the shop windows, plain or striped, with a hanging edge. Returns how many.
 export function awnings(T, plan, b) {
