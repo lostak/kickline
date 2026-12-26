@@ -8,7 +8,7 @@ import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } f
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
-import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
+import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { Mirror } from './mirror.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -1736,11 +1736,11 @@ export class Scene3D {
   }
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
   buildLampLight(geo) {
-    const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0);
+    const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0), O = (geo.out && geo.out.lamps) || [], all = L.concat(O);      // (out: beyond the edge, outskirts.js)
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
-    this.lampField = this.allLamps = L.length ? () => lightField({ lamps: L, buildings: geo.buildings, half: w.size + 12, base: b0 }) : null; this.lampList = L; this.dark = null;
-    this.halos = lampHalos(L.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
+    this.lampField = this.allLamps = L.length ? () => lightField({ lamps: all, buildings: (geo.buildings || []).concat((geo.out && geo.out.shops) || []), ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
+    this.halos = lampHalos(all.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
   }

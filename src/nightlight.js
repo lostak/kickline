@@ -71,6 +71,8 @@ const byte = (v) => Math.round(255 * Math.sqrt(Math.min(1, v)));
 // The light field: N x N RGBA bytes over [-half, half]². RGB = the square root of the light (so dim
 // edges of a pool don't band), A = height of the ground there (y0 + A/255 * span), so the shader knows how
 // far above it a pixel is on a hillside. The border is black: outside the field there is no lamp light.
+/** How far the field goes and how fine it is: half as it is for the place itself, more where lamps stand beyond its edge (then in more, equal steps) */
+export const fieldFor = (half, beyond = []) => { const far = beyond.reduce((m, l) => Math.max(m, Math.abs(l.x) + 24, Math.abs(l.z) + 24), half); return { half: far, N: far > half ? Math.min(768, Math.ceil(512 * far / half / 64) * 64) : 512 }; };
 export function lightField({ lamps = [], buildings = [], half, N = 512, base = () => 0 }) {
   const px = new Uint8Array(N * N * 4), acc = new Float32Array(N * N * 3), cell = (2 * half) / N;
   for (const s of lamps.map(sourceOf).concat(shopGlow(buildings))) shine(acc, N, half, cell, s);
