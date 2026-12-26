@@ -5,6 +5,7 @@
 import { rng } from './daily.js';
 import { SIDEWALK_W } from './streets.js';
 import { parkedCars, streetLamps } from './streetscape.js';
+import { cityLots, noSlivers } from './lots.js';
 
 // end: how far from the middle the streets go, m; avenue: half as wide; past: from the end of the city's own streets to its middle
 export const OUT = { end: 700, avenue: 6, second: 410, deep: 470 };
@@ -72,3 +73,17 @@ export function outerLife(roads, { streets }, size) {
   }
   return { cars, lamps, trees: thin(trees, LIFE.trees) };
 }
+
+/** Sidewalks along every street out there: rectangles, on the pads' edges. roads: the city's own, which run on to the first avenue */
+export function outerWalks({ streets, pads }, roads = []) {
+  const W = SIDEWALK_W, R = [...streets, ...roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, hw: r.hw })))].map(({ a, b, hw }) => { const k = Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? [0, hw] : [hw, 0]; return [Math.min(a.x, b.x) - k[0], Math.max(a.x, b.x) + k[0], Math.min(a.z, b.z) - k[1], Math.max(a.z, b.z) + k[1]]; });
+  const on = (x, z) => R.some((q) => x > q[0] && x < q[1] && z > q[2] && z < q[3]), out = [];
+  for (const { x0, x1, z0, z1 } of pads) {
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2, l = { x0, x1, z0, z1 };      // (the ones along z go between the ones along x)
+    if (on(x, z0 - 0.5)) { out.push({ ...l, z1: z0 + W }); l.z0 += W; } if (on(x, z1 + 0.5)) { out.push({ ...l, z0: z1 - W }); l.z1 -= W; }
+    if (on(x0 - 0.5, z)) out.push({ ...l, x1: x0 + W }); if (on(x1 + 0.5, z)) out.push({ ...l, x0: x1 - W });
+  }
+  return out;
+}
+/** What the ground inside is, as in the city itself (lots.js): lawns, courtyards and car parks round the buildings. 1.5 m a cell: nobody stands on it */
+export const outerLots = ({ streets }, buildings, roads = []) => noSlivers(cityLots({ size: OUT.deep, buildings, roads: [...roads, ...streets.map((s) => ({ hw: s.hw, pts: [s.a, s.b] }))] }, { cell: 1.5 }));

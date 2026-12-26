@@ -43,3 +43,17 @@ test('cars, lamps and trees along the streets that lead out: on every side, off 
   cars.forEach((a, i) => cars.forEach((b, j) => { if (j > i) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3, 'not in each other'); })); for (const k of ['cars', 'lamps', 'trees']) for (const side of [(q) => q.x, (q) => -q.x, (q) => q.z, (q) => -q.z]) assert.ok(town.out[k].some((q) => side(q) > S) || (k === 'cars' && !streets.some((w) => w.away && w.hw > 4 && side(w.b) > OUT.second)), `${k} on every side`);      // (no parking on a narrow street with a line down its middle)
   assert.ok(!cars.some((c) => world.features.some((f) => f.kind === 'car' && Math.abs((f.bx0 + f.bx1) / 2 - c.x) < 1 && Math.abs((f.bz0 + f.bz1) / 2 - c.z) < 1)), 'nothing of it is solid');
 });
+
+test('the ground out there is a city\'s: sidewalks along every street, and lawns, courtyards and car parks between them, never on a street or under a wall', async () => {
+  const { outerWalks, outerLots } = await import('../src/outskirts.js'), { kindAt } = await import('../src/lots.js'), { createCity } = await import('../src/citystreets.js'), { SIDEWALK_W } = await import('../src/streets.js');
+  const c = createCity(), O = c.town.out, W = outerWalks(O, c.town.roads), L = outerLots(O, O.blocks, c.town.roads), wide = (q) => [q.x1 - q.x0, q.z1 - q.z0];
+  // each sidewalk lies on its pad, is as wide as one, and lies on no other
+  for (const q of W) { assert.ok(O.pads.some((p) => q.x0 >= p.x0 - 1e-6 && q.x1 <= p.x1 + 1e-6 && q.z0 >= p.z0 - 1e-6 && q.z1 <= p.z1 + 1e-6)); assert.ok(Math.abs(Math.min(...wide(q)) - SIDEWALK_W) < 1e-6, String(wide(q))); }
+  for (let i = 0; i < W.length; i++) for (let j = 0; j < i; j++) assert.ok(!(W[i].x0 < W[j].x1 - 1e-6 && W[j].x0 < W[i].x1 - 1e-6 && W[i].z0 < W[j].z1 - 1e-6 && W[j].z0 < W[i].z1 - 1e-6), `${i} on ${j}`);
+  // both sides of each street that leads out have one
+  for (const { a, b, hw, curb, away } of O.streets) if (curb && away && Math.hypot(a.x, a.z) < 390) { const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l; for (const s of [-1, 1]) { const px = x + nx * s * (hw + 1), pz = z + nz * s * (hw + 1); assert.ok(W.some((q) => px > q.x0 && px < q.x1 && pz > q.z0 && pz < q.z1), `${px}, ${pz}`); } }
+  // what is where, by its area
+  const n = { lawn: 0, lot: 0, court: 0, slab: 0 }; let all = 0; for (const p of O.pads) for (let x = p.x0 + 1; x < p.x1; x += 4) for (let z = p.z0 + 1; z < p.z1; z += 4) { n[kindAt(L, x, z)]++; all++; }
+  for (const k of ['lawn', 'lot', 'court']) assert.ok(n[k] / all > 0.08 && n[k] / all < 0.6, `${k} ${(n[k] / all).toFixed(2)}`);
+  for (const b of O.blocks) assert.equal(kindAt(L, b.x, b.z), 'slab'); for (const { a, b } of O.streets) if (Math.max(Math.abs(a.x), Math.abs(a.z)) < 460) assert.equal(kindAt(L, a.x * 0.98 + b.x * 0.02, a.z * 0.98 + b.z * 0.02), 'slab');
+});

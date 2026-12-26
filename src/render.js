@@ -21,6 +21,7 @@ import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
+import { outerLots, outerWalks } from './outskirts.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
@@ -1907,9 +1908,16 @@ export class Scene3D {
   // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
   // frame once the spot is on screen: each brings shaders to compile, and all at once they held up the first picture.
   buildTown(town) {
-    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture', 'buildPockets'].map((f) => () => this[f](town));
+    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildOuterGround', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture', 'buildPockets'].map((f) => () => this[f](town));
     for (let i = 0; i < 5; i++) this.townSteps.push(() => this.buildDressing(town, i, 5));
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
+  }
+  // the ground of the blocks past the edge, by its own plan: the city's paving, with the city's shader
+  buildOuterGround(geo) {
+    const O = geo.out; if (!O || !O.pads || !this.townLit) return; const y = 0, pos = [], nor = [], uv = [], idx = [];      // (level with the city's: no step where they meet)
+    for (const { x0, x1, z0, z1 } of O.pads) { const b = pos.length / 3; pos.push(x0, y, z0, x1, y, z0, x0, y, z1, x1, y, z1); idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); for (let i = 0; i < 4; i++) { nor.push(0, 1, 0); uv.push(0, 0); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, withAO(lotsMaterial(outerLots(O, O.blocks, geo.roads), this.settings.quality !== 'low'), this.ao)); m.name = 'outerground'; m.receiveShadow = true; this.L.add(m);
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
   buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
@@ -2404,8 +2412,8 @@ export class Scene3D {
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
-    // the blocks beyond the edge: paved (outskirts.js)
-    for (const { x0, x1, z0, z1 } of (geo.out && geo.out.pads) || []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
+    // the blocks beyond the edge: sidewalks along their streets (outskirts.js; what lies inside: buildOuterGround)
+    for (const { x0, x1, z0, z1 } of geo.out && geo.out.pads ? outerWalks(geo.out, geo.roads) : []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
     // round the corners: flush with the street
     if (geo.roads && geo.roads.length) for (const { front, back } of cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads), w.size).corners) {
       const y = (p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + ROAD_LIFT + 0.012, p.z]; to = flat; cc = 1; lie = null;
