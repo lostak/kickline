@@ -35,7 +35,7 @@ export function sidewalkSides(t) {
 
 // A thin quad strip either side of a segment, offset sideways by `off`.
 /** How far inside a stretch of curb a place s m along the street is (below 0: that far from the nearest one). spans: road.gutter.left or .right */
-export function inCurb(spans, s) { let best = -99; for (const [a, b] of spans || []) best = Math.max(best, Math.min(s - a, b - s)); return best; }
+export function inCurb(spans, s) { let best = -99; if (spans) for (let i = 0; i < spans.length; i++) { const q = spans[i], d = Math.min(s - q[0], q[1] - s); if (d > best) best = d; } return best; }
 function strip(a, b, off, w) {
   const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
   const nx = -dz / l, nz = dx / l;

@@ -368,7 +368,10 @@ export class World {
 
   // Is there nothing at all on or in the ground here but what has a mesh of its own? (a quick no for whole squares)
   levelIn(x0, z0, x1, z1) {
-    if (this.base) return false;
+    return !this.base && this.bareIn(x0, z0, x1, z1);
+  }
+  // the same where the land has hills: nothing but the land itself
+  bareIn(x0, z0, x1, z1) {
     for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) { const c = this.grid.get(x * 65536 + z); if (c && (c.surf.length || c.neg.length || c.pos.some((f) => !(f.type === 'box' || f.type === 'poly' || f.street)))) return false; }
     return true;
   }

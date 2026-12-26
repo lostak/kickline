@@ -1194,10 +1194,10 @@ export class Scene3D {
       const n = Math.round(T / res) + 1, base = pos.length / 3;
       // Heights first, with a row more all round where nothing is built: which way the ground faces is then read off
       // the points on either side (up: what stands on the land there). Asked five times a point, it was half of a level's building time.
-      const m = n + 2, Y = new Float64Array(m * m), up = built ? new Uint8Array(m * m) : null, rim = built || lid ? 1 : 0;
+      const bare = !built && !lid && !dug.length && w.base && w.bareIn(x0 - res, z0 - res, x0 + T + res, z0 + T + res) ? w.base : null, m = n + 2, Y = new Float64Array(m * m), up = built ? new Uint8Array(m * m) : null, rim = built || lid ? 1 : 0;
       for (let a = rim; a < m - rim; a++) for (let b = rim; b < m - rim; b++) {
         if ((a === 0 || a === m - 1) && (b === 0 || b === m - 1)) continue;
-        const x = x0 + (a - 1) * res, z = z0 + (b - 1) * res, k = a * m + b; Y[k] = dug.length && dug.some((f) => f.at(x, z).d < f.wide) ? nat(x, z) : hb(x, z); if (built && Math.abs(Y[k] - nat(x, z)) > 0.02) up[k] = 1;
+        const x = x0 + (a - 1) * res, z = z0 + (b - 1) * res, k = a * m + b; Y[k] = bare ? bare(x, z) : dug.length && dug.some((f) => f.at(x, z).d < f.wide) ? nat(x, z) : hb(x, z); if (built && Math.abs(Y[k] - nat(x, z)) > 0.02) up[k] = 1;
       }
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
         const x = x0 + a * res, z = z0 + b * res, k = (a + 1) * m + b + 1, y = Y[k], close = lid || (built && (!a || !b || a === n - 1 || b === n - 1 || up[k] || up[k - 1] || up[k + 1] || up[k - m] || up[k + m]));
@@ -1793,9 +1793,15 @@ export class Scene3D {
   drawPeople(folk) { if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
+  // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
+  // time: nobody waits for it then. Whatever isn't ready is made when it is asked for.
+  warm(next = (f) => setTimeout(f, 12)) {
+    const low = this.settings.quality === 'low', todo = [() => farCrown('broad'), () => farCrown('pine'), () => madeOnce('cars' + low, () => carGeometry(low))];
+    const go = () => { const f = todo.shift(); if (f) { f(); next(go); } }; next(go);
+  }
   carKit() {
     if (this.carParts) return this.carParts;
-    const low = this.settings && this.settings.quality === 'low', g = carGeometry(low);
+    const low = this.settings && this.settings.quality === 'low', made = madeOnce('cars' + low, () => carGeometry(low)), g = { body: made.body.clone(), dark: made.dark.clone() };     // (a place lets go of what it drew: each has its own)
     // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
     const paint = () => this.settings && this.settings.quality === 'high'
       ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.28 })

@@ -28,8 +28,9 @@ export function streetCorners(roads, js, ok = () => true) {
   const at = (arm, side, t) => { const r = roads[arm.ri]; let s = arm.s + arm.dir * t; for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (s < l - arm.dir * 0.02 || i === r.pts.length - 1) { const x = (b.x - a.x) / (l || 1), z = (b.z - a.z) / (l || 1); return { x: a.x + x * s - z * side * r.hw, z: a.z + z * s + x * side * r.hw }; } s -= l; } };
   // that stretch begins nearer to the junction now
   const extend = (arm, side, k, t) => { const q = (side < 0 ? of(arm.ri).left : of(arm.ri).right)[k], s = arm.s + arm.dir * t; if (arm.dir > 0) q[0] = Math.min(q[0], s); else q[1] = Math.max(q[1], s); };
+  const all = []; for (const r of roads) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i]; all.push({ a, b, hw: r.hw, x0: Math.min(a.x, b.x) - 30, x1: Math.max(a.x, b.x) + 30, z0: Math.min(a.z, b.z) - 30, z1: Math.max(a.z, b.z) + 30 }); }
   for (const j of js) {
-    const segs = roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, hw: r.hw })).filter(({ a, b }) => Math.min(a.x, b.x) < j.x + 30 && Math.max(a.x, b.x) > j.x - 30 && Math.min(a.z, b.z) < j.z + 30 && Math.max(a.z, b.z) > j.z - 30));
+    const segs = all.filter((s) => s.x0 < j.x && s.x1 > j.x && s.z0 < j.z && s.z1 > j.z);
     // the curb line may touch the streets, and has to meet the slabs where they really are
     const fits = (front, back, pa, pb) => { if (Math.hypot(pa.x - front[0].x, pa.z - front[0].z) > OFF || Math.hypot(pb.x - front.at(-1).x, pb.z - front.at(-1).z) > OFF) return false; const e = [front[0], front.at(-1)].map((p) => clearOf(segs, p)); return e.every((d) => Math.abs(d) < OFF) && front.every((p) => clearOf(segs, p) > -OFF) && back.every((p) => ok(p.x, p.z) && clearOf(segs, p) > 0); };
     const arms = j.arms.map((a) => ({ ...a, at: Math.atan2(a.dz, a.dx), hw: roads[a.ri].hw })).sort((a, b) => a.at - b.at);
