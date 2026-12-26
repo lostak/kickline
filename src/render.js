@@ -638,6 +638,15 @@ function asphaltMaterial(mat) {
 // from 3D noise (stable per tree), darker underneath, a slow sway in the wind. FOLIAGE_TIME drives the wind
 // (render() moves it). near: the trees close by, in sprays of leaves on branches (leaves.js); the same tree's plain
 // crown is left out there. Trunks are drawn by it as well (aFol.z below 0: wood).
+// Where a finely cut tile of ground meets a coarser one its points come down onto the straight line the other one draws between its own:
+// with a point of the land's rise between them there was a slit, and the sky shone through it, a white line across the lawn.
+// pos: x, y, z of all points, the tile's n x n from `base` on (row by row along x); beside: points a side of the tiles at -x, +x, -z, +z
+export function hemTile(pos, base, n, beside) {
+  beside.forEach((m, k) => {
+    if (m >= n) return; const c = (n - 1) / (m - 1), at = (b) => (base + (k === 0 ? b : k === 1 ? (n - 1) * n + b : k === 2 ? b * n : b * n + n - 1)) * 3 + 1;
+    for (let b = 1; b < n - 1; b++) { const t = (b % c) / c; if (t) { const b0 = b - b % c; pos[at(b)] = pos[at(b0)] * (1 - t) + pos[at(b0 + c)] * t; } }
+  });
+}
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
 export const FOLIAGE_TIME = { value: 0 };
@@ -1256,13 +1265,17 @@ export class Scene3D {
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed(geo.roads, w.base);
     // (a concrete river is drawn along its own shape, washmesh.js, and the land cut off along the top of it)
     const pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl'), washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
-    for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
-      const x0 = i * T, z0 = j * T, dug = washes.filter((f) => f.near(x0, z0, T));
+    // how finely each tile is cut, and why (null: none there, the skirt covers beyond the edge)
+    const tiles = Array.from({ length: 2 * N * 2 * N }, (_, k) => {
+      const x0 = (Math.floor(k / (2 * N)) - N) * T, z0 = (k % (2 * N) - N) * T, dug = washes.filter((f) => f.near(x0, z0, T));
       const dist = Math.hypot(Math.max(0, Math.abs(x0 + T / 2) - T / 2), Math.max(0, Math.abs(z0 + T / 2) - T / 2));
-      if (w.round && dist > w.size + 12) continue;     // the skirt covers beyond the edge
+      if (w.round && dist > w.size + 12) return null;
       const built = builtTile(x0, z0);
       const lid = !built && w.surf.some((f) => f.bx0 <= x0 + T && f.bx1 >= x0 && f.bz0 <= z0 + T && f.bz1 >= z0);
-      const res = built || lid ? fine : dug.length ? Math.min(2.5, laid.res(x0, z0, T, 2.5)) : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5), under = !built && !lid && laid.any(x0, z0, T);
+      return { x0, z0, dug, built, lid, res: built || lid ? fine : dug.length ? Math.min(2.5, laid.res(x0, z0, T, 2.5)) : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5) };
+    }), tileAt = (i, j) => (i < -N || j < -N || i >= N || j >= N ? null : tiles[(i + N) * 2 * N + j + N]);
+    for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
+      const tile = tileAt(i, j); if (!tile) continue; const { x0, z0, dug, built, lid, res } = tile, under = !built && !lid && laid.any(x0, z0, T);
       const n = Math.round(T / res) + 1, base = pos.length / 3;
       // Heights first, with a row more all round where nothing is built: which way the ground faces is then read off
       // the points on either side (up: what stands on the land there). Asked five times a point, it was half of a level's building time.
@@ -1279,6 +1292,7 @@ export class Scene3D {
         const t = uvOf(x, z); uv.push(t[0], t[1]);
         conc.push(built && up[k] ? 1 : inPark(x, z) ? 0.6 : 0);
       }
+      hemTile(pos, base, n, [tileAt(i - 1, j), tileAt(i + 1, j), tileAt(i, j - 1), tileAt(i, j + 1)].map((q) => (q ? Math.round(T / q.res) + 1 : n)));
       // the flat of a finely cut tile, most of it, in big triangles
       const cutFrom = idx.length;
       const lip = built && pools.length ? rimPoints(pools, x0, z0, n, res) : null; if (lip) moveRim(raw, base, lip, hb, nat, [[uv, 2, uvOf], [conc, 1, () => [1]]]);
