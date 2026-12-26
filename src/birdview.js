@@ -2,6 +2,7 @@
 // one for the soft shade under those on the ground. Two draw calls, about 260 triangles a bird.
 import * as THREE from '../vendor/three.module.min.js';
 import { loft } from './rider.js';
+import { soarAt, soarReach } from './soar.js';
 
 const SIZE = 1.18;            // (a little bigger than life, or nobody sees them)
 // most are grey; some dark, some nearly white, some rust
@@ -45,12 +46,22 @@ void winged(inout vec3 q, inout vec3 m) {
   }
 }
 `;
+function birdMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + WINGS).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 beating = vec3(position); winged(beating, objectNormal);').replace('#include <begin_vertex>', 'vec3 transformed = beating;'); };
+  mat.customProgramCacheKey = () => 'birds'; return mat;
+}
+/** Gulls or vultures (soar.js), always up there: { mesh, tick(t) }, base: the height their own is counted from */
+export function drawSoarers(S, base) {
+  const g = birdGeometry(), fly = new THREE.InstancedBufferAttribute(new Float32Array(S.n * 4), 4); fly.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aFly', fly); const mesh = new THREE.InstancedMesh(g, birdMaterial(), S.n); mesh.name = 'soarers'; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), k = new THREE.Vector3(S.size, S.size, S.size), c = new THREE.Color(...S.coat); for (let i = 0; i < S.n; i++) mesh.setColorAt(i, c);
+  const tick = (t) => { for (let i = 0; i < S.n; i++) { const b = soarAt(S, i, t); mesh.setMatrixAt(i, m.compose(p.set(b.x, base + b.y, b.z), q.setFromEuler(e.set(0, b.yaw, -b.bank)), k)); fly.setXYZW(i, b.flap, 1, 0, b.beat); } mesh.instanceMatrix.needsUpdate = fly.needsUpdate = true; };
+  tick(0); mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(S.x, base + (S.y[0] + S.y[1]) / 2, S.z), soarReach(S) + 10); return { mesh, tick };
+}
 export class BirdView {
   constructor(max) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'birds'; const g = birdGeometry(); this.fly = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.fly.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aFly', this.fly);
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + WINGS).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 beating = vec3(position); winged(beating, objectNormal);').replace('#include <begin_vertex>', 'vec3 transformed = beating;'); };
-    mat.customProgramCacheKey = () => 'birds';
+    const mat = birdMaterial();
     this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.name = 'pigeons'; this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     const N = 16, px = new Uint8Array(N * N * 4); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const r = Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2) / (N / 2), o = (j * N + i) * 4; px[o] = px[o + 1] = px[o + 2] = Math.round(130 * Math.max(0, 1 - r) ** 1.2); px[o + 3] = 255; }
     const tex = new THREE.DataTexture(px, N, N); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;

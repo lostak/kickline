@@ -2,6 +2,8 @@
 // town lets them grow, a water tower with the town's name on it, and tumbleweeds crossing now and then. All made from a few
 // numbers, the same every time. tests/drytown.accuracy.test.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { drawSoarers } from './birdview.js';
+import { SOAR } from './soar.js';
 import { rng } from './daily.js';
 
 export const MESAS = [[-560, 470, 190, 120, 118, 0.4], [-790, 160, 120, 95, 92, 1.2], [120, 800, 260, 130, 134, 0.1], [560, 640, 130, 105, 106, 0.8], [830, 120, 170, 110, 128, 1.5], [640, -480, 210, 120, 112, 2.3], [-90, -860, 300, 120, 122, 0], [-640, -520, 110, 90, 146, 0.6], [-560, -590, 60, 52, 126, 0.2]];      // x, z, half as long, half as wide, how tall, turned
@@ -59,7 +61,8 @@ export function drawDesert(into, world, geo, low = false) {
   // tumbleweeds: a ball of twigs each, blown across town
   const twigs = [], tr = rng(88); for (let i = 0; i < 46; i++) { const a = tr() * 6.283, b = Math.acos(2 * tr() - 1), g = new THREE.TorusGeometry(0.3 + 0.12 * tr(), 0.012, 3, 9, 2.4 + 2 * tr()); g.rotateX(a).rotateY(b).rotateZ(a * 2); twigs.push({ g, c: i % 3 ? '#a98a5c' : '#8a6d45' }); }
   const weeds = new THREE.InstancedMesh(merge(twigs), rough, 3), gone = new THREE.Matrix4().makeScale(0, 0, 0); weeds.name = 'tumbleweeds'; weeds.frustumCulled = false; into.add(weeds);
+  const up = drawSoarers(SOAR.vultures, 0); into.add(up.mesh);
   let last = -1;
-  const tick = (t) => { if (Math.abs(t - last) < 0.015) return; last = t; for (let i = 0; i < 3; i++) { const w = weedAt(i, t), g = w && world.height(w.x, w.z); weeds.setMatrixAt(i, !w || g > 1.2 ? gone : m.compose(p.set(w.x, g + w.y, w.z), q.setFromEuler(e.set(0, 0, -w.roll)), s.setScalar(1.15))); } weeds.instanceMatrix.needsUpdate = true; };
+  const tick = (t) => { if (Math.abs(t - last) < 0.015) return; last = t; up.tick(t); for (let i = 0; i < 3; i++) { const w = weedAt(i, t), g = w && world.height(w.x, w.z); weeds.setMatrixAt(i, !w || g > 1.2 ? gone : m.compose(p.set(w.x, g + w.y, w.z), q.setFromEuler(e.set(0, 0, -w.roll)), s.setScalar(1.15))); } weeds.instanceMatrix.needsUpdate = true; };
   tick(0); return { tick };
 }
