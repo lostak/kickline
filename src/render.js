@@ -725,17 +725,18 @@ export function palmMaterial() {
   };
   return mat;
 }
-// Stars (one point at most per cell of a direction grid, a few bright and many faint, a slow twinkle)
+// Stars (one point at most per cell of a direction grid, a slow twinkle; as in the real sky each step of 2.5 times fainter has two and a half to
+// three times as many, so a handful stand out and the rest are dust)
 // and the moon's disc, drawn 1.6 degrees across, lit on the side that faces the real sun.
 const NIGHT_SKY_GLSL = `
         vec3 kStars(vec3 d){
           if (d.y < 0.03) return vec3(0.0);
-          vec3 q = d * 90.0, i = floor(q); float id = dot(i, vec3(1.0, 157.0, 113.0)), a = fract(sin(id) * 43758.5453);
-          if (a > 0.045) return vec3(0.0);
-          vec3 p = normalize(i + 0.25 + 0.5 * vec3(fract(a * 911.0), fract(a * 3571.0), fract(a * 7919.0)));
-          float r = length(d - p) / max(length(fwidth(d)) * 0.8, 0.0007), b = pow(fract(a * 1777.0), 5.0);
-          float tw = 0.8 + 0.2 * sin(time * (1.5 + 3.0 * fract(a * 53.0)) + a * 900.0);
-          return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.68), fract(a * 397.0)) * exp(-r * r) * (0.10 + 1.5 * b) * tw * smoothstep(0.03, 0.3, d.y);
+          vec3 i = floor(d * 90.0), h = fract(i * 0.1031); h += dot(h, h.zyx + 31.32); float a = fract((h.x + h.y) * h.z) / 0.045;
+          if (a > 1.0) return vec3(0.0);
+          vec3 p = normalize(i + 0.25 + 0.5 * fract(a * vec3(41.0, 157.0, 319.0)));
+          float b = min(1.7, 0.055 * pow(max(a, 0.004), -0.8)), r = length(d - p) / max(length(fwidth(d)) * (0.5 + 0.3 * min(b, 1.0)), 0.0005);
+          float tw = 0.8 + 0.2 * sin(time * (1.5 + 3.0 * fract(a * 53.0)) + a * 40.0);
+          return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.68), fract(a * 97.0)) * exp(-r * r) * b * tw * smoothstep(0.03, 0.3, d.y);
         }
         vec3 kMoon(vec3 c, vec3 d, vec3 m, vec3 ph){
           float s = max(dot(d, m), 0.0);
