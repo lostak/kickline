@@ -4,7 +4,9 @@
 // Pure (tests/outskirts.accuracy.test.js); citylayout.js stands the buildings on it, render.js draws streets and paving.
 import { rng } from './daily.js';
 import { SIDEWALK_W } from './streets.js';
-import { parkedCars, streetLamps } from './streetscape.js';
+import { CAR, parkedCars, streetLamps } from './streetscape.js';
+import { bays, cityLots, noSlivers } from './lots.js';
+import { pick } from './carkinds.js';
 
 // end: how far from the middle the streets go, m; avenue: half as wide; past: from the end of the city's own streets to its middle
 export const OUT = { end: 700, avenue: 6, second: 410, deep: 470 };
@@ -54,9 +56,9 @@ export function outerBlocks(cells, seed = 2026) {
 
 /**
  * What stands along the streets that lead out, as far as you can tell it from the edge: { cars, lamps, trees } (streetscape.js, as in the city itself).
- * Not solid: nobody gets there. LIFE.reach: m from the middle, cars, lamps and trees: at most so many
+ * Not solid: nobody gets there. LIFE.reach: m from the middle, cars, lamps and trees: at most so many, bays: and in the car parks
  */
-export const LIFE = { reach: 392, cars: 40, lamps: 36, trees: 40, apart: 13 };
+export const LIFE = { reach: 392, cars: 28, bays: 12, lamps: 36, trees: 40, apart: 13 };
 export function outerLife(roads, { streets }, size) {
   const out = (q) => Math.max(Math.abs(q.x), Math.abs(q.z)), at = (x, z) => out({ x, z }) > size + 4 && out({ x, z }) < LIFE.reach;
   // the ends of the city's own streets, and those that go on from them
@@ -71,4 +73,25 @@ export function outerLife(roads, { streets }, size) {
     }
   }
   return { cars, lamps, trees: thin(trees, LIFE.trees) };
+}
+
+/** Sidewalks along every street out there: rectangles, on the pads' edges. roads: the city's own, which run on to the first avenue */
+export function outerWalks({ streets, pads }, roads = []) {
+  const W = SIDEWALK_W, R = [...streets, ...roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, hw: r.hw })))].map(({ a, b, hw }) => { const k = Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? [0, hw] : [hw, 0]; return [Math.min(a.x, b.x) - k[0], Math.max(a.x, b.x) + k[0], Math.min(a.z, b.z) - k[1], Math.max(a.z, b.z) + k[1]]; });
+  const on = (x, z) => R.some((q) => x > q[0] && x < q[1] && z > q[2] && z < q[3]), out = [];
+  for (const { x0, x1, z0, z1 } of pads) {
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2, l = { x0, x1, z0, z1 };      // (the ones along z go between the ones along x)
+    if (on(x, z0 - 0.5)) { out.push({ ...l, z1: z0 + W }); l.z0 += W; } if (on(x, z1 + 0.5)) { out.push({ ...l, z0: z1 - W }); l.z1 -= W; }
+    if (on(x0 - 0.5, z)) out.push({ ...l, x1: x0 + W }); if (on(x1 + 0.5, z)) out.push({ ...l, x0: x1 - W });
+  }
+  return out;
+}
+/** What the ground inside is, as in the city itself (lots.js): lawns, courtyards and car parks round the buildings. 1.5 m a cell: nobody stands on it */
+export const outerLots = ({ streets }, buildings, roads = []) => noSlivers(cityLots({ size: OUT.deep, buildings, roads: [...roads, ...streets.map((s) => ({ hw: s.hw, pts: [s.a, s.b] }))] }, { cell: 1.5 }));
+/** A few cars in those car parks, on every side alike, the ones you see first: as in the city's (citystreets.js). ground: outerLots */
+export function outerParked(ground, size) {
+  const far = (b) => Math.max(Math.abs(b.x), Math.abs(b.z)), all = bays(ground).filter((b) => b.r < 0.34 && far(b) > size + 4 && far(b) < LIFE.reach).sort((a, b) => far(a) - far(b)), sides = [[], [], [], []], out = [];
+  for (const b of all) sides[Math.abs(b.x) > Math.abs(b.z) ? (b.x < 0 ? 0 : 1) : b.z < 0 ? 2 : 3].push(b);
+  for (let i = 0; out.length < Math.min(LIFE.bays, all.length); i++) for (const s of sides) if (s[i] && out.length < LIFE.bays) out.push(s[i]);
+  return out.map((b) => { const kind = pick('na', b.r / 0.34, (b.r * 9973) % 1); return { x: b.x, z: b.z, dx: b.dx, dz: b.dz, len: kind.kind === 'sedan' ? 4.3 : 4.7, wid: CAR.wid, ...kind, lot: true }; });
 }

@@ -33,7 +33,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
   // everything standing about, as rows of small discs
   const discs = (q) => { const S = KIT[q.t], w = q.w || S.w, d = q.d || S.d, n = Math.max(1, Math.round(w / 0.6)), m = Math.max(1, Math.round(d / 0.6)), c = Math.cos(q.yaw), s = Math.sin(q.yaw), L = []; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = ((i + 0.5) / n - 0.5) * w, b = ((j + 0.5) / m - 0.5) * d; L.push([q.x + a * c + b * s, q.z - a * s + b * c, Math.hypot(w / n, d / m) / 2]); } return L; };
   for (const q of keep) note(q.x, q.z, q.r || 0.4); for (const q of taken) for (const e of discs(q)) note(...e);
-  const free = (L) => L.every(([x, z, r]) => { const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((spots.get(K(i + a, j + b)) || []).some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + r + 0.1)) return false; return true; });
+  const free = (L) => L.every(([x, z, r]) => { const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = spots.get(K(i + a, j + b)); if (L) for (const q of L) { const u = q[0] - x, v = q[1] - z, m = q[2] + r + 0.1; if (u * u + v * v < m * m) return false; } } return true; });
   const clear = (q) => {
     const P = corners(q), L = discs(q);
     for (const p of [...P, ...L.map(([x, z]) => ({ x, z }))]) { if (!ok(p.x, p.z) || onPath(p.x, p.z)) return false; const e = near(p.x, p.z); if (e && e.d - e.r.hw < LANE + CLEAR) return false; }

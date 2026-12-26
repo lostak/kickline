@@ -21,6 +21,8 @@ import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
+import { shedTrim } from './shedtrim.js';
+import { outerLots, outerParked, outerWalks } from './outskirts.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
@@ -1383,6 +1385,7 @@ export class Scene3D {
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, plan.quads.filter((q) => !q.paint), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       else pushPlan(W, plan.quads, look, b.id);
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: this.settings.quality === 'low' });
       const col = slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col, layOf(ring));
@@ -1829,7 +1832,7 @@ export class Scene3D {
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
   // instanced in four quadrant groups so the ones behind you are culled.
   buildCars(geo) {
-    const C = (geo.cars || []).concat((geo.out && geo.out.cars) || []);
+    const C = (geo.cars || []).concat((geo.out && geo.out.cars) || [], (geo.out && geo.out.parked) || []);
     if (!C.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
     const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
@@ -1907,9 +1910,17 @@ export class Scene3D {
   // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
   // frame once the spot is on screen: each brings shaders to compile, and all at once they held up the first picture.
   buildTown(town) {
-    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture', 'buildPockets'].map((f) => () => this[f](town));
+    this.townSteps = ['buildRoads', 'buildStreetBits', 'buildOuterGround', 'buildTrees', 'buildCars', 'buildLamps', 'buildLampLight', 'buildTraffic', 'buildFurniture', 'buildPockets'].map((f) => () => this[f](town));
     for (let i = 0; i < 5; i++) this.townSteps.push(() => this.buildDressing(town, i, 5));
     this.townSteps.push(() => this.setLamps(cityLamps(this.mood)));        // (the light was set before there were lamps)
+  }
+  // the ground of the blocks past the edge, by its own plan: the city's paving, with the city's shader
+  buildOuterGround(geo) {
+    const O = geo.out; if (!O || !O.pads || !this.townLit) return; const ground = O.ground || (O.ground = outerLots(O, O.blocks, geo.roads)); O.parked = O.parked || outerParked(ground, this.world.size);
+    const y = 0, pos = [], nor = [], uv = [], idx = [];      // (level with the city's: no step where they meet)
+    for (const { x0, x1, z0, z1 } of O.pads) { const b = pos.length / 3; pos.push(x0, y, z0, x1, y, z0, x0, y, z1, x1, y, z1); idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); for (let i = 0; i < 4; i++) { nor.push(0, 1, 0); uv.push(0, 0); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, withAO(lotsMaterial(ground, this.settings.quality !== 'low'), this.ao)); m.name = 'outerground'; m.receiveShadow = true; this.L.add(m);
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
   buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = trimMaterial(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
@@ -2404,8 +2415,8 @@ export class Scene3D {
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
-    // the blocks beyond the edge: paved (outskirts.js)
-    for (const { x0, x1, z0, z1 } of (geo.out && geo.out.pads) || []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
+    // the blocks beyond the edge: sidewalks along their streets (outskirts.js; what lies inside: buildOuterGround)
+    for (const { x0, x1, z0, z1 } of geo.out && geo.out.pads ? outerWalks(geo.out, geo.roads) : []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
     // round the corners: flush with the street
     if (geo.roads && geo.roads.length) for (const { front, back } of cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads), w.size).corners) {
       const y = (p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + ROAD_LIFT + 0.012, p.z]; to = flat; cc = 1; lie = null;

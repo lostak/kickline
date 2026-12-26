@@ -129,6 +129,14 @@ export function fitFloors(h, base, floor) {
   const n = Math.max(1, Math.round(room / floor));
   return { n, floor: room / n };
 }
+// The gates of a works: a group of them on each front that looks onto a street, now and then one round the back. A bit a bay,
+// over again every eight; 255: a wall without. (shedtrim.js hangs a canopy over them, so the shader doesn't roll dice for it)
+export function gatesOf(id, wall, bays, street) {
+  if (bays < 3 || (!street && pick(id * 5 + wall, 81) > 0.25)) return 255;
+  const n = Math.min(8, bays), some = street ? Math.min(n - 2, 1 + Math.floor(pick(id * 5 + wall, 82) * 3)) : 1, from = 1 + Math.floor(pick(id * 5 + wall, 83) * (n - 1 - some)); let m = 0;
+  for (let i = 0; i < some; i++) m |= 1 << (from + i); return m;
+}
+export const gateAt = (q, k) => q.row === ROW.industrial && !!(q.flags & FLAG.ground) && !(q.flags & FLAG.blank) && q.door !== 255 && !!(q.door >> (((k % 8) + 8) % 8) & 1);
 // half the opening of row r in a bay x floor cell, metres
 export function opening(row, bay, floor) {
   const r = ROWS[row];
@@ -198,7 +206,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   for (const ch of chains) {
     const L = ch.reduce((s, e) => s + e.l, 0), narrow = L < 1.8;
     const bays = Math.max(1, Math.round(L / rh.bay)), bay = L / bays, sbays = Math.max(1, Math.round(L / SHOP_BAY)), sbay = L / sbays;
-    const door = doorOf && doorOf.ch === ch ? bays >> 1 : 255;
+    const door = doorOf && doorOf.ch === ch ? bays >> 1 : look.row === ROW.industrial && !shop ? gatesOf(b.id || 0, chains.indexOf(ch), bays, ch.some((e) => e.street && !e.blank)) : 255;
     let at = 0, up_ = 0, wide = 0; const row = shop && !b.shops ? madeUp((b.id || 0) * 8 + chains.indexOf(ch), sbays, SIGNS) : (named && named.get(ch)) || null;
     // one doorstep for the whole front, however many corners the map gives it
     if (lift && shop) { for (const e of ch) if (e.street) { up_ += e.l * lift({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e); wide += e.l; } up_ = wide ? up_ / wide : 0; }
@@ -230,7 +238,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
       else if (!front) {
         // (on a slope the floors start at the front door, gradeOf: under them is plain wall)
         const low = foot > 1.2 ? 0 : foot; if (!low) put(ground - foot, ground, ground, look.row, bay, up.floor, bays, 1, FLAG.blank);
-        put(ground - low, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0), door);
+        put(ground - low, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 && look.row !== ROW.industrial ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0), door);
       }
       at += e.l;
     }
@@ -623,7 +631,7 @@ const FRAG_COLOR = `
       kShop = 1.0; kCy = -0.45; kO.y = 1.2;
       float cl = step(vFa.w > 254.5 ? 0.93 : vFa.w > 253.5 ? 0.74 : 2.0, kR1); kRoll = cl;      // shut: some of them, more of those with no name, none we know by name
       vec3 paint = kR2 < 0.2 ? vec3(0.02, 0.05, 0.035) : kR2 < 0.4 ? vec3(0.02, 0.03, 0.07) : kR2 < 0.55 ? vec3(0.11, 0.015, 0.015) : kR2 < 0.75 ? vec3(0.03) : kR2 < 0.88 ? vec3(0.62, 0.58, 0.48) : vec3(0.16, 0.08, 0.035);
-      float id = vFa.w > 254.5 ? floor(fH(kCell + kSeed * 177.0) * 31.99) : vFa.w; kSells = texelFetch(uStock, ivec2(int(id + 0.5), 0), 0).r * 255.0;
+      float id = vFa.w > 254.5 ? floor(fH(kCell + kSeed * 177.0) * ${f2(SIGNS.length - 0.01)}) : vFa.w; kSells = texelFetch(uStock, ivec2(int(id + 0.5), 0), 0).r * 255.0;
       kTrim = paint;
       float in_ = fBox(vec2(kP.x, 0.0), vec2(kO.x, 9.0), kFw), y = kM.y;
       float board = in_ * clamp(0.5 - (abs(y - 1.95) - 1.95) / kFw.y, 0.0, 1.0);
@@ -642,7 +650,7 @@ const FRAG_COLOR = `
       kDoor = step(abs(dx), 0.56) * step(y, 2.35) * (1.0 - cl);
       if (kDoor > 0.5) { kP.x = dx; kO = vec2(0.5, 1.12); kCy = 1.17 - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.55; }
     } else if (kKind == 3.0) {                                            // a works: loading doors below, a strip of windows under the roof
-      if (kCell.y < 0.5 && kGround && kR1 < 0.3) { kRoll = 1.0; kO = vec2(min(kSz.x * 0.42, 1.7), min(kSz.y * 0.45, 1.7)); kCy = kO.y - kSz.y * 0.5; }
+      if (kCell.y < 0.5 && kGround && vFa.w < 254.5 && mod(floor(vFa.w / exp2(mod(kCell.x, 8.0))), 2.0) > 0.5) { kRoll = 1.0; kO = vec2(min(kSz.x * 0.42, 1.7), min(kSz.y * 0.45, 1.7)); kCy = kO.y - kSz.y * 0.5; }
       else if (kCell.y < vFb.w - 1.0) kO = vec2(0.0);
       else kCy = kSz.y * 0.22;
     } else if (kKind == 4.0) { kCy = kO.y - kSz.y * 0.5; kRoll = 2.0; if (kCell.y > 0.5) kO = vec2(0.0); }
