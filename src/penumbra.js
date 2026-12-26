@@ -13,6 +13,7 @@ export const EDGE = {
   ACROSS: 90, ALONG: 259,         // m the shadow map covers, and its depth (render.js: the sun's shadow camera)
   RING: 4, HALVES: 3, SOFT: 8, SHARP: 4,     // how many looks each step takes
   LONG: 5, STEEP: 1.6,            // on a wall the looks are drawn out along it: how far at most, and how much for each time it is taller than wide in the map (see `along`)
+  FLAT: 0.35,                     // the share of that on the ground, where it widens the shadow of a post at sundown
   KEEP: 0.4,                      // of the distance to what shades it: things nearer than that are the sharp shadow's
 };
 export const LOOKS = 1 + EDGE.RING, MOST = LOOKS + 1 + EDGE.HALVES + EDGE.SOFT + EDGE.SHARP * 2;
@@ -40,13 +41,13 @@ const f = (v) => v.toFixed(5), AT = (uv, d) => `textureLod(shadowMap, vec3(shado
 // the spots looked at are the same for every pixel, only turned: one sine and one cosine a pixel, not one of each a look
 const TURN = 'float kPhi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, kS = sin( kPhi ), kO = cos( kPhi ); mat2 kSpin = mat2( kO, kS, - kS, kO );';
 /** On a wall under a high sun, one spot of the map is a hand wide and half a meter tall, and a roof's shadow hangs down it in teeth. So there the looks spread out along the wall, square to
- *  both the light and the wall, where the depth stays the same: the teeth run together. Not on the ground, where that would blur the shadow of a post at sundown.
+ *  both the light and the wall, where the depth stays the same: the teeth run together. On the ground only a little (FLAT), or the shadow of a post at sundown would blur.
  *  n: the surface's normal as the light sees it (z: toward it); up: how far it faces the sky (0 a wall, 1 the ground). Returns the matrix [xx, xy, yy] the spots are put through */
 export function along([x, y, z], up = 0) {
-  const h = Math.hypot(x, y) || 1, t = Math.min(1, Math.max(0, (Math.abs(up) - 0.3) / 0.4)), k = (Math.min(EDGE.LONG, Math.max(1, EDGE.STEEP * h / Math.max(Math.abs(z), 1e-6))) - 1) * (1 - t * t * (3 - 2 * t)), u = -y / h, v = x / h;
+  const h = Math.hypot(x, y) || 1, t = Math.min(1, Math.max(0, (Math.abs(up) - 0.3) / 0.4)), k = (Math.min(EDGE.LONG, Math.max(1, EDGE.STEEP * h / Math.max(Math.abs(z), 1e-6))) - 1) * (1 - (1 - EDGE.FLAT) * t * t * (3 - 2 * t)), u = -y / h, v = x / h;
   return [1 + k * u * u, k * u * v, 1 + k * v * v];
 }
-const LONG = `vec3 kSc = vec3( ${EDGE.ACROSS.toFixed(1)}, ${EDGE.ACROSS.toFixed(1)}, ${EDGE.ALONG.toFixed(1)} ), kNo = cross( dFdx( shadowCoord.xyz ) * kSc, dFdy( shadowCoord.xyz ) * kSc ), kWa = cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ); float kH = max( length( kNo.xy ), 1e-12 ), kLo = ( clamp( ${EDGE.STEEP.toFixed(3)} * kH / max( abs( kNo.z ), 1e-12 ), 1.0, ${EDGE.LONG.toFixed(1)} ) - 1.0 ) * ( 1.0 - smoothstep( 0.3, 0.7, abs( dot( kWa, viewMatrix[ 1 ].xyz ) ) / max( length( kWa ), 1e-12 ) ) ); vec2 kAl = vec2( - kNo.y, kNo.x ) / kH; mat2 kLong = mat2( 1.0 + kLo * kAl.x * kAl.x, kLo * kAl.x * kAl.y, kLo * kAl.x * kAl.y, 1.0 + kLo * kAl.y * kAl.y );`;
+const LONG = `vec3 kSc = vec3( ${EDGE.ACROSS.toFixed(1)}, ${EDGE.ACROSS.toFixed(1)}, ${EDGE.ALONG.toFixed(1)} ), kNo = cross( dFdx( shadowCoord.xyz ) * kSc, dFdy( shadowCoord.xyz ) * kSc ), kWa = cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ); float kH = max( length( kNo.xy ), 1e-12 ), kLo = ( clamp( ${EDGE.STEEP.toFixed(3)} * kH / max( abs( kNo.z ), 1e-12 ), 1.0, ${EDGE.LONG.toFixed(1)} ) - 1.0 ) * ( 1.0 - ${(1 - EDGE.FLAT).toFixed(2)} * smoothstep( 0.3, 0.7, abs( dot( kWa, viewMatrix[ 1 ].xyz ) ) / max( length( kWa ), 1e-12 ) ) ); vec2 kAl = vec2( - kNo.y, kNo.x ) / kH; mat2 kLong = mat2( 1.0 + kLo * kAl.x * kAl.x, kLo * kAl.x * kAl.y, kLo * kAl.x * kAl.y, 1.0 + kLo * kAl.y * kAl.y );`;
 /** Spot i of n in three's disc (its vogelDiskSample) before it is turned, times k */
 export const spot = (i, n, k = 1) => { const r = Math.sqrt((i + 0.5) / n) * k, a = i * 2.399963229728653; return `kSpin * vec2( ${(Math.cos(a) * r).toFixed(8)}, ${(Math.sin(a) * r).toFixed(8)} )`; };
 const each = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('\n'), RING_R = edgeOf(EDGE.FAR) * 0.7 / EDGE.ACROSS;
