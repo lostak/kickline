@@ -417,6 +417,7 @@ export const FACADE_LITE = { value: false };          // Low quality: rooms behi
 // street average (36% of windows on, mean brightness 0.775), so the total light stays the same.
 export const FACADE_FAR_PX = 2;
 export const FACADE_AVG_BRIGHT = 0.775;
+export const LATE = { share: 0.34, on: 2.1, off: 0.433 };   // of a far tower's stretches of floor, how many have their lights on; how bright those are, and the others
 export const FACADE_AVG_ON = 0.36 * FACADE_AVG_BRIGHT;
 export const FACADE_ROOM = 0.24;                    // what the bars, blinds, furniture and far corners leave of a lit window's light
 
@@ -637,8 +638,12 @@ const FRAG_COLOR = `
     kWarm *= kKind == 1.0 ? 0.42 : 0.62;                                  // (offices keep fewer lamps on than their glass would show)
     // far off: the street's average, still a little brighter here and darker there while blocks of windows are wide enough to see
     float kPatch = mix(1.0, 0.6 + 0.8 * fH(floor(kCell / vec2(5.0, 2.0)) + kSeed * 83.0), smoothstep(2.0, 5.0, kPx * 2.0));
-    // (and from further still a tower keeps whole stretches with the lights on, and whole stretches dark)
-    if (uGlow > 0.01) kPatch *= mix(1.0, 0.45 + 1.1 * fH(floor(kCell / vec2(9.0, 4.0)) + kSeed * 47.0), smoothstep(1.0, 3.0, kPx * 8.0));
+    // (and where its windows are too narrow to tell apart a tower still shows its floors: a stretch of one with the lights on, one gone home)
+    if (uGlow > 0.01) {
+      float kFl = kSz.y / kFw.y, kAt = floor(kCell.x / 6.0 + 3.0 * fH(vec2(kCell.y, kSeed * 31.0))), kWho = fH(vec2(kAt, kCell.y) + kSeed * 47.0), kOn = step(${f2(1 - LATE.share)}, kWho), kSee = smoothstep(2.2, 4.2, kFl);
+      kPatch = mix(kPatch, mix(${f2(LATE.off)}, ${f2(LATE.on)} * (0.7 + 0.6 * fH(vec2(kCell.y, kAt) + kSeed * 11.0)), kOn), kSee); kWarm *= mix(vec3(1.0), fract(kWho * 37.0) < 0.6 ? vec3(1.12, 0.97, 0.72) : vec3(0.9, 1.0, 1.12), kSee);
+      kPatch *= mix(1.0, step(abs(kQ.y), kO.y) * kSz.y / max(0.1, 2.0 * kO.y), smoothstep(3.0, 5.0, kFl) * step(2.0 * kO.y, kSz.y));      // (dark between one floor's windows and the next)
+    }
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;
     vec3 kC = kCol, kG = kGlow; float kGl = 0.0;
     // shutters: folded back against the wall either side, or closed over the glass

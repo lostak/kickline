@@ -45,15 +45,38 @@ export const parapetOf = (b, look) => (look.pitched ? 0 : b.h >= 45 ? 1.4 : b.h 
 
 // The top of the building: a cornice under old roof lines, a plain metal coping on new ones; the parapet's inside down to the roof
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {
-  if (para <= 0 || plan.ring.length > 40) return;
+  if (para <= 0 || plan.ring.length > 40) return null;
   const top = roof + para, c = look.col, t = pick(b.id, 4), th = 0.28;
-  const old = !simple && b.h > 5 && b.h < 45 && (look.mat === MAT.brick || look.mat === MAT.stone || (look.mat === MAT.stucco && t < 0.5) || look.mat === MAT.boards);
+  const old = simple ? null : corniceOf(look, b, roof, para);
   const pale = t < 0.45 ? [0.60, 0.56, 0.47] : t < 0.7 ? [c.r * 0.55, c.g * 0.5, c.b * 0.48] : t < 0.85 ? [0.06, 0.10, 0.085] : [0.30, 0.30, 0.30];
   if (old) {
-    const o = 0.28 + 0.22 * pick(b.id, 5), y = top - Math.min(1.25, para + HEAD * 0.8);
+    const { o, y } = old;
     sweep(T, plan.ring, [[0.0, y], [0.07, y], [0.09, top - 0.42], [o * 0.6, top - 0.34], [o, top - 0.2], [o, top - 0.03], [o - 0.03, top], [-th, top]], pale);
   } else sweep(T, plan.ring, [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top], [-th, top]], simple ? [0.42, 0.43, 0.44] : [0.36, 0.37, 0.38]);
   sweep(T, plan.ring, [[-th, top], [-th, roof]], [c.r * 0.6, c.g * 0.6, c.b * 0.6]);
+  return old && plan.edges ? { col: pale, list: corniceDress(plan, b, old) } : null;
+}
+// Which old buildings have a cornice, and its measures: o how far it stands out, y its lower edge, top its upper one (m)
+export function corniceOf(look, b, roof, para) {
+  if (para <= 0 || b.h <= 5 || b.h >= 45) return null; const top = roof + para;
+  if (look.mat !== MAT.brick && look.mat !== MAT.stone && look.mat !== MAT.boards && !(look.mat === MAT.stucco && pick(b.id, 4) < 0.5)) return null;
+  return { o: 0.28 + 0.22 * pick(b.id, 5), y: top - Math.min(1.25, para + HEAD * 0.8), top };
+}
+// What a cornice rests on, along every wall that stands free: scroll brackets (single, or in pairs), or a row of dentils.
+// gap: m from one to the next, w: half as wide, h: high. Too many to draw for a whole town, so they are a list
+// ({ x, y, z: middle of the lower edge on the wall, nx, nz, w, h, out }) and brackets.js draws the ones near you.
+export const BRACKET = { single: { gap: 1.15, w: 0.085, h: 0.5 }, pair: { gap: 1.9, w: 0.075, h: 0.5, twin: 0.17 }, dentil: { gap: 0.46, w: 0.1, h: 0.17 } };
+export const bracketKind = (b) => { const t = pick(b.id, 51); return t < 0.36 ? 'single' : t < 0.6 ? 'pair' : t < 0.86 ? 'dentil' : null; };
+function corniceDress(plan, b, { o, y, top }) {
+  const kind = bracketKind(b), K = BRACKET[kind], list = []; if (!K || b.works) return list; const y1 = top - 0.345, y0 = Math.max(y + 0.04, y1 - K.h), out = kind === 'dentil' ? 0.17 : o * 0.62;
+  for (const e of plan.edges) {
+    if (e.blank || e.l < 2.5) continue; const m = Math.max(1, Math.round((e.l - 0.6) / K.gap)), step = (e.l - 0.6) / m;
+    for (let i = 0; i <= m; i++) for (const k of K.twin ? [-K.twin, K.twin] : [0]) {
+      const s = 0.3 + step * i + k; if (s - K.w < 0.06 || s + K.w > e.l - 0.06) continue;
+      list.push({ x: e.a.x + e.tx * s + e.nx * 0.05, y: y0, z: e.a.z + e.tz * s + e.nz * 0.05, nx: e.nx, nz: e.nz, w: K.w, h: y1 - y0, out: out - 0.05 });
+    }
+  }
+  return list;
 }
 // a ledge between the shops and the floors above
 export function shopLedge(T, plan) {

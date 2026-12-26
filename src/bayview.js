@@ -3,6 +3,8 @@
 // of it is only looked at, never ridden on, and it is a handful of draw calls. bridgePlan and stepTreads are pure
 // (tests/hilltown.accuracy.test.js).
 import * as THREE from '../vendor/three.module.min.js';
+import { drawSoarers } from './birdview.js';
+import { SOAR } from './soar.js';
 
 export const BRIDGE = { x: -455, z0: 205, z1: 690, deck: 38, wide: 15, thick: 3.4, towers: [0.27, 0.73], tall: 108, sag: 58, hang: 11, colour: 0x4f9a8b };   // m, up from the water
 /** Its parts: { boxes: [{ x, y, z, w, h, d, pitch }] }, y up from the water */
@@ -85,6 +87,7 @@ export function drawBay(into, world, { sea, steps = [] }) {
   const rolls = [[-520, 640, 560, 60, 0.9], [-600, 500, 520, 48, 1.1], [-440, 560, 380, 30, 0.85], [-150, 700, 460, 34, 0.1], [150, 745, 520, 28, -0.1]].map(([x, z, w, h, yaw], i) => { const o = new THREE.Mesh(roll, mist); o.scale.set(w, h, 1); o.rotation.y = Math.PI + yaw; o.position.set(x, sea - 2, z); o.renderOrder = 12 + i; banks.add(o); return { o, x }; });
   into.add(banks);
   mist.addEventListener('dispose', () => tex.dispose());
+  const gulls = drawSoarers(SOAR.gulls, sea); into.add(gulls.mesh);
   let last = -1; const white = new THREE.Color(1, 1, 1);
-  return { mist, tick(t, air = null) { if (Math.abs(t - last) < 0.05) return; last = t; if (air) { mist.color.copy(air).lerp(white, 0.35 * air.g); shine(t, air); } place(t); rolls.forEach((r, i) => { r.o.position.x = r.x + 34 * Math.sin(t / 60 + i * 1.7); }); } };
+  return { mist, tick(t, air = null) { gulls.tick(t); if (Math.abs(t - last) < 0.05) return; last = t; if (air) { mist.color.copy(air).lerp(white, 0.35 * air.g); shine(t, air); } place(t); rolls.forEach((r, i) => { r.o.position.x = r.x + 34 * Math.sin(t / 60 + i * 1.7); }); } };
 }

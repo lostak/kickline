@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROWS, opening, glassShare, FACADE_AVG_ON, FACADE_AVG_BRIGHT, FACADE_FAR_PX } from '../src/facade.js';
+import { ROWS, opening, glassShare, FACADE_AVG_ON, FACADE_AVG_BRIGHT, FACADE_FAR_PX, LATE } from '../src/facade.js';
 
 test('glass share is the opening\'s part of its bay and floor, for every kind of front', () => {
   ROWS.forEach((r, i) => {
@@ -33,4 +33,8 @@ test('the facade shader fades the per-window pick by on-screen window size', () 
   assert.match(src, /fwidth\(kM\)/);
   assert.match(src, /kShare \* uGlow \* \$\{f2\(FACADE_AVG_ON\)\}/);
   assert.ok(FACADE_FAR_PX >= 1 && FACADE_FAR_PX <= 4);
+});
+
+test('a far tower lit floor by floor is as bright as one lit evenly', () => {
+  assert.ok(Math.abs(LATE.share * LATE.on + (1 - LATE.share) * LATE.off - 1) < 0.005); assert.ok(LATE.on * FACADE_AVG_ON < FACADE_AVG_BRIGHT, 'never brighter than with every window on');
 });

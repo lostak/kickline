@@ -12,6 +12,7 @@ import { wash, washWide, box, polyFeature } from './world.js';
 import { hash, rect, sheet } from './hilltown.js';
 import { ART } from './muralart.js';
 import { bankArt } from './washmesh.js';
+import { MOTEL } from './motel.js';
 
 export const DRY = {
   id: 'dryfork', name: 'Dry Fork', kind: 'Desert town', lat: 33.0142, lon: -112.8931, radius: 300,
@@ -87,7 +88,7 @@ export function dryPlan() {
   const open = (x, z, m) => inside(x, z, 6) && toBank(x, z) > 2.5 && !(Math.abs(x) < T.park.x + 3 && Math.abs(z) < T.park.z + 3) && !taken.some((q) => x > q[0] - m && x < q[1] + m && z > q[2] - m && z < q[3] + m) && !segs.some((s) => { const ex = s.b.x - s.a.x, ez = s.b.z - s.a.z, t = Math.max(0, Math.min(1, ((x - s.a.x) * ex + (z - s.a.z) * ez) / (ex * ex + ez * ez))); return Math.hypot(x - s.a.x - ex * t, z - s.a.z - ez * t) < s.w - 1.2 + (m > 1.5 ? 2.4 : 0); });
   for (const s of [-1, 1]) for (let z = -276; z < 277; z += 14) if (!T.streets.some((q) => Math.abs(q.z - z) < 11)) trees.push({ x: -130 + s * (6.5 + 1.2), z, sp: 'palm' });
   for (let i = 0; i < 1500 && trees.length < 130; i++) { const x = (r() - 0.5) * 2 * R, z = (r() - 0.5) * 2 * R; if (open(x, z, 2.6)) trees.push({ x, z, sp: r() < 0.2 ? 'palm' : 'broad' }); }
-  for (let i = 0; i < 4000 && cacti.length < 90; i++) { const x = (r() - 0.5) * 2 * R, z = (r() - 0.5) * 2 * R; if (Math.hypot(x, z) > 60 && open(x, z, 2) && !cacti.some((c) => Math.hypot(c.x - x, c.z - z) < 6) && !trees.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) cacti.push({ x, z, k: 0.75 + 0.5 * r(), yaw: r() * 6.28 }); }
+  for (let i = 0; i < 4000 && cacti.length < 90; i++) { const x = (r() - 0.5) * 2 * R, z = (r() - 0.5) * 2 * R; if (Math.hypot(x, z) > 60 && Math.hypot(x - MOTEL.x, z - MOTEL.z) > 4 && open(x, z, 2) && !cacti.some((c) => Math.hypot(c.x - x, c.z - z) < 6) && !trees.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) cacti.push({ x, z, k: 0.75 + 0.5 * r(), yaw: r() * 6.28 }); }
   return { roads, bridges, buildings, walls, trees, paths, cacti };
 }
 
@@ -160,6 +161,7 @@ export function buildDry({ canvas = null, far = DRY.far, pixels = 2048 } = {}) {
   const lvl = assembleLevel({ id: T.id, name: T.name, lat: T.lat, lon: T.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: T.name, lit: 'yes' }, around: dryElements(plan, frame), terrain: null, lidar: null, radius: T.radius, carve: rivers() }), { world, spot } = lvl;
   for (const f of floor.boxes) world.add(f); world.addRails(floor.rails); world.addRails(floor.boxes.flatMap((f) => [f.x0, f.x1].map((q) => ({ kind: 'ledge', pts: [[q, f.h, f.z0 + 0.08], [q, f.h, f.z1 - 0.08]] }))));
   for (const c of plan.cacti) world.add(polyFeature(rect(c.x - 0.28, c.x + 0.28, c.z - 0.28, c.z + 0.28), 4.6 * c.k, 'pole'));
+  world.add(polyFeature(rect(MOTEL.x - 0.16, MOTEL.x + 0.16, MOTEL.z - 0.16, MOTEL.z + 0.16), MOTEL.low + MOTEL.h, 'pole'));
   world.far = dryFar;
   const dressing = lvl.dress([], plan.paths);
   // you start on the west bank with the river in front of you, and the line is the length of it
