@@ -4,13 +4,14 @@
 // Pure (tests/outskirts.accuracy.test.js); citylayout.js stands the buildings on it, render.js draws streets and paving.
 import { rng } from './daily.js';
 import { SIDEWALK_W } from './streets.js';
+import { parkedCars, streetLamps } from './streetscape.js';
 
 // end: how far from the middle the streets go, m; avenue: half as wide; past: from the end of the city's own streets to its middle
 export const OUT = { end: 700, avenue: 6, second: 410, deep: 470 };
 
 /**
  * roads: the city's ({ hw, pts }), size: half as wide as the world. Returns { streets, pads, cells }.
- * streets: [{ a: { x, z }, b, hw, curb, line }], straight pieces that never lie on each other (curb: with a gutter at its sides, line: down its middle);
+ * streets: [{ a: { x, z }, b, hw, curb, line, away }], straight pieces that never lie on each other (curb: with a gutter at its sides, line: down its middle, away: leads out of the city);
  * pads: [{ x0, x1, z0, z1 }] paved blocks between them; cells: the same, as { side, row, along: 'x' | 'z', lo, hi, near, far } for the buildings, near and far from the middle
  */
 export function outskirts(roads, size) {
@@ -24,7 +25,7 @@ export function outskirts(roads, size) {
     list.sort((a, b) => a.at - b.at); const along = side === 'n' || side === 's' ? 'x' : 'z', sign = side === 'n' || side === 'w' ? -1 : 1, P = (t, d) => (along === 'x' ? { x: t, z: d * sign } : { x: d * sign, z: t });
     // out from the city: a street, a crossing, a street...
     const cuts = [own, own + 2 * A, av[1] - A, av[1] + A, OUT.end];
-    for (const { at, hw } of list) for (let i = 1; i < cuts.length; i++) streets.push({ a: P(at, cuts[i - 1]), b: P(at, cuts[i]), hw, curb: i % 2 === 0, line: i % 2 === 0 });
+    for (const { at, hw } of list) for (let i = 1; i < cuts.length; i++) streets.push({ a: P(at, cuts[i - 1]), b: P(at, cuts[i]), hw, curb: i % 2 === 0, line: i % 2 === 0, away: true });
     // the avenues, from corner to corner, in pieces between those streets; north and south take the corners
     for (const v of av) { const to = along === 'z' ? v - A : v === av[0] ? av[1] - A : v + A; let t = -to; for (const { at, hw } of [...list, { at: to, hw: 0 }]) { if (at - hw > t) streets.push({ a: P(t, v), b: P(at - hw, v), hw: A, curb: true, line: true }); t = at + hw; } }
     // the blocks: inside the first avenue, between the two, and a strip of paving beyond
@@ -49,4 +50,25 @@ export function outerBlocks(cells, seed = 2026) {
     }
   }
   return out;
+}
+
+/**
+ * What stands along the streets that lead out, as far as you can tell it from the edge: { cars, lamps, trees } (streetscape.js, as in the city itself).
+ * Not solid: nobody gets there. LIFE.reach: m from the middle, cars, lamps and trees: at most so many
+ */
+export const LIFE = { reach: 392, cars: 40, lamps: 36, trees: 40, apart: 13 };
+export function outerLife(roads, { streets }, size) {
+  const out = (q) => Math.max(Math.abs(q.x), Math.abs(q.z)), at = (x, z) => out({ x, z }) > size + 4 && out({ x, z }) < LIFE.reach;
+  // the ends of the city's own streets, and those that go on from them
+  const own = roads.flatMap((r) => [[r.pts[1], r.pts[0]], [r.pts.at(-2), r.pts.at(-1)]].filter(([, e]) => out(e) > size).map(([a, b]) => { const k = out(a) >= size ? 0 : (size - out(a)) / (out(b) - out(a)); return { a: { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }, b, hw: r.hw }; }));
+  const on = streets.filter((s) => s.away && s.curb && out(s.a) < LIFE.reach), ways = [...own, ...on].map((s, i) => ({ id: 5000 + i, hw: s.hw, pts: [s.a, s.b], tags: { highway: 'secondary' }, walk: { left: true, right: true } }));
+  const thin = (list, n) => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]));      // (some from every street, not all from the first)
+  const cars = thin(parkedCars(ways, [], { mix: 'cab', max: 999, ok: at }), LIFE.cars), lamps = thin(streetLamps(ways, [], { max: 999, ok: at }), LIFE.lamps), trees = [], r = rng(61);
+  for (const w of ways) {
+    const [a, b] = w.pts, l = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, off = w.hw + SIDEWALK_W - 0.5;
+    for (const side of [-1, 1]) for (let s = 5; s < l - 5; s += LIFE.apart) {
+      const p = { x: a.x + dx * s - dz * side * off, z: a.z + dz * s + dx * side * off, r: 1.25 + r() * 0.35 }; if (r() < 0.45 || !at(p.x, p.z) || lamps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 4)) continue; trees.push(p);
+    }
+  }
+  return { cars, lamps, trees: thin(trees, LIFE.trees) };
 }

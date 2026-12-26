@@ -1550,7 +1550,7 @@ export class Scene3D {
   // its real crown. Grouped into 8 pie slices x 2 rings so the camera skips what it can't see; the
   // near ring gets lumpy, shadow-casting crowns, the far ring cheap ones without shadows.
   buildTrees(geo) {
-    const T = geo.trees || [];
+    const T = (geo.trees || []).concat((geo.out && geo.out.trees) || []);      // (out: beyond the edge, outskirts.js)
     if (!T.length) return;
     const w = this.world, low = this.settings.quality === 'low';
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2 };
@@ -1693,7 +1693,7 @@ export class Scene3D {
   // Street lamps (streetscape.js places them): a pole, a plinth and an arm reaching over the road, with
   // the lamp head separate so it can glow at dusk. Four quadrant groups so off-screen ones are culled.
   buildLamps(geo) {
-    const L = (geo.lamps || []).concat(geo.floods || []);
+    const L = (geo.lamps || []).concat(geo.floods || [], (geo.out && geo.out.lamps) || []);
     this.lampGlass = null;
     if (!L.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
@@ -1821,7 +1821,7 @@ export class Scene3D {
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
   // instanced in four quadrant groups so the ones behind you are culled.
   buildCars(geo) {
-    const C = geo.cars || [];
+    const C = (geo.cars || []).concat((geo.out && geo.out.cars) || []);
     if (!C.length) return;
     const w = this.world, low = this.settings && this.settings.quality === 'low';
     const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;

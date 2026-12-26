@@ -4,6 +4,7 @@
 // Pure (tested in tests/citystreets.accuracy.test.js).
 import { World, buildSpots, polyFeature } from './world.js';
 import { cityBlocks } from './citylayout.js';
+import { outerLife } from './outskirts.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { rng } from './daily.js';
 import { CAR, junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
@@ -114,7 +115,7 @@ export function createCity() {
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
-  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: blocks.out, region: 'na', settled: true };
+  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE) }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

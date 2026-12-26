@@ -2,7 +2,7 @@
 // building or paving on a street.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OUT, outskirts, outerBlocks } from '../src/outskirts.js';
+import { LIFE, OUT, outskirts, outerBlocks } from '../src/outskirts.js';
 import { createCity } from '../src/citystreets.js';
 
 const { blocks, town, world } = createCity(), { streets, pads, cells } = blocks.out, S = world.size;
@@ -32,4 +32,14 @@ test('a skyline: towers behind, lower houses in front, on every side, and about 
   const B = blocks.ring; assert.ok(B.length >= 70 && B.length <= 105, String(B.length)); assert.ok(B.every((b) => b.far && b.h >= 9 && b.h < 181)); assert.equal(new Set([...blocks.near, ...B].map((b) => b.id)).size, blocks.near.length + B.length, 'every one its own number');
   for (const side of ['n', 's', 'w', 'e']) { const far = (b) => (side === 'n' ? -b.z : side === 's' ? b.z : side === 'w' ? -b.x : b.x), mean = (l) => l.reduce((a, b) => a + b.h, 0) / l.length, first = B.filter((b) => far(b) > S && far(b) < 310), second = B.filter((b) => far(b) > 322); assert.ok(first.length > 6 && second.length > 6, side); assert.ok(mean(second) > mean(first) * 1.8, `${side}: ${mean(first)} then ${mean(second)}`); assert.ok(second.some((b) => b.h > 120), `${side}: a real tower`); }
   assert.deepEqual(outerBlocks(cells), outerBlocks(cells)); assert.deepEqual(outskirts(town.roads, S), blocks.out, 'the same city for everyone');
+});
+
+test('cars, lamps and trees along the streets that lead out: on every side, off the roadway or at its curb, nobody in a wall, none in the city', () => {
+  const { cars, lamps, trees } = town.out, far = (q) => Math.max(Math.abs(q.x), Math.abs(q.z)), all = [...ways, ...own], inside = (p, b, pad) => p.x > b[0] - pad && p.x < b[1] + pad && p.z > b[2] - pad && p.z < b[3] + pad;
+  assert.ok(cars.length > 25 && cars.length <= LIFE.cars && lamps.length > 25 && lamps.length <= LIFE.lamps && trees.length > 25 && trees.length <= LIFE.trees, [cars.length, lamps.length, trees.length].join());
+  for (const q of [...cars, ...lamps, ...trees]) assert.ok(far(q) > S && far(q) < LIFE.reach, JSON.stringify(q));
+  for (const q of [...lamps, ...trees]) { assert.ok(!all.some((b) => inside(q, b, 0)), 'not on the roadway'); assert.ok(!walls.some((b) => inside(q, b, 0.3)), 'not in a wall'); }
+  for (const c of cars) assert.ok(all.some((b) => inside(c, b, -0.9)), 'at the curb, on the road');
+  cars.forEach((a, i) => cars.forEach((b, j) => { if (j > i) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3, 'not in each other'); })); for (const k of ['cars', 'lamps', 'trees']) for (const side of [(q) => q.x, (q) => -q.x, (q) => q.z, (q) => -q.z]) assert.ok(town.out[k].some((q) => side(q) > S) || (k === 'cars' && !streets.some((w) => w.away && w.hw > 4 && side(w.b) > OUT.second)), `${k} on every side`);      // (no parking on a narrow street with a line down its middle)
+  assert.ok(!cars.some((c) => world.features.some((f) => f.kind === 'car' && Math.abs((f.bx0 + f.bx1) / 2 - c.x) < 1 && Math.abs((f.bz0 + f.bz1) / 2 - c.z) < 1)), 'nothing of it is solid');
 });
