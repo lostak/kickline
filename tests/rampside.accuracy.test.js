@@ -1,0 +1,64 @@
+// The sides of ramps (src/rampside.js) and the buildings under Rooftop Run: a wall is found where there is one and
+// nowhere else, and the walls round a skated roof stay out of the way of whoever skates it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FRAME, SIDE_GLSL, boxSides, isDrop, markSides } from '../src/rampside.js';
+import { createWorld } from '../src/world.js';
+import { ridden } from '../src/citylayout.js';
+
+const W = createWorld(), hb = (x, z) => W.height(x, z, true);
+// the points of a square of ground, the way render.js lays them
+function patch(x0, z0, n = 41, res = 0.25) {
+  const d = { pos: [], uv: [] };
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const x = x0 + a * res, z = z0 + b * res; d.pos.push(x, hb(x, z), z); d.uv.push(0, 0); }
+  const found = markSides(d, 0, n, hb, (x, z) => W.height(x, z)), at = [];
+  for (let p = 0; p < n * n; p++) if (d.uv[p * 2]) at.push(d.pos.slice(p * 3, p * 3 + 3));
+  return { found, at };
+}
+
+test('the side of the mega ramp is a wall along its edge, all the way up', () => {
+  const { found, at } = patch(70, -50);      // (the roll-in is 12 m wide, z -46 to -34)
+  assert.equal(found, 41, 'one wall under every step along it');
+  for (const [, , z] of at) assert.ok(Math.abs(z + 46) <= 0.26, `a wall at z ${z}`);
+  assert.ok(Math.max(...at.map((p) => p[1])) > 13 && Math.min(...at.map((p) => p[1])) === 0);
+});
+
+test('nothing you ride is taken for a wall: transitions, the lip of a vert ramp, pools, ditches', () => {
+  assert.equal(patch(51, 84, 53).found, 0, 'the mini ramp between its two sides');
+  for (const [x, z] of [[-12, 140], [-5, 141]]) assert.equal(patch(x, z, 33).found, 0, `the vert ramp at ${x}, ${z}`);
+  assert.equal(patch(180, 120, 101).found, 0, 'the halfpipe, wall to wall');
+  for (const [x, z] of [[-120, 24], [-120, 2], [-120, 48], [-22, 172], [4, 172], [145, 60]]) assert.equal(patch(x, z, 65).found, 0, `a pool or ditch at ${x}, ${z}`);
+  const R = 3.4, arc = (x) => R - Math.sqrt(Math.max(0, R * R - x * x));      // (truly upright at the lip)
+  assert.equal(isDrop((x) => arc(x), 3.15, 0, arc(3.15), 3.4, 0, arc(3.4)), false);
+  assert.equal(isDrop((x) => (x > 3.3 ? 3.4 : 0), 3.15, 0, 0, 3.4, 0, 3.4), true);
+});
+
+test('platforms: ply where the transition comes up, a frame on the other sides, concrete where the ramp is concrete', () => {
+  const boxes = (id) => W.spot(id).features.filter((f) => f.type === 'box');
+  const [a, b] = boxes('mini-ramp');
+  assert.deepEqual([a, b].map((f) => boxSides(f, true, hb).filter((v, i) => i !== 2 && i !== 3)), a.x0 < b.x0 ? [[2, 1, 1, 1], [1, 2, 1, 1]] : [[1, 2, 1, 1], [2, 1, 1, 1]]);
+  const m = boxes('mega-ramp')[0]; assert.deepEqual(boxSides(m, true, hb), [2, 1, 2, 2, 1, 1]);
+  assert.deepEqual(boxSides(boxes('skyway-bomb')[0], false, hb), [0, 0, 2, 2, 0, 0]);
+});
+
+test('flat ground and curbs have none', () => {
+  assert.equal(patch(-6, -6).found, 0);
+  assert.equal(isDrop((x) => (x > 0.1 ? 0.12 : 0), 0, 0, 0, 0.25, 0, 0.12), false);
+});
+
+test('Rooftop Run: a building under each of its three roofs, just under the edge you ride off', () => {
+  const B = ridden(W), roofs = W.spot('rooftops').features.filter((f) => f.type === 'box' && f.h > 6 && f.x1 - f.x0 > 10);
+  assert.equal(B.length, 3); assert.equal(roofs.length, 3);
+  B.forEach((b, i) => {
+    const f = roofs[i], x0 = b.x - b.sx / 2, x1 = b.x + b.sx / 2, z0 = b.z - b.sz / 2, z1 = b.z + b.sz / 2;
+    assert.ok(b.h < f.h && b.h > f.h - 0.1, 'no wall stands above the roof');
+    for (const [a, c] of [[f.x0, x0], [x1, f.x1], [f.z0, z0], [z1, f.z1]]) assert.ok(a - c > 0.01 && a - c < 0.1, `${a - c} m outside the roof`);
+    assert.ok(b.ridden && b.pts.length === 4);
+  });
+  assert.equal(new Set(B.map((b) => b.id)).size, 3);
+});
+
+test('the frame is drawn from the numbers it is described by, and no farther rows than two', () => {
+  for (const v of [FRAME.post, FRAME.beam, FRAME.wide]) assert.ok(SIDE_GLSL.includes(v.toFixed(2)));
+  assert.equal(SIDE_GLSL.match(/kRow\(/g).length, 5);      // (itself, three rows, the shade beside the first)
+});
