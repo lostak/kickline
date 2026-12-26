@@ -629,6 +629,27 @@ export const FOLIAGE_TIME = { value: 0 };
 export const SKY_K = { value: 1 };
 // (and the sun behind a crown comes through it, green and gold: most at its rim, sss.js)
 const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.95)', tint: 'vec3(1.35, 1.35, 0.45)', dense: '0.75', radius: '1.5' }), THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'));
+// Bark (vLeaf: where on the trunk, m). Rough kinds have ridges that run up the trunk, part and join again, with dark furrows between them, `deep` m; pale smooth
+// ones (birch, plane, gum) flake in patches, and a birch has short dark lines round it. Far off, where a furrow is less than a pixel, it is as dark as all of them together.
+export const BARK = { deep: 0.012, even: 0.62, pale: [0.17, 0.25], birch: 1.09 };
+const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}; float kPale = smoothstep(${BARK.pale[0]}, ${BARK.pale[1]}, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+          float kLow = kN3(vLeaf * vec3(5.0, 0.9, 5.0)), kSee = 1.0 - smoothstep(12.0, 30.0, kDist);
+          if (kPale < 0.5) {
+            // plates: long furrows, and cracks across them
+            kBark = ${BARK.even};
+            if (kSee > 0.0) {
+              float kFur = kN3(vec3(vLeaf.x * 23.0, vLeaf.y * 3.4, vLeaf.z * 23.0) + kLow * 1.3), kCrack = kN3(vLeaf * vec3(12.0, 17.0, 12.0) + 7.0);
+              float kPlate = smoothstep(0.015, 0.16, abs(kFur - 0.5)) * (0.72 + 0.28 * smoothstep(0.01, 0.10, abs(kCrack - 0.5)));
+              if (kRidge > 0.0) kPlate *= mix(1.0, 0.6 + 0.8 * kN3(vLeaf * vec3(90.0, 30.0, 90.0)), kRidge);
+              kBark = mix(kBark, kPlate, kSee);
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.9), 0.55) * (0.3 + 1.2 * kBark) * (0.75 + 0.5 * kLow);
+          } else {
+            float kMid = kN3(vec3(vLeaf.x * 15.0, vLeaf.y * 1.7, vLeaf.z * 15.0) + kLow * 2.5), kFlake = mix(0.6, smoothstep(0.47, 0.51, kMid * 0.5 + kLow * 0.5), kSee), kOld = smoothstep(0.60, 0.64, kLow);
+            diffuseColor.rgb *= mix(vec3(0.62, 0.6, 0.55), vec3(1.05), kFlake) * mix(vec3(1.0), vec3(0.8, 0.84, 0.72), kOld);
+            if (kBirch && kRidge > 0.0) diffuseColor.rgb *= 1.0 - 0.72 * kRidge * smoothstep(0.66, 0.72, kN3(vec3(vLeaf.x * 5.0, vLeaf.y * 34.0, vLeaf.z * 5.0)));
+            kBark = kFlake * 0.25;
+          }`;
 export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
   // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
   const mat = new THREE.MeshLambertMaterial({ color, side });
@@ -658,7 +679,10 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
-        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`)
+        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;
+        #ifdef USE_INSTANCING
+if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz), aFol.y * length(instanceMatrix[1].xyz), 0.0)' : 'position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz))'} + vec3(0.0, fract(kIp.x * 0.37 + kIp.z * 0.71) * 40.0, 0.0);      // (bark in meters; on a bough it runs along it)
+        #endif`)
       // how squarely you look at the skin there: 0 at the rim
       .replace('#include <project_vertex>', `#include <project_vertex>
         #ifdef USE_INSTANCING
@@ -675,9 +699,10 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         if (vFol.z > 0.5) {       // (none right in front of the camera, and a spray seen on its edge is let go, or it stands there as a green line)
           vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 1.3 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
         }` : ''}
-        if (vFol.z < -0.5) {                                    // bark: furrows up and down
-          ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
-          diffuseColor.rgb *= 0.55 + 0.75 * kN3(vec3(vLeaf.x * 9.0, vLeaf.y * 1.3, vLeaf.z * 9.0));
+        float kBark = 0.0, kRidge = 1.0 - smoothstep(9.0, 22.0, kDist);
+        if (vFol.z < -0.5) {
+          ${near ? 'diffuseColor.rgb = vec3(0.11, 0.08, 0.055);' : ''}
+          ${BARK_GLSL}
         }${near ? ` else if (vFol.z > 0.5) {                    // a leaf
           vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vLy));
           kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
@@ -694,7 +719,11 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
-        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));`);
+        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));
+        if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep (not right before your eyes: the noise comes in steps there)
+          vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kR1 = cross(kY, normal), kR2 = cross(normal, kX); float kDet = dot(kX, kR1);
+          normal = normalize(abs(kDet) * normal - ${(near ? BARK.deep / 2 : BARK.deep).toFixed(4)} * kRidge * smoothstep(0.4, 1.4, kDist) * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
+        }`);
   };
   return mat;
 }
@@ -725,17 +754,18 @@ export function palmMaterial() {
   };
   return mat;
 }
-// Stars (one point at most per cell of a direction grid, a few bright and many faint, a slow twinkle)
+// Stars (one point at most per cell of a direction grid, a slow twinkle; as in the real sky each step of 2.5 times fainter has two and a half to
+// three times as many, so a handful stand out and the rest are dust)
 // and the moon's disc, drawn 1.6 degrees across, lit on the side that faces the real sun.
 const NIGHT_SKY_GLSL = `
         vec3 kStars(vec3 d){
           if (d.y < 0.03) return vec3(0.0);
-          vec3 q = d * 90.0, i = floor(q); float id = dot(i, vec3(1.0, 157.0, 113.0)), a = fract(sin(id) * 43758.5453);
-          if (a > 0.045) return vec3(0.0);
-          vec3 p = normalize(i + 0.25 + 0.5 * vec3(fract(a * 911.0), fract(a * 3571.0), fract(a * 7919.0)));
-          float r = length(d - p) / max(length(fwidth(d)) * 0.8, 0.0007), b = pow(fract(a * 1777.0), 5.0);
-          float tw = 0.8 + 0.2 * sin(time * (1.5 + 3.0 * fract(a * 53.0)) + a * 900.0);
-          return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.68), fract(a * 397.0)) * exp(-r * r) * (0.10 + 1.5 * b) * tw * smoothstep(0.03, 0.3, d.y);
+          vec3 i = floor(d * 90.0), h = fract(i * 0.1031); h += dot(h, h.zyx + 31.32); float a = fract((h.x + h.y) * h.z) / 0.045;
+          if (a > 1.0) return vec3(0.0);
+          vec3 p = normalize(i + 0.25 + 0.5 * fract(a * vec3(41.0, 157.0, 319.0)));
+          float b = min(1.7, 0.055 * pow(max(a, 0.004), -0.8)), r = length(d - p) / max(length(fwidth(d)) * (0.5 + 0.3 * min(b, 1.0)), 0.0005);
+          float tw = 0.8 + 0.2 * sin(time * (1.5 + 3.0 * fract(a * 53.0)) + a * 40.0);
+          return mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.68), fract(a * 97.0)) * exp(-r * r) * b * tw * smoothstep(0.03, 0.3, d.y);
         }
         vec3 kMoon(vec3 c, vec3 d, vec3 m, vec3 ph){
           float s = max(dot(d, m), 0.0);
@@ -751,7 +781,7 @@ const NIGHT_SKY_GLSL = `
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 // the green of a tree, by its kind and its number
-const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
+const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
 const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
@@ -763,6 +793,9 @@ const wearLeaves = (S) => {
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(o); return out; };
 
 // With reflections of the sky on, the plain sky light gives up this much for them.
+/** The soft light from the side opposite the sun is that side of the sky: half its color, half the white of clouds and walls, as bright whatever the hour */
+export const SOFT = 0.3;
+export function softHue(sky, out) { const k = SOFT / Math.max(1e-4, 0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b); return out.setRGB((sky.r * k + SOFT) / 2, (sky.g * k + SOFT) / 2, (sky.b * k + SOFT) / 2); }
 const ENV_HEMI = 0.8, ENV_SKY = 1.6;
 // Has the real sky changed enough since it was last baked into reflections? The sun by 2 degrees, or a
 // colour by 3%. (a: the sky baked last, or none)
@@ -1103,7 +1136,7 @@ export class Scene3D {
   }
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
-    if (this.hemiBase) this.hemi.intensity = this.hemiBase;
+    if (this.hemiBase) this.hemi.intensity = this.hemiBase; softHue(this.sky.material.uniforms.mid.value, this.rim.color);
     const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);

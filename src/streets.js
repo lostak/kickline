@@ -13,6 +13,7 @@ export const SIDEWALK_W = 2.2;     // curb face to the back of the sidewalk, met
 export const SLOPE = 1.3;          // m: a sidewalk that ends at a corner without a crossing goes down over this length, not in a step (less where there is no room)
 export const RAMP_LIP = 0.02;      // a curb ramp's lip above the street
 export const FLARE = 0.9;          // its sides come down over this much, where the sidewalk goes on beside it
+const LONE = 6;                    // m: less sidewalk than this between two stretches of bare curb is left out
 const BEND_MOST = 9;               // m: the longest stretch of short bits a sidewalk is carried across
 const LIMITS = { curb: 2500, ledge: 600, bench: 300, rail: 400 };
 
@@ -137,12 +138,49 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const bare = [];      // where a bare curb just stops (medians.js)
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
+  // What lies along each side of a street, in pieces of 3 m: { marks, sts } by straight and side. 0 nothing, 1 a bare curb, 2 a sidewalk, 3 a curb ramp, 4 a driveway's apron
+  const pieces = (r, ri) => {
+    const all = new Map(); let sAt = 0;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), n = Math.ceil(L / 3), nx = -dz / L, nz = dx / L, at0 = sAt; sAt += L;
+      if (L < 3) continue;
+      for (const side of [-1, 1]) {
+        const wantWalk = side < 0 ? r.walk.left : r.walk.right;
+        // a piece is clear at an offset when its start, middle and end all are
+        const clear = (s0, s1, off) => [s0 + 0.05, (s0 + s1) / 2, s1 - 0.05].every((sv) => {
+          const p = { x: a.x + dx * sv / L + nx * side * off, z: a.z + dz * sv / L + nz * side * off };
+          return inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
+        });
+        // (a parking lot's drive has its own two cuts, so its apron is as wide as it is and lies where it does)
+        let marks = Array.from({ length: n + 1 }, (_, k) => (k / n) * L);
+        for (const [c0, c1, sd, exact] of cuts[ri]) if (exact && sd === side && c0 - at0 > 1 && c1 - at0 < L - 1) marks = [...marks.filter((m) => m < 0.01 || m > L - 0.01 || m < c0 - at0 - 0.8 || m > c1 - at0 + 0.8), c0 - at0, c1 - at0].sort((p, q) => p - q);
+        const sts = [];
+        for (let k = 0; k < marks.length - 1; k++) {
+          const s0 = marks[k], s1 = marks[k + 1];
+          let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
+          if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
+          // a sidewalk piece that a crossing lands on becomes a curb ramp
+          if (st === 2 && spans[ri].some(([c0, c1]) => Math.min(c1, at0 + s1) - Math.max(c0, at0 + s0) >= 1.2)) st = 3;
+          // a driveway: an apron like a ramp (no warning pad) where there is a sidewalk, the curb cut where there isn't
+          else if (st && cuts[ri].some(([c0, c1, sd]) => sd === side && Math.min(c1, at0 + s1) - Math.max(c0, at0 + s0) >= 1.2)) st = st === 2 ? 4 : 0;
+          sts.push(st);
+        }
+        // (a few slabs alone between bare curbs are no sidewalk)
+        for (let k = 1, from = 1; k < sts.length; k++) if (sts[k] !== sts[k - 1]) { if (sts[k] === 1 && sts[k - 1] === 2 && sts[from - 1] === 1 && marks[k] - marks[from] < LONE) sts.fill(1, from, k); from = k; }
+        all.set(`${i}:${side}`, { marks, sts });
+      }
+    }
+    return all;
+  };
   for (const ri of order) {
     const r = roads[ri], ends = new Map(), long = []; r.gutter = { left: [], right: [] };      // ends: the pieces that reach the end of their straight, by straight, side and end; long: m to where each straight starts
     let segS = 0;
+    const laid = pieces(r, ri), lens = r.pts.slice(1).map((b, i) => Math.hypot(b.x - r.pts[i].x, b.z - r.pts[i].z));
+    // does the sidewalk go on round the bend at this end of straight i? (past the short bits, see below)
+    const goesOn = (i, side, e) => { let j = i, gap = 0; do { j += e ? 1 : -1; if (j < 0 || j >= lens.length) return false; if (lens[j] < 3) gap += lens[j]; } while (lens[j] < 3); const st = laid.get(`${j}:${side}`).sts[e ? 0 : laid.get(`${j}:${side}`).sts.length - 1]; return st >= 2 && gap <= BEND_MOST; };
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
-      const L = Math.hypot(b.x - a.x, b.z - a.z);
+      const L = lens[i];
       const sAt = segS;
       segS += L; long.push(sAt);
       if (L < 3) continue;
@@ -151,7 +189,6 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         // and runs of the same kind become one solid
         const n = Math.ceil(L / 3);
         const dx = b.x - a.x, dz = b.z - a.z, nx = -dz / L, nz = dx / L;
-        const wantWalk = side < 0 ? r.walk.left : r.walk.right;
         let run = null;
         // how a slab lies: its curb line (a point on it, the way along, the way out from the street, m along the street there);
         // and the road remembers where it has a curb, for the gutter
@@ -189,12 +226,14 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           // (a short bit is left out, unless the sidewalk may go on round a bend at one end of it)
           if (run && run[1] - run[0] >= ((run[0] < 0.01 && i > 0) || (run[1] > L - 0.01 && i < r.pts.length - 2) ? 1.4 : 2.5) && count.curb < LIMITS.curb) {
             const wide = run[2] === 2, w = wide ? SIDEWALK_W : 0.3, [r0, r1] = run;
-            // an open end slopes down to the street, unless the sidewalk goes on round a bend there or is too short for it
-            const open = [wide && run[3] === 0 && !(r0 < 0.01 && i > 0), wide && next === 0 && !(r1 > L - 0.01 && i < r.pts.length - 2)]; const S = Math.min(SLOPE, (r1 - r0 - 0.8) / Math.max(1, open[0] + open[1])); if (S < 0.6) open.fill(false);
+            // an open end slopes down to the street, unless the sidewalk goes on round a bend there or is too short for it. Where only the curb goes on
+            // (a house stands closer), the curb does, and the slabs go down behind it
+            const past = [run[3], next], open = [0, 1].map((e) => wide && past[e] < 2 && !((e ? r1 > L - 0.01 && i < r.pts.length - 2 : r0 < 0.01 && i > 0) && goesOn(i, side, e))); const S = Math.min(SLOPE, (r1 - r0 - 0.3) / Math.max(1, open[0] + open[1])); if (S < 0.6) open.fill(false);
             const slope = (s0, s1, up) => {
-              const P = (s) => ({ x: a.x + dx * s / L, z: a.z + dz * s / L }), q0 = P(s0), q1 = P(s1), lo = RAMP_LIP, h0 = up ? lo : CURB_H, h1 = up ? CURB_H : lo, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W); run[0] = s0; run[1] = s1;
-              features.push({ ...turned({ type: 'wedge', x0: (s0 - s1) / 2, x1: (s1 - s0) / 2, z0, z1: z0 + SIDEWALK_W, axis: 'x', h0, h1 }, (q0.x + q1.x) / 2, (q0.z + q1.z) / 2, Math.atan2(dz, dx)), street: true });
-              solids.push({ pts: strip(q0, q1, side * (r.hw + w / 2), w), h: CURB_H, hs: [h0, h1, h1, h0], kind: 'slope', curb: lay() }); count.slope++;
+              const P = (s) => ({ x: a.x + dx * s / L, z: a.z + dz * s / L }), q0 = P(s0), q1 = P(s1), lo = RAMP_LIP, h0 = up ? lo : CURB_H, h1 = up ? CURB_H : lo, c = past[up ? 0 : 1] === 1 ? 0.3 : 0, z0 = side > 0 ? r.hw + c : -(r.hw + SIDEWALK_W); run[0] = s0; run[1] = s1;
+              if (c) { const o = side * (r.hw + 0.05), E = [q0, q1].map((q) => ({ x: q.x + nx * o, z: q.z + nz * o })); solid(strip(q0, q1, side * (r.hw + c / 2), c), CURB_H, 'curb', { kind: 'curb', hidden: true, pts: E.map((v) => [v.x, yAt(v, CURB_H), v.z]) }, lay()); }
+              features.push({ ...turned({ type: 'wedge', x0: (s0 - s1) / 2, x1: (s1 - s0) / 2, z0, z1: z0 + SIDEWALK_W - c, axis: 'x', h0, h1 }, (q0.x + q1.x) / 2, (q0.z + q1.z) / 2, Math.atan2(dz, dx)), street: true });
+              solids.push({ pts: strip(q0, q1, side * (r.hw + (w + c) / 2), w - c), h: CURB_H, hs: [h0, h1, h1, h0], kind: 'slope', curb: lay() }); count.slope++;
             };
             if (open[0]) slope(r0, r0 + S, true); run[0] = r0 + (open[0] ? S : 0); run[1] = r1 - (open[1] ? S : 0);
             const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
@@ -211,23 +250,10 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           }
           run = null;
         };
-        // a piece is clear at an offset when its start, middle and end all are
-        const clear = (s0, s1, off) => [s0 + 0.05, (s0 + s1) / 2, s1 - 0.05].every((sv) => {
-          const p = { x: a.x + dx * sv / L + nx * side * off, z: a.z + dz * sv / L + nz * side * off };
-          return inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
-        });
         let was = 0;                             // the kind of the piece before
-        // (a parking lot's drive has its own two cuts, so its apron is as wide as it is and lies where it does)
-        let marks = Array.from({ length: n + 1 }, (_, k) => (k / n) * L);
-        for (const [c0, c1, sd, exact] of cuts[ri]) if (exact && sd === side && c0 - sAt > 1 && c1 - sAt < L - 1) marks = [...marks.filter((m) => m < 0.01 || m > L - 0.01 || m < c0 - sAt - 0.8 || m > c1 - sAt + 0.8), c0 - sAt, c1 - sAt].sort((p, q) => p - q);
-        for (let k = 0; k < marks.length - 1; k++) {
-          const s0 = marks[k], s1 = marks[k + 1];
-          let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
-          if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
-          // a sidewalk piece that a crossing lands on becomes a curb ramp
-          if (st === 2 && spans[ri].some(([c0, c1]) => Math.min(c1, sAt + s1) - Math.max(c0, sAt + s0) >= 1.2)) st = 3;
-          // a driveway: an apron like a ramp (no warning pad) where there is a sidewalk, the curb cut where there isn't
-          else if (st && cuts[ri].some(([c0, c1, sd]) => sd === side && Math.min(c1, sAt + s1) - Math.max(c0, sAt + s0) >= 1.2)) st = st === 2 ? 4 : 0;
+        const { marks, sts } = laid.get(`${i}:${side}`);
+        for (let k = 0; k < sts.length; k++) {
+          const s0 = marks[k], s1 = marks[k + 1], st = sts[k];
           if (run && run[2] === st) run[1] = s1;
           else { flush(st); if (st) run = [s0, s1, st, was]; }
           was = st;
@@ -243,10 +269,12 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       // (a sharp turn in more than one, so its rim is round)
       const row = [[i + 1, way(i)]], turn = (v, to) => { const from = row[row.length - 1][1], t = Math.atan2(from.dx * to.dz - from.dz * to.dx, from.dx * to.dx + from.dz * to.dz), m = Math.ceil(Math.abs(t) / 0.4); for (let q = 1; q < m; q++) { const c = Math.cos(t * q / m), z = Math.sin(t * q / m); row.push([v, { dx: from.dx * c - from.dz * z, dz: from.dx * z + from.dz * c }]); } row.push([v, to]); };
       for (let k = i + 1; k < j; k++) { turn(k, way(k)); row.push([k + 1, way(k)]); } turn(j, way(j));
-      const pieces = []; for (let k = 1; k < row.length; k++) {
+      const over = (row) => { const out = []; for (let k = 1; k < row.length; k++) {
         const [v0, d0] = row[k - 1], [v1, d1] = row[k], P = at(v0, d0, r.hw), Q = at(v1, d1, r.hw), P2 = at(v0, d0, r.hw + w), Q2 = at(v1, d1, r.hw + w), f = (A, B) => Math.min((B.x - A.x) * d0.dx + (B.z - A.z) * d0.dz, (B.x - A.x) * d1.dx + (B.z - A.z) * d1.dz);
-        if (Math.hypot(Q2.x - P2.x, Q2.z - P2.z) < 0.03) continue; if (f(P, Q) < -0.02 || f(P2, Q2) < 0) { pieces.length = 0; break; } pieces.push([P, Q, Q2, P2, v0, d0]);
-      }
+        if (Math.hypot(Q2.x - P2.x, Q2.z - P2.z) < 0.03) continue; if (f(P, Q) < -0.02 || f(P2, Q2) < 0) return []; out.push([P, Q, Q2, P2, v0, d0]);
+      } return out; };
+      // (on the inside of a bend with a short bit in it the wedges would run back over each other: straight across, then)
+      let pieces = over(row); if (!pieces.length && row.length > 2) pieces = over([row[0], row[row.length - 1]]);
       // (all of it or nothing, and not where another street or the park is)
       if (!pieces.length || pieces.some(([P, Q, Q2, P2]) => [[P, Q], [P2, Q2]].some(([A, B]) => { const m = { x: (A.x + B.x) / 2, z: (A.z + B.z) / 2 }; return !inside(m) || inPark(m.x, m.z) || onOtherRoad(m, ri); }))) continue;
       const g = side < 0 ? r.gutter.left : r.gutter.right; if (long[j] - long[i + 1] > 0.02) g.push([long[i + 1], long[j]]);
