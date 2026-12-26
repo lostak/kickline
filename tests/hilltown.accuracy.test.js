@@ -3,6 +3,7 @@
 // none of it needs a network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parkGoals, checkGoals } from '../src/daily.js';
 import { TOWN, landAt, farAt, townPlan, townElements, farTown, bayShape, buildTown } from '../src/hilltown.js';
 import { MADE, madePlace } from '../src/made.js';
 import { BRIDGE, LIGHT, bridgePlan, lampOf, lightAt, stepTreads, TREAD } from '../src/bayview.js';
@@ -88,4 +89,10 @@ test('on the menu everywhere, first of the fun maps in the app, and no name is t
 
 test('the light: off by day, once round in ten seconds, one flash each time', () => {
   assert.equal(lampOf(0.7), 0); assert.equal(lampOf(0.3), 0); assert.ok(lampOf(0.03) > 0.9); let n = 0, on = 0, was = 0; for (let t = 0; t < LIGHT.turn * 6; t += 0.05) { const f = lightAt(t).flash; if (f > 0.5 && was <= 0.5) n++; if (f > 0.05) on++; was = f; } assert.equal(n, 6); assert.ok(on * 0.05 / 6 < 2.2, `${on * 0.05 / 6} s of ten`);
+});
+test('a star for bombing a hill in Fogline: asked for there, and the ride down earns it', () => {
+  const g = parkGoals('city:fogline', 8000).goals.find((x) => x.type === 'trick'); assert.equal(g.label, 'Bomb a hill');
+  const r = ride(true); for (let t = 0; t < 6; t += 1 / 120) r.ev.push(...step(town().world, r.s, { ...emptyInput(), brake: true }, 1 / 120)); const hits = r.ev.filter((e) => e.type === 'hill' && e.drop > 10); assert.ok(hits.length > 0); const done = {}; assert.deepEqual(checkGoals(parkGoals('city:fogline', 8000), done, { kind: 'trick', name: hits[0].name }, 0), ['trick']); assert.ok(done.trick);
+  const no = {}; assert.deepEqual(checkGoals(parkGoals('city:fogline', 8000), no, { kind: 'trick', name: 'Kickflip' }, 0), []);
+  assert.equal(parkGoals('city:dryfork', 8000).goals.find((x) => x.type === 'trick').label.startsWith('Land'), true);
 });
