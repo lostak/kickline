@@ -662,7 +662,10 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
         float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5);
-        ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy); if (vFol.z > 0.5 && (kT.a < 0.5 || kDist < 1.3)) discard;       // (none right in front of the camera)` : ''}
+        ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy);
+        if (vFol.z > 0.5) {       // (none right in front of the camera, and a spray seen on its edge is let go, or it stands there as a green line)
+          vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 1.3 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
+        }` : ''}
         if (vFol.z < -0.5) {                                    // bark: furrows up and down
           ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
           diffuseColor.rgb *= 0.55 + 0.75 * kN3(vec3(vLeaf.x * 9.0, vLeaf.y * 1.3, vLeaf.z * 9.0));

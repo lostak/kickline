@@ -2,7 +2,7 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRAY_CLEAR, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { SPRAY_CLEAR, SPRAY_RISE, SPRAYS, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
 import { Scene3D, crownGeometry, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
@@ -138,4 +138,15 @@ test('the leafy rim is cut at the edge of the crown, not in the hollows: no thin
     return n / all;
   };
   const before = strands(0), now = strands(RIM_OUT); assert.ok(before > 0.005, `the check sees them: ${before}`); assert.ok(now < before / 8, `${now} of ${before}`);
+});
+
+test('no spray stands off the crown like a wing: every corner of one stays within a hand or two of the sprays about it', () => {
+  const g = broadShape(crownGeometry(0, 3)), F = g.attributes.aFol, P = g.attributes.position, O = g.attributes.aOff, mids = new Map(); let bent = 0;
+  for (let i = 0; i < P.count; i++) if (F.getZ(i) === 1) mids.set([P.getX(i), P.getY(i), P.getZ(i)].map((v) => v.toFixed(4)).join(), [P.getX(i), P.getY(i), P.getZ(i)]);
+  const M = [...mids.values()], len = (v) => Math.hypot(...v); assert.equal(M.length, SPRAYS);
+  for (let i = 0; i < P.count; i++) {
+    if (F.getZ(i) !== 1) continue; const p = [P.getX(i) + O.getX(i), P.getY(i) + O.getY(i), P.getZ(i) + O.getZ(i)], l = len(p), near = M.map((m) => ({ r: len(m), c: (m[0] * p[0] + m[1] * p[1] + m[2] * p[2]) / len(m) })).sort((a, b) => b.c - a.c).slice(0, 4), most = near.reduce((a, q) => a + q.r, 0) / 4 + SPRAY_RISE;
+    assert.ok(l <= most + 1e-5, `${l.toFixed(3)} with ${most.toFixed(3)} about it`); if (l > most - 1e-5) bent++;
+  }
+  assert.ok(bent > 20, `only ${bent} corners were bent`);
 });
