@@ -20,10 +20,10 @@ test('every tree is drawn once, in slices; near crowns with shadows, all of them
   assert.ok(crowns.length >= 8 && crowns.length <= 16, `${crowns.length} crown groups`);
   let total = 0;
   for (const m of crowns) {
-    assert.ok(tris(m.geometry) <= 60, `crown ${tris(m.geometry)} triangles`);
+    assert.ok(tris(m.geometry) <= 80, `crown ${tris(m.geometry)} triangles`);
     total += tris(m.geometry) * m.count;
   }
-  assert.ok(crowns.some((m) => m.castShadow) && crowns.some((m) => !m.castShadow)); assert.ok(total <= 600 * 60, `crown triangles ${total}`);
+  assert.ok(crowns.some((m) => m.castShadow) && crowns.some((m) => !m.castShadow)); assert.ok(total <= 600 * 80, `crown triangles ${total}`);
   // the same tree looks the same every time (size, turn and colour come from its position)
   const again = build(trees);
   assert.deepEqual([...again[1].instanceMatrix.array].slice(0, 32), [...kids[1].instanceMatrix.array].slice(0, 32));
@@ -31,7 +31,7 @@ test('every tree is drawn once, in slices; near crowns with shadows, all of them
 
 test('low quality: cheap crowns, no tree shadows', () => {
   const kids = build([{ x: 5, z: 5, r: 3 }, { x: 300, z: 0, r: 2 }], 'low');
-  for (const m of kids) { assert.equal(m.castShadow, false); if (m.material.userData.foliage) assert.ok(tris(m.geometry) <= 60); }
+  for (const m of kids) { assert.equal(m.castShadow, false); if (m.material.userData.foliage) assert.ok(tris(m.geometry) <= 80); }
 });
 
 // The leafy crown shader is spliced into three's own standard shader: every splice must land (a missed
@@ -55,7 +55,7 @@ test('foliage shader: rounded normals, leaf clumps, wind and (near only) cut-out
     assert.ok(sh.fragmentShader.indexOf('kLeaf = kN3') < sh.fragmentShader.indexOf('#include <normal_fragment_begin>'));
   }
   assert.match(near.fragmentShader, /texture2D\(uLeaves/); assert.match(near.fragmentShader, /discard/); assert.match(near.vertexShader, /aOff \* /); assert.ok(near.uniforms.uLeaves.value);
-  assert.doesNotMatch(far.fragmentShader, /discard/);
+  assert.doesNotMatch(far.fragmentShader, /uLeaves/); assert.deepEqual(far.fragmentShader.match(/if [^;]*discard/g).map((l) => /^if \(vRim < 0\.55 /.test(l)), [true], 'from far off only the rim is bitten into');
   // near and far compile to different programs (three caches by this key)
   assert.notEqual(foliageMaterial({ near: true }).customProgramCacheKey(), foliageMaterial().customProgramCacheKey());
 });

@@ -2,7 +2,7 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRAY_CLEAR, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadShape, bushShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { SPRAY_CLEAR, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
 import { Scene3D, crownGeometry, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
@@ -24,8 +24,8 @@ test('the paint: a spray and a bough, neither thin nor solid, clear at the edges
   assert.deepEqual(paintLeaves(64), paintLeaves(64), 'the same on every device');
 });
 test('the shapes: few triangles, leaves out to the crown and not past it, and grown in they are the far crown', () => {
-  const pine = plain(pineGeometry(true)), ico = plain(new THREE.IcosahedronGeometry(1, 0));
-  for (const [far, shape] of [[pine, pineShape(pine)], [ico, broadShape(ico)]]) {
+  const pine = plain(pineGeometry(true)), lumps = new THREE.IcosahedronGeometry(1, 0), ico = plain(broadHull(lumps));
+  for (const [far, shape] of [[pine, pineShape(pine)], [ico, broadShape(lumps, ico)]]) {
     const A = shape.attributes, n = A.position.count; assert.ok(n / 3 <= 330, `${n / 3} triangles`); assert.ok(A.aFol.count === n && A.aOff.count === n && A.normal.count === n);
     const core = far.attributes.position.count; let leaves = 0, wood = 0;
     for (let i = 0; i < n; i++) {
@@ -38,11 +38,25 @@ test('the shapes: few triangles, leaves out to the crown and not past it, and gr
   }
 });
 test('no tuft of leaves floats beside a tree, on any tree, and the plain crown stays under them', () => {
-  const far = plain(crownGeometry(0, 3)), A = broadShape(far).attributes, core = far.attributes.position.count, cards = [];
+  const lumps = crownGeometry(0, 3), far = broadHull(lumps), A = broadShape(lumps, far).attributes, core = far.attributes.position.count, cards = [];
   for (let i = core; i < A.position.count; i += 6) if (A.aFol.getZ(i) > 0) cards.push({ c: [0, 1, 2].map((k) => A.position.getComponent(i, k)), h: Math.hypot(...[0, 1, 2].map((k) => A.aOff.getComponent(i, k))) / Math.SQRT2 });
   assert.equal(cards.length, 60);
   for (let t = 0; t < 300; t++) { const s = formSeed(t * 13.7, t * 7.9), at = cards.map((q) => formed(q.c, s)); at.forEach((p, i) => { const gap = Math.min(...at.map((q, j) => (j === i ? 9 : Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / (cards[i].h + cards[j].h)))); assert.ok(gap < 0.78, `sprig ${i} stands ${gap.toFixed(2)} of the way off (it was 0.87 when they floated)`); }); }
   for (let i = 0; i < core; i++) { const p = [0, 1, 2].map((k) => A.position.getComponent(i, k)), l = Math.hypot(...p) || 1, by = cards.map((q) => ({ R: Math.hypot(...q.c), a: (p[0] * q.c[0] + p[1] * q.c[1] + p[2] * q.c[2]) / l / Math.hypot(...q.c) })).sort((a, b) => b.a - a.a)[0]; assert.ok(l < by.R - SPRAY_CLEAR + 1e-6, 'a bare lump shows between the leaves'); }
+});
+test('from far off it is the same tree: one closed skin, just past the middles of its leaves, and it knows which way it faces', () => {
+  const lumps = crownGeometry(0, 3), g = broadHull(lumps), P = g.attributes.position, N = g.attributes.normal, S = broadShape(lumps, g).attributes, v = (a, i) => [a.getX(i), a.getY(i), a.getZ(i)], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = (a) => a.map((c) => c / Math.hypot(...a));
+  assert.equal(P.count, 240); const edges = new Map(), at = (i) => v(P, i).map((c) => c.toFixed(4)).join();
+  for (let i = 0; i < P.count; i += 3) for (let k = 0; k < 3; k++) { const a = at(i + k), b = at(i + (k + 1) % 3); edges.set(`${a}|${b}`, (edges.get(`${a}|${b}`) || 0) + 1); }
+  for (const [e, n] of edges) { assert.equal(n, 1); assert.ok(edges.has(e.split('|').reverse().join('|')), 'a hole in it'); }
+  for (let i = 0; i < P.count; i++) assert.ok(dot(unit(v(P, i)), v(N, i)) > 0.6, 'faces out');
+  // where the leaves are: each spray's middle is under the skin, and the skin no further out than a spray reaches
+  const mids = []; for (let i = P.count; i < S.position.count; i += 6) if (S.aFol.getZ(i) > 0) mids.push(v(S.position, i));
+  for (const m of mids) { const d = unit(m), ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(...d)), hit = new THREE.Vector3(); let R = 0; for (let i = 0; i < P.count; i += 3) if (ray.intersectTriangle(...[0, 1, 2].map((k) => new THREE.Vector3(...v(P, i + k))), false, hit)) R = Math.max(R, hit.length()); const over = R - Math.hypot(...m); assert.ok(over > 0.02 && over < PUFF + 0.2, `${over.toFixed(2)} over a spray`); }
+  // the rim is where that says it is: against the real thing, a step to either side, in every form a tree takes
+  let worst = 0, sum = 0, n = 0; for (let t = 0; t < 200; t++) { const s = formSeed(t * 13.7, t * 7.9); if (s[0] < 0.42 || s[0] > 0.45) { if (t % 4) continue; }
+    for (let k = 0; k < 40; k++) { const y = 0.9 - k / 40 * 1.1, a = k * 2.4, q = Math.sqrt(1 - y * y), p = [Math.cos(a) * q, y, Math.sin(a) * q], x = unit([p[2], 0, -p[0]]), z = [p[1] * x[2] - p[2] * x[1], p[2] * x[0] - p[0] * x[2], p[0] * x[1] - p[1] * x[0]], e = 1e-3, step = (w) => { const f = formed(p.map((c, i) => c + w[i] * e), s), b = formed(p.map((c, i) => c - w[i] * e), s); return f.map((c, i) => c - b[i]); }, A = step(x), B = step(z); let r = unit([A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]); if (dot(r, p) < 0) r = r.map((c) => -c); const off = Math.acos(Math.min(1, dot(r, formedSkin(p, p, s)))) * 57.3; sum += off; n++; worst = Math.max(worst, off); } }
+  assert.ok(sum / n < 14 && worst < 60, `${(sum / n).toFixed(1)} degrees off on average, ${worst.toFixed(0)} at most`);
 });
 const forest = (n, R) => Array.from({ length: n }, (_, i) => { const a = i * 2.39996, d = R * Math.sqrt((i + 0.5) / n); return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 2.2, sp: i % 3 ? 'broad' : 'pine' }; });
 test('from anywhere, after any ride, each tree is drawn once: with leaves near you, plain past that', () => {
@@ -102,7 +116,7 @@ test('no two alike: some spread, some come to a point, all lumpy; still where th
 });
 test('both shaders do it the same way, to the crown and the leaves but not the wood; conifers and hedges keep their shape', () => {
   const src = (o) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; foliageMaterial(o).onBeforeCompile(sh); return sh; }, near = src({ near: true }), far = src({});
-  for (const sh of [near, far]) { assert.ok(sh.vertexShader.includes(FORM_GLSL)); assert.match(sh.vertexShader, /if \(aFol\.z > -0\.5\) objectNormal = kFormLight/); assert.equal(sh.uniforms.uForm.value, 1); assert.ok(sh.vertexShader.indexOf('vec3 kSd = ') < sh.vertexShader.indexOf('kFormed(transformed')); assert.equal(sh.vertexShader.split('vec3 kIp = vec3(0.0)').length, 2); }
+  for (const sh of [near, far]) { assert.ok(sh.vertexShader.includes(FORM_GLSL)); assert.match(sh.vertexShader, /if \(aFol\.z > -0\.5\) objectNormal = kFormLight/); assert.equal(sh.uniforms.uForm.value, 1); assert.ok(sh.vertexShader.indexOf('vec3 kSd = ') < sh.vertexShader.search(/k(Formed|Puffed)\(transformed/)); assert.equal(sh.vertexShader.split('vec3 kIp = vec3(0.0)').length, 2); }
   assert.match(near.vertexShader, /aFol\.z < -0\.5 \? transformed/); for (const l of FORM.lump) for (const v of l) assert.ok(FORM_GLSL.includes(v.toFixed(3)), `${v}`);
   for (const kind of ['pine', 'bush']) assert.equal(src({ near: true, kind }).uniforms.uForm.value, 0, kind);
 });

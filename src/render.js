@@ -74,7 +74,7 @@ import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
@@ -611,7 +611,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = kind === 'bush' ? BUSH_U : NEAR_U; sh.uniforms.uSkyK = SKY_K; sh.uniforms.uForm = { value: kind === 'broad' ? 1 : 0 }; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
-    sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n${FORM_GLSL}` + sh.vertexShader
+    sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\nvarying float vRim;\n${FORM_GLSL}` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         #ifdef USE_INSTANCING
           vec3 kIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -619,24 +619,31 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
           vec3 kIp = vec3(0.0);
         #endif
         vec3 kSd = kSeed(kIp.xz);
+        vec3 kSkin = kFormSkin(normal, position, kSd);
         if (aFol.z == 0.0) objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));
         if (aFol.z > -0.5) objectNormal = kFormLight(objectNormal, position, kSd);       // (each bough catches its own light)`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vFol = aFol; float kAway = distance(kIp.xz, cameraPosition.xz);
-        ${near ? `// leaves grow out of the plain crown, and the crown draws in behind them, as you come closer
-        vGrow = 1.0 - smoothstep(uNear.y, uNear.x, kAway);
-        transformed = kAway >= uNear.x ? vec3(0.0) : aFol.z > 0.5 ? kFormed(transformed, kSd) + aOff * vGrow : aFol.z < -0.5 ? transformed : kFormed(transformed + aOff * (1.0 - vGrow), kSd);`
-          : 'if (aFol.z > -0.5) transformed = kAway < uNear.x ? vec3(0.0) : kFormed(transformed, kSd);       // (or drawn with its leaves on instead)'}
+        ${near ? `// leaves grow out of the plain crown, one spray after another, and the crown draws in behind them, as you come closer
+        vGrow = 1.0 - smoothstep(uNear.y, uNear.x, kAway); float kBack = smoothstep(0.1, 0.55, vGrow);
+        transformed = kAway >= uNear.x ? vec3(0.0) : aFol.z > 0.5 ? kFormed(transformed, kSd) + aOff * clamp(vGrow * 5.0 - fract(dot(position, vec3(7.1, 3.7, 5.3))) * 2.0, 0.0, 1.0) : aFol.z < -0.5 ? transformed : kPuffed(transformed + aOff * (1.0 - kBack), kSd, 1.0 - kBack);`
+          : 'if (aFol.z > -0.5) transformed = kAway < uNear.x ? vec3(0.0) : kPuffed(transformed, kSd, 1.0);       // (or drawn with its leaves on instead)'}
         float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
-        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`);
-    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
+        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`)
+      // how squarely you look at the skin there: 0 at the rim
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        #ifdef USE_INSTANCING
+          { mat3 kIm = mat3(instanceMatrix); kSkin = kIm * (kSkin / vec3(dot(kIm[0], kIm[0]), dot(kIm[1], kIm[1]), dot(kIm[2], kIm[2]))); }
+        #endif
+        vRim = dot(normalize(normalMatrix * kSkin), normalize(-mvPosition.xyz));`);
+    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
       .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
-        float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist);
+        float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5);
         ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy); if (vFol.z > 0.5 && (kT.a < 0.5 || kDist < 1.3)) discard;       // (none right in front of the camera)` : ''}
         if (vFol.z < -0.5) {                                    // bark: furrows up and down
           ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
@@ -646,16 +653,18 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
           kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
           diffuseColor.rgb = mix(kC, vec3(0.075, 0.05, 0.032), kT.b);
         }` : ''} else {
-        float kLeaf = kN3(vLeaf);
-        if (kFine > 0.0) kLeaf = mix(kLeaf, kLeaf * 0.55 + kN3(vLeaf * 2.9 + 13.0) * 0.45, kFine);
-        float kNear = 1.0 - smoothstep(8.0, 30.0, kDist);      // up close: single leaf clusters
-        if (kNear > 0.0) kLeaf = mix(kLeaf, kLeaf * 0.7 + kN3(vLeaf * 8.3 + 29.0) * 0.3, kNear);
-        float kGap = smoothstep(0.22, 0.72, kLeaf);
-        diffuseColor.rgb *= (0.42 + 0.8 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * vGrow;' : ''} }`)
+        float kLeaf = kN3(vLeaf); kClump.xz = vec2(kLeaf);
+        if (kFine > 0.0) { kClump.y = kN3(vLeaf * 2.9 + 13.0); kLeaf = mix(kLeaf, kLeaf * 0.55 + kClump.y * 0.45, kFine); }
+        float kNear = 1.0 - smoothstep(25.0, 60.0, kDist);      // up close: single leaf clusters
+        if (kNear > 0.0) { float kOne = kN3(vLeaf * 6.1 + 29.0); kClump.z = mix(kLeaf, kOne, kNear); kLeaf = mix(kLeaf, kLeaf * 0.6 + (smoothstep(0.3, 0.7, kOne) * 0.7 + 0.15) * 0.4, kNear); }
+        float kGap = smoothstep(0.26, 0.68, kLeaf);
+        // the outline is leaves too: toward the rim, where you look along the crown, there are gaps between them
+        if (vRim < 0.55 && kFine > 0.0 && vRim < kFine * ${near ? 'min(1.0, 2.0 - 2.0 * vGrow) * ' : ''}0.6 * (0.92 - mix(kClump.y, kClump.z, 0.55))) discard;
+        diffuseColor.rgb *= (0.52 + 1.0 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
-        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (vec3(kN3(vLeaf * 0.8 + 3.0), kN3(vLeaf * 0.8 + 7.0), kN3(vLeaf * 0.8 + 11.0)) - 0.5));`);
+        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));`);
   };
   return mat;
 }
@@ -711,9 +720,9 @@ const NIGHT_SKY_GLSL = `
 
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
-const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : crownGeometry(0, 3)));
+const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
-const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : (kind === 'pine' ? pineShape : broadShape)(farCrown(kind))));
+const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
 const wearLeaves = (S) => {
   const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
   const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[S.settings.quality], list: () => L.userData.bushes || [] }));
