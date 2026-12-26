@@ -111,9 +111,22 @@ try {
   await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 30000 });
   assert.ok(await k(() => window.__kickline.combo.tricks.some((t) => (t.name || t) === 'Skitch') || window.__kickline.combo.score > 0), 'it scores');
 
+  // the replay of it: the car that pulls you is there, all the way, and drives (streettape.js); then the street goes on as it is now
+  const again = await k(() => new Promise((ok, no) => {
+    const K = window.__kickline, T = K.scene.traffic, late = setTimeout(() => no(new Error('no replay')), 60000), out = { n: 0, worst: 0, drove: 0, bare: 0 }; let was = null; document.getElementById('tReplay').click(); const live = K.cars.cars.map((c) => [c.x, c.z]), draw = K.scene.render, pick = T.near; let drawn = false; T.near = function (e) { drawn = true; return pick.call(this, e); }; K.scene.render = () => { drawn = false; draw(); look(); };       // (bodies: only in what is really drawn, one in eight here)
+    const look = () => {
+      const r = K.g.replay; if (!r) { if (out.n) { K.scene.render = draw; T.near = pick; clearTimeout(late); ok(out); } return; }
+      if (r.f[r.i].tow) { const A = T.body.instanceMatrix.array, p = K.scene.skater.root.position; let best = 1e9, at = 0; for (let i = 0; i < T.body.count; i++) { const o = i * 16, d = Math.hypot(A[o + 12] - p.x, A[o + 14] - p.z) - Math.hypot(A[o + 8], A[o + 10]) / 2; if (A[o + 5] && d < best) { best = d; at = o; } }
+        if (out.n++) out.worst = Math.max(out.worst, best); const x = A[at + 12], z = A[at + 14]; if (was) out.drove += Math.hypot(x - was[0], z - was[1]); was = [x, z];
+        if (T.close && drawn && Math.hypot(x - K.scene.camera.position.x, z - K.scene.camera.position.z) < T.close.reach) { out.close = (out.close || 0) + 1; const C = T.close.body, B = C.instanceMatrix.array; let has = false; for (let i = 0; i < C.count; i++) if (Math.hypot(B[i * 16 + 12] - x, B[i * 16 + 14] - z) < 0.01) has = true; if (!has) out.bare++; } }
+      out.still = K.cars.cars.every((c, i) => !live[i] || (c.x === live[i][0] && c.z === live[i][1]));
+    };
+  }));
+  assert.ok(again.n > 3 && again.worst < 2 && again.drove > 2 && again.close > 0 && !again.bare && again.still, `the replay of the tow: ${JSON.stringify(again)}`);
+
   // the switch in Settings
   await k(() => { const e = document.getElementById('sCars'); e.checked = false; e.dispatchEvent(new Event('input')); });
   await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 30000 });
   assert.deepEqual(errors, []);
-  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1) }));
+  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1), replay: again }));
 } finally { await browser.close(); srv.close(); }

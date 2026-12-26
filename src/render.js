@@ -2714,7 +2714,7 @@ export class Scene3D {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade();
-    if (this.signalTick) this.signalTick(Date.now());
+    if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
     if (this.skyLive) this.updateSky();
     if (this.cranes && this.cranes.length) this.swingCranes();
     this.bakeDue();
