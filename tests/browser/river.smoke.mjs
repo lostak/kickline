@@ -65,6 +65,9 @@ try {
     // (nobody looks at these two: they draw one frame in ten, or a machine with no GPU falls behind the river; and none at all till
     // their clocks agree: with a picture taking seconds, the quickest message one way was 0.6 s slower than the other way, Dec 26 2026)
     if (!SHOTS) for (const p of [A, B]) await k(p, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let n = 0; window.__blind = true; S.render = () => { if (!window.__blind && n++ % 10 === 0) draw(); }; });
+    // (each message between the two makes their clocks agree better, and the water waits for nobody: so first the clocks, which are
+    // one and the same clock here, then the race. Afterwards it was too late on a slow machine: still 0.33 s apart ten seconds in)
+    for (const p of [A, B]) await p.waitForFunction(() => { const q = window.__kickline.crew.party, o = q.members().filter((m) => m.id !== q.me.id); return o.length === 1 && q.skews.has(o[0].id) && q.backs.has(o[0].id) && Math.abs(q.offset(o[0].id)) < 120; });
     // (a number that makes it a race down the river)
     await k(A, () => { const c = window.__kickline.crew, r = Math.random; c.party.setOpts({ mode: 'race' }); Math.random = () => 0.3; const ok = c.startRound(); Math.random = r; return ok; });
     for (const p of [A, B]) { await hud(p, 'the river right behind you'); await p.bringToFront(); } const why = await k(B, () => window.__kickline.river.start()); assert.equal(why, false, 'no go of your own during a round');
