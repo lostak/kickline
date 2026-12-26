@@ -18,23 +18,28 @@ function wallSpot(b, x, z) {
     if (!best || d < best.d) best = { x: X, z: Z, d };
   }); return best;
 }
-/**
- * lamps: streetLamps' (each knows its road `r` and how far along it stands, `s`). Returns
- * poles: [{ i (of the lamp), x, z, ax, az, can }], can: a transformer hangs on it; spans: [[pole, pole]]; drops: [{ p: pole, x, z, h, b }] to a wall, h m up its building b
- */
-export function powerLines({ lamps = [], buildings = [], roads = [], climate = 'mixed', region = 'na' }) {
-  const none = { poles: [], spans: [], drops: [] }; if (region !== 'na' || !REGIONS.test(climate)) return none;
-  const near = buildings.filter((b) => !b.far && !(b.h0 > 0) && b.pts.length > 2).map((b) => ({ b, ...middle(b) })), high = makeBlocker({ polys: near.filter((q) => q.b.h > 6).map((q) => q.b.pts) });
-  const lines = new Map(); lamps.forEach((l, i) => { if (l.r == null || l.major || l.flood) return; if (!lines.has(l.r)) lines.set(l.r, []); lines.get(l.r).push({ i, ...l }); });
-  const homely = (l) => { const H = near.filter((q) => Math.hypot(q.x - l.x, q.z - l.z) < 32); return H.some((q) => q.b.h <= HOUSE) && !H.some((q) => q.b.h > 16); };
-  const clear = (a, b, from = 0.04, to = 0.96) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.4) + 1; for (let k = 0; k <= n; k++) { const t = from + (to - from) * k / n; if (high(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false; } return true; };
-  const poles = [], spans = [], ends = [];
+const standing = (buildings) => buildings.filter((b) => !b.far && !(b.h0 > 0) && b.pts.length > 2).map((b) => ({ b, ...middle(b) }));
+/** Which lamps hang on a power pole. lamps: streetLamps' (each knows its road `r` and how far along it stands, `s`). Returns [{ i (of the lamp), x, z, ax, az, line: its road, can: a transformer hangs on it }], in order along each street */
+export function powerPoles({ lamps = [], buildings = [], roads = [], climate = 'mixed', region = 'na' }) {
+  const poles = [], lines = new Map(); if (region !== 'na' || !REGIONS.test(climate)) return poles;
+  lamps.forEach((l, i) => { if (l.r == null || l.major || l.flood) return; if (!lines.has(l.r)) lines.set(l.r, []); lines.get(l.r).push({ i, ...l }); });
+  const C = 32, grid = new Map(), key = (x, z) => Math.floor(x / C) * 65536 + Math.floor(z / C); if (lines.size) for (const q of standing(buildings)) { const k = key(q.x, q.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
+  const homely = (l) => { let home = false; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of grid.get(key(l.x + i * C, l.z + j * C)) || []) { if (Math.hypot(q.x - l.x, q.z - l.z) >= C) continue; if (q.b.h > 16) return false; if (q.b.h <= HOUSE) home = true; } return home; };
   for (const [r, L] of lines) {
     const id = (roads[r] && roads[r].id) || r; if (L.length < 2 || pick(id, 61) >= STREETS || L.filter(homely).length < L.length * 0.6) continue;
-    L.sort((a, b) => a.s - b.s); const first = poles.length; L.forEach((l, k) => poles.push({ i: l.i, x: l.x, z: l.z, ax: l.ax, az: l.az, can: pick(id * 7 + k, 62) < 0.24, line: r }));
-    for (let k = first + 1; k < poles.length; k++) if (Math.hypot(poles[k].x - poles[k - 1].x, poles[k].z - poles[k - 1].z) < SPAN && clear(poles[k - 1], poles[k])) spans.push([k - 1, k]);
-    ends.push(first, poles.length - 1);
+    L.sort((a, b) => a.s - b.s).forEach((l, k) => poles.push({ i: l.i, x: l.x, z: l.z, ax: l.ax, az: l.az, can: pick(id * 7 + k, 62) < 0.24, line: r }));
   }
+  return poles;
+}
+/** What hangs between them (more work, so it is done once you are in): { poles, spans: [[pole, pole]], drops: [{ p: pole, x, z, h, b }] to a wall, h m up its building b } */
+export function powerLines(geo, poles = powerPoles(geo)) {
+  const spans = [], drops = [], ends = []; if (!poles.length) return { poles, spans, drops };
+  const near = standing(geo.buildings || []), high = makeBlocker({ polys: near.filter((q) => q.b.h > 6).map((q) => q.b.pts) });
+  const clear = (a, b, from = 0.04, to = 0.96) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.4) + 1; for (let k = 0; k <= n; k++) { const t = from + (to - from) * k / n; if (high(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false; } return true; };
+  poles.forEach((p, k) => {
+    const was = poles[k - 1]; if (!was || was.line !== p.line) { if (was) ends.push(k - 1); ends.push(k); return; }
+    if (Math.hypot(p.x - was.x, p.z - was.z) < SPAN && clear(was, p)) spans.push([k - 1, k]);
+  }); ends.push(poles.length - 1);
   // over a crossing to the next street's poles
   const tied = new Set(spans.map(([a, b]) => a * 65536 + b));
   for (const e of ends) {
@@ -42,8 +47,8 @@ export function powerLines({ lamps = [], buildings = [], roads = [], climate = '
     const a = Math.min(e, best), b = Math.max(e, best); if (best < 0 || tied.has(a * 65536 + b) || !clear(poles[a], poles[b])) continue; tied.add(a * 65536 + b); spans.push([a, b]);
   }
   // down to the houses: each from the pole nearest to it, at most three to a pole
-  const drops = [], load = poles.map(() => 0);
-  if (poles.length) for (const { b } of near) {
+  const load = poles.map(() => 0);
+  for (const { b } of near) {
     if (b.h > HOUSE || b.h < 2.6) continue; let best = null;
     poles.forEach((p, k) => { if (Math.abs(p.x - b.pts[0].x) > 60 || Math.abs(p.z - b.pts[0].z) > 60 || load[k] > 2) return; const q = wallSpot(b, p.x, p.z); if (q.d < DROP && (!best || q.d < best.q.d)) best = { q, k }; });
     if (!best || !clear(poles[best.k], best.q, 0.04, 0.9)) continue; load[best.k]++; drops.push({ p: best.k, x: best.q.x, z: best.q.z, h: b.h - 0.35, b });
