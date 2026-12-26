@@ -366,6 +366,13 @@ export class World {
     return b + h;
   }
 
+  // Is there nothing at all on or in the ground here but what has a mesh of its own? (a quick no for whole squares)
+  levelIn(x0, z0, x1, z1) {
+    if (this.base) return false;
+    for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) { const c = this.grid.get(x * 65536 + z); if (c && (c.surf.length || c.neg.length || c.pos.some((f) => !(f.type === 'box' || f.type === 'poly' || f.street)))) return false; }
+    return true;
+  }
+
   // Ground as measured (terrain + LiDAR), without anything we built on it.
   natural(x, z) {
     const b = this.base ? this.base(x, z) : 0;

@@ -2,7 +2,7 @@
 // rises and nowhere else, baked sun shadows have the right length and side, wood vs concrete surfaces.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { heightGrid, aoFromGrid, sunShadow, bakeWorldLight, aoAt } from '../src/ao.js';
+import { heightGrid, aoFromGrid, sunShadow, bakeWorldLight, aoAt, lightRows, shineRows } from '../src/ao.js';
 import { createWorld } from '../src/world.js';
 import { isWoodAt, blobSize, lieUnder, WOOD_KINDS } from '../src/render.js';
 
@@ -119,4 +119,10 @@ test('the shadow under you lies on a bank as the bank does, and flat over a ledg
   const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} for ${b}`), bank = (x) => (x > 0 ? 4 - Math.sqrt(16 - Math.min(x, 3) ** 2) : 0);      // (a quarter pipe 4 m round)
   for (const x of [-1, 0.5, 1.2, 2]) { const [a, b] = lieUnder(bank, x, 0), [c, d] = lieUnder((u, v) => bank(v), 0, x), want = x > 0 ? x / Math.sqrt(16 - x * x) : 0; near(a, want, 0.03); near(b, 0, 1e-9); near(d, want, 0.03); near(c, 0, 1e-9); }
   assert.deepEqual(lieUnder((x) => (x > 0.1 ? 0.45 : 0), 0, 0), [0, 0]); assert.deepEqual(lieUnder(() => 2, 5, 5), [0, 0]);
+});
+
+test('worked out a little at a time it is the very same light, and when the sun moves only its half changes', () => {
+  const sun = { x: 72, y: 24, z: -60 }, other = { x: -60, y: 50, z: 20 }, w = createWorld(), whole = bakeWorldLight(w, sun), it = lightRows(w, sun); let n = 0, longest = 0, r; do { const t = performance.now(); r = it.next(); longest = Math.max(longest, performance.now() - t); n++; } while (!r.done);
+  assert.ok(n > 500, `${n} steps`); assert.deepEqual(r.value.data, whole.data); const was = r.value.data.slice(), then = bakeWorldLight(w, other).data, s = shineRows(r.value.grid, other, r.value.data); let q, held = true; do { q = s.next(); if (!q.done && r.value.data[1] !== was[1]) held = false; } while (!q.done);
+  assert.ok(held, 'nothing is shown half done'); assert.deepEqual(r.value.data, then); let moved = 0; for (let k = 0; k < was.length; k += 2) { assert.equal(r.value.data[k], was[k]); if (r.value.data[k + 1] !== was[k + 1]) moved++; } assert.ok(moved > 1000);
 });

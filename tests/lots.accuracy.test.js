@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity, corridor } from '../src/citystreets.js';
-import { cityLots, kindAt, bays, parcels, KINDS, APRON, STALL, PARCEL, LOTS_GLSL } from '../src/lots.js';
+import { cityLots, kindAt, bays, parcels, KINDS, APRON, STALL, PARCEL, LOTS_GLSL, groundTiles } from '../src/lots.js';
 
 const { world: W, town: T, blocks } = createCity(), P = W.lots;
 const toRoad = (x, z) => Math.min(...T.roads.flatMap((r) => r.pts.slice(1).map((b, i) => { const a = r.pts[i], dx = b.x - a.x, dz = b.z - a.z, k = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - a.x - dx * k, z - a.z - dz * k) - corridor(r); })));
@@ -85,4 +85,8 @@ test('nothing narrower than a meter and a half is left on the ground, and hardly
   const { clearConcrete, SLIVER } = await import('../src/lots.js'), { world: w } = createCity(), L = w.lots, area = () => { let s = 0; for (let i = 0; i < L.px.length; i += 4) s += L.px[i] + L.px[i + 1] + L.px[i + 2]; return s / 255 / 4; }, was = area(), parked = bays(L).length; clearConcrete(L, w); const now = area();
   assert.ok(was - now > 20 && was - now < was * 0.08, `${(was - now).toFixed(0)} of ${was.toFixed(0)} m2 went`); assert.equal(bays(L).length, parked, 'every parking bay stays');
   for (let k = 0; k < 3; k++) for (let j = 0; j < L.n; j++) { let sum = 0; for (let i = 0; i <= L.n; i++) { const v = i < L.n ? L.px[(i * L.n + j) * 4 + k] : 0; if (v) sum += v; else { if (sum) assert.ok((sum / 255) * L.cell > SLIVER - 0.1, `${KINDS[k]} ${(sum / 255) * L.cell} m wide`); sum = 0; } } }
+});
+
+test('squares with nothing on them are told apart without probing them: the same squares come out', () => {
+  const quick = createCity().world, slow = createCity().world; slow.groundTiles = null; slow.levelIn = null; quick.groundTiles = null; const A = groundTiles(quick), B = groundTiles(slow), n = [0, 0, 0]; for (let i = -A.N; i < A.N; i++) for (let j = -A.N; j < A.N; j++) { assert.equal(A.at(i, j), B.at(i, j), `${i}, ${j}`); n[A.at(i, j)]++; } assert.ok(n.every((v) => v > 20), `${n}`);
 });

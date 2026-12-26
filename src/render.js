@@ -34,7 +34,7 @@ import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
-import { bakeWorldLight, sunShadow, blur } from './ao.js';
+import { lightRows, shineRows } from './ao.js';
 import { hillsMesh, horizon, landOf, layHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
@@ -2224,24 +2224,22 @@ export class Scene3D {
   }
 
   // Kickline City's baked light (ao.js): R = ambient occlusion, G = sun visibility for the current sun.
-  // Made once per world (AO) and re-shadowed when the sun moves (a mood change); kept across spots.
+  // Made once per world (AO) and re-shadowed when the sun moves (a mood change); kept across spots. Nobody waits for it:
+  // it is worked out a little a frame once you are in (lightCity), then fades in, as a real place's does (giveShade).
   cityAO(world) {
-    const sun = this.sunOffset || new THREE.Vector3(-80, 40, -30);
-    const sig = `${sun.x},${sun.y},${sun.z}`;
-    if (this._ao && this._ao.world === world) { if (this._ao.sig !== sig) this.reshadow(sun, sig); return this._ao; }
-    if (this._ao) this._ao.tex.dispose();
+    const sun = (this.sunOffset || new THREE.Vector3(-80, 40, -30)).clone(), sig = `${sun.x},${sun.y},${sun.z}`; if (this._ao && this._ao.world === world) { this._ao.want = { sun, sig }; return this._ao; }
+    if (this._ao && this._ao.tex) this._ao.tex.dispose();
     // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
-    const b = bakeWorldLight(world, sun, { height: withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near) });
-    const tex = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType);
-    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
-    this._ao = { world, tex, half: b.half, grid: b.grid, data: b.data, sig };
-    return this._ao;
+    const height = withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near); return (this._ao = { world, half: world.size, tex: null, sig, want: { sun, sig }, work: lightRows(world, sun, { height }), ...openGround(world.size) });
   }
-
-  reshadow(sun, sig) {
-    const A = this._ao, sh = blur(sunShadow(A.grid, sun), A.grid.n);
-    for (let k = 0; k < sh.length; k++) A.data[k * 2 + 1] = Math.max(0, Math.min(255, Math.round(sh[k] * 255)));
-    A.tex.needsUpdate = true; A.sig = sig;
+  // ms: how long it may take now. True while there is work left
+  lightCity(ms = 0) {
+    const A = this._ao; if (!this.isCity || !A || A.world !== this.world) return false; const k = A.u.uKAOr.value;
+    if (A.tex && k.z < 1) k.z = Math.min(1, k.z + 0.04);
+    if (!A.work) { if (A.want.sig === A.sig) return false; A.sig = A.want.sig; A.work = shineRows(A.grid, A.want.sun, A.data); }
+    const end = performance.now() + (ms || Math.max(8, this.share())); let r; do r = A.work.next(); while (!r.done && performance.now() < end); if (!r.done) return true; A.work = null;
+    if (!A.tex) { const b = r.value, t = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; A.grid = b.grid; A.data = b.data; A.u.uKAO.value = A.tex = t; }
+    A.tex.needsUpdate = true; return A.want.sig !== A.sig;
   }
 
   buildGround() {
@@ -2252,18 +2250,20 @@ export class Scene3D {
     const plan = this.townLit && this.world.lots && clearConcrete(this.world.lots, w);
     const paved = plan ? lotsMaterial(plan, this.settings.quality !== 'low') : null; this.lotsTex = plan ? paved.userData.lots : null;
     const asphalt = withAO(plan ? paved : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
-    const flatA = [], flatC = [], parts = new Map(), pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl');
+    const flatA = [], flatC = [], parts = new Map(), lie = new Float64Array((Math.round(T / res) + 3) ** 2), pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl');
     const hb = (x, z) => w.under(x, z), part = (x, z) => { const k = Math.floor(x / 60) * 1000 + Math.floor(z / 60); if (!parts.has(k)) parts.set(k, { pos: [], nor: [], uv: [], idx: [], wood: [] }); return parts.get(k); };
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
       if (G.at(i, j) < 2) { (G.at(i, j) ? flatC : flatA).push([x0, z0]); continue; }
       // in 60 m pieces, so only the ramps in view are drawn (as one mesh it was 1.6 million triangles every frame)
       const detail = part(x0, z0), n = Math.round(T / res) + 1, base = detail.pos.length / 3;
+      // (heights with a row more all round: where a corner and its neighbors are level there is no slope to look for)
+      const m = n + 2; for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) lie[a * m + b] = hb(x0 + (a - 1) * res, z0 + (b - 1) * res);
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
-        const x = x0 + a * res, z = z0 + b * res, y = hb(x, z);
+        const x = x0 + a * res, z = z0 + b * res, o = (a + 1) * m + b + 1, y = lie[o];
         detail.pos.push(x, y, z);
-        const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz);
-        detail.nor.push(nx / l, 2 * e / l, nz / l);
+        if (lie[o - 1] === y && lie[o + 1] === y && lie[o - m] === y && lie[o + m] === y) detail.nor.push(0, 1, 0);
+        else { const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz); detail.nor.push(nx / l, 2 * e / l, nz / l); }
         detail.uv.push(0, 0);
         detail.wood.push(isWoodAt(w, x, z) ? 1 : 0);
       }
@@ -2648,7 +2648,7 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
+    else if (this.lightCity()) {} else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();
