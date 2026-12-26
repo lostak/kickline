@@ -40,3 +40,11 @@ test('in the scene: draws only in reach, less on ask, and what it costs has a ce
     G.update(cam, null, 0.5); assert.ok(G.blades < n * 0.52 && G.blades > n * 0.48); G.on = false; G.update(cam); assert.equal(G.blades, 0); G.on = true; G.update(cam); assert.equal(G.blades, n); G.dispose(); assert.equal(into.children.length, 0);
   }
 });
+
+test('no blade comes up through a garden path, a flower bed or a doorstep', async () => {
+  const { paintBuilt } = await import('../src/grass.js'), { corners } = await import('../src/dressing.js'), n = 512, half = 64, areas = []; let pts = [];
+  const g = { fillRect() {}, beginPath() { pts = []; }, moveTo(x, y) { pts.push([x, y]); }, lineTo(x, y) { pts.push([x, y]); }, closePath() {}, stroke() {}, fill() { areas.push(pts); } };
+  const laid = [{ t: 'path', x: 10, z: -4, yaw: 0.6, d: 5 }, { t: 'bed', x: -20, z: 8, yaw: 1.2, w: 4 }, { t: 'stoop', x: 3, z: 30, yaw: 0, w: 2 }, { t: 'bench', x: 0, z: 0, yaw: 0 }, { t: 'cafe', x: 5, z: 5, yaw: 0 }];
+  paintBuilt(g, n, half, { laid }); assert.equal(areas.length, 3, 'the furniture stands on the grass');
+  areas.forEach((a, i) => corners(laid[i]).forEach((c, j) => { assert.ok(Math.abs(a[j][0] / 4 - half - c.x) < 1e-6 && Math.abs(a[j][1] / 4 - half - c.z) < 1e-6); }));
+});

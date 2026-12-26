@@ -6,6 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { classify } from './canopy.js';
+import { corners as outline } from './dressing.js';
 import { NOISE2, withNoise } from './noise.js';
 import { afterSun, lightThrough } from './sss.js';
 import { plainShadows } from './penumbra.js';
@@ -47,6 +48,7 @@ export function squares(squaresWith, eye, dir, half, q, out = GRASS.LAYERS.map((
   return out;
 }
 
+const LAID = new Set(['path', 'bed', 'stoop', 'porch']);      // of what stands in front yards (gardens.js): slabs and soil no blade comes up through
 /** The lawn of a place with a picture from above: 0..255 for n x n cells of a square `half` metres each way. rgba: that picture drawn onto those cells; keep: 0 where something stands or runs */
 export function lawnMask(rgba, keep, n) {
   const raw = new Uint8Array(n * n); for (let k = 0; k < n * n; k++) if (keep[k] && classify(rgba[k * 4], rgba[k * 4 + 1], rgba[k * 4 + 2])) raw[k] = 1;
@@ -57,10 +59,10 @@ export function lawnMask(rgba, keep, n) {
   return out;
 }
 /** The other things on a place's ground, painted black on a canvas of n x n over the same square: roads with their sidewalks, houses, the park, the paths */
-export function paintBuilt(g, n, half, { roads = [], buildings = [], poly = null, paths = [] }) {
+export function paintBuilt(g, n, half, { roads = [], buildings = [], poly = null, paths = [], laid = [] }) {
   const k = n / (2 * half), X = (v) => (v + half) * k; g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
   const line = (pts, w) => { if (!pts || pts.length < 2) return; g.lineWidth = w * k; g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p.x), X(p.z))); g.stroke(); }, area = (pts, pad) => { if (!pts || pts.length < 3) return; g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p.x), X(p.z))); g.closePath(); g.fill(); g.lineWidth = pad * 2 * k; g.stroke(); };
-  for (const r of roads) if (!r.bridge) line(r.pts, 2 * ((r.hw || 2) + 0.6)); for (const p of paths) line(p.pts, 2 * (p.hw || 1) + 0.3); for (const b of buildings) area(b.pts, 0.35); if (poly) area(poly, 0.2);
+  for (const r of roads) if (!r.bridge) line(r.pts, 2 * ((r.hw || 2) + 0.6)); for (const p of paths) line(p.pts, 2 * (p.hw || 1) + 0.3); for (const b of buildings) area(b.pts, 0.35); for (const q of laid) if (LAID.has(q.t)) area(outline(q), 0.2); if (poly) area(poly, 0.2);
 }
 
 /** A square's blades: a root in it, how it is turned, how tall, and a number that says which go first. Sorted by that number */
