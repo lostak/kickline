@@ -108,6 +108,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       const at = e.l * (j + 0.5) / m; if (doors.some((d) => Math.abs(d - at) < W / 2 + 1.1)) continue;
       const D = KIT.bed.d / 2 + 0.04, q = { t: 'bed', x: e.a.x + e.tx * at + e.nx * D, z: e.a.z + e.tz * at + e.nz * D, yaw: Math.atan2(e.nx, e.nz), w: W, k: pick(b.id, 90 + i * 3 + j) };
       const C = corners(q).map((p) => g(p.x, p.z)); if (Math.max(...C) - Math.min(...C) > 0.35 || W < BED.least) continue;
+      if (!corners(q).every((p, h, P) => [0, 0.25, 0.5, 0.75].every((f) => ok(p.x + (P[(h + 1) % 4].x - p.x) * f, p.z + (P[(h + 1) % 4].z - p.z) * f)))) continue;      // (nor into the corner of the house next door)
       const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); n++;
     }
   }

@@ -300,6 +300,9 @@ export function parkingSides(t, hw) {
   if (hw < 4.1 && !v('both') && !oneWay(t)) {
     if (MAJOR.test(t.highway || '')) { left = left && !!v('left'); right = right && !!v('right'); } else if (right && !v('left')) left = false;
   }
+  // and a lane goes on past them: one side only in a narrow one-way street, nobody in an alley
+  if (hw < 2.8) return { left: false, right: false };
+  if (hw < 3.25 && left && right && oneWay(t)) left = false;
   return { left, right };
 }
 

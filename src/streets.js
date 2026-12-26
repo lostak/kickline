@@ -37,6 +37,30 @@ export function sidewalkSides(t) {
   return { left: l !== 'no', right: rt !== 'no' };
 }
 
+/**
+ * How wide a street can be where its houses stand: the map rarely gives a width, and a lane of an old town drawn 7 m wide ran into the houses
+ * on both sides. Half of what is free between them, less a curb, where the houses come nearest (all but the nearest SLACK of the way: one corner
+ * that sticks out narrows no street); never under LEAST m, a main street never under MAIN of its width. indoors(x, z): in a house. A house right over the street (an arch) doesn't count.
+ */
+export const LANE_FIT = { STEP: 4, SLACK: 0.08, LEAST: 1.6, MAIN: 0.7, CURB: 0.35 };
+export function fitWidth(pts, hw, indoors, main = false) {
+  const most = hw + LANE_FIT.CURB, free = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], x = b.x - a.x, z = b.z - a.z, l = Math.sqrt(x * x + z * z); if (l < 0.5) continue;
+    const n = Math.max(1, Math.round(l / LANE_FIT.STEP)), nx = -z / l, nz = x / l;
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, px = a.x + x * t, pz = a.z + z * t; if (indoors(px, pz)) continue; let room = most;
+      for (const s of [-1, 1]) {
+        let lo = 0, hi = 0; for (const o of [0.35, 0.7, 1]) { if (indoors(px + nx * s * most * o, pz + nz * s * most * o)) { hi = most * o; break; } lo = most * o; }
+        if (hi) { for (let q = 0; q < 4; q++) { const m = (lo + hi) / 2; if (indoors(px + nx * s * m, pz + nz * s * m)) hi = m; else lo = m; } room = Math.min(room, lo); }
+      }
+      free.push(room);
+    }
+  }
+  if (!free.length) return hw; free.sort((p, q) => p - q);
+  return Math.min(hw, Math.max(main ? hw * LANE_FIT.MAIN : LANE_FIT.LEAST, free[Math.floor(free.length * LANE_FIT.SLACK)] - LANE_FIT.CURB));
+}
+
 // A thin quad strip either side of a segment, offset sideways by `off`.
 /** How far inside a stretch of curb a place s m along the street is (below 0: that far from the nearest one). spans: road.gutter.left or .right */
 export function inCurb(spans, s) { let best = -99; if (spans) for (let i = 0; i < spans.length; i++) { const q = spans[i], d = Math.min(s - q[0], q[1] - s); if (d > best) best = d; } return best; }
@@ -81,7 +105,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     const hw = roadHalfWidth(t);
     if (!hw || t.tunnel === 'yes' || t.bridge === 'yes' || t.area === 'yes' || t.layer && t.layer !== '0') continue;
     const pts = local(el);
-    if (pts.length > 1) roads.push({ pts, hw, id: el.id, tags: t, walk: sidewalkSides(t) });
+    if (pts.length > 1) roads.push({ pts, hw: fitWidth(pts, hw, indoors, /^(trunk|primary|secondary|tertiary)$/.test(t.highway)), id: el.id, tags: t, walk: sidewalkSides(t) });
   }
   const CELL = 24, grid = new Map();
   roads.forEach((r, ri) => {
