@@ -62,5 +62,15 @@ export function withPenumbra(chunk) {
   return chunk.slice(0, i) + PENUMBRA.trim() + ' ' + chunk.slice(i);
 }
 THREE.ShaderChunk.shadowmap_pars_fragment = withPenumbra(THREE.ShaderChunk.shadowmap_pars_fragment);
-/** For what is too fine to show a shadow's soft edge (blades of grass, leaves): three's own few looks at the map. Into its fragment shader */
-export const plainShadows = (frag) => frag.replace('#include <shadowmap_pars_fragment>', THREE.ShaderChunk.shadowmap_pars_fragment.replace('shadowRadius < 0.0', 'false').replace(/shadowRadius \*/g, 'abs( shadowRadius ) *'));
+/** Whether the sun is asked for at all: not on the side turned away from it, where it adds nothing whatever the answer (half the walls in town). K_BACK: how far round light still counts (sss.js skin); lacquer has a second surface of its own */
+export function facing(chunk) {
+  const i = chunk.indexOf('directionalLightShadow = directionalLightShadows[ i ];'), ask = '( directLight.visible && receiveShadow )', j = chunk.indexOf(ask, i); if (i < 0 || j < 0) throw new Error('three\'s lights have changed');
+  return `#ifndef K_BACK\n#ifdef USE_CLEARCOAT\n#define K_BACK - 1.1\n#else\n#define K_BACK 0.0\n#endif\n#endif\n` + chunk.slice(0, j) + '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > K_BACK )' + chunk.slice(j + ask.length);
+}
+THREE.ShaderChunk.lights_fragment_begin = facing(THREE.ShaderChunk.lights_fragment_begin);
+/** For what is too fine to show a shadow's soft edge (blades of grass, leaves): one look at the map for each pixel, somewhere in the disc three would look at five spots of. Into its fragment shader */
+export const oneLook = (chunk) => {
+  const i = chunk.indexOf('if ( frustumTest ) {', chunk.indexOf('float getShadow( sampler2DShadow')), a = chunk.indexOf('shadow = (', i), b = chunk.indexOf(') * 0.2;', a); if (i < 0 || a < 0 || b < 0) throw new Error('three\'s shadows have changed');
+  return chunk.slice(0, a) + 'shadow = texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 5, phi ) * radius, shadowCoord.z ) );' + chunk.slice(b + 8);
+};
+export const plainShadows = (frag) => frag.replace('#include <shadowmap_pars_fragment>', oneLook(THREE.ShaderChunk.shadowmap_pars_fragment.replace('shadowRadius < 0.0', 'false').replace(/shadowRadius \*/g, 'abs( shadowRadius ) *')));

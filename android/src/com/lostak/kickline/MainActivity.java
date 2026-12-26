@@ -311,6 +311,8 @@ public class MainActivity extends Activity {
             + "var tut=document.getElementById('wTut');if(tut&&tut.offsetParent){tut.click()}"
             // story mode (spot "story"): skip the opening, talk to Pim, take the first mission, then skate it
             + "setInterval(function(){var S=k&&k.story;if(!S||!S.on||S.fading)return;var b=function(i){document.getElementById(i).click()};if(S.cine)b('stCineSkip');else if(S.talk)b('stNext');else if(!S.run)S.meet('pim')},700);"
+            // the land to the horizon is made in what time is left over: a slow test phone gives it more
+            + "setInterval(function(){var s=k&&k.scene;for(var i=0;i<20&&s&&s.landDue&&!s.grassDue&&!s.grassSteps;i++)s.growLand()},500);"
             // a photo into the gallery through the bridge (MediaOut), as the page does it; and what videos this phone can write
             + "setTimeout(function(){try{var c=document.createElement('canvas');c.width=c.height=64;var b=c.toDataURL('image/jpeg').split(',')[1],A=window.KicklineApp,i=A.mediaBegin('kickline-selftest.jpg','image/jpeg'),R=window.MediaRecorder;"
             + "console.log('KLMEDIA '+JSON.stringify({id:i,chunk:A.mediaChunk(i,b),end:A.mediaEnd(i,false),types:R?['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].filter(function(t){return R.isTypeSupported(t)}):null}))}catch(e){console.log('KLMEDIA failed '+e)}},15000);"
@@ -321,6 +323,7 @@ public class MainActivity extends Activity {
             + "lost:gl?gl.isContextLost():null,kept:window.__klKept||null,q:JSON.parse(localStorage.getItem('kickline.settings')||'{}').quality||null,"
             + "spots:document.querySelectorAll('#specialList .spot').length,font:document.fonts?document.fonts.check('700 16px Manrope'):null,w:innerWidth,h:innerHeight,"
             + "story:(function(S){return S&&S.on?S.cine?'opening':S.run?S.run.m.id:S.talk?'talk':'roam':null})(k&&k.story),"
+            + "land:k&&k.scene&&k.scene.hills?k.scene.hills.geometry.instanceCount:0,"
             + "nat:window.__klInsets||null,hudTop:(function(e){return e&&e.offsetParent?Math.round(e.getBoundingClientRect().top):null})(document.querySelector('#hud .tl')),"
             + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null}));frames=0};"
             + "rep();setInterval(rep,10000)})()", null), 4000);

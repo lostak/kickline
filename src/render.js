@@ -29,7 +29,7 @@ import { featureBox, featureHeight, polyFeature } from './world.js';
 import { pointInPoly } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { bakeWorldLight, sunShadow, blur } from './ao.js';
-import { hillsMaterial, horizon, landOf, sliced, turnHills } from './hills.js';
+import { hillsMesh, horizon, landOf, layHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
@@ -1214,16 +1214,15 @@ export class Scene3D {
   growLand() {
     if (!this.landWork) { const key = this.landDue, M = landSpec(key), low = this.settings.quality === 'low', L = this.L, self = this; this.landWork = (function* () {
       const grids = yield* madeLand(key, low ? 2 : 1), base = self.world.far, flat = landOf(grids); if (!flat) return;
-      const land = lieOf(flat, base, M.sea || 0), got = yield* horizon(land, { r0: M.r0, haze: M.haze, quality: self.settings.quality, lat: 38, month: 6, low: M.low, rock: M.rock, dry: !!M.strata, near: M.near || 0, water: !!M.sea });
+      const land = lieOf(flat, base, M.sea || 0), got = yield* horizon(land, { r0: M.r0, haze: M.haze, quality: self.settings.quality, lat: 38, month: 6, low: M.low, rock: M.rock, dry: !!M.strata, water: !!M.sea, band: M.band });
       if (got && self.L === L) { if (M.reach) { self.reach = M.reach; self.lookFar(); } self.raiseHills(got, base ? -0.8 : -1, M.strata ? BANDS : null, M.band).then((n) => { const old = n && L.getObjectByName('mesas'); if (old) old.visible = false; }); }
     })(); }
     const end = performance.now() + this.share(); let r; do r = this.landWork.next();
     while (!r.done && performance.now() < end); if (r.done) { this.landWork = null; this.landDue = ''; }
   }
-  async raiseHills({ pos, nor, col, idx }, up, strata = null, band = 0.019) {
-    const L = this.L, g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); const cut = sliced(pos, idx); g.setIndex(cut.idx); g.translate(0, up, 0); let r0 = Infinity; for (let i = 0; i < pos.length; i += 3) r0 = Math.min(r0, Math.hypot(pos[i], pos[i + 2]));
-    const m = this.hills = new THREE.Mesh(g, hillsMaterial({ strata, band })); m.name = 'hills'; m.userData.slices = { from: cut.from, r0 }; m.frustumCulled = false; m.renderOrder = GROUND_ORDER + 2; await this.compileLate([m]).catch(() => {}); if (this.L !== L) { g.dispose(); return 0; }
-    L.add(m); return idx.length / 3;
+  async raiseHills(land, up, strata = null, band = 0.019) {
+    const L = this.L, m = hillsMesh(land, up, strata, band); m.renderOrder = GROUND_ORDER + 2; layHills(m, this.camera); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
+    this.hills = m; L.add(m); return land.count;
   }
   // what the open country round here looks like from above: the middling color of what is not grey in the wide photo
   landHue(S) {
@@ -2531,7 +2530,8 @@ export class Scene3D {
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     if (this.probe.visible && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
-    if (this.hills && this.hills.visible) turnHills(this.hills, this.camera);
+    if (this.people) this.people.cull(this.camera);
+    if (this.hills && this.hills.visible) layHills(this.hills, this.camera);
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now;
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;

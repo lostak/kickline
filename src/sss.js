@@ -22,7 +22,7 @@ const DIRECT = 'RE_Direct( directLight, geometryPosition, geometryNormal, geomet
 /** three's light loop with something more for the sun (the first light that comes from one side) */
 export function afterSun(more, chunk = THREE.ShaderChunk.lights_fragment_begin) {
   const i = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 )'), j = chunk.indexOf(DIRECT, i); if (i < 0 || j < 0) throw new Error('three\'s lights have changed');
-  return chunk.slice(0, j + DIRECT.length) + `\n#if ( UNROLLED_LOOP_INDEX == 0 )\n{ ${more} }\n#endif\n` + chunk.slice(j + DIRECT.length);
+  return (more.includes('directLight.color') ? '#define K_BACK - 1.1\n' : '') + chunk.slice(0, j + DIRECT.length) + `\n#if ( UNROLLED_LOOP_INDEX == 0 )\n{ ${more} }\n#endif\n` + chunk.slice(j + DIRECT.length);
 }
 /**
  * thin: how much of the light behind comes through at all; tint: what color it takes on the way; dense: how much a metre of it swallows;

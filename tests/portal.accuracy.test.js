@@ -1,6 +1,7 @@
 // Game-portal builds (src/portal.js, src/crazysdk.js, build.mjs --portal): what a portal build may
 // reach, the CrazyGames SDK wrapper's rules, and the build's size and path budgets.
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -280,8 +281,12 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(files.length <= 1500, `${files.length} files`);
   assert.ok(total <= 250 * 1048576, `${(total / 1048576).toFixed(1)} MB`);
   const has = new Set(files.map((f) => f.path));
-  // the code goes without its comment lines, and with everything else
-  assert.equal(bare('a(); // stays\n  // goes\nconst u = "https://x"; \n//goes\nb();'), 'a(); // stays\nconst u = "https://x"; \nb();'); const mine = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').split('\n'), theirs = readFileSync(join(out, 'src/main.js'), 'utf8').split('\n'); assert.deepEqual(theirs, mine.filter((l) => !/^\s*\/\//.test(l))); assert.ok(theirs.length > 1000);
+  // the code goes without its comments, and with everything else: each file still reads as JavaScript, and nothing but comments is gone from it
+  assert.equal(bare('a(); // stays\n  // goes\n/** goes\n * too */\nconst u = "https://x"; \n//goes\nb();      // goes\nc(`x;  // ${"stays"}`);      // it\'s staying'), 'a(); // stays\nconst u = "https://x"; \nb();\nc(`x;  // ${"stays"}`);      // it\'s staying');
+  const code = files.filter((f) => /^src\/.*\.js$/.test(f.path)).map((f) => f.path); assert.ok(code.length > 150); const check = `const vm = require('node:vm'), fs = require('node:fs'); for (const f of JSON.parse(fs.readFileSync(0, 'utf8'))) { try { new vm.SourceTextModule(fs.readFileSync(f, 'utf8')); } catch (e) { console.log(f, e.message); } }`;
+  assert.equal(execFileSync(process.execPath, ['--no-warnings', '--experimental-vm-modules', '-e', check], { input: JSON.stringify(code.map((f) => join(out, f))), encoding: 'utf8' }), '');
+  const comment = (t) => t.replace(/^\s*\/\*\*[\s\S]*?\*\//gm, '').replace(/^\s*\/\/.*$/gm, '').trim() === '';
+  for (const f of code) { const mine = readFileSync(new URL('../' + f, import.meta.url), 'utf8').split(/\r?\n/); let at = 0; for (const line of readFileSync(join(out, f), 'utf8').split(/\r?\n/)) { const from = at; while (at < mine.length && mine[at] !== line && !(line && mine[at].startsWith(line) && /^\s{2,}\/\//.test(mine[at].slice(line.length)))) at++; assert.ok(at < mine.length || !line, `${f}: ${line.slice(0, 80)}`); assert.ok(comment(mine.slice(from, at).join('\n')), `${f}: gone from ${mine.slice(from, at).join(' ').slice(0, 120)}`); at++; } }
   for (const f of ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/supabase.js', 'vendor/fonts/fonts.css', 'build.json', 'data/parks.json']) assert.ok(has.has(f), f);
   for (const f of ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/maplibre-LICENSE.txt']) assert.ok(has.has(f), 'the globe: ' + f);
   assert.ok(!has.has('sw.js'), 'no service worker');
