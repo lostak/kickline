@@ -152,7 +152,8 @@ test('you see into them: every window is known as one, with seats behind it, lev
     const v = [0, 1, 2].map((k) => I[t + k]), col = [0, 1, 2].map((c) => A.color.getComponent(v[0], c)), glass = col[2] > col[0] * 1.7 && col[2] < 0.05, seats = P.getZ(v[0]);
     if (!glass) { for (const i of v) assert.equal(P.getZ(i), 0, 'no seats in a tyre'); continue; }
     if (!seats) continue;       // (a mirror)
-    for (const i of v) { assert.equal(P.getZ(i), seats); assert.ok(P.getY(i) >= -1e-6 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(P.getX(i)) <= (seats === 2 ? 0.71 : 0.95), `${P.getX(i)}`); if (seats === 2) assert.ok(Math.abs(P.getX(i) - A.position.getX(i) * WID) < 1e-3, 'meters across the car'); }
+    for (const i of v) { assert.equal(P.getZ(i), seats); assert.ok(P.getY(i) >= -1e-6 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(P.getX(i)) <= (seats === 2 ? 0.71 : 0.95) || (seats === 1 && P.getX(i) === 5), `${P.getX(i)}`);      // (5: the SUV's trunk, no seat there)
+      if (seats === 2) assert.ok(Math.abs(P.getX(i) - A.position.getX(i) * WID) < 1e-3, 'meters across the car'); }
     if (seats === 2) front++; else side++;
   }
   assert.equal(front, 4); assert.ok(side >= 12, `${side}`);
@@ -176,4 +177,37 @@ test('the plain cars are made once, while the first place is still loading, and 
   const todo = [], s = { settings: { quality: 'low' }, warm: Scene3D.prototype.warm, carKit: Scene3D.prototype.carKit }; s.warm((f) => todo.push(f)); let n = 0; while (todo.length) { todo.shift()(); n++; } assert.ok(n >= 4, 'a piece at a time');
   const fresh = carGeometry(true), a = s.carKit().far, b = (s.carParts = null, s.carKit().far); for (const [part, mine] of [['body', a.body], ['dark', a.dark]]) for (const [k, v] of Object.entries(fresh[part].attributes)) assert.deepEqual(mine.attributes[k].array, v.array, `${part} ${k}`);
   assert.notEqual(a.body, b.body); a.body.attributes.position.array.fill(7); assert.deepEqual(b.body.attributes.position.array, fresh.body.attributes.position.array, 'what one place does to its cars stays there');
+});
+
+test('no way to see into the metal: from behind, in front, above and the sides the first thing met faces you', () => {
+  // (the van, the pickup and the SUV had no back to their cabins: it was turned inside out, and you saw the deck through it)
+  for (const name of KINDS) {
+    const P = corners(near.body, name); let seen = 0;
+    for (const [axis, dir] of [[2, 1], [2, -1], [1, -1], [0, 1], [0, -1]]) {
+      const [u, v] = [0, 1, 2].filter((c) => c !== axis), lo = [-0.6, 0.62, -2.15], hi = [0.6, H(name) - 0.12, 2.15], n = 9;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const U = lo[u] + (hi[u] - lo[u]) * (i + 0.37) / n, W = lo[v] + (hi[v] - lo[v]) * (j + 0.41) / n; let best = null;
+        for (let k = 0; k < P.length; k += 3) {
+          const [a, b, c] = [P[k], P[k + 1], P[k + 2]], d = (b[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (b[v] - a[v]); if (Math.abs(d) < 1e-9) continue;
+          const s = ((U - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (W - a[v])) / d, t = ((b[u] - a[u]) * (W - a[v]) - (U - a[u]) * (b[v] - a[v])) / d; if (s < 0 || t < 0 || s + t > 1) continue;
+          const at = (a[axis] + s * (b[axis] - a[axis]) + t * (c[axis] - a[axis])) * dir, face = (axis === 1 ? -d : d) * dir < 0; if (!best || at < best.at - 1e-4) best = { at, face };
+        }
+        if (best) { seen++; assert.ok(best.face, `${name}: inside out at ${U.toFixed(2)}, ${W.toFixed(2)} looking along ${'xyz'[axis]} ${dir}`); }
+      }
+    }
+    assert.ok(seen > 200, `${name}: ${seen}`);
+  }
+});
+
+test('every window of every kind knows how far up it each corner is: no bars across the glass', () => {
+  const g = near.dark, w = g.attributes.aPane, I = g.index.array; let trunk = 0;
+  for (const name of KINDS) {
+    const P = corners(g, name), K = SHAPE[name === 'taxi' ? 'sedan' : name], [lo, hi] = K.win;
+    for (let k = 0; k < I.length; k += 3) {
+      if (w.getZ(I[k]) !== 1) continue; const [a, b, c] = [P[k], P[k + 1], P[k + 2]], area = Math.abs((b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])); if (area < 1e-3) continue;
+      for (let j = 0; j < 3; j++) assert.ok(Math.abs(w.getY(I[k + j]) - (P[k + j][1] - lo) / (hi - lo)) < 0.02, `${name}: ${w.getY(I[k + j])} at ${P[k + j]}`);
+      if (w.getX(I[k]) > 2) { trunk++; assert.equal(name, 'suv'); }
+    }
+  }
+  assert.equal(trunk, 4, 'the SUV has one on each side');
 });
