@@ -304,9 +304,10 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   const fonts = files.filter((f) => f.path.startsWith('vendor/fonts/')).reduce((n, f) => n + f.size, 0);
   const bakes = files.filter((f) => f.path.startsWith('data/places/')).map((f) => f.size);
   const photos = files.filter((f) => f.path.startsWith('data/imagery/')).map((f) => f.size);
-  const first = size('index.html') + graph.reduce((n, f) => n + size(f), 0) + size('vendor/three.module.min.js') + size('vendor/supabase.js') + fonts + Math.max(0, ...bakes) + Math.max(0, ...photos);
+  const code1 = new Set([...graph, 'index.html', 'vendor/three.module.min.js', 'vendor/supabase.js']);      // (each file once: three is in the graph as well)
+  const first = [...code1].reduce((n, f) => n + size(f), 0) + fonts + Math.max(0, ...bakes) + Math.max(0, ...photos);
   assert.ok(first < 20 * 1048576, `first download ${(first / 1048576).toFixed(2)} MB`);
-  assert.ok(first < 6 * 1048576, `kept lean: ${(first / 1048576).toFixed(2)} MB (budget 6 MB of the 20)`);
+  assert.ok(first < 5.4 * 1048576, `kept lean: ${(first / 1048576).toFixed(2)} MB (budget 5.4 MB of the 20)`);
 });
 
 // ---- where a portal player starts (Bradley, Dec 23 2026: "make the starting map for both games one of the fun maps") ----

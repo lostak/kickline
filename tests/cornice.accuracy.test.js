@@ -37,9 +37,9 @@ test('evenly spaced, near the gap they ask for, and none past a corner or agains
 const town = ids.map((id, i) => bracketGroup(built(id, { X: (i % 16) * 26, Z: Math.floor(i / 16) * 24 }).K)).filter((g) => g.list.length);
 test('only the ones round you: nearest first, sinking into the wall far off, never more than the device can draw', () => {
   assert.ok(town.reduce((n, g) => n + g.list.length, 0) > 9000); const x = 200, z = 100, L = bracketsNear(town, x, z, 1e6), at = new Set(L.map((o) => o.q)); assert.ok(L.length > 300, String(L.length));
-  for (const { q, k } of L) { const d = Math.hypot(q.x - x, q.z - z); assert.ok(d < NEAR.reach && k > 0 && k <= 1); if (d < NEAR.reach - NEAR.fade) assert.equal(k, 1); }
-  for (const g of town) for (const q of g.list) { const dx = x - q.x, dz = z - q.z; if (Math.hypot(dx, dz) < NEAR.reach && dx * q.nx + dz * q.nz > 0) assert.ok(at.has(q), 'one you can see is missing'); }
-  const few = bracketsNear(town, x, z, 200); assert.equal(few.length, 200); assert.ok(Math.max(...few.map(({ q }) => Math.hypot(q.x - x, q.z - z))) < NEAR.reach);
+  for (const { q, k } of L) { const d = Math.hypot(q.x - x, q.z - z); assert.ok(d < NEAR.reach.high && k > 0 && k <= 1); if (d < NEAR.reach.high - NEAR.fade) assert.equal(k, 1); }
+  for (const g of town) for (const q of g.list) { const dx = x - q.x, dz = z - q.z; if (Math.hypot(dx, dz) < NEAR.reach.high && dx * q.nx + dz * q.nz > 0) assert.ok(at.has(q), 'one you can see is missing'); }
+  const few = bracketsNear(town, x, z, 200); assert.equal(few.length, 200); assert.ok(Math.max(...few.map(({ q }) => Math.hypot(q.x - x, q.z - z))) < NEAR.reach.high);
   assert.equal(bracketsNear(town, 5000, 0, 200).length, 0);
 });
 
