@@ -127,7 +127,7 @@ const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 u
 const BODY = (wet) => `#include <lights_fragment_end>
 if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
   vec3 kLw = cameraPosition - vViewPosition * mat3(viewMatrix);            // where this pixel is in the world
-  float kLn = (normal * mat3(viewMatrix)).y;                                // faces up, sideways or down
+  vec3 kLm = normal * mat3(viewMatrix); float kLn = kLm.y;                                // faces up, sideways or down
   if (uLampK > 0.0) {
     vec2 kLuv = (kLw.xz + uLampBox.x) * uLampBox.y;
     if (kLuv.x > 0.0 && kLuv.x < 1.0 && kLuv.y > 0.0 && kLuv.y < 1.0) {
@@ -152,7 +152,7 @@ export function withLamps(mat) {
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0;
+    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
     const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
     sh.fragmentShader = HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
   };

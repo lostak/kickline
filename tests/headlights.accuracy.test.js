@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FAN, HEADS, fan, headMap, lightHeads, middle, shown } from '../src/headlights.js';
+import { FAN, HEADS, fan, headMap, lightHeads, litPart, middle, shown } from '../src/headlights.js';
 import { withLamps } from '../src/nightlight.js';
 import { TrafficView } from '../src/trafficview.js';
 
@@ -37,12 +37,21 @@ test('the map lies ahead of you on whole texels, and says nothing by day or with
   assert.ok(N * cell / 2 - FAN.ahead >= 12, 'and still a little behind you');
   const l = { x: 5, y: 1, z: 5, dx: 1, dz: 0, k: 1 };
   assert.equal(lightHeads([l], 0, 0, 2, 0), 0); assert.equal(HEADS.box.value.w, 0); assert.equal(lightHeads([{ ...l, x: 300 }], 0, 0, 2, 1), 0); assert.equal(HEADS.box.value.w, 0);
-  assert.equal(lightHeads([l], 0, 0, 2, 0.5), 1); assert.equal(HEADS.box.value.w, FAN.power / 2); assert.equal(HEADS.y0.value, 2 - tall / 2); assert.equal(HEADS.box.value.x, -N * cell / 2);
+  assert.equal(lightHeads([l], 0, 0, 2, 0.5), 1); assert.equal(HEADS.box.value.w, FAN.power / 2); assert.equal(HEADS.y0.value.x, 2 - tall / 2); assert.ok(HEADS.y0.value.y > 2.5 && HEADS.y0.value.y < 5); assert.equal(HEADS.box.value.x, -N * cell / 2);
+});
+
+test('the piece with light in it leaves out nothing lit, and is no bigger than need be', () => {
+  for (let k = 0; k < 10; k++) {
+    const L = [0, 1, 2].map((i) => { const w = k * 0.63 + i * 2.1; return { x: 6 * i - 8, y: 0, z: 5 - 7 * i, dx: Math.sin(w), dz: Math.cos(w), k: 1 }; }), px = map(L), [mx, mz, hx, hz] = litPart(L);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (px[(j * N + i) * 4] > 5) { const x = (i + 0.5 - N / 2) * cell, z = (j + 0.5 - N / 2) * cell; assert.ok(Math.abs(x - mx) < hx && Math.abs(z - mz) < hz, `${x}, ${z} is lit`); }
+  }
+  const far = litPart([{ x: 35, z: 0, dx: 1, dz: 0 }, { x: -60, z: -60, dx: 0, dz: -1 }], [0, 0]); assert.equal(far[0] + far[2], N * cell / 2); assert.equal(far[1] - far[3], -N * cell / 2);
+  const [x, z, hx, hz] = litPart([{ x: 0, z: 0, dx: 0, dz: 1 }]); assert.equal(x, 0); assert.ok(z > 8 && hx < 11 && hz < 12);
 });
 
 test('every lit material reads the map, and three\'s own shader still holds the place for it', () => {
   const m = withLamps(new THREE.MeshStandardMaterial()), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh, null);
-  assert.equal(sh.uniforms.uHeadTex, HEADS.tex); assert.equal(sh.uniforms.uHeadBox, HEADS.box); assert.equal(sh.uniforms.uHeadY, HEADS.y0);
+  assert.equal(sh.uniforms.uHeadTex, HEADS.tex); assert.equal(sh.uniforms.uHeadBox, HEADS.box); assert.equal(sh.uniforms.uHeadY, HEADS.y0); assert.equal(sh.uniforms.uHeadLit, HEADS.lit);
   assert.equal(sh.fragmentShader.split('texture2D(uHeadTex').length, 2); assert.ok(sh.fragmentShader.indexOf('uniform sampler2D uHeadTex') < sh.fragmentShader.indexOf('texture2D(uHeadTex'));
 });
 
