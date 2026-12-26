@@ -109,6 +109,19 @@ export function clearConcrete(plan, w) {
     const o = (j * plan.n + i) * 4; if (!plan.px[o + L]) continue; const a = Math.floor(((i + 0.5) * plan.cell - plan.half) / TILE), b = Math.floor(((j + 0.5) * plan.cell - plan.half) / TILE);
     if (a >= -G.N && a < G.N && b >= -G.N && b < G.N && G.at(a, b)) plan.px[o + L] = 0;
   }
+  return noSlivers(plan);
+}
+// A strip of anything too narrow to be there (between a wall's apron and a path, say) is paved over: all it showed was its two curbs
+export const SLIVER = 1.5;      // m
+export function noSlivers(plan) {
+  const { n, px, cell } = plan, least = (SLIVER / cell - 0.05) * 255, all = new Uint32Array(px.buffer, px.byteOffset, n * n), from = [-1, -1, -1], sum = [0, 0, 0];
+  // along the rows, then along the columns; bare concrete, most of it, is passed over a whole cell at a time
+  for (const [step, line] of [[1, n], [n, 1]]) for (let j = 0; j < n; j++) {
+    let open = 0; for (let i = 0, c = j * line; i <= n; i++, c += step) {
+      if (i < n && !open && !all[c]) continue;
+      for (let k = 0; k < 3; k++) { const v = i < n ? px[c * 4 + k] : 0; if (v) { if (from[k] < 0) { from[k] = i; sum[k] = 0; open++; } sum[k] += v; } else if (from[k] >= 0) { if (sum[k] < least) for (let q = from[k]; q < i; q++) px[(j * line + q * step) * 4 + k] = 0; from[k] = -1; open--; } }
+    }
+  }
   return plan;
 }
 
