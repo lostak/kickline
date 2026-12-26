@@ -261,7 +261,8 @@ function parkMaterial(mat, base) {
     sh.fragmentShader = 'varying float vWood;\nvarying float vSide;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sideNormal(sh.fragmentShader).replace('#include <common>', '#include <common>\n' + NOISE_GLSL + SIDE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
 vec3 kG = kFacing(vWp); float kS = step(0.5, vSide) * step(abs(kG.y), 0.6);
 if (kS > 0.5) diffuseColor.rgb = kSide(vWood > 0.5 ? vec3(0.0) : kConcrete(vec3(${base.join(', ')}), vWp, kG), vWp, kG, vWood);
-else diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite(vWp, vWn), vWood);`);
+else if (vWood > 0.999) diffuseColor.rgb = kSkatelite(vWp, vWn);
+else { diffuseColor.rgb = kConcrete(vec3(${base.join(', ')}), vWp, vWn); if (vWood > 0.001) diffuseColor.rgb = mix(diffuseColor.rgb, kSkatelite(vWp, vWn), vWood); }`);
   };
   return mat;
 }
