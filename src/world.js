@@ -194,7 +194,10 @@ export function featureHeight(f, x, z) {
     case 'wedge': {
       if (!inRect(f, x, z)) return null;
       const t = f.axis === 'x' ? (x - f.x0) / (f.x1 - f.x0) : (z - f.z0) / (f.z1 - f.z0);
-      return f.h0 + (f.h1 - f.h0) * t;
+      const h = f.h0 + (f.h1 - f.h0) * t; if (!f.flare) return h;
+      // a curb ramp's flared sides: from the sidewalk's height at each end down to its lip (streets.js)
+      const [a, b] = f.flare, q = f.top - f.lip;
+      return Math.max(h, a ? f.top - q * (x - f.x0) / a : 0, b ? f.top - q * (f.x1 - x) / b : 0);
     }
     case 'quarter': {
       const along = f.ax === 'x' ? x : z, across = f.ax === 'x' ? z : x;

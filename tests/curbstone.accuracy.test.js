@@ -8,7 +8,7 @@ import { inCurb, SIDEWALK_W } from '../src/streets.js';
 import { followLand } from '../src/paving.js';
 import { createCity } from '../src/citystreets.js';
 
-const { town: T } = createCity(), slabs = T.streets.filter((q) => q.curb);
+const { town: T } = createCity(), slabs = T.streets.filter((q) => q.curb && q.kind !== 'flare');      // (flares lie on a ramp and share its curb)
 const near = (r, p) => { let best = null, along = 0; for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, t = Math.min(l, Math.max(0, (p.x - a.x) * dx + (p.z - a.z) * dz)), lat = (p.x - a.x) * -dz + (p.z - a.z) * dx, d = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); if (!best || d < best.d) best = { d, s: along + t, lat }; along += l; } return best; };
 
 test('how far inside a stretch of curb: 0 at its ends, below 0 between two of them', () => {
@@ -16,7 +16,7 @@ test('how far inside a stretch of curb: 0 at its ends, below 0 between two of th
 });
 
 test('every slab knows its street edge: u is 0 there and its width at the back', () => {
-  assert.ok(slabs.length > 200, `${slabs.length}`); assert.ok(T.streets.every((q) => !!q.curb === ['sidewalk', 'curb', 'ramp', 'driveway'].includes(q.kind)));
+  assert.ok(slabs.length > 200, `${slabs.length}`); assert.ok(T.streets.every((q) => !!q.curb === ['sidewalk', 'curb', 'ramp', 'driveway', 'flare'].includes(q.kind))); for (const f of T.streets.filter((q) => q.kind === 'flare')) assert.ok(slabs.some((q) => q.curb === f.curb));
   for (const q of slabs) for (const piece of followLand(q, (x) => 0.1 * Math.sin(x * 0.4))) {
     const c = piece.curb, u = piece.pts.map((p) => (p.x - c.x) * c.nx + (p.z - c.z) * c.nz), w = q.kind === 'curb' ? 0.3 : SIDEWALK_W; assert.ok(Math.abs(Math.hypot(c.nx, c.nz) - 1) < 1e-9 && Math.abs(c.nx * c.dx + c.nz * c.dz) < 1e-9);
     assert.equal(u.filter((v) => Math.abs(v) < 1e-6).length, 2, `${u}`); assert.equal(u.filter((v) => Math.abs(v - w) < 1e-6).length, 2, `${u}`);

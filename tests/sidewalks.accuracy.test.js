@@ -1,7 +1,7 @@
 // Sidewalks along real roads (src/streets.js) and the trees read from the photo around them (place.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H } from '../src/streets.js';
+import { buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H, RAMP_LIP, FLARE } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
 import { World, featureHeight } from '../src/world.js';
 import { canopyTrees } from '../src/place.js';
@@ -170,4 +170,25 @@ test('curb ramps and driveways are solid to ride but invisible to the ground mes
   const c = { x: r.pts.reduce((a, p) => a + p.x, 0) / 4, z: r.pts.reduce((a, p) => a + p.z, 0) / 4 };
   assert.ok(w.height(c.x, c.z) > 0.05, 'you ride on the ramp');
   assert.equal(w.height(c.x, c.z, true), 0, 'the ground mesh stays on the ground');
+});
+
+test('a curb ramp has flared sides where the sidewalk goes on: drawn and rolled over alike, no step', () => {
+  const around = [
+    way(1, { highway: 'tertiary' }, [[-150, 0], [0, 0]]), way(2, { highway: 'tertiary' }, [[0, 0], [150, 0]]),
+    way(3, { highway: 'residential' }, [[0, -150], [0, 0]]), way(4, { highway: 'residential' }, [[0, 0], [0, 150]]),
+  ];
+  const st = buildStreets({ around, frame, radius: 200 }), w = new World([], { extra: st.features, size: 200, round: true });
+  const flares = st.solids.filter((s) => s.kind === 'flare'), ramps = st.solids.filter((s) => s.kind === 'ramp' || s.kind === 'driveway');
+  assert.ok(flares.length >= 4 && flares.length <= ramps.length * 2, `${flares.length} flares, ${ramps.length} ramps`);
+  for (const { pts: [back, front, foot], hs } of flares) {
+    assert.deepEqual(hs, [CURB_H, CURB_H, RAMP_LIP]); assert.ok(Math.abs(Math.hypot(foot.x - front.x, foot.z - front.z) - FLARE) < 1e-6);
+    // the board stands on what is drawn, all over it
+    for (const [a, b, c] of [[0.3, 0.3, 0.4], [0.1, 0.6, 0.3], [0.05, 0.15, 0.8], [0.6, 0.2, 0.2]]) {
+      const x = back.x * a + front.x * b + foot.x * c, z = back.z * a + front.z * b + foot.z * c;
+      assert.ok(Math.abs(w.height(x, z) - (CURB_H * (a + b) + RAMP_LIP * c)) < 1e-3, `${w.height(x, z)}`);
+    }
+    // and rolls onto it from the sidewalk without a drop
+    const ux = (foot.x - front.x) / FLARE, uz = (foot.z - front.z) / FLARE, mx = (front.x * 3 + back.x) / 4, mz = (front.z * 3 + back.z) / 4;
+    const y0 = w.height(mx - ux * 0.02, mz - uz * 0.02), y1 = w.height(mx + ux * 0.02, mz + uz * 0.02); assert.ok(Math.abs(y0 - y1) < 0.01, `${y0} ${y1}`);
+  }
 });
