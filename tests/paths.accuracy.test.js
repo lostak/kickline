@@ -1,7 +1,7 @@
 // Footpaths from the map tiles (src/paths.js): which ones, where, how they're drawn, and people using them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footpaths, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
+import { footpaths, onceWalked, TWICE, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
 import { footNet, People } from '../src/people.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
@@ -52,4 +52,15 @@ test('a tree on the paving steps to the edge on its own side; the others stay', 
   const w = { pts: [{ x: 0, z: 0 }, { x: 30, z: 0 }], hw: 1.1 }, f = besidePaths([w]);
   assert.equal(f(10, 3), null); assert.equal(f(10, -1.6), null); const a = f(10, 0.4), b = f(10, -0.4); near(a.z, 1.55, 1e-9); near(b.z, -1.55, 1e-9); near(a.x, 10, 1e-9); near(Math.abs(f(20, 0).z), 1.55, 1e-9, 'dead centre');
   const X = besidePaths([w, { pts: [{ x: 15, z: -20 }, { x: 15, z: 20 }], hw: 2 }]), p = X(15.5, 0.5); assert.ok(Math.abs(p.z) >= 1.549 && Math.abs(p.x - 15) >= 2.449, JSON.stringify(p)); assert.equal(besidePaths([])(1, 1), null);
+});
+
+test('a mapped sidewalk beside our own goes, one way of walking to a side; in town, further off, across, or of dirt it stays', () => {
+  const road = { pts: [{ x: -100, z: 0 }, { x: 100, z: 0 }], hw: 4, walk: { left: true, right: true } }, edge = road.hw + SIDEWALK_W, run = (z0, z1 = z0) => [...Array(61)].map((_, i) => ({ x: i * 2 - 60, z: z0 + (z1 - z0) * i / 60 })), W = (pts, o = {}) => ({ pts, hw: 1.1, soft: false, bike: false, ...o });
+  for (const s of [-1, 1]) for (const off of [1.2, 2.5, 5.5]) assert.deepEqual(onceWalked([W(run(s * (edge + off)))], [road]), [], `${off} m behind it`);
+  const keep = [W(run(edge + 1.1 + TWICE.far + 0.3)), W(run(edge + 2), { soft: true }), W(run(edge + 2), { bike: true }), W([...Array(20)].map((_, i) => ({ x: 5, z: edge + 0.5 + i * 2 })))];
+  assert.deepEqual(onceWalked(keep, [road]), keep);
+  assert.equal(onceWalked([W(run(edge + 2)), W(run(-edge - 2))], [{ ...road, walk: { left: false, right: true } }]).length, 1, 'where we lay none, the mapped one stays');
+  assert.equal(onceWalked([W(run(edge + 2)), W(run(-edge - 2))], [road], [{ pts: [{ x: -90, z: 12 }, { x: 90, z: 12 }, { x: 90, z: 30 }, { x: -90, z: 30 }] }]).length, 1, 'before a row of houses it is all one paving');
+  // it turns off into a park: only the part along the street goes
+  const bend = W([...run(edge + 2).slice(0, 31), ...[...Array(20)].map((_, i) => ({ x: 0.5, z: edge + 4 + i * 2 }))]), [left] = onceWalked([bend], [road]); assert.ok(left.pts.length >= 16 && left.pts.every((p) => p.x >= -2.1));
 });
