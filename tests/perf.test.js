@@ -82,8 +82,21 @@ test('a screen held at 30, or a slow processor: the full picture comes back inst
 test('a hitch, a tab switch or a loading park changes nothing', () => {
   const f = new Fit(rungs({ w: 1920, h: 1080 }));
   for (let i = 0; i < 600; i++) assert.equal(f.sample(i % 60 === 0 ? 120 : 16.7), null);
-  for (let i = 0; i < 20; i++) assert.equal(f.sample(4000), null);
+  for (let i = 0; i < 200; i++) assert.equal(f.sample(i % 10 === 0 ? 4000 : 16.7), null, 'away in another tab, and back');
+  f.sample(30000); assert.equal(f.sample(16.7), null);
   f.rest(); for (let t = 0; t < FIT.GRACE - 0.1; t += 0.05) assert.equal(f.sample(50), null, 'the first moments count for nothing');
+});
+
+test('a device that needs seconds for every frame gives up sharpness soon, keeps what helped, and gets it back when it is fast again', () => {
+  for (const steady of [true, false]) for (const full of [420, 800, 1300, 2500, 4500]) {
+    const L = rungs({ w: 412, h: 915, dpr: 2.6, steady }), f = new Fit(L, 2), cost0 = costOf(f.rung), ms = () => full / 10 + full * costOf(f.rung) / cost0; let t = 0, n = 0, first = 0;
+    while (t < 60000) { const m = ms(); t += m; n++; if (f.sample(m) && !first) first = n; }
+    assert.ok(first > 1 && first <= 10, `the first step after ${first} frames of ${full} ms`);
+    assert.ok(costOf(f.rung) < cost0 * 0.62, `${full} ms, ${steady}: still at rung ${f.at} of ${L.length}`); assert.equal(f.futile, 0);
+    for (let i = 0; i < 60 * 60; i++) f.sample(16.7); assert.ok(f.at <= 2, 'back up once there is room');
+  }
+  // the drawing isn't what takes so long: a blur would help nothing, so the picture stays
+  const g = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1); for (let i = 0; i < 20; i++) g.sample(2500); assert.equal(g.at, 1); assert.equal(g.futile, 1);
 });
 
 test('it starts where this device settled last time; a new one starts within its means', () => {
