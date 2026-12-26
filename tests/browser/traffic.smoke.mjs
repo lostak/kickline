@@ -39,8 +39,8 @@ try {
   const a = await k(() => window.__kickline.cars.cars.map((c) => [c.x, c.z]));
   assert.ok(a.length >= 8 && a.length <= 12, `${a.length} cars on Low`);
   await page.waitForFunction((was) => window.__kickline.cars.cars.filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 60000 });
-  const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.filter((m) => m !== t.bus.body && m !== t.bus.glass).length, n: t.body.count, cars: window.__kickline.cars.cars.length, buses: window.__kickline.cars.cars.filter((c) => c.bus).length, drawn: [t.bus.body.count, t.bus.glass.count] }; });
-  assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw));
+  const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.filter((m) => m !== t.bus.body && m !== t.bus.glass && !(t.close && (m === t.close.body || m === t.close.dark))).length, close: t.close ? [t.close.body, t.close.dark].filter((m) => m.visible !== m.count > 0 || m.count > 3).length : 0, n: t.body.count, cars: window.__kickline.cars.cars.length, buses: window.__kickline.cars.cars.filter((c) => c.bus).length, drawn: [t.bus.body.count, t.bus.glass.count] }; });
+  assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw)); assert.equal(draw.close, 0, 'the good ones: only those beside you, else not drawn at all');
   assert.ok(draw.buses >= 1 && draw.drawn.every((n) => n === draw.buses), `a bus on Market Street: ${JSON.stringify(draw)}`);
 
   // and people walk the sidewalks, everybody in two draw calls
