@@ -424,6 +424,7 @@ export const FACADE_ROOM = 0.24;                    // what the bars, blinds, fu
 
 export const GLASS_STREET = 13;                     // m to the walls a window gives back, at the least (up to 8 more, by building)
 export const GLASS_GIVES = 2.4;                     // the sky's own light is turned well down for the walls it falls on; glass shows the sky itself
+export const PORCH = { up: 2.0, off: 0.3, on: 0.72, reach: 3.4 };      // the lamp by a front door: m over its step, m beside the door, how many leave it on after dark, m of wall it lights
 export const ARCH = { share: 0.55, rise: 0.17 };       // brick buildings whose windows have an arch over them; m from its springing to its crown
 export const BASE = { house: 0.3, other: 0.38 };        // m: the foundation a house shows, and the stone foot of anything bigger
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
@@ -732,6 +733,17 @@ const FRAG_COLOR = `
       if (kShutR > 0.5) { farC = mix(kCol, kTint * 0.9 + 0.012, kShare * (1.0 - kShutC)); farC += (kLeaf * 0.8 - kCol) * kShare * (kShutC + (1.0 - kShutC) * 0.96); kShare *= 1.0 - kShutC; }
       kCol = mix(farC, kC, kNear); kGlow = mix(kFarGlow, kG, kNear); kGlass = mix(kShare, kGl, kNear);
     } else { kCol = mix(kCol, vec3(0.05), kShare); kGlow = kFarGlow; kGlass = kShare; }
+    // the lamp beside a front door, and after dark its light on the wall round it
+    if (kGround && kKind == 0.0 && vFa.w < 252.5 && kM.y < 5.4) {
+      vec2 q = vec2(kM.x - (vFa.w + 0.5) * kSz.x, kM.y - ${f2(PORCH.up)} - (kFlags >= 8.0 ? ${f2(STOOP_H)} : 0.0)); q.x -= (kSeed < 0.5 ? -1.0 : 1.0) * ((kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85) + ${f2(PORCH.off)});
+      float d = dot(q, q);
+      if (d < (uGlow > 0.01 ? ${f2(PORCH.reach * PORCH.reach)} : 0.05)) {        // (by day only the lamp itself)
+        d = sqrt(d);
+        float lit = uGlow * step(fract(kSeed * 17.3), ${f2(PORCH.on)}), pane = fBox(q, vec2(0.055, 0.09), kFw), lamp = fBox(q - vec2(0.0, 0.02), vec2(0.085, 0.15), kFw);
+        kCol = mix(mix(kCol, vec3(0.02), lamp), vec3(0.55, 0.52, 0.44), pane); kGlass *= 1.0 - lamp;
+        kGlow += vec3(1.0, 0.66, 0.34) * lit * (pane * 2.2 + (1.0 - lamp) * kCol * 1.5 * smoothstep(${f2(PORCH.reach)}, 0.4, d) / (1.0 + 2.6 * d * d));
+      }
+    }
   }
   diffuseColor.rgb = kCol;`;
 const FRAG_SPEC = `#include <lights_physical_fragment>

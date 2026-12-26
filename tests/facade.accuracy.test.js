@@ -215,3 +215,9 @@ test('a shop one storey high: its side windows sit in the middle of the wall, no
   for (let id = 1; id < 60; id++) for (const h of [4.2, 5, 5.6]) { const b = { id, h, kind: 'shop', pts: [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 9 }, { x: 0, z: 9 }] }, look = buildingLook(b), p = planWalls(b, look, { ground: 0, roof: h, street: (m) => m.z < 1 }); if (!look.shopfront) continue; seen++; const side = p.quads.filter((q) => q.row === look.row && !(q.flags & 1)); assert.ok(side.length >= 3); for (const q of side) { assert.equal(q.floors, 1); assert.ok(Math.abs(q.floor - Math.max(SHOP_H, h - HEAD)) < 1e-9, `${h}: ${q.floor}`); } }
   assert.ok(seen > 60, String(seen));
 });
+
+test('the lamp by a front door hangs on wall: between the door and the next window, whatever the windows are', async () => {
+  const { ROWS, opening, facadeRhythm, PORCH } = await import('../src/facade.js');
+  for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => { if (r.kind !== 0) return; const door = r.ledge && r.trim > 0.9 ? 0.5 : 0.85, at = door + PORCH.off, shut = r.shut ? opening(i, bay, floor).hw * 0.96 + 0.03 : 0; assert.ok(at - 0.085 > door + 0.05); assert.ok(at + 0.085 < bay * 0.93 - opening(i, bay, floor).hw - shut || r.name === 'ribbon' && at + 0.085 < bay - opening(i, bay, floor).hw, `${r.name} bay ${bay.toFixed(2)}`); }); }
+  assert.ok(PORCH.up > 1.7 && PORCH.up < 2.4 && PORCH.on > 0.5 && PORCH.on < 1);
+});
