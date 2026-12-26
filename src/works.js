@@ -22,7 +22,6 @@ export const WORKS = {
   apart: 70,              // m at least from one to the next
 };
 const BOARD = [[0.018, 0.115, 0.062], [0.02, 0.09, 0.2], [0.36, 0.25, 0.14], [0.5, 0.5, 0.47]], PIPE = [0.33, 0.34, 0.35], DARK = [0.07, 0.072, 0.078], PLANK = [0.34, 0.25, 0.155], LAMP = [0.95, 0.9, 0.78];
-const NET = [[0.035, 0.15, 0.085], [0.045, 0.05, 0.055], [0.42, 0.42, 0.4], [0.05, 0.14, 0.3]];
 
 /**
  * Which buildings have works on: sets b.works = { a: [x, z] (where its stretch of wall starts), tx, tz, nx, nz, l, out (from
@@ -130,7 +129,7 @@ export function drawWorks(T, w, top) {
   }
   if (!w.scaffold) return;
   const d0 = W.off, d1 = W.off + W.deep, end = Math.min(top, w.y + W.net) + 1.0, floors = Math.max(1, Math.floor((end - 1.1 - foot) / W.lift)), r = 0.032;
-  for (let i = 0; i <= n; i++) for (const d of [d0, d1]) { const y0 = w.shed ? foot : low; if (w.net && d === d1 && i && i < n && !w.shed) continue; rod(S(i), d, y0, S(i), d, end, r, PIPE); }
+  for (let i = 0; i <= n; i++) for (const d of [d0, d1]) { const y0 = w.shed ? foot : low; rod(S(i), d, y0, S(i), d, end, r, PIPE); }
   for (let f = w.shed ? 0 : 1; f <= floors; f++) {
     const y = foot + f * W.lift; if (f) box(0, w.l, d0 + 0.05, d1 - 0.05, y - 0.05, y, mul(PLANK, 0.85 + 0.3 * pick(Math.floor(w.k * 1e6) + f, 79)), 'fltru', mul(PLANK, 0.7));
     if (w.net) continue;
@@ -139,17 +138,5 @@ export function drawWorks(T, w, top) {
     // braces: a zigzag up every third bay
     if (f < floors) for (let i = 0; i < n; i += 3) rod(f % 2 ? S(i) : S(i + 1), d1, y, f % 2 ? S(i + 1) : S(i), d1, y + W.lift, 0.022, PIPE);
   }
-  if (w.net) {
-    // netting: sheets a bay wide and two floors high, laced to the poles, bellied out and creased a little differently
-    const c = NET[Math.floor(((w.tone * 7) % 1) * NET.length)], from = w.shed ? foot + W.board * 0.6 : w.y + 2.2, rows = Math.max(1, Math.round((end - from) / (W.lift * 2))), hy = (end - from) / rows;
-    const sheet = (s0, dA, s1, dB, y0, y1, nor, q) => {
-      const l = Math.hypot(s1 - s0, dB - dA), bs = (dB - dA) / l, bd = (s1 - s0) / l, K = [0, 0.18, 0.82, 1], bulge = 0.05 + 0.07 * q, P = (k, y, o) => at(s0 + (s1 - s0) * k + bs * o, dA + (dB - dA) * k + bd * o, y);
-      for (let k = 0; k < 3; k++) { const o0 = k ? bulge : 0, o1 = k < 2 ? bulge : 0, tone = (k === 0 ? 1.1 : k === 1 ? 1 : 0.86) * (0.9 + 0.22 * q), lean = (o0 - o1) / (l * (K[k + 1] - K[k])), a = [nor[0] + (nor === N ? w.tx : 0) * lean, 0, nor[2] + (nor === N ? w.tz : 0) * lean], m = Math.hypot(a[0], a[2]) || 1; quad(T, [P(K[k], y0, o0), P(K[k + 1], y0, o1), P(K[k + 1], y1, o1), P(K[k], y1, o0)], [a[0] / m, 0, a[2] / m], mul(c, tone)); }
-    };
-    for (let f = 0; f < rows; f++) {
-      const y0 = from + f * hy + 0.02, y1 = from + (f + 1) * hy - 0.02, q = (i) => pick(Math.floor(w.k * 1e6) + f * 40 + i, 80);
-      for (let i = 0; i < n; i++) sheet(S(i) + 0.02, d1 + 0.04, S(i + 1) - 0.02, d1 + 0.04, y0, y1, N, q(i));
-      sheet(S(n) + 0.04, d1, S(n) + 0.04, d0, y0, y1, R, q(38)); sheet(S(0) - 0.04, d0, S(0) - 0.04, d1, y0, y1, L, q(39));
-    }
-  }
+  // (the netting itself: netting.js)
 }
