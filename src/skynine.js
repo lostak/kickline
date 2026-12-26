@@ -56,7 +56,18 @@ export class SkyNine {
 
 const PROBES = 'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );', EVEN = 'iblIrradiance += getIBLIrradiance( geometryNormal );', MIRROR = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );';
 /** three's lights: with a picture of the sky the numbers stand for the even part of it (all nothing: not there yet), and are not a light of their own */
-export function nineLights(chunk) { if (!chunk.includes(PROBES)) throw new Error('three\'s lights have changed'); return chunk.replace(PROBES, `\n#ifndef ENVMAP_TYPE_PMREM\n${PROBES}\n#endif\n`); }
+export function nineLights(chunk) { if (!chunk.includes(PROBES)) throw new Error('three\'s lights have changed'); return oneSun(chunk.replace(PROBES, `\n#ifndef ENVMAP_TYPE_PMREM\n${PROBES}\n#endif\n`)); }
+const DIRECT = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+/** Only the sun has a mirror image. The soft light from the other side stands for a whole side of the sky, which the picture of the sky mirrors already: it was a second, purple sun on glass towers */
+function oneSun(chunk) {
+  const i = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 )'), j = chunk.indexOf(DIRECT, i); if (i < 0 || j < 0) throw new Error('three\'s lights have changed');
+  return chunk.slice(0, j) + `
+		#if ( UNROLLED_LOOP_INDEX == 0 ) || ! defined( USE_LIGHT_PROBES ) || ! defined( ENVMAP_TYPE_PMREM )
+			${DIRECT}
+		#else
+			{ vec3 kShine = reflectedLight.directSpecular; ${DIRECT} reflectedLight.directSpecular = kShine; }
+		#endif` + chunk.slice(j + DIRECT.length);
+}
 export function nineMaps(chunk) {
   if (!chunk.includes(EVEN) || !chunk.includes(MIRROR)) throw new Error('three\'s reflections have changed');
   return chunk.replace(EVEN, `

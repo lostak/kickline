@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOOKS, MATT, TOWN, LUM, way, nineOf, inTown, SkyNine } from '../src/skynine.js';
 import '../src/litelight.js';
-import { LightProbe, ShaderChunk, Vector3, DataUtils } from '../vendor/three.module.min.js';
+import { softHue, SOFT } from '../src/render.js';
+import { Color, LightProbe, ShaderChunk, Vector3, DataUtils } from '../vendor/three.module.min.js';
 
 const readings = (f) => Array.from({ length: LOOKS }, (_, i) => [...f(way(i)), 1]).flat();
 const probe = (n) => { const p = new LightProbe(); p.sh.fromArray(n); return (d) => p.sh.getIrradianceAt(new Vector3(...d), new Vector3()).toArray(); };
@@ -51,4 +52,15 @@ test('in town the shade is as bright as before and less blue, whichever way a wa
     p.forEach((v, k) => assert.ok(Math.abs(v + (lum(p) * TOWN.warm[k] - v) * TOWN.k - q[k]) < 1e-5));
   }
   const gray = inTown(new Float32Array([1.07, 1.001, 0.784])); [1.07, 1.001, 0.784].forEach((v, k) => assert.ok(Math.abs(v - gray[k]) < 1e-5, 'sunlight stays as it is'));
+});
+
+test('one sun: only the first light has a mirror image where the picture of the sky is there to mirror', () => {
+  const b = ShaderChunk.lights_fragment_begin, dir = b.slice(b.indexOf('#if ( NUM_DIR_LIGHTS > 0 )')), sum = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  const [, first, rest] = dir.match(/#if \( UNROLLED_LOOP_INDEX == 0 \) \|\| ! defined\( USE_LIGHT_PROBES \) \|\| ! defined\( ENVMAP_TYPE_PMREM \)\s+([\s\S]+?)\s+#else\s+([\s\S]+?)\s+#endif/);
+  assert.equal(first, sum); assert.equal(rest, `{ vec3 kShine = reflectedLight.directSpecular; ${sum} reflectedLight.directSpecular = kShine; }`); assert.ok(b.split(sum).length <= 5 + 1 && dir.indexOf('pragma unroll_loop_end') > dir.indexOf('kShine'));
+});
+
+test('the soft light from the side is as bright at every hour, and no purple by day', () => {
+  for (const sky of [0x7fb0ec, 0x4a3a7a, 0x0b1638, 0xe8b27a]) { const c = softHue(new Color(sky), new Color()), l = c.r * LUM[0] + c.g * LUM[1] + c.b * LUM[2]; assert.ok(Math.abs(l - SOFT) < 1e-6, `${sky.toString(16)}: ${l}`); }
+  const day = softHue(new Color(0x7fb0ec), new Color()), old = new Color(0x7f8cff); assert.ok(day.g > day.r * 1.2, 'the blue of a day sky is no purple'); assert.ok(day.b / day.g < 0.5 * old.b / old.g);
 });

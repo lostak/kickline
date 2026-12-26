@@ -793,6 +793,9 @@ const wearLeaves = (S) => {
 const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(o); return out; };
 
 // With reflections of the sky on, the plain sky light gives up this much for them.
+/** The soft light from the side opposite the sun is that side of the sky: half its color, half the white of clouds and walls, as bright whatever the hour */
+export const SOFT = 0.3;
+export function softHue(sky, out) { const k = SOFT / Math.max(1e-4, 0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b); return out.setRGB((sky.r * k + SOFT) / 2, (sky.g * k + SOFT) / 2, (sky.b * k + SOFT) / 2); }
 const ENV_HEMI = 0.8, ENV_SKY = 1.6;
 // Has the real sky changed enough since it was last baked into reflections? The sun by 2 degrees, or a
 // colour by 3%. (a: the sky baked last, or none)
@@ -1133,7 +1136,7 @@ export class Scene3D {
   }
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
-    if (this.hemiBase) this.hemi.intensity = this.hemiBase;
+    if (this.hemiBase) this.hemi.intensity = this.hemiBase; softHue(this.sky.material.uniforms.mid.value, this.rim.color);
     const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
