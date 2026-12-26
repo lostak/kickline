@@ -571,8 +571,7 @@ async function skatePlace(p, mode) {
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
-    await useSigns(lv.signs);                        // the real shops' names, painted a few at a time
-    if (ctrl.signal.aborted) return;
+    useSigns(lv.signs, afterwards(firstFrame));      // the real shops' names, painted a few at a time once you are in
     scene.setLevel(level);
     await new Promise((r) => setTimeout(r));         // (building the park and its shaders are two waits, not one long one)
     if (ctrl.signal.aborted) return;
@@ -618,6 +617,15 @@ async function farHills(mine, S, signal) {
 }
 
 // (a town of its own, made.js, takes a moment: then this returns a promise)
+// For work nobody waits for: after `first`, in a tenth of each frame's time (so a slow machine gets it done as well)
+function afterwards(first) {
+  let till = 0, last = 0;
+  return async () => {
+    if (first) { await first; first = null; }
+    if (performance.now() < till) return;
+    const at = await new Promise((r) => requestAnimationFrame(r)); till = performance.now() + Math.min(60, last ? (at - last) / 10 : 1); last = at;
+  };
+}
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
   const town = madePlace(spotId); if (town) return openMade(town, mode);
   if (g.loadCtrl) g.loadCtrl.abort();
@@ -643,10 +651,9 @@ async function openMade(town, mode) {
     const key = 'city:' + town.id, { world, spot, frame, lat, lon, ...geo } = lv; prog.visit(key);
     const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
     say('Pouring concrete…', 70); await turn();
-    await useSigns(lv.signs); if (off()) return;
-    level = next; scene.setLevel(level); say(town.last || 'Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen)
+    let drawn; useSigns(lv.signs, afterwards(new Promise((r) => { drawn = r; }))); level = next; scene.setLevel(level); say(town.last || 'Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen)
     await scene.prepare(); if (off()) return;
-    startSpot(level.spot, mode);
+    startSpot(level.spot, mode); g.onDrawn = drawn;
     crew.arrived({ key, name: town.name, lat: 0, lon: 0, spot: town.id }, mode); sw.check(6000);
   } catch (e) {
     if (off()) return; console.error('Kickline: could not load', town.name, e && e.stack || e);

@@ -378,7 +378,8 @@ export const SIGNS = ['CORNER DELI', 'PRESS FLIP CAFE', 'TAILOR & SON', 'NINE LI
   'BURGER STOP', 'DENTIST', 'COMICS & GAMES', 'FISH MARKET', 'DRESSMAKER', 'CURRY LEAF', 'ANTIQUES', 'DAILY ESPRESSO', 'EAST SIDE SUSHI', 'CAMERA SHOP', 'SPOKE BIKES',
   'ART GALLERY', 'GOLDEN CRUST BAKERY', 'FURNITURE', 'MIDTOWN BODEGA', 'JEWELER', 'SECOND ACT VINTAGE', 'CURB DECKS'];
 const SIGN_FACES = ['900 46px "Arial Black", Impact, sans-serif', '700 46px Georgia, serif', '700 44px "Trebuchet MS", sans-serif', 'italic 700 48px Georgia, serif', '600 42px "Courier New", monospace'];
-export const SIGN_SHEET = { value: null }, OWN_SHEET = [4, 16], SIGN_GRID = { value: new THREE.Vector2(...OWN_SHEET) };       // the sheet every wall reads, and how many names across and down
+const NONE = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat); NONE.needsUpdate = true;       // boards with nothing on them yet
+export const SIGN_SHEET = { value: NONE }, OWN_SHEET = [4, 16], SIGN_GRID = { value: new THREE.Vector2(...OWN_SHEET) };       // the sheet every wall reads, and how many names across and down
 let signTex = null;
 // what each name on the sheet sells (shops.js STOCK), a texel a name: 256 of them, since a wall has a byte for its name
 export const SIGN_STOCK = { value: null };
@@ -403,17 +404,21 @@ export function signTexture(px = null) {
   for (let r, g = signRows(SIGNS, ...OWN_SHEET); !px; ) { r = g.next(); if (r.done) px = r.value; }
   return (signTex = signData(px, OWN_SHEET[0] * 512, OWN_SHEET[1] * 64));
 }
-// A map's own shop names (shops.js giveShops), after the game's: the sheet for that map. Painted a row at a time, so
-// loading never stands still for it; resolves when the walls can read it. No names: the game's own sheet.
+// A map's own shop names (shops.js giveShops), after the game's: the sheet for that map. The boards are blank until it is
+// painted (the windows know at once what they sell); `later` says when the next row may be, from the first one on, so that
+// nobody waits for names: main.js paints them once you are in. No names: the game's own sheet.
 export const SHEET = [5, 42, 400, 48];          // names across and down, and the pixels of each
 export async function useSigns(names, later = () => new Promise((ok) => setTimeout(ok, 0))) {
   const own = !(names && names.length); if (own && signTex) return ownSigns();
+  hangSigns(NONE, OWN_SHEET, names || []); const mine = hung;
   // (where the map knows its shops, giveShops leaves none of the game's own on a front: nobody waits for those)
-  const g = own ? signRows(SIGNS, ...OWN_SHEET) : signRows([...(names.length >= SHOPS.KNOWN ? SIGNS.map(() => null) : SIGNS), ...names], ...SHEET);
-  let r = g.next(); while (!r.done) { await later(); r = g.next(); } if (own) { signTexture(r.value); return ownSigns(); }
+  const g = own ? signRows(SIGNS, ...OWN_SHEET) : signRows([...(names.length >= SHOPS.KNOWN ? SIGNS.map(() => null) : SIGNS), ...names], ...SHEET); let r;
+  for (;;) { await later(); if (mine !== hung) return; r = g.next(); if (r.done) break; }      // (another place has opened)
+  if (own) { signTexture(r.value); return ownSigns(); }
   hangSigns(signData(r.value, SHEET[0] * SHEET[2], SHEET[1] * SHEET[3]), SHEET, names);
 }
-function hangSigns(next, grid, names) { const old = SIGN_SHEET.value; setStock(names); SIGN_SHEET.value = next; SIGN_GRID.value.set(grid[0], grid[1]); if (old && old !== next && old !== signTex) old.dispose(); }
+let hung = 0;
+function hangSigns(next, grid, names) { const old = SIGN_SHEET.value; hung++; setStock(names); SIGN_SHEET.value = next; SIGN_GRID.value.set(grid[0], grid[1]); if (old !== next && old !== signTex && old !== NONE) old.dispose(); }
 /** The game's own names, at once: for a place that stands without a loading screen (the app's city) */
 export const ownSigns = () => hangSigns(signTexture(), OWN_SHEET, []);
 
@@ -803,7 +808,7 @@ export function facadeMaterial(doubleSide = false) {
   mat.customProgramCacheKey = () => (FACADE_LITE.value ? 'facade-lite' : 'facade');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uDark = LAMPS.dark; sh.uniforms.uPowTex = LAMPS.tex; sh.uniforms.uPowBox = LAMPS.box; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
+    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uDark = LAMPS.dark; sh.uniforms.uPowTex = LAMPS.tex; sh.uniforms.uPowBox = LAMPS.box; sh.uniforms.uWallTex = { value: wallTexture() }; sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
     sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = (FACADE_LITE.value ? '#define FACADE_LITE\n' : '') + FRAG_HEAD + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_FUNCS)

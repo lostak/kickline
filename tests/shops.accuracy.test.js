@@ -143,7 +143,7 @@ test('a city block is not all pawn rooms: 64 trades, every kind of window among 
 });
 
 test('only the names that show are painted: none of the game\'s own where the map knows its shops, and those are back in the app\'s city', async () => {
-  const { useSigns, ownSigns, SIGN_SHEET, SIGN_GRID, OWN_SHEET } = await import('../src/facade.js'); let said = [];
+  const { useSigns, ownSigns, SIGN_SHEET, SIGN_GRID, SIGN_STOCK, OWN_SHEET } = await import('../src/facade.js'); let said = [];
   globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText(t) { said.push(t); }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(9) }) }) }) };
   try {
     const few = Array.from({ length: SHOPS.KNOWN - 1 }, (_, i) => `Few ${i}`), many = Array.from({ length: 12 }, (_, i) => `Real ${i}`), now = () => Promise.resolve();
@@ -151,6 +151,9 @@ test('only the names that show are painted: none of the game\'s own where the ma
     const [C, R, cw, ch] = SHEET, line = (slot) => real.image.data[((R - 1 - Math.floor(slot / C)) * ch + 5) * C * cw + (slot % C) * cw + 5]; assert.equal(line(0), 0); assert.equal(line(OWN + 3), 9);
     said = []; ownSigns(); assert.deepEqual(said, SIGNS); assert.deepEqual(SIGN_GRID.value.toArray(), OWN_SHEET); assert.equal(gone, 1, 'the other sheet is let go'); const own = SIGN_SHEET.value;
     said = []; await useSigns(few, now); assert.deepEqual(said, [...SIGNS, ...few], 'a map with hardly any shops keeps the game\'s own beside them');
-    said = []; await useSigns(null, now); assert.equal(SIGN_SHEET.value, own); assert.equal(said.length, 0, 'painted once');
+    // nobody waits: blank boards at once, the names later, and never those of a place you have left
+    const waits = [], slow = () => new Promise((r) => waits.push(r)), first = useSigns(many, slow), blank = SIGN_SHEET.value; assert.equal(blank.image.width, 1); assert.equal(blank.image.data[0], 0); assert.equal(SIGN_STOCK.value.image.data[OWN], stockOf(many[0]));
+    const second = useSigns(few, now); await second; const kept = SIGN_SHEET.value; assert.notEqual(kept, blank); said = []; waits.splice(0).forEach((r) => r()); await first; assert.equal(SIGN_SHEET.value, kept); assert.equal(said.length, 0);
+    ownSigns(); said = []; await useSigns(null, now); assert.equal(SIGN_SHEET.value, own); assert.equal(said.length, 0, 'painted once');
   } finally { delete globalThis.document; }
 });
