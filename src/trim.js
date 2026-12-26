@@ -1,7 +1,7 @@
 // What stands out from a building's walls: cornices and parapets, awnings, fire escapes, balconies, window air
 // conditioners, rooftop gear, eaves and chimneys. Worked out as plain numbers from the wall plan (facade.js),
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
-import { MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, pick, opening } from './facade.js';
+import { MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening } from './facade.js';
 import { builtIn } from './region.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
@@ -121,6 +121,44 @@ export function hoods(T, plan, b = {}) {
     count++;
   }
   return count;
+}
+
+// The little roof over the front door of a house: a gable with a pale face, or one slope down to the front, on two wooden
+// brackets. Not where there is a porch, which has a roof of its own. Returns 'gable', 'shed' or null.
+export const EAVE = { half: 0.98, out: 0.95, y: 2.5, thick: 0.1, rise: 0.5, drop: 0.2, brace: 0.55, gable: 0.42, shed: 0.8, room: 0.12 };
+const SHINGLE = [[0.075, 0.07, 0.07], [0.12, 0.075, 0.055], [0.1, 0.105, 0.11]], JOINERY = [[0.78, 0.76, 0.7], [0.78, 0.76, 0.7], [0.2, 0.13, 0.085]];
+export function doorHood(T, plan, look, b) {
+  if (look.style !== 'house' || look.kind === 'garage' || b.porch || b.works) return null;
+  const { half: w, out, thick, rise, drop, brace, room } = EAVE, t = pick(b.id, 97); let kind = t < EAVE.gable ? 'gable' : t < EAVE.shed ? 'shed' : null; if (!kind) return null;
+  const q = plan.quads.find((v) => v.flags & FLAG.door && v.flags & FLAG.ground && !(v.flags & (FLAG.blank | FLAG.back))); if (!q) return null;
+  const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, m = (q.door + 0.5 - q.u0) * q.bay, g = q.y0 - q.v0 * q.floor, y = EAVE.y + (q.flags & FLAG.stoop ? STOOP_H : 0), most = Math.min(q.y1 - g, b.h) - room; if (m < w + 0.1 || m > l - w - 0.1) return null;
+  if (kind === 'gable' && y + rise + thick > most) kind = 'shed'; if (y + drop + thick > most) return null;
+  const tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, at = (s, d, v) => [q.a.x + tx * (m + s) + q.nx * d, g + y + v, q.a.z + tz * (m + s) + q.nz * d], n = (s, d, v) => unit([tx * s + q.nx * d, v, tz * s + q.nz * d]);
+  // a face looks the way n says, whichever way round its corners are given
+  const face = (P, N, c) => { const [p, , r, o] = P, u = P[1].map((v, k) => v - p[k]), v = (Math.hypot(r[0] - p[0], r[1] - p[1], r[2] - p[2]) > 1e-6 ? r : o).map((e, k) => e - p[k]); quad(T, (u[1] * v[2] - u[2] * v[1]) * N[0] + (u[2] * v[0] - u[0] * v[2]) * N[1] + (u[0] * v[1] - u[1] * v[0]) * N[2] < 0 ? [P[3], P[2], P[1], p] : P, N, c); };
+  const tar = SHINGLE[Math.floor(pick(b.id, 98) * 3)], wood = JOINERY[Math.floor(pick(b.id, 99) * 3)], dim = wood.map((v) => v * 0.55);
+  if (kind === 'gable') {
+    for (const s of [-1, 1]) {
+      const E = (d) => at(s * w, d, 0), R = (d) => at(0, d, rise), up = (p) => [p[0], p[1] + thick, p[2]];
+      face([up(E(out)), up(E(0)), up(R(0)), up(R(out))], n(s * rise, 0, w), tar);      // the slope
+      face([E(out - 0.12), E(out), R(out), R(out - 0.12)], n(-s * rise, 0, -w), dim);      // under it, past the face
+      face([E(out), up(E(out)), up(R(out)), R(out)], [q.nx, 0, q.nz], wood);      // the board along its front
+      face([E(0), E(out), up(E(out)), up(E(0))], n(s, 0, 0), wood);
+    }
+    const f = out - 0.12; face([at(-w + 0.1, f, 0.02), at(w - 0.1, f, 0.02), at(0, f, rise - 0.03), at(0, f, rise - 0.03)], [q.nx, 0, q.nz], wood);      // the face of the gable
+    face([at(-w + 0.1, 0, 0.02), at(w - 0.1, 0, 0.02), at(w - 0.1, f, 0.02), at(-w + 0.1, f, 0.02)], [0, -1, 0], dim);
+  } else {
+    const a = (s, d, v = 0) => at(s, d, drop * (1 - d / out) + v), N = n(0, drop, out);
+    face([a(-w, out, thick), a(w, out, thick), a(w, 0, thick), a(-w, 0, thick)], N, tar); face([a(-w, 0), a(w, 0), a(w, out), a(-w, out)], N.map((v) => -v), dim);
+    face([a(-w, out), a(w, out), a(w, out, thick), a(-w, out, thick)], [q.nx, 0, q.nz], wood);
+    for (const s of [-1, 1]) { const P = [a(s * w, out), a(s * w, 0), a(s * w, 0, thick), a(s * w, out, thick)]; face(P, n(s, 0, 0), wood); }
+  }
+  // two brackets: a slanted brace each, seen from both sides and from the front
+  const top = 0.02, r = 0.035; for (const s of [-1, 1]) {
+    const c = s * (w - 0.14), P = (o) => [at(c + o, 0.02, top - brace), at(c + o, out * 0.72, top), at(c + o, out * 0.72 - 0.13, top), at(c + o, 0.02, top - brace + 0.13)];
+    const A = P(-r), B = P(r); face(A, n(-1, 0, 0), wood); face(B, n(1, 0, 0), wood); face([A[0], B[0], B[1], A[1]], n(0, -out * 0.72, brace), wood);
+  }
+  return kind;
 }
 
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.55, 0.36, 0.06], [0.05, 0.05, 0.055], [0.40, 0.14, 0.04]], CREAM = [0.72, 0.68, 0.56];
