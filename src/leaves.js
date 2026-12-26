@@ -153,7 +153,7 @@ export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   for (let k = 0; k < 5; k++) { const a = k * 1.2566 + r() * 0.6, o = 0.42 + 0.22 * r(), e = [Math.cos(a) * o, -0.2 + 0.25 * r(), Math.sin(a) * o]; s.tube([0, -1.02, 0], e, 0.055, 0.018, 3); }
   return s.geometry();
 }
-export const PINE_CORE = [0.17, 0.88, 0.17];
+export const PINE_CORE = [0.07, 0.88, 0.07];
 export function pineShape(far, tiers = 10) {
   // (slim, and as tall as the tree: half as tall, its skirts' hems stood between the boughs like a dark tent)
   const s = new Shape(), r = rng(31); s.core(far, PINE_CORE);
