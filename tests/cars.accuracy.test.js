@@ -8,7 +8,7 @@ import { carGeometry, Scene3D } from '../src/render.js';
 import { CAR, parkedCars } from '../src/streetscape.js';
 import { KINDS as LOOKS, FROM, MIX, CAR_WID, kindOf, mixAt, mixOf, pick, seedFor } from '../src/carkinds.js';
 import { carLook } from '../src/drive.js';
-import { TrafficView, CLOSE } from '../src/trafficview.js';
+import { TrafficView, CLOSE, LIFT } from '../src/trafficview.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 let steps = 1; while (!warmCars()) steps++;
@@ -106,21 +106,33 @@ test('a kind is told by height for width: parked or moving, the same for everyon
 test('wherever you stand every parked car is drawn once: near or plain', () => {
   let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, cars = Array.from({ length: 160 }, () => { const x = rnd() * 160 - 80, z = rnd() * 160 - 80; return { x, z, m: new THREE.Matrix4().makeTranslation(x, 0, z), colour: '#8e1c1c' }; });
   for (const crowd of [cars, [...cars, ...Array.from({ length: 60 }, (_, i) => ({ x: (i % 10) * 2 - 10, z: 40 + Math.floor(i / 10) * 2, m: new THREE.Matrix4().makeTranslation((i % 10) * 2 - 10, 0, 40 + Math.floor(i / 10) * 2), colour: '#ffffff' }))]]) {
-    const L = new THREE.Group(), v = new NearCars(L, { ...near, paint: new THREE.MeshBasicMaterial(), trim: new THREE.MeshBasicMaterial() }, crowd, NEAR.high); let most = 0;
+    for (const reach of [NEAR.low, NEAR.high]) { const L = new THREE.Group(), v = new NearCars(L, { ...near, paint: new THREE.MeshBasicMaterial(), trim: new THREE.MeshBasicMaterial() }, crowd, reach); let most = 0;
     for (let i = 0; i < 300; i++) {
       const p = { x: Math.sin(i / 40) * 60, z: i / 3 - 50 }; v.update({ position: p }); const set = new Set(); const M = new THREE.Matrix4(); for (let k = 0; k < v.body.count; k++) { v.body.getMatrixAt(k, M); set.add(`${M.elements[12].toFixed(3)} ${M.elements[14].toFixed(3)}`); } most = Math.max(most, v.body.count); assert.equal(v.dark.count, v.body.count);
       for (const c of crowd) { const d = Math.hypot(c.x - p.x, c.z - p.z), A = RANGE.near.value, B = RANGE.far.value, one = d >= A.x && d < A.y && set.has(`${Math.fround(c.x).toFixed(3)} ${Math.fround(c.z).toFixed(3)}`), two = d >= B.x && d < B.y; assert.equal(+one + +two, 1, `car ${d.toFixed(1)} m away drawn ${+one + +two} times`); }
     }
-    assert.ok(most > 5 && most <= MAX, `${most} at most`);
+    assert.ok(most > (reach === NEAR.high ? 5 : 1) && most <= MAX, `${most} at most`); }
   }
   assert.ok(REPICK < NEAR.medium); assert.equal(nearCars([], 0, 0, 30).length, 0); handOver(RANGE, 0);
 });
 
-test('Low keeps the plain ones; else the proper bodies arrive after you are in, for parked and moving cars', () => {
-  const made = (quality) => { const c = Object.assign(Object.create(Scene3D.prototype), { world: { size: 200, height: () => 0 }, settings: { quality }, L: new THREE.Group(), carsDue: false }); c.buildCars({ cars: [{ x: 4, z: 5, dx: 1, dz: 0, wid: 1.82, h: 1.45, len: 4.6, colour: '#ffffff' }] }); c.setTraffic(3); return c; };
-  const lo = made('low'); assert.equal(lo.carsDue, false); assert.equal(lo.carKit().near, null);
-  const hi = made('high'); assert.equal(hi.carsDue, true); assert.ok(hi.traffic instanceof TrafficView && !hi.traffic.close, 'plain while you wait'); let n = 0; while (hi.carsDue && n < 50) { hi.growCars(); n++; } assert.ok(hi.nearCars && hi.traffic.close.body.geometry === near.body && hi.traffic.close.dark.geometry === near.dark);
-  hi.nearCars.update({ position: { x: 0, z: 0 } }); assert.equal(hi.nearCars.body.count, 1); handOver(RANGE, 0);
+const made = (quality, height = () => 0) => { const c = Object.assign(Object.create(Scene3D.prototype), { world: { size: 200, height }, settings: { quality }, L: new THREE.Group(), carsDue: false }); c.buildCars({ cars: [{ x: 4, z: 5, dx: 1, dz: 0, wid: 1.82, h: 1.45, len: 4.6, colour: '#ffffff' }] }); c.setTraffic(3); return c; };
+test('the proper bodies arrive after you are in, for parked and moving cars: on Low too, but only right beside you', () => {
+  for (const q of ['low', 'medium', 'high']) {
+    const c = made(q); assert.equal(c.carsDue, true); assert.ok(c.traffic instanceof TrafficView && !c.traffic.close, 'plain while you wait'); let n = 0; while (c.carsDue && n < 50) { c.growCars(); n++; } assert.ok(c.nearCars && c.traffic.close.body.geometry === near.body && c.traffic.close.dark.geometry === near.dark);
+    c.nearCars.update({ position: { x: 0, z: 0 } }); assert.equal(c.nearCars.body.count, 1, q); c.nearCars.update({ position: { x: 40, z: 0 } }); assert.equal(c.nearCars.body.count, 0, q); handOver(RANGE, 0);
+  }
+  assert.ok(NEAR.low <= 10 && NEAR.low < NEAR.medium && NEAR.medium < NEAR.high, 'more than ten metres on Low costs 5 %');
+});
+
+test('a parked car is dark underneath: on the street, not in it, and on its slope', () => {
+  for (const slope of [0, 0.08]) {
+    const height = (x) => 3 + slope * x, c = made('low', height), there = () => c.L.children.filter((o) => o.name === 'underCars'); assert.equal(there().length, 0, 'not before you are in: its shader would hold up the start'); for (let n = 0; c.carsDue && n < 50; n++) c.growCars(); const U = there(); assert.equal(U.length, 1); assert.equal(U[0].count, 1);
+    const m = new THREE.Matrix4(), v = new THREE.Vector3(), P = U[0].geometry.attributes.position; U[0].getMatrixAt(0, m); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m); const over = v.y - height(v.x) - LIFT; assert.ok(over > 0.005 && over < 0.08, `${over} over the street`); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); }
+    assert.ok(x0 < 4 - 2.3 && x1 > 4 + 2.3 && z0 < 5 - 0.91 && z1 > 5 + 0.91, 'wider than the car, along it'); assert.ok(x1 - x0 < 4.6 * 1.3 && z1 - z0 < 1.82 * 1.5);
+    assert.ok(U[0].material.transparent && !U[0].material.depthWrite && !U[0].castShadow);
+  }
 });
 
 test('moving cars change over the same way, each drawn once every frame, in its own colour', () => {

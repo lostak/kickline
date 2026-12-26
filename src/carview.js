@@ -8,7 +8,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { FROM } from './carkinds.js';
 
-export const NEAR = { low: 0, medium: 16, high: 26 }, MAX = 28, REPICK = 3;   // m; cars at once; m the camera moves before they are chosen again
+export const NEAR = { low: 8, medium: 16, high: 26 }, MAX = 28, REPICK = 3;   // m; cars at once; m the camera moves before they are chosen again
 export const LEN = 4.6, WID = 1.82, HIGH = 1.5, WHEEL = { z: 1.426, r: 0.315 };      // metres; HIGH, WHEEL.r: a sedan's
 // which distances each of the two draws: of the parked cars, and of the ones that move
 export const RANGE = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } }, MOVING = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } };

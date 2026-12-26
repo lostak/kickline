@@ -1,6 +1,6 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import './litelight.js';
-import { TrafficView } from './trafficview.js';
+import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
@@ -1731,7 +1731,7 @@ export class Scene3D {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
     if (!max) return;
     this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); lampAll(this.traffic.root);
-    this.L.add(this.traffic.root); if (this.carKit().near) this.carsDue = true;
+    this.L.add(this.traffic.root); this.carsDue = true;
   }
   // Buses (bus.js): one livery and one number a place, the same for everybody there
   busKit() {
@@ -1740,9 +1740,19 @@ export class Scene3D {
   }
   // The proper bodies (carview.js), a little a frame once you are in: for the parked cars near you, and all that move
   growCars() {
-    if (!warmCars()) return; this.carsDue = false; const near = this.carKit().near, reach = CAR_NEAR[this.settings.quality];
+    if (!warmCars()) return; this.carsDue = false; if (this.carList && !this.nearCars) this.shadeCars(); const near = this.carKit().near, reach = CAR_NEAR[this.settings.quality];
     if (this.traffic && !this.traffic.close) for (const o of this.traffic.wear({ ...near(MOVING.near), reach })) lampAll(o);
     if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach)); for (const o of [v.body, v.dark]) lampAll(o); }
+  }
+  // Dark under the parked cars too, like the moving ones: without it they stood a hand's breadth over the street
+  shadeCars() {
+    const quads = [[], [], [], []], flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shade = underCar(), m = new THREE.Matrix4(), k = new THREE.Vector3(), at = new THREE.Vector3();
+    for (const c of this.carList) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
+    for (const list of quads) {
+      if (!list.length) continue; const U = new THREE.InstancedMesh(flat, shade, list.length);
+      list.forEach((c, i) => { at.setFromMatrixPosition(c.m); U.setMatrixAt(i, m.copy(c.m).scale(k.set(UNDER.wid, 1 / c.h, UNDER.len)).setPosition(at.x, at.y + LIFT + UNDER.up, at.z)); });
+      U.computeBoundingSphere(); U.renderOrder = 4; U.name = 'underCars'; this.L.add(U);
+    }
   }
   // People on the sidewalks (people.js, peopleview.js)
   setPeople(max) {
@@ -1769,7 +1779,7 @@ export class Scene3D {
       ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.28 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
     const trim = () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }), kit = (g, range) => ({ body: g.body, dark: g.dark, paint: carMaterial(paint(), range), trim: carMaterial(trim(), range, true) });
-    return (this.carParts = { far: kit(g, CAR_RANGE.far), moving: kit(g, MOVING.far), near: low ? null : (range) => kit(carShape(), range) });
+    return (this.carParts = { far: kit(g, CAR_RANGE.far), moving: kit(g, MOVING.far), near: (range) => kit(carShape(), range) });
   }
 
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
@@ -1789,13 +1799,13 @@ export class Scene3D {
         const S = carStand(c, (x, z) => w.height(x, z, true)); up.fromArray(S.up); ahead.fromArray(S.ahead);
         m.makeBasis(side.crossVectors(up, ahead).normalize(), up, ahead).scale(k.set(c.wid, c.h, c.len)).setPosition(c.x, S.y, c.z);
         B.setMatrixAt(i, m); D.setMatrixAt(i, m);
-        B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, m: m.clone(), colour: c.colour });
+        B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, h: c.h, m: m.clone(), colour: c.colour });
       });
       B.computeBoundingSphere(); D.computeBoundingSphere();
       B.castShadow = D.castShadow = !low; B.receiveShadow = true;
       this.L.add(B, D);
     }
-    if (kit.near) { this.carList = near; this.carsDue = true; }
+    this.carList = near; this.carsDue = true;
   }
 
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
