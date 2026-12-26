@@ -2255,7 +2255,7 @@ export class Scene3D {
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
     this.sun.position.set(-80, 40, -30);
     const sc = this.sun.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 260;
-    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.bias = -0.00012; this.sun.shadow.normalBias = 0.03;
     s.add(this.sun, this.sun.target);
     this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.copy(RIM); s.add(this.rim);
     this.skater = buildSkater();

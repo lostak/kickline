@@ -11,7 +11,7 @@ export const HABITS = {
   spread: { w: 1.14, h: 0.66, up: 1.05, girth: 1.3, hue: 0.03, sat: 0.95, light: 0.82, bark: 0x5e5446 },   // live oak, fig, umbrella crowns
   vase: { w: 1, h: 1.16, up: 1.3, girth: 1, hue: 0.004, sat: 1, light: 0.96, bark: 0x51473b },     // elm, zelkova, hackberry
   plane: { w: 1.06, h: 1.14, up: 1.3, girth: 1.2, hue: -0.012, sat: 0.9, light: 1.1, bark: 0x948c74 },   // sycamore, its bark in pale patches
-  slim: { w: 0.7, h: 1.3, up: 1.05, girth: 0.68, hue: -0.02, sat: 0.95, light: 1.16, bark: 0xc9c5ba },   // birch
+  slim: { w: 0.7, h: 1.3, up: 1.05, girth: 0.68, hue: -0.02, sat: 0.95, light: 1.16, bark: 0xaaa699 },   // birch
   column: { w: 0.52, h: 1.62, up: 0.62, girth: 0.85, hue: 0.006, sat: 0.95, light: 0.95, bark: 0x5b4f42 },   // ginkgo, hornbeam and poplar grown narrow
   light: { w: 0.98, h: 0.88, up: 1.15, girth: 0.9, hue: -0.03, sat: 1.05, light: 1.25, bark: 0x4a3e34 },   // honey locust, ash, pagoda tree: small leaves, sun through them
   small: { w: 0.82, h: 0.84, up: 0.8, girth: 0.72, hue: 0.004, sat: 0.95, light: 1.02, bark: 0x4b3a33 },   // cherry, apple, pear, dogwood
