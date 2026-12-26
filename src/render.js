@@ -260,7 +260,7 @@ function parkMaterial(mat, base) {
     sh.vertexShader = 'attribute float wood;\nvarying float vWood;\nvarying float vSide;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;\nvSide = uv.x;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = 'varying float vWood;\nvarying float vSide;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sideNormal(sh.fragmentShader).replace('#include <common>', '#include <common>\n' + NOISE_GLSL + SIDE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
 vec3 kG = kFacing(vWp); float kS = step(0.5, vSide) * step(abs(kG.y), 0.6);
-if (kS > 0.5) diffuseColor.rgb = kSide(kConcrete(vec3(${base.join(', ')}), vWp, kG), vWp, kG, vWood);
+if (kS > 0.5) diffuseColor.rgb = kSide(vWood > 0.5 ? vec3(0.0) : kConcrete(vec3(${base.join(', ')}), vWp, kG), vWp, kG, vWood);
 else diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite(vWp, vWn), vWood);`);
   };
   return mat;
@@ -269,7 +269,7 @@ else diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkat
 // kinds of Kickline City spot whose ramps are wood, not concrete (bowls, pools and ditches stay concrete)
 export const WOOD_KINDS = new Set(['Mega ramp', 'Mini ramp', 'Halfpipe', 'Vert']);
 export function isWoodAt(world, x, z) {
-  const sp = world.spotAt(x, z);
+  const sp = world.spotAt && world.spotAt(x, z);
   if (!sp || !WOOD_KINDS.has(sp.kind)) return false;
   for (const f of world.cellAt(x, z).neg) if (featureHeight(f, x, z) !== null) return false;   // a pool dug in
   return true;
@@ -2257,7 +2257,7 @@ export class Scene3D {
       deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
     };
     // (every ledge and step of one material is one mesh: the app's city sent twenty-odd boxes one by one)
-    const by = new Map();
+    const by = new Map(), walled = new Set(ridden(this.world).map((b) => b.of));
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
       const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, wood = isWoodAt(this.world, cx, cz) && !f.y0;      // (the platforms of a wooden ramp are part of it)
@@ -2265,6 +2265,8 @@ export class Scene3D {
       const y0 = f.y0 || 0;      // (what it stands on: the floor of a concrete river)
       const g = new THREE.BoxGeometry(f.x1 - f.x0, f.h - y0, f.z1 - f.z0).translate(cx, (f.h + y0) / 2, cz);
       if (mat === mats.deck) boxSides(f, wood, (x, z) => this.world.height(x, z, true)).forEach((v, i) => g.attributes.uv.array.fill(v, i * 8, i * 8 + 8));
+      if (!y0 && f.h >= 2) (this.solid || (this.solid = [])).push({ pts: [[f.x0, f.z0], [f.x0, f.z1], [f.x1, f.z1], [f.x1, f.z0]].map(([x, z]) => ({ x, z })), top: f.h });      // (what stands behind it isn't drawn, unseen.js)
+      if (walled.has(f)) g.setIndex([...g.index.array.slice(12, 18)]);      // (a building stands round it: only its top is seen)
       by.get(mat).push(g);
     }
     for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }

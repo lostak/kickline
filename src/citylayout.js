@@ -66,9 +66,9 @@ function block(id, x, z, sx, sz, h) {
 // edge. No roof, parapet or anything else on top: what you ride there is the park's own.
 export function ridden(world) {
   const out = [];
-  for (const sp of world.spots) if (sp.kind === 'Rooftops') for (const f of sp.features) {
+  for (const sp of world.spots || []) if (sp.kind === 'Rooftops') for (const f of sp.features) {
     if (f.type !== 'box' || f.h < 6 || f.x1 - f.x0 < 8 || f.z1 - f.z0 < 8) continue;
-    out.push({ ...block(RIDDEN_ID + out.length, (f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2, f.x1 - f.x0 + 0.12, f.z1 - f.z0 + 0.12, f.h - 0.03), kind: 'apartments', ridden: true });
+    out.push({ ...block(RIDDEN_ID + out.length, (f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2, f.x1 - f.x0 + 0.12, f.z1 - f.z0 + 0.12, f.h - 0.03), kind: 'apartments', ridden: true, of: f });
   }
   return out;
 }

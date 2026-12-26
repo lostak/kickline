@@ -62,3 +62,13 @@ test('the frame is drawn from the numbers it is described by, and no farther row
   for (const v of [FRAME.post, FRAME.beam, FRAME.wide]) assert.ok(SIDE_GLSL.includes(v.toFixed(2)));
   assert.equal(SIDE_GLSL.match(/kRow\(/g).length, 5);      // (itself, three rows, the shade beside the first)
 });
+
+test('the platforms hide what is behind them, and under a skated roof only the top is drawn', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), { Scene3D } = await import('../src/render.js');
+  const self = { L: new THREE.Group(), ao: null, world: W, solid: null }; Scene3D.prototype.buildBoxes.call(self);
+  const tall = W.features.filter((f) => f.type === 'box' && !f.y0 && f.h >= 2);
+  assert.deepEqual(self.solid.map((b) => b.top), tall.map((f) => f.h));
+  self.solid.forEach((b, i) => { const f = tall[i]; for (const p of b.pts) assert.ok((p.x === f.x0 || p.x === f.x1) && (p.z === f.z0 || p.z === f.z1), 'no wider than the box'); });
+  const faces = self.L.children.reduce((n, m) => n + m.geometry.index.count / 6, 0), boxes = W.features.filter((f) => f.type === 'box').length;
+  assert.equal(faces, (boxes - 3) * 6 + 3);
+});
