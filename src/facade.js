@@ -180,6 +180,8 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     e.paint = !!(b.mural && b.mural.i === i); e.blank = e.paint || !!(blank && blank(mid, e)); e.street = !street || street(mid, e);      // (a painted wall has no windows: murals.js)
     return e;
   });
+  // a garage has its door in one wall, the one the drive comes to: the one that looks at b.face (where its drive meets the street) if that is known, else toward the nearest street, the narrow side rather than the long one
+  if (look.kind === 'garage' && street && street.deep) { let best = null, at = Infinity; for (const e of E) { if (e.blank && !b.face) continue; const x = (e.a.x + e.c.x) / 2, z = (e.a.z + e.c.z) / 2, d = b.face ? -((b.face.x - x) * e.nx + (b.face.z - z) * e.nz) / Math.hypot(b.face.x - x, b.face.z - z) : street.deep({ x, z }, e) + (e.l > 7 ? 8 : e.l > 4.6 ? 4 : 0); if (d < at) { at = d; best = e; } } if (best) for (const e of E) { e.blank = e !== best; e.street = !e.blank; } }
   if (!E.some((e) => e.street && !e.blank)) for (const e of E) e.street = true;       // (off the street: its door is where it can be)
   // fronts: runs of walls with no real corner between them share one row of bays (a round tower has windows too)
   let first = 0; while (first < n && E[(first + n - 1) % n].tx * E[first].tx + E[(first + n - 1) % n].tz * E[first].tz > CORNER) first++;
@@ -299,11 +301,14 @@ export function streetSide(roads, reach = 9) {
   // by 32 m squares: a town has thousands of streets and tens of thousands of walls
   const C = 32, grid = new Map(), none = [], key = (i, j) => i * 65536 + j;
   for (const s of segs) { const far = s.hw + reach; for (let i = Math.floor((s.x0 - far) / C); i <= Math.floor((s.x1 + far) / C); i++) for (let j = Math.floor((s.z0 - far) / C); j <= Math.floor((s.z1 + far) / C); j++) { const k = key(i, j), l = grid.get(k); if (l) l.push(s); else grid.set(k, [s]); } }
-  return (mid, e) => (grid.get(key(Math.floor(mid.x / C), Math.floor(mid.z / C))) || none).some(({ p, q, hw, x0, x1, z0, z1 }) => {
+  const on = (mid, e) => (grid.get(key(Math.floor(mid.x / C), Math.floor(mid.z / C))) || none).some(({ p, q, hw, x0, x1, z0, z1 }) => {
     const far = hw + reach; if (mid.x < x0 - far || mid.x > x1 + far || mid.z < z0 - far || mid.z > z1 + far) return false;
     const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((mid.x - p.x) * dx + (mid.z - p.z) * dz) / (dx * dx + dz * dz || 1))), vx = p.x + dx * t - mid.x, vz = p.z + dz * t - mid.z, d = Math.hypot(vx, vz);
     return d < far && vx * e.nx + vz * e.nz > d * 0.6;
   });
+  // how far it is to a street in front of that wall, up to 26 m from the curb (garages only: there are few)
+  on.deep = (mid, e) => segs.reduce((best, { p, q, hw, x0, x1, z0, z1 }) => { const far = Math.min(best, 26) + hw; if (mid.x < x0 - far || mid.x > x1 + far || mid.z < z0 - far || mid.z > z1 + far) return best; const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((mid.x - p.x) * dx + (mid.z - p.z) * dz) / (dx * dx + dz * dz || 1))), vx = p.x + dx * t - mid.x, vz = p.z + dz * t - mid.z, d = Math.hypot(vx, vz); return d < far && vx * e.nx + vz * e.nz > d * 0.6 ? d - hw : best; }, Infinity);
+  return on;
 }
 
 // ---- wall quads as buffers: four corners a quad, everything but the position in bytes ----

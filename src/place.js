@@ -26,7 +26,7 @@ import { drivesLeft } from './drive.js';
 import { findStart } from './startspot.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
-import { toWay } from './townways.js';
+import { nearWay } from './townways.js';
 import { junctions, streetLamps, parkedCars, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
@@ -198,7 +198,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const roadHit = (x, z) => roadHit0(x, z) || underBridge(x, z);
   const lamps = streetLamps(streets.roads, js, {
     max: RAD < RADIUS ? 250 : 600,
-    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => toWay(w, x, z) < w.hw + 0.5),
+    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)),
   });
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
   for (const l of lamps) post(l.x, l.z, l.h);

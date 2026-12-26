@@ -18,7 +18,7 @@ export function townWays({ squares, houses: all, toRoad, toDitch, shut = () => f
     const m = hw + aside; let ask = 0;      // (ask: no street before that)
     for (let d = 0; d <= WAY.far; d += 0.5) {
       const px = x + dx * d, pz = z + dz * d; if (d >= ask) { const r = toRoad(px, pz); if (r <= SIDEWALK_W + 0.3) return toRoad(px + dx * 2, pz + dz * 2) < r - 1.8 ? d : 0; ask = d + r - SIDEWALK_W - 0.3; }      // (onto it, not along it)
-      if (near.some((h) => px > h[0] - m && px < h[1] + m && pz > h[2] - m && pz < h[3] + m) || shut(px, pz, m) || toDitch(px, pz) < m + 1.4 || walks.some((w) => w.pts.some((p, i) => i && between(w.pts[i - 1], p, px, pz) < w.hw + m + 1))) return 0;
+      if (near.some((h) => px > h[0] - m && px < h[1] + m && pz > h[2] - m && pz < h[3] + m) || shut(px, pz, m) || toDitch(px, pz) < m + 1.4 || walks.some((w) => nearWay(w, px, pz, w.hw + m + 1))) return 0;
     } return 0;
   };
   // every side of a square that has a way out, the shortest first
@@ -53,14 +53,38 @@ export function homeDrives({ gaps, houses, toRoad, toDitch, corners = [], ways =
     const roll = dice(i, n, 5); if (roll % 100 >= HOME.share * 100 || g.gap < 2 * (HOME.hw + HOME.aside)) return;
     const c = g.at + g.gap / 2, P = (d) => (g.down ? { x: g.line + g.side * d, z: c } : { x: c, z: g.line + g.side * d }), end = g.w + SIDEWALK_W + g.front + HOME.deep, a = P(end), b = P(g.w), m = HOME.hw + HOME.aside, box = [Math.min(a.x, b.x) - (g.down ? 0 : m), Math.max(a.x, b.x) + (g.down ? 0 : m), Math.min(a.z, b.z) - (g.down ? m : 0), Math.max(a.z, b.z) + (g.down ? m : 0)];
     if (houses.some((h) => h[0] < box[1] && h[1] > box[0] && h[2] < box[3] && h[3] > box[2]) || corners.some((q) => Math.hypot(q.x - b.x, q.z - b.z) < HOME.corner) || Math.abs(toRoad(b.x, b.z)) > 0.05) return;      // (the last: its street goes on past here, and no other one runs there)
-    const w = { hw: HOME.hw, pts: [a, b] }; for (let d = g.w; d <= end; d += 1) { const p = P(d); if (toDitch(p.x, p.z) < m + 1 || ways.some((o) => toWay(o, p.x, p.z) < o.hw + m + 0.3)) return; }
+    const w = { hw: HOME.hw, pts: [a, b] }; for (let d = g.w; d <= end; d += 1) { const p = P(d); if (toDitch(p.x, p.z) < m + 1 || ways.some((o) => nearWay(o, p.x, p.z, o.hw + m + 0.3))) return; }
     const k = (roll >>> 8) % 1000 / 1000, p = P(g.w + SIDEWALK_W + g.front + HOME.nose), f = (roll >>> 20) % 5 ? g.side : -g.side; out.push({ ...w, car: k < HOME.car ? { ...p, dx: g.down ? f : 0, dz: g.down ? 0 : f, roll } : null });
+  });
+  return out;
+}
+
+export const GARAGE = { share: 0.55, w: 3.7, least: 3.3, d: 5.8, aside: 0.3, h: 2.8, gable: 3.7 };      // at the end of so many drives: how wide at most and at least, how deep, m kept free round it, how high, and with a pitched roof
+/** The garages at the ends of the drives: [{ box: [x0, x1, z0, z1], pitched, house }], house: the number in `houses` of the one it goes with. free(x0, x1, z0, z1): may something be built there */
+export function garages({ homes, houses, free, n = 0 }) {
+  const out = []; homes.forEach((w, i) => {
+    const roll = dice(i, n, 9); if (roll % 100 >= GARAGE.share * 100) return; const [a, b] = w.pts, l = Math.hypot(a.x - b.x, a.z - b.z), dx = (a.x - b.x) / l, dz = (a.z - b.z) / l, down = Math.abs(dx) > 0.5;
+    for (const wide of [GARAGE.w, GARAGE.least]) {
+      const e = GARAGE.d, box = down ? [Math.min(a.x, a.x + dx * e), Math.max(a.x, a.x + dx * e), a.z - wide / 2, a.z + wide / 2] : [a.x - wide / 2, a.x + wide / 2, Math.min(a.z, a.z + dz * e), Math.max(a.z, a.z + dz * e)], m = GARAGE.aside, hit = (q) => q[0] < box[1] + m && q[1] > box[0] - m && q[2] < box[3] + m && q[3] > box[2] - m;
+      if (houses.some(hit) || out.some((g) => hit(g.box)) || homes.some((o) => o !== w && nearWay(o, (box[0] + box[1]) / 2, (box[2] + box[3]) / 2, o.hw + e / 2 + 0.4)) || !free(...box)) continue;
+      // the house it stands beside: the nearest wall
+      let house = -1, near = 4; houses.forEach((q, k) => { const d = Math.hypot(Math.max(q[0] - a.x, 0, a.x - q[1]), Math.max(q[2] - a.z, 0, a.z - q[3])); if (d < near) { near = d; house = k; } }); if (house < 0) return;
+      out.push({ box, house, face: { x: b.x, z: b.z }, pitched: (roll >>> 8) % 10 < 5, w: wide }); break;
+    }
   });
   return out;
 }
 
 /** m from (x, z) to the middle of a way */
 export const toWay = (w, x, z) => { let d = Infinity; for (let i = 1; i < w.pts.length; i++) d = Math.min(d, between(w.pts[i - 1], w.pts[i], x, z)); return d; };
+
+/** Is (x, z) nearer than m to the middle of a way? The same answer as toWay(w, x, z) < m, most of them settled by a box round each piece */
+export const nearWay = (w, x, z, m) => {
+  const P = w.pts; for (let i = 1; i < P.length; i++) {
+    const a = P[i - 1], b = P[i]; if (a.x < b.x ? x < a.x - m || x > b.x + m : x < b.x - m || x > a.x + m) continue; if (a.z < b.z ? z < a.z - m || z > b.z + m : z < b.z - m || z > a.z + m) continue;
+    const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))), u = x - a.x - ex * t, v = z - a.z - ez * t; if (u * u + v * v < m * m) return true;
+  } return false;
+};
 
 /** The bays of a lot: [{ x, z, face }], z+ or z- the way the car looks; none across its drive or in its shop's door */
 export function bays(q, drives = []) {

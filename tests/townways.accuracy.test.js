@@ -51,7 +51,7 @@ test('most houses have their own drive beside them, from the curb, with the curb
     const houses = plan.buildings.filter((b) => b.tags.building === 'house'); assert.ok(plan.homes.length > houses.length * 0.45 && plan.homes.length < houses.length, `town ${n}: ${plan.homes.length} drives for ${houses.length} houses`);
     for (const w of plan.homes) {
       const [a, b] = w.pts; assert.ok(Math.abs(plan.toRoad(b.x, b.z)) < 0.05, 'starts at the curb'); assert.ok(plan.toRoad(a.x, a.z) > SIDEWALK_W + 6, 'goes back beside the house');
-      for (const [x, z] of along(w)) { assert.ok(!plan.buildings.some((h) => inside(h, x, z, 0.1)), `town ${n}: a drive through a house`); assert.ok(plan.toDitch(x, z) > 0.9, 'in a ditch'); }
+      for (const [x, z] of along(w)) { assert.ok(!plan.buildings.some((h) => h.tags.building !== 'garage' && inside(h, x, z, 0.1)), `town ${n}: a drive through a house`); assert.ok(plan.toDitch(x, z) > 0.9, 'in a ditch'); }
       for (const t of L.trees) assert.ok(toWay(w, t.x, t.z) > w.hw + 0.3, `town ${n}: a tree on a drive`);
       for (const q of L.dressing) if (Math.hypot(q.x - b.x, q.z - b.z) < 14) assert.ok(toWay(w, q.x, q.z) > w.hw, `town ${n}: a ${q.t} on a drive`);
       for (const q of [...L.lamps, ...L.furniture.hydrants, ...L.furniture.bins]) assert.ok(toWay(w, q.x, q.z) > w.hw, `town ${n}: something on a drive`);

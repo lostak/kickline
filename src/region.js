@@ -91,7 +91,7 @@ export const BUILT = {
   mixed: { ...NORTH_AMERICA, chimneys: 0.35 },
   brick: { ...NORTH_AMERICA, chimneys: 0.5 },
   city: { ...NORTH_AMERICA, chimneys: 0.5 },
-  dry: { ...NORTH_AMERICA, red: false, escapes: 0, hung: 0.75, chimneys: 0, walls: { house: [['stucco', 0.88], ['concrete', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
+  dry: { ...NORTH_AMERICA, red: false, escapes: 0, hung: 0.75, chimneys: 0, walls: { house: [['stucco', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
   med: { shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['stucco', 1]] },
     rows: { house: ['shutters', 'shutters', 'pair'], mid: ['shutters', 'french', 'shutters', 'french', 'shutters'] } },

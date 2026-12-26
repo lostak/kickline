@@ -1297,7 +1297,7 @@ export class Scene3D {
   }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
   // how long a frame may work on what can wait, ms: more where frames take long anyway, or it would never arrive there
-  share() { const now = performance.now(), v = Math.min(10, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
+  share() { const now = performance.now(), v = Math.min(40, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
   growLand() {
     if (!this.landWork) { const key = this.landDue, M = landSpec(key), low = this.settings.quality === 'low', L = this.L, self = this; this.landWork = (function* () {
       const grids = yield* madeLand(key, low ? 2 : 1), base = self.world.far, flat = landOf(grids); if (!flat) return;
@@ -1642,7 +1642,7 @@ export class Scene3D {
   giveShade() {
     const geo = this.geoNow, w = this.world, q = this.settings.quality, A = this.ao; if (!geo || !A || !A.u) { this.shadeDue = false; return; }
     if (!this.shadeWork) { const sun = this.renderer.shadowMap.enabled ? null : this.sunOffset || null; this.shadeSun = sun && sun.clone(); this.shadeWork = shelter({ built: (x, z) => w.height(x, z), bare: (x, z) => (w.natural ? w.natural(x, z) : w.base ? w.base(x, z) : 0), half: w.size, n: SHELTER[q] || 512, trees: this.crowned || [], sun }); }
-    const end = performance.now() + (q === 'low' ? 3 : 4); let r; do r = this.shadeWork.next(); while (!r.done && performance.now() < end); if (!r.done) return;
+    const end = performance.now() + Math.max(q === 'low' ? 3 : 4, this.share()); let r; do r = this.shadeWork.next(); while (!r.done && performance.now() < end); if (!r.done) return;
     this.shadeWork = null; this.shadeDue = false; const o = r.value || this.shade.out;
     if (!this.shade) { const t = new THREE.DataTexture(o.data, o.n, o.n, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; this.shade = { out: o, tex: t, of: this.L }; A.u.uKAO.value = t; }
     this.shade.tex.needsUpdate = true;
@@ -2733,7 +2733,7 @@ export class Scene3D {
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   // the lamps under the skylights and over the decks (rooflife.js); and which roofs are drawn in full
   lightRoofs() {
-    const c = this.camera.position, D = (this.L && this.L.userData) || {}; for (const [m, far] of D.roofLife || []) { const b = m.geometry.boundingSphere, near = b.center.distanceTo(c) < b.radius + LIFE.near; if (near !== m.visible) { m.visible = near; far.visible = !near; if (this.shadowCache) this.shadowCache.invalidate(); } }
+    const c = this.camera.position, D = (this.L && this.L.userData) || {}; for (const P of D.roofLife || []) { const b = P.g.boundingSphere, near = b.center.distanceTo(c) < b.radius + LIFE.near; P.near = near; }
     const list = D.roofGlow; if (!list || !list.length) return; const v = this.dark ? 0 : WINDOW_GLOW.value; list[0].material.color.setScalar(Math.min(1, v / 1.4));
     for (const m of list) { const b = m.geometry.boundingSphere; m.visible = v >= LIT.least && b.center.distanceTo(c) < b.radius + LIT.far; }
   }
@@ -2758,8 +2758,11 @@ export class Scene3D {
         const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) { Q.tiles.set(k, newTrim()); Q.far.set(k, newTrim()); } drawLife(Q.tiles.get(k), q, roof); drawFar(Q.far.get(k), q, roof); if (q.lit) { const G = Q.glow || (Q.glow = new Map()); if (!G.has(k)) G.set(k, newTrim()); drawGlow(G.get(k), q, roof); }
       }
       if (Q.at >= Q.list.length) {
-        this.roofsDue = null; const mat = trimMaterial(), all = [...Q.tiles.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); lampAll(m); return m; });
-        const plain = [...Q.far.values()].map((T, i) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLifeFar'; m.receiveShadow = true; m.visible = false; lampAll(m); return m; }), pairs = all.map((m, i) => [m, plain[i]]); all.push(...plain);
+        this.roofsDue = null; const mat = trimMaterial(), pairs = [], all = [...Q.tiles].map(([k, T]) => {
+          // (in full, and behind it the few faces it is from far off: one mesh, of which one part or the other is drawn; its shadow is always that of the full one, also in the scene of its own shadowcache.js draws it in, so what is drawn of the shadows can stay)
+          const full = T.idx.length, F = Q.far.get(k), at = T.pos.length / 3; for (const n of ['pos', 'nor', 'col']) for (const v of F[n]) T[n].push(v); for (const i of F.idx) T.idx.push(i + at);
+          const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); const g = m.geometry, P = { g, near: true, set: () => { if (P.near) g.setDrawRange(0, full); else g.setDrawRange(full, F.idx.length); } }; P.set(); m.onBeforeShadow = () => g.setDrawRange(0, full); m.onBeforeRender = (_, scene) => { if (scene === this.scene) P.set(); else g.setDrawRange(0, full); }; pairs.push(P); lampAll(m); return m;
+        });
         // (what shines there after dark: by day, and far off, it isn't drawn)
         const gm = Q.glow && new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }), glow = gm ? [...Q.glow.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), gm); m.name = 'roofGlow'; m.geometry.computeBoundingSphere(); m.visible = false; return m; }) : []; all.push(...glow);
         if (L && all.length) this.compileLate(all).then(() => { if (this.L !== L) return; L.add(...all); L.userData.roofGlow = glow; L.userData.roofLife = pairs; this.lightRoofs(); if (this.shadowCache) this.shadowCache.invalidate(); });

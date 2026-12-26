@@ -13,7 +13,7 @@ import { hash, rect, sheet } from './hilltown.js';
 import { collapse, turns } from './wfc.js';
 import { farWoods, fieldsOf } from './farwoods.js';
 import { bigThing, townGreens, onIt } from './towngreens.js';
-import { townWays, homeDrives, lotCars, bays, toWay, LOT } from './townways.js';
+import { townWays, homeDrives, garages, GARAGE, lotCars, bays, nearWay, LOT } from './townways.js';
 
 export const NEW = { n: 13, cell: 46, radius: 298, park: { x: 21, z: 17 }, street: 8, avenue: 13, ditch: { half: 2.6, R: 3.2, D: 4.6 }, far: 1300 };
 /** Which town it is on a day (UTC, so that it changes for everybody at once), counted like the daily session */
@@ -172,11 +172,15 @@ export function townPlan(n) {
   for (let k = 0; k < 900 && trees.length < 420; k++) { const x = (r() - 0.5) * 2 * R, z = (r() - 0.5) * 2 * R; if (clear(x, z, 2.4) && toRoad(x, z) > 4 && !trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) trees.push({ x, z, g: pick(look.trees) }); }
   // (a playground or a court has its corner of the green to itself)
   const corners = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const t = here(i, j); if (t && (road(t.sides[0]) || road(t.sides[2])) && (road(t.sides[1]) || road(t.sides[3]))) corners.push({ x: mid(i), z: mid(j) }); }
-  const land = { squares, houses: taken, toRoad, toDitch, corners, shut: (x, z, m) => inPark(x, z, m + 3) || walls.some((w) => toWay(w, x, z) < m) || squares.some((q) => q.kind !== 'green' && Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < 15) }, { walks, drives, gone } = townWays(land, (h) => buildings[h].tags.building !== 'retail'); for (const h of gone.sort((a, b) => b - a)) { buildings.splice(h, 1); taken.splice(h, 1); }
+  const land = { squares, houses: taken, toRoad, toDitch, corners, shut: (x, z, m) => inPark(x, z, m + 3) || walls.some((w) => nearWay(w, x, z, m)) || squares.some((q) => q.kind !== 'green' && Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < 15) }, { walks, drives, gone } = townWays(land, (h) => buildings[h].tags.building !== 'retail'); for (const h of gone.sort((a, b) => b - a)) { buildings.splice(h, 1); taken.splice(h, 1); }
   paths.push(...walks);
   const homes = homeDrives({ gaps, houses: taken, toRoad, toDitch, corners, ways: [...walks, ...drives], n });
-  const shade = trees.filter((t) => !squares.some((q) => (q.big && onIt(q.big, t.x, t.z, 1.6)) || (q.kind === 'cars' && Math.max(Math.abs(t.x - q.x), Math.abs(t.z - q.z)) < LOT.half + 0.8)) && ![...walks, ...drives, ...homes].some((w) => toWay(w, t.x, t.z) < w.hw + 0.8));
-  const plan = { n, name, look, grid, roads, streets: bendStreets(roads), bridges, buildings, walls, trees: shade, paths, drives, homes, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
+  // a garage at the end of half the drives, in the colors of its house (after the houses, so those keep their numbers)
+  const lanes = [...walks, ...drives], allWays = [...lanes, ...homes];
+  const sheltered = garages({ homes, houses: taken.slice(), n, free: (x0, x1, z0, z1) => { if (x1 > -NEW.park.x - 4 && x0 < NEW.park.x + 4 && z1 > -NEW.park.z - 4 && z0 < NEW.park.z + 4) return false; for (const x of [x0, (x0 + x1) / 2, x1]) for (const z of [z0, (z0 + z1) / 2, z1]) if (toDitch(x, z) < 2.4 || toRoad(x, z) < SIDEWALK_W + 1 || lanes.some((w) => nearWay(w, x, z, w.hw + 0.6)) || walls.some((w) => nearWay(w, x, z, 0.8)) || squares.some((q) => Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < 20)) return false; return true; } });
+  for (const g of sheltered) { const h = buildings[g.house], pitched = h.tags['roof:shape'] === 'gabled' && g.pitched; buildings.push({ pts: rect(...g.box), h: pitched ? GARAGE.gable : GARAGE.h, tags: { building: 'garage', 'building:colour': h.tags['building:colour'], 'roof:shape': pitched ? 'gabled' : 'flat' } }); taken.push(g.box); }
+  const shade = trees.filter((t) => !squares.some((q) => (q.big && onIt(q.big, t.x, t.z, 1.6)) || (q.kind === 'cars' && Math.max(Math.abs(t.x - q.x), Math.abs(t.z - q.z)) < LOT.half + 0.8)) && !allWays.some((w) => nearWay(w, t.x, t.z, w.hw + 0.8)) && !sheltered.some(({ box: b }) => t.x > b[0] - 1.6 && t.x < b[1] + 1.6 && t.z > b[2] - 1.6 && t.z < b[3] + 1.6));
+  const plan = { sheltered, n, name, look, grid, roads, streets: bendStreets(roads), bridges, buildings, walls, trees: shade, paths, drives, homes, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
 }
 
 function elements(plan, frame) {
@@ -224,6 +228,7 @@ export const buildNew = (n) => ({ canvas = null, far = NEW.far, pixels = 2048 } 
   const plan = townPlan(n), L = plan.look, frame = makeFrame(L.lat, L.lon, 0), geo = (p) => frame.toGeo(p.x, p.z), { x, z } = NEW.park, blurb = `Town number ${n}. A new one every day, the same for everybody: ditches, plazas and streets nobody has skated before.`;
   const lvl = assembleLevel({ id: townId(n), name: plan.name, lat: L.lat, lon: L.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: plan.name, lit: 'yes' }, around: elements(plan, frame), terrain: null, lidar: null, radius: NEW.radius, carve: plan.ditches, ways: [...plan.drives, ...plan.homes], parked: [...plan.squares.flatMap((q) => (q.kind === 'cars' ? lotCars(q, plan.drives, n) : [])), ...plan.homes.flatMap((q) => (q.car ? [q.car] : []))] }), { world, spot } = lvl;
   for (const f of [...plan.boxes, ...plan.ramps]) world.add(f); world.addRails(plan.rails); world.addRails(plan.boxes.flatMap((f) => (f.x1 - f.x0 > f.z1 - f.z0 ? [f.z0, f.z1].map((q) => ({ kind: 'ledge', pts: [[f.x0 + 0.08, f.h, q], [f.x1 - 0.08, f.h, q]] })) : [f.x0, f.x1].map((q) => ({ kind: 'ledge', pts: [[q, f.h, f.z0 + 0.08], [q, f.h, f.z1 - 0.08]] })))));
+  for (const b of lvl.buildings) if (b.kind === 'garage') { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } const g = plan.sheltered.find(({ box: q }) => x > q[0] && x < q[1] && z > q[2] && z < q[3]); if (g) b.face = g.face; }      // (its door looks down its drive)
   world.far = newFar; const dressing = lvl.dress([], [...plan.paths, ...plan.drives, ...plan.homes], plan.squares.map((q) => ({ x: q.x, z: q.z, r: SHARED[q.kind] || 21 })), (items) => townGreens(plan, { items, trees: lvl.trees, keep: [...lvl.lamps, ...lvl.cars].map((q) => ({ x: q.x, z: q.z, r: 2.6 })), ok: (x, z) => plan.toDitch(x, z) > 2.2 && Math.abs(world.height(x, z)) < 0.06 })); spot.kind = 'Town of the day'; spot.blurb = blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farHouses(plan, far);
   return {
