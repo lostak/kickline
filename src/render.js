@@ -2252,12 +2252,12 @@ export class Scene3D {
     // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
     const height = withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near); return (this._ao = { world, half: world.size, tex: null, sig, want: { sun, sig }, work: lightRows(world, sun, { height }), ...openGround(world.size) });
   }
-  // ms: how long it may take now. True while there is work left
+  // ms: how long it may take now (0: 8 ms, and more where a frame takes long anyway: a very slow phone was at it for a minute). True while there is work left
   lightCity(ms = 0) {
-    const A = this._ao; if (!this.isCity || !A || A.world !== this.world) return false; const k = A.u.uKAOr.value;
-    if (A.tex && k.z < 1) k.z = Math.min(1, k.z + 0.04);
+    const A = this._ao; if (!this.isCity || !A || A.world !== this.world) return false; const k = A.u.uKAOr.value, now = performance.now(), dt = now - (A.at || now); A.at = now;
+    if (A.tex && k.z < 1) k.z = Math.min(1, k.z + Math.max(16, dt) / 500);      // (half a second to fade in)
     if (!A.work) { if (A.want.sig === A.sig) return false; A.sig = A.want.sig; A.work = shineRows(A.grid, A.want.sun, A.data); }
-    const end = performance.now() + (ms || Math.max(8, this.share())); let r; do r = A.work.next(); while (!r.done && performance.now() < end); if (!r.done) return true; A.work = null;
+    const end = now + (ms || Math.min(80, Math.max(8, dt * 0.12))); let r; do r = A.work.next(); while (!r.done && performance.now() < end); if (!r.done) return true; A.work = null;
     if (!A.tex) { const b = r.value, t = new THREE.DataTexture(b.data, b.n, b.n, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; A.grid = b.grid; A.data = b.data; A.u.uKAO.value = A.tex = t; }
     A.tex.needsUpdate = true; return A.want.sig !== A.sig;
   }
@@ -2670,7 +2670,7 @@ export class Scene3D {
 
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
-    else if (this.lightCity()) {} else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade();
     if (this.signalTick) this.signalTick(Date.now());
     if (this.skyLive) this.updateSky();

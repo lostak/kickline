@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { heightGrid, aoFromGrid, sunShadow, bakeWorldLight, aoAt, lightRows, shineRows } from '../src/ao.js';
 import { createWorld } from '../src/world.js';
-import { isWoodAt, blobSize, lieUnder, WOOD_KINDS } from '../src/render.js';
+import { isWoodAt, blobSize, lieUnder, WOOD_KINDS, Scene3D } from '../src/render.js';
+import * as THREE from '../vendor/three.module.min.js';
 
 const wall = (x, z) => (z >= 0 && z < 1 && x > -10 && x < 10 ? 4 : 0);
 
@@ -125,4 +126,14 @@ test('worked out a little at a time it is the very same light, and when the sun 
   const sun = { x: 72, y: 24, z: -60 }, other = { x: -60, y: 50, z: 20 }, w = createWorld(), whole = bakeWorldLight(w, sun), it = lightRows(w, sun); let n = 0, longest = 0, r; do { const t = performance.now(); r = it.next(); longest = Math.max(longest, performance.now() - t); n++; } while (!r.done);
   assert.ok(n > 500, `${n} steps`); assert.deepEqual(r.value.data, whole.data); const was = r.value.data.slice(), then = bakeWorldLight(w, other).data, s = shineRows(r.value.grid, other, r.value.data); let q, held = true; do { q = s.next(); if (!q.done && r.value.data[1] !== was[1]) held = false; } while (!q.done);
   assert.ok(held, 'nothing is shown half done'); assert.deepEqual(r.value.data, then); let moved = 0; for (let k = 0; k < was.length; k += 2) { assert.equal(r.value.data[k], was[k]); if (r.value.data[k + 1] !== was[k + 1]) moved++; } assert.ok(moved > 1000);
+});
+
+test('the city lights up in half a minute even at a frame a second, and at full speed never takes more than about 8 ms of a frame', () => {
+  const real = performance.now, w = createWorld(); let clock = 1000; const step = 0.5; performance.now = () => clock;      // (a piece of the work: half a millisecond)
+  try {
+    for (const [frame, most] of [[1000, 30], [16, 400]]) {
+      const sun = new THREE.Vector3(-80, 40, -30); let pieces = 0; const S = { isCity: true, world: w, lightCity: Scene3D.prototype.lightCity, _ao: { world: w, u: { uKAO: { value: null }, uKAOr: { value: { z: 0 } } }, tex: null, sig: 's', want: { sun, sig: 's' }, work: { next() { clock += step; return ++pieces < 1600 ? { done: false } : { done: true, value: { data: new Uint8Array(8), n: 2, half: 1, cell: 1, grid: {} } }; } } } };
+      let n = 0, longest = 0; for (; S._ao.u.uKAOr.value.z < 1 && n < 9999; n++) { const t = clock; S.lightCity(); if (n) longest = Math.max(longest, clock - t); clock = t + Math.max(frame, clock - t); } assert.ok(n < most, `${n} frames of ${frame} ms`); assert.ok(longest <= Math.max(8.5, frame * 0.12 + 1), `${longest} ms in a frame of ${frame}`);
+    }
+  } finally { performance.now = real; }
 });
