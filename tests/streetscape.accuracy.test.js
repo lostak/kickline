@@ -386,3 +386,16 @@ test('a parked car stands on the street it is parked on: all four wheels down on
   const c = { x: 4, z: 5, dx: 1, dz: 0, wid: 1.8, h: 1.5, len: 4.6, colour: '#fff' }, ctx = { world: { size: 200, height: (x) => 0.25 * x }, settings: { quality: 'low' }, carKit: Scene3D.prototype.carKit, L: { kids: [], add(...o) { this.kids.push(...o); } } }; Scene3D.prototype.buildCars.call(ctx, { cars: [c] });
   const M = ctx.L.kids[0].instanceMatrix.array; assert.ok(Math.abs(M[13] - 1) < 1e-6); assert.ok(Math.abs(M[9] / M[8] - 0.25) < 1e-6, 'nose up the hill'); assert.ok(Math.abs(Math.hypot(M[8], M[9], M[10]) - 4.6) < 1e-5 && Math.abs(Math.hypot(M[0], M[1], M[2]) - 1.8) < 1e-5);
 });
+
+test('where streets of two halves cross, the crosswalks go round the crossing and none lies in its middle; nobody parks along the strip', () => {
+  // halves 8 m wide, 3 m of strip between them, both ways
+  const T = { highway: 'secondary', oneway: 'yes' }, o = 5.5, hw = 4, L = 90;
+  const R = [road(1, T, hw, [[-L, -o], [L, -o]]), road(2, T, hw, [[L, o], [-L, o]]), road(3, T, hw, [[-o, L], [-o, -L]]), road(4, T, hw, [[o, -L], [o, L]])];
+  const js = junctions(R); assert.equal(js.length, 4);
+  const { walks } = crosswalks(R, js, 'world'); assert.equal(walks.length, 8, 'two halves on each of four sides');
+  for (const w of walks) assert.ok(Math.max(Math.abs(w.x), Math.abs(w.z)) > o + hw, `in the middle: ${w.x.toFixed(1)}, ${w.z.toFixed(1)}`);
+  const cars = parkedCars(R, js, { hash: () => 0 }); assert.ok(cars.length > 20);
+  for (const c of cars) assert.ok(Math.min(Math.abs(c.x), Math.abs(c.z)) > o, `parked at the strip: ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`);
+  // a one-way street alone has cars on both sides
+  const one = parkedCars([R[0]], [], { hash: () => 0 }); assert.ok(one.some((c) => c.z > -o) && one.some((c) => c.z < -o));
+});

@@ -69,3 +69,8 @@ test('the mesh faces up, keeps to the ground, and shows each its own picture', (
   for (let i = 0; i < g.pos.length / 3; i++) { const [x, h, z] = P(i); assert.ok(Math.abs(h - y(x, z)) < 1e-9); }
   const [px, py, pw, ph] = WEAR[W[0].t].at; for (let i = 0; i < 4; i++) { const u = g.uv[i * 2] * WS, v = (1 - g.uv[i * 2 + 1]) * WH; assert.ok(u > px && u < px + pw && v > py && v < py + ph); }
 });
+
+test('a drain lies at a curb: none in the middle of a wide street, where its two halves touch', () => {
+  const pts = [{ x: -100, z: 0 }, { x: 100, z: 0 }], rd = { pts, hw: 5, tags: { highway: 'primary', oneway: 'yes' }, gutter: { left: [], right: [[0, 200]] } };
+  const D = streetWear([rd], []).filter((q) => q.t === 'grate'); assert.ok(D.length >= 3); for (const q of D) assert.ok(q.z > 4, `at ${q.z}`);
+});

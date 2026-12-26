@@ -5,6 +5,7 @@ import { polyFeature, turned } from './world.js';
 import { ringOf } from './geodata.js';
 import { hashStr } from './geo.js';
 import { junctions, crossingSpans } from './streetscape.js';
+import { medianNoses, noseQuads, goreQuads, slitQuads } from './medians.js';
 
 export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5 };
 export const CURB_H = 0.14;
@@ -36,6 +37,30 @@ export function sidewalkSides(t) {
   return { left: l !== 'no', right: rt !== 'no' };
 }
 
+/**
+ * How wide a street can be where its houses stand: the map rarely gives a width, and a lane of an old town drawn 7 m wide ran into the houses
+ * on both sides. Half of what is free between them, less a curb, where the houses come nearest (all but the nearest SLACK of the way: one corner
+ * that sticks out narrows no street); never under LEAST m, a main street never under MAIN of its width. indoors(x, z): in a house. A house right over the street (an arch) doesn't count.
+ */
+export const LANE_FIT = { STEP: 4, SLACK: 0.08, LEAST: 1.6, MAIN: 0.7, CURB: 0.35 };
+export function fitWidth(pts, hw, indoors, main = false) {
+  const most = hw + LANE_FIT.CURB, free = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], x = b.x - a.x, z = b.z - a.z, l = Math.sqrt(x * x + z * z); if (l < 0.5) continue;
+    const n = Math.max(1, Math.round(l / LANE_FIT.STEP)), nx = -z / l, nz = x / l;
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, px = a.x + x * t, pz = a.z + z * t; if (indoors(px, pz)) continue; let room = most;
+      for (const s of [-1, 1]) {
+        let lo = 0, hi = 0; for (const o of [0.35, 0.7, 1]) { if (indoors(px + nx * s * most * o, pz + nz * s * most * o)) { hi = most * o; break; } lo = most * o; }
+        if (hi) { for (let q = 0; q < 4; q++) { const m = (lo + hi) / 2; if (indoors(px + nx * s * m, pz + nz * s * m)) hi = m; else lo = m; } room = Math.min(room, lo); }
+      }
+      free.push(room);
+    }
+  }
+  if (!free.length) return hw; free.sort((p, q) => p - q);
+  return Math.min(hw, Math.max(main ? hw * LANE_FIT.MAIN : LANE_FIT.LEAST, free[Math.floor(free.length * LANE_FIT.SLACK)] - LANE_FIT.CURB));
+}
+
 // A thin quad strip either side of a segment, offset sideways by `off`.
 /** How far inside a stretch of curb a place s m along the street is (below 0: that far from the nearest one). spans: road.gutter.left or .right */
 export function inCurb(spans, s) { let best = -99; if (spans) for (let i = 0; i < spans.length; i++) { const q = spans[i], d = Math.min(s - q[0], q[1] - s); if (d > best) best = d; } return best; }
@@ -62,7 +87,7 @@ function segDist(p, a, b) {
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [] }) {
   const features = [], rails = [], solids = [];
-  const count = { bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { nose: 0, bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -80,7 +105,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     const hw = roadHalfWidth(t);
     if (!hw || t.tunnel === 'yes' || t.bridge === 'yes' || t.area === 'yes' || t.layer && t.layer !== '0') continue;
     const pts = local(el);
-    if (pts.length > 1) roads.push({ pts, hw, id: el.id, tags: t, walk: sidewalkSides(t) });
+    if (pts.length > 1) roads.push({ pts, hw: fitWidth(pts, hw, indoors, /^(trunk|primary|secondary|tertiary)$/.test(t.highway)), id: el.id, tags: t, walk: sidewalkSides(t) });
   }
   const CELL = 24, grid = new Map();
   roads.forEach((r, ri) => {
@@ -110,6 +135,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
+  const bare = [];      // where a bare curb just stops (medians.js)
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
   for (const ri of order) {
     const r = roads[ri], ends = new Map(), long = []; r.gutter = { left: [], right: [] };      // ends: the pieces that reach the end of their straight, by straight, side and end; long: m to where each straight starts
@@ -180,6 +206,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             if (open[1]) slope(r1 - S, r1, false); run[0] = r0; run[1] = r1;
             count.curb++;
             if (wide) count.sidewalk++;
+            else for (const e of [0, 1]) if (!(e ? next : run[3])) { const q = e ? e1 : e0, k = side * 0.1, u = e ? 1 / L : -1 / L; bare.push({ x: q.x + nx * k, z: q.z + nz * k, dx: dx * u, dz: dz * u, nx: nx * side, nz: nz * side, road: ri }); }
             for (const e of [0, 1]) if (Math.abs(run[e] - e * L) < 0.01) ends.set(`${i}:${side}:${e}`, w);
           }
           run = null;
@@ -230,6 +257,31 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     }
   }
 
+  // the strip between the two halves of a wide street: a round nose where both its curbs stop (not where one goes on round a bend)
+  const open = bare.filter((p) => !bare.some((q) => q !== p && q.road === p.road && Math.hypot(p.x - q.x, p.z - q.z) < 1 && p.nx * q.nx + p.nz * q.nz > 0));
+  // the first other street that p lies on, at least `by` m in, or -1 (asked tens of thousands of times: squares, no roots)
+  const roadAt = (p, ri, by) => {
+    const near = grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)); if (!near) return -1;
+    for (let k = 0; k < near.length; k++) {
+      const rj = near[k][0]; if (rj === ri) continue; const r = roads[rj], a = r.pts[near[k][1]], b = r.pts[near[k][1] + 1], x = b.x - a.x, z = b.z - a.z, px = p.x - a.x, pz = p.z - a.z, w = r.hw - by;
+      const t = Math.max(0, Math.min(1, (px * x + pz * z) / (x * x + z * z || 1))), gx = px - x * t, gz = pz - z * t; if (gx * gx + gz * gz < w * w) return rj;
+    }
+    return -1;
+  }, onRoads = (p, by) => roadAt(p, -1, by) >= 0, gores = [];
+  for (const nose of medianNoses(open, (p) => inside(p) && !inPark(p.x, p.z) && !onRoads(p, -0.1))) {
+    if (count.curb >= LIMITS.curb) break; let s = 0; const { line } = nose; gores.push(...goreQuads(nose, onRoads));
+    for (const [k, quad] of noseQuads(line).entries()) {
+      const p = line[k], q = line[k + 1], l = Math.hypot(q.x - p.x, q.z - p.z), d = { x: (q.x - p.x) / l, z: (q.z - p.z) / l };
+      solid(quad, CURB_H, 'curb', { kind: 'curb', hidden: true, pts: [p, q].map((v) => [v.x, yAt(v, CURB_H), v.z]) }, { x: p.x, z: p.z, dx: d.x, dz: d.z, nx: -d.z, nz: d.x, s }); s += l;
+    }
+    count.nose++; count.curb++;
+  }
+  const slits = slitQuads(roads, (p, ri) => roadAt(p, ri, 0), (p) => inside(p) && !inPark(p.x, p.z)); gores.push(...slits.quads);
+
+  const alongStreet = (p) => {
+    let best = null, far = 144; for (const [rj, i] of grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)) || []) { const a = roads[rj].pts[i], b = roads[rj].pts[i + 1], x = b.x - a.x, z = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1))), d = (p.x - a.x - x * t) ** 2 + (p.z - a.z - z * t) ** 2; if (d < far) { far = d; best = Math.atan2(z, x); } }
+    return best;
+  };
   for (const el of around) {
     const t = el.tags || {};
     // Stairs: handrails down both sides.
@@ -270,16 +322,16 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     // Benches: a short ledge, turned a stable random way.
     else if (t.amenity === 'bench' && Number.isFinite(el.lat) && count.bench < LIMITS.bench) {
       const c = frame.toLocal(el.lat, el.lon);
-      if (!inside(c) || inPark(c.x, c.z)) continue;
+      if (!inside(c) || inPark(c.x, c.z) || roadAt(c, -1, -0.3) >= 0) continue;
       const ang = parseFloat(t.direction);
-      const a = Number.isFinite(ang) ? (ang * Math.PI) / 180 + Math.PI / 2 : ((hashStr(String(el.id)) % 360) * Math.PI) / 180;
+      const a = Number.isFinite(ang) ? (ang * Math.PI) / 180 + Math.PI / 2 : alongStreet(c) ?? ((hashStr(String(el.id)) % 360) * Math.PI) / 180;      // (which way it looks, if the map says; else along the street it stands at)
       const ux = Math.cos(a) * 0.9, uz = Math.sin(a) * 0.9;
       const p0 = { x: c.x - ux, z: c.z - uz }, p1 = { x: c.x + ux, z: c.z + uz };
       solid(strip(p0, p1, 0, 0.5), 0.45, 'bench', { kind: 'ledge', street: true, pts: [[p0.x, yAt(p0, 0.45), p0.z], [p1.x, yAt(p1, 0.45), p1.z]] });
       count.bench++;
     }
   }
-  return { features, rails, solids, count, roads, cuts };
+  return { features, rails, solids, count, roads, cuts, gores, middles: slits.lines };
 }
 
 // Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
@@ -316,13 +368,13 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     const c = pts.reduce((o, p) => ({ x: o.x + p.x / pts.length, z: o.z + p.z / pts.length }), { x: 0, z: 0 });
     if (!inside(c)) continue;
     // nearest street centreline to the house
-    let best = null;
-    for (const g of segs) {
-      const dx = g.b.x - g.a.x, dz = g.b.z - g.a.z;
-      const u = Math.max(0, Math.min(1, ((c.x - g.a.x) * dx + (c.z - g.a.z) * dz) / (g.L * g.L || 1)));
-      const d = Math.hypot(g.a.x + dx * u - c.x, g.a.z + dz * u - c.z);
-      if (!best || d < best.d) best = { g, u, d, side: Math.sign(-dz * (c.x - g.a.x) + dx * (c.z - g.a.z)) || 1 };
+    let g = null, u = 0, d2 = Infinity;      // (every house asks every street: squares, no roots)
+    for (let k = 0; k < segs.length; k++) {
+      const q = segs[k], a = q.a, dx = q.b.x - a.x, dz = q.b.z - a.z, x = c.x - a.x, z = c.z - a.z;
+      const t = Math.max(0, Math.min(1, (x * dx + z * dz) / (q.L * q.L || 1))), ex = dx * t - x, ez = dz * t - z, e = ex * ex + ez * ez;
+      if (e < d2) { d2 = e; g = q; u = t; }
     }
+    const best = { g, u, side: Math.sign(-(g.b.z - g.a.z) * (c.x - g.a.x) + (g.b.x - g.a.x) * (c.z - g.a.z)) || 1 };
     const r = roads[best.g.ri];
     // the house must face the street: its nearest wall within a front yard of it
     const wall = Math.min(...pts.map((p) => { const g = best.g, dx = g.b.x - g.a.x, dz = g.b.z - g.a.z; return Math.abs(-dz * (p.x - g.a.x) + dx * (p.z - g.a.z)) / (g.L || 1); }));

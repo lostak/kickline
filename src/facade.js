@@ -71,7 +71,14 @@ export function tintFor(style, hex) {
 const paletteOf = (kind, h, climate) => { const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind; return (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE; };
 // the color of a building the map says nothing about, here
 export const wallColor = (id, h, climate) => { const pal = paletteOf('yes', h, climate); return pal[(((id || 0) * 2654435761) >>> 0) % pal.length]; };
+// (asked for by everyone who puts something on or round a building: worked out once, until what it goes by changes. Not to be written to.)
+const looks = new WeakMap();
 export function buildingLook(b, climate = 'mixed') {
+  const shops = !!(b.shops && b.shops.length), was = looks.get(b);
+  if (was && was.climate === climate && was.h === b.h && was.id === b.id && was.kind === b.kind && was.colour === b.colour && was.roof === b.roof && was.shops === shops) return was.look;
+  const look = lookOf(b, climate); looks.set(b, { climate, h: b.h, id: b.id, kind: b.kind, colour: b.colour, roof: b.roof, shops, look }); return look;
+}
+function lookOf(b, climate) {
   const kind = b.kind || 'yes', h = b.h, hash = ((b.id || 0) * 2654435761) >>> 0;
   let style = styleOf(h);
   if (kind === 'industrial' && h < 45) style = 'industrial';

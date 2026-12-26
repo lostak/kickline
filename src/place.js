@@ -27,6 +27,8 @@ import { findStart } from './startspot.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
+import { settleTrees } from './treeroom.js';
+import { besideCuts } from './curbroom.js';
 import { junctions, streetLamps, parkedCars, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
@@ -201,16 +203,21 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)),
   });
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
-  for (const l of lamps) post(l.x, l.z, l.h);
+  const aside = besideCuts(streets.solids), stands = (list) => { for (let i = 0; i < list.length; i++) list[i] = aside(list[i], (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z)); };      // (not in a curb ramp or a drive)
+  stands(lamps); for (const l of lamps) post(l.x, l.z, l.h);
   // floodlights round the park, so it can be skated at night
   const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && Math.hypot(x - park.start.x, z - park.start.z) > 9 && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
   for (const l of floods) post(l.x, l.z, l.h);
   // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
   const region = regionOf(lat, lon);
   const traffic = trafficControl(streets.roads, js, region, (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z));
+  stands(traffic.signals); stands(traffic.signs);
   for (const q of traffic.signals) post(q.x, q.z, 6);
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
   const bHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
+  const byLamp = new Map(); for (const q of lamps) for (const i of new Set([Math.floor((q.x - 0.7) / 8), Math.floor((q.x + 0.7) / 8)])) for (const j of new Set([Math.floor((q.z - 0.7) / 8), Math.floor((q.z + 0.7) / 8)])) { const k = i * 65536 + j; if (byLamp.has(k)) byLamp.get(k).push(q); else byLamp.set(k, [q]); }
+  const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
+  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon),
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
@@ -220,6 +227,10 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));
+  stands(furniture.hydrants); stands(furniture.bins);
+  // (nor a bin round a lamp post)
+  const posts = [...lamps, ...traffic.signals, ...traffic.signs, ...furniture.hydrants], atPost = (x, z, r) => posts.some((q) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r);
+  furniture.bins.forEach((q, i) => { if (!atPost(q.x, q.z, 0.6)) return; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = { ...q, x: q.x + x, z: q.z + z }; if (!roadHit(p.x, p.z) && !inPark(p.x, p.z) && !atPost(p.x, p.z, 0.6) && aside(p) === p) { furniture.bins[i] = p; return; } } });
   for (const q of furniture.hydrants) box(q.x, q.z, 0.16, 0.8);
   for (const q of furniture.bins) box(q.x, q.z, 0.3, 0.95);
 
@@ -257,7 +268,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     for (const f of S.features) world.add(f); world.addRails(S.rails);
     return items;
   };
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

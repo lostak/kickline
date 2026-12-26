@@ -66,7 +66,7 @@ export function roadNet(roads, { R = 390, left = false, signals = [], signs = []
   // drivable streets, cut where they leave the map
   const ways = [];
   for (const r of roads || []) {
-    const c = cls(r); if (!SPEED[c] || r.hw < 2.6) continue;
+    const c = cls(r); if (!SPEED[c] || r.hw < 1.55) continue;
     let run = null; const flush = () => { if (run && run.pts.length > 1) ways.push(run); run = null; };
     // (a long straight can cross the whole map with no point on it: give it one where it comes closest)
     const line = r.pts.flatMap((p, i) => { const a = r.pts[i - 1]; if (!a) return [p]; const vx = p.x - a.x, vz = p.z - a.z, k = -(a.x * vx + a.z * vz) / (vx * vx + vz * vz || 1), m = { x: a.x + vx * k, z: a.z + vz * k }; return k > 0 && k < 1 && Math.hypot(a.x, a.z) >= R && Math.hypot(p.x, p.z) >= R && Math.hypot(m.x, m.z) < R - 1 ? [m, p] : [p]; });
@@ -98,7 +98,9 @@ export function roadNet(roads, { R = 390, left = false, signals = [], signs = []
   const node = (p) => { const k = key(p); let n = nodes.get(k); if (!n) nodes.set(k, n = { x: p.x, z: p.z, out: [], in: [], edge: !!p.edge, arms: 0, wide: 0, using: [] }); n.edge = n.edge || !!p.edge; return n; };
   const arcs = [];
   for (const w of ways) {
-    const t = w.r.tags || {}, ow = oneway(t), park = parkingSides(t, w.r.hw); let s = 0;
+    const t = w.r.tags || {}, park = parkingSides(t, w.r.hw), left1 = 2 * w.r.hw - (park.left ? 2.15 : 0.35) - (park.right ? 2.15 : 0.35); let s = 0;
+    // (where two cars can't pass each other they all go the same way, whatever the map says: which one is up to where the street lies)
+    const ow = oneway(t) || (left1 < 4 && left1 >= 2.2 ? (Math.round(w.r.pts[0].x + w.r.pts[0].z) & 1 ? 1 : -1) : 0);
     for (let i = 1; i < w.pts.length; i++) {
       if (i < w.pts.length - 1 && uses.get(key(w.pts[i])) < 2) continue;
       const pts = w.pts.slice(s, i + 1); s = i;

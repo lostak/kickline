@@ -1,7 +1,7 @@
 // Sidewalks along real roads (src/streets.js) and the trees read from the photo around them (place.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H, RAMP_LIP, SLOPE, FLARE } from '../src/streets.js';
+import { fitWidth, LANE_FIT, buildStreets, roadHalfWidth, sidewalkSides, SIDEWALK_W, CURB_H, RAMP_LIP, SLOPE, FLARE } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
 import { World, featureHeight } from '../src/world.js';
 import { canopyTrees } from '../src/place.js';
@@ -203,4 +203,15 @@ test('a sidewalk that ends without a crossing slopes down to the street, both to
     // its high end is a slab's end
     const [p, q] = hs[0] > hs[1] ? [pts[0], pts[3]] : [pts[1], pts[2]], m = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }; assert.ok(slabs.some((s) => s.pts.some((_, i) => { const a = s.pts[i], b = s.pts[(i + 1) % 4]; return Math.hypot((a.x + b.x) / 2 - m.x, (a.z + b.z) / 2 - m.z) < 1e-6; })), 'a slope that leads nowhere');
   }
+});
+
+test('an old lane is as wide as its houses leave it, with room for a curb; a main street, an open one and an arch keep their width', () => {
+  const pts = [{ x: -60, z: 0 }, { x: 60, z: 0 }], fit = (f, main) => fitWidth(pts, 3.5, f, main);
+  assert.equal(fit(() => false), 3.5); assert.equal(fit((x, z) => Math.abs(z) > 4), 3.5);
+  assert.ok(Math.abs(fit((x, z) => Math.abs(z) > 2.6) - (2.6 - LANE_FIT.CURB)) < 0.15); assert.ok(Math.abs(fit((x, z) => z > 2.6 || z < -9) - (2.6 - LANE_FIT.CURB)) < 0.15, 'one side is enough');
+  assert.equal(fit((x, z) => Math.abs(z) > 1), LANE_FIT.LEAST); assert.ok(Math.abs(fit((x, z) => Math.abs(z) > 1, true) - 3.5 * LANE_FIT.MAIN) < 1e-9);
+  assert.equal(fit((x, z) => x > 50 && x < 54 && z > 2), 3.5, 'one corner that sticks out'); assert.equal(fit((x) => x > 0 && x < 30), 3.5, 'a house over the street');
+  // and it is built so: a curb along each side, clear of the houses
+  const st = buildStreets({ around: [way(1, { highway: 'residential' }, [[-60, 0], [60, 0]])], frame, radius: 100, indoors: (x, z) => Math.abs(z) > 2.6 });
+  assert.ok(st.roads[0].hw < 2.4 && st.count.curb >= 2); assert.equal(heightAt(st, 10, st.roads[0].hw + 0.15), CURB_H); assert.equal(heightAt(st, 10, 2.7), 0);
 });

@@ -3,6 +3,7 @@
 // which only darken it, so it is as lit and as wet as the street is. The same for a street every time. Pure planning
 // (tests/wear.accuracy.test.js) and the sheet they are drawn on; render.js lays them.
 import { pointAlong, junctionClear } from './streetscape.js';
+import { inCurb } from './streets.js';
 
 export const WS = 1024, WH = 512;                       // the sheet, px
 // each: its place on the sheet (x, y, w, h), how long (along the street) and wide it is on the ground, m
@@ -37,7 +38,7 @@ export function streetWear(roads, js, { ok = () => true, max = 1400, left = fals
     }
     for (let s = 6 + 9 * k0, i = 0; s < len - 5; s += 7.5, i++) {
       const p = pointAlong(rd, s), a = hash(p.x + i, p.z), b = hash(p.z - i, p.x), side = b < 0.5 ? -1 : 1; if (near(p.x, p.z)) continue;
-      if (i % 7 === 2) put(a < 0.5 ? 'cover' : 'cover2', s, side * lane * (0.8 + 0.5 * a), b * 6.28); if (i % 6 === 4) for (const e of [-1, 1]) put('grate', s, e * (rd.hw - 0.3));
+      if (i % 7 === 2) put(a < 0.5 ? 'cover' : 'cover2', s, side * lane * (0.8 + 0.5 * a), b * 6.28); if (i % 6 === 4) for (const e of [-1, 1]) if (!rd.gutter || inCurb(e < 0 ? rd.gutter.left : rd.gutter.right, s) > 0.5) put('grate', s, e * (rd.hw - 0.3));      // (at a curb, not in the open)
       if (a < 0.24) put('patch', s + 2, side * lane * (0.75 + b * 0.6)); else if (a < 0.36) put('patch2', s + 2, side * lane * (0.7 + 0.7 * b)); else if (a < 0.62) put('crack', s + 2, side * lane * (0.4 + 0.9 * b), (b - 0.5) * 0.5 + (i & 1) * Math.PI); else if (a < 0.8) put('crack2', s + 2, side * lane * 0.55, 1.2 + b * 0.7); else if (a > 0.93) put('oil2', s + 2, side * lane * 1.1, b * 6.28);
     }
   }
