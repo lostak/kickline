@@ -428,10 +428,10 @@ function plainCar(K) {
     parts.push([new THREE.CircleGeometry(0.62, 6).rotateY(Math.sign(wx) * Math.PI / 2).scale(1, K.wheel, 0.068).translate(wx + Math.sign(wx) * 0.067, K.wheel, wz), CAR_TRIM.hub]);
   }
   for (const sx of [-1, 1]) {
-    parts.push([new THREE.BoxGeometry(0.2, 0.06, 0.02).translate(sx * 0.32, 0.5 * K.lamp, 0.497), CAR_TRIM.head]);
-    parts.push([new THREE.BoxGeometry(0.17, 0.08, 0.02).translate(sx * 0.35, 0.53 * K.lamp, -0.497), CAR_TRIM.tail]);
+    parts.push([faces(new THREE.BoxGeometry(0.2, 0.06, 0.02), [0, 1, 2, 3, 4]).translate(sx * 0.32, 0.5 * K.lamp, 0.497), CAR_TRIM.head]);
+    parts.push([faces(new THREE.BoxGeometry(0.17, 0.08, 0.02), [0, 1, 2, 3, 5]).translate(sx * 0.35, 0.53 * K.lamp, -0.497), CAR_TRIM.tail]);
   }
-  parts.push([new THREE.BoxGeometry(0.44, 0.07, 0.02).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
+  parts.push([faces(new THREE.BoxGeometry(0.44, 0.07, 0.02), [0, 1, 2, 3, 4]).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
   return { body, dark: mergeColoured(parts) };
 }
 const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
@@ -2303,11 +2303,13 @@ export class Scene3D {
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
-      for (let i = 1; i < n - 1; i++) { tri(top[0], top[i + 1], top[i], cl); tri(top[0], top[i], top[i + 1], cl); }
+      // every face looks one way, out: seen from both sides they shaded themselves in stripes when the sun was low
+      for (let i = 1; i < n - 1; i++) { const [a, b, c] = [top[0], top[i], top[i + 1]]; if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
       const dark = cl.map((c) => c * 0.82);
       if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
+      const round = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p.x * q.z - q.x * p.z; }, 0) > 0;
+      for (let k = 0; k < n; k++) {
+        const [i, j] = round ? [(k + 1) % n, k] : [k, (k + 1) % n];
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
@@ -2316,7 +2318,7 @@ export class Scene3D {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('conc', new THREE.Float32BufferAttribute(conc, 1));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), [0.72, 0.71, 0.68], 'conc'), this.ao));
+    const m = new THREE.Mesh(g, withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc'), this.ao));
     m.castShadow = m.receiveShadow = true;
     this.L.add(m);
   }
