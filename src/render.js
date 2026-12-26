@@ -1009,7 +1009,7 @@ export class Scene3D {
       u.sunDir.value.set(0.72, 0.16, -0.6).normalize(); u.cloud.value = 0.55;
       if (u.cloudLit) u.cloudLit.value.setRGB(1, 0.78, 0.58);
       this.scene.fog.color.set(0xe6b48e); this.scene.fog.near = 140; this.scene.fog.far = 760;
-      this.hemi.color.set(0xa8c6ff); this.hemi.groundColor.set(0x8a6a50); this.hemi.intensity = 1.6;
+      this.hemi.color.set(0xc9cfdc); this.hemi.groundColor.set(0x94704f); this.hemi.intensity = 1.6;      // (from above, not only the sky: walls and clouds in the low sun light up the shade too, or the streets turn navy blue)
       this.sun.color.set(0xffb878); this.sun.intensity = 3.4;
       this.sunOffset = new THREE.Vector3(72, 24, -60);
       this.rim.intensity = 0.5;
@@ -1104,7 +1104,7 @@ export class Scene3D {
       const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
       es.add(sky);
       // a dim ground half, so reflections below the horizon aren't sky-blue
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.mood === 'day' ? 0x6f6a60 : 0x2a2230 }));
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: { day: 0x6f6a60, golden: 0x6a5140 }[this.mood] ?? 0x2a2230 }));
       ground.position.y = -40; es.add(ground);
       const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = cloud > 1 ? cloud : 0; su.stars.value = 0;
       const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
