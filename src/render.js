@@ -11,6 +11,7 @@ import { Dark } from './blackout.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { Mirror } from './mirror.js';
+import { HABITS, habitAt } from './habits.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
@@ -743,7 +744,7 @@ const NIGHT_SKY_GLSL = `
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 // the green of a tree, by its kind and its number
-const leafColor = (col, kind, h) => (kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06) : col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09));
+const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
 const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
@@ -1534,7 +1535,7 @@ export class Scene3D {
     }
     if (S.trees && S.trees.length) {
       const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (this.settings.quality === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [] };      // (round: broad ones too far off to see more than a ball)
-      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, street(p.x, p.z)); byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h]); } }
+      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), by = street(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(p, mix && mix.leafy, by) : 'round'; byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h, habit]); } }
       const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
       const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length); let ti = 0;
@@ -1543,17 +1544,17 @@ export class Scene3D {
         if (!list.length) continue; const kind = group === 'round' ? 'broad' : group;
         const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : group === 'round' ? plain(new THREE.IcosahedronGeometry(1, 0)) : farCrown(kind),
           kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
-        list.forEach(([p, h], i) => {
-          const k = p.k, y0 = gy(p.x, p.z);
+        list.forEach(([p, h, habit], i) => {
+          const H = HABITS[habit], k = p.k, y0 = gy(p.x, p.z);
           if (kind === 'broad') {
             m.compose(new THREE.Vector3(p.x, y0 + 1.5 * k, p.z), q, new THREE.Vector3(k, k, k)); trunk.setMatrixAt(ti++, m);
-            m.compose(new THREE.Vector3(p.x, y0 + 4.4 * k, p.z), q, new THREE.Vector3(2.6 * k, 2.6 * k * 1.15, 2.6 * k)); crown.setMatrixAt(i, m);
+            m.compose(new THREE.Vector3(p.x, y0 + (2.4 * H.up + 2 * H.h) * k, p.z), q, new THREE.Vector3(2.6 * k * H.w, 2.6 * k * 1.15 * H.h, 2.6 * k * H.w)); crown.setMatrixAt(i, m);
           } else {
             const sh = treeShape(kind, 2.6 * k, h);
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem / 2, p.z), q, new THREE.Vector3(0.7, sh.stem / 3, 0.7)); trunk.setMatrixAt(ti++, m);
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem, p.z), q, new THREE.Vector3(sh.w, sh.hh, sh.w)); crown.setMatrixAt(i, m);
           }
-          leafColor(col, kind, h);      // (the green of the trees close by)
+          leafColor(col, kind, h, habit);      // (the green of the trees close by)
           crown.setColorAt(i, col);
         });
         this.L.add(crown);
@@ -1571,7 +1572,7 @@ export class Scene3D {
     if (!T.length) return;
     const w = this.world, low = this.settings.quality === 'low';
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2 };
-    if (geo.treeMix) this.treeMix = geo.treeMix;
+    if (geo.treeMix) this.treeMix = geo.treeMix; const leafy = this.treeMix && this.treeMix.leafy;
     // a trunk: wide at the roots, its thickness from there on up
     const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
@@ -1585,13 +1586,13 @@ export class Scene3D {
       (this.planted ||= []).push(t);
       // nothing grows in the river: dark water in a photo can pass for a tree top
       if (w.water && w.water(t.x, t.z) > -0.5) continue;
-      const h = treeHash(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1, street(t.x, t.z)), to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
+      const h = treeHash(t.x, t.z), by = street(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(t, leafy, by) : 'round', to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
       const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring;
       if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
       if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
-      const e = { t, h, kind, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null) };
+      const e = { t, h, kind, habit, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
       groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh });
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), top = new THREE.Vector3();
@@ -1603,14 +1604,14 @@ export class Scene3D {
       this.L.add(o); return o;
     };
     for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
-      const { t, h, kind, y, S } = e; lean(e);
+      const { t, h, kind, habit, y, S } = e; lean(e);
       m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
-      if (kind === 'palm') col.setHSL(0.09, 0.14, 0.3 + h[0] * 0.08); else col.setHex(kind === 'pine' ? 0x4a3626 : 0x4e3d2c);
+      if (kind === 'palm') col.setHSL(0.09, 0.14, 0.3 + h[0] * 0.08); else col.setHex(kind === 'pine' ? 0x4a3626 : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);
       m.compose(new THREE.Vector3(t.x + top.x, y + top.y, t.z + top.z), qy, new THREE.Vector3(S.w, S.hh, S.w));
-      leafColor(col, kind, h);
+      leafColor(col, kind, h, e.habit);
     }).receiveShadow = ring === 0;
     // the ones near you wear leaves: at once if those have been painted, else a little a frame once you are in (growLeaves)
     if (!SWAP[this.settings.quality]) return;

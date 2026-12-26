@@ -12,6 +12,7 @@ import { buildStreets, SIDEWALK_W } from './streets.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railLines } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
+import { habitOf } from './habits.js';
 import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
 import { dressStreets, dressSolids } from './dressing.js';
@@ -177,7 +178,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       extra.push(f); buildings.push({ pts, h, id: el.id, kind: buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
-      if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t) });
+      if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });
     }
   }
 
@@ -416,7 +417,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); }
   }
   const dressing = lvl.dress(stops, walks);
-  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed }));
+  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed }));
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
   // first frame drawn) they're read after it instead of before you can skate, and arrive in `later`

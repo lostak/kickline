@@ -99,13 +99,13 @@ export function townPlan() {
 }
 
 // ...and as the elements the map server sends
-const GENUS = { pine: 'Pinus', palm: 'Phoenix', broad: 'Tilia' };
+const GROWS = { pine: { genus: 'Pinus' }, palm: { genus: 'Phoenix' }, broad: { leaf_type: 'broadleaved' } };      // (the leafy ones: what they plant by that bay, habits.js)
 export function townElements(plan = townPlan(), frame = makeFrame(TOWN.lat, TOWN.lon, 0)) {
   let id = 7100000; const geo = (p) => frame.toGeo(p.x, p.z), way = (pts, tags) => ({ type: 'way', id: id++, tags, geometry: pts.map(geo) });
   return [
     ...plan.roads.map((q) => way(q.pts, { ...q.tags, width: String(q.width), surface: 'asphalt' })), ...plan.buildings.map((q) => way([...q.pts, q.pts[0]], { ...q.tags, height: String(q.h) })),
     ...plan.steps.map((q) => way(q.pts, { highway: 'steps', width: String(q.width) })), ...plan.walls.map((q) => way(q.pts, { barrier: 'retaining_wall', height: String(q.h) })), ...plan.rails.map((q) => way(q.pts, { barrier: 'handrail' })),
-    ...plan.trees.map((q) => ({ type: 'node', id: id++, tags: { natural: 'tree', genus: GENUS[q.sp] }, ...geo(q) })),
+    ...plan.trees.map((q) => ({ type: 'node', id: id++, tags: { natural: 'tree', ...GROWS[q.sp] }, ...geo(q) })),
   ];
 }
 
@@ -184,7 +184,7 @@ export function buildTown({ canvas = null, far = TOWN.far, pixels = 2048 } = {})
   const dressing = lvl.dress([], plan.paths);
   // you start at the top of the widest avenue, and the line is the way down it
   const m = T.main, S = T.streets; spot.start = { x: m - 1.8, z: S[0] + 5.6, yaw: 0, speed: 0 }; spot.gates = [...S.slice(1, -1).map((q) => [m - 2, q + 9]), [m, S.at(-1) - 1]]; spot.kind = T.kind; spot.blurb = T.blurb;
-  const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farTown(far);
+  const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), out = farTown(far);
   return {
     ...lvl, trees, signs: [], dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintTown(plan, canvas, pixels) : null, later: null, surroundP: null, steps: plan.steps,
     surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintFar(out, canvas, far) : null, water, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
