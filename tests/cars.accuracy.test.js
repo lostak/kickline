@@ -10,6 +10,7 @@ import { KINDS as LOOKS, FROM, MIX, CAR_WID, kindOf, mixAt, mixOf, pick, seedFor
 import { carLook } from '../src/drive.js';
 import { TrafficView, CLOSE, LIFT } from '../src/trafficview.js';
 import * as THREE from '../vendor/three.module.min.js';
+import { readFileSync } from 'node:fs';
 
 let steps = 1; while (!warmCars()) steps++;
 const near = carShape(), plain = carGeometry(), box = carGeometry(true);
@@ -139,11 +140,11 @@ test('moving cars change over the same way, each drawn once every frame, in its 
   const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), v = new TrafficView({ ...kit.moving, max: 24 }); v.wear({ ...kit.near(MOVING.near), reach: NEAR.high });
   const cars = Array.from({ length: 24 }, (_, i) => ({ x: i * 6 - 70, z: (i % 3) * 4, dx: 1, dz: 0, len: 4.6, wid: 1.82, h: i % 2 ? 1.75 : 1.45, grow: 1, colour: ['#8e1c1c', '#ffffff', '#2b3a55'][i % 3] })), M = new THREE.Matrix4(), c = new THREE.Color(); let seen = 0;
   for (let f = 0; f < 200; f++) {
-    for (const q of cars) q.x += 0.4; const eye = { x: Math.sin(f / 20) * 30, z: 3 }; v.update(cars, () => 0, 0, eye); handOver(MOVING, v.near(cars, eye)); const at = MOVING.far.value.x; assert.equal(at, MOVING.near.value.y); assert.equal(at, NEAR.high);
+    for (const q of cars) q.x += 0.4; const eye = { x: Math.sin(f / 20) * 30, z: 3 }; v.update(cars, () => 0, 0, eye); handOver(MOVING, v.near(eye)); const at = MOVING.far.value.x; assert.equal(at, MOVING.near.value.y); assert.equal(at, NEAR.high);
     const close = []; for (let k = 0; k < v.close.body.count; k++) { v.close.body.getMatrixAt(k, M); v.close.body.getColorAt(k, c); close.push([M.elements[12], M.elements[14], c.getHexString()]); }
     for (const q of cars) if (Math.hypot(q.x - eye.x, q.z - eye.z) < at) { seen++; assert.ok(close.some(([x, z, col]) => Math.abs(x - q.x) < 1e-3 && Math.abs(z - q.z) < 1e-3 && `#${col}` === q.colour), 'the near one stands where the plain one is hidden'); }
   }
-  assert.ok(seen > 300); const jam = Array.from({ length: 24 }, (_, i) => ({ ...cars[i], x: i % 6, z: i / 6 })); v.update(jam, () => 0, 0); assert.equal(v.near(jam, { x: 0, z: 0 }), 0, 'a jam bigger than fits stays plain'); assert.equal(v.close.body.count, CLOSE); handOver(MOVING, 0);
+  assert.ok(seen > 300); const jam = Array.from({ length: 24 }, (_, i) => ({ ...cars[i], x: i % 6, z: i / 6 })); v.update(jam, () => 0, 0); assert.equal(v.near({ x: 0, z: 0 }), 0, 'a jam bigger than fits stays plain'); assert.equal(v.close.body.count, CLOSE); handOver(MOVING, 0);
 });
 
 test('you see into them: every window is known as one, with seats behind it, level in the car and no wider than it', () => {
@@ -210,4 +211,17 @@ test('every window of every kind knows how far up it each corner is: no bars acr
     }
   }
   assert.equal(trunk, 4, 'the SUV has one on each side');
+});
+
+test('in a replay the cars stand still and only the camera flies: every car it comes near has its body, once, in its colour, and a bus has only its own', () => {
+  const kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }), v = new TrafficView({ ...kit.moving, max: 24 }); v.wear({ ...kit.near(MOVING.near), reach: NEAR.high }); v.bus = null;
+  const cars = Array.from({ length: 12 }, (_, i) => ({ x: i * 24, z: (i % 2) * 6, y: 0, dx: 1, dz: 0, len: 4.6, wid: 1.8, h: 1.45, grow: 1, colour: i % 3 ? '#a02020' : '#2040a0', kind: 'sedan' })); v.update(cars, () => 0, 0);
+  // (a bus leaves its place among the cars empty: as update() writes it)
+  v.body.instanceMatrix.array.fill(0, 5 * 16, 5 * 16 + 12); let seen = 0; const C = v.close, want = new THREE.Color(), got = new THREE.Color();
+  for (let x = -40; x < 300; x += 2.5) {
+    const R = v.near({ x, y: 2, z: 12 }), bodies = new Map(); assert.equal(R, NEAR.high); for (let k = 0; k < C.body.count; k++) { const at = C.body.instanceMatrix.array[k * 16 + 12]; assert.ok(!bodies.has(at)); bodies.set(at, k); }
+    for (const [i, q] of cars.entries()) { const d = Math.hypot(q.x - x, q.z - 12); if (i === 5) { assert.ok(!bodies.has(q.x)); continue; } if (d > R) continue; assert.ok(bodies.has(q.x), `car ${i}, ${d.toFixed(0)} m from the camera, is only lamps`); C.body.getColorAt(bodies.get(q.x), got); assert.ok(Math.abs(got.r - want.setStyle(q.colour).r) < 1e-6); seen++; }
+  }
+  assert.ok(seen > 100, `${seen}`);
+  const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'); assert.match(src.slice(src.indexOf('\n  render() {')), /^[^]{0,2600}this\.traffic\.near\(this\.camera\.position\)/, 'chosen when the picture is drawn');
 });

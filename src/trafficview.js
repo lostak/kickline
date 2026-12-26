@@ -43,13 +43,14 @@ export class TrafficView {
     const inst = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, CLOSE); m.count = 0; m.visible = false; m.frustumCulled = false; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; };
     this.close = { body: inst(body, paint), dark: inst(dark, trim), reach, names: [] }; return [this.close.body, this.close.dark];
   }
-  // after update(): how far out the plain ones are hidden. eye: the camera
-  near(cars, eye) {
-    const C = this.close, n = this.body.count, r2 = (C.reach + 1) ** 2; let k = 0;
-    for (let i = 0; i < n && k < CLOSE; i++) {
-      const q = cars[i]; if (q.bus || (q.x - eye.x) ** 2 + (q.z - eye.z) ** 2 > r2) continue;
-      const from = this.body.instanceMatrix.array.subarray(i * 16, i * 16 + 16); C.body.instanceMatrix.array.set(from, k * 16); C.dark.instanceMatrix.array.set(from, k * 16);
-      if (C.names[k] !== q.colour) { C.names[k] = q.colour; C.body.setColorAt(k, this.c.setStyle(q.colour)); C.body.instanceColor.needsUpdate = true; } k++;
+  // Right before each picture, with the camera where it takes it from: in a replay the cars stand still and only the
+  // camera moves, and a car that is new to its circle has no other body. How far out the plain ones are hidden.
+  near(eye) {
+    const C = this.close, n = this.body.count, A = this.body.instanceMatrix.array, r2 = (C.reach + 1) ** 2; let k = 0;
+    for (let i = 0, o = 0; i < n && k < CLOSE; i++, o += 16) {
+      if (!A[o + 5] || (A[o + 12] - eye.x) ** 2 + (A[o + 14] - eye.z) ** 2 > r2) continue;      // (no height: a bus, which has a body of its own)
+      const from = A.subarray(o, o + 16), colour = this.names[i]; C.body.instanceMatrix.array.set(from, k * 16); C.dark.instanceMatrix.array.set(from, k * 16);
+      if (C.names[k] !== colour) { C.names[k] = colour; C.body.setColorAt(k, this.c.setStyle(colour)); C.body.instanceColor.needsUpdate = true; } k++;
     }
     for (const m of [C.body, C.dark]) { m.count = k; m.visible = k > 0; m.instanceMatrix.needsUpdate = true; }
     // (more cars than fit: none of them hides, rather than leave one out)
