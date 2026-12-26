@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { frontYards, BED, YARDS } from '../src/gardens.js';
+import { frontYards, BED, REAR, YARDS } from '../src/gardens.js';
 import { KIT, CLEAR, PORCH, corners, dressSolids, stoopParts, porchParts, streetNear } from '../src/dressing.js';
 import { dressTiles } from '../src/dressview.js';
-import { FLAG, STOOP_H, buildingLook, planWalls, neighbours, streetSide } from '../src/facade.js';
+import { FLAG, STOOP_H, buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide } from '../src/facade.js';
+import { MANSARD } from '../src/trim.js';
 import { BUILT } from '../src/region.js';
 import { LANE } from '../src/people.js';
 import { createCity } from '../src/citystreets.js';
@@ -29,7 +30,7 @@ const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner', 'ballard
 test('every kind of place has its yards, and they turn up on real streets', () => {
   assert.deepEqual(Object.keys(YARDS).sort(), Object.keys(BUILT).sort());
   for (const y of Object.values(YARDS)) { let last = 0; for (const [k, s] of y.line) { assert.ok(KIT[k].yard && s > last && s <= 1); last = s; } }
-  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed').length; assert.ok(n > 60 && n <= 178, `${id}: ${n}`); }      // (flower beds are counted on their own)
+  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed' && !q.rear && !q.plain).length, plain = L.yards.filter((q) => q.plain); assert.ok(n > 60 && n <= 178, `${id}: ${n}`); assert.ok(plain.length <= 140 && plain.every((q) => q.t === 'path'), `${id}: ${plain.length}`); }      // (flower beds, the slabs at back doors and the paths of the houses further off are counted on their own)
   const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
   // no picket fences in Tokyo or Bristol, and porches only where houses have them
   for (const [id, L] of PLACES) assert.equal(L.yards.some((q) => q.t === 'porch'), !['deanlane', 'komazawa'].includes(id), id);
@@ -133,4 +134,33 @@ test('flower beds: against the wall of a house, clear of its doors and of everyt
   }
   assert.ok(all > 60, `${all} beds in six places`);
   assert.equal(dressSolids([{ t: 'bed', x: 0, z: 0, yaw: 0, w: 3, k: 0.4 }]).features.length, 0, 'you ride through one');
+});
+
+test('a slab at each back door, level and whole, and no flower bed in front of one', () => {
+  let slabs = 0, doors = 0;
+  for (const [id, L] of PLACES) {
+    const street = streetSide(L.roads), against = neighbours(L.buildings.filter((b) => !b.far)), mine = L.yards.filter((q) => q.rear), beds = L.yards.filter((q) => q.t === 'bed'); slabs += mine.length; assert.ok(mine.length <= 90, `${id}: ${mine.length}`);
+    const at = []; for (const b of L.buildings) { if (b.far) continue; const look = buildingLook(b, L.climate), g = L.world.base || (() => 0), y = floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, g); for (const q of planWalls(b, look, { blank: against(b), street, level: (x, z) => g(x, z) - y }).quads) if (q.flags & FLAG.back && q.flags & FLAG.ground) { const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), s = (q.door + 0.5 - q.u0) * q.bay / l; at.push({ x: q.a.x + (q.c.x - q.a.x) * s, z: q.a.z + (q.c.z - q.a.z) * s, nx: q.nx, nz: q.nz }); } }
+    doors += at.length;
+    for (const q of mine) { const d = at.find((o) => Math.hypot(o.x + o.nx * 0.58 - q.x, o.z + o.nz * 0.58 - q.z) < 1e-6); assert.ok(d, `${id}: a slab without a door`); assert.ok(Math.sin(q.yaw) * d.nx + Math.cos(q.yaw) * d.nz > 0.999); }
+    for (const d of at) for (const q of beds) assert.ok(!inRing({ x: d.x + d.nx * 0.3, z: d.z + d.nz * 0.3 }, corners(q)), `${id}: a bed in front of a back door`);
+  }
+  assert.ok(slabs > 60 && doors >= slabs, `${slabs} slabs, ${doors} doors`); console.log(slabs, 'slabs', doors, 'doors');
+});
+
+test('beside the way out at the back: bins at a house, a dumpster or pallets at the others; at the wall, on level ground, never in the door or its slab', () => {
+  const all = { bins: 0, dumpster: 0, pallets: 0 }; for (const [id, L] of PLACES) {
+    const street = streetSide(L.roads), against = neighbours(L.buildings.filter((b) => !b.far)), g = L.world.base || (() => 0), mine = L.items.filter((q) => q.back && q.t in all), slabs = L.items.filter((q) => q.rear); assert.ok(mine.length <= REAR.most); assert.equal(new Set(mine.map((q) => q.back)).size, mine.length, 'one to a building');
+    for (const q of mine) {
+      all[q.t]++; const b = L.buildings.find((v) => `r${v.id}` === q.back), look = buildingLook(b, L.climate), y = floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, g); assert.equal(q.t === 'bins', look.style === 'house', `${id}: ${q.t} at a ${look.style}`);
+      const w = planWalls(b, look, { blank: against(b), street, level: (x, z) => g(x, z) - y }).quads.find((e) => e.flags & FLAG.back && e.flags & FLAG.ground), l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z), tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, door = (w.door + 0.5 - w.u0) * w.bay;
+      for (const p of corners(q)) { const m = (p.x - w.a.x) * tx + (p.z - w.a.z) * tz, o = (p.x - w.a.x) * w.nx + (p.z - w.a.z) * w.nz; assert.ok(m > 0.25 && m < l - 0.25 && o > 0.1 && o < REAR.wall + KIT[q.t].d + 0.01, `${id}: ${q.t} ${m} of ${l}, ${o} out`); assert.ok(Math.abs(m - door) > 0.9, `${id}: ${q.t} in the door`); assert.ok(Math.abs(g(p.x, p.z) - g(q.x, q.z)) < 0.08); for (const s of slabs) assert.ok(!inRing(p, corners(s)), `${id}: ${q.t} on a slab`); }
+    }
+  }
+  console.log(JSON.stringify(all)); assert.ok(all.bins > 15 && all.dumpster > 8 && all.pallets > 4, JSON.stringify(all));
+});
+
+test('bins and pallets are solid where they are drawn, and you can jump up on the pallets', () => {
+  const S = dressSolids([{ t: 'pallets', x: 0, z: 0, yaw: 0, k: 0.4 }, { t: 'bins', x: 6, z: 0, yaw: 0, k: 0.4 }]), w = new World([], { size: 40, extra: S.features }), h = (x, z) => +w.height(x, z).toFixed(3);
+  assert.deepEqual([h(-0.55, 0), h(0.6, 0), h(0.14, 0), h(-0.55, 0.7), h(6, 0), h(6.5, 0.2), h(6, 0.5)], [0.72, 0.62, 0, 0, 1.06, 1.06, 0]); assert.ok(S.rails.length > 0, 'an edge to grind');
 });

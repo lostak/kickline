@@ -17,7 +17,7 @@ const TOWNS = [12, 26, 44].map((n) => [n, buildNew(n)({}), townPlan(n)]), ALL = 
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const rim = (q) => { const C = corners(q); return C.flatMap((a, i) => { const b = C[(i + 1) % 4]; return [0, 0.25, 0.5, 0.75].map((k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k })); }); };
 const cross = (P, Q) => { const axes = [P, Q].flatMap((R) => [0, 1].map((i) => ({ x: R[i + 1].x - R[i].x, z: R[i + 1].z - R[i].z }))); return axes.every((a) => { const s = [P, Q].map((R) => R.map((p) => p.x * a.x + p.z * a.z)); return Math.min(...s[0]) < Math.max(...s[1]) - 1e-6 && Math.min(...s[1]) < Math.max(...s[0]) - 1e-6; }); };
-const YARD = new Set(['fence', 'shed', 'wash']), of = (L) => L.dressing.filter((q) => YARD.has(q.t));
+const YARD = new Set(['fence', 'shed', 'wash']), of = (L) => L.dressing.filter((q) => YARD.has(q.t) && !q.back);      // (back: what stands on a green, towngreens.js)
 
 test('towns have them, with sheds and washing, and every kind of place says how many', () => {
   for (const k of Object.keys(YARDS)) assert.ok(FENCED[k] > 0 && FENCED[k] <= 1, k);
@@ -25,7 +25,7 @@ test('towns have them, with sheds and washing, and every kind of place says how 
 });
 test('never in a street, on the walk, in a house, across a path, a plaza, a ramp or another thing', () => {
   for (const [n, L, P] of ALL) {
-    const near = streetNear(L.roads), rest = L.dressing.filter((q) => !YARD.has(q.t)), Y = of(L);
+    const near = streetNear(L.roads), Y = of(L), rest = L.dressing.filter((q) => !Y.includes(q));
     for (const q of Y) for (const p of rim(q)) {
       const e = near(p.x, p.z); assert.ok(!e || e.d - e.r.hw > LANE + CLEAR, `${n}: ${q.t} ${e && (e.d - e.r.hw)} m from the curb`);
       for (const b of L.buildings) if (!(b.h0 > 0) && Math.abs(b.pts[0].x - p.x) < 60 && Math.abs(b.pts[0].z - p.z) < 60) assert.ok(!inRing(p, b.pts), `${n}: ${q.t} in a house`);

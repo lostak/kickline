@@ -11,6 +11,7 @@ export const CURB_H = 0.14;
 export const SIDEWALK_W = 2.2;     // curb face to the back of the sidewalk, metres
 export const RAMP_LIP = 0.02;      // a curb ramp's lip above the street
 export const FLARE = 0.9;          // its sides come down over this much, where the sidewalk goes on beside it
+const BEND_MOST = 9;               // m: the longest stretch of short bits a sidewalk is carried across
 const LIMITS = { curb: 2500, ledge: 600, bench: 300, rail: 400 };
 
 export function roadHalfWidth(t) {
@@ -58,9 +59,9 @@ function segDist(p, a, b) {
  * inPark(x,z): true inside the park footprint; radius: half-size of the playable area.
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
-export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false }) {
+export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [] }) {
   const features = [], rails = [], solids = [];
-  const count = { curb: 0, sidewalk: 0, ramp: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { bend: 0, curb: 0, sidewalk: 0, ramp: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -104,19 +105,19 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   // Where crossings meet the sidewalks: curb ramps there (roll from the street onto the sidewalk)
   const spans = crossingSpans(roads, junctions(roads));
   // Driveways: houses beside a street get a sloped curb cut (an apron) in front of them
-  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4);
+  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4, ways);
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
   for (const ri of order) {
-    const r = roads[ri]; r.gutter = { left: [], right: [] };
+    const r = roads[ri], ends = new Map(), long = []; r.gutter = { left: [], right: [] };      // ends: the pieces that reach the end of their straight, by straight, side and end; long: m to where each straight starts
     let segS = 0;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
       const L = Math.hypot(b.x - a.x, b.z - a.z);
       const sAt = segS;
-      segS += L;
+      segS += L; long.push(sAt);
       if (L < 3) continue;
       for (const side of [-1, 1]) {
         // walk the segment in 3 m pieces; each piece gets a sidewalk, a bare curb or nothing,
@@ -154,10 +155,12 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
               solids.push({ pts: pad, h: lo, hs: (side > 0 ? [lo, lo, lo + k, lo + k] : [lo + k, lo + k, lo, lo]).map((v) => v + 0.008), kind: 'tactile' });
             }
             count.curb++; if (drive) count.driveway++; else count.ramp++;
+            for (const e of [0, 1]) if (Math.abs(run[e] - e * L) < 0.01) ends.set(`${i}:${side}:${e}`, -SIDEWALK_W);      // (minus: a ramp)
             run = null;
             return;
           }
-          if (run && run[1] - run[0] >= 2.5 && count.curb < LIMITS.curb) {
+          // (a short bit is left out, unless the sidewalk may go on round a bend at one end of it)
+          if (run && run[1] - run[0] >= ((run[0] < 0.01 && i > 0) || (run[1] > L - 0.01 && i < r.pts.length - 2) ? 1.4 : 2.5) && count.curb < LIMITS.curb) {
             const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
             const p1 = { x: a.x + dx * run[1] / L, z: a.z + dz * run[1] / L };
             const wide = run[2] === 2, w = wide ? SIDEWALK_W : 0.3;
@@ -167,6 +170,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             solid(pts, CURB_H, wide ? 'sidewalk' : 'curb', { kind: 'curb', hidden: true, pts: [[e0.x, yAt(e0, CURB_H), e0.z], [e1.x, yAt(e1, CURB_H), e1.z]] }, lay());
             count.curb++;
             if (wide) count.sidewalk++;
+            for (const e of [0, 1]) if (Math.abs(run[e] - e * L) < 0.01) ends.set(`${i}:${side}:${e}`, w);
           }
           run = null;
         };
@@ -176,8 +180,11 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           return inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
         });
         let was = 0;                             // the kind of the piece before
-        for (let k = 0; k < n; k++) {
-          const s0 = (k / n) * L, s1 = ((k + 1) / n) * L;
+        // (a parking lot's drive has its own two cuts, so its apron is as wide as it is and lies where it does)
+        let marks = Array.from({ length: n + 1 }, (_, k) => (k / n) * L);
+        for (const [c0, c1, sd, exact] of cuts[ri]) if (exact && sd === side && c0 - sAt > 1 && c1 - sAt < L - 1) marks = [...marks.filter((m) => m < 0.01 || m > L - 0.01 || m < c0 - sAt - 0.8 || m > c1 - sAt + 0.8), c0 - sAt, c1 - sAt].sort((p, q) => p - q);
+        for (let k = 0; k < marks.length - 1; k++) {
+          const s0 = marks[k], s1 = marks[k + 1];
           let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
           if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
           // a sidewalk piece that a crossing lands on becomes a curb ramp
@@ -189,6 +196,26 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           was = st;
         }
         flush();
+      }
+    }
+    // round the outside of a bend: wedges from the end of one straight's piece to the start of the next one's, past the short bits between them, that get none of their own
+    long.push(segS); for (const side of [-1, 1]) for (let i = 0; i < r.pts.length - 2; i++) {
+      const one = ends.get(`${i}:${side}:1`); if (!one) continue; const w = Math.abs(one); let j = i + 1; while (j < r.pts.length - 2 && long[j + 1] - long[j] < 3) j++;
+      const two = ends.get(`${j}:${side}:0`); if (!two || Math.abs(two) !== w || (one < 0 && two < 0) || long[j] - long[i + 1] > BEND_MOST) continue;
+      const way = (k) => { const a = r.pts[k], b = r.pts[k + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { dx: (b.x - a.x) / l, dz: (b.z - a.z) / l }; }, at = (v, d, o) => ({ x: r.pts[v].x - d.dz * side * o, z: r.pts[v].z + d.dx * side * o });
+      // (a sharp turn in more than one, so its rim is round)
+      const row = [[i + 1, way(i)]], turn = (v, to) => { const from = row[row.length - 1][1], t = Math.atan2(from.dx * to.dz - from.dz * to.dx, from.dx * to.dx + from.dz * to.dz), m = Math.ceil(Math.abs(t) / 0.4); for (let q = 1; q < m; q++) { const c = Math.cos(t * q / m), z = Math.sin(t * q / m); row.push([v, { dx: from.dx * c - from.dz * z, dz: from.dx * z + from.dz * c }]); } row.push([v, to]); };
+      for (let k = i + 1; k < j; k++) { turn(k, way(k)); row.push([k + 1, way(k)]); } turn(j, way(j));
+      const pieces = []; for (let k = 1; k < row.length; k++) {
+        const [v0, d0] = row[k - 1], [v1, d1] = row[k], P = at(v0, d0, r.hw), Q = at(v1, d1, r.hw), P2 = at(v0, d0, r.hw + w), Q2 = at(v1, d1, r.hw + w), f = (A, B) => Math.min((B.x - A.x) * d0.dx + (B.z - A.z) * d0.dz, (B.x - A.x) * d1.dx + (B.z - A.z) * d1.dz);
+        if (Math.hypot(Q2.x - P2.x, Q2.z - P2.z) < 0.03) continue; if (f(P, Q) < -0.02 || f(P2, Q2) < 0) { pieces.length = 0; break; } pieces.push([P, Q, Q2, P2, v0, d0]);
+      }
+      // (all of it or nothing, and not where another street or the park is)
+      if (!pieces.length || pieces.some(([P, Q, Q2, P2]) => [[P, Q], [P2, Q2]].some(([A, B]) => { const m = { x: (A.x + B.x) / 2, z: (A.z + B.z) / 2 }; return !inside(m) || inPark(m.x, m.z) || onOtherRoad(m, ri); }))) continue;
+      const g = side < 0 ? r.gutter.left : r.gutter.right; if (long[j] - long[i + 1] > 0.02) g.push([long[i + 1], long[j]]);
+      for (const [P, Q, Q2, P2, v0, d0] of pieces) {
+        if (count.curb >= LIMITS.curb) break; const l = Math.hypot(Q.x - P.x, Q.z - P.z), d = l > 0.05 ? { dx: (Q.x - P.x) / l, dz: (Q.z - P.z) / l } : d0, edge = [P, Q].map((p) => [p.x - d.dz * side * 0.05, yAt(p, CURB_H), p.z + d.dx * side * 0.05]);
+        solid(side > 0 ? [P, Q, Q2, P2] : [P2, Q2, Q, P], CURB_H, w === SIDEWALK_W ? 'sidewalk' : 'curb', l > 0.4 ? { kind: 'curb', hidden: true, pts: edge } : null, { x: P.x, z: P.z, dx: d.dx, dz: d.dz, nx: -d.dz * side, nz: d.dx * side, s: long[v0] }); count.bend++;
       }
     }
   }
@@ -249,7 +276,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 // of the house, clear of the junction ramps. Returns per road [[s0, s1, side], ...] in arc length.
 const HOUSE = /^(house|detached|semidetached_house|terrace|bungalow|residential|garage|garages|yes)$/;
 export const DRIVEWAY_W = 3;
-export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true) {
+export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true, ways = []) {
   const cuts = roads.map(() => []);
   const segs = [];
   roads.forEach((r, ri) => {
@@ -260,7 +287,13 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
       acc += L;
     }
   });
-  if (!segs.length) return cuts;
+  // the drives of a made town's parking lots, first come: { pts, hw }, from the lot to the curb (townways.js)
+  for (const w of ways) {
+    const e = w.pts[w.pts.length - 1]; let best = null, acc = 0;
+    roads.forEach((r, ri) => { acc = 0; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), u = Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.z - a.z) * dz) / (L * L || 1))), d = Math.hypot(a.x + dx * u - e.x, a.z + dz * u - e.z) - r.hw; if (!best || d < best.d) best = { ri, d, s: acc + L * u, side: Math.sign(-dz * (e.x - a.x) + dx * (e.z - a.z)) || 1 }; acc += L; } });
+    if (best && best.d < SIDEWALK_W + 1 && !spans[best.ri].some((q) => Math.min(q[1], best.s + w.hw) > Math.max(q[0], best.s - w.hw))) cuts[best.ri].push([best.s - w.hw, best.s + w.hw, best.side, true]);
+  }
+  if (!segs.length || ways.length) return cuts;      // (such a town says where each house's drive is)
   for (const el of around) {
     const t = el.tags || {};
     if (el.type !== 'way' || !t.building || !HOUSE.test(t.building)) continue;

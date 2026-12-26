@@ -11,6 +11,9 @@ import { SIDEWALK_W } from './streets.js';
 import { wash, washWide, box, wedge } from './world.js';
 import { hash, rect, sheet } from './hilltown.js';
 import { collapse, turns } from './wfc.js';
+import { farWoods, fieldsOf } from './farwoods.js';
+import { bigThing, townGreens, onIt } from './towngreens.js';
+import { townWays, homeDrives, garages, GARAGE, lotCars, bays, nearWay, LOT } from './townways.js';
 
 export const NEW = { n: 13, cell: 46, radius: 298, park: { x: 21, z: 17 }, street: 8, avenue: 13, ditch: { half: 2.6, R: 3.2, D: 4.6 }, far: 1300 };
 /** Which town it is on a day (UTC, so that it changes for everybody at once), counted like the daily session */
@@ -89,6 +92,23 @@ export function ditchRace(plan, rnd = Math.random) {
 }
 
 const plans = new Map();
+// Where a street turns a corner it bends: two runs that end in the same place, with no third one there, are one street with a round corner in it
+export const BEND = { r: 9, steps: 4 };      // m from the middle of the round to the middle of the street; pieces it is made of
+export function bendStreets(roads) {
+  const key = (p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`, at = new Map(); for (const q of roads) for (const p of q.pts) at.set(key(p), [...(at.get(key(p)) || []), q]);
+  const left = new Set(roads), out = [], turns = (p, q) => { const l = at.get(key(p)); if (l.length !== 2) return null; const o = l[0] === q ? l[1] : l[0]; return o !== q && left.has(o) && o.width === q.width && [o.pts[0], o.pts.at(-1)].some((e) => key(e) === key(p)) ? o : null; };
+  for (const q of roads) {
+    if (!left.has(q)) continue; left.delete(q); let pts = [...q.pts];
+    for (const head of [false, true]) { if (head) pts.reverse(); for (let last = q, o; (o = turns(pts.at(-1), last)); last = o) { left.delete(o); const more = key(o.pts[0]) === key(pts.at(-1)) ? o.pts : [...o.pts].reverse(); pts = [...pts, ...more.slice(1)]; } if (head) pts.reverse(); }
+    const round = [pts[0]]; for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], p = pts[i], b = pts[i + 1], la = Math.hypot(a.x - p.x, a.z - p.z), lb = Math.hypot(b.x - p.x, b.z - p.z), u = { x: (a.x - p.x) / la, z: (a.z - p.z) / la }, v = { x: (b.x - p.x) / lb, z: (b.z - p.z) / lb }; if (Math.abs(u.x * v.x + u.z * v.z) > 0.5) { round.push(p); continue; }
+      const R = Math.min(BEND.r, la * 0.48, lb * 0.48), c = { x: p.x + (u.x + v.x) * R, z: p.z + (u.z + v.z) * R }; for (let k = 0; k <= BEND.steps; k++) { const t = k / BEND.steps * Math.PI / 2; round.push({ x: c.x - v.x * R * Math.cos(t) - u.x * R * Math.sin(t), z: c.z - v.z * R * Math.cos(t) - u.z * R * Math.sin(t) }); }
+    }
+    round.push(pts.at(-1)); out.push({ ...q, pts: round });
+  }
+  return out;
+}
+
 /** Town number n as map elements in meters, and what there is to skate in its squares */
 export function townPlan(n) {
   if (plans.has(n)) return plans.get(n);
@@ -111,7 +131,9 @@ export function townPlan(n) {
     close();
   }
   const segs = [...roads, ...bridges].flatMap((q) => q.pts.slice(1).map((b, i) => ({ a: q.pts[i], b, w: q.width / 2, main: q.width >= NEW.avenue, bridge: bridges.includes(q) }))), taken = [];
-  const toRoad = (x, z) => { let d = Infinity; for (const s of segs) { const ex = s.b.x - s.a.x, ez = s.b.z - s.a.z, t = Math.max(0, Math.min(1, ((x - s.a.x) * ex + (z - s.a.z) * ez) / (ex * ex + ez * ez))); d = Math.min(d, Math.hypot(x - s.a.x - ex * t, z - s.a.z - ez * t) - s.w); } return d; };
+  // (every street runs along x or z, so how far it is to one is how far it is to a box)
+  const lines = segs.map((q) => [Math.min(q.a.x, q.b.x), Math.max(q.a.x, q.b.x), Math.min(q.a.z, q.b.z), Math.max(q.a.z, q.b.z), q.w]);
+  const toRoad = (x, z) => { let d = Infinity; for (const q of lines) { const u = x < q[0] ? q[0] - x : x > q[1] ? x - q[1] : 0, v = z < q[2] ? q[2] - z : z > q[3] ? z - q[3] : 0, e = (u === 0 ? v : v === 0 ? u : Math.sqrt(u * u + v * v)) - q[4]; if (e < d) d = e; } return d; };
   const inPark = (x, z, m) => Math.abs(x) < NEW.park.x + m && Math.abs(z) < NEW.park.z + m;
   const free = (x0, x1, z0, z1, m) => {
     for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) if (Math.hypot(x, z) > R - 14) return false;
@@ -122,7 +144,7 @@ export function townPlan(n) {
   // the squares first: what stands in the open blocks
   const works = Math.floor(r() * 4);      // (one side of town is where the work is)
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const t = at(i, j), x = mid(i), z = mid(j), kind = lost.has(j * N + i) ? 'green' : t.kind; if (!OPEN.has(kind) || Math.hypot(x, z) > R - 36) continue; squares.push({ i, j, x, z, kind });
+    const t = at(i, j), x = mid(i), z = mid(j), kind = lost.has(j * N + i) ? 'green' : t.kind; if (!OPEN.has(kind) || Math.hypot(x, z) > R - 36) continue; const sq = { i, j, x, z, kind }; squares.push(sq);
     if (kind === 'plaza') {
       // ledges, a flat rail, a pad to manual on and two banks, laid out one of four ways
       const turn = Math.floor(r() * 2), Q = (u, v, a, b, h, o = { grind: 'all' }) => { const [cx, cz, sx, sz] = turn ? [x + v, z + u, b, a] : [x + u, z + v, a, b]; boxes.push({ ...box(cx - sx / 2, cx + sx / 2, cz - sz / 2, cz + sz / 2, h, o), y0: 0 }); }, rail = (u, v, l, h) => rails.push({ kind: 'rail', pts: turn ? [[x + v, h, z + u - l / 2], [x + v, h, z + u + l / 2]] : [[x + u - l / 2, h, z + v], [x + u + l / 2, h, z + v]] });
@@ -130,8 +152,9 @@ export function townPlan(n) {
       for (const s of [-1, 1]) { const u = s * 14.5, [x0, x1, z0, z1] = turn ? [x - 4, x + 4, z + u - 1.8, z + u + 1.8] : [x + u - 1.8, x + u + 1.8, z - 4, z + 4]; ramps.push(wedge(x0, x1, z0, z1, turn ? 'z' : 'x', s > 0 ? 0 : 1.1, s > 0 ? 1.1 : 0)); }
       for (const [u, v] of [[-17, -17], [17, -17], [-17, 17], [17, 17]]) trees.push({ x: x + u, z: z + v, g: look.trees[1] });
     } else if (kind === 'tower') put(x - 11 - 3 * r(), x + 11 + 3 * r(), z - 9 - 3 * r(), z + 9 + 3 * r(), 17 + 3.2 * Math.floor(r() * 7), r() < 0.5 ? 'apartments' : 'office', pick(look.shop)); else if (kind === 'cars') put(x - 17, x + 2, z - 17, z - 5, 6 + 2 * r(), 'retail', pick(look.shop));
-    else { paths.push({ hw: 1.5, pts: [{ x: x - 19, z: z - 19 }, { x, z }, { x: x + 19, z: z + 19 }] }, { hw: 1.5, pts: [{ x: x + 19, z: z - 19 }, { x, z }, { x: x - 19, z: z + 19 }] }); for (let k = 0; k < 9; k++) { const a = r() * 6.283, d = 6 + 13 * r(), u = Math.cos(a) * d, v = Math.sin(a) * d; if (Math.abs(Math.abs(u) - Math.abs(v)) > 4) trees.push({ x: x + u, z: z + v, g: pick(look.trees) }); } }
+    else { sq.big = bigThing(sq, squares.filter((q) => q.kind === 'green').length + n); paths.push({ hw: 1.5, pts: [{ x: x - 19, z: z - 19 }, { x, z }, { x: x + 19, z: z + 19 }] }); if (sq.big.what !== 'hoop') paths.push({ hw: 1.5, pts: [{ x: x + 19, z: z - 19 }, { x, z }, { x: x - 19, z: z + 19 }] }); for (let k = 0; k < 9; k++) { const a = r() * 6.283, d = 6 + 13 * r(), u = Math.cos(a) * d, v = Math.sin(a) * d; if (Math.abs(Math.abs(u) - Math.abs(v)) > 4) trees.push({ x: x + u, z: z + v, g: pick(look.trees) }); } }
   }
+  const gaps = [];      // (beside each house: its drive)
   // then both sides of every street: shops on Main Street, sheds where the work is, houses
   const sheds = (x, z) => Math.floor(((Math.atan2(z, x) / (2 * Math.PI) + 1) % 1) * 4) === works && Math.hypot(x, z) > 150;
   for (const s of [...segs].sort((a, b) => b.main - a.main)) if (!s.bridge) for (const side of [-1, 1]) {
@@ -139,7 +162,7 @@ export function townPlan(n) {
     for (let v = a + 2; v < b - 6;) {
       const [cx, cz] = down ? [line, v] : [v, line], shop = s.main && Math.abs(v) < 190, work = !s.main && sheds(cx, cz), w = shop ? 8 + 5 * r() : work ? 16 + 6 * r() : 9.5 + 3.5 * r(), deep = shop ? 13 + 2 * r() : work ? 14 : 8.5 + 2 * r(), back = shop ? 0.1 : work ? 2.5 : 3 + 1.5 * r(), e = line + side * (s.w + SIDEWALK_W + back), f = e + side * deep, lo = Math.min(e, f), hi = Math.max(e, f), h = shop ? (Math.abs(v) < 90 && r() < 0.5 ? 12 + 3.2 * Math.floor(r() * 4) : 5 + 3.3 * Math.floor(r() * 2.6)) : work ? 6.5 + 2.5 * r() : r() < 0.55 ? 6 + 0.8 * r() : 3.8 + 0.7 * r(), W = shop ? w - 0.03 : w;
       const ok = (down ? (q) => put(lo, hi, v, v + W, ...q) : (q) => put(v, v + W, lo, hi, ...q))([h, shop ? 'retail' : work ? 'warehouse' : 'house', shop ? pick(look.shop) : work ? pick(['#b7b2a6', '#8d9a9c', '#a98f7a', '#9aa39a']) : pick(look.house), shop ? -0.05 : 3, shop || work ? {} : { 'roof:shape': r() < look.gable ? 'gabled' : 'flat' }]);
-      v += ok ? (shop ? w : w + 3.5 + 3 * r()) : 2.5;
+      const past = ok ? (shop ? w : w + 3.5 + 3 * r()) : 2.5; if (ok && !shop && !work) gaps.push({ down, line, side, w: s.w, at: v + w, gap: past - w, front: back }); v += past;
     }
   }
   // a low wall to grind along the ditch here and there, and trees: along the streets, and in the yards
@@ -147,13 +170,23 @@ export function townPlan(n) {
   for (const w of ditches) for (let k = 4; k < w.line.length - 5; k += 9) { const p = w.line[k], q = w.line[k + 1], L = Math.hypot(q.x - p.x, q.z - p.z), nx = -(q.z - p.z) / L, nz = (q.x - p.x) / L, s = r() < 0.5 ? 1 : -1, P = [p, q].map((v) => ({ x: v.x + nx * s * (wide + 1.6), z: v.z + nz * s * (wide + 1.6) })); if (P.every((v) => clear(v.x, v.z, 1) && toRoad(v.x, v.z) > 3)) walls.push({ pts: P, h: 0.45 }); }
   for (const s of segs) if (!s.bridge) { const L = Math.hypot(s.b.x - s.a.x, s.b.z - s.a.z), ex = (s.b.x - s.a.x) / L, ez = (s.b.z - s.a.z) / L; for (let d = 9; d < L - 9; d += 13) for (const k of [-1, 1]) if (r() < 0.62) { const x = s.a.x + ex * d - ez * k * (s.w + 1.1), z = s.a.z + ez * d + ex * k * (s.w + 1.1); if (toDitch(x, z) > 2.2 && segs.every((o) => o === s || Math.min(Math.hypot(o.a.x - x, o.a.z - z), Math.hypot(o.b.x - x, o.b.z - z)) > 8) && !inPark(x, z, 3)) trees.push({ x, z, g: look.trees[s.main ? 0 : 1], street: true }); } }
   for (let k = 0; k < 900 && trees.length < 420; k++) { const x = (r() - 0.5) * 2 * R, z = (r() - 0.5) * 2 * R; if (clear(x, z, 2.4) && toRoad(x, z) > 4 && !trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) trees.push({ x, z, g: pick(look.trees) }); }
-  const plan = { n, name, look, grid, roads, bridges, buildings, walls, trees, paths, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
+  // (a playground or a court has its corner of the green to itself)
+  const corners = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const t = here(i, j); if (t && (road(t.sides[0]) || road(t.sides[2])) && (road(t.sides[1]) || road(t.sides[3]))) corners.push({ x: mid(i), z: mid(j) }); }
+  const land = { squares, houses: taken, toRoad, toDitch, corners, shut: (x, z, m) => inPark(x, z, m + 3) || walls.some((w) => nearWay(w, x, z, m)) || squares.some((q) => q.kind !== 'green' && Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < 15) }, { walks, drives, gone } = townWays(land, (h) => buildings[h].tags.building !== 'retail'); for (const h of gone.sort((a, b) => b - a)) { buildings.splice(h, 1); taken.splice(h, 1); }
+  paths.push(...walks);
+  const homes = homeDrives({ gaps, houses: taken, toRoad, toDitch, corners, ways: [...walks, ...drives], n });
+  // a garage at the end of half the drives, in the colors of its house (after the houses, so those keep their numbers)
+  const lanes = [...walks, ...drives], allWays = [...lanes, ...homes];
+  const sheltered = garages({ homes, houses: taken.slice(), n, free: (x0, x1, z0, z1) => { if (x1 > -NEW.park.x - 4 && x0 < NEW.park.x + 4 && z1 > -NEW.park.z - 4 && z0 < NEW.park.z + 4) return false; for (const x of [x0, (x0 + x1) / 2, x1]) for (const z of [z0, (z0 + z1) / 2, z1]) if (toDitch(x, z) < 2.4 || toRoad(x, z) < SIDEWALK_W + 1 || lanes.some((w) => nearWay(w, x, z, w.hw + 0.6)) || walls.some((w) => nearWay(w, x, z, 0.8)) || squares.some((q) => Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < 20)) return false; return true; } });
+  for (const g of sheltered) { const h = buildings[g.house], pitched = h.tags['roof:shape'] === 'gabled' && g.pitched; buildings.push({ pts: rect(...g.box), h: pitched ? GARAGE.gable : GARAGE.h, tags: { building: 'garage', 'building:colour': h.tags['building:colour'], 'roof:shape': pitched ? 'gabled' : 'flat' } }); taken.push(g.box); }
+  const shade = trees.filter((t) => !squares.some((q) => (q.big && onIt(q.big, t.x, t.z, 1.6)) || (q.kind === 'cars' && Math.max(Math.abs(t.x - q.x), Math.abs(t.z - q.z)) < LOT.half + 0.8)) && !allWays.some((w) => nearWay(w, t.x, t.z, w.hw + 0.8)) && !sheltered.some(({ box: b }) => t.x > b[0] - 1.6 && t.x < b[1] + 1.6 && t.z > b[2] - 1.6 && t.z < b[3] + 1.6));
+  const plan = { sheltered, n, name, look, grid, roads, streets: bendStreets(roads), bridges, buildings, walls, trees: shade, paths, drives, homes, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
 }
 
 function elements(plan, frame) {
   let id = 8100000; const geo = (p) => frame.toGeo(p.x, p.z), way = (pts, tags) => ({ type: 'way', id: id++, tags, geometry: pts.map(geo) });
   return [
-    ...plan.roads.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width), surface: 'asphalt' })), ...plan.bridges.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width) })), ...plan.buildings.map((q) => way([...q.pts, q.pts[0]], { ...q.tags, height: String(q.h) })),
+    ...plan.streets.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width), surface: 'asphalt' })), ...plan.bridges.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width) })), ...plan.buildings.map((q) => way([...q.pts, q.pts[0]], { ...q.tags, height: String(q.h) })),
     ...plan.walls.map((q) => way(q.pts, { barrier: 'retaining_wall', height: String(q.h) })), ...plan.trees.map((q) => ({ type: 'node', id: id++, tags: { natural: 'tree', genus: q.g }, ...geo(q) })),
   ];
 }
@@ -161,27 +194,29 @@ function elements(plan, frame) {
 // Past the edge: the land rolls a little, with more houses, and hills behind them (madeland.js)
 const wave = (x, z) => Math.sin(x / 103 + 0.4) * Math.sin(z / 89) + 0.4 * Math.sin(x / 47 - z / 61);
 export const newFar = (x, z) => { const t = Math.max(0, Math.min(1, (Math.hypot(x, z) - NEW.radius) / 240)); return t * t * (3 - 2 * t) * 2.4 * wave(x, z); };
+// the roads that go on past the edge, as far as they are painted: [[a, b]]
+const roadsOut = (plan, R) => [[{ x: mid(plan.grid.column), z: -NEW.radius }, { x: mid(plan.grid.column), z: -R }], [{ x: mid(plan.grid.column), z: NEW.radius }, { x: mid(plan.grid.column), z: R }], ...plan.roads.flatMap((q) => [q.pts[0], q.pts.at(-1)].flatMap((p) => { const L = Math.hypot(p.x, p.z), down = Math.abs(q.pts[0].x - q.pts.at(-1).x) < 0.01; return L > NEW.radius - 8 && !(down && Math.abs(p.x - mid(plan.grid.column)) < 1) ? [[p, down ? { x: p.x, z: p.z + Math.sign(p.z) * (520 - L * 0.5) } : { x: p.x + Math.sign(p.x) * (520 - L * 0.5), z: p.z }]] : []; }))];
 function farHouses(plan, R) {
-  const r = rng(plan.n * 13 + 3), out = [], trees = []; let id = 8700000;
+  const r = rng(plan.n * 13 + 3), out = []; let id = 8700000;
   for (let i = 0; i < 1400 && out.length < 260; i++) { const a = r() * 6.283, d = NEW.radius + 22 + (R * 0.7 - NEW.radius) * Math.sqrt(r()) * r(), x = Math.round(Math.cos(a) * d / 23) * 23, z = Math.round(Math.sin(a) * d / 23) * 23, w = 9 + 4 * r(), l = 9 + 6 * r(), pts = rect(x - w / 2, x + w / 2, z - l / 2, z + l / 2); if (Math.hypot(x, z) + 16 > R || pts.some((p) => Math.hypot(p.x, p.z) < NEW.radius + 8) || Math.abs(x - mid(plan.grid.column)) < 16 || out.some((q) => Math.abs(q.cx - x) < 20 && Math.abs(q.cz - z) < 20)) continue; const h = 3.8 + 3.4 * Math.floor(r() * 2); const colour = plan.look.house[Math.floor(r() * plan.look.house.length)]; out.push({ id: id++, pts, h, h0: 0, own: true, colour, cx: x, cz: z, tags: { building: 'house', 'building:colour': colour, 'roof:shape': 'gabled', height: String(h) } }); }
-  return { buildings: out, trees };
+  const roads = roadsOut(plan, R); return { buildings: out, trees: farWoods({ n: plan.n, look: plan.look.id, near: NEW.radius, R, houses: out, fields: fieldsOf(plan.n, hash), roads }), roads };
 }
 
 // ---- the pictures of the ground ----
 const GREENS = ['rgba(86,104,52,.45)', 'rgba(118,126,70,.35)', 'rgba(70,92,46,.4)', 'rgba(134,128,82,.25)'];
 function paint(plan, canvas, n = 2048) {
   const half = NEW.radius + 12, S = sheet(half, n, canvas), { g, k, at, poly, line } = S; g.fillStyle = plan.look.ground; g.fillRect(0, 0, n, n); S.blobs(2400, 1.5, 8, GREENS, 7 + plan.n); S.blobs(2600, 0.3, 0.9, ['rgba(60,78,38,.4)', 'rgba(140,134,84,.35)'], 19 + plan.n);
-  for (const q of plan.squares) if (q.kind === 'plaza') { poly(rect(q.x - 20, q.x + 20, q.z - 20, q.z + 20), '#b3ada1'); g.strokeStyle = 'rgba(90,84,76,.35)'; g.lineWidth = 0.08 * k; for (let v = -20; v <= 20; v += 4) { line([{ x: q.x + v, z: q.z - 20 }, { x: q.x + v, z: q.z + 20 }], 0.1, 'rgba(90,84,76,.35)'); line([{ x: q.x - 20, z: q.z + v }, { x: q.x + 20, z: q.z + v }], 0.1, 'rgba(90,84,76,.35)'); } } else if (q.kind === 'cars') { poly(rect(q.x - 19, q.x + 19, q.z - 19, q.z + 19), '#5f5d5a'); for (let v = -17; v <= 17; v += 2.7) line([{ x: q.x + v, z: q.z + 10 }, { x: q.x + v, z: q.z + 15 }], 0.12, 'rgba(226,222,210,.8)'); } else if (q.kind === 'tower') poly(rect(q.x - 18, q.x + 18, q.z - 16, q.z + 16), '#a9a498');
+  for (const q of plan.squares) if (q.kind === 'plaza') { poly(rect(q.x - 20, q.x + 20, q.z - 20, q.z + 20), '#b3ada1'); g.strokeStyle = 'rgba(90,84,76,.35)'; g.lineWidth = 0.08 * k; for (let v = -20; v <= 20; v += 4) { line([{ x: q.x + v, z: q.z - 20 }, { x: q.x + v, z: q.z + 20 }], 0.1, 'rgba(90,84,76,.35)'); line([{ x: q.x - 20, z: q.z + v }, { x: q.x + 20, z: q.z + v }], 0.1, 'rgba(90,84,76,.35)'); } } else if (q.kind === 'cars') { poly(rect(q.x - 19, q.x + 19, q.z - 19, q.z + 19), '#5f5d5a'); for (const b of bays(q, plan.drives)) for (const s of [-1, 1]) line([{ x: b.x + s * LOT.bay / 2, z: b.z - LOT.long / 2 }, { x: b.x + s * LOT.bay / 2, z: b.z + LOT.long / 2 }], 0.12, 'rgba(226,222,210,.8)'); for (const w of plan.drives) if (w.square === q) line(w.pts, 2 * w.hw, '#5f5d5a'); } else if (q.kind === 'tower') poly(rect(q.x - 18, q.x + 18, q.z - 16, q.z + 16), '#a9a498');
   for (const f of plan.ditches) { line(f.line, 2 * (plan.wide + 1.2), '#a7a296'); line(f.line, 2 * (f.wide - 2.4), '#918a7e'); line(f.line, 2 * (f.half + 1.5), '#7c766c'); }
   poly(rect(-NEW.park.x - 3, NEW.park.x + 3, -NEW.park.z - 3, NEW.park.z + 3), '#b1aa9c');
-  for (const q of plan.paths) line(q.pts, 2 * q.hw, '#b7ac98'); for (const q of plan.roads) line(q.pts, q.width + 2 * SIDEWALK_W, '#aaa598'); for (const q of plan.roads) line(q.pts, q.width, '#53524f');
-  for (const b of plan.buildings) { const [p, , q] = b.pts, h = hash(p.z, p.x), house = b.tags.building === 'house'; if (house && h < 0.5) poly(rect(q.x, q.x + 2.6, p.z + 1, q.z - 1), '#a19786'); poly(b.pts, house ? ['#6d6660', '#7d7268', '#5f6163', '#84705e'][Math.floor(h * 4)] : ['#c9c4b8', '#aaa59b', '#b9b0a2', '#8f8c86'][Math.floor(h * 4)]); }
+  for (const q of plan.paths) line(q.pts, 2 * q.hw, '#b7ac98'); for (const q of plan.homes) line(q.pts, 2 * q.hw, hash(q.pts[0].x, q.pts[0].z) < 0.3 ? '#6b6864' : '#aea699'); for (const q of plan.streets) line(q.pts, q.width + 2 * SIDEWALK_W, '#aaa598'); for (const q of plan.streets) line(q.pts, q.width, '#53524f');
+  for (const b of plan.buildings) { const [p, , q] = b.pts, h = hash(p.z, p.x), house = b.tags.building === 'house'; poly(b.pts, house ? ['#6d6660', '#7d7268', '#5f6163', '#84705e'][Math.floor(h * 4)] : ['#c9c4b8', '#aaa59b', '#b9b0a2', '#8f8c86'][Math.floor(h * 4)]); }
   return S.imagery;
 }
 function paintFar(plan, far, canvas, R, n = 1024) {
   const S = sheet(R + 4, n, canvas), { g, poly, line } = S; g.fillStyle = plan.look.ground; g.fillRect(0, 0, n, n); S.blobs(1300, 12, 60, GREENS, 5 + plan.n);
-  for (let i = 0; i < 26; i++) { const a = hash(i, plan.n) * 6.283, d = 520 + 700 * hash(i, 3), x = Math.cos(a) * d, z = Math.sin(a) * d, w = 60 + 90 * hash(i, 9); poly(rect(x - w, x + w, z - w * 0.7, z + w * 0.7), ['rgba(150,142,84,.45)', 'rgba(96,116,56,.5)', 'rgba(172,158,104,.4)'][i % 3]); }      // (fields)
-  line([{ x: mid(plan.grid.column), z: -R }, { x: mid(plan.grid.column), z: R }], 12, '#5b5955'); for (const q of plan.roads) for (const p of [q.pts[0], q.pts.at(-1)]) if (Math.hypot(p.x, p.z) > NEW.radius - 8) { const L = Math.hypot(p.x, p.z), down = Math.abs(q.pts[0].x - q.pts.at(-1).x) < 0.01; line([p, down ? { x: p.x, z: p.z + Math.sign(p.z) * (520 - L * 0.5) } : { x: p.x + Math.sign(p.x) * (520 - L * 0.5), z: p.z }], 7, '#66635d'); }
+  for (const f of fieldsOf(plan.n, hash)) poly(rect(f.x - f.w, f.x + f.w, f.z - f.d, f.z + f.d), ['rgba(150,142,84,.45)', 'rgba(96,116,56,.5)', 'rgba(172,158,104,.4)'][f.i % 3]);
+  line([{ x: mid(plan.grid.column), z: -R }, { x: mid(plan.grid.column), z: R }], 12, '#5b5955'); for (const q of far.roads.slice(2)) line(q, 7, '#66635d');
   for (const b of far.buildings) { poly(rect(b.cx - 11, b.cx + 11, b.cz - 11, b.cz + 11), 'rgba(110,130,66,.6)'); poly(b.pts, '#7d7268'); }
   return S.imagery;
 }
@@ -191,12 +226,13 @@ export const SHARED = { green: 15, plaza: 21, cars: 20, tower: 21 };
 /** Town number n, in the shape loadPlace gives a real place (hilltown.js buildTown) */
 export const buildNew = (n) => ({ canvas = null, far = NEW.far, pixels = 2048 } = {}) => {
   const plan = townPlan(n), L = plan.look, frame = makeFrame(L.lat, L.lon, 0), geo = (p) => frame.toGeo(p.x, p.z), { x, z } = NEW.park, blurb = `Town number ${n}. A new one every day, the same for everybody: ditches, plazas and streets nobody has skated before.`;
-  const lvl = assembleLevel({ id: townId(n), name: plan.name, lat: L.lat, lon: L.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: plan.name, lit: 'yes' }, around: elements(plan, frame), terrain: null, lidar: null, radius: NEW.radius, carve: plan.ditches }), { world, spot } = lvl;
+  const lvl = assembleLevel({ id: townId(n), name: plan.name, lat: L.lat, lon: L.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: plan.name, lit: 'yes' }, around: elements(plan, frame), terrain: null, lidar: null, radius: NEW.radius, carve: plan.ditches, ways: [...plan.drives, ...plan.homes], parked: [...plan.squares.flatMap((q) => (q.kind === 'cars' ? lotCars(q, plan.drives, n) : [])), ...plan.homes.flatMap((q) => (q.car ? [q.car] : []))] }), { world, spot } = lvl;
   for (const f of [...plan.boxes, ...plan.ramps]) world.add(f); world.addRails(plan.rails); world.addRails(plan.boxes.flatMap((f) => (f.x1 - f.x0 > f.z1 - f.z0 ? [f.z0, f.z1].map((q) => ({ kind: 'ledge', pts: [[f.x0 + 0.08, f.h, q], [f.x1 - 0.08, f.h, q]] })) : [f.x0, f.x1].map((q) => ({ kind: 'ledge', pts: [[q, f.h, f.z0 + 0.08], [q, f.h, f.z1 - 0.08]] })))));
-  world.far = newFar; const dressing = lvl.dress([], plan.paths, plan.squares.map((q) => ({ x: q.x, z: q.z, r: SHARED[q.kind] || 21 }))); spot.kind = 'Town of the day'; spot.blurb = blurb;
+  for (const b of lvl.buildings) if (b.kind === 'garage') { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } const g = plan.sheltered.find(({ box: q }) => x > q[0] && x < q[1] && z > q[2] && z < q[3]); if (g) b.face = g.face; }      // (its door looks down its drive)
+  world.far = newFar; const dressing = lvl.dress([], [...plan.paths, ...plan.drives, ...plan.homes], plan.squares.map((q) => ({ x: q.x, z: q.z, r: SHARED[q.kind] || 21 })), (items) => townGreens(plan, { items, trees: lvl.trees, keep: [...lvl.lamps, ...lvl.cars].map((q) => ({ x: q.x, z: q.z, r: 2.6 })), ok: (x, z) => plan.toDitch(x, z) > 2.2 && Math.abs(world.height(x, z)) < 0.06 })); spot.kind = 'Town of the day'; spot.blurb = blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farHouses(plan, far);
   return {
     ...lvl, trees, signs: [], dressing, name: plan.name, notes: [blurb], imagery: canvas ? paint(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'none', clear: 1.3, course: { plan: () => ditchRace(plan), words: 'along the ditch, under the bridges' },
-    surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintFar(plan, out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
+    surround: { R: far, buildings: out.buildings, trees: out.trees, roads: out.roads, imagery: canvas ? paintFar(plan, out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 };

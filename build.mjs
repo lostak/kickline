@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync, readdirSync, st
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
+import { bare } from './scripts/bare.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 export const SDK_TAG = '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>';
@@ -24,9 +25,8 @@ export function portalHtml(html, portal = 'crazygames') {
   return html.replace('<link href="vendor/fonts/fonts.css" rel="stylesheet">', '<link href="vendor/fonts/fonts.css" rel="stylesheet">\n' + flag);
 }
 
-// Comments (a sixth of the game's code) stay here: the player's download has no use for them. Whole lines of them, notes over a
-// function, and what stands well clear of the end of a line of code (unless it holds a quote: then who knows where it ends).
-export const bare = (js) => js.replace(/^[ \t]*\/\/.*(?:\r?\n|$)/gm, '').replace(/^[ \t]*\/\*\*(?:(?!\*\/)[^`])*\*\/[ \t]*(?:\r?\n|$)/gm, '').replace(/([;{},)])[ \t]{2,}\/\/[^`'"\r\n]*$/gm, '$1');
+// Comments and the blanks lines start with (a fifth of the game's code) stay here: the player's download has no use for them
+export { bare };
 
 // The portal build: the same ES modules GitHub Pages serves (relative paths throughout), the vendored
 // libraries the game uses (three, supabase, fonts, the globe's MapLibre), and the featured parks'

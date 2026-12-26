@@ -42,7 +42,7 @@ import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky } from './sun.js';
-import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, gradeOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -69,11 +69,12 @@ import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
+import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL } from './curbstone.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
-import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -737,6 +738,8 @@ const NIGHT_SKY_GLSL = `
 
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
+// the green of a tree, by its kind and its number
+const leafColor = (col, kind, h) => (kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06) : col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09));
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
 const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
@@ -835,7 +838,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
     this.skyline = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -1294,7 +1297,7 @@ export class Scene3D {
   }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
   // how long a frame may work on what can wait, ms: more where frames take long anyway, or it would never arrive there
-  share() { const now = performance.now(), v = Math.min(10, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
+  share() { const now = performance.now(), v = Math.min(40, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
   growLand() {
     if (!this.landWork) { const key = this.landDue, M = landSpec(key), low = this.settings.quality === 'low', L = this.L, self = this; this.landWork = (function* () {
       const grids = yield* madeLand(key, low ? 2 : 1), base = self.world.far, flat = landOf(grids); if (!flat) return;
@@ -1380,8 +1383,8 @@ export class Scene3D {
       if (!up && !(b.h0 > 0)) this.solid.push({ pts: ring, top: roof });
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
       let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
-      const up0 = w.base && street && !b.far && !look.shopfront && !b.mural ? gradeOf(ring, roof - y0, street, w.base) : 0, gy = y0 + up0;
-      const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
+      const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0;
+      const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, plan.quads.filter((q) => !q.paint), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       else pushPlan(W, plan.quads, look, b.id);
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
@@ -1400,11 +1403,14 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
-      shopLedge(T, plan); entrances(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
-      if (!slope && !up && !b.ridden) for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) gear.push(q);
+      if (!slope && !up && !b.ridden) {
+        const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
+        if (!steep && !b.works && !(b.h0 > 0)) (this.roofsDue || (this.roofsDue = { at: 0, list: [], tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach })).list.push([b, look, plan, taken, roof]);
+      }
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
@@ -1521,16 +1527,16 @@ export class Scene3D {
       this.L.add(new THREE.Mesh(roofGeometry(P.roofs), roofMat));
     }
     if (S.trees && S.trees.length) {
-      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), byKind = { broad: [], palm: [], pine: [] };
-      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z); byKind[treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, street(p.x, p.z))].push([p, h]); } }
-      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 5), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
+      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (this.settings.quality === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [] };      // (round: broad ones too far off to see more than a ball)
+      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, street(p.x, p.z)); byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h]); } }
+      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-      const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.palm.length + byKind.pine.length); let ti = 0;
+      const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length); let ti = 0;
       if (trunk.count) this.L.add(trunk);
-      for (const [kind, list] of Object.entries(byKind)) {
-        if (!list.length) continue;
-        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : kind === 'pine' ? plain(pineGeometry(true)) : plain(new THREE.IcosahedronGeometry(1, 0)),
-          kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, color: kind === 'pine' ? 0x2f4a30 : 0x4a7436, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
+      for (const [group, list] of Object.entries(byKind)) {
+        if (!list.length) continue; const kind = group === 'round' ? 'broad' : group;
+        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : group === 'round' ? plain(new THREE.IcosahedronGeometry(1, 0)) : farCrown(kind),
+          kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
         list.forEach(([p, h], i) => {
           const k = p.k, y0 = gy(p.x, p.z);
           if (kind === 'broad') {
@@ -1541,7 +1547,7 @@ export class Scene3D {
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem / 2, p.z), q, new THREE.Vector3(0.7, sh.stem / 3, 0.7)); trunk.setMatrixAt(ti++, m);
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem, p.z), q, new THREE.Vector3(sh.w, sh.hh, sh.w)); crown.setMatrixAt(i, m);
           }
-          if (kind === 'palm') col.setHSL(0.26, 0.4, 0.32); else col.setHSL(0.27 + (k - 1) * 0.05, 0.45, (kind === 'pine' ? 0.4 : 0.28) + (k - 0.7) * 0.08);
+          leafColor(col, kind, h);      // (the green of the trees close by)
           crown.setColorAt(i, col);
         });
         this.L.add(crown);
@@ -1598,9 +1604,7 @@ export class Scene3D {
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);
       m.compose(new THREE.Vector3(t.x + top.x, y + top.y, t.z + top.z), qy, new THREE.Vector3(S.w, S.hh, S.w));
-      if (kind === 'palm') col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08);
-      else if (kind === 'pine') col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06);
-      else col.setHSL(0.24 + h[3] * 0.07, 0.34 + h[0] * 0.16, 0.2 + h[2] * 0.09);
+      leafColor(col, kind, h);
     }).receiveShadow = ring === 0;
     // the ones near you wear leaves: at once if those have been painted, else a little a frame once you are in (growLeaves)
     if (!SWAP[this.settings.quality]) return;
@@ -1638,7 +1642,7 @@ export class Scene3D {
   giveShade() {
     const geo = this.geoNow, w = this.world, q = this.settings.quality, A = this.ao; if (!geo || !A || !A.u) { this.shadeDue = false; return; }
     if (!this.shadeWork) { const sun = this.renderer.shadowMap.enabled ? null : this.sunOffset || null; this.shadeSun = sun && sun.clone(); this.shadeWork = shelter({ built: (x, z) => w.height(x, z), bare: (x, z) => (w.natural ? w.natural(x, z) : w.base ? w.base(x, z) : 0), half: w.size, n: SHELTER[q] || 512, trees: this.crowned || [], sun }); }
-    const end = performance.now() + (q === 'low' ? 3 : 4); let r; do r = this.shadeWork.next(); while (!r.done && performance.now() < end); if (!r.done) return;
+    const end = performance.now() + Math.max(q === 'low' ? 3 : 4, this.share()); let r; do r = this.shadeWork.next(); while (!r.done && performance.now() < end); if (!r.done) return;
     this.shadeWork = null; this.shadeDue = false; const o = r.value || this.shade.out;
     if (!this.shade) { const t = new THREE.DataTexture(o.data, o.n, o.n, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; this.shade = { out: o, tex: t, of: this.L }; A.u.uKAO.value = t; }
     this.shade.tex.needsUpdate = true;
@@ -2727,6 +2731,12 @@ export class Scene3D {
     if (!this.glare.ready) return; const w = this.world; this.sight.look((x, z) => w.height(x, z), this.camera.position, [d.x, d.y, d.z], dt); this.glare.at(this.camera, d, u.sunHue.value, k, this.sight);
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
+  // the lamps under the skylights and over the decks (rooflife.js); and which roofs are drawn in full
+  lightRoofs() {
+    const c = this.camera.position, D = (this.L && this.L.userData) || {}; for (const P of D.roofLife || []) { const b = P.g.boundingSphere, near = b.center.distanceTo(c) < b.radius + LIFE.near; P.near = near; }
+    const list = D.roofGlow; if (!list || !list.length) return; const v = this.dark ? 0 : WINDOW_GLOW.value; list[0].material.color.setScalar(Math.min(1, v / 1.4));
+    for (const m of list) { const b = m.geometry.boundingSphere; m.visible = v >= LIT.least && b.center.distanceTo(c) < b.radius + LIT.far; }
+  }
   hearths() {
     this.tendClouds(); this.tendSky();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
@@ -2740,6 +2750,25 @@ export class Scene3D {
       const list = fires(this.stacks, this.settings.quality), L = this.L; this.stacks = null; if (!list.length || !L) return;
       const v = new ChimneySmoke(list, FOLIAGE_TIME); this.compileLate([v.mesh]).then(() => { if (this.L !== L) return v.dispose(); L.add(v.mesh); this.smoke = v; });
     }
+    // what people have put on their roofs (rooflife.js), a few roofs a frame, then all of it at once
+    if (this.roofsDue && !(this.opening || (this.townSteps && this.townSteps.length))) {
+      const Q = this.roofsDue, L = this.L;
+      for (let n = 0; Q.at < Q.list.length && n < 12; Q.at++) {
+        const [b, look, plan, taken, roof] = Q.list[Q.at], q = lifeOn(b, look, plan, taken, Q.reach); n++; if (!q) continue; n += 3;
+        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) { Q.tiles.set(k, newTrim()); Q.far.set(k, newTrim()); } drawLife(Q.tiles.get(k), q, roof); drawFar(Q.far.get(k), q, roof); if (q.lit) { const G = Q.glow || (Q.glow = new Map()); if (!G.has(k)) G.set(k, newTrim()); drawGlow(G.get(k), q, roof); }
+      }
+      if (Q.at >= Q.list.length) {
+        this.roofsDue = null; const mat = trimMaterial(), pairs = [], all = [...Q.tiles].map(([k, T]) => {
+          // (in full, and behind it the few faces it is from far off: one mesh, of which one part or the other is drawn; its shadow is always that of the full one, also in the scene of its own shadowcache.js draws it in, so what is drawn of the shadows can stay)
+          const full = T.idx.length, F = Q.far.get(k), at = T.pos.length / 3; for (const n of ['pos', 'nor', 'col']) for (const v of F[n]) T[n].push(v); for (const i of F.idx) T.idx.push(i + at);
+          const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); const g = m.geometry, P = { g, near: true, set: () => { if (P.near) g.setDrawRange(0, full); else g.setDrawRange(full, F.idx.length); } }; P.set(); m.onBeforeShadow = () => g.setDrawRange(0, full); m.onBeforeRender = (_, scene) => { if (scene === this.scene) P.set(); else g.setDrawRange(0, full); }; pairs.push(P); lampAll(m); return m;
+        });
+        // (what shines there after dark: by day, and far off, it isn't drawn)
+        const gm = Q.glow && new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }), glow = gm ? [...Q.glow.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), gm); m.name = 'roofGlow'; m.geometry.computeBoundingSphere(); m.visible = false; return m; }) : []; all.push(...glow);
+        if (L && all.length) this.compileLate(all).then(() => { if (this.L !== L) return; L.add(...all); L.userData.roofGlow = glow; L.userData.roofLife = pairs; this.lightRoofs(); if (this.shadowCache) this.shadowCache.invalidate(); });
+      }
+    }
+    this.lightRoofs();
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);

@@ -12,7 +12,7 @@ import { createSkater, step, emptyInput } from '../src/physics.js';
 import { World } from '../src/world.js';
 
 const city = createCity(), { world: W, town: T, blocks } = city, D = T.dressing.filter((q) => !q.back), near = streetNear(T.roads);
-const BACK = ['picnic', 'grow', 'dumpster', 'swings', 'slide', 'hoop', 'court', 'chips'];      // (what stands behind the buildings, `back`: tests/courtyards)
+const BACK = ['picnic', 'grow', 'dumpster', 'bins', 'pallets', 'swings', 'slide', 'hoop', 'court', 'chips'];      // (what stands behind the buildings, `back`: tests/courtyards)
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const edgePts = (q) => { const C = corners(q); return C.flatMap((a, i) => { const b = C[(i + 1) % 4]; return [0, 0.25, 0.5, 0.75].map((k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k })); }); };
 const awayFromLine = (a, b, p) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); };

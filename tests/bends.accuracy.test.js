@@ -1,0 +1,41 @@
+// Streets that bend (src/streets.js, newtown.js bendStreets): the sidewalk goes on round the outside of a bend, no gap and no step, and a street that
+// turns a corner in a made town turns it in a round.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildStreets, SIDEWALK_W, CURB_H, roadHalfWidth } from '../src/streets.js';
+import { bendStreets, BEND, townPlan, buildNew } from '../src/newtown.js';
+import { makeFrame } from '../src/geo.js';
+import { World } from '../src/world.js';
+
+const F = makeFrame(40, -100, 0), street = (pts) => ({ type: 'way', id: 1, tags: { highway: 'residential', width: '8' }, geometry: pts.map(([x, z]) => F.toGeo(x, z)) });
+const make = (pts, more = {}) => { const S = buildStreets({ around: [street(pts)], frame: F, radius: 300, ...more }), W = new World([], { size: 300, extra: S.features }); return { ...S, W }; };
+const hw = roadHalfWidth({ highway: 'residential', width: '8' });
+// walks along `pts` at `off` from the middle (left -, right +), round the outside in small turns; returns the heights met
+const walk = (W, pts, off) => { const H = []; pts.slice(1).forEach((b, i) => { const a = pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), t = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let d = i ? 0 : 6; d < l - (i === pts.length - 2 ? 6 : 0); d += 0.4) H.push(W.height(a[0] + Math.cos(t) * d - Math.sin(t) * off, a[1] + Math.sin(t) * d + Math.cos(t) * off)); const c = pts[i + 2]; if (c) { let u = Math.atan2(c[1] - b[1], c[0] - b[0]) - t; u = Math.atan2(Math.sin(u), Math.cos(u)); if (u * off < 0) for (let k = 0; k <= 12; k++) H.push(W.height(b[0] - Math.sin(t + u * k / 12) * off * 0.995, b[1] + Math.cos(t + u * k / 12) * off * 0.995)); } }); return H; };
+
+test('the sidewalk goes round the outside of a bend, at one height', () => {
+  for (const turn of [0.2, -0.35, 0.6, -0.8]) {
+    const pts = [[-40, 0], [0, 0], [40 * Math.cos(turn), 40 * Math.sin(turn)]], out = turn > 0 ? -1 : 1, S = make(pts); assert.ok(S.count.bend >= 1, `turn ${turn}`);
+    for (const off of [hw + 0.3, hw + SIDEWALK_W / 2, hw + SIDEWALK_W - 0.3]) { const H = walk(S.W, pts, out * off); assert.ok(H.length > 100); assert.ok(H.every((h) => Math.abs(h - CURB_H) < 0.005), `turn ${turn}, ${off.toFixed(1)} m out: ${Math.min(...H)}`); }
+    // and the street itself stays free
+    assert.ok(walk(S.W, pts, out * (hw - 0.3)).every((h) => Math.abs(h) < 0.005));
+  }
+});
+test('it is carried over the short bits a bend is drawn with, and over no gap that is meant to be one', () => {
+  const arc = [[-40, 0], [0, 0], [2, 0.3], [3.9, 1], [5.6, 2.1], [35, 26]], S = make(arc); const H = walk(S.W, arc, -(hw + 1)); assert.ok(H.every((h) => Math.abs(h - CURB_H) < 0.005), `lowest ${Math.min(...H)}`);
+  assert.equal(make([[-40, 0], [0, 0], [40, 0]]).count.bend, 0, 'none on a straight'); assert.equal(make([[-40, 0], [0, 0], [30, 25]], { inPark: (x, z) => Math.hypot(x, z) < 12 }).count.bend, 0, 'none in the park');
+});
+test('two runs that meet become one street with a round corner; three do not', () => {
+  const q = (pts, width = 8) => ({ pts: pts.map(([x, z]) => ({ x, z })), width, name: 'Elder Street', tags: {} }), one = bendStreets([q([[-50, 0], [0, 0]]), q([[0, 0], [0, 60]])]); assert.equal(one.length, 1);
+  const p = one[0].pts, c = { x: -BEND.r, z: BEND.r }; assert.equal(p.length, BEND.steps + 3); assert.deepEqual([p[0], p.at(-1)], [{ x: -50, z: 0 }, { x: 0, z: 60 }]); for (const v of p.slice(1, -1)) assert.ok(Math.abs(Math.hypot(v.x - c.x, v.z - c.z) - BEND.r) < 1e-9);
+  assert.equal(bendStreets([q([[-50, 0], [0, 0]]), q([[0, 0], [0, 60]]), q([[0, 0], [50, 0]])]).length, 3); assert.equal(bendStreets([q([[-50, 0], [0, 0]]), q([[0, 0], [0, 60]], 13)]).length, 2, 'not a street into an avenue');
+  const ring = bendStreets([q([[0, 0], [50, 0]]), q([[50, 0], [50, 50]]), q([[50, 50], [0, 50]]), q([[0, 50], [0, 0]])]); assert.equal(ring.length, 1, 'a ring ends');
+});
+test('made towns: no street turns sharply, none is lost, and no house stands in one', () => {
+  for (const n of [22, 24, 26, 40]) {
+    const p = townPlan(n), len = (l) => l.reduce((s, q) => s + q.pts.slice(1).reduce((m, b, i) => m + Math.hypot(b.x - q.pts[i].x, b.z - q.pts[i].z), 0), 0); assert.ok(p.streets.length < p.roads.length && len(p.streets) > len(p.roads) * 0.95 && len(p.streets) <= len(p.roads) + 1e-6);
+    for (const q of p.streets) for (let i = 1; i < q.pts.length - 1; i++) { const [a, b, c] = q.pts.slice(i - 1, i + 2), t = Math.atan2(c.z - b.z, c.x - b.x) - Math.atan2(b.z - a.z, b.x - a.x); assert.ok(Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) < 0.45, `town ${n}: a sharp turn`); }
+    for (const q of p.streets) for (const v of q.pts) for (const h of p.buildings) { const X = h.pts.map((e) => e.x), Z = h.pts.map((e) => e.z); assert.ok(Math.hypot(Math.max(Math.min(...X) - v.x, 0, v.x - Math.max(...X)), Math.max(Math.min(...Z) - v.z, 0, v.z - Math.max(...Z))) > q.width / 2 + SIDEWALK_W, `town ${n}: a house in the way`); }
+    assert.ok(buildNew(n)({}).streetCount.bend > 10);
+  }
+});

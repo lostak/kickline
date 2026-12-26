@@ -107,6 +107,21 @@ export function entrances(T, plan, b = {}) {
   return count;
 }
 const STEEL = [0.17, 0.175, 0.185];
+// The small steel hood over the way out at the back. Returns how many.
+export const HOOD = { half: 0.78, out: 0.62, y: 2.42, drop: 0.12, thick: 0.05 };
+export function hoods(T, plan, b = {}) {
+  let count = 0; const { half: w, out, y, drop, thick } = HOOD;
+  for (const q of plan.quads) {
+    if (!(q.flags & FLAG.back) || !(q.flags & FLAG.ground) || q.flags & FLAG.blank || behindWorks(b, q)) continue;
+    const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, g = q.y0 - q.v0 * q.floor, m = (q.door + 0.5 - q.u0) * q.bay, at = (s, d, v) => [q.a.x + tx * s + q.nx * d, g + v, q.a.z + tz * s + q.nz * d], N = Math.hypot(drop, out);
+    if (m < w || m > l - w) continue;
+    quad(T, [at(m - w, out, y), at(m + w, out, y), at(m + w, 0, y + drop), at(m - w, 0, y + drop)], [q.nx * drop / N, out / N, q.nz * drop / N], STEEL); quad(T, [at(m - w, 0, y + drop - thick), at(m + w, 0, y + drop - thick), at(m + w, out, y - thick), at(m - w, out, y - thick)], [-q.nx * drop / N, -out / N, -q.nz * drop / N], [0.3, 0.3, 0.29]);
+    quad(T, [at(m - w, out, y - thick), at(m + w, out, y - thick), at(m + w, out, y), at(m - w, out, y)], [q.nx, 0, q.nz], STEEL);
+    for (const s of [-1, 1]) { const e = m + s * w, P = [at(e, 0, y - 0.22), at(e, out, y - thick), at(e, out, y), at(e, 0, y + drop)]; quad(T, s > 0 ? [P[1], P[0], P[3], P[2]] : P, [tx * s, 0, tz * s], STEEL); }
+    count++;
+  }
+  return count;
+}
 
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.55, 0.36, 0.06], [0.05, 0.05, 0.055], [0.40, 0.14, 0.04]], CREAM = [0.72, 0.68, 0.56];
 // Awnings over some of the shop windows, plain or striped, with a hanging edge. Returns how many.
@@ -216,7 +231,7 @@ export function chimneys(T, slope, b, climate = 'mixed') {
 }
 const stackCol = (b, t) => (t * 7) % 1 < 0.7 ? [0.26, 0.12, 0.08] : [0.40, 0.36, 0.30];
 // an upright box: half its width along (tx, tz), half its depth across; no underside
-function block(T, x, z, tx, tz, w, d, y0, y1, c) {
+export function block(T, x, z, tx, tz, w, d, y0, y1, c) {
   const at = (s, o, y) => [x + tx * s - tz * o, y, z + tz * s + tx * o];
   quad(T, [at(w, d, y0), at(w, -d, y0), at(w, -d, y1), at(w, d, y1)], [tx, 0, tz], c); quad(T, [at(-w, -d, y0), at(-w, d, y0), at(-w, d, y1), at(-w, -d, y1)], [-tx, 0, -tz], c);
   quad(T, [at(-w, d, y0), at(w, d, y0), at(w, d, y1), at(-w, d, y1)], [-tz, 0, tx], c); quad(T, [at(w, -d, y0), at(-w, -d, y0), at(-w, -d, y1), at(w, -d, y1)], [tz, 0, -tx], c);
