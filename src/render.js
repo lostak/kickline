@@ -69,7 +69,7 @@ import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
-import { LIFE, lifeOn, drawLife, drawGlow } from './rooflife.js';
+import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL } from './curbstone.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
@@ -1409,7 +1409,7 @@ export class Scene3D {
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
         const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
-        if (!steep && !b.works && !(b.h0 > 0)) (this.roofsDue || (this.roofsDue = { at: 0, list: [], tiles: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach })).list.push([b, look, plan, taken, roof]);
+        if (!steep && !b.works && !(b.h0 > 0)) (this.roofsDue || (this.roofsDue = { at: 0, list: [], tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach })).list.push([b, look, plan, taken, roof]);
       }
     }
     // the upper storeys of the tall towers, set back from the ones below
@@ -2731,6 +2731,12 @@ export class Scene3D {
     if (!this.glare.ready) return; const w = this.world; this.sight.look((x, z) => w.height(x, z), this.camera.position, [d.x, d.y, d.z], dt); this.glare.at(this.camera, d, u.sunHue.value, k, this.sight);
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
+  // the lamps under the skylights and over the decks (rooflife.js); and which roofs are drawn in full
+  lightRoofs() {
+    const c = this.camera.position, D = (this.L && this.L.userData) || {}; for (const [m, far] of D.roofLife || []) { const b = m.geometry.boundingSphere, near = b.center.distanceTo(c) < b.radius + LIFE.near; if (near !== m.visible) { m.visible = near; far.visible = !near; if (this.shadowCache) this.shadowCache.invalidate(); } }
+    const list = D.roofGlow; if (!list || !list.length) return; const v = this.dark ? 0 : WINDOW_GLOW.value; list[0].material.color.setScalar(Math.min(1, v / 1.4));
+    for (const m of list) { const b = m.geometry.boundingSphere; m.visible = v >= LIT.least && b.center.distanceTo(c) < b.radius + LIT.far; }
+  }
   hearths() {
     this.tendClouds(); this.tendSky();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
@@ -2749,14 +2755,17 @@ export class Scene3D {
       const Q = this.roofsDue, L = this.L;
       for (let n = 0; Q.at < Q.list.length && n < 12; Q.at++) {
         const [b, look, plan, taken, roof] = Q.list[Q.at], q = lifeOn(b, look, plan, taken, Q.reach); n++; if (!q) continue; n += 3;
-        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) Q.tiles.set(k, newTrim()); drawLife(Q.tiles.get(k), q, roof); drawGlow(Q.glow || (Q.glow = newTrim()), q, roof);
+        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) { Q.tiles.set(k, newTrim()); Q.far.set(k, newTrim()); } drawLife(Q.tiles.get(k), q, roof); drawFar(Q.far.get(k), q, roof); if (q.lit) { const G = Q.glow || (Q.glow = new Map()); if (!G.has(k)) G.set(k, newTrim()); drawGlow(G.get(k), q, roof); }
       }
       if (Q.at >= Q.list.length) {
-        this.roofsDue = null; const mat = trimMaterial(), all = [...Q.tiles.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; lampAll(m); return m; });
-        if (Q.glow && Q.glow.idx.length) { const m = new THREE.Mesh(trimGeometry(Q.glow), new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false })); m.name = 'roofGlow'; m.onBeforeRender = () => m.material.color.setScalar(this.dark ? 0 : Math.min(1, WINDOW_GLOW.value / 1.4)); all.push(m); }
-        if (L && all.length) this.compileLate(all).then(() => { if (this.L !== L) return; L.add(...all); if (this.shadowCache) this.shadowCache.invalidate(); });
+        this.roofsDue = null; const mat = trimMaterial(), all = [...Q.tiles.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); lampAll(m); return m; });
+        const plain = [...Q.far.values()].map((T, i) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLifeFar'; m.receiveShadow = true; m.visible = false; lampAll(m); return m; }), pairs = all.map((m, i) => [m, plain[i]]); all.push(...plain);
+        // (what shines there after dark: by day, and far off, it isn't drawn)
+        const gm = Q.glow && new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }), glow = gm ? [...Q.glow.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), gm); m.name = 'roofGlow'; m.geometry.computeBoundingSphere(); m.visible = false; return m; }) : []; all.push(...glow);
+        if (L && all.length) this.compileLate(all).then(() => { if (this.L !== L) return; L.add(...all); L.userData.roofGlow = glow; L.userData.roofLife = pairs; this.lightRoofs(); if (this.shadowCache) this.shadowCache.invalidate(); });
       }
     }
+    this.lightRoofs();
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);

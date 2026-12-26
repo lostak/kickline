@@ -6,12 +6,12 @@
 import { pick, ROW } from './facade.js';
 import { quad, block, clearOf } from './trim.js';
 
-export const LIFE = { tile: 130, reach: 170, city: 270, least: 62, high: [4.5, 46], edge: 1.0, apart: 0.5 };      // m: a mesh covers this much (render.js); from the middle of the place; m2 of roof; how high a building; kept free along the wall, and round a machine
+export const LIFE = { tile: 90, near: 40, reach: 170, city: 270, least: 62, high: [4.5, 46], edge: 1.0, apart: 0.5 };      // m: a mesh covers this much (render.js); every bar and board is drawn this near (from the edge of its mesh), else drawFar's few faces; from the middle of the place; m2 of roof; how high a building; kept free along the wall, and round a machine
 export const PANEL = { w: 1.05, l: 1.7, gap: 0.05, tilt: 0.42, foot: 0.22, aisle: 1.0 };              // m; tilt: radians (24 degrees)
 export const SKYLIGHT = { w: 2.6, d: 1.5, curb: 0.28, rise: 0.55, step: 3.5 };
 export const DECK = { rail: 1.02, lift: 0.14, plank: 0.3 };
 export const STRING = { on: 0.7, mid: 2.46, end: 2.2, sag: 0.16, steps: 6, bulbs: 5 };                // lights on a string over a deck: on so many of them; from the parasol's tip down to the four corner posts, above the boards; how far it hangs
-export const LIT = { on: 0.65, warm: [1, 0.66, 0.33], cool: [0.6, 0.72, 0.8], bulb: [1, 0.42, 0.1], spill: 0.9 };              // skylights with a lamp on under them; m: how far their light falls on the roof
+export const LIT = { on: 0.65, warm: [1, 0.66, 0.33], cool: [0.6, 0.72, 0.8], bulb: [1, 0.42, 0.1], spill: 0.9, least: 0.15, far: 150 };              // skylights with a lamp on under them; m: how far their light falls on the roof; drawn once the windows glow this much, and this near (m, from the edge of its mesh)
 
 const share = (b, look) => (look.style === 'industrial' || look.row === ROW.factory ? [0.3, 0.72, 0.72] : look.kind === 'office' || look.kind === 'civic' ? [0.36, 0.46, 0.6] : [0.18, 0.3, 0.62]);      // solar, then skylights, then decks: each up to its number
 export const areaOf = (ring) => Math.abs(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
@@ -105,9 +105,24 @@ export function drawGlow(T, q, roof) {
     const c = LIT.warm, W = q.w - 0.12, D = q.d - 0.12, y = DECK.lift + 0.03;
     for (const line of strings(q)) for (let i = 1; i <= STRING.bulbs; i++) {
       const u = (i / (STRING.bulbs + 0.6)) * (line.length - 1), j = Math.floor(u), f = u - j, [a, b] = [line[j], line[j + 1]], [s, o, h] = a.map((v, m) => v + (b[m] - v) * f), r = 0.055, m = h - 0.07;
-      const ring = [[r, 0], [0, r], [-r, 0], [0, -r]]; for (let n = 0; n < 4; n++) { const [a0, a1] = ring[n], [b0, b1] = ring[(n + 1) % 4]; tri(T, [P(s + b0, o + b1, m), P(s + a0, o + a1, m), P(s, o, m + r)], up, LIT.bulb); tri(T, [P(s + a0, o + a1, m), P(s + b0, o + b1, m), P(s, o, m - r)], up, LIT.bulb); }
+      for (const [a, b] of [[r, 0], [0, r]]) quad(T, [P(s - a, o - b, m), P(s, o, m - r * 1.3), P(s + a, o + b, m), P(s, o, m + r * 1.3)], up, LIT.bulb);      // (two sheets crossed, seen from both sides)
     }
     const A = [[-W, D], [0, D], [W, D], [W, 0], [W, -D], [0, -D], [-W, -D], [-W, 0]]; for (let j = 0; j < 8; j++) { const a = A[j], b = A[(j + 1) % 8], L = (p) => (p[0] && p[1] ? 0.07 : 0.12), o = T.pos.length / 3; tri(T, [P(...a, y), P(...b, y), P(0, 0, y)], up, c); [L(a), L(b), 0.2].forEach((k, i) => { for (let m = 0; m < 3; m++) T.col[(o + i) * 3 + m] = c[m] * k; }); }
+  }
+  return (T.idx.length - was) / 3;
+}
+// the same from far off: a sheet for each row of panels, the glass on its curb, a floor with a parasol
+export function drawFar(T, q, roof) {
+  const was = T.idx.length, P = (s, o, y) => [q.x + q.tx * s - q.tz * o, roof + y, q.z + q.tz * s + q.tx * o], N = (s, o, y) => { const l = Math.hypot(s, o, y) || 1; return [(q.tx * s - q.tz * o) / l, y / l, (q.tz * s + q.tx * o) / l]; };
+  if (q.kind === 'solar') {
+    const h = Math.sin(PANEL.tilt) * PANEL.l, dep = PANEL.l * Math.cos(PANEL.tilt), y0 = PANEL.foot, y1 = y0 + h, up = N(0, h, dep), c = CELL.map((v, i) => v * 0.9 + FRAME[i] * 0.1);
+    for (let r = 0; r < q.rows; r++) { const f = q.d - r * (dep + PANEL.aisle), b = f - dep; quad(T, [P(-q.w, f, y0), P(q.w, f, y0), P(q.w, b, y1), P(-q.w, b, y1)], up, c); quad(T, [P(q.w, f, y0), P(-q.w, f, y0), P(-q.w, b, y1), P(q.w, b, y1)], up.map((v) => -v), WHITE); }
+  } else if (q.kind === 'skylight') {
+    const { w, d, curb, rise, step } = SKYLIGHT, W = w / 2, D = d / 2, c = GLASS.map((v, i) => v * 0.85 + FRAME[i] * 0.15);
+    for (let i = 0; i < q.n; i++) { const s = -q.w + W + i * step, m = P(s, 0, 0); block(T, m[0], m[2], q.tx, q.tz, W + 0.07, D + 0.07, roof, roof + curb, WHITE); for (const o of [1, -1]) { quad(T, o > 0 ? [P(s - W, D, curb), P(s + W, D, curb), P(s + W, 0, curb + rise), P(s - W, 0, curb + rise)] : [P(s + W, -D, curb), P(s - W, -D, curb), P(s - W, 0, curb + rise), P(s + W, 0, curb + rise)], N(0, o * rise, D), c); const g = s + o * W; tri(T, o > 0 ? [P(g, D, curb), P(g, -D, curb), P(g, 0, curb + rise)] : [P(g, -D, curb), P(g, D, curb), P(g, 0, curb + rise)], N(o, 0, 0), GLASS); } }
+  } else {
+    const [ts, to] = poleOf(q), m = P(0, 0, 0), y = DECK.lift + DECK.rail; block(T, m[0], m[2], q.tx, q.tz, q.w, q.d, roof, roof + DECK.lift, WOOD); cone(T, P, N, ts, to, 1.35, DECK.lift + 1.95, DECK.lift + 2.4, CLOTH[Math.floor(q.k * 97) % CLOTH.length], 8, true);
+    const W = q.w - 0.05, D = q.d - 0.05; for (const [a, b] of [[[-W, D], [W, D]], [[W, D], [W, -D]], [[-W, -D], [-W, D]]]) quad(T, [P(...a, y - 0.05), P(...b, y - 0.05), P(...b, y), P(...a, y)], N(a[1] === b[1] ? 0 : Math.sign(a[0]), a[1] === b[1] ? 1 : 0, 0), IRON);
   }
   return (T.idx.length - was) / 3;
 }
