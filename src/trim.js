@@ -47,13 +47,37 @@ export const parapetOf = (b, look) => (look.pitched ? 0 : b.h >= 45 ? 1.4 : b.h 
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   if (para <= 0 || plan.ring.length > 40) return;
   const top = roof + para, c = look.col, t = pick(b.id, 4), th = 0.28;
-  const old = !simple && b.h > 5 && b.h < 45 && (look.mat === MAT.brick || look.mat === MAT.stone || (look.mat === MAT.stucco && t < 0.5) || look.mat === MAT.boards);
+  const old = simple ? null : corniceOf(look, b, roof, para);
   const pale = t < 0.45 ? [0.60, 0.56, 0.47] : t < 0.7 ? [c.r * 0.55, c.g * 0.5, c.b * 0.48] : t < 0.85 ? [0.06, 0.10, 0.085] : [0.30, 0.30, 0.30];
   if (old) {
-    const o = 0.28 + 0.22 * pick(b.id, 5), y = top - Math.min(1.25, para + HEAD * 0.8);
+    const { o, y } = old;
     sweep(T, plan.ring, [[0.0, y], [0.07, y], [0.09, top - 0.42], [o * 0.6, top - 0.34], [o, top - 0.2], [o, top - 0.03], [o - 0.03, top], [-th, top]], pale);
   } else sweep(T, plan.ring, [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top], [-th, top]], simple ? [0.42, 0.43, 0.44] : [0.36, 0.37, 0.38]);
   sweep(T, plan.ring, [[-th, top], [-th, roof]], [c.r * 0.6, c.g * 0.6, c.b * 0.6]);
+  if (old && plan.edges) corniceDress(T, plan, b, old, pale);
+}
+// Which old buildings have a cornice, and its measures: o how far it stands out, y its lower edge, top its upper one (m)
+export function corniceOf(look, b, roof, para) {
+  if (para <= 0 || b.h <= 5 || b.h >= 45) return null; const top = roof + para;
+  if (look.mat !== MAT.brick && look.mat !== MAT.stone && look.mat !== MAT.boards && !(look.mat === MAT.stucco && pick(b.id, 4) < 0.5)) return null;
+  return { o: 0.28 + 0.22 * pick(b.id, 5), y: top - Math.min(1.25, para + HEAD * 0.8), top };
+}
+// What a cornice rests on, along every wall that stands free: scroll brackets (single, or in pairs), or, on a street, a row of
+// dentils; under it a thin molding along the frieze. gap: m from one to the next, w: half as wide, h: high.
+export const BRACKET = { single: { gap: 1.15, w: 0.085, h: 0.5 }, pair: { gap: 1.9, w: 0.075, h: 0.5, twin: 0.17 }, dentil: { gap: 0.56, w: 0.13, h: 0.18 } };
+export const bracketKind = (b) => { const t = pick(b.id, 51); return t < 0.36 ? 'single' : t < 0.6 ? 'pair' : t < 0.86 ? 'dentil' : null; };
+function corniceDress(T, plan, b, { o, y, top }, col) {
+  const kind = bracketKind(b), K = BRACKET[kind]; if (!K || b.works) return 0; let n = 0; const y1 = top - 0.345, y0 = Math.max(y + 0.04, y1 - K.h), out = kind === 'dentil' ? 0.17 : o * 0.62, deep = col.map((v) => v * 0.94);
+  for (const e of plan.edges) {
+    if (e.blank || e.l < 2.5 || (kind === 'dentil' && !e.street)) continue; const m = Math.max(1, Math.round((e.l - 0.6) / K.gap)), step = (e.l - 0.6) / m, at = (s, d, h) => [e.a.x + e.tx * s + e.nx * d, h, e.a.z + e.tz * s + e.nz * d];
+    for (let i = 0; i <= m; i++) for (const k of K.twin ? [-K.twin, K.twin] : [0]) {
+      const s = 0.3 + step * i + k, a = s - K.w, c = s + K.w; if (a < 0.06 || c > e.l - 0.06) continue; n++;
+      const foot = kind === 'dentil' ? out : 0.1, side = (q, w) => quad(T, [at(q, 0.06, y0), at(q, foot, y0), at(q, out, y1), at(q, 0.06, y1)], [e.tx * w, 0, e.tz * w], deep);
+      quad(T, [at(a, foot, y0), at(c, foot, y0), at(c, out, y1), at(a, out, y1)], unit([e.nx * (y1 - y0), -(out - foot), e.nz * (y1 - y0)]), col); side(a, -1); side(c, 1);
+      if (kind === 'dentil') quad(T, [at(a, 0.06, y0), at(c, 0.06, y0), at(c, foot, y0), at(a, foot, y0)], [0, -1, 0], deep);
+    }
+  }
+  return n;
 }
 // a ledge between the shops and the floors above
 export function shopLedge(T, plan) {
