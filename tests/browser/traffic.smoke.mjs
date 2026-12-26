@@ -67,10 +67,10 @@ try {
   // (from here on it is about the street, not the picture: every eighth frame is drawn, or a slow machine lives a second a minute)
   await k(() => { const S = window.__kickline.scene, r = S.render.bind(S); let n = 0; S.render = () => { if (n++ % 8 === 0) r(); }; });
 
-  // stand in a lane well ahead of a moving car: it stops short and waits
+  // stand in a lane well ahead of a moving car: it stops short and waits (one down here: those up on the bridge drive on over your head)
   const pick = (gap) => k((g2) => {
     const K = window.__kickline, T = K.cars, w = K.level.world;
-    const c = T.cars.filter((q) => !q.segs[0].turn && q.v > 5 && q.segs[0].tr.len - q.s > g2 + 12 && !T.cars.some((o) => o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 30)).sort((x, y) => Math.hypot(x.x, x.z) - Math.hypot(y.x, y.z))[0];
+    const c = T.cars.filter((q) => !q.up && !q.segs[0].turn && q.v > 5 && q.segs[0].tr.len - q.s > g2 + 12 && !T.cars.some((o) => o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 30)).sort((x, y) => Math.hypot(x.x, x.z) - Math.hypot(y.x, y.z))[0];
     if (!c) return null;
     const p = T.along(c, c.s + (g2 || c.len / 2 + 0.8)), s = K.s;
     s.pos = { x: p.x, y: w.height(p.x, p.z), z: p.z }; s.vel = { x: 0, y: 0, z: 0 }; s.yaw = Math.atan2(p.dx, p.dz); s.bail = 0; s.grounded = true; s.air = null; s.grind = null; s.manual = null;
