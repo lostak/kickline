@@ -1,4 +1,5 @@
 // Daily session: one spot, three goals, same for everyone on a given date. Pure module.
+import { fmt } from './tricks.js';
 
 export const EPOCH = Date.UTC(2026, 11, 1);   // Daily #1 = 1 Dec 2026
 export const SESSION_SECONDS = 90;
@@ -49,7 +50,7 @@ export function dailyChallenge(key, spots) {
   return {
     key, number: n, spotId: spot.id, spotName: spot.name,
     goals: [
-      { id: 'score', type: 'score', n: target, label: `Score ${target.toLocaleString('en-US')}` },
+      { id: 'score', type: 'score', n: target, label: `Score ${fmt(target)}` },
       { id: 'trick', type: 'trick', name: trick, label: trickLabel(trick) },
       { id: 'combo', type: 'combo', n: combo, label: `Land a ${combo}-trick combo` },
     ],
@@ -67,7 +68,7 @@ export function parkGoals(key, target = 6000, poolKey = key) {
   return {
     key,
     goals: [
-      { id: 'score', type: 'score', n: score, label: `Score ${score.toLocaleString('en-US')} in one session` },
+      { id: 'score', type: 'score', n: score, label: `Score ${fmt(score)} in one session` },
       { id: 'trick', type: 'trick', name: trick, label: trickLabel(trick) },
       { id: 'combo', type: 'combo', n, label: `Land a ${n}-trick combo` },
     ],
@@ -104,9 +105,9 @@ export function shareText(ch, result) {
   const marks = ch.goals.map((g) => (result.done[g.id] ? '■' : '□')).join('');
   const lines = [
     `Kickline Daily #${ch.number} · ${ch.spotName}`,
-    `${result.score.toLocaleString('en-US')} pts ${marks}`,
+    `${fmt(result.score)} pts ${marks}`,
   ];
-  if (result.bestCombo) lines.push(`Best combo: ${result.bestCombo.label} (${result.bestCombo.value.toLocaleString('en-US')})`);
+  if (result.bestCombo) lines.push(`Best combo: ${result.bestCombo.label} (${fmt(result.bestCombo.value)})`);
   if (result.streak > 1) lines.push(`${result.streak}-day streak`);
   return lines.join('\n');
 }

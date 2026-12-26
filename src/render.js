@@ -8,7 +8,7 @@ import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } f
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
-import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
+import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { Mirror } from './mirror.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
@@ -54,6 +54,7 @@ import { shareSky } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { skyProbe, withPlain } from './skyprobe.js';
+import { SkyNine } from './skynine.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
@@ -1086,7 +1087,7 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase;
-    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); this.probe.visible = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
       const es = new THREE.Scene();
@@ -1102,6 +1103,7 @@ export class Scene3D {
       if (this.envRT) this.envRT.dispose();
       this.envRT = rt;
       this.scene.environment = rt.texture;
+      this.nineDue = true;
       this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
       if (this.hemiBase) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     } catch (e) { this.scene.environment = null; }
@@ -1651,6 +1653,12 @@ export class Scene3D {
     if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; u.uCloudsAt.value.z = 0; }
     if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u);
   }
+  // the even part of the sky's light as nine numbers, each time its picture has been painted (skynine.js)
+  tendSky() {
+    if (!this.nineDue || this.opening || (this.townSteps && this.townSteps.length)) return; if (!this.envRT || this.bareLight) { this.nineDue = false; return; }
+    const S = this.skyNine || (this.skyNine = new SkyNine(this.renderer)); if (S.built === null) { this.nineDue = false; return; }
+    if (S.ready()) { this.nineDue = false; S.ask(this.envRT.texture, (n) => { if (!this.bareLight) this.probe.sh.fromArray(n); }); }
+  }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
   // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
   compileLate(list) {
@@ -1728,11 +1736,11 @@ export class Scene3D {
   }
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
   buildLampLight(geo) {
-    const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0);
+    const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0), O = (geo.out && geo.out.lamps) || [], all = L.concat(O);      // (out: beyond the edge, outskirts.js)
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
-    this.lampField = this.allLamps = L.length ? () => lightField({ lamps: L, buildings: geo.buildings, half: w.size + 12, base: b0 }) : null; this.lampList = L; this.dark = null;
-    this.halos = lampHalos(L.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
+    this.lampField = this.allLamps = L.length ? () => lightField({ lamps: all, buildings: (geo.buildings || []).concat((geo.out && geo.out.shops) || []), ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
+    this.halos = lampHalos(all.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
   }
@@ -2208,7 +2216,7 @@ export class Scene3D {
     sky.renderOrder = SKY_ORDER;
     s.add(sky);
     this.sky = sky; shareSky(sky.material.uniforms);
-    this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15); this.probe = new THREE.LightProbe(); this.probe.visible = false; s.add(this.probe);      // (Low: light from the sky's own colors, skyprobe.js)
+    this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15); this.probe = new THREE.LightProbe(); s.add(this.probe);      // (light from the sky's own colors: skyprobe.js on Low, skynine.js above it)
     this.glare = null; this.sight = new Sight();
     s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
@@ -2681,7 +2689,7 @@ export class Scene3D {
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
-    if (this.probe.visible && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
+    if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) this.mirrorShore();
@@ -2709,7 +2717,7 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
-    this.tendClouds();
+    this.tendClouds(); this.tendSky();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, this.settings.quality === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
@@ -2738,7 +2746,7 @@ export class Scene3D {
   // drawn on the card (sky reflections, shadows, bloom) have to be drawn again
   regained() {
     if (this.post) { this.post.dispose(); this.post = null; }
-    this.envRT = null; this.pmrem = null;
+    this.envRT = null; this.pmrem = null; if (this.skyNine) { this.skyNine.turn++; this.skyNine = null; } if (!this.bareLight) this.probe.sh.zero();
     const sh = this.sun.shadow; if (sh.map) { sh.map.dispose(); sh.map = null; }
     this.shadowCache.dispose(); this.shadowCache.checks = 4;
     this.bakeEnvironment(); this.applySettings(this.settings);

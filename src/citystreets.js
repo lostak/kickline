@@ -85,6 +85,8 @@ export function createCity() {
   // work on the buildings (works.js): posts on the sidewalk, and decks over it
   const stops = madeUpStops(roads), works = chooseWorks(blocks.near, { roads, cuts: streets.cuts, keep: [...keep, ...stand(stops, 5)], climate: 'city', ok, ground: (x, z) => paved.height(x, z), reach: SIZE * 1.4, max: 6 });
   for (const w of works) for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } extra.push(...worksSolids(works));
+  // (the story's bags at four bus stops, chapter7.js: nobody puts a table on one)
+  for (const [x, z] of [[-76.7, -66.8], [-89.6, -22.4], [-138, -46.5], [-153.4, 19.8]]) keep.push({ x, z, r: 0.9 });
   const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops, ok, keep });
   dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160, beds: 0 }));
   // cars along the curbs, but nobody parks at a bus stop
@@ -115,7 +117,7 @@ export function createCity() {
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
-  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE) }, region: 'na', settled: true };
+  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

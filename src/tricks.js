@@ -337,4 +337,5 @@ export class ComboTracker {
   }
 }
 
-export function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+// (by hand: the browser's own way of writing a number loads all it knows about languages the first time, 10 ms on a phone that is starting up)
+export function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ','); }

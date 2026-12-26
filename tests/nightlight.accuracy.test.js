@@ -124,3 +124,12 @@ test('the field is worked out only once the lamps come on', async () => {
   o.opening = false; for (const f of o.townSteps) f(); assert.equal(n, 1); assert.equal(LAMPS.box.value.x, 10);
   setLightField(null); LAMPS.k.value = 0;
 });
+
+test('lamps beyond the edge light their street too, and the pools inside stay as fine and as bright', async () => {
+  const { fieldFor } = await import('../src/nightlight.js'), { createCity } = await import('../src/citystreets.js'), c = createCity(), O = c.town.out.lamps, half = c.world.size + 12;
+  assert.deepEqual(fieldFor(half), { half, N: 512 }); const F = fieldFor(half, O); assert.ok(O.length > 20 && O.every((l) => Math.abs(l.x) < F.half - 20 && Math.abs(l.z) < F.half - 20)); assert.ok(F.N <= 768 && 2 * F.half / F.N < 1.15, `${2 * F.half / F.N} m a step`);
+  const a = lightField({ lamps: c.town.lamps, half }), b = lightField({ lamps: c.town.lamps.concat(O), ...F }), at = (f, x, z) => f.px[(Math.floor((z + f.half) / (2 * f.half) * f.N) * f.N + Math.floor((x + f.half) / (2 * f.half) * f.N)) * 4];
+  for (const l of O) assert.ok(at(b, l.x + l.ax * 2, l.z + l.az * 2) > 150, `${l.x}, ${l.z}`);
+  const S = shopGlow(c.town.out.shops), lit = lightField({ lamps: c.town.lamps.concat(O), buildings: c.town.out.shops, ...F }); assert.ok(S.length > 200); for (const q of S) assert.ok(Math.abs(q.x) > c.world.size - 20 || Math.abs(q.z) > c.world.size - 20); assert.ok(S.every((q) => at(lit, q.x, q.z) > 100), 'and so do the shop windows out there');
+  let off = 0, n = 0; for (const l of c.town.lamps) if (Math.abs(l.x) < 200 && Math.abs(l.z) < 200) { n++; off += Math.abs(at(a, l.x + l.ax * 2, l.z + l.az * 2) - at(b, l.x + l.ax * 2, l.z + l.az * 2)); } assert.ok(n > 20 && off / n < 8, `${off / n} of 255`);
+});

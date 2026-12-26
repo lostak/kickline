@@ -100,7 +100,7 @@ const DRAW = {
     if (w0 > 4.2 && k * 13 % 1 < 0.6) { const s = (q.door || 0) > 0 ? -1 : 1, x = s * (W - 1.0), z = z0 + 0.42; P.box(x, h + 0.38, z, 1.1, 0.06, 0.48, WOOD, { under: true }); P.box(x, h + 0.44, z - 0.24, 1.1, 0.5, 0.05, WOOD); for (const i of [-0.5, 0.5]) P.box(x + i, h, z, 0.06, 0.4, 0.42, WOOD); }
   },
   gwall(P, k, q) { const c = k < 0.35 ? STONE : q.col; P.box(0, 0, 0, q.w, 0.46, 0.2, c.map((v) => v * 0.9)); P.box(0, 0.46, 0, q.w, 0.06, 0.24, STONE, { under: true }); },
-  hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.95)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.4, 0, 0.42, k); for (const e of [-1, 1]) P.leaf(e * (q.w / 2 - 0.12), 0.28, 0, 0.36, k); },
+  hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.62)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.42 + 0.05 * (i % 2), 0.05 * (i % 2 ? 1 : -1), 0.42, k + 0.12 * (i % 2)); for (const e of [-1, 1]) P.leaf(e * (q.w / 2 - 0.12), 0.28, 0, 0.36, k); },
   picket(P, k, q) {
     const c = k < 0.7 ? PALE : WOOD, n = Math.max(3, Math.round(q.w / 0.17)); for (const y of [0.2, 0.62]) P.box(0, y, -0.02, q.w, 0.07, 0.03, c);
     for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) * q.w, h = 0.82; P.face([[x - 0.045, 0.05, 0.012], [x + 0.045, 0.05, 0.012], [x + 0.045, h, 0.012], [x, h + 0.07, 0.012], [x - 0.045, h, 0.012]], [0, 0, 1], c); P.face([[x + 0.045, 0.05, -0.04], [x - 0.045, 0.05, -0.04], [x - 0.045, h, -0.04], [x, h + 0.07, -0.04], [x + 0.045, h, -0.04]], [0, 0, -1], c); }

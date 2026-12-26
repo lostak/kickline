@@ -52,7 +52,7 @@ test('the sky it looks at is the one that is drawn', () => {
 
 test('Low uses it in place of the picture, and only then', () => {
   const r = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
-  assert.match(r, /this\.probe\.visible = bare; this\.hemi\.visible = this\.rim\.visible = !bare; if \(bare\) \{ this\.scene\.environment = null; this\.skyLight\(\); return; \}/);
+  assert.match(r, /if \(!bare && this\.bareLight\) this\.probe\.sh\.zero\(\); this\.bareLight = bare; this\.hemi\.visible = this\.rim\.visible = !bare; if \(bare\) \{ this\.scene\.environment = null; this\.skyLight\(\); return; \}/);
 });
 
 test('the soft light from the side is in the same sum: as much on flat ground, more toward it, less away from it', () => {
@@ -61,6 +61,6 @@ test('the soft light from the side is in the same sum: as much on flat ground, m
   const low = withPlain(new Float32Array(27), [0.45, 0.55, 0.95], [0.03, 0.028, 0.03], [0.17, 0.18, 0.42].map((v) => v * 0.6), way); for (let i = 0; i < 100; i++) { const y = 1 - 2 * (i + 0.5) / 100, r = Math.sqrt(1 - y * y); if (y > -0.5) assert.ok(lit(low, [Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r]).every((v) => v > 0)); }
 });
 
-test('only the first four numbers are used, and the shader sums no more than those', () => {
-  const sh = full(evening()); assert.ok(sh.slice(12).every((v) => v === 0)); assert.ok(!ShaderChunk.lights_pars_begin.includes('shCoefficients[ 4 ]')); assert.ok(ShaderChunk.lights_pars_begin.includes('shCoefficients[ 3 ]'));
+test('only the first four numbers are used, and without a picture of the sky the shader sums no more than those', () => {
+  const sh = full(evening()); assert.ok(sh.slice(12).every((v) => v === 0)); assert.ok(!ShaderChunk.lights_pars_begin.replace(/#ifdef USE_ENVMAP\n[\s\S]*?#endif/g, '').includes('shCoefficients[ 4 ]')); assert.ok(ShaderChunk.lights_pars_begin.includes('shCoefficients[ 3 ]'));
 });
