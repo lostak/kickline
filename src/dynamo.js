@@ -2,8 +2,8 @@
 // Twelve, src/story/chapter12.js). The only thing that wakes a lamp is somebody rolling under it on dynamo wheels, which shine
 // as brightly as you roll. Pure (tests/blackout.accuracy.test.js); blackout.js draws it.
 export const ARM = 1.78;             // m from the pole to the lamp head, over the road (render.js lampGeometry)
-// m/s that shines at full; s to get there, and to fade; how bright it must be to wake a lamp; m from under its head; m round a lamp that has its windows back
-export const DYNAMO = { full: 5.5, up: 0.7, down: 1.5, wakes: 0.6, reach: 8, out: 0.14, block: 46 };
+// m/s that shines at full; s to get there, and to fade; how bright it must be to wake a lamp; m from under its head; m round a lamp that has its windows back; m between two frames that are still rolling and not being put somewhere else
+export const DYNAMO = { full: 5.5, up: 0.7, down: 1.5, wakes: 0.6, reach: 8, out: 0.14, block: 46, hop: 14 };
 
 /** The light your wheels make: 0 standing, 1 at a good push */
 export class Dynamo {
@@ -22,7 +22,12 @@ export class Grid {
   toString() { let t = ''; for (let k = 0; k * 4 < this.has.length; k++) { let v = 0; for (let b = 0; b < 4; b++) if (this.has[k * 4 + b]) v |= 1 << b; t += v.toString(16); } return t.replace(/0+$/, ''); }
   wake(i) { if (!(i < this.has.length) || this.has[i]) return false; this.has[i] = 1; this.on.push(i); return true; }
   /** The sleeping ones you are under */
-  under(p, r = DYNAMO.reach) { const L = []; this.heads.forEach((h, i) => { if (!this.has[i] && (h.x - p.x) ** 2 + (h.z - p.z) ** 2 < r * r) L.push(i); }); return L; }
+  under(p, r = DYNAMO.reach, from = p) {
+    // (`from`: where the wheels were a frame ago. A phone that draws a frame a second rolls right by a lamp between two of them)
+    const L = [], ux = p.x - from.x, uz = p.z - from.z, l2 = ux * ux + uz * uz, far = l2 > DYNAMO.hop ** 2 || !(l2 > 0);
+    this.heads.forEach((h, i) => { if (this.has[i]) return; const t = far ? 1 : Math.max(0, Math.min(1, ((h.x - from.x) * ux + (h.z - from.z) * uz) / l2)), dx = h.x - from.x - ux * t, dz = h.z - from.z - uz * t; if (dx * dx + dz * dz < r * r) L.push(i); });
+    return L;
+  }
   /** The lamp at a place (a mission names them by where they stand) */
   at(x, z) { let best = -1, d = 9; this.lamps.forEach((l, i) => { const q = (l.x - x) ** 2 + (l.z - z) ** 2; if (q < d) { d = q; best = i; } }); return best; }
   /** All of them in the order you pass them along a way [[x, z], ...]; the ones off it come on last, nearest first */

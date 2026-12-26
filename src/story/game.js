@@ -336,7 +336,7 @@ export class StoryGame {
   }
   // rolling by under one with your wheels shining: it comes on, and stays on. One after another they make a tune
   wake(dt, p, spark) {
-    const { grid, d, log, woke } = this; woke.t += dt; if (!this.shines || !grid || !spark.hot) return; const L = grid.under(p); if (!L.length) return;
+    const { grid, d, log, woke } = this, was = woke.at || p; woke.t += dt; woke.at = { x: p.x, z: p.z }; if (!this.shines || !grid || !spark.hot) return; const L = grid.under(p, undefined, was); if (!L.length) return;
     if (woke.t > 5) woke.n = 0; woke.t = 0; for (const i of L) { grid.wake(i); d.sound.tone(TUNE_UP[woke.n % TUNE_UP.length] * 262, 0.5, 0.07, 'sine'); woke.n++; }
     if (!(this.run && this.run.m.job)) log.d.lamps = grid.toString(); const n = grid.on.length, of = grid.lamps.length; if (n === of) this.banner(`All ${of} lamps`, 'Every one of them awake. By hand, so to speak');
     else if (!(this.run && this.run.live && this.run.st.start) && Math.floor(n / 25) > Math.floor((n - L.length) / 25)) this.banner(`${n} of ${of} lamps`, 'They stay on, once they\'re awake');
