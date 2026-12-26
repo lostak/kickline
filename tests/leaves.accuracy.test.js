@@ -150,3 +150,16 @@ test('no spray stands off the crown like a wing: every corner of one stays withi
   }
   assert.ok(bent > 20, `only ${bent} corners were bent`);
 });
+test('only the trees in front of you wear their leaves, and none in the picture ever lacks them, however you turn, look up or down', () => {
+  const trees = forest(700, 90).map((t) => ({ ...t, sp: 'broad' })), c = build(trees), L = c.leaves, F = new THREE.Frustum(), M = new THREE.Matrix4(), S = new THREE.Sphere(), o = L.sets[0].o; let drawn = 0, all = 0, n = 0, sorted = 0, was = -1;
+  for (const [w, h, fov] of [[412, 915, 70], [915, 412, 60], [1280, 720, 50]]) {
+    const C = new THREE.PerspectiveCamera(fov, w / h, 0.1, 900); L.stale();
+    for (let k = 0; k < 240; k++) {
+      const yaw = k * 0.041 * (1 + (k % 7 === 0)), pitch = 0.75 * Math.sin(k * 0.09); C.position.set(Math.sin(k * 0.02) * 12, 2.4, Math.cos(k * 0.013) * 9); C.lookAt(C.position.x + Math.sin(yaw) * Math.cos(pitch), 2.4 + Math.sin(pitch), C.position.z + Math.cos(yaw) * Math.cos(pitch)); C.updateMatrixWorld(true); L.update(C);
+      F.setFromProjectionMatrix(M.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)); const near = L.near[0], A = o.instanceMatrix.array, have = new Set(); for (let i = 0; i < o.count; i++) have.add(`${A[i * 16 + 12].toFixed(2)},${A[i * 16 + 14].toFixed(2)}`);
+      for (const t of near) { const B = t.o.instanceMatrix.array, j = t.i * 16; S.center.set(B[j + 12], B[j + 13], B[j + 14]); S.radius = Math.max(B[j + 5], Math.hypot(B[j], B[j + 1], B[j + 2])) * 1.2; if (F.intersectsSphere(S)) assert.ok(have.has(`${B[j + 12].toFixed(2)},${B[j + 14].toFixed(2)}`), `${w}x${h}, frame ${k}: a tree in the picture has none`); }
+      drawn += o.count; all += near.length; n++; if (o.instanceMatrix.version !== was) { was = o.instanceMatrix.version; sorted++; }
+    }
+  }
+  assert.ok(drawn < all * 0.66, `${(drawn / all).toFixed(2)} of them drawn`); assert.ok(sorted < n * 0.45, `sorted out ${sorted} times in ${n} frames`); NEAR_U.value.set(0, 0);
+});

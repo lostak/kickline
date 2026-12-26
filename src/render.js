@@ -1569,9 +1569,9 @@ export class Scene3D {
   // its real crown. Grouped into 8 pie slices x 2 rings so the camera skips what it can't see; the
   // near ring gets lumpy, shadow-casting crowns, the far ring cheap ones without shadows.
   buildTrees(geo) {
-    const T = (geo.trees || []).concat((geo.out && geo.out.trees) || []);      // (out: beyond the edge, outskirts.js)
+    // (out: beyond the edge, outskirts.js. On Low every second tree of the city's rows stays away, so that they cost it no speed)
+    const w = this.world, low = this.settings.quality === 'low', T = (geo.trees || []).concat((geo.out && geo.out.trees) || []).filter((t, i) => !(low && t.street && i & 1));
     if (!T.length) return;
-    const w = this.world, low = this.settings.quality === 'low';
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2 };
     if (geo.treeMix) this.treeMix = geo.treeMix; const leafy = this.treeMix && this.treeMix.leafy;
     // a trunk: wide at the roots, its thickness from there on up

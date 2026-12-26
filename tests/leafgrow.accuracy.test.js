@@ -7,7 +7,7 @@ import { Scene3D } from '../src/render.js';
 import { GROW_MS, NEAR_U, SWAP } from '../src/leaves.js';
 
 test('opening a park never waits for leaves: painted a moment a frame, shown once the shader is built, grown out smoothly', async () => {
-  let built; const L = new THREE.Group(), cam = new THREE.PerspectiveCamera(); cam.position.set(0, 2, 0);
+  let built; const L = new THREE.Group(), cam = new THREE.PerspectiveCamera(); cam.position.set(0, 2, 0); cam.lookAt(14, 2, 9); cam.updateMatrixWorld(true);
   const S = Object.assign(Object.create(Scene3D.prototype), { opening: true, townSteps: null, settings: { quality: 'high' }, L, world: { height: () => 0 }, compileLate: () => new Promise((ok) => { built = ok; }) });
   NEAR_U.value.set(0, 0); S.buildTrees({ trees: [{ x: 9, z: 9, r: 3 }] }); S.opening = false;
   assert.ok(!S.leaves, 'no leaves in the way of opening'); assert.ok(L.children.some((o) => o.name === 'crowns'), 'the tree itself stands');
