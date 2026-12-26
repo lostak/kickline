@@ -2,7 +2,7 @@
 // nowhere else, and the walls round a skated roof stay out of the way of whoever skates it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FRAME, SIDE_GLSL, boxSides, isDrop, markSides } from '../src/rampside.js';
+import { FRAME, RAMP_ART, SIDE_GLSL, boxSides, isDrop, markSides, rampArt } from '../src/rampside.js';
 import { createWorld } from '../src/world.js';
 import { ridden } from '../src/citylayout.js';
 
@@ -71,4 +71,27 @@ test('the platforms hide what is behind them, and under a skated roof only the t
   self.solid.forEach((b, i) => { const f = tall[i]; for (const p of b.pts) assert.ok((p.x === f.x0 || p.x === f.x1) && (p.z === f.z0 || p.z === f.z1), 'no wider than the box'); });
   const faces = self.L.children.reduce((n, m) => n + m.geometry.index.count / 6, 0), boxes = W.features.filter((f) => f.type === 'box').length;
   assert.equal(faces, (boxes - 3) * 6 + 3);
+});
+
+test('paintings on the long concrete walls: on the wall, not over its edge, the right way round, no two alike in a row', () => {
+  const seen = new Set();
+  for (const id of ['skyway-bomb', 'kicker-canyon', 'rooftops']) {
+    const f = W.spot(id).features.find((q) => q.type === 'wedge' && q.z1 - q.z0 >= RAMP_ART.long), list = rampArt(W.spot(id).features);
+    assert.ok(list.length >= (id === 'rooftops' ? 1 : 4), `${id}: ${list.length}`);
+    list.forEach((q, i) => {
+      seen.add(q.art); if (i) assert.notEqual(q.art, list[i - 1].art);
+      for (const { pts, uv } of q.quads) {
+        const [a, b, c] = pts, west = a[0] < (f.x0 + f.x1) / 2;
+        for (const [x, y, z] of pts) {
+          assert.ok(z > f.z0 && z < f.z1 && y > 0.3, `${id} at ${z}`);
+          assert.ok(y < hb((f.x0 + f.x1) / 2 + (f.x1 - f.x0) * 0.45, z) - 0.5, `${id}: ${y} m up where the wall ends`);
+          const off = west ? f.x0 - x : x - f.x1; assert.ok(off > 0.03 && off < 0.3, `${off} m off the wall`);
+        }
+        // seen from outside it goes from left to right: right is up x out
+        assert.ok(uv[2] > uv[0] && uv[3] > uv[1] && c[1] > b[1]); assert.equal(Math.sign(b[2] - a[2]), west ? 1 : -1);
+      }
+      for (const o of list) if (o !== q && (o.quads[0].pts[0][0] < f.x0) === (q.quads[0].pts[0][0] < f.x0)) assert.ok(o.z0 > q.z1 + 10 || q.z0 > o.z1 + 10);
+    });
+  }
+  assert.ok(seen.size >= 6);
 });

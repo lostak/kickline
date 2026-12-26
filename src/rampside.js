@@ -3,6 +3,8 @@
 // timber frame that holds it up (posts, beams, braces, with two more rows of them behind, seen by looking in at an
 // angle), and a concrete one shows the panels it was poured in. All of it in the shader: no triangles.
 
+import { ART, COLS, MH, MW } from './muralart.js';
+
 const NEAR = 0.7;      // this much of a drop has to happen within a couple of centimeters to be a wall and not a transition
 
 // Is there an upright wall between two points `d` meters apart, one height above the other? A quarter pipe is steep at the
@@ -45,6 +47,32 @@ export function markSides(d, base, n, h, filled = h) {
 export function boxSides(f, wood, h, e = 0.3) {
   const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, up = (x, z) => (!wood ? 0 : h(x, z) > f.h * 0.5 ? 2 : 1);
   return [up(f.x1 + e, cz), up(f.x0 - e, cz), 2, 2, up(cx, f.z1 + e), up(cx, f.z0 - e)];
+}
+
+// Paintings along the sides of the long concrete ramps (muralart.js), smaller and smaller as the wall comes down.
+export const RAMP_ART = { long: 30, high: 9, foot: 0.45, most: 6.2, least: 2.6, share: 0.72, gap: 20, first: 7, out: 0.04, lean: 0.25 };
+/** features: the parts of a concrete ramp. Returns paintings as buildBuildings wants them: [{ art, quads: [{ pts, uv }], z0, z1, h }] */
+export function rampArt(features) {
+  const A = RAMP_ART, out = [], fine = ART.map((a, i) => i).filter((i) => !ART[i].old);
+  for (const f of features) {
+    if (f.type !== 'wedge' || f.axis !== 'z') continue;
+    const L = f.z1 - f.z0, top = Math.max(f.h0, f.h1); if (L < A.long || top < A.high || Math.min(f.h0, f.h1) > 0) continue;
+    const down = f.h0 > f.h1 ? 1 : -1, high = down > 0 ? f.z0 : f.z1, at = (z) => f.h0 + (f.h1 - f.h0) * (z - f.z0) / L;
+    for (const side of [-1, 1]) {
+      for (let s = A.first + (side > 0 ? 9 : 0); s < L;) {
+        // as big as the wall lets it be at its lower end
+        let h = A.most; for (let k = 0; k < 12; k++) h = Math.min(h, A.share * at(high + down * Math.min(L, s + h * MW / MH)));
+        if (h < A.least) break;
+        const w = h * MW / MH, z0 = Math.min(high + down * s, high + down * (s + w)), art = fine[(out.length * 4 + 1) % fine.length], c = art % COLS, r = Math.floor(art / COLS), px = 1.5, n = 4;
+        const U = (t) => (c * MW + px + t * (MW - 2 * px)) / (MW * COLS), V = (t) => 1 - (r * MH + px + t * (MH - 2 * px)) / 1024;
+        // (the ground is a net of points a quarter of a meter apart: a wall in it leans by that much, from its foot to its top)
+        const P = (t, y) => { const z = side < 0 ? z0 + t * w : z0 + w - t * w; return [(side < 0 ? f.x0 : f.x1) + side * (A.lean * (1 - y / at(z)) + A.out), y, z]; }, quads = [];
+        for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; quads.push({ pts: [P(a, A.foot), P(b, A.foot), P(b, A.foot + h), P(a, A.foot + h)], uv: [U(a), V(1), U(b), V(0)] }); }
+        out.push({ art, quads, z0, z1: z0 + w, h }); s += w + A.gap;
+      }
+    }
+  }
+  return out;
 }
 
 // needs kH, kN and kConcrete (NOISE_GLSL in render.js)
