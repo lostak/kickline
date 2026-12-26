@@ -87,12 +87,12 @@ export function poolHeight(f, x, z) {
   const e = -poolSdf(f, x, z);             // distance in from the coping
   if (e < 0) return null;
   const { D, R } = poolDepth(f, x, z);
-  if (D <= R) {
+  if (D <= R + 1e-9) {
     const w = Math.sqrt(R * R - (R - D) ** 2);
     if (e >= w) return -D;
     return -D + R - Math.sqrt(Math.max(0, R * R - (w - e) ** 2));
   }
-  const vert = D - R, ve = 0.12;          // a sliver of over-vertical wall under the coping
+  const vert = D - R, ve = Math.min(0.12, vert);          // a sliver of steep wall under the coping (thinner where it is lower: all 12 cm from the first millimeter of it on was a step in the wall)
   if (e < ve) return -vert * (e / ve);
   const u = e - ve;
   if (u >= R) return -D;

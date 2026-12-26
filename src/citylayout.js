@@ -2,6 +2,7 @@
 // spot and of the avenues. Pure (tested in tests/citylight.accuracy.test.js) so the renderer draws
 // them with the same facades as real places, and the light bake (ao.js) can shade the streets and
 // parks with the buildings' own shadows.
+import { rimSquare } from './poolrim.js';
 import { rng } from './daily.js';
 import { SIDEWALK_W } from './streets.js';
 
@@ -118,14 +119,15 @@ export function withBuildings(height, blocks, cell = 26) {
 // Triangles for an n x n square of ground points (n - 1 a multiple of K, K even). Where a K x K patch is one plane it
 // gets a fan round its middle instead of 2 K K triangles. Towards another flat patch a side is one triangle; towards
 // anything else every edge point stays, so it can't crack against its neighbours.
-export function flatPatches(d, base, n, K = 10) {
+// `rim`: the pool's edge that runs through it (poolrim.js).
+export function flatPatches(d, base, n, K = 10, rim = null) {
   const { pos, wood, nor, idx } = d, at = (a, b) => base + a * n + b, M = (n - 1) / K, flat = new Uint8Array(M * M);
   for (let I = 0; I < M; I++) for (let J = 0; J < M; J++) {
     const A = I * K, B = J * K, o = at(A, B), y0 = pos[o * 3 + 1], ya = (pos[at(A + K, B) * 3 + 1] - y0) / K, yb = (pos[at(A, B + K) * 3 + 1] - y0) / K;
     let ok = 1;
     for (let a = 0; a <= K && ok; a++) for (let b = 0; b <= K; b++) {
       const p = at(A + a, B + b);
-      if (Math.abs(pos[p * 3 + 1] - y0 - ya * a - yb * b) > 5e-4 || wood[p] !== wood[o] || Math.abs(nor[p * 3] - nor[o * 3]) + Math.abs(nor[p * 3 + 2] - nor[o * 3 + 2]) > 1e-3) { ok = 0; break; }
+      if ((rim && !rim.side[p - base]) || Math.abs(pos[p * 3 + 1] - y0 - ya * a - yb * b) > 5e-4 || wood[p] !== wood[o] || Math.abs(nor[p * 3] - nor[o * 3]) + Math.abs(nor[p * 3 + 2] - nor[o * 3 + 2]) > 1e-3) { ok = 0; break; }
     }
     flat[I * M + J] = ok;
   }
@@ -137,7 +139,7 @@ export function flatPatches(d, base, n, K = 10) {
       for (let k = 0, q = step(I, J + 1); k < K; k += q) idx.push(c, at(A + k, B + K), at(A + k + q, B + K));
       for (let k = 0, q = step(I + 1, J); k < K; k += q) idx.push(c, at(A + K, B + k + q), at(A + K, B + k));
       for (let k = 0, q = step(I, J - 1); k < K; k += q) idx.push(c, at(A + k + q, B), at(A + k, B));
-    } else for (let a = A; a < A + K; a++) for (let b = B; b < B + K; b++) { const p = at(a, b); idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n); }
+    } else for (let a = A; a < A + K; a++) for (let b = B; b < B + K; b++) { const p = at(a, b); if (rim) rimSquare(rim, base, a, b, idx); else idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n); }
   }
 }
 

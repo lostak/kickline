@@ -24,6 +24,7 @@ import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
+import { moveRim, rimPoints } from './poolrim.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -1158,7 +1159,7 @@ export class Scene3D {
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed(geo.roads, w.base);
     // (a concrete river is drawn along its own shape, washmesh.js, and the land cut off along the top of it)
-    const washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
+    const pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl'), washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T, dug = washes.filter((f) => f.near(x0, z0, T));
       const dist = Math.hypot(Math.max(0, Math.abs(x0 + T / 2) - T / 2), Math.max(0, Math.abs(z0 + T / 2) - T / 2));
@@ -1184,7 +1185,8 @@ export class Scene3D {
       }
       // the flat of a finely cut tile, most of it, in big triangles
       const cutFrom = idx.length;
-      if (built || lid) flatPatches(raw, base, n, 4);
+      const lip = built && pools.length ? rimPoints(pools, x0, z0, n, res) : null; if (lip) moveRim(raw, base, lip, hb, nat, [[uv, 2, uvOf], [conc, 1, () => [1]]]);
+      if (built || lid) flatPatches(raw, base, n, 4, lip);
       else for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
         const p = base + a * n + b;
         idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n);
@@ -2203,7 +2205,7 @@ export class Scene3D {
     const plan = this.townLit && this.world.lots && clearConcrete(this.world.lots, w);
     const paved = plan ? lotsMaterial(plan, this.settings.quality !== 'low') : null; this.lotsTex = plan ? paved.userData.lots : null;
     const asphalt = withAO(plan ? paved : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
-    const flatA = [], flatC = [], parts = new Map();
+    const flatA = [], flatC = [], parts = new Map(), pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl');
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
@@ -2220,7 +2222,9 @@ export class Scene3D {
         detail.uv.push(0, 0);
         detail.wood.push(isWoodAt(w, x, z) ? 1 : 0);
       }
-      markSides(detail, base, n, hb, (x, z) => w.height(x, z)); flatPatches(detail, base, n);
+      markSides(detail, base, n, hb, (x, z) => w.height(x, z));
+      const rim = rimPoints(pools, x0, z0, n, res); if (rim) moveRim(detail, base, rim, hb, () => 0, [[detail.uv, 2, () => [0, 0]], [detail.wood, 1, (x, z) => [isWoodAt(w, x, z) ? 1 : 0]]]);
+      flatPatches(detail, base, n, 10, rim);
     }
     const flatGeo = (tiles, uvScale) => {
       const pos = [], uv = [], idx = [];
