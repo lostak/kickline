@@ -640,7 +640,7 @@ const FRAG_COLOR = `
     float kPatch = mix(1.0, 0.6 + 0.8 * fH(floor(kCell / vec2(5.0, 2.0)) + kSeed * 83.0), smoothstep(2.0, 5.0, kPx * 2.0));
     // (and where its windows are too narrow to tell apart a tower still shows its floors: a stretch of one with the lights on, one gone home)
     if (uGlow > 0.01) {
-      float kFl = kSz.y / kFw.y, kAt = floor(kCell.x / 6.0 + 3.0 * fH(vec2(kCell.y, kSeed * 31.0))), kWho = fH(vec2(kAt, kCell.y) + kSeed * 47.0), kOn = step(${f2(1 - LATE.share)}, kWho), kSee = smoothstep(1.5, 3.0, kFl);
+      float kFl = kSz.y / kFw.y, kAt = floor(kCell.x / 6.0 + 3.0 * fH(vec2(kCell.y, kSeed * 31.0))), kWho = fH(vec2(kAt, kCell.y) + kSeed * 47.0), kOn = step(${f2(1 - LATE.share)}, kWho), kSee = smoothstep(2.2, 4.2, kFl);
       kPatch = mix(kPatch, mix(${f2(LATE.off)}, ${f2(LATE.on)} * (0.7 + 0.6 * fH(vec2(kCell.y, kAt) + kSeed * 11.0)), kOn), kSee); kWarm *= mix(vec3(1.0), fract(kWho * 37.0) < 0.6 ? vec3(1.12, 0.97, 0.72) : vec3(0.9, 1.0, 1.12), kSee);
       kPatch *= mix(1.0, step(abs(kQ.y), kO.y) * kSz.y / max(0.1, 2.0 * kO.y), smoothstep(3.0, 5.0, kFl) * step(2.0 * kO.y, kSz.y));      // (dark between one floor's windows and the next)
     }
