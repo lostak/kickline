@@ -62,8 +62,9 @@ try {
     const A = await tab('#mini-ramp'); await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b); await k(A, () => window.__kickline.crew.startParty()); await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p && p.place && p.place.key === 'city:mini-ramp'; });
     const B = await tab('#party/' + await k(A, () => window.__kickline.crew.party.code)); await B.waitForFunction(() => { const q = window.__kickline; return q && q.g.view === 'play' && q.crew.party && q.crew.party.leaderId && !q.crew.party.isLeader; });
     await k(A, () => { window.__kickline.closeAll(); location.hash = '#dryfork'; }); await inTown(A, 'dryfork'); await inTown(B, 'dryfork'); await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p.members().length === 2 && p.members().every((m) => m.at === p.place.seq); });
-    // (nobody looks at these two: they draw one frame in ten, or a machine with no GPU falls behind the river)
-    if (!SHOTS) for (const p of [A, B]) await k(p, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let n = 0; S.render = () => { if (n++ % 10 === 0) draw(); }; });
+    // (nobody looks at these two: they draw one frame in ten, or a machine with no GPU falls behind the river; and none at all till
+    // their clocks agree: with a picture taking seconds, the quickest message one way was 0.6 s slower than the other way, Dec 26 2026)
+    if (!SHOTS) for (const p of [A, B]) await k(p, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let n = 0; window.__blind = true; S.render = () => { if (!window.__blind && n++ % 10 === 0) draw(); }; });
     // (a number that makes it a race down the river)
     await k(A, () => { const c = window.__kickline.crew, r = Math.random; c.party.setOpts({ mode: 'race' }); Math.random = () => 0.3; const ok = c.startRound(); Math.random = r; return ok; });
     for (const p of [A, B]) { await hud(p, 'the river right behind you'); await p.bringToFront(); } const why = await k(B, () => window.__kickline.river.start()); assert.equal(why, false, 'no go of your own during a round');
@@ -71,7 +72,7 @@ try {
     // (a slow machine asks the two of them up to a second apart: the water has come on in between)
     // (each message between the two makes their clocks agree better: on a machine that is busy drawing both it takes a few)
     const both = () => Promise.all([A, B].map((p) => k(p, () => { const q = window.__kickline.crew.party; return { at: Date.now(), front: -262 + 7.4 * (q.now() - q.round.start) / 1000, wet: q.round.route[0][1] }; }))), agree = (at) => at.every((q) => q.wet === -226) && Math.abs(at[0].front - at[1].front - 7.4 * (at[0].at - at[1].at) / 1000) < 1.5; let at = await both();
-    for (let i = 0; i < 20 && !agree(at); i++) { await A.waitForTimeout(500); at = await both(); } assert.ok(agree(at), JSON.stringify(at));
+    for (let i = 0; i < 20 && !agree(at); i++) { await A.waitForTimeout(500); at = await both(); } assert.ok(agree(at), JSON.stringify(at)); for (const p of [A, B]) await k(p, () => { window.__blind = false; });
     // Ana takes the rings, the other one looks at the art
     await k(A, () => { const { s, crew, level } = window.__kickline, R = crew.party.round.route, c = level.geo.course.wet; let i = 1, t0 = performance.now(); window.__go = setInterval(() => { const n = performance.now(), l = 13 * Math.min(0.85, (n - t0) / 1000), g = R[i]; t0 = n; if (!g) return clearInterval(window.__go); const dx = g[0] - s.pos.x, dz = g[1] - s.pos.z, d = Math.hypot(dx, dz); s.pos.x += dx * Math.min(1, l / d); s.pos.z += dz * Math.min(1, l / d); s.pos.y = level.world.height(s.pos.x, s.pos.z); s.vel.x = s.vel.z = 0; s.bail = 0; if (d < 1.5) i++; }, 60); });
     await hud(B, '^The river got you at ring 1. Watch the others$', { polling: 100 }); await hud(A, '^Finish', { polling: 100 });
