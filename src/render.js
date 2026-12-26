@@ -1031,7 +1031,7 @@ export class Scene3D {
       u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.25;
       if (u.cloudLit) u.cloudLit.value.setRGB(0.35, 0.4, 0.55);
       this.scene.fog.color.set(0x141c36); this.scene.fog.near = 70; this.scene.fog.far = 420;
-      this.hemi.color.set(0x5a6fb8); this.hemi.groundColor.set(0x1c1820); this.hemi.intensity = 0.9;
+      this.hemi.color.set(0x6b7aa6); this.hemi.groundColor.set(0x2a241f); this.hemi.intensity = 0.9;
       this.sun.color.set(0xb8c8ff); this.sun.intensity = 1.1;
       this.sunOffset = new THREE.Vector3(-30, 70, 40);
       this.rim.intensity = 0.7;
@@ -1040,7 +1040,7 @@ export class Scene3D {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
       this.scene.fog.color.set(COLORS.fog); this.scene.fog.near = 90; this.scene.fog.far = 520;
-      this.hemi.color.set(0x8c9cff); this.hemi.groundColor.set(0x3a2a30); this.hemi.intensity = 1.15;
+      this.hemi.color.set(0xa7a9d2); this.hemi.groundColor.set(0x4c3a30); this.hemi.intensity = 1.15;
       this.sun.color.set(0xffc08a); this.sun.intensity = 2.6;
       this.sunOffset = new THREE.Vector3(-80, 40, -30);
       this.rim.intensity = 0.6;
