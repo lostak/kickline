@@ -836,7 +836,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
     this.skyline = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -1407,7 +1407,7 @@ export class Scene3D {
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
         const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
-        const life = !steep && !b.works && !(b.h0 > 0) && lifeOn(b, look, plan, taken, geo.climate === 'city' ? LIFE.city : LIFE.reach); if (life) drawLife(T, life, roof);
+        if (!steep && !b.works && !(b.h0 > 0)) (this.roofsDue || (this.roofsDue = { at: 0, list: [], tiles: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach })).list.push([b, look, plan, taken, roof]);
       }
     }
     // the upper storeys of the tall towers, set back from the ones below
@@ -2743,6 +2743,18 @@ export class Scene3D {
     if (this.stacks && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const list = fires(this.stacks, this.settings.quality), L = this.L; this.stacks = null; if (!list.length || !L) return;
       const v = new ChimneySmoke(list, FOLIAGE_TIME); this.compileLate([v.mesh]).then(() => { if (this.L !== L) return v.dispose(); L.add(v.mesh); this.smoke = v; });
+    }
+    // what people have put on their roofs (rooflife.js), a few roofs a frame, then all of it at once
+    if (this.roofsDue && !(this.opening || (this.townSteps && this.townSteps.length))) {
+      const Q = this.roofsDue, L = this.L;
+      for (let n = 0; Q.at < Q.list.length && n < 12; Q.at++) {
+        const [b, look, plan, taken, roof] = Q.list[Q.at], q = lifeOn(b, look, plan, taken, Q.reach); n++; if (!q) continue; n += 3;
+        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) Q.tiles.set(k, newTrim()); drawLife(Q.tiles.get(k), q, roof);
+      }
+      if (Q.at >= Q.list.length) {
+        this.roofsDue = null; const mat = trimMaterial(), all = [...Q.tiles.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; lampAll(m); return m; });
+        if (L && all.length) this.compileLate(all).then(() => { if (this.L !== L) return; L.add(...all); if (this.shadowCache) this.shadowCache.invalidate(); });
+      }
     }
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }

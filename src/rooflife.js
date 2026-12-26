@@ -1,11 +1,12 @@
 // What people have put on their flat roofs, besides the machines (trim.js roofGear): rows of solar panels that look south,
 // skylights over a workshop, a wooden deck with a railing, planters and a parasol. One of them to a roof at most, by the
 // building's number, so it is the same for everyone; and only on the roofs near enough to look down on. lifeOn says what
-// and where (pure numbers), drawLife adds it to the trim, which is one mesh with one shadow: no draw call more.
+// and where (pure numbers), drawLife adds its corners to a batch. render.js does it a few roofs a frame once you are in: 20 ms
+// that the start of the city can't spare.
 import { pick, ROW } from './facade.js';
 import { quad, block, clearOf } from './trim.js';
 
-export const LIFE = { reach: 170, city: 270, least: 62, high: [4.5, 46], edge: 1.0, apart: 0.5 };      // m from the middle of the place; m2 of roof; how high a building; kept free along the wall, and round a machine
+export const LIFE = { tile: 130, reach: 170, city: 270, least: 62, high: [4.5, 46], edge: 1.0, apart: 0.5 };      // m: a mesh covers this much (render.js); from the middle of the place; m2 of roof; how high a building; kept free along the wall, and round a machine
 export const PANEL = { w: 1.05, l: 1.7, gap: 0.05, tilt: 0.42, foot: 0.22, aisle: 1.0 };              // m; tilt: radians (24 degrees)
 export const SKYLIGHT = { w: 2.6, d: 1.5, curb: 0.28, rise: 0.55, step: 3.5 };
 export const DECK = { rail: 1.02, lift: 0.14, plank: 0.3 };
