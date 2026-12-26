@@ -58,7 +58,7 @@ function segDist(p, a, b) {
  * inPark(x,z): true inside the park footprint; radius: half-size of the playable area.
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
-export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false }) {
+export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [] }) {
   const features = [], rails = [], solids = [];
   const count = { curb: 0, sidewalk: 0, ramp: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
@@ -104,7 +104,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   // Where crossings meet the sidewalks: curb ramps there (roll from the street onto the sidewalk)
   const spans = crossingSpans(roads, junctions(roads));
   // Driveways: houses beside a street get a sloped curb cut (an apron) in front of them
-  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4);
+  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4, ways);
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
@@ -176,8 +176,11 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           return inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
         });
         let was = 0;                             // the kind of the piece before
-        for (let k = 0; k < n; k++) {
-          const s0 = (k / n) * L, s1 = ((k + 1) / n) * L;
+        // (a parking lot's drive has its own two cuts, so its apron is as wide as it is and lies where it does)
+        let marks = Array.from({ length: n + 1 }, (_, k) => (k / n) * L);
+        for (const [c0, c1, sd, exact] of cuts[ri]) if (exact && sd === side && c0 - sAt > 1 && c1 - sAt < L - 1) marks = [...marks.filter((m) => m < 0.01 || m > L - 0.01 || m < c0 - sAt - 0.8 || m > c1 - sAt + 0.8), c0 - sAt, c1 - sAt].sort((p, q) => p - q);
+        for (let k = 0; k < marks.length - 1; k++) {
+          const s0 = marks[k], s1 = marks[k + 1];
           let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
           if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
           // a sidewalk piece that a crossing lands on becomes a curb ramp
@@ -249,7 +252,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 // of the house, clear of the junction ramps. Returns per road [[s0, s1, side], ...] in arc length.
 const HOUSE = /^(house|detached|semidetached_house|terrace|bungalow|residential|garage|garages|yes)$/;
 export const DRIVEWAY_W = 3;
-export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true) {
+export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true, ways = []) {
   const cuts = roads.map(() => []);
   const segs = [];
   roads.forEach((r, ri) => {
@@ -260,6 +263,12 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
       acc += L;
     }
   });
+  // the drives of a made town's parking lots, first come: { pts, hw }, from the lot to the curb (townways.js)
+  for (const w of ways) {
+    const e = w.pts[w.pts.length - 1]; let best = null, acc = 0;
+    roads.forEach((r, ri) => { acc = 0; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), u = Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.z - a.z) * dz) / (L * L || 1))), d = Math.hypot(a.x + dx * u - e.x, a.z + dz * u - e.z) - r.hw; if (!best || d < best.d) best = { ri, d, s: acc + L * u, side: Math.sign(-dz * (e.x - a.x) + dx * (e.z - a.z)) || 1 }; acc += L; } });
+    if (best && best.d < SIDEWALK_W + 1 && !spans[best.ri].some((q) => Math.min(q[1], best.s + w.hw) > Math.max(q[0], best.s - w.hw))) cuts[best.ri].push([best.s - w.hw, best.s + w.hw, best.side, true]);
+  }
   if (!segs.length) return cuts;
   for (const el of around) {
     const t = el.tags || {};

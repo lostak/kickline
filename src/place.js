@@ -26,7 +26,8 @@ import { drivesLeft } from './drive.js';
 import { findStart } from './startspot.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
-import { junctions, streetLamps, parkedCars, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
+import { toWay } from './townways.js';
+import { junctions, streetLamps, parkedCars, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
@@ -76,7 +77,7 @@ const BLEND = 12;                     // m: over this much ground the flat park 
 
 // Pure assembly step (no network), so it can be tested with fixture data.
 // carve: concrete rivers (world.js wash) dug into it, which its bridges go over
-export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [] }) {
+export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
   const RAD = radius;
   // frame aligned to the park's long axis
   const f0 = makeFrame(lat, lon, 0);
@@ -181,7 +182,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
-  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors });
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways });
   extra.push(...streets.features);
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
@@ -197,7 +198,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const roadHit = (x, z) => roadHit0(x, z) || underBridge(x, z);
   const lamps = streetLamps(streets.roads, js, {
     max: RAD < RADIUS ? 250 : 600,
-    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z),
+    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => toWay(w, x, z) < w.hw + 0.5),
   });
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
   for (const l of lamps) post(l.x, l.z, l.h);
@@ -215,6 +216,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     max: RAD < RADIUS ? 150 : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
+  cars.push(...parked.map((c) => carHere(c.x, c.z, c.dx, c.dz, c.roll, mixAt(lat, lon))));      // (in the lots of a made town)
   const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));

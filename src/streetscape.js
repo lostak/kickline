@@ -289,6 +289,9 @@ export function parkingSides(t, hw) {
 
 export const CAR = { len: [4.4, 4.9], wid: CAR_WID, h: [KINDS.sedan.h, KINDS.suv.h] };
 
+/** One parked car, looking the way of (dx, dz); roll: a whole number that says which */
+export const carHere = (x, z, dx, dz, roll, mix = 'na') => ({ x, z, dx, dz, len: CAR.len[0] + ((roll >>> 3) % 6) / 10, wid: CAR.wid, ...pick(mix, ((roll >>> 7) % 997) / 997, ((roll >>> 17) % 991) / 991) });
+
 /**
  * Cars parked along the curbs: 6 m slots, some empty (more on side streets than main roads), never in a
  * junction or its crosswalks, or across a driveway (cuts: per road [[s0, s1, side]]). Facing the way traffic drives on that side (right-hand traffic).
@@ -321,10 +324,7 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         if (keepOut(x, z) || !ok(x, z)) continue;
         // facing the way traffic drives on that side; one-way roads all face the flow
         const f = ow ? ow : left ? -side : side;
-        cars.push({
-          x, z, dx: p.dx * f, dz: p.dz * f,
-          len: CAR.len[0] + ((hsh >>> 3) % 6) / 10, wid: CAR.wid, ...pick(mix, ((hsh >>> 7) % 997) / 997, ((hsh >>> 17) % 991) / 991),
-        });
+        cars.push(carHere(x, z, p.dx * f, p.dz * f, hsh, mix));
       }
     }
   }
