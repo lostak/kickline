@@ -145,7 +145,7 @@ test('combo: best combo, a 5-line feed, and bails lose only the open combo', () 
 });
 
 test('number formatting', () => {
-  assert.equal(fmt(0), '0');
+  assert.equal(fmt(0), '0'); for (const n of [7, 999, 1000, 12345, 999999, 1000000, 1234567890, -4500, 1499.6, -0.2]) assert.equal(fmt(n), (Math.round(n) || 0).toLocaleString('en-US'), 'as the browser writes it');
   assert.equal(fmt(1234567.6), '1,234,568');
   assert.equal(fmt(999.4), '999');
 });

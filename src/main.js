@@ -64,7 +64,7 @@ import { Maker } from './make.js';
 import { offPiece } from './pieces.js';
 import { beatText } from './spotbest.js';
 import { PocketTour } from './pocketspots.js';
-import { useSigns } from './facade.js';
+import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { CallSheet, clipSounds } from './clip.js';
@@ -624,7 +624,7 @@ function openCity(spotId = 'harbor-plaza', mode = 'free') {
   sw.check(6000);
   if (!city) city = { ...createCity(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
   level = city;
-  prog.visit('city:' + spotId);
+  prog.visit('city:' + spotId); ownSigns();
   scene.setLevel(level);
   const sp = city.world.spot(spotId) || city.world.spots[0];
   startSpot(sp, mode);

@@ -5,10 +5,10 @@ import { pxToLon, pxToLat } from './geo.js';
 
 export const SHOPS = {
   REACH: 9,                 // metres: how far outside a building its dot on the map may lie
-  NAMES: 178, KNOWN: 5,               // different names painted at most, those nearest the park first (facade.js signSheet)
+  NAMES: 146, KNOWN: 5,               // different names painted at most, those nearest the park first (facade.js signSheet)
   LETTERS: 26,              // the longest name on a board
 };
-export const OWN = 32;      // the first slots of the sheet are the game's own names (facade.js SIGNS)
+export const OWN = 64;      // the first slots of the sheet are the game's own names (facade.js SIGNS)
 export const BLANK = 254;   // a board with nothing on it
 
 // what kind of place it is (which decides what stands outside, dressing.js), or null: not a shop with a front
@@ -29,7 +29,7 @@ export function shopKind(cls, sub) {
 export const STOCK = { boxes: 0, clothes: 1, bakery: 2, tables: 3, books: 4, flowers: 5, fruit: 6, bikes: 7, chairs: 8, decks: 9 };
 const SELLS = [
   ['decks', /skate|\bwax\b|\bdecks?\b/i],
-  ['tables', /pizz|ramen|noodle|taco|diner|restaurant|ristorante|osteria|trattoria|bistro|brasserie|grill|sushi|burger|kebab|\bpub\b|\bbar\b|tavern|steak|bbq|fast_food|beer|thai|curry|pho\b/i],
+  ['tables', /pizz|ramen|noodle|taco|diner|restaurant|ristorante|osteria|trattoria|bistro|brasserie|grill|sushi|burger|kebab|\bpub\b|\bbar\b|tavern|steak|bbq|fast_food|beer|thai|curry|dumpling|pho\b/i],
   ['bakery', /baker|bagel|boulanger|p[aâ]tisserie|b[aä]cker|konditor|pastel|panader|caf[eé]|coffee|\btea\b|donut|cake|ice.?cream|gelat|juice|espresso/i],
   ['clothes', /cloth|tailor|thrift|boutique|fashion|shoes|sneaker|apparel|vintage|jeans|\bdress/i], ['bikes', /\bbi(ke|cycle)|cycles|velo|fahrrad/i],
   ['books', /book|record|librair|libro|buch|music|vinyl|comic|print|stationer|art_gallery|gallery|newsagent/i], ['flowers', /flower|floris|fleur|blumen|flor(es|al)\b|garden|plant/i],
