@@ -45,6 +45,11 @@ timeout 20 adb exec-out screencap -p > "$S/$NAME-80s.png" || echo "screencap fai
 for f in "$S/$NAME"-*.png; do [ -s "$f" ] || rm -f "$f"; done
 grep -o 'KLSTATE.*' "$L" | sed 's/ @https.*//' 
 grep -iE "renderer gone|context lost|FATAL|Uncaught|has died|ANR" "$L" | head -10
+# closed for not responding: what Android was waiting for, how busy the machine was, and where the app's window thread stood
+if grep -q "ANR in com.lostak.kickline" "$L"; then
+  echo "== why Android gave up"; timeout 20 adb logcat -d -s ActivityManager:E InputDispatcher:W WindowManager:I 2>/dev/null | grep -iE "Reason:|Load:|kickline.*(not respond|waited|timed out)|% (TOTAL|[0-9]+/(com.lostak|surfaceflinger|system_server))" | tail -14 | cut -c1-260
+  timeout 20 adb root >/dev/null 2>&1 && sleep 3; timeout 20 adb shell 'cat $(ls -t /data/anr/anr_* | head -1)' 2>/dev/null | grep -A 28 -m 1 '^"main"' | cut -c1-200
+fi
 PID=$(timeout 10 adb shell pidof com.lostak.kickline)
 LAST=$(grep -o 'KLSTATE {.*}' "$L" | tail -1 | sed 's/^KLSTATE //')
 echo "last: $LAST  pid: ${PID:-none}"
