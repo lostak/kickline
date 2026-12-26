@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from '../src/citystreets.js';
 import { dressStreets, dressSolids, streetNear, corners, KIT } from '../src/dressing.js';
-import { dressMeshes, dressTiles, TILE } from '../src/dressview.js';
+import { dressMeshes, dressTiles, TILE, posterOf } from '../src/dressview.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildingLook, planWalls, neighbours, streetSide, SHOP_BAY } from '../src/facade.js';
 import { footNet, pavement, LANE } from '../src/people.js';
@@ -75,6 +75,16 @@ test('nothing is drawn below the ground, or outside what you bump into (a paraso
     // its faces look out: the winding agrees with the normal
     for (let i = 0; i < n; i++) { const v = [0, 1, 2].map((c) => P.pos.slice(P.idx[i * 3 + c] * 3, P.idx[i * 3 + c] * 3 + 3)), e = v[1].map((q, c) => q - v[0][c]), f = v[2].map((q, c) => q - v[0][c]), m = P.nor.slice(P.idx[i * 3] * 3, P.idx[i * 3] * 3 + 3), d = (e[1] * f[2] - e[2] * f[1]) * m[0] + (e[2] * f[0] - e[0] * f[2]) * m[1] + (e[0] * f[1] - e[1] * f[0]) * m[2]; assert.ok(d > -1e-9, `${t} (${k}): triangle ${i} faces in`); }
   }
+});
+
+test('a bus shelter: you see through its glass at eye height and through the lower half, not through the printed band; the stops hang different posters', () => {
+  const P = dressTiles([{ t: 'shelter', x: 0, z: 0, yaw: 0, k: 0.5 }])[0].T, V = (i) => P.pos.slice(P.idx[i] * 3, P.idx[i] * 3 + 3);
+  // how many faces a level look from the street through (x, y) meets, back wall only
+  const hits = (x, y) => { let n = 0; for (let i = 0; i < P.idx.length; i += 3) { const [a, b, c] = [V(i), V(i + 1), V(i + 2)], d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (Math.abs(d) < 1e-9) continue; const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / d, v = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / d; if (u >= 0 && v >= 0 && u + v <= 1) n++; } return n; };
+  for (const x of [-1.3, -0.7, 0.4, 1.0, 1.4]) { for (const y of [0.75, 1.4, 1.6, 1.9]) assert.equal(hits(x, y), 0, `clear at ${x}, ${y}`); assert.ok(hits(Math.sign(x) * 0.285, 1.07) >= 1, 'the band'); }
+  // from inside, the ceiling is pale: under the roof there is a light face that looks down
+  let pale = 0; for (let i = 0; i < P.pos.length / 3; i++) if (P.nor[i * 3 + 1] < -0.99 && P.pos[i * 3 + 1] > 2.2 && P.col[i * 3] > 0.5) pale++; assert.ok(pale >= 4);
+  const S = D.filter((q) => q.t === 'shelter'), n = [0, 1, 2].map((k) => S.filter((q) => posterOf(q) === k).length); assert.ok(S.length > 9 && n.every((v) => v >= 3), `posters ${n}`);
 });
 
 test('a bench and a planter can be ground: roll along one, pop, and you are on it', () => {

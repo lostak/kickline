@@ -77,6 +77,23 @@ function pen(T, q, ground) {
 }
 
 const PALE = [0.62, 0.61, 0.57];
+// what hangs in a shelter's case, on both sides: a sun over hills, a board on a ramp or a cup of coffee, in three colours
+const POSTERS = [[[0.62, 0.3, 0.03], [0.36, 0.05, 0.03], [0.75, 0.68, 0.5]], [[0.03, 0.17, 0.24], [0.62, 0.33, 0.03], [0.7, 0.7, 0.66]], [[0.45, 0.4, 0.32], [0.12, 0.05, 0.03], [0.6, 0.12, 0.04]]];
+export const posterOf = (q) => Math.floor(((((q.k || 0) * 13 + (q.x || 0) * 0.37 + (q.z || 0) * 0.71) % 1) + 1) % 1 * POSTERS.length);      // each stop has its own
+function poster(P, q) {
+  const n = posterOf(q), [back, dark, light] = POSTERS[n];
+  for (const s of [1, -1]) {
+    const X = (d) => -1.62 + s * (0.031 + d * 0.002), at = (L, d, c) => P.face(L.map(([u, y]) => [X(d), 0.36 + y * 1.7, -s * u * 0.25]), [s, 0, 0], c), R = (u0, y0, u1, y1, d, c) => at([[u0, y0], [u1, y0], [u1, y1], [u0, y1]], d, c);
+    const disc = (u, y, r, d, c) => at(Array.from({ length: 12 }, (_, i) => [u + Math.cos(i * 0.5236) * r, y + Math.sin(i * 0.5236) * r * 0.147]), d, c);
+    const land = (L, y0, d, c) => { for (let i = 1; i < L.length; i++) at([[L[i - 1][0], y0], [L[i][0], y0], L[i], L[i - 1]], d, c); };       // hills: strips up from a line, for a face has to bulge
+    R(-1, 0, 1, 1, 0, back);
+    if (n === 0) { disc(0.1, 0.62, 0.55, 1, light); land([[-1, 0.36], [-0.5, 0.5], [-0.1, 0.4], [0.45, 0.56], [1, 0.42]], 0.18, 2, dark); }
+    else if (n === 1) { land([[-1, 0.25], [0, 0.29], [0.6, 0.42], [1, 0.62]], 0.2, 1, light); at([[-0.55, 0.6], [0.5, 0.72], [0.47, 0.755], [-0.58, 0.635]], 2, dark); disc(-0.28, 0.595, 0.1, 3, light); disc(0.32, 0.665, 0.1, 3, light); }
+    else { at([[-0.45, 0.28], [0.35, 0.28], [0.5, 0.56], [-0.6, 0.56]], 1, light); R(-0.75, 0.24, 0.65, 0.265, 1, dark); for (const u of [-0.3, 0, 0.3]) at([[u - 0.05, 0.6], [u + 0.03, 0.6], [u + 0.1, 0.72], [u + 0.02, 0.72]], 1, light); }
+    R(-0.8, 0.07, 0.8, 0.12, 3, light); R(-0.5, 0.86, 0.5, 0.92, 3, n === 1 ? dark : light);
+  }
+}
+
 const DRAW = {
   // front doors and yards (gardens.js)
   stoop(P, k, q) {
@@ -243,11 +260,18 @@ const DRAW = {
     const blue = [0.012, 0.07, 0.3], white = [0.7, 0.7, 0.68]; P.box(0, 0, 0, 0.06, 2.75, 0.06, STEEL); P.box(0, 2.1, 0.32, 0.03, 0.62, 0.5, blue); P.box(0, 1.15, 0, 0.05, 0.42, 0.24, white);
     for (const s of [-1, 1]) { const f = (z0, y0, z1, y1, c, o = 0.019) => P.face(s > 0 ? [[o, y0, z1], [o, y0, z0], [o, y1, z0], [o, y1, z1]] : [[-o, y0, z0], [-o, y0, z1], [-o, y1, z1], [-o, y1, z0]], [s, 0, 0], c); f(0.13, 2.33, 0.51, 2.6, white); f(0.16, 2.44, 0.48, 2.55, blue, 0.022); for (const z of [0.22, 0.42]) f(z - 0.035, 2.28, z + 0.035, 2.35, white, 0.021); f(0.13, 2.16, 0.51, 2.2, white); }
   },
-  // glass at the back and one end, a flat roof, a bench inside. Open to the street (+z)
-  shelter(P) {
-    const glass = [0.2, 0.25, 0.28], IR = IRON; for (const x of [-1.62, 1.62]) for (const z of [-0.34, 0.34]) P.box(x, 0, z, 0.07, 2.3, 0.07, IR); P.box(0, 2.3, 0.05, 3.5, 0.1, 1.0, IR, { under: true }); P.box(0, 2.16, 0.37, 3.24, 0.14, 0.04, [0.012, 0.07, 0.3]);
-    for (const x of [-0.81, 0.81]) P.box(x, 0.28, -0.36, 1.54, 1.86, 0.02, glass); P.box(0, 0.12, -0.36, 0.05, 2.1, 0.05, IR); P.box(-1.62, 0.28, 0, 0.02, 1.86, 0.6, [0.55, 0.52, 0.46]); P.box(-1.605, 0.5, 0, 0.02, 1.45, 0.46, [0.36, 0.06, 0.05]);
-    P.box(0.3, 0.42, -0.14, 2.0, 0.05, 0.34, WOOD, { under: true }); for (const x of [-0.5, 1.1]) P.box(x, 0, -0.14, 0.06, 0.42, 0.28, IR);
+  // Clear glass at the back: you look through it, so what is drawn is what you see of real glass: its frame, and the
+  // printed band at the height of your chest that keeps people from walking into it. A poster case at one end, a flat
+  // roof with a pale ceiling and a lamp along it, a bench inside. Open to the street (+z)
+  shelter(P, k, q) {
+    const M = [0.16, 0.17, 0.18], roof = [0.07, 0.075, 0.08], pale = [0.6, 0.61, 0.6], frost = [0.5, 0.56, 0.57], blue = [0.012, 0.07, 0.3], B = -0.36;
+    for (const x of [-1.62, 1.62]) for (const z of [-0.34, 0.34]) P.box(x, 0, z, 0.07, 2.3, 0.07, M);
+    P.box(0, 2.3, 0.05, 3.5, 0.1, 1.0, roof); P.face([[-1.75, 2.299, -0.45], [1.75, 2.299, -0.45], [1.75, 2.299, 0.55], [-1.75, 2.299, 0.55]], [0, -1, 0], pale);
+    P.box(0, 2.255, 0.02, 2.6, 0.044, 0.09, [0.9, 0.88, 0.8], { under: true }); P.box(0, 2.16, 0.37, 3.24, 0.14, 0.04, blue, { under: true });
+    P.box(0, 0.12, B, 0.05, 2.18, 0.05, M); for (const y of [0.24, 2.1]) P.box(0, y, B, 3.17, 0.045, 0.045, M, { under: true });
+    for (const s of [-1, 1]) for (let i = 0; i < 9; i++) for (const [y, h] of [[1.02, 0.1], [1.16, 0.035]]) { const x = s * (0.12 + i * 0.165), z = B + 0.006; for (const o of [1, -1]) P.face(o > 0 ? [[x - 0.055, y, z], [x + 0.055, y, z], [x + 0.055, y + h, z], [x - 0.055, y + h, z]] : [[x + 0.055, y, z - 0.012], [x - 0.055, y, z - 0.012], [x - 0.055, y + h, z - 0.012], [x + 0.055, y + h, z - 0.012]], [0, 0, o], frost); }
+    P.box(-1.62, 0.28, 0, 0.06, 1.86, 0.6, M, { under: true }); poster(P, q);
+    P.box(0.3, 0.42, -0.14, 2.0, 0.05, 0.34, WOOD, { under: true }); for (const x of [-0.5, 1.1]) P.box(x, 0, -0.14, 0.06, 0.42, 0.28, M);
   },
   mail(P) { const c = [0.012, 0.045, 0.16]; for (const x of [-0.22, 0.22]) for (const z of [-0.16, 0.16]) P.box(x, 0, z, 0.06, 0.16, 0.06, c); P.box(0, 0.14, 0, 0.55, 0.88, 0.42, c); for (let i = 0; i < 5; i++) { const a = Math.PI * i / 5, b = Math.PI * (i + 1) / 5, p = (t, x) => [x, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; P.face([p(a, -0.275), p(a, 0.275), p(b, 0.275), p(b, -0.275)], [0, Math.sin((a + b) / 2), Math.cos((a + b) / 2)], c.map((v) => v * 1.15)); }
     for (const s of [-1, 1]) P.face(Array.from({ length: 6 }, (_, i) => { const t = Math.PI * (s > 0 ? 5 - i : i) / 5; return [s * 0.275, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; }), [s, 0, 0], c); P.face([[-0.19, 0.98, 0.216], [0.19, 0.98, 0.216], [0.19, 1.05, 0.216], [-0.19, 1.05, 0.216]], [0, 0, 1], [0.4, 0.41, 0.42]); },
