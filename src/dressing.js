@@ -28,6 +28,7 @@ export const KIT = {
   hedge: { w: 4, d: 0.6, h: 0.95, yard: true },
   picket: { w: 4, d: 0.09, h: 0.9, yard: true },
   path: { w: 1.1, d: 3, h: 0.02, flat: true, yard: true },
+  bed: { w: 3, d: 0.72, h: 0.08, flat: true, yard: true },         // (shrubs give way: you can cut a corner through one)
 };
 export const PORCH = { steps: 1.5, room: 2.42, post: 0.15, rail: 0.85, drop: 0.3 };      // m: how wide the steps are; the least from the deck up to the roof at the wall; how thick the posts; how high the railing; how far the roof falls
 export const CHEEK = 0.24;                // the low walls either side of a stoop

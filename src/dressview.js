@@ -48,9 +48,14 @@ function pen(T, q, ground) {
       face(Array.from({ length: 5 }, (_, j) => { const t = -j * 1.2566; return m.map((p, q2) => p + (u[q2] * Math.cos(t) + v[q2] * Math.sin(t)) * h); }), n, shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
     drum(x, y, z, r * 0.7, r * 0.75, shade(LEAF, 0.7 + 0.5 * k), 6, r); drum(x, y + r * 0.75, z, r, r * 0.7, shade(LEAF, 1 + 0.6 * k), 6, r * 0.45);
   };
+  // a small one in a flower bed: one drum and four flowers, for there are hundreds of them
+  const tuft = (x, y, z, r, k, bloom = null) => {
+    leaf(x, y, z, r, k); drum(x, y, z, r, r * 1.3, shade(LEAF, 0.9 + 0.6 * k), 5, r * 0.55);
+    if (bloom) for (let i = 0; i < 4; i++) { const a = i * 1.7 + k * 6, u = r * (0.25 + 0.2 * (i % 2)), h = 0.075, m = [x + Math.cos(a) * u, y + r * 1.3 + 0.035, z + Math.sin(a) * u]; face([[m[0] - h, m[1], m[2]], [m[0], m[1], m[2] + h], [m[0] + h, m[1], m[2]], [m[0], m[1], m[2] - h]], [0, 1, 0], shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
+  };
   // leaves alone, for a clipped hedge: near you they grow out of the plain box
   const leaf = (x, y, z, r, k) => { const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]); };
-  return { box, drum, ring, bar, shrub, face, leaf };
+  return { box, drum, ring, bar, shrub, tuft, face, leaf };
 }
 
 const PALE = [0.62, 0.61, 0.57];
@@ -90,6 +95,11 @@ const DRAW = {
     for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) * q.w, h = 0.82; P.face([[x - 0.045, 0.05, 0.012], [x + 0.045, 0.05, 0.012], [x + 0.045, h, 0.012], [x, h + 0.07, 0.012], [x - 0.045, h, 0.012]], [0, 0, 1], c); P.face([[x + 0.045, 0.05, -0.04], [x - 0.045, 0.05, -0.04], [x - 0.045, h, -0.04], [x, h + 0.07, -0.04], [x + 0.045, h, -0.04]], [0, 0, -1], c); }
   },
   path(P, k, q) { const n = Math.max(1, Math.round(q.d / 1.1)), c = k < 0.5 ? STONE : [0.33, 0.25, 0.2]; for (let i = 0; i < n; i++) { const z = ((i + 0.5) / n - 0.5) * q.d, y = 0.025, h = q.d / n / 2 - 0.02; P.face([[-0.55, y, z + h], [0.55, y, z + h], [0.55, y, z - h], [-0.55, y, z - h]], [0, 1, 0], c.map((v) => v * (0.92 + 0.16 * ((k * 37 * (i + 1)) % 1)))); } },
+  bed(P, k, q) {
+    // bark, and a row of shrubs with a taller one now and then; some of them in bloom
+    const w = q.w / 2, d = 0.33, y = 0.035; P.face([[-w, y, d], [w, y, d], [w, y, -d], [-w, y, -d]], [0, 1, 0], SOIL); const n = Math.max(2, Math.round(q.w / 0.78)), bloom = k < 0.45 ? pick(BLOOM, k * 31) : null;
+    for (let i = 0; i < n; i++) { const h = (k * 41 * (i + 1)) % 1, r = (i === 0 || i === n - 1) && k > 0.6 ? 0.36 : 0.22 + 0.1 * h; P.tuft(((i + 0.5) / n - 0.5) * (q.w - 0.1), 0.02, (h - 0.5) * 0.12, r, (k * 19 * (i + 1)) % 1, bloom && h > 0.35 ? bloom : null); }
+  },
   cafe(P, k) {
     const cloth = pick(CLOTH, k * 7.3), chair = pick([IRON, WOOD, cloth], k * 13.1);
     P.drum(0, 0, 0, 0.2, 0.03, IRON, 8); P.box(0, 0.03, 0, 0.05, 0.68, 0.05, IRON); P.drum(0, 0.71, 0, 0.31, 0.03, k < 0.5 ? WOOD : STONE, 10);

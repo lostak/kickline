@@ -71,3 +71,11 @@ test('the chapter is dark from its first word to its last, and nothing after it'
   assert.equal(CHAPTER12.mood, 'dark'); for (const m of [...CHAPTER12.missions, ...CHAPTER12.jobs]) assert.equal(m.mood, 'dark', m.id); assert.equal(CHAPTER12.ending.shots.at(-1).mood, 'night');
   const log = new StoryLog(BOOK, null); for (const m of BOOK.missions) { if (m.id === 'nine-oh-four') { assert.equal(log.home({ hidden: true, when: [['nine-oh-four', [0, 0], 0]] }), null, 'Tilda is nobody yet'); } log.finish(m.id); } assert.ok(log.finished);
 });
+
+test('a phone that draws a frame every two seconds wakes the same lamps as a fast one', () => {
+  const heads = [0, 30, 60, 90].map((x) => ({ x, z: 0 })), roll = (step, r) => { const g = Object.assign(Object.create(Grid.prototype), { heads, has: heads.map(() => false) }), got = new Set(); let was = { x: -20, z: 5 }; for (let x = -20; x < 120; x += step) { const p = { x, z: 5 }; for (const i of g.under(p, r, was)) got.add(i); was = p; } return [...got]; };
+  for (const step of [0.1, 3, 12]) assert.deepEqual(roll(step, 5.5), [0, 1, 2, 3], `${step} m a frame`);
+  assert.deepEqual(roll(3, 4.9), [], 'and none that is out of reach');
+  const g = Object.assign(Object.create(Grid.prototype), { heads, has: heads.map(() => false) });
+  assert.deepEqual(g.under({ x: 45, z: 0 }, 8, { x: 15, z: 0 }), [], 'being put somewhere else is not rolling there'); assert.deepEqual(g.under({ x: 30, z: 0 }), [1]);
+});

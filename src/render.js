@@ -22,8 +22,9 @@ import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
-import { layOf, roofingOn } from './roofing.js';
-import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
+import { kindOfRoof, layOf, roofingOn } from './roofing.js';
+import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
+import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
 import { PLANT, forward, rideNormal } from './physics.js';
@@ -234,13 +235,18 @@ function withAO(mat, ao, flat = false) {
   return mat;
 }
 
+// (the sides of ramps, rampside.js, are lit by the way they face)
+const sideNormal = (f) => f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (kS > 0.5) normal = normalize((viewMatrix * vec4(kG, 0.0)).xyz);');
+
 // Ramp decks and wooden transitions: skatelite in the shader (kSkatelite), world-space like concrete.
 function skateliteMaterial(mat) {
   mat.userData.kBase = 'skatelite';
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = kSkatelite(vWp, vWn);');
+    sh.vertexShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = uv.x;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sideNormal(sh.fragmentShader).replace('#include <common>', '#include <common>\n' + NOISE_GLSL + SIDE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
+vec3 kG = kFacing(vWp); float kS = step(abs(vWn.y), 0.5) * step(vWood, 1.5);
+diffuseColor.rgb = kS > 0.5 ? kSide(vWood > 0.5 ? vec3(0.0) : kConcrete(vec3(0.72, 0.70, 0.67), vWp, kG), vWp, kG, vWood) : vWood > 2.5 ? kConcrete(vec3(0.79, 0.76, 0.72), vWp, vWn) : kSkatelite(vWp, vWn);`);
   };
   return mat;
 }
@@ -251,9 +257,12 @@ function parkMaterial(mat, base) {
   mat.userData.kBase = ['park', ...base];
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.vertexShader = 'attribute float wood;\nvarying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
-diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite(vWp, vWn), vWood);`);
+    sh.vertexShader = 'attribute float wood;\nvarying float vWood;\nvarying float vSide;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;\nvSide = uv.x;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying float vWood;\nvarying float vSide;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sideNormal(sh.fragmentShader).replace('#include <common>', '#include <common>\n' + NOISE_GLSL + SIDE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
+vec3 kG = kFacing(vWp); float kS = step(0.5, vSide) * step(abs(kG.y), 0.6);
+if (kS > 0.5) diffuseColor.rgb = kSide(vWood > 0.5 ? vec3(0.0) : kConcrete(vec3(${base.join(', ')}), vWp, kG), vWp, kG, vWood);
+else if (vWood > 0.999) diffuseColor.rgb = kSkatelite(vWp, vWn);
+else { diffuseColor.rgb = kConcrete(vec3(${base.join(', ')}), vWp, vWn); if (vWood > 0.001) diffuseColor.rgb = mix(diffuseColor.rgb, kSkatelite(vWp, vWn), vWood); }`);
   };
   return mat;
 }
@@ -261,7 +270,7 @@ diffuseColor.rgb = mix(kConcrete(vec3(${base.join(', ')}), vWp, vWn), kSkatelite
 // kinds of Kickline City spot whose ramps are wood, not concrete (bowls, pools and ditches stay concrete)
 export const WOOD_KINDS = new Set(['Mega ramp', 'Mini ramp', 'Halfpipe', 'Vert']);
 export function isWoodAt(world, x, z) {
-  const sp = world.spotAt(x, z);
+  const sp = world.spotAt && world.spotAt(x, z);
   if (!sp || !WOOD_KINDS.has(sp.kind)) return false;
   for (const f of world.cellAt(x, z).neg) if (featureHeight(f, x, z) !== null) return false;   // a pool dug in
   return true;
@@ -1328,7 +1337,7 @@ export class Scene3D {
     const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
-    const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) }).map((q) => [q.b, q])); this.cranes = [];
+    const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
     for (const b of geo.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let y0 = Infinity;
@@ -1336,7 +1345,7 @@ export class Scene3D {
       const look = buildingLook(b, geo.climate), up = raw.get(b), steep = look.mansard && !b.far && !up && mansardFits(ring), roof = y0 + b.h - (steep ? MANSARD : 0);
       if (!up && !(b.h0 > 0)) this.solid.push({ pts: ring, top: roof });
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
-      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep ? 0 : parapetOf(b, { ...look, pitched: false });
+      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const up0 = w.base && street && !b.far && !look.shopfront && !b.mural ? gradeOf(ring, roof - y0, street, w.base) : 0, gy = y0 + up0;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, plan.quads.filter((q) => !q.paint), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
@@ -1347,19 +1356,20 @@ export class Scene3D {
         pushRoofTris(roofs, slope.tris, uvOf, col, layOf(ring));
         for (const g of slope.gables) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
-      } else {
+      } else if (!b.ridden) {
         // (in under the parapet, not out to the face of the wall: there its rim shaded the wall in a dotted line)
         pushFlat(flats, para > 0 && plan.ring.length <= 40 ? offsetRing(plan.ring, -0.2) : plan.ring, roof, uvOf, col);
         const K = crownEdge(T, plan, look, b, roof, para, !!b.far); if (K && K.list.length) (this.ledges || (this.ledges = [])).push(bracketGroup(K));
       }
+      if (b.ridden) pushFlat(flats, plan.ring, b.of.h, uvOf, kindOfRoof(layOf(plan.ring)[2], 0) === 'gravel' ? ROOF_COLS[2] : ROOF_COLS[1]);      // (skated: at the height the wheels are, and never gravel)
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) drawWorks(T, b.works, roof + para);
       shopLedge(T, plan); entrances(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
-      const tank = !slope && !up && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
-      if (!slope && !up) for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) gear.push(q);
+      const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
+      if (!slope && !up && !b.ridden) for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) gear.push(q);
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
@@ -2206,10 +2216,10 @@ export class Scene3D {
         detail.pos.push(x, y, z);
         const e = 0.05, nx = hb(x - e, z) - hb(x + e, z), nz = hb(x, z - e) - hb(x, z + e), l = Math.hypot(nx, 2 * e, nz);
         detail.nor.push(nx / l, 2 * e / l, nz / l);
-        detail.uv.push(x / 4, z / 4);
+        detail.uv.push(0, 0);
         detail.wood.push(isWoodAt(w, x, z) ? 1 : 0);
       }
-      flatPatches(detail, base, n);
+      markSides(detail, base, n, hb, (x, z) => w.height(x, z)); flatPatches(detail, base, n);
     }
     const flatGeo = (tiles, uvScale) => {
       const pos = [], uv = [], idx = [];
@@ -2249,12 +2259,17 @@ export class Scene3D {
       deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
     };
     // (every ledge and step of one material is one mesh: the app's city sent twenty-odd boxes one by one)
-    const by = new Map();
+    const by = new Map(), walled = new Set(ridden(this.world).map((b) => b.of));
     for (const f of this.world.features) {
       if (f.type !== 'box') continue;
-      const mat = mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
       const y0 = f.y0 || 0;      // (what it stands on: the floor of a concrete river)
-      by.get(mat).push(new THREE.BoxGeometry(f.x1 - f.x0, f.h - y0, f.z1 - f.z0).translate((f.x0 + f.x1) / 2, (f.h + y0) / 2, (f.z0 + f.z1) / 2));
+      const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, wood = isWoodAt(this.world, cx, cz) && !f.y0;      // (the platforms of a wooden ramp are part of it)
+      if (!y0 && f.h >= 2) (this.solid || (this.solid = [])).push({ pts: [[f.x0, f.z0], [f.x0, f.z1], [f.x1, f.z1], [f.x1, f.z0]].map(([x, z]) => ({ x, z })), top: f.h });      // (what stands behind it isn't drawn, unseen.js)
+      if (walled.has(f)) continue;      // (a building, with a roof of its own: buildBuildings)
+      const plain = !wood && f.h - y0 >= POURED && (!f.mat || f.mat === 'concrete'), mat = wood || plain ? mats.deck : mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
+      const g = new THREE.BoxGeometry(f.x1 - f.x0, f.h - y0, f.z1 - f.z0).translate(cx, (f.h + y0) / 2, cz);
+      if (mat === mats.deck) boxSides(f, wood, (x, z) => this.world.height(x, z, true), plain).forEach((v, i) => g.attributes.uv.array.fill(v, i * 8, i * 8 + 8));
+      by.get(mat).push(g);
     }
     for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
   }
@@ -2425,8 +2440,8 @@ export class Scene3D {
     // Real facades (the same walls, windows, shop fronts and night lights as real places), not boxes
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
-    const all = [...blocks.near, ...blocks.ring], R = rooftops(all);
-    this.buildBuildings({ buildings: all, crowns: R.crowns, climate: 'city', imagery: null, roads: this.townWays, tanks: true });
+    const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
+    this.buildBuildings({ buildings: all, crowns: R.crowns, climate: 'city', imagery: null, roads: this.townWays, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
