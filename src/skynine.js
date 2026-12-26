@@ -8,6 +8,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 export const LOOKS = 64, MATT = 0.9;
+/** Not all light in the shade is sky: about half of what a wall or a lawn sees is other walls and ground in the sun, and they send back a light that is
+ *  no more blue than the sun's. Without it grass in the shade was the color of water. As bright as before; k: how much of the light, warm: its color */
+export const TOWN = { k: 0.55, warm: [1.07, 1.001, 0.784] }, LUM = [0.2126, 0.7152, 0.0722];
+export function inTown(n, k = TOWN.k) { for (let i = 0; i < n.length; i += 3) { const l = n[i] * LUM[0] + n[i + 1] * LUM[1] + n[i + 2] * LUM[2]; for (let c = 0; c < 3; c++) n[i + c] += (l * TOWN.warm[c] - n[i + c]) * k; } return n; }
 /** The directions looked in, evenly spread over the whole ball */
 export const way = (i) => { const y = 1 - 2 * (i + 0.5) / LOOKS, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [Math.cos(a) * r, y, Math.sin(a) * r]; };
 // what each of the nine is worth for a surface facing (x, y, z): three's shGetIrradianceAt
@@ -45,7 +49,7 @@ export class SkyNine {
     const R = this.renderer, was = R.getRenderTarget(), turn = ++this.turn, half = new Uint16Array(LOOKS * 4);
     this.mat.uniforms.env.value = env; this.mat.uniforms.last.value = env.mipmaps ? env.mipmaps.length - 1 : 0;
     R.setRenderTarget(this.target); R.render(this.scene, this.cam); R.setRenderTarget(was);
-    return R.readRenderTargetPixelsAsync(this.target, 0, 0, LOOKS, 1, half).then(() => { if (turn !== this.turn) return; const n = nineOf(Array.from(half, THREE.DataUtils.fromHalfFloat)); if (n.every(Number.isFinite) && n[0] > 0) done(n); }).catch(() => {});
+    return R.readRenderTargetPixelsAsync(this.target, 0, 0, LOOKS, 1, half).then(() => { if (turn !== this.turn) return; const n = nineOf(Array.from(half, THREE.DataUtils.fromHalfFloat)); if (n.every(Number.isFinite) && n[0] > 0) done(inTown(n)); }).catch(() => {});
   }
   dispose() { this.turn++; this.target.dispose(); this.mat.dispose(); this.quad.geometry.dispose(); }
 }
@@ -59,7 +63,7 @@ export function nineMaps(chunk) {
 			#ifdef USE_LIGHT_PROBES
 				if ( lightProbe[ 0 ].g > 0.0 ) iblIrradiance += max( getLightProbeIrradiance( lightProbe, geometryNormal ), 0.0 ) * envMapIntensity; else
 			#endif
-			${EVEN}`).replace(MIRROR, `
+			{ ${EVEN} iblIrradiance = mix( iblIrradiance, dot( iblIrradiance, vec3( ${LUM.join()} ) ) * vec3( ${TOWN.warm.join()} ), ${TOWN.k.toFixed(3)} ); }`).replace(MIRROR, `
 		vec3 iblRadiance;
 		if ( material.roughness > ${MATT} ) iblRadiance = iblIrradiance * RECIPROCAL_PI; else iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );`);
 }

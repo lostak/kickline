@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOKS, MATT, way, nineOf, SkyNine } from '../src/skynine.js';
+import { LOOKS, MATT, TOWN, LUM, way, nineOf, inTown, SkyNine } from '../src/skynine.js';
 import '../src/litelight.js';
 import { LightProbe, ShaderChunk, Vector3, DataUtils } from '../vendor/three.module.min.js';
 
@@ -30,15 +30,25 @@ test('an evening sky over dark ground: every side of a house gets its light to w
 test('the numbers come back later, and only the last ones asked for count', async () => {
   const sky = readings(() => [0.5, 0.6, 0.7]), asked = [], R = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, readRenderTargetPixelsAsync: (t, x, y, w, h, out) => new Promise((ok) => asked.push(() => { sky.forEach((v, i) => { out[i] = DataUtils.toHalfFloat(v); }); ok(out); })) };
   const s = new SkyNine(R), got = [], env = { mipmaps: [1, 2, 3, 4] }, a = s.ask(env, () => got.push('old')), b = s.ask(env, (n) => got.push(n)); assert.equal(got.length, 0); assert.equal(s.mat.uniforms.last.value, 3);
-  asked.forEach((f) => f()); await a; await b; assert.equal(got.length, 1); probe(got[0])([0, 1, 0]).forEach((v, k) => assert.ok(Math.abs(v - [0.5, 0.6, 0.7][k]) < 1e-3));
+  asked.forEach((f) => f()); await a; await b; assert.equal(got.length, 1); const flat = inTown(new Float32Array([0.5, 0.6, 0.7])); probe(got[0])([0, 1, 0]).forEach((v, k) => assert.ok(Math.abs(v - flat[k]) < 1e-3));
   R.readRenderTargetPixelsAsync = () => Promise.reject(new Error('no')); await s.ask(env, () => got.push('never')); assert.equal(got.length, 1, 'a chip that can\'t say changes nothing');
   R.readRenderTargetPixelsAsync = async () => {}; await s.ask(env, () => got.push('never')); assert.equal(got.length, 1, 'nor does one that sends nothing');
 });
 
 test('in the shaders: the picture until the numbers are there, never both, and never on top of each other', () => {
   const m = ShaderChunk.lights_fragment_maps, b = ShaderChunk.lights_fragment_begin, p = ShaderChunk.lights_pars_begin;
-  assert.match(m, /#ifdef USE_LIGHT_PROBES\s+if \( lightProbe\[ 0 \]\.g > 0\.0 \) iblIrradiance \+= [^;]+; else\s+#endif\s+iblIrradiance \+= getIBLIrradiance/);
+  assert.match(m, /#ifdef USE_LIGHT_PROBES\s+if \( lightProbe\[ 0 \]\.g > 0\.0 \) iblIrradiance \+= [^;]+; else\s+#endif\s+\{ iblIrradiance \+= getIBLIrradiance\( geometryNormal \); iblIrradiance = mix\( iblIrradiance, dot\( iblIrradiance, vec3\( 0\.2126,0\.7152,0\.0722 \) \) \* vec3\( 1\.07,1\.001,0\.784 \), 0\.550 \); \}/);
   assert.match(b, /#ifndef ENVMAP_TYPE_PMREM\s+irradiance \+= getLightProbeIrradiance\( lightProbe, geometryNormal \);\s+#endif/);
   assert.match(p, /#ifdef USE_ENVMAP\s+result \+= shCoefficients\[ 4 \][\s\S]+shCoefficients\[ 8 \][^;]+;\s+#endif\s+return result;/, 'Low leaves the last five out');
   assert.ok(m.includes(`material.roughness > ${MATT} ) iblRadiance = iblIrradiance * RECIPROCAL_PI; else iblRadiance = getIBLRadiance(`));
+});
+
+test('in town the shade is as bright as before and less blue, whichever way a wall faces', () => {
+  const real = nineOf(readings(([x, y]) => [0.35 + 0.2 * x, 0.6 + 0.1 * y, 1.3])), town = inTown(Float32Array.from(real)), a = probe(real), b = probe(town), lum = (c) => c[0] * LUM[0] + c[1] * LUM[1] + c[2] * LUM[2];
+  for (const d of ALL) {
+    const p = a(d), q = b(d); assert.ok(Math.abs(lum(q) / lum(p) - 1) < 1e-4, 'as bright'); assert.ok(q[2] / q[0] < 0.62 * p[2] / p[0], `${p} / ${q}`); assert.ok(q[2] > q[0], 'still blue');
+    // (the same sum the shader does with the picture of the sky)
+    p.forEach((v, k) => assert.ok(Math.abs(v + (lum(p) * TOWN.warm[k] - v) * TOWN.k - q[k]) < 1e-5));
+  }
+  const gray = inTown(new Float32Array([1.07, 1.001, 0.784])); [1.07, 1.001, 0.784].forEach((v, k) => assert.ok(Math.abs(v - gray[k]) < 1e-5, 'sunlight stays as it is'));
 });
