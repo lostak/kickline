@@ -21,6 +21,7 @@ import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
+import { shedTrim } from './shedtrim.js';
 import { outerLots, outerParked, outerWalks } from './outskirts.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
@@ -1384,6 +1385,7 @@ export class Scene3D {
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, plan.quads.filter((q) => !q.paint), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       else pushPlan(W, plan.quads, look, b.id);
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: this.settings.quality === 'low' });
       const col = slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col, layOf(ring));

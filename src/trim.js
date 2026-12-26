@@ -58,7 +58,7 @@ export function crownEdge(T, plan, look, b, roof, para, simple = false) {
 }
 // Which old buildings have a cornice, and its measures: o how far it stands out, y its lower edge, top its upper one (m)
 export function corniceOf(look, b, roof, para) {
-  if (para <= 0 || b.h <= 5 || b.h >= 45) return null; const top = roof + para;
+  if (para <= 0 || b.h <= 5 || b.h >= 45 || look.style === 'industrial') return null; const top = roof + para;
   if (look.mat !== MAT.brick && look.mat !== MAT.stone && look.mat !== MAT.boards && !(look.mat === MAT.stucco && pick(b.id, 4) < 0.5)) return null;
   return { o: 0.28 + 0.22 * pick(b.id, 5), y: top - Math.min(1.25, para + HEAD * 0.8), top };
 }
