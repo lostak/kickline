@@ -5,6 +5,7 @@
 // some of them a cap or a backpack; all of it in the one shape, and the shader leaves out what somebody hasn't got.
 import * as THREE from '../vendor/three.module.min.js';
 import { SKULL, EYE, loft, ball, nose, smile, hairGeo, shoe } from './rider.js';
+import { afterSun, skin } from './sss.js';
 import { THIGH, SHIN, SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
 
 const ANKLE = 0.07, HIP = THIGH + SHIN + 0.05, SHOULDER = 1.42;      // m, for somebody 1.75 tall
@@ -84,7 +85,7 @@ function plainPerson(low = true) {
 const f = (x) => x.toFixed(4);
 export const HEAD = `
 attribute vec2 aTag; attribute vec4 aWalk; attribute vec3 aSkin, aTop, aLegs, aHair;
-varying vec3 vWear;
+varying vec3 vWear; varying float vBare;
 #define aSlot aTag.x
 #define aPart aTag.y
 bool has(float bit) { return mod(floor(aWalk.w / bit), 2.0) > 0.5; }
@@ -140,9 +141,10 @@ export class PeopleView {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + HEAD + (low ? '' : 'attribute vec3 aAlt, aAlt2;' + SHAPED))
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vWear = ' + (low ? 'aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);' : 'worn();'))
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vBare = aSlot < 0.5 ? 1.0 : 0.0; vWear = ' + (low ? 'aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);' : 'worn();'))
         .replace('#include <begin_vertex>', 'vec3 transformed = walked;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; varying float vBare;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;')
+        .replace('#include <lights_fragment_begin>', afterSun(skin('vBare')));
     };
     mat.customProgramCacheKey = () => (low ? 'people' : 'people shaped');
     this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.count = 0;

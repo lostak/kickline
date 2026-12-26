@@ -27,12 +27,16 @@ async function open(query, hash, stored, size) {
   await page.addInitScript((stored) => { localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }, stored);
   await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); return { ctx, page };
 }
-const inTown = (page, id = 'fogline') => page.waitForFunction((id) => { const k = window.__kickline; return k.g.view === 'play' && k.level && k.level.made === id && document.getElementById('loading').classList.contains('hide'); }, id, { timeout: 110000 });
+const inTown = (page, id = 'fogline') => page.waitForFunction((id) => { const k = window.__kickline; return k && k.g.view === 'play' && k.level && k.level.made === id && document.getElementById('loading').classList.contains('hide'); }, id, { timeout: 110000 });
 try {
   {
     const { ctx, page } = await open('?app=android', '', { settings: { quality: 'medium', appQ: 4, autoRes: false, cityMood: 'golden' } }, { width: 412, height: 915 });
-    const first = page.locator('#specialList .sec', { hasText: 'Fun maps' }).locator('xpath=following-sibling::*[1]'); assert.match(await first.textContent(), /Fogline Heights.*Hill town/); await first.click();
-    await inTown(page);
+    const first = page.locator('#specialList .sec', { hasText: 'Fun maps' }).locator('xpath=following-sibling::*[1]'); assert.match(await first.textContent(), /Town of the Day.*New every day/); await first.click();
+    // the town of the day, from the menu: today's, with a name of its own, plazas you can skate and ditches, and nothing of another place's view
+    const today = await page.evaluate(async () => { const n = await import('./src/newtown.js'); return n.townId(n.townOfDay()); }); await inTown(page, today);
+    const t = await page.evaluate(async () => { const k = window.__kickline, S = k.scene, n = await import('./src/newtown.js'), p = n.townPlan(n.townOfDay()); return { hash: location.hash, hud: document.getElementById('hSpot').textContent, name: p.name, b: k.level.geo.buildings.length, view: !!S.view, tris: S.groundMesh.geometry.index.count / 3, y: k.s.pos.y, ditch: p.ditches.map((d) => k.level.world.height(d.line[1].x, d.line[1].z)) }; });
+    assert.equal(t.hash, '#' + today); assert.equal(t.hud, t.name); assert.ok(t.b > 200 && !t.view && t.tris < 260000 && Math.abs(t.y) < 2 && t.ditch.length && t.ditch.every((y) => y < -3), JSON.stringify(t));
+    await page.evaluate(() => { location.hash = '#fogline'; }); await inTown(page);
     const a = await page.evaluate(() => { const k = window.__kickline, S = k.scene; return { b: k.level.geo.buildings.length, view: !!S.view, mood: S.mood, real: S.realPlace, named: ['bridge', 'steps', 'sails', 'lighthouse', 'fogbank'].map((n) => !!S.L.getObjectByName(n)), hud: document.getElementById('hSpot').textContent, kind: document.getElementById('hMode').textContent, y: k.s.pos.y, z: k.s.pos.z, hash: location.hash }; });
     assert.ok(a.b > 450 && a.view && a.named.every(Boolean), JSON.stringify(a)); assert.equal(a.mood, 'golden'); assert.equal(a.real, null); assert.equal(a.hud, 'Fogline Heights'); assert.equal(a.kind, 'Hill town'); assert.equal(a.hash, '#fogline');
     // down the first block with the push button held

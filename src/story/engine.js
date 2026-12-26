@@ -7,6 +7,7 @@ import { rounded } from './chalk.js';
 import { atPiece, kitById, read, write } from '../pieces.js';
 import { TOWNS, townOf } from './towns.js';
 import { floodOn } from '../flood.js';
+import { DYNAMO } from '../dynamo.js';
 
 // ---------- what a step can ask for ----------
 //   talk   { who }                       speak to somebody
@@ -22,8 +23,10 @@ import { floodOn } from '../flood.js';
 //   score  { n }                         points banked since the step began
 //   air    { h, n }                      land n airs at least h metres up
 //   air    { brow: s, n }                ...or leave the ground n times without an ollie, for s seconds or more: over the brow of a hill
+//   wake   { pts: [[x, z], ...] }        roll under each of those street lamps, any order, with your wheels shining (dynamo.js)
 //   build  { k, zone, name }             put that piece (pieces.js) down there, wherever and whichever way round you like. It stays
 // (`flood` { z0, v, near, deep }, on a step: the river comes down behind you, flood.js, from z0 at the start; it catches you, you've missed it)
+// (`keep`, on a step: the light on your board may be out for that many seconds in a row, then you've missed it)
 // (`rain`, on a step, a mission or a whole chapter: how hard it rains meanwhile, 0 to 1. The nearest one counts)
 // (a mission's `meet` { id: [x, z] }: where people wait while it is the next one up)
 // (`cut` { x, z, yaw }: you are put there, behind a fade, when that step begins)
@@ -46,6 +49,8 @@ export function meets(trick, goal) {
   const g = GROUPS[goal];
   return g ? g.test(trick.name) : trickMatches(trick.name, goal, trick.spin);
 }
+// m from a lamp's pole that is under it: the far lane of the widest street
+export const UNDER = 9.8;
 export const ITEM_R = 1.9, GATE_R = 4.5, ZONE_PAD = 8;
 
 export const zoneAt = (world, id) => (world.storySpots || []).find((q) => q.id === id) || world.spot(id) || (world.pockets || []).find((q) => q.id === id);
@@ -114,7 +119,7 @@ export class Run {
     const st = this.st;
     this.t = 0; this.n = 0; this.got = []; this.why = null; this.live = !st.start; this.over = false;
     this.track = st.type === 'race' || st.type === 'follow' ? lineOf(st) : null;
-    this.front = st.flood ? st.flood.z0 : null; this.d = AHEAD + ((st.lead && st.lead.long) || 0) / 2; this.v = 0; this.far = 0; this.held = 0;
+    this.front = st.flood ? st.flood.z0 : null; this.d = AHEAD + ((st.lead && st.lead.long) || 0) / 2; this.v = 0; this.far = 0; this.held = 0; this.out = 0;
   }
   // whoever rides this step ahead of you or against you: { who, x, z, yaw, v }, or null
   rider() {
@@ -160,8 +165,8 @@ export class Run {
   built(k) { return !this.over && this.st.type === 'build' && this.st.k === k ? this.next() : null; }
   talked(who) { return !this.over && this.st.type === 'talk' && this.st.who === who ? this.next() : null; }
 
-  // held: you have hold of whoever leads
-  tick(dt, p, world, held = false) {
+  // held: you have hold of whoever leads; spark: how brightly your wheels shine, 0 to 1
+  tick(dt, p, world, held = false, spark = 1) {
     const st = this.st;
     if (this.over || !this.live) return null;
     this.t += dt;
@@ -171,6 +176,11 @@ export class Run {
       const k = st.items.findIndex((q, i) => !this.got.includes(i) && near(q, st.r || ITEM_R) && Math.abs(p.y - (q[2] ?? world.height(q[0], q[1]))) < 2.2);
       if (k >= 0) { this.got.push(k); return this.got.length >= st.items.length ? this.next() : 'tick'; }
     }
+    if (st.type === 'wake' && spark >= DYNAMO.wakes) {
+      const k = st.pts.findIndex((q, i) => !this.got.includes(i) && near(q, UNDER));
+      if (k >= 0) { this.got.push(k); return this.got.length >= st.pts.length ? this.next() : 'tick'; }
+    }
+    if (st.keep && (this.out = spark < DYNAMO.out ? this.out + dt : 0) >= st.keep) return this.fail('dark');
     if (st.type === 'gates' || st.type === 'race') {
       const q = st.pts[this.n];
       if (near(q, q[2] || GATE_R) && (q[3] === undefined || Math.abs(p.y + 1 - q[3]) < 4)) return ++this.n >= st.pts.length ? this.next() : 'tick';
@@ -196,14 +206,14 @@ export class Run {
     if (world && (st.type === 'build' || zoneIsLot(st))) { const c = zoneAt(world, st.zone).center; return { x: c[0], z: c[1] }; }
     if (st.type === 'gates' || st.type === 'race') return q(st.pts[Math.min(this.n, st.pts.length - 1)]);
     if (st.type === 'follow') return this.rider();
-    if (st.type === 'get') return st.items.filter((_, i) => !this.got.includes(i)).map(up).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
+    if (st.type === 'get' || st.type === 'wake') return (st.items || st.pts).filter((_, i) => !this.got.includes(i)).map(up).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] || null;
     return null;
   }
   // "2/3", "1,250 / 2,500", '' : how far along this step is
   progress(fmt = String) {
     const st = this.st;
     if (st.type === 'trick') { const of = st.list ? st.list.length : st.n || 1; return of > 1 ? `${st.list ? this.got.length : this.n}/${of}` : ''; }
-    if (st.type === 'get') return st.items.length > 1 ? `${this.got.length}/${st.items.length}` : '';
+    if (st.type === 'get' || st.type === 'wake') { const n = (st.items || st.pts).length; return n > 1 ? `${this.got.length}/${n}` : ''; }
     if (st.type === 'gates' || st.type === 'race') return `${this.n}/${st.pts.length}`;
     if (st.hold) return `${Math.floor(this.held)}/${st.hold} s`;
     if (st.type === 'follow') return `${Math.floor(100 * this.d / this.track.len)}%`;
@@ -236,6 +246,7 @@ export function cleanSave(d, chapter) {
   const p = d.pos; if (p && [p.x, p.z, p.yaw].every(Number.isFinite) && Math.abs(p.x) < 240 && Math.abs(p.z) < 240) out.pos = { x: p.x, z: p.z, yaw: p.yaw };
   // the other town: whether that is where you are, where you stood there and what you have seen of it
   if (d.town !== 'city' && Object.hasOwn(TOWNS, d.town)) out.town = d.town;
+  if (typeof d.lamps === 'string' && /^[0-9a-f]{1,64}$/.test(d.lamps)) out.lamps = d.lamps;      // the street lamps you have woken, while the power is off (dynamo.js)
   if (out.active && townOf(m) !== (out.town || 'city')) out.active = null;
   for (const [id, q] of Object.entries(d.away || {})) if (id !== 'city' && Object.hasOwn(TOWNS, id) && q) {
     const w = q.pos, ok = w && [w.x, w.z, w.yaw].every(Number.isFinite) && Math.hypot(w.x, w.z) < TOWNS[id].half - 10;

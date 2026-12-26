@@ -4,6 +4,7 @@
 //   J flip · K grab (air) / manual (ground) · L shove family · I special (air) / lip trick (at the coping)
 //   Direction: none, W (up), S (down), A (left), D (right). Tap the same input again mid-air to double it.
 // On rails the direction held as you lock on picks the grind or slide; press K + a direction to switch mid-grind.
+import { BERT, COFFIN } from './lowdown.js';
 
 export const DIRS = ['n', 'u', 'd', 'l', 'r'];
 export const DIR_KEYS = { n: '', u: 'W', d: 'S', l: 'A', r: 'D' };
@@ -265,6 +266,8 @@ export function moveBook() {
   add('On foot', 'the same off something high', ACID_DROP);
   add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
+  add('Powerslides', 'hold K while you slide: a hand down, and round it you go', { name: 'Bertslide (90, 180, 360: more for every quarter turn)', pts: BERT.pts }, 'Bertslide');
+  add('Hills', 'hold I in a tuck', { name: 'Coffin (flat on your back: fastest of all, and it hardly shakes)', pts: COFFIN.pts }, 'Coffin');
   rows.push({ group: 'Hills', input: 'W above 31 km/h', name: 'Tuck: faster, and steadier', pts: 0 }, { group: 'Hills', input: 'a long way down, fast; slide if the board shakes', name: 'Hill Bomb', pts: 560 });
   rows.push({ group: 'With a friend', input: 'roll past each other, close', name: 'High Five', pts: 250 }, { group: 'With a friend', input: 'land a trick at the same time, side by side', name: 'Doubles', pts: 450 });
   rows.push({ group: 'Spins', input: 'A / D in the air', name: '180, 360, 540, 720…', pts: spinPoints(360) });

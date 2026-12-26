@@ -1,6 +1,7 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { Fives, FIVE } from './highfive.js';
 import { HILL } from './hill.js';
+import { Dynamo } from './dynamo.js';
 import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
@@ -34,6 +35,8 @@ import { RiverRun } from './riverrun.js';
 import { TagView } from './tagview.js';
 import { TAG, nearest, safe } from './net/tag.js';
 import { leftOf, mmss } from './net/keep.js';
+import { LINES as BINGO_LINES, SQUARES, newCard } from './net/bingo.js';
+import { cardHtml, wants } from './bingoview.js';
 import { isLoop, planRace, raceRead, raceTime, slot } from './net/race.js';
 import { planDownhill } from './net/downhill.js';
 import { edgeKey } from './net/own.js';
@@ -44,8 +47,9 @@ import { makeBlocker } from './canopy.js';
 import { corners as footprint } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
 import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
+import { HEIGHTS } from './hills.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
-import { setNetPolicy, attributionHTML } from './geodata.js';
+import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
 import { RAIN, wanted, fetchWeather } from './rain.js';
 import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
@@ -247,6 +251,8 @@ const crew = new Crew({
   onParty: () => setHash(g.hash || ''),
   // Own the spot: the edges somebody owns, in their colour
   onOwned: () => paintOwned(),
+  // Bingo: nine squares this place can give
+  onCard: () => { if (g.view !== 'play' || !level) return null; const R = level.world.rails, cope = R.filter((r) => r.kind === 'coping').length; return newCard({ rail: R.length > cope, coping: cope > 0 }); },
   // (where there is a hill, down its streets more often than not; a phone's map of a real place ends sooner than a computer's)
   onRace: () => {
     if (g.view !== 'play' || !level || !s) return null; const W = level.world, own = level.geo && level.geo.course; if (own && Math.random() < 0.75) return own.plan();
@@ -323,6 +329,17 @@ function keepTick() {
   const who = k.last && now < keepS.until ? (k.last.id === p.me.id ? 'You' : (p.members().find((m) => m.id === k.last.id) || { name: 'Somebody' }).name) : null;
   const txt = wait > 0 ? `<b>${n}</b><span>Bank lines to keep the clock up</span>` : `<b${low ? ' class="it"' : ''}>${n}</b><span${who && k.last.ms < 0 ? ' class="it"' : ''}>${who ? `${esc(who)} ${k.last.ms < 0 ? '−' : '+'}${Math.abs(k.last.ms / 1000).toFixed(1)} s` : left > 0 ? `Alive for ${mmss(-wait)}` : 'Out of time'}</span>`;
   if (txt !== keepS.txt) raceHud.innerHTML = keepS.txt = txt;
+}
+// Bingo (net/bingo.js): the card, up from the countdown on so you can plan, and what you have just marked
+const bingoS = { id: null, html: '', had: 0, fresh: [], until: 0, said: 0 }, bingoBox = $('bingo');
+function bingoTick() {
+  const p = crew.party, r = p && p.round, on = !!r && !!r.card && !r.ended && g.view === 'play' && !!level && !!p.place && p.at === p.place.seq && !g.replay;
+  if (!on) { if (bingoS.id) { bingoS.id = null; bingoBox.classList.add('hide'); raceHud.classList.add('hide'); } return; }
+  const now = p.now(), wait = r.start - now, mine = p.mine.marks, n = mine.filter(Boolean).length; p.bingoBeat(now);
+  if (bingoS.id !== r.id) { Object.assign(bingoS, { id: r.id, html: '', had: n, fresh: [], until: 0, said: 0 }); bingoBox.classList.remove('hide'); }
+  const c = Math.ceil(wait / 1000); if (c !== bingoS.said) { bingoS.said = c; if (c > 0 && c <= 3) sound.gate(); raceHud.classList.toggle('hide', !(c > 0)); if (c > 0) raceHud.innerHTML = `<b>${c}</b><span>First to three in a row</span>`; }
+  if (n > bingoS.had) { const last = Math.max(...mine); bingoS.fresh = mine.flatMap((v, i) => (v === last ? [i] : [])); bingoS.until = now + 1600; bingoS.had = n; sound.gate(); crew.toast(bingoS.fresh.length > 1 ? `${bingoS.fresh.length} squares marked` : `Marked: ${SQUARES[r.card[bingoS.fresh[0]]].text}`, 'good', 1800); }
+  const html = cardHtml(r.card, p.results('bingo'), { fresh: now < bingoS.until ? bingoS.fresh : [], near: wants(mine, BINGO_LINES) }); if (html !== bingoS.html) bingoBox.innerHTML = bingoS.html = html;
 }
 crew.onKept = (sec) => { const best = sec > (prog.stat('keptAlive') || 0); prog.best('keptAlive', sec); saveProgress(); return best; };
 crew.ready.then((b) => { scene.setGear(prog.look()); syncProgress(true); });
@@ -545,7 +562,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, trees: lv.trees, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
@@ -576,10 +593,10 @@ async function skatePlace(p, mode) {
       });
     }
     // the neighbourhood arrives after you've started skating
-    if (!lv.surroundP) level.geo.settled = true;
+    if (!lv.surroundP) { level.geo.settled = true; if (lv.surround) farHills(level, lv.surround, ctrl.signal); }
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); } });
+      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); farHills(mine, S, ctrl.signal); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -591,6 +608,12 @@ async function skatePlace(p, mode) {
   $('loading').classList.add('hide');
 }
 $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').classList.add('hide'); if (g.view !== 'play') globeUp(); };
+
+// The hills and mountains round a real place (hills.js), last of all: nothing waits for them
+async function farHills(mine, S, signal) {
+  if (!S.land || !mine.geo.frame) return; const far = await Promise.all(HEIGHTS.slice(1).map((l) => loadLand(mine.geo.frame, l.R, { ...l, signal }).catch(() => null)));
+  if (level === mine && !signal.aborted) await scene.addHills(S, far, new Date().getMonth() + 1).catch((e) => console.warn('hills', e));
+}
 
 // (a town of its own, made.js, takes a moment: then this returns a promise)
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
@@ -791,6 +814,8 @@ function handle(evs) {
       case 'lipEnd': g.live = null; combo.hold = false; addTrick(scoreHold(ev.name, ev.time, ev.pts)); break;
       case 'revert': addTrick({ name: REVERT.name, points: REVERT.pts }); sound.pop(); break;
       case 'slideStart': g.live = ev.name; sound.scrape(true); break;
+      case 'coffinStart': g.live = ev.name; break;
+      case 'coffinEnd': g.live = null; if (ev.clean && ev.time > 0.4) addTrick(scoreHold(ev.name, ev.time, ev.pts), { ground: true }); break;
       case 'slideEnd': g.live = null; sound.scrape(false); if (ev.clean) addTrick(scoreHold(ev.name, ev.time, ev.pts), { ground: true }); break;
       case 'pump': sound.pump(); break;
       case 'hill': addTrick({ name: ev.name, points: ev.pts }); prog.best('hillDrop', Math.round(ev.drop * 10) / 10); prog.best('hillTop', Math.round(ev.top * 36) / 10); toast(`Hill Bomb · ${distText(ev.drop)} down, ${speedText(ev.top)} · +${fmt(ev.pts)}`, 'good', 2600); break;
@@ -917,6 +942,12 @@ function setFlatUI(on) {
   flatUI = on;
   for (const b of document.querySelectorAll('#tbtns [data-flat]')) { if (!b.dataset.name) b.dataset.name = b.textContent; b.textContent = on ? b.dataset.flat : b.dataset.name; }
 }
+// the same for the two down by the ground (lowdown.js): in a slide GRAB is a HAND on it, in a tuck SPECIAL lies you DOWN
+let lowUI = '';
+function setLowUI(on) {
+  if (flatUI) on = ''; if (on === lowUI) return; lowUI = on;
+  for (const [k, w, plain, at] of [['grab', 'HAND', 'GRAB', 's'], ['special', 'DOWN', 'SPECIAL', 't']]) if (!(flatUI && k === 'special')) document.querySelector(`#tbtns [data-k=${k}]`).textContent = on === at ? w : plain;
+}
 // ...and the first few times, what they do
 // on a hill (hill.js): the line waits for the bottom; what to do about the speed, the first few times and when it shakes
 const distText = (m) => (settings.units === 'mph' ? `${Math.round(m * 3.281)} ft` : `${Math.round(m)} m`), speedText = (v) => (settings.units === 'mph' ? `${Math.round(v * 2.237)} mph` : `${Math.round(v * 3.6)} km/h`);
@@ -1037,6 +1068,8 @@ function readInput(dt = 0) {
     const on = (e) => { e.preventDefault(); if (k === 'walk') { toggleWalk(); sound.wake(settings.sound); return; } b.classList.add('on'); if (k === 'ollie') tState.ollie = true; else if (k === 'slide') tState.slide = true; else { edges.push(k); if (k === 'grab') tState.grab = true; if (k === 'special') tState.special = true; } sound.wake(settings.sound); };
     const off = () => { b.classList.remove('on'); if (k === 'ollie') tState.ollie = false; if (k === 'slide') tState.slide = false; if (k === 'grab') tState.grab = false; if (k === 'special') tState.special = false; };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+    // roll your thumb from SLIDE onto GRAB (HAND, while you slide) and the hand goes down: one thumb, both of them
+    if (k === 'slide') { const hand = document.querySelector('#tbtns [data-k=grab]'); const by = (e) => { const r = hand.getBoundingClientRect(), in_ = tState.slide && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top - 12 && e.clientY < r.bottom + 12; if (in_ !== b.rolled) { b.rolled = in_; tState.grab = in_; hand.classList.toggle('on', in_); } }; b.addEventListener('pointermove', by); for (const n of ['pointerup', 'pointercancel']) b.addEventListener(n, () => { if (b.rolled) { b.rolled = false; tState.grab = false; hand.classList.remove('on'); } }); }
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   });
 })();
@@ -1863,11 +1896,18 @@ function fromHash(e) {
 }
 addEventListener('hashchange', fromHash);
 
+// Dynamo wheels shine as you roll (dynamo.js): in the story's dark city, and after dark anywhere once they are on your board
+const spark = new Dynamo();
+function shine(dt, view) {
+  const v = Math.hypot(s.vel.x, s.vel.z), k = spark.tick(dt, s.walk || s.bail > 0 ? 0 : v), on = story && story.on ? story.shines : false, own = !on && scene.lampBase > 0.5 && prog.d.look.wheels === 'wheels-dynamo';
+  const yaw = v > 1 ? Math.atan2(s.vel.x, s.vel.z) : view.yaw; scene.setBeam(view.pos.x, view.pos.y + 0.12, view.pos.z, yaw, on ? 1.5 * k : own ? 0.9 * k : 0);
+}
+
 // ---------------- story mode (story/game.js; the app only) ----------------
 if (storyMod) {
   story = new storyMod.StoryGame({
     five: (id) => fives.pose(id),
-    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), build: buildFor, building: () => !!maker && maker.on, travel: () => openStory(), holding: () => tow && tow.car,
+    store, prog, sound, settings, toast, scene, chase, combo, CTL, fmt, clock, anyModal, openBox, saveProgress, cars: carSpots, s: () => s, level: () => level, mood: (m) => scene.holdMood(m), build: buildFor, building: () => !!maker && maker.on, travel: () => openStory(), holding: () => tow && tow.car, spark,
     // a clean cut: no blend from the last place, nothing still held
     cut: () => { if (tow) letGo(); edges.clear(); stepClock.reset(); prevPose = stillView = null; g.live = null; combo.hold = false; sound.grind(false); },
   });
@@ -1966,6 +2006,7 @@ function frame(now) {
       if (firstTip && g.time - g.tipT > TIP_SECS) tipOff();
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
       if (!!s.walk !== walkUI) setWalkUI(!!s.walk);
+      if (isTouch) setLowUI(s.manual || s.walk ? '' : s.powerslide && !s.powerslide.save ? 's' : s.tuck ? 't' : '');
       if (isTouch && !!s.manual !== flatUI) setFlatUI(!!s.manual);
       progTick(dt);
       stillView = view;
@@ -1974,14 +2015,14 @@ function frame(now) {
       skDt = 0; if (stillView) view = stillView;
       if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
     }
-    scene.updateSkater(view, skDt);
+    scene.updateSkater(view, skDt); shine(still ? 0 : dt, view);
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
     crew.extra = liner.tick(still ? 0 : dt, tState.push || tState.ollie || has('KeyW', 'ArrowUp', 'Space'));
     if (!crew.session && (crew.extra || liner.drawn)) scene.updateGhosts(crew.extra ? [crew.extra] : [], still ? 0 : dt, level.world); liner.drawn = !!crew.extra;
     if (crew.session && crew.session.friends && !liner.can()) crew.session.shareLine(liner.mine());
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
-    raceTick(); tagTick(); keepTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
+    raceTick(); tagTick(); keepTick(); bingoTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone;

@@ -3,6 +3,7 @@
 // into an HDR target, bright parts are blurred at a quarter and a sixteenth of the resolution, and one composite
 // pass adds them back before tone mapping. Off on Medium and Low, where it would cost frames.
 import * as THREE from '../vendor/three.module.min.js';
+import { RAYS, RAY_FRAG, rayStrength } from './rays.js';
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -46,11 +47,12 @@ export function canPack(renderer) {
 }
 const PACKED = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' }, FULL = { format: THREE.RGBAFormat, type: THREE.HalfFloatType, internalFormat: null };
 
-const COMPOSITE = `uniform sampler2D tex; uniform sampler2D b1; uniform sampler2D b2; uniform float strength; uniform float sat; uniform float vig; uniform vec3 gain;
+const COMPOSITE = `uniform sampler2D tex; uniform sampler2D b1; uniform sampler2D b2; uniform float strength; uniform float sat; uniform float vig; uniform vec3 gain; uniform sampler2D rays; uniform vec3 rayCol;
 varying vec2 vUv;
 ${SCENE_AT}
 void main() {
   vec3 c = sceneAt(vUv) * gain; if (strength > 0.0) c += (texture2D(b1, vUv).rgb * 0.6 + texture2D(b2, vUv).rgb * 0.8) * strength;
+  if (rayCol.r > 0.0) c += texture2D(rays, vUv).r * rayCol;      // god rays (rays.js)
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, sat), 0.0);
   vec2 d = vUv - 0.5; c *= 1.0 - vig * smoothstep(0.35, 0.85, length(d * vec2(1.15, 1.0)));
   gl_FragColor = vec4(c, 1.0);
@@ -71,6 +73,7 @@ export const POST_MOODS = {
   golden: { th: 2.2, strength: 0.3, sat: 1.14 },
   dusk: { th: 1.1, strength: 0.45, sat: 1.12 },
   night: { th: 0.9, strength: 0.55, sat: 1.1 },
+  dark: { th: 0.9, strength: 0.55, sat: 1.06 },
 };
 
 export class Post {
@@ -90,7 +93,10 @@ export class Post {
     const mk = (fs, u, tm = false) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped: tm });
     this.bright = mk(BRIGHT, { tex: { value: null }, th: { value: 1.6 } });
     this.blur = mk(BLUR, { tex: { value: null }, dir: { value: new THREE.Vector2() }, far: { value: new THREE.Vector2() }, w: { value: new THREE.Vector3() } });
-    this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 }, res: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) } }, true);
+    this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 }, res: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, rays: { value: null }, rayCol: { value: new THREE.Vector3() } }, true);
+    this.ray = mk(RAY_FRAG, { tex: { value: null }, sun: { value: new THREE.Vector2() }, aspect: { value: 1 } }); this.s1 = new THREE.WebGLRenderTarget(1, 1, opt);
+    // what the rays come from, told by render.js: which way, how strong, what color
+    this.sun = { dir: new THREE.Vector3(0, 1, 0), k: 0, color: new THREE.Color(1, 1, 1) }; this.rays = true; this.v = new THREE.Vector3();
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.bright);
     this.quad.frustumCulled = false;
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
@@ -107,7 +113,7 @@ export class Post {
     this.comp.uniforms.gain.value.set(...(packed ? ROUND : [1, 1, 1]));
   }
   // bloom: the glow passes. grade: High's own colours; off = the plain picture (Medium, Low) with its edges smoothed here
-  use({ scale = 1, bloom = true, grade = true } = {}) { this.scale = scale; this.bloom = bloom; this.grade = grade; this.setMood(this.mood); }
+  use({ scale = 1, bloom = true, grade = true, rays = bloom } = {}) { this.scale = scale; this.bloom = bloom; this.grade = grade; this.rays = rays; this.setMood(this.mood); }
   setMood(m) {
     // day: only the sun and hot highlights bloom; dusk: windows and glowing gear do too
     this.mood = m;
@@ -117,7 +123,7 @@ export class Post {
     u.sat.value = this.grade ? k.sat : 1; u.vig.value = this.grade ? 0.22 : 0;
   }
   // build the passes' own shaders ahead of the first frame
-  warm() { for (const m of [this.bright, this.blur, this.comp]) { this.quad.material = m; this.r.setRenderTarget(m === this.comp ? null : this.a1); this.r.compile(this.qs, this.qc); } }
+  warm() { for (const m of [this.bright, this.blur, this.ray, this.comp]) { this.quad.material = m; this.r.setRenderTarget(m === this.comp ? null : this.a1); this.r.compile(this.qs, this.qc); } }
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
   render(scene, camera) {
     const r = this.r;
@@ -127,12 +133,21 @@ export class Post {
     if (w !== this.w || h !== this.h) {
       this.w = w; this.h = h; this.main.setSize(w, h);
       const w4 = Math.max(1, w >> 2), h4 = Math.max(1, h >> 2), w16 = Math.max(1, w >> 4), h16 = Math.max(1, h >> 4);
-      this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w16, h16); this.c2.setSize(w16, h16);
+      this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w16, h16); this.c2.setSize(w16, h16); this.s1.setSize(w4, h4);
     }
     r.setRenderTarget(this.main); r.render(scene, camera);
     if (this.bloom) this.glow();
+    this.stream(camera, w / h);
     const cu = this.comp.uniforms; cu.tex.value = this.main.texture; cu.b1.value = this.a1.texture; cu.b2.value = this.a2.texture;
     this.pass(this.comp, null);
+  }
+  // the god rays, if the sun is ahead: walked at a quarter of the size, then each pixel with its neighbors
+  stream(camera, aspect) {
+    const s = this.sun, u = this.comp.uniforms, p = this.v; let k = 0;
+    if (this.rays && s.k > 0) { const e = camera.matrixWorld.elements, ahead = -(e[8] * s.dir.x + e[9] * s.dir.y + e[10] * s.dir.z); if (ahead > 0) { p.copy(s.dir).multiplyScalar(1000).add(camera.position).project(camera); p.x = p.x / 2 + 0.5; p.y = p.y / 2 + 0.5; k = rayStrength(p.x, p.y, ahead, s.k); } }
+    this.rayNow = k; if (k < 0.01) { u.rayCol.value.set(0, 0, 0); u.rays.value = null; return; }
+    this.ray.uniforms.tex.value = this.main.texture; this.ray.uniforms.sun.value.set(p.x, p.y); this.ray.uniforms.aspect.value = aspect; this.pass(this.ray, this.s1); this.spread(this.s1, this.c1, 1, 0); this.spread(this.c1, this.s1, 0, 1);
+    u.rays.value = this.s1.texture; u.rayCol.value.set(s.color.r, s.color.g, s.color.b).multiplyScalar(k * RAYS.GAIN);
   }
   spread(from, to, x, y, w = NINE.w) {
     const u = this.blur.uniforms, px = x / from.width, py = y / from.height, box = w === FOUR; u.tex.value = from.texture; u.w.value.set(...w);
@@ -145,5 +160,5 @@ export class Post {
     this.spread(this.a1, this.a2, 1, 1, FOUR);
     this.spread(this.a2, this.c2, 1, 0); this.spread(this.c2, this.a2, 0, 1);
   }
-  dispose() { for (const t of [this.main, this.a1, this.c1, this.a2, this.c2]) t.dispose(); for (const m of [this.bright, this.blur, this.comp]) m.dispose(); this.quad.geometry.dispose(); }
+  dispose() { for (const t of [this.main, this.a1, this.c1, this.a2, this.c2, this.s1]) t.dispose(); for (const m of [this.bright, this.blur, this.ray, this.comp]) m.dispose(); this.quad.geometry.dispose(); }
 }

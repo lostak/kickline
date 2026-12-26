@@ -6,6 +6,7 @@
 import { NOISE2, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { skyFog } from './skyfog.js';
+import { LAMPS } from './nightlight.js';
 import { BLANK, madeUp, stockOf } from './shops.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 
@@ -411,7 +412,7 @@ export async function useSigns(names, later = () => new Promise((ok) => setTimeo
 
 // ---- the material ----
 export const WINDOW_GLOW = { value: 0 };
-export const FACADE_LITE = { value: false };          // Low quality: no furnished rooms behind the glass, plainer weathering
+export const FACADE_LITE = { value: false };          // Low quality: rooms behind the glass without furniture, plainer weathering
 // Lit windows far away: below FACADE_FAR_PX pixels per window the per-window on/off pick fades into the
 // street average (36% of windows on, mean brightness 0.775), so the total light stays the same.
 export const FACADE_FAR_PX = 2;
@@ -424,8 +425,9 @@ export const GLASS_GIVES = 2.4;                     // the sky's own light is tu
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
+uniform float uDark; uniform sampler2D uPowTex; uniform vec4 uPowBox;      // with the power off (blackout.js): how much of it this wall has back, in vFt.z
 attribute vec4 aFa; attribute vec4 aFb; attribute vec4 aFc;
-flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec2 vFt;
+flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec3 vFt;
 varying vec3 vFv; varying vec2 vFuv;
 const vec4 ROW_A[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.hw[0], r.hw[1], r.hh[0], r.hh[1]].map(f2)})`).join(', ')});
 const vec4 ROW_B[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.nx, r.ny, r.bar, r.set].map(f2)})`).join(', ')});
@@ -435,13 +437,14 @@ const VERT_BODY = `#include <begin_vertex>
   { int r = int(aFa.x + 0.5); vec2 sz = aFb.xy / 32.0;
     vFa = vec4(ROW_C[r].x + 0.5 * ROW_C[r].y, aFa.yzw); vFb = vec4(sz, aFb.zw); vFc = vec4(aFc.rgb * aFc.rgb, aFc.a);
     vFw = vec4(min(ROW_A[r].x * sz.x, ROW_A[r].y), min(ROW_A[r].z * sz.y, ROW_A[r].w), ROW_B[r].w, ROW_C[r].z); vFx = vec4(ROW_B[r].xyz, ROW_C[r].w);
-    vec3 n = mat3(modelMatrix) * normal; vFt = normalize(vec2(n.z, -n.x));
+    vec3 n = mat3(modelMatrix) * normal; vFt = vec3(normalize(vec2(n.z, -n.x)), uDark > 0.0 ? smoothstep(0.02, 0.3, textureLod(uPowTex, ((modelMatrix * vec4(position, 1.0)).xz + uPowBox.x) * uPowBox.y, 0.0).a) : 1.0);
     vFuv = uv; vFv = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; }`;
 const FRAG_HEAD = `
 precision highp sampler2DArray;
 uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; uniform sampler2D uStock; uniform vec2 uSignGrid;
-flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec2 vFt;
+flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec3 vFt;
 varying vec3 vFv; varying vec2 vFuv;
+#define uGlow (uGlow * vFt.z)
 `;
 const FRAG_FUNCS = NOISE2 + `
 float fH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -453,8 +456,11 @@ float fBars(float x, float n, float size, float half_, float w) { float d = abs(
 // the room behind the glass at q (metres from the middle of its bay), looking along s: walls, ceiling, floor, back
 #ifdef FACADE_LITE
 vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
-  float back = q.y + s.y * deep * 0.6;
-  return mix(vec3(0.5, 0.42, 0.34), vec3(0.80, 0.76, 0.68), smoothstep(-0.6, 0.9, back)) * (0.55 + 0.35 * seed);
+  // the same box as below, bare: floor, ceiling, side walls and back, darker the further in
+  vec2 t = max((room - q * sign(s + 1e-6)) / (abs(s) + 1e-3), 0.0); float d = min(deep, min(t.x, t.y));
+  vec3 wall = mix(vec3(0.86, 0.80, 0.70), vec3(0.62, 0.70, 0.74), seed), c = d == t.y ? (s.y > 0.0 ? vec3(1.15) : vec3(0.42, 0.30, 0.20)) : d == t.x ? wall * 0.8 : wall;
+  if (shop > 0.5 && shop < 2.5 && d != t.y && q.y + s.y * d + room.y < 1.1) c = mix(vec3(0.30, 0.18, 0.10), wall * 0.45, step(0.6, seed));      // a counter along the wall
+  return c * (1.0 - 0.07 * d) * (0.8 + 0.3 * seed);
 }
 #else
 vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
@@ -583,7 +589,7 @@ const FRAG_COLOR = `
   }
   if (kGround) kWall *= mix(0.66, 1.0, smoothstep(-0.1, 1.3, kM.y + kWea * 0.7));
   vec3 kCol = kWall, kGlow = vec3(0.0); float kGlass = 0.0, kRough = kT.a, kMet = 0.0, kShade = 1.0; vec2 kBump = (kT.gb * 2.0 - 1.004) * 0.9;
-  vec2 kDir = vec2(dot(vFv.xz, vFt), vFv.y); float kInto = abs(dot(vFv.xz, vec2(-vFt.y, vFt.x)));
+  vec2 kDir = vec2(dot(vFv.xz, vFt.xy), vFv.y); float kInto = abs(dot(vFv.xz, vec2(-vFt.y, vFt.x)));
   vec2 kS = clamp(kDir / max(kInto, 1e-3), -5.0, 5.0);                    // sideways and up per metre into the wall
   if (!kBlank && kCell.y >= 0.0 && kCell.y < vFb.w) {
     vec2 kO = vFw.xy; float kCy = 0.0, kSet = vFw.z, kDoor = 0.0; vec2 kNxy = vFx.xy; float kBar = vFx.z;
@@ -721,7 +727,7 @@ const FRAG_SPEC = `#include <lights_physical_fragment>
     #else
     vec2 kPane = kCell + floor((vFuv - kCell) * 2.0) * 0.5 + kSeed * 37.0, kHang = (fract(fH(kPane) * vec2(1.0, 57.0)) - 0.5) * (kKind == 0.0 ? 0.014 : kKind == 1.0 && !kLobby ? 0.01 : 0.004) + vec2(0.0018, 0.0014) * sin(kM.yx * vec2(1.9, 2.6) + kSeed * 40.0);
     vec3 kNg = normalize(kN3 + vec3(vFt.x * kHang.x, kHang.y, vFt.y * kHang.x)), kR = reflect(kV3, kNg);
-    float kWide = ${f2(GLASS_STREET)} + 8.0 * fract(kSeed * 5.7), kGo = kWide / max(dot(kR, kN3), 0.04); vec2 kHit = vec2(kM.x + dot(kR.xz, vFt) * kGo, kM.y + kR.y * kGo);
+    float kWide = ${f2(GLASS_STREET)} + 8.0 * fract(kSeed * 5.7), kGo = kWide / max(dot(kR, kN3), 0.04); vec2 kHit = vec2(kM.x + dot(kR.xz, vFt.xy) * kGo, kM.y + kR.y * kGo);
     float kLot = kHit.x / 13.0 + kSeed * 19.0, kNo = fH(vec2(floor(kLot), 3.0 + floor(kSeed * 50.0))), kTop = kKind == 1.0 ? 14.0 + 34.0 * kNo : 7.0 + 3.4 * floor(kNo * 4.0);
     float kSoft = kGo * 0.004 + 0.05, kOver = smoothstep(kTop - kSoft, kTop + kSoft, kHit.y), kSky = mix(0.12, 1.0, kOver), kGive = ${f2(GLASS_GIVES)};
     vec3 kIn = vec3(0.0);
@@ -759,7 +765,7 @@ export function facadeMaterial(doubleSide = false) {
   mat.customProgramCacheKey = () => (FACADE_LITE.value ? 'facade-lite' : 'facade');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
+    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uDark = LAMPS.dark; sh.uniforms.uPowTex = LAMPS.tex; sh.uniforms.uPowBox = LAMPS.box; sh.uniforms.uWallTex = { value: wallTexture() }; SIGN_SHEET.value = SIGN_SHEET.value || signTexture(); sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
     sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = (FACADE_LITE.value ? '#define FACADE_LITE\n' : '') + FRAG_HEAD + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_FUNCS)

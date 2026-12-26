@@ -19,6 +19,8 @@ import { rivers } from '../drytown.js';
 import { linesNow } from './chalk.js';
 import { storySky } from './sky.js';
 import { Been, beenFrom, canJump } from './been.js';
+import { Grid } from '../dynamo.js';
+import { ROUND } from './chapter12.js';
 import { landing } from '../teleport.js';
 import { pocketAt } from '../pocketspots.js';
 import { Reel, framed } from './reel.js';
@@ -34,6 +36,7 @@ export function registerGear() {
     ACHIEVEMENTS.push({ id: 'story-' + g.id, name: g.name, desc: how + '.', stat: 'story-' + g.id, goal: 1, xp: 50, gear: g.id });
   }
 }
+const TUNE_UP = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2];      // the notes of waking lamps
 const BUILD = ' build';                 // (who is near: nobody, the lot)
 const FADE = 0.17, TALK_R = 9, NEAR_R = 4.4, CPS = 48, SEE_STICKER = 1.7;
 const ease = (k) => k * k * (3 - 2 * k), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -92,7 +95,8 @@ export class StoryGame {
     if (this.view) this.view.dispose();
     this.view = new StoryView(d.scene, world, { stickers: this.here === 'city' ? BOOK.stickers : [] }, CAST, T.props, this.homes());
     document.body.classList.add('story');
-    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, mood: null, rival: null, crew: null, cutting: false, misses: {} });
+    Object.assign(this, { run: null, talk: null, cine: null, count: 0, card: false, fading: null, radioQ: [], radioT: 0, hudT: 0, posT: 0, place: '', armed: true, sayT: 6, cheered: new Set(), shown: null, mood: null, rival: null, crew: null, cutting: false, misses: {}, opened: null, woke: { t: 9, n: 0 } });
+    this.grid = town.lamps ? new Grid(town.lamps, log.d.lamps) : null; this.round = null;
     this.gather();
     const at = this.mine.pos || (this.here !== 'city' || this.bus24 ? T.off : null); if (at) this.put({ ...at, speed: 0 }); if (at === T.off) this.armed = false;      // (just off the bus: no talking to Bev again at once)
     for (const id of ['stMap', 'stResult']) el(id).classList.add('hide'); el('stWin').classList.add('off');
@@ -101,7 +105,7 @@ export class StoryGame {
   }
   // your first look at a town, then on with it
   resume() { const { T } = this, id = 'arrive:' + T.id; if (OVER[T.id] && !this.log.d.seen.includes(id)) this.play(OVER[T.id], () => { this.log.see(id); this.save(); this.goOn(); }); else this.goOn(); }
-  goOn() { const a = this.log.d.active, m = a && this.log.find(a.id); if (m) this.start(m, a.stage); else this.auto(); }
+  goOn() { const a = this.log.d.active, m = a && this.log.find(a.id); if (m) this.start(m, a.stage); else { this.auto(); if (!this.cine) this.sky(); } }
   leave() {
     if (!this.on) return;
     this.keepPos(); this.save(); this.setSky(null); this.on = false; this.unstage(); if (this.d.scene.fence) this.d.scene.fence.visible = true;
@@ -178,6 +182,8 @@ export class StoryGame {
   // the name of where you are, up in the corner
   name(p) { const q = this.T.spotAt(this.world, p), pk = q ? null : pocketAt(this.world.pockets, p.x, p.z), at = q ? q.name : pk ? pk.name : this.street(p); if (at && at !== this.place) { this.place = at; el('hSpot').textContent = at; } return q; }
   fade(fn) { if (this.fading) { this.fading.fns.push(fn); return; } this.fading = { t: 0, fns: [fn], done: false }; }
+  // the light of your wheels is on: in the dark, from the moment somebody has given you some
+  get shines() { return this.on && this.mood === 'dark' && !this.cine && (this.log.has('nine-oh-four') || (!!this.run && this.run.m.id === 'nine-oh-four')); }
   keepPos() { const s = this.d.s(); if (s && s.grounded && !(s.bail > 0) && Math.abs(s.pos.y - this.T.ground(s.pos.x, s.pos.z)) < 0.4 && !(this.run && this.run.st.start)) this.mine.pos = { x: s.pos.x, z: s.pos.z, yaw: s.yaw }; }
   // a clear spot beside somebody, facing them
   beside(id, from = null, r = 2.1) {
@@ -198,7 +204,9 @@ export class StoryGame {
 
   // ---------- missions ----------
   start(m, stage = 0) { if (!m.auto) this.hush(); this.run = this.begin(m, stage); this.log.d.active = { id: m.id, stage: this.run.i }; this.cheered.clear(); this.save(); this.stage(); }
-  begin(m, stage) { return new Run(tuned(m, easeOf(m.id, this.log.d.ease[m.id])), stage); }
+  // (the Round, and a job once the power is back: it is all off, for just that)
+  dim(m) { if (this.grid && m.mood === 'dark' && (m.job || m.finale)) this.grid = new Grid(this.grid.lamps, m.finale || chapterOf(m.id).missions.every((q) => this.log.has(q.id)) ? '' : this.log.d.lamps); }
+  begin(m, stage) { this.dim(m); return new Run(tuned(m, easeOf(m.id, this.log.d.ease[m.id])), stage); }
   // the step that is up: its lights, its start line
   stage() {
     const { run } = this, st = run.st, s = this.d.s();
@@ -282,6 +290,7 @@ export class StoryGame {
     this.won(st);
   }
   won(last) {
+    if (this.run.m.blows || this.run.m.finale || this.run.m.job) this.blow(this.run.m);
     const { d, log, run } = this, m = run.m, res = log.finish(m.id, run.total), xp = res.first ? m.xp : 20; delete log.d.ease[m.id];
     d.prog.addXp(xp); if (m.gear && res.first) d.prog.best('story-' + m.gear, 1);
     this.gifts(); d.saveProgress(); d.sound.goal();
@@ -294,6 +303,8 @@ export class StoryGame {
     // (Bev has the engine running)
     if (m.off) this.ride(this.away ? townOf(log.next()) : null);
   }
+  // everything goes out again: too much at once, and it is as it was; and once the Round is done it is all back for good
+  blow(m) { if (!this.grid || (m.job && m.mood !== 'dark')) return; const { log } = this; if (!m.job) { this.grid.off(); this.d.spark.k = 0; delete log.d.lamps; } else this.grid = new Grid(this.grid.lamps, log.d.lamps); this.power(); }
   // a new chapter opens by itself, and some missions follow straight on
   auto() {
     const m = this.log.next(); if (!m || this.run || this.away) return;
@@ -302,19 +313,45 @@ export class StoryGame {
     else if (m.auto) this.start(m);
   }
   // the light: a mission's own, or the one the city is set to. Changed while the screen is dark
-  sky() { const want = (this.run && this.run.m.mood) || null; if (want !== this.mood) this.fade(() => { if (!this.cine) this.setSky((this.run && this.run.m.mood) || null); }); }
-  setSky(m) { if (m === this.mood) return; this.mood = m; this.d.mood(m); this.view.night(m === 'night'); }
+  // (a chapter can have one, too, from its opening to its end: while the power is off it stays dark between missions)
+  get light() { if (this.run) return this.run.m.mood || null; const m = this.away ? null : this.log.next(), c = m && chapterOf(m.id); return c && c.mood && (this.opened === c.id || this.log.d.seen.includes('opening:' + c.id)) ? c.mood : null; }
+  sky() { if (this.light !== this.mood) this.fade(() => { if (!this.cine) this.setSky(this.light); }); }
+  setSky(m) { if (m === this.mood) return; this.mood = m; this.d.mood(m); this.view.night(m === 'night' || m === 'dark'); if (m === 'dark') this.power(); }
+  // ---------- the night the power went off (dynamo.js) ----------
+  // which lamps are awake: the ones you have woken, or as many of them as a picture says, in the order of the Round
+  power() {
+    if (this.mood !== 'dark' || !this.grid) return; const c = this.cine, q = c && c.shots[Math.min(Math.max(0, c.i), c.shots.length - 1)]; let on = this.grid.on;
+    if (q && q.power) { this.round ||= this.grid.order(ROUND); const k = Math.min(1, c.t / (q.dur * 0.9)); on = this.round.slice(0, Math.round(this.round.length * (q.power[0] + (q.power[1] - q.power[0]) * k))); }
+    this.d.scene.setPower(on);
+  }
+  // the lamps this step wants, breathing, and the wheels of the friends behind you; the lever: up when there is power
+  glows(spark) {
+    const { view, run, world } = this, L = []; if (this.view.lever) { view.lever.arm.rotation.x = this.mood === 'dark' ? 2.6 : 0.35; }
+    if (this.mood === 'dark') {
+      const st = run && !run.over && !this.cine ? run.st : null; if (st && st.type === 'wake') st.pts.forEach(([x, z], i) => { if (!run.got.includes(i)) L.push({ x, z, y: world.height(x, z, true) + 7.4, k: 0.35 + 0.3 * Math.sin(this.view.t * 3 + i) }); });
+      for (const q of this.riders) if (q.pose && !CAST[q.who].bird) L.push({ x: q.pose.x, z: q.pose.z, y: (q.pose.y ?? world.height(q.pose.x, q.pose.z)) + 0.16, k: 0.55 * Math.min(1, (q.pose.v || 0) / 5) });
+      if (this.shines) { const p = this.d.s().pos; L.push({ x: p.x, z: p.z, y: p.y + 0.14, k: 0.4 * spark.k }); }
+    }
+    view.setGlows(L);
+  }
+  // rolling by under one with your wheels shining: it comes on, and stays on. One after another they make a tune
+  wake(dt, p, spark) {
+    const { grid, d, log, woke } = this; woke.t += dt; if (!this.shines || !grid || !spark.hot) return; const L = grid.under(p); if (!L.length) return;
+    if (woke.t > 5) woke.n = 0; woke.t = 0; for (const i of L) { grid.wake(i); d.sound.tone(TUNE_UP[woke.n % TUNE_UP.length] * 262, 0.5, 0.07, 'sine'); woke.n++; }
+    if (!(this.run && this.run.m.job)) log.d.lamps = grid.toString(); const n = grid.on.length, of = grid.lamps.length; if (n === of) this.banner(`All ${of} lamps`, 'Every one of them awake. By hand, so to speak');
+    else if (!(this.run && this.run.live && this.run.st.start) && Math.floor(n / 25) > Math.floor((n - L.length) / 25)) this.banner(`${n} of ${of} lamps`, 'They stay on, once they\'re awake');
+  }
   unstage() { this.run = null; this.cp = null; this.rival = null; this.crew = null; this.shown = null; if (this.view) { this.gather(); this.lights(); this.sky(); } }
   lost() {
     const { run, d } = this, st = run.st; d.sound.bail();
-    const [h, p] = run.why === 'lost' ? [`You lost ${named(st.lead.who)}`, `Stay within ${st.r} meters. ${CAST[st.lead.who].bus ? 'It eases' : 'They ease'} off when you drop back.`] : run.why === 'wet' ? ['The river got there first', 'Brown, cold, and very pleased to see you. Push on the flat, and don\'t look round.'] : run.why === 'gone' ? [`${CAST[st.lead.who].name} got to the end`, 'Get up behind it, and hold on.'] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
+    const [h, p] = run.why === 'lost' ? [`You lost ${named(st.lead.who)}`, `Stay within ${st.r} meters. ${CAST[st.lead.who].bus ? 'It eases' : 'They ease'} off when you drop back.`] : run.why === 'wet' ? ['The river got there first', 'Brown, cold, and very pleased to see you. Push on the flat, and don\'t look round.'] : run.why === 'dark' ? ['The light went out', 'It only shines while you roll. Slow is fine. Stopped isn\'t.'] : run.why === 'gone' ? [`${CAST[st.lead.who].name} got to the end`, 'Get up behind it, and hold on.'] : run.why === 'beaten' ? [`${CAST[st.rival.who].name} got there first`, 'So close it was rude.'] : ['Out of time', st.type === 'gates' ? `You made ${run.n} of ${st.pts.length}.` : 'The clock beat you, not the city.'];
     // a few misses in, it offers an easier try
     const id = run.m.id, own = this.log.d.ease[id] || 1, n = (this.misses[id] = (this.misses[id] || 0) + 1), soft = n >= EASIER.after && own < EASIER.max;
     this.show(`<h2>${h}</h2><p class="sub">${p}</p>`, [['again', 'Try again', 1], ...(soft ? [['ease', st.flood ? 'Slow the river down a bit' : st.rival || st.lead ? `Slow ${named((st.rival || st.lead).who)} down a bit` : 'Give me more time']] : []), ['quit', 'Leave it for now']]);
   }
   easier() { const { run, log } = this, id = run.m.id; log.d.ease[id] = Math.min(EASIER.max, (log.d.ease[id] || 1) * EASIER.step); this.save(); const r = this.begin(log.find(id), run.i); r.total = run.total; this.run = r; this.again(); }
-  again() { const { run } = this; if (!run) return; run.retry(); this.lights(); if (run.st.start) this.toLine(); else this.fade(() => { this.put({ ...this.cp, speed: 0 }); this.hud(true); }); }
-  quit() { this.log.d.active = null; this.unstage(); this.save(); this.hud(true); }
+  again() { const { run } = this; if (!run) return; run.retry(); this.dim(run.m); this.lights(); if (run.st.start) this.toLine(); else this.fade(() => { this.put({ ...this.cp, speed: 0 }); this.hud(true); }); }
+  quit() { if (this.run && this.run.m.job) this.blow(this.run.m); this.log.d.active = null; this.unstage(); this.save(); this.hud(true); }
   jobCard(m, t, res, xp) {
     const f = (v) => this.d.clock(v), best = this.log.d.best[m.id];
     this.show(`<h2>${m.name}</h2><p class="sub">"${m.win}" ${CAST[m.giver].name}</p><div class="time">${f(t)}</div><p class="sub">${res.best ? 'Your best yet' : `Best ${f(best)}`} · +${xp} XP</p>
@@ -384,13 +421,14 @@ export class StoryGame {
 
   // ---------- opening, ending ----------
   opening(ch, seen) {
+    this.opened = ch.id;
     this.play(ch.shots, () => { seen(); this.save(); if (ch.hail) this.radio([ch.hail]); this.auto(); });
   }
   finale(ch, t) {
     const E = ch.ending; if (E.place) this.view.move(E.place); this.bars();
     this.play(E.shots.map((q) => ({ ...q, text: q.text.replace('{time}', this.d.clock(t)) })), () => {
       const L = this.log, n = L.d.stickers.length, done = ch.jobs.filter((j) => L.has(j.id)).length; this.gather();
-      this.show(`<h2>Chapter ${ch.number} complete</h2><p class="sub">${ch.title} · ${Math.max(1, Math.round(L.d.time / 60))} min of story</p><p>The city stays open. Side jobs ${done}/${ch.jobs.length}, stickers ${n}/${BOOK.stickers.length}. ${E.card}</p>`, [['done', this.log.finished ? 'Keep skating' : `Start Chapter ${this.ch.number}`, 1]]);
+      this.show(`<h2>Chapter ${ch.number} complete</h2><p class="sub">${ch.title} · ${Math.max(1, Math.round(L.d.time / 60))} min of story</p><p>The city stays open. Side jobs ${done}/${ch.jobs.length}, stickers ${n}/${BOOK.stickers.length}. ${E.card}</p>`, [['done', this.log.finished ? 'Keep skating' : `Start Chapter ${this.ch.number}`, 1]]); this.armed = false;      // (whoever you ended up beside lets you go first)
     });
   }
   setShot(q) {
@@ -402,7 +440,7 @@ export class StoryGame {
     const c = this.cine; if (!c || (this.fading && !first)) return;
     const go = () => {
       if (n > 1) while (c.i < c.shots.length) { const q = c.shots[++c.i]; if (q) this.setShot(q); } else c.i++;
-      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.washOff(false); this.newSky = true; this.setSky(null); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
+      if (c.i >= c.shots.length) { this.cine = null; this.shown = null; this.view.washOff(false); this.newSky = true; this.setSky(this.light); this.chalk(); el('stCine').classList.add('hide'); document.body.classList.remove('talking'); const s = this.d.s(); this.d.chase.reset(s.yaw); this.d.cut(); c.then(); this.hud(true); return; }
       const q = c.shots[c.i]; c.t = 0; this.setShot(q); el('stCine').children[0].innerHTML = q.title || ''; el('stCine').children[1].textContent = q.text;
     };
     if (first) go(); else this.fade(go);
@@ -442,14 +480,15 @@ export class StoryGame {
     if (this.cine && !this.fading) { this.cine.t += dt; if (this.cine.t > this.cine.shots[this.cine.i].dur) this.shot(1); }
     if (!this.frozen) {
       log.d.time += dt;
-      if (run) { const st = run.st, r = run.tick(dt, p, this.world, !!run.st.hold && d.holding() === this.coach.car); if (r) this.came(r, st); }
-      this.look(dt, s);
+      if (run) { const st = run.st, r = run.tick(dt, p, this.world, !!run.st.hold && d.holding() === this.coach.car, d.spark.k); if (r) this.came(r, st); }
+      this.wake(dt, p, d.spark); this.look(dt, s);
     } else if (this.near) { this.near = null; el('stTalk').classList.add('hide'); }
     if (this.run && this.rival && !this.cutting) this.lead(this.run);
     if (this.run && this.crew && !this.fading) this.world.as(p.y, () => this.follow(dt));
     const riders = this.riders;
     if (this.view) view.update(dt, p, { five: this.d.five, marks: (id) => (this.run ? (this.run.st.type === 'talk' && this.run.st.who === id ? 'main' : null) : this.markOf(id)), found: (i) => log.d.stickers.includes(i), show: this.shown, lit: !!(this.cine && this.cine.shots[Math.min(Math.max(0, this.cine.i), this.cine.shots.length - 1)].lit), face: this.talk ? this.talk.who : null, speak: this.talk && this.talk.n < this.talk.lines[this.talk.i].text.length ? this.talk.lines[this.talk.i].who : null, talking: !!(this.talk || this.cine), riders });
     if (this.view) { this.showing(dt, p); this.flow(dt, p); }
+    this.power(); if (this.view) this.glows(d.spark);
     if ((this.hudT -= dt) <= 0) this.hud();
     this.pointer();
     const j = this.jumped; this.jumped = false; return j;

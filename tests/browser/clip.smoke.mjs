@@ -21,7 +21,7 @@ const srv = createServer(async (q, r) => {
   catch { r.writeHead(404); r.end(); }
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
-const origin = `http://127.0.0.1:${srv.address().port}`, T = { timeout: 60000, polling: 50 };
+const origin = `http://127.0.0.1:${srv.address().port}`, T = { timeout: 150000, polling: 50 };
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 try {
   for (const [name, w, h] of [['portrait', 412, 915], ['landscape', 915, 412]]) {

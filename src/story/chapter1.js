@@ -26,6 +26,8 @@ export const CAST = {
 export const PROPS = [
   { kind: 'van', x: -46.2, z: 13.5, hx: 1.15, hz: 2.7, h: 2.3 },
   { kind: 'cart', x: 57.5, z: 70.4, hx: 1.5, hz: 0.75, h: 1.15 },
+  // (nobody has ever asked what it is: Chapter Twelve)
+  { kind: 'switch', x: 33.2, z: -30.7, hx: 0.55, hz: 0.3, h: 1.35 },
 ];
 
 const L = (who, text) => ({ who, text });

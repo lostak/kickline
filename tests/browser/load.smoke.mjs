@@ -47,7 +47,7 @@ export const BUDGET = {
   baked: { boot: 5, load: 9, play: 18, setLevel: 4, longest: 5.5 },
   cold: { boot: 5, load: 16, play: 24, setLevel: 4, longest: 5.5 },
 };
-export const PROGRAMS = 33;           // shader programs compiled behind the loading screen (High: 30 for the scene, 3 small ones for its last passes)
+export const PROGRAMS = 34;           // shader programs compiled behind the loading screen (High: 30 for the scene, 4 small ones for its last passes: glow, its blur, the god rays, the picture)
 export const OVERPASS_DELAY = 600;   // ms per Overpass answer in the cold run
 // a phone's connection: one shared 12 Mbit/s link with 60 ms round trips; tiles take the link one after
 // another at their real-world sizes (Esri JPEG ~25 KB, Terrarium PNG ~110 KB, vector tile ~60 KB)
