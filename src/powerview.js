@@ -6,8 +6,8 @@ import { quad } from './trim.js';
 import { POLE, WIRES, sagOf, hang } from './powerlines.js';
 
 const WOOD = [0.115, 0.082, 0.055], PALE = [0.16, 0.125, 0.09], CAN = [0.27, 0.29, 0.29], POT = [0.30, 0.13, 0.07];
-/** One pole's shapes into T (trim.js), its foot at height y; turned so that its lamp arm points along (ax, az); arm: { h, out } of the lamp on it */
-export function poleShape(T, p, y, arm = null) {
+/** One pole's shapes into T (trim.js), its foot at height y; turned so that its lamp arm points along (ax, az); arm: { h, out } of the lamp on it; low: fewer sides, no braces */
+export function poleShape(T, p, y, arm = null, low = false) {
   const { ax, az } = p, at = (u, v, h) => [p.x + ax * u - az * v, y + h, p.z + az * u + ax * v], dir = (u, v, h) => [ax * u - az * v, h, az * u + ax * v];
   const round = (u0, v0, y0, y1, r0, r1, n, col, lid) => {
     for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832, m = (a + b) / 2, P = (q, r, h) => at(u0 + Math.cos(q) * r, v0 + Math.sin(q) * r, h); quad(T, [P(a, r0, y0), P(a, r1, y1), P(b, r1, y1), P(b, r0, y0)], dir(Math.cos(m), Math.sin(m), 0), col); if (lid && i % 2 === 0) quad(T, [at(u0, v0, y1), P(b + 6.2832 / n, r1, y1), P(b, r1, y1), P(a, r1, y1)], [0, 1, 0], col); }
@@ -16,10 +16,10 @@ export function poleShape(T, p, y, arm = null) {
     for (const s of [1, -1]) quad(T, [at(u0, v + s * w, h0 - t), at(u1, v + s * w, h1 - t), at(u1, v + s * w, h1 + t), at(u0, v + s * w, h0 + t)], dir(0, s, 0), col);
     for (const s of [1, -1]) quad(T, [at(u0, v - w, h0 + s * t), at(u1, v - w, h1 + s * t), at(u1, v + w, h1 + s * t), at(u0, v + w, h0 + s * t)], [0, s, 0], col); for (const [u, h, s] of [[u0, h0, -1], [u1, h1, 1]]) quad(T, [at(u, v - w, h - t), at(u, v + w, h - t), at(u, v + w, h + t), at(u, v - w, h + t)], dir(s, 0, 0), col);
   };
-  round(0, 0, -0.2, POLE.h, POLE.r[0], POLE.r[1], 8, WOOD, true); bar(-POLE.wide, POLE.wide, 0.17, POLE.arm, POLE.arm, 0.055, 0.065, PALE);
-  for (const s of [1, -1]) bar(s * 0.08, s * 0.62, 0.15, POLE.arm - 0.62, POLE.arm - 0.06, 0.02, 0.025, PALE);
-  for (const w of WIRES.slice(0, 3)) round(w.u, 0.17, POLE.arm + 0.06, w.y, 0.05, 0.035, 5, POT, true);
-  if (p.can) { round(0, -0.42, 8.0, 8.95, 0.23, 0.23, 8, CAN, true); for (const u of [-0.09, 0.09]) round(u, -0.42, 8.95, 9.15, 0.03, 0.02, 4, POT, false); }
+  round(0, 0, -0.2, POLE.h, POLE.r[0], POLE.r[1], low ? 5 : 8, WOOD, !low); bar(-POLE.wide, POLE.wide, 0.17, POLE.arm, POLE.arm, 0.055, 0.065, PALE);
+  if (!low) for (const s of [1, -1]) bar(s * 0.08, s * 0.62, 0.15, POLE.arm - 0.62, POLE.arm - 0.06, 0.02, 0.025, PALE);
+  for (const w of WIRES.slice(0, 3)) round(w.u, 0.17, POLE.arm + 0.06, w.y, 0.05, 0.035, low ? 3 : 5, POT, !low);
+  if (p.can) { round(0, -0.42, 8.0, 8.95, 0.23, 0.23, low ? 6 : 8, CAN, true); if (!low) for (const u of [-0.09, 0.09]) round(u, -0.42, 8.95, 9.15, 0.03, 0.02, 4, POT, false); }
   if (arm) bar(0.05, arm.out, 0, arm.h - 0.42, arm.h, 0.03, 0.035, CAN);
 }
 export const ROOM = 4.6;      // m a wire keeps over the ground; over a hilltop where it can't, there is none
@@ -44,7 +44,7 @@ export function wireGeometry(wires, n = 6) {
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aDir', new THREE.BufferAttribute(dir, 3)); g.setAttribute('aWire', new THREE.BufferAttribute(side, 2)); g.setIndex(idx); g.computeBoundingSphere(); return g;
 }
-export function wireMesh(wires) {
+export function wireMesh(wires, n = 6) {
   const uH = { value: 720 }, size = new THREE.Vector2(), mat = new THREE.MeshBasicMaterial({ color: 0x0b0b0d, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWireH = uH;
@@ -54,6 +54,6 @@ export function wireMesh(wires) {
     sh.fragmentShader = 'varying float vWire;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vWire;');
   };
   mat.customProgramCacheKey = () => 'wire';
-  const m = new THREE.Mesh(wireGeometry(wires), mat); m.name = 'wires'; m.renderOrder = 5; m.matrixAutoUpdate = false;
+  const m = new THREE.Mesh(wireGeometry(wires, n), mat); m.name = 'wires'; m.renderOrder = 5; m.matrixAutoUpdate = false;
   m.onBeforeRender = (R) => { const t = R.getRenderTarget(); uH.value = t ? t.height : R.getDrawingBufferSize(size).y; }; return m;
 }

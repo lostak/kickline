@@ -127,7 +127,7 @@ test('paint stops at a junction, crosswalks are drawn, lamps are one pole + one 
   assert.ok(near >= 6 * (8 * 2 + 2 + 2), `crosswalk paint vertices ${near}`);
   const lamps = streetLamps(R, junctions(R));
   ctx.L.kids = [];
-  Scene3D.prototype.buildLamps.call(ctx, { lamps });
+  ctx.buildPower = Scene3D.prototype.buildPower; Scene3D.prototype.buildLamps.call(ctx, { lamps });
   const total = ctx.L.kids.reduce((s, m) => s + m.count, 0);
   assert.equal(total, lamps.length * 2);
   assert.ok(ctx.L.kids.length <= 8);

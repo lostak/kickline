@@ -48,4 +48,5 @@ test('a town of them is a light thing to draw', () => {
   const wires = wiresOf(W, () => 0, () => 0), g = wireGeometry(wires); assert.equal(g.index.count / 3, wires.length * 12); assert.ok(Math.max(...g.index.array) < g.attributes.position.count);
   for (let i = 0; i < g.attributes.aDir.count; i += 7) assert.ok(Math.abs(Math.hypot(g.attributes.aDir.getX(i), g.attributes.aDir.getY(i), g.attributes.aDir.getZ(i)) - 1) < 1e-5);
   const S = newTrim(); poleShape(S, { x: 5, z: 9, ax: 1, az: 0, can: true }, 2, { h: 6.3, out: 1.6 }); assert.ok(S.idx.length / 3 <= 160, String(S.idx.length / 3)); const y = S.pos.filter((_, i) => i % 3 === 1); assert.ok(Math.abs(Math.max(...y) - (2 + POLE.h)) < 0.05 && Math.min(...y) < 2); assert.ok(S.pos.every(Number.isFinite));
+  const L = newTrim(); poleShape(L, { x: 5, z: 9, ax: 1, az: 0, can: true }, 2, { h: 6.3, out: 1.6 }, true); assert.ok(L.idx.length / 3 < 80, String(L.idx.length / 3));
 });

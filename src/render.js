@@ -1644,23 +1644,23 @@ export class Scene3D {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const list of quads) {
       if (!list.length) continue;
-      const P = new THREE.InstancedMesh(pole, metal, list.length), H = new THREE.InstancedMesh(head, glass, list.length);
+      const steel = list.filter((l) => !wood.has(l)), P = new THREE.InstancedMesh(pole, metal, Math.max(1, steel.length)), H = new THREE.InstancedMesh(head, glass, list.length);
       list.forEach((l, i) => {
         q.setFromAxisAngle(up, Math.atan2(l.ax, l.az));
         m.compose(new THREE.Vector3(l.x, w.height(l.x, l.z, true) - 0.05, l.z), q, new THREE.Vector3(1, l.h / LAMP_H, 1));
-        H.setMatrixAt(i, m); P.setMatrixAt(i, wood.has(l) ? m.makeScale(0, 0, 0).setPosition(l.x, 0, l.z) : m);      // (a wooden pole has its own shape)
+        H.setMatrixAt(i, m); const k = steel.indexOf(l); if (k >= 0) P.setMatrixAt(k, m);      // (a wooden pole has its own shape)
       });
-      P.computeBoundingSphere(); H.computeBoundingSphere();
+      P.count = steel.length; P.computeBoundingSphere(); H.computeBoundingSphere();
       P.castShadow = !low; P.receiveShadow = true;
-      this.L.add(P, H);
+      if (steel.length) this.L.add(P); this.L.add(H);
     }
   }
 
   // Along streets of houses the lamps hang on power poles (powerlines.js, powerview.js). Returns those lamps
   buildPower(geo) {
     const W = powerLines(geo), w = this.world, wood = new Set(W.poles.map((p) => geo.lamps[p.i])); if (!W.poles.length) return wood;
-    const T = newTrim(), foot = (p) => w.height(p.x, p.z, true) - 0.05; for (const p of W.poles) { const l = geo.lamps[p.i], k = l.h / LAMP_H; poleShape(T, p, foot(p), { h: (LAMP_H - 0.2) * k, out: 1.6 }); }
-    const M = new THREE.Mesh(trimGeometry(T), trimMaterial()); M.name = 'poles'; M.receiveShadow = true; M.castShadow = !(this.settings && this.settings.quality === 'low'); this.L.add(M);
+    const low = !!(this.settings && this.settings.quality === 'low'), T = newTrim(), foot = (p) => w.height(p.x, p.z, true) - 0.05; for (const p of W.poles) { const l = geo.lamps[p.i], k = l.h / LAMP_H; poleShape(T, p, foot(p), { h: (LAMP_H - 0.2) * k, out: 1.6 }, low); }
+    const M = new THREE.Mesh(trimGeometry(T), trimMaterial()); M.name = 'poles'; M.receiveShadow = true; M.castShadow = !low; this.L.add(M);
     this.wires = wiresOf(W, foot, (b) => (w.base ? Math.min(...b.pts.map((p) => w.base(p.x, p.z))) : 0), (x, z) => (w.base ? w.base(x, z) : 0)); return wood;
   }
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
@@ -2598,7 +2598,7 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
-    if (this.wires && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = wireMesh(this.wires); this.wires = null; if (L) this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); }
+    if (this.wires && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = wireMesh(this.wires, this.settings.quality === 'low' ? 4 : 6); this.wires = null; if (L) this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); }
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const L = this.L, v = new Brackets(this.ledges, trimMaterial(), this.settings.quality); this.ledges = null; if (!L) return; lampAll(v.mesh); this.compileLate([v.mesh]).then(() => { if (this.L === L) { L.add(v.mesh); this.brackets = v; } });
     }
