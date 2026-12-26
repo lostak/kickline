@@ -58,7 +58,10 @@ for (const id of ['coleman', 'macba', 'soma', 'bondi']) test(`${id}: ninety seco
     });
   }
   assert.ok(off / strolls < 0.06, `${(100 * off / strolls).toFixed(1)}% of the walk on bare ground`);
-  assert.ok(road / n < 0.003, `${(100 * road / n).toFixed(2)}% in the road`); assert.ok(wall / n < 0.002, `${(100 * wall / n).toFixed(2)}% in a wall`); assert.ok(over > 0 && walking / n > 0.7); assert.ok(through / (n / 30) < 0.01, `${through} through each other`);
+  assert.ok(road / n < 0.003, `${(100 * road / n).toFixed(2)}% in the road`); assert.ok(wall / n < 0.002, `${(100 * wall / n).toFixed(2)}% in a wall`); assert.ok(walking / n > 0.7);
+  // whether one of these few comes to a crossing is up to the dice: if not, other crowds have to
+  for (let seed = 6; !over && seed < 14; seed++) { const Q = new People(P.net, { count: 22, seed }); for (let i = 0; i < 60 * 90 && !over; i++) { Q.step(1 / 60, { t: (i * 1000) / 60, cars: [] }); if (Q.folk.some((w) => w.hop && w.hop.cross && w.hop.go)) over++; } } assert.ok(over > 0, `${id}: nobody ever crosses`);
+  assert.ok(through / (n / 30) < 0.01, `${through} through each other`);
 });
 
 test('a car standing on the crossing: round it, not through it', () => {

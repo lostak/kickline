@@ -92,6 +92,23 @@ export function ditchRace(plan, rnd = Math.random) {
 }
 
 const plans = new Map();
+// Where a street turns a corner it bends: two runs that end in the same place, with no third one there, are one street with a round corner in it
+export const BEND = { r: 9, steps: 4 };      // m from the middle of the round to the middle of the street; pieces it is made of
+export function bendStreets(roads) {
+  const key = (p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`, at = new Map(); for (const q of roads) for (const p of q.pts) at.set(key(p), [...(at.get(key(p)) || []), q]);
+  const left = new Set(roads), out = [], turns = (p, q) => { const l = at.get(key(p)); if (l.length !== 2) return null; const o = l[0] === q ? l[1] : l[0]; return o !== q && left.has(o) && o.width === q.width && [o.pts[0], o.pts.at(-1)].some((e) => key(e) === key(p)) ? o : null; };
+  for (const q of roads) {
+    if (!left.has(q)) continue; left.delete(q); let pts = [...q.pts];
+    for (const head of [false, true]) { if (head) pts.reverse(); for (let last = q, o; (o = turns(pts.at(-1), last)); last = o) { left.delete(o); const more = key(o.pts[0]) === key(pts.at(-1)) ? o.pts : [...o.pts].reverse(); pts = [...pts, ...more.slice(1)]; } if (head) pts.reverse(); }
+    const round = [pts[0]]; for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], p = pts[i], b = pts[i + 1], la = Math.hypot(a.x - p.x, a.z - p.z), lb = Math.hypot(b.x - p.x, b.z - p.z), u = { x: (a.x - p.x) / la, z: (a.z - p.z) / la }, v = { x: (b.x - p.x) / lb, z: (b.z - p.z) / lb }; if (Math.abs(u.x * v.x + u.z * v.z) > 0.5) { round.push(p); continue; }
+      const R = Math.min(BEND.r, la * 0.48, lb * 0.48), c = { x: p.x + (u.x + v.x) * R, z: p.z + (u.z + v.z) * R }; for (let k = 0; k <= BEND.steps; k++) { const t = k / BEND.steps * Math.PI / 2; round.push({ x: c.x - v.x * R * Math.cos(t) - u.x * R * Math.sin(t), z: c.z - v.z * R * Math.cos(t) - u.z * R * Math.sin(t) }); }
+    }
+    round.push(pts.at(-1)); out.push({ ...q, pts: round });
+  }
+  return out;
+}
+
 /** Town number n as map elements in meters, and what there is to skate in its squares */
 export function townPlan(n) {
   if (plans.has(n)) return plans.get(n);
@@ -159,13 +176,13 @@ export function townPlan(n) {
   paths.push(...walks);
   const homes = homeDrives({ gaps, houses: taken, toRoad, toDitch, corners, ways: [...walks, ...drives], n });
   const shade = trees.filter((t) => !squares.some((q) => (q.big && onIt(q.big, t.x, t.z, 1.6)) || (q.kind === 'cars' && Math.max(Math.abs(t.x - q.x), Math.abs(t.z - q.z)) < LOT.half + 0.8)) && ![...walks, ...drives, ...homes].some((w) => toWay(w, t.x, t.z) < w.hw + 0.8));
-  const plan = { n, name, look, grid, roads, bridges, buildings, walls, trees: shade, paths, drives, homes, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
+  const plan = { n, name, look, grid, roads, streets: bendStreets(roads), bridges, buildings, walls, trees: shade, paths, drives, homes, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
 }
 
 function elements(plan, frame) {
   let id = 8100000; const geo = (p) => frame.toGeo(p.x, p.z), way = (pts, tags) => ({ type: 'way', id: id++, tags, geometry: pts.map(geo) });
   return [
-    ...plan.roads.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width), surface: 'asphalt' })), ...plan.bridges.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width) })), ...plan.buildings.map((q) => way([...q.pts, q.pts[0]], { ...q.tags, height: String(q.h) })),
+    ...plan.streets.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width), surface: 'asphalt' })), ...plan.bridges.map((q) => way(q.pts, { ...q.tags, name: q.name, width: String(q.width) })), ...plan.buildings.map((q) => way([...q.pts, q.pts[0]], { ...q.tags, height: String(q.h) })),
     ...plan.walls.map((q) => way(q.pts, { barrier: 'retaining_wall', height: String(q.h) })), ...plan.trees.map((q) => ({ type: 'node', id: id++, tags: { natural: 'tree', genus: q.g }, ...geo(q) })),
   ];
 }
@@ -188,7 +205,7 @@ function paint(plan, canvas, n = 2048) {
   for (const q of plan.squares) if (q.kind === 'plaza') { poly(rect(q.x - 20, q.x + 20, q.z - 20, q.z + 20), '#b3ada1'); g.strokeStyle = 'rgba(90,84,76,.35)'; g.lineWidth = 0.08 * k; for (let v = -20; v <= 20; v += 4) { line([{ x: q.x + v, z: q.z - 20 }, { x: q.x + v, z: q.z + 20 }], 0.1, 'rgba(90,84,76,.35)'); line([{ x: q.x - 20, z: q.z + v }, { x: q.x + 20, z: q.z + v }], 0.1, 'rgba(90,84,76,.35)'); } } else if (q.kind === 'cars') { poly(rect(q.x - 19, q.x + 19, q.z - 19, q.z + 19), '#5f5d5a'); for (const b of bays(q, plan.drives)) for (const s of [-1, 1]) line([{ x: b.x + s * LOT.bay / 2, z: b.z - LOT.long / 2 }, { x: b.x + s * LOT.bay / 2, z: b.z + LOT.long / 2 }], 0.12, 'rgba(226,222,210,.8)'); for (const w of plan.drives) if (w.square === q) line(w.pts, 2 * w.hw, '#5f5d5a'); } else if (q.kind === 'tower') poly(rect(q.x - 18, q.x + 18, q.z - 16, q.z + 16), '#a9a498');
   for (const f of plan.ditches) { line(f.line, 2 * (plan.wide + 1.2), '#a7a296'); line(f.line, 2 * (f.wide - 2.4), '#918a7e'); line(f.line, 2 * (f.half + 1.5), '#7c766c'); }
   poly(rect(-NEW.park.x - 3, NEW.park.x + 3, -NEW.park.z - 3, NEW.park.z + 3), '#b1aa9c');
-  for (const q of plan.paths) line(q.pts, 2 * q.hw, '#b7ac98'); for (const q of plan.homes) line(q.pts, 2 * q.hw, hash(q.pts[0].x, q.pts[0].z) < 0.3 ? '#6b6864' : '#aea699'); for (const q of plan.roads) line(q.pts, q.width + 2 * SIDEWALK_W, '#aaa598'); for (const q of plan.roads) line(q.pts, q.width, '#53524f');
+  for (const q of plan.paths) line(q.pts, 2 * q.hw, '#b7ac98'); for (const q of plan.homes) line(q.pts, 2 * q.hw, hash(q.pts[0].x, q.pts[0].z) < 0.3 ? '#6b6864' : '#aea699'); for (const q of plan.streets) line(q.pts, q.width + 2 * SIDEWALK_W, '#aaa598'); for (const q of plan.streets) line(q.pts, q.width, '#53524f');
   for (const b of plan.buildings) { const [p, , q] = b.pts, h = hash(p.z, p.x), house = b.tags.building === 'house'; poly(b.pts, house ? ['#6d6660', '#7d7268', '#5f6163', '#84705e'][Math.floor(h * 4)] : ['#c9c4b8', '#aaa59b', '#b9b0a2', '#8f8c86'][Math.floor(h * 4)]); }
   return S.imagery;
 }
