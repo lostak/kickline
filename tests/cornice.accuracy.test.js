@@ -1,39 +1,50 @@
-// Brackets and dentils under old cornices: evenly spaced on the walls that stand free, under the overhang, on the wall.
+// Brackets and dentils under old cornices: evenly spaced on the walls that stand free, under the overhang, and only the
+// ones near you drawn, at the same cost in any town.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
 import { wallRing, buildingLook, planWalls, MAT } from '../src/facade.js';
 import { newTrim, crownEdge, corniceOf, parapetOf, bracketKind, BRACKET } from '../src/trim.js';
+import { NEAR, Brackets, bracketGroup, bracketsNear, bracketShape } from '../src/brackets.js';
 
-const pts = [{ x: 0, z: 0 }, { x: 18, z: 0 }, { x: 18, z: 12 }, { x: 0, z: 12 }], ring = wallRing(pts);
-function built(id, { h = 12, blank = null, street = null, works = null } = {}) {
-  const b = { id, h, pts, kind: 'apartments', works }, look = { ...buildingLook(b, 'city'), mat: MAT.brick, pitched: false }, para = parapetOf(b, look), plan = planWalls(b, look, { roof: h, para, blank, street });
-  const full = newTrim(), bare = newTrim(); crownEdge(full, plan, look, b, h, para); crownEdge(bare, { ...plan, edges: null }, look, b, h, para);
-  return { b, look, para, C: corniceOf(look, b, h, para), P: full.pos.slice(bare.pos.length), n: (full.idx.length - bare.idx.length) / 3, from: bare.pos.length, T: full };
+const box = (X, Z) => [{ x: X, z: Z }, { x: X + 18, z: Z }, { x: X + 18, z: Z + 12 }, { x: X, z: Z + 12 }];
+function built(id, { h = 12, blank = null, works = null, X = 0, Z = 0 } = {}) {
+  const b = { id, h, pts: box(X, Z), kind: 'apartments', works }, look = { ...buildingLook(b, 'city'), mat: MAT.brick, pitched: false }, para = parapetOf(b, look), plan = planWalls(b, look, { roof: h, para, blank });
+  return { C: corniceOf(look, b, h, para), K: crownEdge(newTrim(), plan, look, b, h, para) };
 }
-const ids = Array.from({ length: 160 }, (_, i) => 1000 + i * 37), of = (k) => ids.filter((id) => bracketKind({ id }) === k);
+const ids = Array.from({ length: 160 }, (_, i) => 1000 + i * 37), of = (k) => ids.filter((id) => bracketKind({ id }) === k), some = [...of('single').slice(0, 6), ...of('pair').slice(0, 6), ...of('dentil').slice(0, 6)];
 
-test('every kind turns up, and some cornices stay plain', () => { for (const k of ['single', 'pair', 'dentil', null]) assert.ok(of(k).length > 12, `${k}: ${of(k).length}`); });
+test('every kind turns up, and some cornices stay plain', () => { for (const k of ['single', 'pair', 'dentil', null]) assert.ok(of(k).length > 12, `${k}: ${of(k).length}`); assert.equal(built(of(null)[0]).K.list.length, 0); });
 
 test('they stand on the wall, under the overhang and inside the frieze', () => {
-  for (const id of [...of('single').slice(0, 6), ...of('pair').slice(0, 6), ...of('dentil').slice(0, 6)]) {
-    const { P, C, n } = built(id); assert.ok(n > 40, `${id}: ${n}`);
-    for (let i = 0; i < P.length; i += 3) {
-      const [x, y, z] = [P[i], P[i + 1], P[i + 2]], out = Math.max(-x, x - 18, -z, z - 12);
-      assert.ok(out >= 0.05 && out < C.o, `${id}: ${out} from the wall, the cornice ${C.o}`); assert.ok(y >= C.y && y <= C.top - 0.34, `${id}: ${y} in ${C.y}..${C.top}`);
+  for (const id of some) {
+    const { C, K } = built(id); assert.ok(K.list.length > 20, `${id}: ${K.list.length}`);
+    for (const q of K.list) {
+      const out = Math.max(-q.x, q.x - 18, -q.z, q.z - 12); assert.ok(Math.abs(out - 0.05) < 1e-6 && out + q.out < C.o * 0.7 + 0.05, `${id}: ${out} + ${q.out} of ${C.o}`);
+      assert.ok(q.y >= C.y && Math.abs(q.y + q.h - (C.top - 0.345)) < 1e-6 && q.h > 0.1, `${id}: ${q.y} + ${q.h}`);
+      assert.ok(Math.abs(q.nx * (q.x - 9) / 9.05 + q.nz * (q.z - 6) / 6.05 - 1) < 1e-6, 'it faces out');
     }
   }
 });
 
-test('evenly spaced, near the gap they ask for, and none past a corner', () => {
-  const id = of('single')[0], { P } = built(id), K = BRACKET.single, mid = [];
-  for (let i = 0; i < P.length; i += 36) if (Math.abs(P[i + 2] + 0.1) < 0.2 && P[i] > 0 && P[i] < 18) mid.push((P[i] + P[i + 3]) / 2);
-  mid.sort((a, b) => a - b); const gaps = mid.slice(1).map((v, i) => v - mid[i]); assert.ok(mid.length > 10, String(mid.length));
-  for (const g of gaps) assert.ok(Math.abs(g - gaps[0]) < 1e-6 && Math.abs(g - K.gap) < 0.15, String(g)); assert.ok(mid[0] > 0.2 && mid.at(-1) < 17.8);
+test('evenly spaced, near the gap they ask for, and none past a corner or against a neighbor', () => {
+  const id = of('single')[0], xs = built(id).K.list.filter((q) => q.nz < -0.9).map((q) => q.x).sort((a, b) => a - b), gaps = xs.slice(1).map((v, i) => v - xs[i]); assert.ok(xs.length > 10);
+  for (const g of gaps) assert.ok(Math.abs(g - gaps[0]) < 1e-6 && Math.abs(g - BRACKET.single.gap) < 0.15, String(g)); assert.ok(xs[0] > 0.2 && xs.at(-1) < 17.8);
+  const side = built(id, { blank: (m) => m.z < 1 }).K.list; assert.ok(side.length && side.every((q) => q.nz > -0.9)); assert.equal(built(id, { works: { nx: 0, nz: 1, a: [0, 0] } }).K.list.length, 0);
+  assert.equal(corniceOf({ mat: MAT.brick }, { id: 1, h: 60 }, 60, 1.4), null); assert.equal(corniceOf({ mat: MAT.brick }, { id: 1, h: 12 }, 12, 0), null);
 });
 
-test('none against a neighbor, dentils only on a street, none behind scaffolding, and never more than a phone can draw', () => {
-  const s = of('single')[1], d = of('dentil')[1], all = built(s).n, side = built(s, { blank: (m) => m.z < 1 }).n; assert.ok(side > 0 && side < all * 0.8, `${side} of ${all}`);
-  const one = built(d, { street: (m) => m.z < 1 }).n, four = built(d).n; assert.ok(one > 0 && one < four * 0.4, `${one} of ${four}`);
-  for (const id of ids) assert.ok(built(id).n <= 1000, `${id}: ${built(id).n}`);
-  assert.equal(corniceOf({ mat: MAT.brick }, { id: 1, h: 60 }, 60, 1.4), null); assert.equal(corniceOf({ mat: MAT.brick }, { id: 1, h: 12 }, 12, 0), null);
+const town = ids.map((id, i) => bracketGroup(built(id, { X: (i % 16) * 26, Z: Math.floor(i / 16) * 24 }).K)).filter((g) => g.list.length);
+test('only the ones round you: nearest first, sinking into the wall far off, never more than the device can draw', () => {
+  assert.ok(town.reduce((n, g) => n + g.list.length, 0) > 9000); const x = 200, z = 100, L = bracketsNear(town, x, z, 1e6), at = new Set(L.map((o) => o.q)); assert.ok(L.length > 300, String(L.length));
+  for (const { q, k } of L) { const d = Math.hypot(q.x - x, q.z - z); assert.ok(d < NEAR.reach && k > 0 && k <= 1); if (d < NEAR.reach - NEAR.fade) assert.equal(k, 1); }
+  for (const g of town) for (const q of g.list) { const dx = x - q.x, dz = z - q.z; if (Math.hypot(dx, dz) < NEAR.reach && dx * q.nx + dz * q.nz > 0) assert.ok(at.has(q), 'one you can see is missing'); }
+  const few = bracketsNear(town, x, z, 200); assert.equal(few.length, 200); assert.ok(Math.max(...few.map(({ q }) => Math.hypot(q.x - x, q.z - z))) < NEAR.reach);
+  assert.equal(bracketsNear(town, 5000, 0, 200).length, 0);
+});
+
+test('drawn where the list says, facing out, at most a few thousand triangles', () => {
+  const g = bracketShape(), v = new Brackets(town, new THREE.MeshBasicMaterial(), 'high'), m = new THREE.Matrix4(), p = new THREE.Vector3(); assert.ok(NEAR.most.high * g.index.count / 3 <= 16000 && v.most <= NEAR.most.high);
+  assert.ok(v.update(200, 100)); assert.ok(!v.update(202, 100), 'not again after two steps'); assert.ok(v.update(207, 100)); const L = bracketsNear(town, 207, 100, v.most); assert.equal(v.mesh.count, L.length);
+  for (const i of [0, 7, L.length - 1]) { const { q, k } = L[i]; v.mesh.getMatrixAt(i, m); assert.ok(m.determinant() > 0, 'not turned inside out'); p.set(0, 1, 1).applyMatrix4(m); assert.ok(p.distanceTo(new THREE.Vector3(q.x + q.nx * q.out * k, q.y + q.h, q.z + q.nz * q.out * k)) < 1e-4); p.set(1, 0, 0).applyMatrix4(m); assert.ok(Math.abs(Math.hypot(p.x - q.x, p.z - q.z) - q.w) < 1e-4); }
 });

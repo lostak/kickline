@@ -51,6 +51,7 @@ import { rayLight } from './rays.js';
 import { skyProbe, withPlain } from './skyprobe.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
+import { Brackets, bracketGroup } from './brackets.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -774,7 +775,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
@@ -1330,7 +1331,7 @@ export class Scene3D {
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else {
         pushFlat(roofs, plan.ring, roof, uvOf, col);
-        crownEdge(T, plan, look, b, roof, para, !!b.far);
+        const K = crownEdge(T, plan, look, b, roof, para, !!b.far); if (K && K.list.length) (this.ledges || (this.ledges = [])).push(bracketGroup(K));
       }
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
@@ -2586,8 +2587,12 @@ export class Scene3D {
     if (!this.glare) { if (this.opening || (this.townSteps && this.townSteps.length)) return; const g = this.glare = makeGlare(); g.ready = false; this.compileLate([g.mesh]).catch(() => {}).then(() => { this.scene.add(g.mesh); g.ready = true; }); }
     if (!this.glare.ready) return; const w = this.world; this.sight.look((x, z) => w.height(x, z), this.camera.position, [d.x, d.y, d.z], dt); this.glare.at(this.camera, d, u.sunHue.value, k, this.sight);
   }
-  // Smoke from the chimneys (chimsmoke.js), also made once the place stands
+  // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
+    if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
+      const L = this.L, v = new Brackets(this.ledges, trimMaterial(), this.settings.quality); this.ledges = null; if (!L) return; lampAll(v.mesh); this.compileLate([v.mesh]).then(() => { if (this.L === L) { L.add(v.mesh); this.brackets = v; } });
+    }
+    if (this.brackets) this.brackets.update(this.camera.position.x, this.camera.position.z);
     if (this.stacks && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const list = fires(this.stacks, this.settings.quality), L = this.L; this.stacks = null; if (!list.length || !L) return;
       const v = new ChimneySmoke(list, FOLIAGE_TIME); this.compileLate([v.mesh]).then(() => { if (this.L !== L) return v.dispose(); L.add(v.mesh); this.smoke = v; });
