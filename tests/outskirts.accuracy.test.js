@@ -36,7 +36,7 @@ test('a skyline: towers behind, lower houses in front, on every side, and about 
 
 test('cars, lamps and trees along the streets that lead out: on every side, off the roadway or at its curb, nobody in a wall, none in the city', () => {
   const { cars, lamps, trees } = town.out, far = (q) => Math.max(Math.abs(q.x), Math.abs(q.z)), all = [...ways, ...own], inside = (p, b, pad) => p.x > b[0] - pad && p.x < b[1] + pad && p.z > b[2] - pad && p.z < b[3] + pad;
-  assert.ok(cars.length > 25 && cars.length <= LIFE.cars && lamps.length > 25 && lamps.length <= LIFE.lamps && trees.length > 25 && trees.length <= LIFE.trees, [cars.length, lamps.length, trees.length].join());
+  assert.ok(cars.length > 20 && cars.length <= LIFE.cars && lamps.length > 25 && lamps.length <= LIFE.lamps && trees.length > 25 && trees.length <= LIFE.trees, [cars.length, lamps.length, trees.length].join());
   for (const q of [...cars, ...lamps, ...trees]) assert.ok(far(q) > S && far(q) < LIFE.reach, JSON.stringify(q));
   for (const q of [...lamps, ...trees]) { assert.ok(!all.some((b) => inside(q, b, 0)), 'not on the roadway'); assert.ok(!walls.some((b) => inside(q, b, 0.3)), 'not in a wall'); }
   for (const c of cars) assert.ok(all.some((b) => inside(c, b, -0.9)), 'at the curb, on the road');
@@ -45,7 +45,7 @@ test('cars, lamps and trees along the streets that lead out: on every side, off 
 });
 
 test('the ground out there is a city\'s: sidewalks along every street, and lawns, courtyards and car parks between them, never on a street or under a wall', async () => {
-  const { outerWalks, outerLots } = await import('../src/outskirts.js'), { kindAt } = await import('../src/lots.js'), { createCity } = await import('../src/citystreets.js'), { SIDEWALK_W } = await import('../src/streets.js');
+  const { outerWalks, outerLots, outerParked } = await import('../src/outskirts.js'), { kindAt } = await import('../src/lots.js'), { createCity } = await import('../src/citystreets.js'), { SIDEWALK_W } = await import('../src/streets.js');
   const c = createCity(), O = c.town.out, W = outerWalks(O, c.town.roads), L = outerLots(O, O.blocks, c.town.roads), wide = (q) => [q.x1 - q.x0, q.z1 - q.z0];
   // each sidewalk lies on its pad, is as wide as one, and lies on no other
   for (const q of W) { assert.ok(O.pads.some((p) => q.x0 >= p.x0 - 1e-6 && q.x1 <= p.x1 + 1e-6 && q.z0 >= p.z0 - 1e-6 && q.z1 <= p.z1 + 1e-6)); assert.ok(Math.abs(Math.min(...wide(q)) - SIDEWALK_W) < 1e-6, String(wide(q))); }
@@ -56,4 +56,7 @@ test('the ground out there is a city\'s: sidewalks along every street, and lawns
   const n = { lawn: 0, lot: 0, court: 0, slab: 0 }; let all = 0; for (const p of O.pads) for (let x = p.x0 + 1; x < p.x1; x += 4) for (let z = p.z0 + 1; z < p.z1; z += 4) { n[kindAt(L, x, z)]++; all++; }
   for (const k of ['lawn', 'lot', 'court']) assert.ok(n[k] / all > 0.08 && n[k] / all < 0.6, `${k} ${(n[k] / all).toFixed(2)}`);
   for (const b of O.blocks) assert.equal(kindAt(L, b.x, b.z), 'slab'); for (const { a, b } of O.streets) if (Math.max(Math.abs(a.x), Math.abs(a.z)) < 460) assert.equal(kindAt(L, a.x * 0.98 + b.x * 0.02, a.z * 0.98 + b.z * 0.02), 'slab');
+  // and a few cars in the bays, on every side, none on another
+  const P = outerParked(L, S); assert.equal(P.length, LIFE.bays); for (const q of P) { assert.equal(kindAt(L, q.x, q.z), 'lot'); assert.ok(Math.max(Math.abs(q.x), Math.abs(q.z)) > S && q.h > 1 && q.len > 4); assert.ok(P.every((o) => o === q || Math.hypot(o.x - q.x, o.z - q.z) > 2.6)); }
+  assert.equal(new Set(P.map((q) => (Math.abs(q.x) > Math.abs(q.z) ? 'x' + Math.sign(q.x) : 'z' + Math.sign(q.z)))).size, 4);
 });
