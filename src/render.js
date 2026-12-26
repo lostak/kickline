@@ -20,7 +20,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
-import { LOTS_GLSL } from './lots.js';
+import { LOTS_GLSL, TILE, groundTiles } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { layOf, roofingOn } from './roofing.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
@@ -2168,7 +2168,7 @@ export class Scene3D {
   }
 
   buildGround() {
-    const w = this.world, T = 10, N = Math.ceil(w.size / T), res = 0.25;
+    const w = this.world, T = TILE, G = groundTiles(w), N = G.N, res = 0.25;
     const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
     const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
     // (with streets drawn on it, what's between them is paving, not one endless road)
@@ -2179,9 +2179,7 @@ export class Scene3D {
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
-      let bumpy = false;
-      for (let a = 0; a <= T && !bumpy; a += 0.5) for (let b = 0; b <= T; b += 0.5) if (Math.abs(hb(x0 + a, z0 + b)) > 1e-4) { bumpy = true; break; }
-      if (!bumpy) { (w.spotAt(x0 + T / 2, z0 + T / 2) ? flatC : flatA).push([x0, z0]); continue; }
+      if (G.at(i, j) < 2) { (G.at(i, j) ? flatC : flatA).push([x0, z0]); continue; }
       // in 60 m pieces, so only the ramps in view are drawn (as one mesh it was 1.6 million triangles every frame)
       const pk = Math.floor(x0 / 60) * 1000 + Math.floor(z0 / 60);
       if (!parts.has(pk)) parts.set(pk, { pos: [], nor: [], uv: [], idx: [], wood: [] });

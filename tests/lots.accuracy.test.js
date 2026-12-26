@@ -70,3 +70,12 @@ test('the shader reads the same plan: channel per kind, numbers written as float
   assert.match(LOTS_GLSL, /grass.*c \+= s \* on\.r;.*asphalt.*\* on\.g;.*brick.*\* on\.b;/s);
   assert.doesNotMatch(LOTS_GLSL, /undefined|NaN|\$\{/);
 });
+
+test('no lawn under a park\'s concrete, anywhere in the city: the grass would grow through it', async () => {
+  const { createCity } = await import('../src/citystreets.js'), { groundTiles, TILE } = await import('../src/lots.js'), { world: w } = createCity(), L = w.lots, G = groundTiles(w); let concrete = 0, lawn = 0;
+  for (let i = -G.N; i < G.N; i++) for (let j = -G.N; j < G.N; j++) {
+    const k = G.at(i, j), mid = w.spotAt((i + 0.5) * TILE, (j + 0.5) * TILE); assert.ok(k === 2 || k === (mid ? 1 : 0)); if (k) concrete++;
+    for (let a = 0.25; a < TILE; a += 0.5) for (let b = 0.25; b < TILE; b += 0.5) { const x = i * TILE + a, z = j * TILE + b, on = kindAt(L, x, z) === 'lawn'; if (on) { lawn++; assert.equal(k, 0, `grass on concrete at ${x} ${z}`); } if (k < 2 && a === b) assert.ok(Math.abs(w.height(x, z, true)) < 1e-3, `a square called flat is not: ${x} ${z}`); }
+  }
+  assert.ok(concrete > 200, String(concrete)); assert.ok(lawn > 20000, `the lawns are still there: ${lawn / 4} m2`); assert.equal(groundTiles(w), G, 'worked out once');
+});

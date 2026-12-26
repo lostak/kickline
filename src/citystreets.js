@@ -10,7 +10,7 @@ import { CAR, junctions, streetLamps, trafficControl, parkedCars, carFootprint, 
 import { pick } from './carkinds.js';
 import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
-import { cityLots, bays } from './lots.js';
+import { cityLots, clearConcrete, bays } from './lots.js';
 import { dressStreets, dressSolids } from './dressing.js';
 import { frontYards } from './gardens.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
@@ -113,7 +113,7 @@ export function createCity() {
   const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
-  world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
+  world.pockets = pockets; world.lots = clearConcrete(lots, world); world.ceiling = worksCeiling(works, world.ceiling);
   const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, region: 'na', settled: true };
   return { world, blocks, town };
 }
