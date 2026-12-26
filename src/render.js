@@ -52,6 +52,8 @@ import { skyProbe, withPlain } from './skyprobe.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
+import { powerLines } from './powerlines.js';
+import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -775,7 +777,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.wires = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
@@ -1637,7 +1639,7 @@ export class Scene3D {
     const dusk = this.mood && this.mood !== 'day';
     const glass = new THREE.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.3, emissive: 0xffd9a0, emissiveIntensity: dusk ? 2.2 : 0.05 });
     this.lampGlass = glass;
-    const quads = [[], [], [], []];
+    const quads = [[], [], [], []], wood = this.buildPower(geo);
     for (const l of L) quads[(l.x >= 0 ? 1 : 0) + (l.z >= 0 ? 2 : 0)].push(l);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const list of quads) {
@@ -1646,7 +1648,7 @@ export class Scene3D {
       list.forEach((l, i) => {
         q.setFromAxisAngle(up, Math.atan2(l.ax, l.az));
         m.compose(new THREE.Vector3(l.x, w.height(l.x, l.z, true) - 0.05, l.z), q, new THREE.Vector3(1, l.h / LAMP_H, 1));
-        P.setMatrixAt(i, m); H.setMatrixAt(i, m);
+        H.setMatrixAt(i, m); P.setMatrixAt(i, wood.has(l) ? m.makeScale(0, 0, 0).setPosition(l.x, 0, l.z) : m);      // (a wooden pole has its own shape)
       });
       P.computeBoundingSphere(); H.computeBoundingSphere();
       P.castShadow = !low; P.receiveShadow = true;
@@ -1654,6 +1656,13 @@ export class Scene3D {
     }
   }
 
+  // Along streets of houses the lamps hang on power poles (powerlines.js, powerview.js). Returns those lamps
+  buildPower(geo) {
+    const W = powerLines(geo), w = this.world, wood = new Set(W.poles.map((p) => geo.lamps[p.i])); if (!W.poles.length) return wood;
+    const T = newTrim(), foot = (p) => w.height(p.x, p.z, true) - 0.05; for (const p of W.poles) { const l = geo.lamps[p.i], k = l.h / LAMP_H; poleShape(T, p, foot(p), { h: (LAMP_H - 0.2) * k, out: 1.6 }); }
+    const M = new THREE.Mesh(trimGeometry(T), trimMaterial()); M.name = 'poles'; M.receiveShadow = true; M.castShadow = !(this.settings && this.settings.quality === 'low'); this.L.add(M);
+    this.wires = wiresOf(W, foot, (b) => (w.base ? Math.min(...b.pts.map((p) => w.base(p.x, p.z))) : 0), (x, z) => (w.base ? w.base(x, z) : 0)); return wood;
+  }
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
   buildLampLight(geo) {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0);
@@ -2589,6 +2598,7 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
+    if (this.wires && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = wireMesh(this.wires); this.wires = null; if (L) this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); }
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const L = this.L, v = new Brackets(this.ledges, trimMaterial(), this.settings.quality); this.ledges = null; if (!L) return; lampAll(v.mesh); this.compileLate([v.mesh]).then(() => { if (this.L === L) { L.add(v.mesh); this.brackets = v; } });
     }

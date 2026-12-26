@@ -258,7 +258,7 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } 
         const x = p.x + nx * off, z = p.z + nz * off;
         if (inJunction(x, z) || tooClose(x, z) || !ok(x, z)) continue;
         const h = major ? 8 : 6.5;
-        const l = { x, z, ax: -nx, az: -nz, h };
+        const l = { x, z, ax: -nx, az: -nz, h, r: ri, s, major };      // (r, s: whose lamp it is and how far along; powerlines.js)
         lamps.push(l);
         const k = Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
         if (!grid.has(k)) grid.set(k, []);
