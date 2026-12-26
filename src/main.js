@@ -427,7 +427,7 @@ const credit = () => { if (g.view === 'globe') $('attrib').innerHTML = [...[...m
 const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, open: !NET.world, onCredit: (c) => { mapCredits.add(c); credit(); }, touch: isTouch, lazy: APP || !!LAND || !!location.hash.slice(1) });
 const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. ' + (NET.world ? 'Kickline City works offline.' : 'Every park in the list still works.'); if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
 // instant repeat visits: the game's files and map tiles come from the service worker's cache
-const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide') });
+const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide'), waiting: () => { if (g.view === 'play') toast('New version ready: go back to the map', '', 3500); } });
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
