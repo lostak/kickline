@@ -86,7 +86,8 @@ export function cityLots({ size, roads = [], buildings = [], spots = [], pockets
   for (const { bounds: b } of spots) paint(b[0] - SPOT_EDGE, b[1] + SPOT_EDGE, b[2] - SPOT_EDGE, b[3] + SPOT_EDGE, -1);
   for (const { bounds: b } of pockets) paint(b[0] - 0.6, b[1] + 0.6, b[2] - 0.6, b[3] + 0.6, -1);
   for (const q of roadRects(roads, SIDEWALK_W)) paint(...q, -1);
-  const plan = { px, n, half, cell, parcels: list };
+  // bare(x0, x1, z0, z1): no lawn there after all
+  const plan = { px, n, half, cell, parcels: list, bare: (...q) => paint(...q, -1) };
   for (const t of trees) if (kindAt(plan, t.x, t.z) !== 'lawn') paint(t.x - WELL, t.x + WELL, t.z - WELL, t.z + WELL, 0);
   return plan;
 }
