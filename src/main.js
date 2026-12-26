@@ -139,8 +139,6 @@ function drawOffer() {
   box.querySelectorAll('[data-offer]').forEach((b) => { b.onclick = () => { $('sQuality').value = b.dataset.offer; $('sQuality').dispatchEvent(new Event('input')); }; });
 }
 function pollUpdate() { clearTimeout(updTimer); updTimer = setTimeout(drawUpdate, 700); }
-// the app checks by itself on every open: show what it found while the menu is up
-if (APP) setInterval(() => { if (g.view !== 'play') drawUpdate(); }, 3000);
 // the app's own update banner lies along the bottom of the screen, over the Ollie button: the app only
 // shows it while you are choosing a spot
 function appPlaying(on) { stillDrawing(on); try { window.KicklineApp?.playing?.(on); } catch { /* an older app */ } }
@@ -419,6 +417,9 @@ const g = {
   line: { next: 0, t: 0, running: false, done: false, off: false }, sessionT: 0, check: null,
   daily: null, live: null, time: 0, loadCtrl: null,
 };
+// the app checks by itself on every open: show what it found while the menu is up. (Down here because it asks for `g`: this file
+// waits for the story near its top, on a slow phone for longer than these 3 seconds, and `g` doesn't exist until then.)
+if (APP) setInterval(() => { if (g.view !== 'play') drawUpdate(); }, 3000);
 const CAMS = ['Chase', 'Far', 'Filmer', 'First person'];
 let story = null;               // story mode (story/game.js), made at the end of this file, in the app
 

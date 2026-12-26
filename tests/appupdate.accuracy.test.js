@@ -52,3 +52,10 @@ test('the app bridge offers what the page calls, and the button lives on the hom
   assert.match(main, /KicklineApp\.installNow\(\)/);
   assert.match(main, /KicklineApp\.checkNow\(\)/);
 });
+
+test('nothing in main.js that runs by the clock asks for what is only made after the wait for the story file', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), made = main.indexOf('\nconst g = {'), wait = main.indexOf('await import(\'./story/game.js\')');
+  assert.ok(wait > 0 && made > wait, 'g is made after the wait');
+  const timers = main.slice(0, wait).split('\n').filter((l) => /setInterval\(|setTimeout\(|requestAnimationFrame\(/.test(l) && /\bg\.\w/.test(l)); assert.deepEqual(timers, []);
+  assert.match(main.slice(made), /if \(APP\) setInterval\(\(\) => \{ if \(g\.view !== 'play'\) drawUpdate\(\); \}, 3000\);/, 'and the update button is still looked after');
+});
