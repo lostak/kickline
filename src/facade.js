@@ -29,7 +29,7 @@ const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn les
 // What a front looks like. One row per kind; a wall's row number goes to the shader, which reads the same table.
 //   hw/hh: half the opening's width and height, as a share of the bay and floor, and at most in metres
 //   nx/ny: panes across and up; bar: half the width of the bars between them; set: how far the glass sits back
-//   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white); shut: wooden shutters
+//   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white); shut: wooden shutters (2: only for show, always open)
 export const ROWS = [
   { name: 'house-sash', kind: 0, hw: [0.27, 0.52], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1 },
   { name: 'house-wide', kind: 0, hw: [0.35, 0.9], hh: [0.25, 0.66], nx: 3, ny: 1, bar: 0.03, set: 0.10, ledge: 1, trim: 1 },
@@ -49,6 +49,7 @@ export const ROWS = [
   { name: 'shutters', kind: 0, hw: [0.17, 0.52], hh: [0.35, 1.1], nx: 2, ny: 3, bar: 0.025, set: 0.2, ledge: 0, trim: 0.7, shut: 1 },
   { name: 'lobby', kind: 1, hw: [0.47, 9], hh: [0.46, 9], nx: 3, ny: 1, bar: 0.035, set: 0.3, ledge: 0, trim: 0 },
   { name: 'sliding', kind: 0, hw: [0.4, 1.3], hh: [0.34, 1.05], nx: 2, ny: 1, bar: 0.028, set: 0.09, ledge: 0, trim: 0.35 },
+  { name: 'dressed', kind: 0, hw: [0.21, 0.48], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1, shut: 2 },      // a sash window between painted shutters nobody ever closes
 ];
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
@@ -108,7 +109,7 @@ export function rowOf(id, style, kind, mat, climate = 'mixed') {
   if (style === 'industrial') return ROW.industrial;
   if (style === 'tower') return from('curtain', 'curtain', 'bands', 'fins');
   const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
-  if (style === 'house') return kind === 'shop' || kind === 'office' ? from('pair', 'tall') : from('house-sash', 'house-sash', 'house-wide');
+  if (style === 'house') return kind === 'shop' || kind === 'office' ? from('pair', 'tall') : from('house-sash', mat === MAT.boards || mat === MAT.brick || climate === 'brick' ? 'dressed' : 'house-sash', 'house-wide');
   if (kind === 'office') return mat === MAT.concrete ? ROW.ribbon : from('tall', 'pair', 'ribbon');
   if (mat === MAT.brick) return from('pair', 'tall', 'tall', 'pair', 'factory');
   if (mat === MAT.stucco) return from('french', 'pair', 'ribbon');
@@ -647,14 +648,16 @@ const FRAG_COLOR = `
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;
     vec3 kC = kCol, kG = kGlow; float kGl = 0.0;
     // shutters: folded back against the wall either side, or closed over the glass
-    float kShutR = kShop > 0.5 || kDoor > 0.5 ? 0.0 : vFx.w, kClosed = kShutR * step(kR2, ${f2(SHUT_CLOSED)}); vec3 kLeaf = vec3(0.0);
+    float kShutR = kShop > 0.5 || kDoor > 0.5 ? 0.0 : min(1.0, vFx.w), kShow = step(1.5, vFx.w), kShutC = ${f2(SHUT_CLOSED)} * (1.0 - kShow), kClosed = kShutR * step(kR2, kShutC); vec3 kLeaf = vec3(0.0);
     if (kShutR > 0.5) {
       float h = fract(kSeed * 13.7); kLeaf = h < 0.3 ? vec3(0.045, 0.11, 0.075) : h < 0.5 ? vec3(0.12, 0.062, 0.03) : h < 0.68 ? vec3(0.13, 0.19, 0.23) : h < 0.84 ? vec3(0.42, 0.41, 0.36) : vec3(0.16, 0.22, 0.17);
-      kFarGlow *= 1.0 - ${f2(SHUT_CLOSED)};
+      if (kShow > 0.5) kLeaf = h < 0.34 ? vec3(0.018, 0.02, 0.022) : h < 0.56 ? vec3(0.02, 0.055, 0.035) : h < 0.76 ? vec3(0.022, 0.04, 0.085) : h < 0.9 ? vec3(0.14, 0.022, 0.018) : vec3(0.09, 0.12, 0.14);
+      kFarGlow *= 1.0 - kShutC;
     }
     if (kNear > 0.0) {
+      vec2 kEdge = vec2(abs(kQ.x), kQ.y) - kO - 0.5 * kFw;                  // (how far outside the opening: most of a wall is too far for what follows, and skips it)
       // stone over and under the opening, and the shade it throws
-      if (kLedge > 0.5 && kDoor < 0.5) {
+      if (kLedge > 0.5 && kDoor < 0.5 && kEdge.x < 0.2 && kEdge.y < 0.25 && kQ.y > -kO.y - 1.7 - kFw.y) {
         vec3 stone = vFw.w > 0.9 ? kTrim : mix(vFc.rgb, vec3(0.62, 0.58, 0.50), 0.75);
         float sill = fBox(kQ + vec2(0.0, kO.y + 0.06), vec2(kO.x + 0.11, 0.065), kFw), lint = fBox(kQ - vec2(0.0, kO.y + 0.11), vec2(kO.x + 0.09, 0.12), kFw);
         kC *= 1.0 - 0.38 * fBox(kQ + vec2(0.0, kO.y + 0.22), vec2(kO.x + 0.08, 0.10), kFw + 0.12);
@@ -663,7 +666,7 @@ const FRAG_COLOR = `
         if (vFw.w > 0.9) kC = mix(kC, kTrim, fBox(kQ, kO + 0.09, kFw) * (1.0 - sill));       // a painted surround
       }
       float open_ = fBox(kQ, kO, kFw);
-      if (kShutR > 0.5) {
+      if (kShutR > 0.5 && kEdge.x < kO.x + 0.15 && abs(kQ.y) < kO.y + 0.12 + 0.5 * kFw.y) {
         float lw = kO.x * 0.48, x = kClosed > 0.5 ? abs(kQ.x) - kO.x * 0.5 : abs(kQ.x) - kO.x - lw - 0.03; lw = kClosed > 0.5 ? kO.x * 0.49 : lw;
         float leaf = fBox(vec2(x, kQ.y), vec2(lw, kO.y), kFw), in_ = fBox(vec2(x, abs(kQ.y) - kO.y * 0.5), vec2(lw - 0.05, kO.y * 0.5 - 0.05), kFw), sl = fract(kQ.y * 13.0);
         kC *= 1.0 - 0.35 * fBox(vec2(x, kQ.y) + vec2(-0.03, 0.06), vec2(lw, kO.y) + 0.02, kFw + 0.05);      // its shadow on the wall
@@ -714,7 +717,7 @@ const FRAG_COLOR = `
     }
     if (kKind != 2.0 || kNear > 0.0) {
       vec3 farC = kRoll > 0.5 || kO.x < 0.01 ? kC : mix(kCol, kTint * 0.9 + 0.012, kShare);
-      if (kShutR > 0.5) { farC = mix(kCol, kTint * 0.9 + 0.012, kShare * ${f2(1 - SHUT_CLOSED)}); farC += (kLeaf * 0.8 - kCol) * kShare * ${f2(SHUT_CLOSED + (1 - SHUT_CLOSED) * 0.96)}; kShare *= ${f2(1 - SHUT_CLOSED)}; }
+      if (kShutR > 0.5) { farC = mix(kCol, kTint * 0.9 + 0.012, kShare * (1.0 - kShutC)); farC += (kLeaf * 0.8 - kCol) * kShare * (kShutC + (1.0 - kShutC) * 0.96); kShare *= 1.0 - kShutC; }
       kCol = mix(farC, kC, kNear); kGlow = mix(kFarGlow, kG, kNear); kGlass = mix(kShare, kGl, kNear);
     } else { kCol = mix(kCol, vec3(0.05), kShare); kGlow = kFarGlow; kGlass = kShare; }
   }

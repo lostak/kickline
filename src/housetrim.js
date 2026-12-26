@@ -8,6 +8,7 @@ export const HOUSE = {
   rake: 0.2, lip: 0.05,                         // m: how deep the boards up a gable are; how thick the roof looks at its edge
   gutter: 0.12, pipe: 0.05, in: 0.24,           // m across; half a pipe; how far from the corner it comes down
   corner: 0.13,                                 // m, the boards on a wooden corner
+  attic: { window: 0.42, vent: 0.78, clear: 0.16 },   // of the gables with room for it, how many have a little window up there, and with those a louvered vent; the rest a round window. m of wall left under the boards
   dormer: { half: 0.72, wall: 1.2, peak: 0.5, back: 0.5, out: 0.12, every: 5.2, share: 0.42, both: 0.25, least: 6.2 },       // m: half as wide, its wall and its gable, how far behind the wall under it, its own eaves; one for so many m; of the houses that could, how many do, and on both sides; m of roof, at least
 };
 const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'oldbrick']), NO_GUTTER = new Set(['dry', 'med']);
@@ -32,9 +33,9 @@ export function outdoors(A, B, ring) {
 }
 
 /** All of it for one house. ground: the height at its foot; blank(p, q): that wall stands against a neighbor's; street(mid, { nx, nz }): it looks on a street.
- *  Adds the roofs of its dormers to slope.tris. -> what it put up: { rakes, eaves, pipes, corners, dormers: [{ x, y, z, nx, nz }] } */
+ *  Adds the roofs of its dormers to slope.tris. -> what it put up: { rakes, eaves, pipes, corners, dormers: [{ x, y, z, nx, nz }], attics: [{ kind, x, y, z, w, h, g }] } */
 export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixed', blank = () => false, street = null } = {}) {
-  const H = HOUSE, ring = plan.ring, paint = boardCol(look, b.id, climate), did = { rakes: 0, eaves: 0, pipes: 0, corners: 0, dormers: [] }, more = []; if (!slope || !slope.tris.length) return did;
+  const H = HOUSE, ring = plan.ring, paint = boardCol(look, b.id, climate), did = { attics: [], rakes: 0, eaves: 0, pipes: 0, corners: 0, dormers: [] }, more = []; if (!slope || !slope.tris.length) return did;
   const metal = climate === 'euro' ? [0.3, 0.31, 0.32] : paint[0] > 0.5 ? [paint[0] * 0.94, paint[1] * 0.94, paint[2] * 0.95] : paint, slopes = slopesOf(slope), closed = slope.gables.map((g) => blank(g.a, g.c)), two = pick(b.id, 43) < H.dormer.both;
   let lit = -1; const wants = DORMERS.has(climate) && look.style === 'house' && !slope.cap && pick(b.id, 41) < H.dormer.share;
   if (wants) { lit = pick(b.id, 42) < 0.5 ? 0 : 1; if (street) slopes.forEach((s, i) => { const e = out(s); if (i < 2 && street({ x: (s.A.x + s.B.x) / 2, z: (s.A.z + s.B.z) / 2 }, e)) lit = i; }); }
@@ -70,6 +71,16 @@ export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixe
     }
   });
   slope.tris.push(...more);
+  // up in the gables: a little window, a louvered vent, or a round one
+  if (look.style === 'house' && !slope.cap) slope.gables.forEach((g, i) => {
+    if (closed[i]) return; const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z), rh = g.apex.y - g.y0, ux = (g.c.x - g.a.x) / l, uz = (g.c.z - g.a.z) / l, N = [-uz, 0, ux], cx = (g.a.x + g.c.x) / 2, cz = (g.a.z + g.c.z) / 2, t = pick(b.id, 45), kind = NO_GUTTER.has(climate) || t >= H.attic.window && t < H.attic.vent ? 'vent' : t < H.attic.window ? 'window' : 'round';
+    const [w, h] = kind === 'window' ? [0.44, 0.6] : kind === 'vent' ? [0.3, 0.42] : [0.42, 0.42], tilt = Math.hypot(1, rh / (l / 2)), room = (y) => ((rh - y) / rh) * (l / 2) - (H.rake * tilt + H.attic.clear) / (rh / (l / 2)), y = Math.max(h + 0.12, rh * 0.42); if (room(y + h) < (kind === 'round' ? w * 0.42 : w) || room(y) < w) return;
+    const at = (a, v, o) => [cx + ux * a + N[0] * o, g.y0 + y + v, cz + uz * a + N[2] * o], box = (a0, a1, v0, v1, o, col, up = 0) => quad(T, [at(a0, v0, o + up), at(a1, v0, o + up), at(a1, v1, o), at(a0, v1, o)], N, col), glass = [0.035, 0.045, 0.055];
+    if (kind === 'round') { const disc = (r, o, col) => { const k = r * 0.414; quad(T, [at(-r, -k, o), at(r, -k, o), at(r, k, o), at(-r, k, o)], N, col); for (const q of [-1, 1]) quad(T, [at(-r, k * q, o), at(r, k * q, o), at(k, r * q, o), at(-k, r * q, o)], N, col); }; disc(w, 0.02, paint); disc(w - 0.09, 0.03, glass); box(-w + 0.09, w - 0.09, -0.02, 0.02, 0.04, paint); box(-0.02, 0.02, -w + 0.09, w - 0.09, 0.04, paint); }
+    else { box(-w, w, -h, h, 0.02, paint); const e = 0.09, dark = [0.03, 0.03, 0.032]; if (kind === 'window') { box(-w + e, w - e, -h + e, h - e, 0.03, glass); box(-w + e, w - e, -0.025, 0.025, 0.04, paint); box(-0.02, 0.02, -h + e, h - e, 0.04, paint); quad(T, [at(-w - 0.04, -h, 0.02), at(w + 0.04, -h, 0.02), at(w + 0.04, -h, 0.1), at(-w - 0.04, -h, 0.1)], [0, 1, 0], paint); }
+      else { box(-w + e, w - e, -h + e, h - e, 0.025, dark); const n = 5, s = (2 * (h - e)) / n; for (let j = 0; j < n; j++) box(-w + e, w - e, -h + e + s * j, -h + e + s * (j + 0.62), 0.03, paint, 0.03); } }
+    did.attics.push({ kind, x: cx, y: g.y0 + y, z: cz, w, h, g: i });
+  });
   // boards on the corners of wooden walls, up to the eaves
   if (look.mat === MAT.boards && !slope.cap) ring.forEach((p, i) => {
     const a = ring[(i + ring.length - 1) % ring.length], c = ring[(i + 1) % ring.length], cr = (p.x - a.x) * (c.z - p.z) - (p.z - a.z) * (c.x - p.x); if (cr >= 0 || blank(a, p) || blank(p, c)) return; did.corners++; const top = Math.min(...slope.gables.map((g) => g.y0)) - 0.02;
