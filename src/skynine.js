@@ -2,7 +2,7 @@
 // pixel: light that comes from all over the sky changes so slowly from one direction to the next that nine numbers hold it to within
 // a hundredth (spherical harmonics, the same nine three's own LightProbe has). They are taken from the picture itself, each time it
 // is painted (render.js bakeEnvironment): the sky is looked up in LOOKS directions into a strip of pixels, which comes back from the
-// graphics chip without anybody waiting for it. Until it is there, and where it can't be had, the picture is read as before.
+// graphics chip without anybody waiting for it (asked for once you are in: render.js tendSky). Until it is there, and where it can't be had, the picture is read as before.
 // Something as good as matt (MATT) mirrors nothing but that same even light: the second read, for what it reflects, goes as well.
 // Low has no picture: skyprobe.js. tests/skynine.accuracy.test.js.
 import * as THREE from '../vendor/three.module.min.js';
@@ -35,6 +35,11 @@ export class SkyNine {
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `uniform samplerCube env; uniform float last; void main() { float i = floor(gl_FragCoord.x), y = 1.0 - 2.0 * (i + 0.5) / ${LOOKS}.0, r = sqrt(1.0 - y * y), a = i * 2.399963; gl_FragColor = vec4(3.14159265 * textureLod(env, vec3(cos(a) * r, y, sin(a) * r), last).rgb, 1.0); }` });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad); this.cam = new THREE.Camera();
+  }
+  /** Its shader is built beside the game first, where the device can: false until then */
+  ready() {
+    if (this.built === undefined) { this.built = false; const R = this.renderer, was = R.getRenderTarget(); R.setRenderTarget(this.target); const p = R.compileAsync ? R.compileAsync(this.scene, this.cam) : Promise.resolve(); R.setRenderTarget(was); p.then(() => { this.built = true; }, () => { this.built = null; }); }
+    return !!this.built;
   }
   ask(env, done) {
     const R = this.renderer, was = R.getRenderTarget(), turn = ++this.turn, half = new Uint16Array(LOOKS * 4);

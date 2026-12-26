@@ -1103,7 +1103,7 @@ export class Scene3D {
       if (this.envRT) this.envRT.dispose();
       this.envRT = rt;
       this.scene.environment = rt.texture;
-      (this.skyNine || (this.skyNine = new SkyNine(this.renderer))).ask(rt.texture, (n) => { if (!this.bareLight) this.probe.sh.fromArray(n); });
+      this.nineDue = true;
       this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
       if (this.hemiBase) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     } catch (e) { this.scene.environment = null; }
@@ -1652,6 +1652,12 @@ export class Scene3D {
     const u = this.sky.material.uniforms, size = CLOUDS[this.settings.quality] || CLOUDS.low; if (!(u.cloud.value > 0) || this.opening || (this.townSteps && this.townSteps.length)) return;
     if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; u.uCloudsAt.value.z = 0; }
     if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u);
+  }
+  // the even part of the sky's light as nine numbers, each time its picture has been painted (skynine.js)
+  tendSky() {
+    if (!this.nineDue || this.opening || (this.townSteps && this.townSteps.length)) return; if (!this.envRT || this.bareLight) { this.nineDue = false; return; }
+    const S = this.skyNine || (this.skyNine = new SkyNine(this.renderer)); if (S.built === null) { this.nineDue = false; return; }
+    if (S.ready()) { this.nineDue = false; S.ask(this.envRT.texture, (n) => { if (!this.bareLight) this.probe.sh.fromArray(n); }); }
   }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
   // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
@@ -2711,7 +2717,7 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
-    this.tendClouds();
+    this.tendClouds(); this.tendSky();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, this.settings.quality === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);

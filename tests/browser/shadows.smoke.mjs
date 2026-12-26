@@ -95,6 +95,16 @@ try {
   }, byDraw);
   console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, cuts: r.cuts, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
   assert.equal(r.shadows, true, 'medium quality has sun shadows');
+  // the even part of the sky's light (skynine.js): nine numbers come back from the graphics chip, and the picture is the one it was
+  await page.waitForFunction(() => window.__kickline.scene.probe.sh.coefficients[0].y > 0, null, { timeout: 90000 });
+  const nine = await page.evaluate(() => {
+    const sc = window.__kickline.scene, gl = sc.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, n = sc.probe.sh.toArray(), now = performance.now, at = now.call(performance); sc.renderer.setRenderTarget(null);
+    performance.now = () => at; const shot = (set) => { sc.probe.sh.fromArray(set); sc.render(); sc.render(); const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+    const a = shot(new Array(27).fill(0)), b = shot(n), c = shot(n.map((v) => v * 2)); performance.now = now; sc.probe.sh.fromArray(n);
+    const off = (p, q) => { let s = 0, far = 0; for (let i = 0; i < p.length; i++) { const d = Math.abs(p[i] - q[i]); s += d; if (d > 3) far++; } return { mean: s / p.length, far: far / p.length }; }; return { same: off(a, b), twice: off(b, c) };
+  });
+  assert.ok(nine.same.mean < 0.3 && nine.same.far < 0.002, `the nine numbers light the park as the picture of the sky does: ${JSON.stringify(nine)}`); assert.ok(nine.twice.mean > 1, `and they are what lights it: ${JSON.stringify(nine)}`);
+  console.log('sky light', JSON.stringify(nine));
   assert.equal(r.enabled, true, 'shadow cache running');
   for (const s of r.steps) assert.ok(s.px === 0, `cached frame differs from the full shadow pass: ${JSON.stringify(r.steps)}`);
   assert.ok(r.riderShadow.px > 20, `rider shadow drawn (${r.riderShadow.px} px)`);
