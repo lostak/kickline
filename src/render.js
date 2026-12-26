@@ -1325,7 +1325,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) }).map((q) => [q.b, q])); this.cranes = [];
@@ -1348,7 +1348,8 @@ export class Scene3D {
         for (const g of slope.gables) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else {
-        pushFlat(roofs, plan.ring, roof, uvOf, col);
+        // (in under the parapet, not out to the face of the wall: there its rim shaded the wall in a dotted line)
+        pushFlat(flats, para > 0 && plan.ring.length <= 40 ? offsetRing(plan.ring, -0.2) : plan.ring, roof, uvOf, col);
         const K = crownEdge(T, plan, look, b, roof, para, !!b.far); if (K && K.list.length) (this.ledges || (this.ledges = [])).push(bracketGroup(K));
       }
       if (b.far) continue;
@@ -1364,15 +1365,15 @@ export class Scene3D {
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
       const look = buildingLook(b, geo.climate), c = { pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => ({ x: x + (i * sx) / 2, z: z + (k * sz) / 2 })), h, id: b.id, far: true }, y0 = y - h / 2;
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
-      pushPlan(W, plan.quads, look, b.id); pushFlat(roofs, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
+      pushPlan(W, plan.quads, look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
-    const rm = new THREE.Mesh(roofGeometry(roofs), roofingOn(new THREE.MeshStandardMaterial({ ...(photo && { map: this.imageryTex(photo.canvas, 8) }), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
-    rm.name = 'roofs'; rm.castShadow = rm.receiveShadow = true;
-    this.L.add(rm);
+    // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
+    const rm = roofingOn(new THREE.MeshStandardMaterial({ ...(photo && { map: this.imageryTex(photo.canvas, 8) }), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+    for (const [name, q] of [['roofs', roofs], ['flats', flats]]) if (q.pos.length) { const m = new THREE.Mesh(roofGeometry(q), rm); m.name = name; m.castShadow = q === roofs; m.receiveShadow = true; this.L.add(m); }
     this.buildCranes(); this.buildHung(hung, gear); if (geo.paints) murals.push(...geo.paints); this.muralsDue = murals.length ? murals : null;
     // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
     const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
