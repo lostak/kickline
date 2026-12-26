@@ -66,6 +66,7 @@ import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } f
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
 import { CURB_GLSL } from './curbstone.js';
+import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
@@ -2023,8 +2024,9 @@ export class Scene3D {
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
-    for (const rd of roads) {
-      const line = densify(rd.pts, 2.5);
+    const round = this.cornersOf(geo, roads, js);
+    for (const [ri, rd] of roads.entries()) {
+      const line = densify(rd.pts, 2.5), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
       const nrm = line.map((p, i) => {
         const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
@@ -2042,7 +2044,7 @@ export class Scene3D {
       let along = 0;
       line.forEach((p, i) => {
         if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
-        const gl = rd.gutter ? inCurb(rd.gutter.left, along) : -99, gr = rd.gutter ? inCurb(rd.gutter.right, along) : -99;
+        const gl = gutter ? inCurb(gutter.left, along) : -99, gr = gutter ? inCurb(gutter.right, along) : -99;
         for (const sd of ACROSS) {
           gut.push(rd.hw, gl, gr);
           const x = p.x + nrm[i][0] * rd.hw * sd, z = p.z + nrm[i][1] * rd.hw * sd;
@@ -2064,6 +2066,15 @@ export class Scene3D {
         else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb, clear);
       } else if (lanes >= 2) {
         for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
+      }
+    }
+    // asphalt out to the rounded corners, with the gutter going round (streetcorners.js; how far from the curb: hw - |across|)
+    for (const { front, point } of round.corners) if (point) {
+      const at = (x, z, d, v, up = 0) => { pos.push(x, yb(x, z) + ROAD_LIFT + up, z); uv.push(9 - d, v); gut.push(9, -99, 1); return pos.length / 3 - 1; }, arc = front.filter((p) => Math.abs(p.nx - front[0].nx) + Math.abs(p.nz - front[0].nz) > 1e-6 && Math.abs(p.nx - front.at(-1).nx) + Math.abs(p.nz - front.at(-1).nz) > 1e-6), i0 = front.indexOf(arc[0]) - 1, list = front.slice(i0, i0 + arc.length + 2), far = Math.min(...list.map((p) => Math.hypot(p.x - point.x, p.z - point.z)));
+      const face = (a, b, c) => { const P = (i) => [pos[i * 3], pos[i * 3 + 2]], [A, B, D] = [P(a), P(b), P(c)]; if ((B[1] - A[1]) * (D[0] - A[0]) > (B[0] - A[0]) * (D[1] - A[1])) idx.push(a, b, c); else idx.push(a, c, b); };
+      for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1], b = list[i], w = 0.62; face(at(point.x, point.z, far, (a.v + b.v) / 2), at(a.x, a.z, 0, a.v), at(b.x, b.z, 0, b.v));
+        const q = [at(a.x, a.z, 0, a.v, 0.008), at(b.x, b.z, 0, b.v, 0.008), at(b.x + b.nx * w, b.z + b.nz * w, w, b.v, 0.008), at(a.x + a.nx * w, a.z + a.nz * w, w, a.v, 0.008)]; face(q[0], q[1], q[2]); face(q[0], q[2], q[3]);
       }
     }
     // crosswalks and stop lines at junctions with a major road
@@ -2334,6 +2345,11 @@ export class Scene3D {
     }
   }
 
+  // the corners of the crossings, once for the sidewalks and the asphalt
+  cornersOf(geo, roads, js) {
+    if (this.rounded && this.rounded.geo === geo) return this.rounded; const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null, R = this.world.size - 1;
+    return (this.rounded = { geo, ...(roads.some((r) => r.gutter) ? streetCorners(roads, js, (x, z) => Math.hypot(x, z) < R && !(poly && pointInPoly(x, z, poly))) : { corners: [], gutters: new Map() }) });
+  }
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
@@ -2357,6 +2373,15 @@ export class Scene3D {
       for (let k = 0; k < n; k++) {
         const [i, j] = round ? [(k + 1) % n, k] : [k, (k + 1) % n];
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
+      }
+    }
+    // round the corners: flush with the street
+    if (geo.roads && geo.roads.length) for (const { front, back } of this.cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads)).corners) {
+      const y = (p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + ROAD_LIFT + 0.012, p.z]; to = flat; cc = 1; lie = null;
+      const put = (...T) => { const [a, b, c] = T.map((t) => t[0]), up = (b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2]); for (const [p, u, v] of up ? T : [T[0], T[2], T[1]]) { to.pos.push(...p); to.col.push(...shade.sidewalk); to.conc.push(1); to.walk.push(u, v, 1); } };
+      for (let i = 1; i < front.length; i++) {
+        const [a, b, p, q] = [front[i - 1], front[i], back[i - 1], back[i]], far = (f, k) => Math.hypot(f.x - k.x, f.z - k.z), A = [y(a), 0, a.v], B = [y(b), 0, b.v]; if (far(a, b) < 1e-4) continue;
+        if (far(p, q) < 1e-4) put(A, B, [y(p), far(a, p), (a.v + b.v) / 2]); else { put(A, B, [y(q), far(b, q), b.v]); put(A, [y(q), far(b, q), b.v], [y(p), far(a, p), a.v]); }
       }
     }
     const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true), this.ao);
