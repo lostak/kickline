@@ -26,6 +26,7 @@ import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { moveRim, rimPoints } from './poolrim.js';
 import { isRamp, layRamps } from './rampshape.js';
+import { pipe } from './pipes.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -2286,13 +2287,7 @@ export class Scene3D {
     const steelG = [], glowG = [];
     for (const r of this.world.rails) {
       if (r.hidden) continue;                       // curbs: the curb itself is the visual
-      const pts = r.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
-      const radius = r.kind === 'rail' ? 0.045 : r.kind === 'coping' ? 0.06 : 0.03;
-      const path = new THREE.CurvePath();
-      for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
-      if (r.loop) path.add(new THREE.LineCurve3(pts[pts.length - 1], pts[0]));
-      const segs = pts.length === 2 && !r.loop ? 1 : Math.max(2, Math.min(200, Math.ceil(path.getLength() * 2)));
-      (r.kind === 'rail' ? glowG : steelG).push(new THREE.TubeGeometry(path, segs, radius, r.street ? 6 : 8, false));
+      const pts = r.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])); (r.kind === 'rail' ? glowG : steelG).push(...pipe(r));
       if (r.kind === 'rail') {
         // posts at each end (and along long street handrails)
         const posts = r.street && pts.length > 2 ? pts : [pts[0], pts[pts.length - 1]];
