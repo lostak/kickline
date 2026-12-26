@@ -29,6 +29,6 @@ export function liteLights(chunk) { if (!chunk.includes(TABLE)) throw new Error(
 
 THREE.ShaderChunk.lights_physical_pars_fragment = liteMaterials(THREE.ShaderChunk.lights_physical_pars_fragment);
 THREE.ShaderChunk.lights_fragment_begin = liteLights(THREE.ShaderChunk.lights_fragment_begin);
-// (the light from the sky, skyprobe.js, is in the first four of the nine numbers: the rest are nothing)
-export function liteProbe(chunk) { const a = chunk.indexOf('result += shCoefficients[ 4 ]'), b = chunk.indexOf('return result;', a); if (a < 0 || b < 0) throw new Error('three\'s lights have changed'); return chunk.slice(0, a) + chunk.slice(b); }
+// (the light from the sky, skyprobe.js, is in the first four of the nine numbers: the rest are nothing. With the picture on they count: skynine.js)
+export function liteProbe(chunk) { const a = chunk.indexOf('result += shCoefficients[ 4 ]'), b = chunk.indexOf('return result;', a); if (a < 0 || b < 0) throw new Error('three\'s lights have changed'); return `${chunk.slice(0, a)}\n#ifdef USE_ENVMAP\n${chunk.slice(a, b)}\n#endif\n${chunk.slice(b)}`; }
 THREE.ShaderChunk.lights_pars_begin = liteProbe(THREE.ShaderChunk.lights_pars_begin);

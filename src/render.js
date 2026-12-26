@@ -54,6 +54,7 @@ import { shareSky } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { skyProbe, withPlain } from './skyprobe.js';
+import { SkyNine } from './skynine.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
@@ -1086,7 +1087,7 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase;
-    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); this.probe.visible = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.settings && (this.settings.quality === 'low' || !!this.settings.noEnv); if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
       const es = new THREE.Scene();
@@ -1102,6 +1103,7 @@ export class Scene3D {
       if (this.envRT) this.envRT.dispose();
       this.envRT = rt;
       this.scene.environment = rt.texture;
+      (this.skyNine || (this.skyNine = new SkyNine(this.renderer))).ask(rt.texture, (n) => { if (!this.bareLight) this.probe.sh.fromArray(n); });
       this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
       if (this.hemiBase) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     } catch (e) { this.scene.environment = null; }
@@ -2208,7 +2210,7 @@ export class Scene3D {
     sky.renderOrder = SKY_ORDER;
     s.add(sky);
     this.sky = sky; shareSky(sky.material.uniforms);
-    this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15); this.probe = new THREE.LightProbe(); this.probe.visible = false; s.add(this.probe);      // (Low: light from the sky's own colors, skyprobe.js)
+    this.hemi = new THREE.HemisphereLight(0x8c9cff, 0x3a2a30, 1.15); this.probe = new THREE.LightProbe(); s.add(this.probe);      // (light from the sky's own colors: skyprobe.js on Low, skynine.js above it)
     this.glare = null; this.sight = new Sight();
     s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffc08a, 2.6);
@@ -2681,7 +2683,7 @@ export class Scene3D {
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
-    if (this.probe.visible && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
+    if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) this.mirrorShore();
@@ -2738,7 +2740,7 @@ export class Scene3D {
   // drawn on the card (sky reflections, shadows, bloom) have to be drawn again
   regained() {
     if (this.post) { this.post.dispose(); this.post = null; }
-    this.envRT = null; this.pmrem = null;
+    this.envRT = null; this.pmrem = null; if (this.skyNine) { this.skyNine.turn++; this.skyNine = null; } if (!this.bareLight) this.probe.sh.zero();
     const sh = this.sun.shadow; if (sh.map) { sh.map.dispose(); sh.map = null; }
     this.shadowCache.dispose(); this.shadowCache.checks = 4;
     this.bakeEnvironment(); this.applySettings(this.settings);
