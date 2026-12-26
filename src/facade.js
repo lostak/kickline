@@ -137,9 +137,9 @@ export function gatesOf(id, wall, bays, street) {
   for (let i = 0; i < some; i++) m |= 1 << (from + i); return m;
 }
 export const gateAt = (q, k) => q.row === ROW.industrial && !!(q.flags & FLAG.ground) && !(q.flags & FLAG.blank) && q.door !== 255 && !!(q.door >> (((k % 8) + 8) % 8) & 1);
-// The way out at the back of a building: a steel door in one of the bays in from the corners, by a lamp, the gas meter and a
+// The way out at the back of a building: a steel door in one of the bays in from the corners, where the ground is level with the floor, by a lamp, the gas meter and a
 // downpipe. at: metres from the wall's start (seen from outside, its left end)
-export const BACK = { share: 0.86, half: 0.5, h: 2.2, least: 5.5, lamp: 0.3, meter: 1.02, pipe: 0.055 };
+export const BACK = { share: 0.86, half: 0.5, h: 2.2, least: 5.5, up: 0.1, down: 0.22, lamp: 0.3, meter: 1.02, pipe: 0.055 };
 export const backBay = (id, bays) => (bays < 3 ? 0 : 1 + Math.floor(pick(id, 91) * (bays - 2)));
 export const backDoorAt = (id, L) => { const bays = Math.max(1, Math.round(L / facadeRhythm(id).bay)); return (backBay(id, bays) + 0.5) * L / bays; };
 export const hasBack = (b, look) => !b.far && look.style !== 'industrial' && look.style !== 'tower' && look.kind !== 'garage' && pick(b.id, 92) < BACK.share;
@@ -167,9 +167,10 @@ export function wallRing(pts) {
 // One building -> its wall quads. ground, roof: metres. opts: blank(mid, out) says a neighbour stands against that
 // wall, street(mid, out) that it looks onto a street; base: the wall's foot, below the ground so slopes don't show under it.
 // lift(mid, out): how far the ground there is above `ground`: on a slope a shop front stands on its own street.
+// level(x, z): how far the ground there is above `ground`, or below it: a way out at the back needs some to step onto.
 // para: how far the walls run on above the roof. Each quad: { a, c, y0, y1, u0, u1, v0, v1, nx, nz, row, bay, floor, bays, floors, flags, door }
 // (u counts bays along the wall and v floors up it, from the foot of the quad's own storey grid).
-export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, foot = 1, blank = null, street = null, lift = null } = {}) {
+export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, foot = 1, blank = null, street = null, lift = null, level = null } = {}) {
   const ring = wallRing(b.pts), n = ring.length, quads = [], units = [];
   if (n < 3) return { ring, quads, units, floors: 0, floor: 0, base: 0 };
   const rh = facadeRhythm(b.id), h = roof - ground, top = roof + para;
@@ -209,14 +210,18 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     const l = ch.reduce((s, e) => s + e.l, 0), on = ch.some((e) => e.street && !e.blank);
     if (on && l > 3 && (!doorOf || l > doorOf.l)) doorOf = { ch, l };
   }
-  // and one way out, on the longest wall that looks onto no street, if the ground there is level with the floor
-  let backOf = null;
-  if (street && hasBack(b, look) && foot <= 1.2) for (const ch of chains) if (ch.length === 1 && !ch[0].street && !ch[0].blank && ch[0].l >= BACK.least && (!backOf || ch[0].l > backOf[0].l) && !(lift && lift({ x: (ch[0].a.x + ch[0].c.x) / 2, z: (ch[0].a.z + ch[0].c.z) / 2 }, ch[0]) > 0.15)) backOf = ch;
+  // and one way out, on the longest wall that looks onto no street and has a bay in it where the ground meets the floor
+  let backOf = null, exitAt = 255;
+  if (street && hasBack(b, look)) for (const [e] of chains.filter((ch) => ch.length === 1 && !ch[0].street && !ch[0].blank && ch[0].l >= BACK.least).sort((p, q) => q[0].l - p[0].l)) {
+    const m = Math.max(1, Math.round(e.l / rh.bay)), want = backBay(b.id, m), s = (k) => (k + 0.5) * e.l / m;
+    const k = Array.from({ length: Math.max(1, m - 2) }, (_, i) => (m < 3 ? 0 : i + 1)).sort((p, q) => Math.abs(p - want) - Math.abs(q - want) || p - q).find((i) => { if (!level) return true; const y = level(e.a.x + e.tx * s(i) + e.nx * 0.6, e.a.z + e.tz * s(i) + e.nz * 0.6); return y < BACK.up && y > -BACK.down; });
+    if (k !== undefined) { backOf = e; exitAt = k; break; }
+  }
   for (const ch of chains) {
     const L = ch.reduce((s, e) => s + e.l, 0), narrow = L < 1.8;
     const bays = Math.max(1, Math.round(L / rh.bay)), bay = L / bays, sbays = Math.max(1, Math.round(L / SHOP_BAY)), sbay = L / sbays;
     const door = doorOf && doorOf.ch === ch ? bays >> 1 : look.row === ROW.industrial && !shop ? gatesOf(b.id || 0, chains.indexOf(ch), bays, ch.some((e) => e.street && !e.blank)) : 255;
-    const back = backOf === ch, exit = back ? backBay(b.id, bays) : 255, rear = back ? FLAG.back : 0;
+    const back = backOf === ch[0], exit = back ? exitAt : 255, rear = back ? FLAG.back : 0;
     let at = 0, up_ = 0, wide = 0; const row = shop && !b.shops ? madeUp((b.id || 0) * 8 + chains.indexOf(ch), sbays, SIGNS) : (named && named.get(ch)) || null;
     // one doorstep for the whole front, however many corners the map gives it
     if (lift && shop) { for (const e of ch) if (e.street) { up_ += e.l * lift({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e); wide += e.l; } up_ = wide ? up_ / wide : 0; }
@@ -266,6 +271,12 @@ export function gradeOf(ring, h, street, base) {
     if (street(mid, e)) { sum += l * base(mid.x + e.nx * 1.2, mid.z + e.nz * 1.2); wide += l; }
   }
   const up = wide ? Math.min(sum / wide - low, h - STOREY) : 0; return up > 0.45 ? up : 0;
+}
+
+// The height of a building's ground floor: its lowest corner, and on a slope as far up as gradeOf says. h: its own height, up to the roof
+export function floorOf(b, look, ring, h, street, base) {
+  let low = Infinity; for (const p of ring) low = Math.min(low, base ? base(p.x, p.z) : 0);
+  return low + (base && street && !b.far && !look.shopfront && !b.mural ? gradeOf(ring, h, street, base) : 0);
 }
 
 // Which walls stand against a neighbour (no windows there), and which look onto a street. Both answer (mid, wall).

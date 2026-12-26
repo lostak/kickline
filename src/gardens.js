@@ -2,7 +2,8 @@
 // across the front of it, a path to it between hedges, low walls or a picket fence along the sidewalk. Which, depends on where in the world it is
 // (region.js). Stoops and walls are solid and grind like any ledge; nothing narrows the sidewalk. The same map gives
 // the same yards to everyone. Pure (tests/gardens.accuracy.test.js); dressview.js draws them, dressing.js makes them solid.
-import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
+import { buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
+import { MANSARD } from './trim.js';
 import { KIT, CLEAR, PORCH, corners, streetNear } from './dressing.js';
 import { LANE } from './people.js';
 import { SIDEWALK_W } from './streets.js';
@@ -25,8 +26,8 @@ const PIECE = 4, GATE = 0.8;       // the longest piece, and half the way throug
 export const BED = { share: 0.6, least: 1.8, most: 5.2 };      // of the walls of houses; m
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
-/** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. */
-export function frontYards({ buildings = [], roads = [], cuts = null, ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 160, beds = 110 } = {}) {
+/** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. slabs: how many back doors get one, the nearest first. */
+export function frontYards({ buildings = [], roads = [], cuts = null, ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 160, beds = 110, slabs = 90 } = {}) {
   const out = [], near = streetNear(roads), street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far)), Y = YARDS[climate] || YARDS.mixed, g = base || (() => 0);
   const onPath = paths.length ? makeBlocker({ segs: paths.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: w.hw + 0.15 }))) }) : () => false;
   const spots = new Map(), C = 4, K = (i, j) => i * 65536 + j, note = (x, z, r) => { const k = K(Math.floor(x / C), Math.floor(z / C)); if (!spots.has(k)) spots.set(k, []); spots.get(k).push([x, z, r]); };
@@ -40,11 +41,17 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     return free(L) ? L : null;
   };
   const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d || p.b.id - q.b.id);
-  const planted = [];
+  const planted = [], pads = [];
   for (const { b } of list) {
     if (out.length >= max) break;
     const look = buildingLook(b, climate); if (look.kind === 'garage' || look.kind === 'office' || look.style === 'industrial' || look.style === 'tower') continue;
-    const plan = planWalls(b, look, { blank: against(b), street }); if (look.style === 'house') planted.push({ b, plan });
+    const at0 = base ? floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, base) : 0, plan = planWalls(b, look, { blank: against(b), street, level: base ? (x, z) => base(x, z) - at0 : null }); if (look.style === 'house') planted.push({ b, plan });
+    // a slab outside the way out at the back, unless it is paved there
+    const rear = pads.length < slabs && plan.quads.find((q) => q.flags & FLAG.back && q.flags & FLAG.ground && !(q.flags & FLAG.blank));
+    if (rear) {
+      const l = Math.hypot(rear.c.x - rear.a.x, rear.c.z - rear.a.z), s = (rear.door + 0.5 - rear.u0) * rear.bay / l, D = 0.58, q = { t: 'path', x: rear.a.x + (rear.c.x - rear.a.x) * s + rear.nx * D, z: rear.a.z + (rear.c.z - rear.a.z) * s + rear.nz * D, yaw: Math.atan2(rear.nx, rear.nz), d: 1.1, k: pick(b.id, 93) * 0.5, rear: true };
+      if (corners(q).every((p) => Math.abs(g(p.x, p.z) - g(q.x, q.z)) < 0.06)) { const L = clear(q); if (L) { for (const v of L) note(...v); pads.push(q); } }
+    }
     const w = plan.quads.find((q) => { if (!(q.flags & FLAG.door)) return false; const m = (q.door + 0.5 - q.u0) * q.bay, l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z); return m > 1.2 && m < l - 1.2; }); if (!w) continue;
     const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z), tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay, dx = w.a.x + tx * m, dz = w.a.z + tz * m, e = near(dx, dz), yaw = Math.atan2(w.nx, w.nz); if (!e) continue;
     const back = e.d - e.r.hw; if (back > DEEP[1]) continue;
@@ -79,14 +86,14 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
   }
   // Flower beds and low shrubs along the walls of the houses, whichever side they are on: under the windows, not before a door
   // or where something stands already, and not on a slope that would lift one end of them off the ground
-  let n = 0;
+  out.push(...pads); let n = 0;
   for (const { b, plan } of planted) for (const [i, e] of plan.edges.entries()) {
     if (n >= beds) return out;
     const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8) continue;
-    const doors = plan.quads.filter((q) => q.flags & FLAG.door && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05).map((q) => (q.a.x - e.a.x) * e.tx + (q.a.z - e.a.z) * e.tz + (q.door + 0.5 - q.u0) * q.bay);
+    const doors = plan.quads.filter((q) => q.flags & (FLAG.door | FLAG.back) && q.flags & FLAG.ground && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05).map((q) => (q.a.x - e.a.x) * e.tx + (q.a.z - e.a.z) * e.tz + (q.door + 0.5 - q.u0) * q.bay);
     // one bed on a short wall, two with a gap between them on a long one
     const long = e.l - 0.8, m = long > 8 ? 2 : 1, W = Math.min(BED.most, (long - (m - 1) * 1.2) / m) * (0.7 + 0.3 * pick(b.id, 80 + i));
-    for (let j = 0; j < m; j++) {
+    for (let j = 0; j < m && n < beds; j++) {
       const at = e.l * (j + 0.5) / m; if (doors.some((d) => Math.abs(d - at) < W / 2 + 1.1)) continue;
       const D = KIT.bed.d / 2 + 0.04, q = { t: 'bed', x: e.a.x + e.tx * at + e.nx * D, z: e.a.z + e.tz * at + e.nz * D, yaw: Math.atan2(e.nx, e.nz), w: W, k: pick(b.id, 90 + i * 3 + j) };
       const C = corners(q).map((p) => g(p.x, p.z)); if (Math.max(...C) - Math.min(...C) > 0.35 || W < BED.least) continue;

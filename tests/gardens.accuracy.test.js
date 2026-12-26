@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { frontYards, BED, YARDS } from '../src/gardens.js';
 import { KIT, CLEAR, PORCH, corners, dressSolids, stoopParts, porchParts, streetNear } from '../src/dressing.js';
 import { dressTiles } from '../src/dressview.js';
-import { FLAG, STOOP_H, buildingLook, planWalls, neighbours, streetSide } from '../src/facade.js';
+import { FLAG, STOOP_H, buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide } from '../src/facade.js';
+import { MANSARD } from '../src/trim.js';
 import { BUILT } from '../src/region.js';
 import { LANE } from '../src/people.js';
 import { createCity } from '../src/citystreets.js';
@@ -29,7 +30,7 @@ const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner', 'ballard
 test('every kind of place has its yards, and they turn up on real streets', () => {
   assert.deepEqual(Object.keys(YARDS).sort(), Object.keys(BUILT).sort());
   for (const y of Object.values(YARDS)) { let last = 0; for (const [k, s] of y.line) { assert.ok(KIT[k].yard && s > last && s <= 1); last = s; } }
-  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed').length; assert.ok(n > 60 && n <= 178, `${id}: ${n}`); }      // (flower beds are counted on their own)
+  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed' && !q.rear).length; assert.ok(n > 60 && n <= 178, `${id}: ${n}`); }      // (flower beds and the slabs at back doors are counted on their own)
   const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
   // no picket fences in Tokyo or Bristol, and porches only where houses have them
   for (const [id, L] of PLACES) assert.equal(L.yards.some((q) => q.t === 'porch'), !['deanlane', 'komazawa'].includes(id), id);
@@ -133,4 +134,16 @@ test('flower beds: against the wall of a house, clear of its doors and of everyt
   }
   assert.ok(all > 60, `${all} beds in six places`);
   assert.equal(dressSolids([{ t: 'bed', x: 0, z: 0, yaw: 0, w: 3, k: 0.4 }]).features.length, 0, 'you ride through one');
+});
+
+test('a slab at each back door, level and whole, and no flower bed in front of one', () => {
+  let slabs = 0, doors = 0;
+  for (const [id, L] of PLACES) {
+    const street = streetSide(L.roads), against = neighbours(L.buildings.filter((b) => !b.far)), mine = L.yards.filter((q) => q.rear), beds = L.yards.filter((q) => q.t === 'bed'); slabs += mine.length; assert.ok(mine.length <= 90, `${id}: ${mine.length}`);
+    const at = []; for (const b of L.buildings) { if (b.far) continue; const look = buildingLook(b, L.climate), g = L.world.base || (() => 0), y = floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, g); for (const q of planWalls(b, look, { blank: against(b), street, level: (x, z) => g(x, z) - y }).quads) if (q.flags & FLAG.back && q.flags & FLAG.ground) { const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), s = (q.door + 0.5 - q.u0) * q.bay / l; at.push({ x: q.a.x + (q.c.x - q.a.x) * s, z: q.a.z + (q.c.z - q.a.z) * s, nx: q.nx, nz: q.nz }); } }
+    doors += at.length;
+    for (const q of mine) { const d = at.find((o) => Math.hypot(o.x + o.nx * 0.58 - q.x, o.z + o.nz * 0.58 - q.z) < 1e-6); assert.ok(d, `${id}: a slab without a door`); assert.ok(Math.sin(q.yaw) * d.nx + Math.cos(q.yaw) * d.nz > 0.999); }
+    for (const d of at) for (const q of beds) assert.ok(!inRing({ x: d.x + d.nx * 0.3, z: d.z + d.nz * 0.3 }, corners(q)), `${id}: a bed in front of a back door`);
+  }
+  assert.ok(slabs > 60 && doors >= slabs, `${slabs} slabs, ${doors} doors`); console.log(slabs, 'slabs', doors, 'doors');
 });

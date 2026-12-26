@@ -89,7 +89,7 @@ export function createCity() {
   // (the story's bags at four bus stops, chapter7.js: nobody puts a table on one)
   for (const [x, z] of [[-76.7, -66.8], [-89.6, -22.4], [-138, -46.5], [-153.4, 19.8]]) keep.push({ x, z, r: 0.9 });
   const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops, ok, keep });
-  dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160, beds: 0 }));
+  dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160, beds: 0, slabs: 0 }));
   // cars along the curbs, but nobody parks at a bus stop
   const poles = dressing.filter((q) => q.t === 'busstop'), cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside }).filter((c) => !inBay(c, poles));
   for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));

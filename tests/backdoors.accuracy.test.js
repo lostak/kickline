@@ -28,9 +28,20 @@ test('none where it makes no sense: no street known, a neighbor at the back, a s
   assert.ok(ids.some((id) => has(b(id))));
   for (const id of ids) {
     assert.ok(!has(b(id), { street: null }));
-    assert.ok(!has(b(id), { blank: (m) => m.z > 0.1 })); assert.ok(!has(b(id, { pts: box(5, 5) }))); assert.ok(!has(b(id), { foot: 2 })); assert.ok(!has(b(id), { lift: () => 0.5 }));
+    assert.ok(!has(b(id), { blank: (m) => m.z > 0.1 })); assert.ok(!has(b(id, { pts: box(5, 5) }))); assert.ok(!has(b(id), { level: () => 0.5 })); assert.ok(!has(b(id), { level: () => -0.6 }));
     assert.ok(!has(b(id, { h: 70, kind: 'office' }))); assert.ok(!has(b(id, { kind: 'industrial', h: 8 }))); assert.ok(!has(b(id, { far: true })));
   }
+});
+
+test('on a slope it goes to the bay where the ground meets the floor, on the longest wall that has one', () => {
+  let n = 0;
+  for (let id = 1; id < 120; id++) {
+    const b = { id, h: 13, kind: 'apartments', pts: box(24, 11) }, level = (x) => (x - 9) * 0.06, q = plan(b, { level }).quads.find((w) => w.flags & FLAG.back && w.flags & FLAG.ground); if (!q) continue; n++;
+    const d = doorOf(q); assert.ok(level(d.x) <= BACK.up + 1e-9 && level(d.x) >= -BACK.down - 1e-9, `${d.x}: ${level(d.x)}`);
+    // steeper: no bay of the back wall will do, so a side wall it is
+    const side = plan(b, { level: (x, z) => (z > 11 ? 1 : 0) }).quads.find((w) => w.flags & FLAG.back && w.flags & FLAG.ground); assert.ok(side && Math.abs(side.nx) > 0.99);
+  }
+  assert.ok(n > 80, `${n}`);
 });
 
 test('the hood hangs over the door, clear of a tall head, its faces out', () => {
