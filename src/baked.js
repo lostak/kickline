@@ -11,14 +11,14 @@ export function packElement(el) {
   const tags = el.tags && Object.keys(el.tags).length ? el.tags : 0;
   if (el.type === 'node') return ['n', el.id, tags, [r6(el.lat), r6(el.lon)]];
   if (el.type === 'way') return ['w', el.id, tags, flat(el.geometry || [])];
-  if (el.type === 'relation') return ['r', el.id, tags, (el.members || []).filter((m) => m.role === 'outer' && m.geometry).map((m) => flat(m.geometry))];
+  if (el.type === 'relation') { const of = (role) => (el.members || []).filter((m) => m.role === role && m.geometry).map((m) => flat(m.geometry)), inner = of('inner'); return ['r', el.id, tags, of('outer'), ...(inner.length ? [inner] : [])]; }
   return null;
 }
-export function unpackElement([k, id, tags, g]) {
+export function unpackElement([k, id, tags, g, inner = []]) {
   const t = tags || {};
   if (k === 'n') return { type: 'node', id, lat: g[0], lon: g[1], tags: t };
   if (k === 'w') return { type: 'way', id, tags: t, geometry: pts(g) };
-  if (k === 'r') return { type: 'relation', id, tags: t, members: g.map((a) => ({ type: 'way', role: 'outer', geometry: pts(a) })) };
+  if (k === 'r') return { type: 'relation', id, tags: t, members: [[g, 'outer'], [inner, 'inner']].flatMap(([list, role]) => list.map((a) => ({ type: 'way', role, geometry: pts(a) }))) };
   return null;
 }
 export function packPlace({ key, lat, lon, radius, park, around, date }) {
@@ -68,6 +68,12 @@ export function mergeAround(parts, c, radius) {
   const seen = new Map();
   for (const els of parts) for (const el of els) seen.set(el.type + '/' + el.id, el);
   return within([...seen.values()], c, radius);
+}
+
+/** A baked place with these relations in it instead of its own (scripts/bake-places.mjs mend). near(list): only what is close enough */
+export function mended(place, relations, near = (l) => l) {
+  const full = relations.filter((e) => e.type === 'relation' && (e.members || []).some((m) => m.geometry)), park = (place.park && full.find((e) => place.park.type === 'relation' && e.id === place.park.id)) || place.park, got = near(full.filter((e) => e.tags && e.tags.building)), ids = new Set(got.map((e) => e.id));
+  return { ...place, park, around: [...place.around.filter((e) => e.type !== 'relation' || !(ids.has(e.id) || (e.tags && e.tags.building && !(e.members || []).length))), ...got] };
 }
 
 const KEY = /^[a-z0-9-]{1,40}$/;
