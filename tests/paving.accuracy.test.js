@@ -25,6 +25,16 @@ test('an alley between two fronts is paved, a wide gap is left, and the corner l
   assert.ok(at(8, 98.6), 'the end of the street, past the last wall');
 });
 
+test('a corner is paved all the way or not at all: no patch of concrete in the middle of a lawn', () => {
+  let paved = 0, lawn = 0;
+  for (let lot = 2; lot <= 30; lot += 1.5) for (const end of [1, -1]) {
+    const wall = [-60, 100 - lot].map((z) => z * end).sort((p, q) => p - q), at = map({ roads: [street], buildings: [box(10, wall[0], 30, wall[1])] }), on = [];
+    for (let z = 100 - lot + 2; z < 98.5; z += 0.5) on.push(at(8, z * end));
+    assert.ok(on.every((v) => v === on[0]), `a lot of ${lot} m: ${on.map(Number).join('')}`); if (on[0]) paved++; else if (on.length) lawn++;
+  }
+  assert.ok(paved > 6 && lawn > 10, `${paved} paved, ${lawn} left`);
+});
+
 test('houses keep their front yards; one right at the sidewalk is paved up to', () => {
   const far = map({ roads: [street], buildings: [box(11, -60, 22, 60, { house: true })] }), close = map({ roads: [street], buildings: [box(4 + PAVE.yard - 0.7, -60, 22, 60, { house: true })] });
   assert.ok(!far(8, 0) && !far(10, 20)); assert.ok(close(7, 0) && close(6, 30));

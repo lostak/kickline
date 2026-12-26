@@ -91,7 +91,7 @@ function build(kind) {
   const foot = R[0][1] - 0.04;
   paint.both((s, at) => {
     const rows = R.map(([z, y]) => [at(cabX(foot, K), foot, z), at(cabX(y - 0.045, K), Math.max(foot + 0.005, y - 0.045), z), at(cabX(y, K) - 0.065, y, z), at(0, y + 0.012, z)]);
-    for (let i = 1; i < rows.length; i++) for (let j = 1; j < 4; j++) { const [p, q] = [rows[i - 1], rows[i]], out = j === 1 ? V(s, 0.27, 0) : V(0, Math.abs(R[i][0] - R[i - 1][0]), (R[i][1] - R[i - 1][1]) * -Math.sign(R[i][0] - R[i - 1][0]) * -1); paint.quad(p[j - 1], q[j - 1], q[j], p[j], out); }
+    for (let i = 1; i < rows.length; i++) for (let j = 1; j < 4; j++) { const [p, q] = [rows[i - 1], rows[i]], out = j === 1 ? V(s, 0.27, 0) : V(0, Math.abs(R[i][0] - R[i - 1][0]), (R[i][1] - R[i - 1][1]) * -Math.sign(R[i][0] - R[i - 1][0])); paint.quad(p[j - 1], q[j - 1], q[j], p[j], out); }
   });
   // front and back window: on the slope between two points of the roof line
   const pane = (a, b, t0, t1, w0, w1) => {
@@ -147,6 +147,13 @@ export function indexed(g) {
 // all kinds as one: the sedan's corners, and how far each moves for the others (MOVES)
 export const OVER = 1.004;                                                    // corners higher than this in the unit car are a taxi's sign
 export const MOVES = { suv: ['aPos', 'aNor'], pickup: ['bPos', 'bNor'], van: ['cPos', 'cNor'] };
+// What each corner of the glass knows (Part.glass). The third side window is only the SUV's, folded away in the others, so it has to come from there: with
+// the sedan's its corners were mixed up and dark bars ran across the glass. It looks into the trunk, so no seat stands behind it.
+function panesOf({ sedan, suv }) {
+  const out = sedan.dark.pane.slice(), from = suv.dark.pane;
+  for (let i = 0; i < out.length; i += 9) if (out[i + 2] === 1 && !out[i] && !out[i + 3] && !out[i + 6]) for (let c = 0; c < 9; c += 3) { out[i + c] = 5; out[i + c + 1] = from[i + c + 1]; }
+  return out;
+}
 // It takes a moment, so render.js does a step of it a frame once you are in a park: warmCars() says when it is ready.
 let made = null, work = null;
 export function warmCars() { if (made) return true; work = work || shape(); const q = work.next(); if (q.done) { made = q.value; work = null; } return !!made; }
@@ -162,7 +169,7 @@ function* shape() {
       if (!P) { P = at; n = nor; g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); }
       else [[at, P], [nor, n]].forEach(([to, from], j) => g.setAttribute(MOVES[kind][j], new THREE.BufferAttribute(to.map((v, i) => v - from[i]), 3)));
     }
-    if (k === 'dark') { g.setAttribute('color', new THREE.Float32BufferAttribute(made.sedan.dark.col, 3)); g.setAttribute('aPane', new THREE.Float32BufferAttribute(made.sedan.dark.pane, 3)); }
+    if (k === 'dark') { g.setAttribute('color', new THREE.Float32BufferAttribute(made.sedan.dark.col, 3)); g.setAttribute('aPane', new THREE.Float32BufferAttribute(panesOf(made), 3)); }
     yield; out[k === 'paint' ? 'body' : k] = indexed(g);
   }
   return out;

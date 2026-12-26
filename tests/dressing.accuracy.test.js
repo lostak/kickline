@@ -4,21 +4,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from '../src/citystreets.js';
 import { dressStreets, dressSolids, streetNear, corners, KIT } from '../src/dressing.js';
-import { dressMeshes, dressTiles, TILE } from '../src/dressview.js';
+import { dressMeshes, dressTiles, TILE, posterOf } from '../src/dressview.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildingLook, planWalls, neighbours, streetSide, SHOP_BAY } from '../src/facade.js';
 import { footNet, pavement, LANE } from '../src/people.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
 import { World } from '../src/world.js';
 
-const city = createCity(), { world: W, town: T, blocks } = city, D = T.dressing, near = streetNear(T.roads);
+const city = createCity(), { world: W, town: T, blocks } = city, D = T.dressing.filter((q) => !q.back), near = streetNear(T.roads);
+const BACK = ['picnic', 'grow', 'dumpster', 'swings', 'slide', 'hoop', 'court', 'chips'];      // (what stands behind the buildings, `back`: tests/courtyards)
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const edgePts = (q) => { const C = corners(q); return C.flatMap((a, i) => { const b = C[(i + 1) % 4]; return [0, 0.25, 0.5, 0.75].map((k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k })); }); };
 const awayFromLine = (a, b, p) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); };
 
 test('the streets of the city are dressed, with some of everything', () => {
   assert.ok(D.length > 250 && D.length <= 420 + 80, `${D.length} things`);
-  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard)) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
+  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !BACK.includes(k))) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
 });
 
 test('nothing stands on a road, in a wall, on a park or a street spot, in a crossing or through another thing', () => {
@@ -34,7 +35,7 @@ test('nothing stands on a road, in a wall, on a park or a street spot, in a cros
 
 test('people still have the whole of their walk, and as many streets to walk on', () => {
   for (const q of D) for (const p of edgePts(q)) { const e = near(p.x, p.z); if (e) assert.ok(Math.abs(e.d - e.r.hw - LANE) > 0.55, `${q.t} stands ${Math.abs(e.d - e.r.hw - LANE).toFixed(2)} m from where people walk`); }
-  const plain = new World(W.spots, { size: W.size, extra: W.features.filter((f) => !W.spots.some((s) => s.features.includes(f)) && !D.some((q) => f.kind === 'furniture' && Math.abs((f.bx0 + f.bx1) / 2 - q.x) < 0.01 && Math.abs((f.bz0 + f.bz1) / 2 - q.z) < 0.01)) });
+  const plain = new World(W.spots, { size: W.size, extra: W.features.filter((f) => !W.spots.some((s) => s.features.includes(f)) && !T.dressing.some((q) => f.kind === 'furniture' && Math.abs((f.bx0 + f.bx1) / 2 - q.x) < 0.01 && Math.abs((f.bz0 + f.bz1) / 2 - q.z) < 0.01)) });
   const net = (w) => footNet(T.roads, { R: 210, signals: T.traffic.signals, paved: pavement(T.streets), blocked: (x, z) => w.height(x, z) > 0.3 }).paths.reduce((a, p) => a + p.tr.len, 0);
   assert.ok(Math.abs(net(W) - net(plain)) < 1, `${net(W).toFixed()} m of sidewalk to walk, ${net(plain).toFixed()} m without`);
 });
@@ -52,7 +53,7 @@ test('a shop keeps its door free: what stands in front of it stays in the middle
 });
 
 test('the same map gives the same things, whoever loads it and in whatever order the buildings come', () => {
-  const again = createCity().town.dressing; assert.deepEqual(again.map((q) => [q.t, q.x, q.z, q.yaw]), D.map((q) => [q.t, q.x, q.z, q.yaw]));
+  const again = createCity().town.dressing.filter((q) => !q.back); assert.deepEqual(again.map((q) => [q.t, q.x, q.z, q.yaw]), D.map((q) => [q.t, q.x, q.z, q.yaw]));
   const args = { roads: T.roads, js: T.junctions, reach: 200, max: 999 }, a = dressStreets({ ...args, buildings: blocks.near }), b = dressStreets({ ...args, buildings: [...blocks.near].reverse() });
   assert.deepEqual(b.map((q) => `${q.t} ${q.x.toFixed(3)} ${q.z.toFixed(3)}`).sort(), a.map((q) => `${q.t} ${q.x.toFixed(3)} ${q.z.toFixed(3)}`).sort());
 });
@@ -66,7 +67,7 @@ test('solid as high as it is drawn, on the paving or beside it, on a slope too',
 });
 
 test('nothing is drawn below the ground, or outside what you bump into (a parasol is over your head)', () => {
-  for (const t of Object.keys(KIT)) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
+  for (const t of Object.keys(KIT).filter((q) => !BACK.includes(q))) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
     const K = KIT[t], P = dressTiles([{ t, x: 0, z: 0, yaw: 0, k }])[0].T, n = P.idx.length / 3;
     assert.ok(n > (K.yard ? 3 : 10) && n < 560, `${t}: ${n} triangles`);
     for (let i = 0; i < P.pos.length; i += 3) { const [x, y, z] = P.pos.slice(i, i + 3); assert.ok(y > -0.001, `${t} below the ground`); if (y < 1.85) assert.ok(Math.abs(x) <= K.w / 2 + 0.09 && Math.abs(z) <= K.d / 2 + 0.09, `${t} sticks out: ${x.toFixed(2)}, ${z.toFixed(2)}`); if (y >= 1.85) assert.ok(['cafe', 'busstop', 'shelter', 'porch', 'shed'].includes(t), t); }
@@ -74,6 +75,16 @@ test('nothing is drawn below the ground, or outside what you bump into (a paraso
     // its faces look out: the winding agrees with the normal
     for (let i = 0; i < n; i++) { const v = [0, 1, 2].map((c) => P.pos.slice(P.idx[i * 3 + c] * 3, P.idx[i * 3 + c] * 3 + 3)), e = v[1].map((q, c) => q - v[0][c]), f = v[2].map((q, c) => q - v[0][c]), m = P.nor.slice(P.idx[i * 3] * 3, P.idx[i * 3] * 3 + 3), d = (e[1] * f[2] - e[2] * f[1]) * m[0] + (e[2] * f[0] - e[0] * f[2]) * m[1] + (e[0] * f[1] - e[1] * f[0]) * m[2]; assert.ok(d > -1e-9, `${t} (${k}): triangle ${i} faces in`); }
   }
+});
+
+test('a bus shelter: you see through its glass at eye height and through the lower half, not through the printed band; the stops hang different posters', () => {
+  const P = dressTiles([{ t: 'shelter', x: 0, z: 0, yaw: 0, k: 0.5 }])[0].T, V = (i) => P.pos.slice(P.idx[i] * 3, P.idx[i] * 3 + 3);
+  // how many faces a level look from the street through (x, y) meets, back wall only
+  const hits = (x, y) => { let n = 0; for (let i = 0; i < P.idx.length; i += 3) { const [a, b, c] = [V(i), V(i + 1), V(i + 2)], d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (Math.abs(d) < 1e-9) continue; const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / d, v = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / d; if (u >= 0 && v >= 0 && u + v <= 1) n++; } return n; };
+  for (const x of [-1.3, -0.7, 0.4, 1.0, 1.4]) { for (const y of [0.75, 1.4, 1.6, 1.9]) assert.equal(hits(x, y), 0, `clear at ${x}, ${y}`); assert.ok(hits(Math.sign(x) * 0.285, 1.07) >= 1, 'the band'); }
+  // from inside, the ceiling is pale: under the roof there is a light face that looks down
+  let pale = 0; for (let i = 0; i < P.pos.length / 3; i++) if (P.nor[i * 3 + 1] < -0.99 && P.pos[i * 3 + 1] > 2.2 && P.col[i * 3] > 0.5) pale++; assert.ok(pale >= 4);
+  const S = D.filter((q) => q.t === 'shelter'), n = [0, 1, 2].map((k) => S.filter((q) => posterOf(q) === k).length); assert.ok(S.length > 9 && n.every((v) => v >= 3), `posters ${n}`);
 });
 
 test('a bench and a planter can be ground: roll along one, pop, and you are on it', () => {

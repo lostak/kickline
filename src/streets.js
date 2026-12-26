@@ -10,6 +10,7 @@ export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, 
 export const CURB_H = 0.14;
 export const SIDEWALK_W = 2.2;     // curb face to the back of the sidewalk, metres
 export const RAMP_LIP = 0.02;      // a curb ramp's lip above the street
+export const FLARE = 0.9;          // its sides come down over this much, where the sidewalk goes on beside it
 const LIMITS = { curb: 2500, ledge: 600, bench: 300, rail: 400 };
 
 export function roadHalfWidth(t) {
@@ -127,7 +128,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         // how a slab lies: its curb line (a point on it, the way along, the way out from the street, m along the street there);
         // and the road remembers where it has a curb, for the gutter
         const lay = () => { const o = side * r.hw, g = side < 0 ? r.gutter.left : r.gutter.right, s0 = sAt + run[0], s1 = sAt + run[1], was = g[g.length - 1]; if (was && s0 - was[1] < 0.02) was[1] = s1; else g.push([s0, s1]); return { x: a.x + nx * o, z: a.z + nz * o, dx: dx / L, dz: dz / L, nx: nx * side, nz: nz * side, s: sAt }; };
-        const flush = () => {
+        const flush = (next = 0) => {
           if (run && (run[2] === 3 || run[2] === 4) && count.curb < LIMITS.curb) {
             // a curb ramp: from street level at the curb face up to the sidewalk at its back
             const p0 = { x: a.x + dx * run[0] / L, z: a.z + dz * run[0] / L };
@@ -136,10 +137,17 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             const lo = RAMP_LIP, hs = side > 0 ? [lo, lo, CURB_H, CURB_H] : [CURB_H, CURB_H, lo, lo];
             const hl = (run[1] - run[0]) / 2, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W), z1 = side > 0 ? r.hw + SIDEWALK_W : -r.hw;
             const inner = { type: 'wedge', x0: -hl, x1: hl, z0, z1, axis: 'z', h0: side > 0 ? lo : CURB_H, h1: side > 0 ? CURB_H : lo };
+            // flared sides, not a step, where a sidewalk goes on: [at its start, at its end]
+            const flare = [run[3] === 2, next === 2].map((on) => (on && L / n >= 2.5 ? FLARE : 0));
+            if (flare[0] || flare[1]) { inner.flare = flare; inner.top = CURB_H; inner.lip = lo; }
             // street: true = drawn as a street solid, so the ground mesh neither follows it nor refines under it
             features.push({ ...turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)), street: true });
-            const drive = run[2] === 4;
-            solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp', curb: lay() });
+            const drive = run[2] === 4, curb = lay();
+            solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp', curb });
+            for (const e of [0, 1]) if (flare[e]) {
+              const [front, back] = side > 0 ? [pts[e], pts[3 - e]] : [pts[3 - e], pts[e]], k = (e ? -1 : 1) * flare[e] / L;
+              solids.push({ pts: [back, front, { x: front.x + dx * k, z: front.z + dz * k }], h: CURB_H, hs: [CURB_H, CURB_H, lo], kind: 'flare', curb });
+            }
             // the bumpy warning pad at the bottom of a crossing's ramp, where it meets the street
             if (!drive) {
               const pad = strip(p0, p1, side * (r.hw + 0.35), 0.6), k = (0.6 / SIDEWALK_W) * (CURB_H - lo);
@@ -167,6 +175,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           const p = { x: a.x + dx * sv / L + nx * side * off, z: a.z + dz * sv / L + nz * side * off };
           return inside(p) && !inPark(p.x, p.z) && !onOtherRoad(p, ri);
         });
+        let was = 0;                             // the kind of the piece before
         for (let k = 0; k < n; k++) {
           const s0 = (k / n) * L, s1 = ((k + 1) / n) * L;
           let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
@@ -176,7 +185,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
           // a driveway: an apron like a ramp (no warning pad) where there is a sidewalk, the curb cut where there isn't
           else if (st && cuts[ri].some(([c0, c1, sd]) => sd === side && Math.min(c1, sAt + s1) - Math.max(c0, sAt + s0) >= 1.2)) st = st === 2 ? 4 : 0;
           if (run && run[2] === st) run[1] = s1;
-          else { flush(); if (st) run = [s0, s1, st]; }
+          else { flush(st); if (st) run = [s0, s1, st, was]; }
+          was = st;
         }
         flush();
       }

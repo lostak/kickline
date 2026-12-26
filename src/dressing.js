@@ -6,7 +6,7 @@
 import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
 import { BLANK } from './shops.js';
 import { LANE } from './people.js';
-import { polyFeature } from './world.js';
+import { polyFeature, turned, wedge } from './world.js';
 
 // w: along the wall or curb, d: out from it, h: metres. edge: its top edges take a board. gap: from the wall
 export const KIT = {
@@ -32,6 +32,15 @@ export const KIT = {
   wash: { w: 4.2, d: 0.5, h: 1.8, yard: true, flat: true },
   path: { w: 1.1, d: 3, h: 0.02, flat: true, yard: true },
   bed: { w: 3, d: 0.72, h: 0.08, flat: true, yard: true },         // (shrubs give way: you can cut a corner through one)
+  // behind the buildings of the app's city (courtyards.js); parts: what of it is solid, [x, x, z, z, how high, a ledge?]
+  picnic: { w: 1.8, d: 1.52, h: 0.74, parts: [[-0.9, 0.9, -0.38, 0.38, 0.74, 1], [-0.9, 0.9, -0.76, -0.5, 0.44], [-0.9, 0.9, 0.5, 0.76, 0.44]] },
+  grow: { w: 2.4, d: 1.1, h: 0.42, edge: true },
+  dumpster: { w: 1.9, d: 1.1, h: 1.22, edge: true },
+  swings: { w: 3.7, d: 1.9, h: 2.2, parts: [[-1.85, -1.73, -0.9, 0.9, 2.2], [1.73, 1.85, -0.9, 0.9, 2.2]] },
+  slide: { w: 1.3, d: 4, h: 2.3, parts: [[-0.6, 0.6, -2, -0.8, 2.3]], chute: { x: 0.3, z0: -0.8, z1: 1.8, h0: 1.15, h1: 0.24 } },
+  hoop: { w: 0.24, d: 0.24, h: 3.6 },
+  court: { w: 14, d: 10.6, h: 0.03, flat: true, yard: true },      // (paint on the ground)
+  chips: { w: 10.4, d: 7, h: 0.03, flat: true, yard: true },
 };
 export const PORCH = { steps: 1.5, room: 2.42, post: 0.15, rail: 0.85, drop: 0.3 };      // m: how wide the steps are; the least from the deck up to the roof at the wall; how thick the posts; how high the railing; how far the roof falls
 export const CHEEK = 0.24;                // the low walls either side of a stoop
@@ -142,6 +151,16 @@ export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
         features.push(Object.assign(polyFeature(p.pts, q.up + p.h, 'yard'), { thing: 'porch' })); const y = (v) => [v.x, g(v.x, v.z) + q.up + p.h, v.z];
         if (p.edge) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [p.pts[3], p.pts[2]].map(y) });
       } continue;
+    }
+    if (K.parts) {
+      const c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c });
+      for (const [x0, x1, z0, z1, top, edge] of K.parts) {
+        const F = [P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1)]; features.push(Object.assign(polyFeature(F, q.up + top, 'furniture'), { thing: q.t }));
+        if (edge) for (const [a, b] of [[F[2], F[3]], [F[0], F[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + q.up + top, p.z]) });
+      }
+      // (a slide is a ramp: street, for it has a mesh of its own)
+      if (K.chute) { const { x, z0, z1, h0, h1 } = K.chute; features.push({ ...turned(wedge(-x, x, z0, z1, 'z', h0, h1), q.x, q.z, -q.yaw), street: true, lift: q.up }); }
+      continue;
     }
     const h = q.up + K.h; features.push(Object.assign(polyFeature(C, h, K.yard ? 'yard' : 'furniture'), { thing: q.t }));
     if (K.edge) for (const [a, b] of [[C[2], C[3]], [C[0], C[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + h, p.z]) });

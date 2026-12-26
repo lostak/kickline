@@ -1626,7 +1626,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: geo.roads, buildings: geo.buildings, poly: geo.poly, paths }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: geo.roads, buildings: geo.buildings, poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -1809,7 +1809,7 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
@@ -2394,12 +2394,12 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
     const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
-    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
-      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' ? 1 : 0;      // poured concrete, with joints
+      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' ? 1 : 0;      // poured concrete, with joints
       to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);

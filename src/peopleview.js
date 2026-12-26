@@ -13,6 +13,8 @@ const ANKLE = 0.07, HIP = THIGH + SHIN + 0.05, SHOULDER = 1.42;      // m, for s
 const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8;
 const BODY = 0, THIGH_L = 1, THIGH_R = 2, SHIN_L = 3, SHIN_R = 4, ARM_L = 5, ARM_R = 6, FORE_L = 7, FORE_R = 8;
 export const ELBOW = 1.15;
+export const SIT = { hip: 1.52, up: 0.085 };      // somebody who sits: how far forward the thighs go; m from the seat up to the hip
+export const seatDrop = (scale) => (SIT.up - HIP) * scale;      // from the seat to where the feet would be if they stood in the same place
 // what somebody has, as one number for the shader: a haircut (0 short, 1 long, 2 tied back) and yes or no to the rest
 export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0);
 
@@ -92,14 +94,15 @@ bool has(float bit) { return mod(floor(aWalk.w / bit), 2.0) > 0.5; }
 vec2 spin(vec2 q, float a) { float c = cos(a), s = sin(a); return vec2(q.x * c + q.y * s, q.y * c - q.x * s); }   // (y, z), a > 0 swings the bottom forward
 void limbs(inout vec3 q, inout vec3 m) {
   if (aPart < 0.5) return;
-  float right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, held = right > 0.5 && has(64.0) ? 1.0 : 0.0, ph = aWalk.x + right * 3.14159265, amp = aWalk.y;
-  if (aPart > 6.5) { float e = 0.16 + amp * (0.22 + 0.24 * max(0.0, -sin(ph))) + aWalk.z * 0.5; e = mix(e, 1.9, held); q.yz = spin(q.yz - vec2(${f(ELBOW)}, 0.0), e) + vec2(${f(ELBOW)}, 0.0); m.yz = spin(m.yz, e); }   // the elbow, most as the hand comes forward
+  float right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, sits = has(128.0) ? 1.0 : 0.0, held = right > 0.5 && has(64.0) ? 1.0 : 0.0, ph = aWalk.x + right * 3.14159265, amp = aWalk.y;
+  if (aPart > 6.5) { float e = 0.16 + amp * (0.22 + 0.24 * max(0.0, -sin(ph))) + aWalk.z * 0.5; e = mix(mix(e, 0.95, sits * (1.0 - aWalk.z)), 1.9, held); q.yz = spin(q.yz - vec2(${f(ELBOW)}, 0.0), e) + vec2(${f(ELBOW)}, 0.0); m.yz = spin(m.yz, e); }   // the elbow, most as the hand comes forward
   if (aPart > 4.5) {
     float a = -${f(SWING * 0.8)} * amp * sin(ph) + aWalk.z * 2.1;                       // arms swing against the legs; up when startled; one holds an umbrella (rain.js)
-    a = mix(a, 0.2 + 0.03 * sin(ph), held);
+    a = mix(mix(a, 0.36 + 0.12 * sin(ph), sits * (1.0 - aWalk.z)), 0.2 + 0.03 * sin(ph), held);      // (hands in the lap, somebody who sits)
     q.yz = spin(q.yz - vec2(${f(SHOULDER)}, 0.0), a) + vec2(${f(SHOULDER)}, 0.0); m.yz = spin(m.yz, a); return;
   }
   float hip = ${f(SWING / Math.asin(EVEN))} * amp * asin(${f(EVEN)} * sin(ph)) + ${f(CARRY)} * amp * pow(max(0.0, cos(ph)), 2.0), knee = ${f(KNEE)} * amp * pow(max(0.0, cos(ph)), 1.5);
+  hip = mix(hip, ${f(SIT.hip)}, sits); knee = mix(knee, ${f(SIT.hip)} - 0.22 * max(0.0, sin(ph)), sits);      // (one foot a bit further out than the other)
   if (aSlot > 3.5 && aSlot < 4.5) {                                                                      // the shoe turns at the ankle: flat on the ground, not stiff on the shin
     float tip = amp * (${f(HEEL_IN)} * smoothstep(0.7, 1.0, sin(ph)) - ${f(TOE_OFF)} * smoothstep(0.6, 1.0, -sin(ph))) - (hip - knee);
     q.yz = spin(q.yz - vec2(${f(ANKLE)}, 0.0), tip) + vec2(${f(ANKLE)}, 0.0); m.yz = spin(m.yz, tip);
@@ -169,14 +172,20 @@ export class PeopleView {
       if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND) || (houses && houses.hides(w.x - 0.8, y + 2.6, w.z - 0.8, w.x + 0.8, w.z + 0.8))) continue; } const i = n++;
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       this.mesh.setMatrixAt(i, m);
-      const own = this.wet && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
-      m.set(0.75, 0, 0, w.x, 0, 1, 0, y + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
-      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0));
+      const own = this.wet && !w.sit && !w.play && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
+      m.set(0.75, 0, 0, w.x, 0, 1, 0, (w.sit ? w.foot : y) + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
+      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0) + (w.sit ? 128 : 0));
       if (this.who[i] !== w) { this.who[i] = w; dressed = true; for (const q in this.wear) { c.setStyle(w.look[q]); this.wear[q].setXYZ(i, c.r, c.g, c.b); } }
     }
     this.mesh.count = this.shade.count = n; this.mesh.visible = this.shade.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = n > 0;
     if (dressed) for (const q in this.wear) this.wear[q].needsUpdate = true;
     if (this.brolly) { this.brolly.count = up; this.brolly.visible = up > 0; if (up) this.brolly.instanceMatrix.needsUpdate = this.brolly.instanceColor.needsUpdate = true; }
+  }
+  // basketballs (hangout.js): made when there is a court near, shown when their program is ready
+  drawBalls(balls, ready) {
+    if (!balls.length && !this.ball) return;
+    if (!this.ball) { const b = this.ball = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 12, 9), new THREE.MeshStandardMaterial({ color: '#b4541a', roughness: 0.8 }), 2); b.frustumCulled = false; b.visible = false; b.name = 'balls'; b.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.lit) this.lit(b); this.root.add(b); ready([b]).then(() => { this.rolls = true; }); }
+    const b = this.ball; b.count = Math.min(2, balls.length); b.visible = !!this.rolls && b.count > 0; for (let i = 0; i < b.count; i++) b.setMatrixAt(i, this.m.makeTranslation(balls[i].x, balls[i].y, balls[i].z)); b.instanceMatrix.needsUpdate = true;
   }
   // (made the first time it rains)
   addBrollies() {
@@ -185,6 +194,7 @@ export class PeopleView {
   }
   ground(i, w, height, from) {
     const l = this.feet[i] || (this.feet[i] = { w: null, x: 0, z: 0, y: 0 });
+    if (w.sit || w.play) { l.w = null; return (l.y = w.sit ? w.y + seatDrop(w.scale) : w.y); }      // (hangout.js knows)
     if (from && l.w === w && (w.x - from.x) ** 2 + (w.z - from.z) ** 2 > FAR * FAR && Math.abs(w.x - l.x) + Math.abs(w.z - l.z) < HOP) return l.y;
     l.w = w; l.x = w.x; l.z = w.z; return (l.y = height(w.x, w.z));
   }

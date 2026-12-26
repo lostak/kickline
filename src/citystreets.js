@@ -12,7 +12,8 @@ import { pick } from './carkinds.js';
 import { makeBlocker } from './canopy.js';
 import { pocketSpots } from './pocketspots.js';
 import { cityLots, bays } from './lots.js';
-import { dressStreets, dressSolids } from './dressing.js';
+import { KIT, corners, dressStreets, dressSolids } from './dressing.js';
+import { courtyards } from './courtyards.js';
 import { frontYards } from './gardens.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
@@ -113,7 +114,11 @@ export function createCity() {
     cars.push(c); extra.push(polyFeature(carFootprint(c), c.h, 'car'));
   }
 
-  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails] });
+  // and what people have put on it: tables, a playground, a basketball court (courtyards.js)
+  const yards = courtyards({ parcels: lots.parcels, buildings: blocks.near, roads, spots, pockets, trees, size: SIZE, keep: dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 + 0.9 })) }), stood = dressSolids(yards); dressing.push(...yards); extra.push(...stood.features);
+  for (const q of yards) if (q.t === 'chips' || q.t === 'grow') { const C = corners(q), X = C.map((p) => p.x), Z = C.map((p) => p.z), m = 0.3; lots.bare(Math.min(...X) + m, Math.max(...X) - m, Math.min(...Z) + m, Math.max(...Z) - m); }      // (no blades through them)
+
+  const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails, ...stood.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);

@@ -3,6 +3,7 @@
 // enough to make out are drawn. The colours are in the corners: the caller brings the material (the buildings' trim).
 import * as THREE from '../vendor/three.module.min.js';
 import { stoopParts, porchParts, PORCH, KIT } from './dressing.js';
+import { COURT } from './courtyards.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
@@ -66,10 +67,33 @@ function pen(T, q, ground) {
   };
   // leaves alone, for a clipped hedge: near you they grow out of the plain box
   const leaf = (x, y, z, r, k) => { const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]); };
-  return { box, drum, ring, bar, shrub, tuft, face, leaf, skin };
+  // a square pole from a to b, any way it likes; its ends stay open
+  const strut = (a, b, w, col, w2 = w) => {
+    const d = a.map((v, i) => b[i] - v), l = Math.hypot(...d) || 1, D = d.map((v) => v / l), cross = (p, r) => [p[1] * r[2] - p[2] * r[1], p[2] * r[0] - p[0] * r[2], p[0] * r[1] - p[1] * r[0]], unit = (p) => { const n = Math.hypot(...p) || 1; return p.map((v) => v / n); };
+    const U = unit(cross(Math.abs(D[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], D)), W = cross(D, U), P = (o, i, k, h) => o.map((v, c) => v + (U[c] * i + W[c] * k) * h / 2);
+    for (const [i, k, j, m, n] of [[1, -1, 1, 1, U], [1, 1, -1, 1, W], [-1, 1, -1, -1, U.map((v) => -v)], [-1, -1, 1, -1, W.map((v) => -v)]]) face([P(a, i, k, w), P(a, j, m, w), P(b, j, m, w2), P(b, i, k, w2)], n, shade(col, 0.86 + 0.14 * Math.abs(n[1])));
+  };
+  return { box, drum, ring, bar, shrub, tuft, face, leaf, skin, strut };
 }
 
 const PALE = [0.62, 0.61, 0.57];
+// what hangs in a shelter's case, on both sides: a sun over hills, a board on a ramp or a cup of coffee, in three colours
+const POSTERS = [[[0.62, 0.3, 0.03], [0.36, 0.05, 0.03], [0.75, 0.68, 0.5]], [[0.03, 0.17, 0.24], [0.62, 0.33, 0.03], [0.7, 0.7, 0.66]], [[0.45, 0.4, 0.32], [0.12, 0.05, 0.03], [0.6, 0.12, 0.04]]];
+export const posterOf = (q) => Math.floor(((((q.k || 0) * 13 + (q.x || 0) * 0.37 + (q.z || 0) * 0.71) % 1) + 1) % 1 * POSTERS.length);      // each stop has its own
+function poster(P, q) {
+  const n = posterOf(q), [back, dark, light] = POSTERS[n];
+  for (const s of [1, -1]) {
+    const X = (d) => -1.62 + s * (0.031 + d * 0.002), at = (L, d, c) => P.face(L.map(([u, y]) => [X(d), 0.36 + y * 1.7, -s * u * 0.25]), [s, 0, 0], c), R = (u0, y0, u1, y1, d, c) => at([[u0, y0], [u1, y0], [u1, y1], [u0, y1]], d, c);
+    const disc = (u, y, r, d, c) => at(Array.from({ length: 12 }, (_, i) => [u + Math.cos(i * 0.5236) * r, y + Math.sin(i * 0.5236) * r * 0.147]), d, c);
+    const land = (L, y0, d, c) => { for (let i = 1; i < L.length; i++) at([[L[i - 1][0], y0], [L[i][0], y0], L[i], L[i - 1]], d, c); };       // hills: strips up from a line, for a face has to bulge
+    R(-1, 0, 1, 1, 0, back);
+    if (n === 0) { disc(0.1, 0.62, 0.55, 1, light); land([[-1, 0.36], [-0.5, 0.5], [-0.1, 0.4], [0.45, 0.56], [1, 0.42]], 0.18, 2, dark); }
+    else if (n === 1) { land([[-1, 0.25], [0, 0.29], [0.6, 0.42], [1, 0.62]], 0.2, 1, light); at([[-0.55, 0.6], [0.5, 0.72], [0.47, 0.755], [-0.58, 0.635]], 2, dark); disc(-0.28, 0.595, 0.1, 3, light); disc(0.32, 0.665, 0.1, 3, light); }
+    else { at([[-0.45, 0.28], [0.35, 0.28], [0.5, 0.56], [-0.6, 0.56]], 1, light); R(-0.75, 0.24, 0.65, 0.265, 1, dark); for (const u of [-0.3, 0, 0.3]) at([[u - 0.05, 0.6], [u + 0.03, 0.6], [u + 0.1, 0.72], [u + 0.02, 0.72]], 1, light); }
+    R(-0.8, 0.07, 0.8, 0.12, 3, light); R(-0.5, 0.86, 0.5, 0.92, 3, n === 1 ? dark : light);
+  }
+}
+
 const DRAW = {
   // front doors and yards (gardens.js)
   stoop(P, k, q) {
@@ -178,16 +202,76 @@ const DRAW = {
       P.box(S[0] - 0.02, 0.8, z, 0.22, 0.05, 0.1, IRON); P.bar([H[0], 0.8], [H[0] - 0.03, 0.96], 0.03, IRON, z); P.box(H[0] - 0.02, 0.95, z, 0.05, 0.03, 0.34, IRON); }
   },
   news(P, k) { const n = k < 0.4 ? 2 : 3; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * 0.42, c = pick(PAPER, k * 7 + i * 0.29); P.box(x, 0, 0, 0.07, 0.38, 0.2, IRON); P.box(x, 0.34, 0, 0.39, 0.72, 0.36, c); P.face([[x - 0.15, 0.62, 0.184], [x + 0.15, 0.62, 0.184], [x + 0.15, 0.98, 0.184], [x - 0.15, 0.98, 0.184]], [0, 0, 1], [0.03, 0.035, 0.04]); P.face([[x - 0.12, 0.64, 0.188], [x + 0.12, 0.64, 0.188], [x + 0.12, 0.84, 0.188], [x - 0.12, 0.84, 0.188]], [0, 0, 1], [0.5, 0.49, 0.45]); } },
+  // ---- behind the buildings (courtyards.js)
+  picnic(P, k) {
+    const c = k < 0.7 ? [0.27, 0.16, 0.085] : [0.3, 0.3, 0.28], wood = (i) => c.map((v) => v * (0.82 + 0.34 * ((k * 17 * (i + 1)) % 1)));
+    for (let i = 0; i < 5; i++) P.box(0, 0.7, -0.304 + i * 0.152, 1.8, 0.04, 0.138, wood(i), { under: true });
+    for (const s of [-1, 1]) { for (let i = 0; i < 2; i++) P.box(0, 0.4, s * (0.565 + i * 0.13), 1.8, 0.04, 0.12, wood(6 + i + s), { under: true }); P.box(s * 0.62, 0.33, 0, 0.05, 0.08, 1.46, c); for (const e of [-1, 1]) P.strut([s * 0.62, 0.02, e * 0.6], [s * 0.62, 0.7, e * 0.22], 0.075, c); }
+  },
+  // boards round good earth: rows of green things, some in flower, some up a stake
+  grow(P, k) {
+    const c = k < 0.6 ? WOOD : [0.2, 0.17, 0.14]; for (const s of [-1, 1]) { P.box(0, 0, s * 0.52, 2.4, 0.42, 0.06, c); P.box(s * 1.17, 0, 0, 0.06, 0.42, 0.98, c); } P.face([[-1.14, 0.35, 0.49], [1.14, 0.35, 0.49], [1.14, 0.35, -0.49], [-1.14, 0.35, -0.49]], [0, 1, 0], SOIL);
+    const tall = (k * 7) % 1 < 0.35, bloom = (k * 11) % 1 < 0.5 ? pick(BLOOM, k * 31) : pick(FRUIT, k * 23); for (let i = 0; i < 5; i++) for (const s of [-1, 1]) { const h = (k * 41 * (i * 2 + s + 2)) % 1; if (h < 0.12) continue; const x = -0.92 + i * 0.46, z = s * 0.24; P.tuft(x, 0.34, z, 0.13 + 0.07 * h, h, h > 0.45 ? bloom : null); if (tall && s < 0) { P.strut([x, 0.3, z], [x, 1.25, z], 0.022, WOOD); P.tuft(x, 0.66, z, 0.12, h, bloom); } }
+  },
+  // a steel box with pockets for the truck's forks and two lids falling to the front
+  dumpster(P, k) {
+    const c = pick([[0.03, 0.1, 0.05], [0.025, 0.06, 0.16], [0.13, 0.12, 0.11], [0.16, 0.06, 0.02]], k * 9.7), D = c.map((v) => v * 0.7), lid = [0.025, 0.026, 0.028];
+    P.box(0, 0.1, 0, 1.8, 1.0, 1.0, c); for (const s of [-1, 1]) { P.box(s * 0.94, 0.62, 0, 0.09, 0.16, 0.8, D, { under: true }); for (const e of [-1, 1]) P.box(s * 0.75, 0, e * 0.36, 0.08, 0.12, 0.14, IRON); P.box(s * 0.455, 1.1, 0, 0.88, 0.05, 1.08, lid, { tilt: -0.1, under: true }); }
+    for (const x of [-0.9, -0.45, 0, 0.45, 0.9]) P.box(x, 0.1, 0.5, 0.05, 1.0, 0.05, D); P.box(0, 1.02, 0.52, 1.86, 0.07, 0.07, D, { under: true }); P.face([[-0.3, 0.45, 0.53], [0.02, 0.45, 0.53], [0.02, 0.7, 0.53], [-0.3, 0.7, 0.53]], [0, 0, 1], [0.5, 0.42, 0.05]);
+  },
+  // an A at each end, a beam, two seats on chains (one of them never quite still)
+  swings(P, k) {
+    const c = pick(PAPER, k * 7.3), top = 2.18, seat = [0.03, 0.03, 0.035]; for (const s of [-1, 1]) { for (const e of [-1, 1]) P.strut([s * 1.79, 0.015, e * 0.86], [s * 1.79, top, 0], 0.07, c); P.box(s * 1.79, 0.8, 0, 0.05, 0.05, 1.08, c, { under: true }); }
+    P.box(0, top - 0.03, 0, 3.66, 0.08, 0.08, c, { under: true }); for (const s of [-1, 1]) { const x = s * 0.72, lean = s > 0 ? 0.28 * (k - 0.5) : 0, y = 0.48; for (const e of [-1, 1]) P.strut([x + e * 0.21, top, 0], [x + e * 0.21, y, lean], 0.016, STEEL); P.box(x, y - 0.03, lean, 0.46, 0.035, 0.2, seat, { under: true }); }
+  },
+  // a tower with a roof, a ladder up its back and a slide down its front
+  slide(P, k) {
+    const a = pick(PAPER, k * 7.3), b = pick(PAPER, k * 7.3 + 0.41), z0 = -2, z1 = -0.8, m = -1.4, S = { x: 0.3, y0: 1.15, y1: 0.24, z1: 1.8 };
+    for (const x of [-0.55, 0.55]) for (const z of [z0 + 0.05, z1 - 0.05]) P.box(x, 0, z, 0.09, 1.95, 0.09, a); P.box(0, 1.08, m, 1.2, 0.07, 1.2, [0.2, 0.2, 0.21], { under: true });
+    for (const x of [-0.56, 0.56]) { P.box(x, 1.2, m, 0.04, 0.5, 1.02, b, { under: true }); P.box(x, 0, m, 0.03, 0.5, 1.02, b); }
+    const R = 0.78, h = 2.0, tip = [0, 2.5, m]; for (const [p, q2, n] of [[[-R, h, m + R], [R, h, m + R], [0, 0.84, 0.54]], [[R, h, m + R], [R, h, m - R], [0.54, 0.84, 0]], [[R, h, m - R], [-R, h, m - R], [0, 0.84, -0.54]], [[-R, h, m - R], [-R, h, m + R], [-0.54, 0.84, 0]]]) { P.face([p, q2, tip], n, b); P.face([q2, p, tip], n.map((v) => -v), b.map((v) => v * 0.5)); }
+    for (const x of [-0.24, 0.24]) P.strut([x, 0.01, z0 - 0.3], [x, 1.3, z0], 0.05, a); for (let i = 1; i < 5; i++) P.box(0, i * 0.23, z0 - 0.3 + i * 0.053, 0.5, 0.035, 0.05, a, { under: true });
+    // the slide: its bed, two lips, a level bit at the end
+    const n = Math.hypot(S.y0 - S.y1, S.z1 - z1), N = [0, (S.z1 - z1) / n, (S.y0 - S.y1) / n]; P.face([[-S.x, S.y1, S.z1], [S.x, S.y1, S.z1], [S.x, S.y0, z1], [-S.x, S.y0, z1]], N, [0.46, 0.47, 0.49]); P.face([[-S.x, S.y0 - 0.05, z1], [S.x, S.y0 - 0.05, z1], [S.x, S.y1 - 0.05, S.z1], [-S.x, S.y1 - 0.05, S.z1]], N.map((v) => -v), [0.16, 0.16, 0.17]);
+    P.face([[-S.x, S.y1 - 0.05, S.z1], [S.x, S.y1 - 0.05, S.z1], [S.x, S.y1, S.z1], [-S.x, S.y1, S.z1]], [0, 0, 1], b); for (const s of [-1, 1]) { P.strut([s * (S.x + 0.03), S.y0 + 0.06, z1], [s * (S.x + 0.03), S.y1 + 0.06, S.z1], 0.1, b); P.box(s * 0.26, 0, S.z1 - 0.25, 0.06, S.y1 + 0.02, 0.06, a); }
+  },
+  // the post, an arm, the board with its square, the ring and the net
+  hoop(P, k) {
+    const zb = COURT.ring - 0.35 - 0.38, zr = COURT.ring - 0.35, red = [0.55, 0.09, 0.015], w = [0.68, 0.68, 0.66]; P.box(0, 0, 0, 0.15, 3.1, 0.15, k < 0.5 ? STEEL : IRON); P.strut([0, 2.6, 0.05], [0, 3.35, zb - 0.02], 0.09, IRON); P.box(0, 3.3, zb / 2, 0.1, 0.09, zb, IRON, { under: true });
+    P.box(0, 2.9, zb, 1.8, 1.07, 0.045, w, { under: true }); const line = (x0, y0, x1, y1, c) => P.face([[x0, y0, zb + 0.026], [x1, y0, zb + 0.026], [x1, y1, zb + 0.026], [x0, y1, zb + 0.026]], [0, 0, 1], c);
+    for (const [x0, y0, x1, y1] of [[-0.3, 3.05, -0.25, 3.5], [0.25, 3.05, 0.3, 3.5], [-0.25, 3.45, 0.25, 3.5], [-0.9, 2.9, 0.9, 2.95], [-0.9, 3.92, 0.9, 3.97], [-0.9, 2.95, -0.85, 3.92], [0.85, 2.95, 0.9, 3.92]]) line(x0, y0, x1, y1, red);
+    P.box(0, 3.0, zb + 0.08, 0.14, 0.08, 0.14, red, { under: true }); const n = 10, at = (i, r, y) => [Math.cos(i / n * 6.2832) * r, y, zr + Math.sin(i / n * 6.2832) * r]; for (let i = 0; i < n; i++) { P.strut(at(i, 0.235, 3.05), at(i + 1, 0.235, 3.05), 0.026, red); for (const e of [-1, 1]) P.strut(at(i, 0.225, 3.04), at(i + e, 0.13, 2.62), 0.011, w); }
+  },
+  // half a court painted on the ground, its end line at -z
+  court(P, k, q) {
+    const [out, inn] = pick([[[0.05, 0.13, 0.1], [0.06, 0.1, 0.24]], [[0.3, 0.075, 0.045], [0.07, 0.17, 0.11]], [[0.08, 0.085, 0.095], [0.085, 0.09, 0.1]], [[0.06, 0.1, 0.22], [0.36, 0.17, 0.045]]], k * 5.3), W = q.w / 2, D = q.d / 2, w = [0.6, 0.6, 0.57], L = COURT.line, y0 = 0.02;
+    const flat = (x0, z0, x1, z1, c, y) => P.face([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], [0, 1, 0], c), E = -D + 0.35, zr = E + COURT.ring, X = W - 0.35, F = D - 0.35, K = COURT.key[0] / 2, KD = E + COURT.key[1];
+    flat(-W, -D, W, D, out, y0); flat(-K, E, K, KD, inn, y0 + 0.006); const y = y0 + 0.012; flat(-X, E, X, E + L, w, y); flat(-X, F - L, X, F, w, y); for (const s of [-1, 1]) { flat(Math.min(s * X, s * (X - L)), E + L, Math.max(s * X, s * (X - L)), F - L, w, y); flat(Math.min(s * K, s * (K - L)), E + L, Math.max(s * K, s * (K - L)), KD, w, y); }
+    flat(-K, KD - L, K, KD, w, y); const arc = (cz, r, a0, a1, n) => { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * i / n, b = a0 + (a1 - a0) * (i + 1) / n, p = (t, u) => [Math.sin(t) * u, y, cz + Math.cos(t) * u]; P.face([p(a, r), p(b, r), p(b, r - L), p(a, r - L)], [0, 1, 0], w); } };
+    arc(KD, 1.8, -Math.PI / 2, Math.PI / 2, 14); const R = COURT.arc, side = X - 0.35, t = Math.asin(Math.min(1, side / R)), foot = zr + Math.cos(t) * R; arc(zr, R, -t, t, 26); for (const s of [-1, 1]) flat(Math.min(s * side, s * (side - L)), E + L, Math.max(s * side, s * (side - L)), foot, w, y);
+  },
+  // wood chips under the playground, in a frame of timbers
+  chips(P, k, q) {
+    const W = q.w / 2, D = q.d / 2, c = [0.2, 0.125, 0.07], n = 7, m = 5; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const x0 = -W + i * q.w / n, z0 = -D + j * q.d / m, s = 0.86 + 0.28 * ((k * 97 * (i * 5 + j + 1)) % 1); P.face([[x0, 0.025, z0 + q.d / m], [x0 + q.w / n, 0.025, z0 + q.d / m], [x0 + q.w / n, 0.025, z0], [x0, 0.025, z0]], [0, 1, 0], c.map((v) => v * s)); }
+    for (const s of [-1, 1]) { P.box(0, 0, s * (D - 0.05), q.w, 0.07, 0.1, WOOD); P.box(s * (W - 0.05), 0, 0, 0.1, 0.07, q.d - 0.2, WOOD); }
+  },
   // a pole with the sign: a bus from the side, white on blue
   busstop(P) {
     const blue = [0.012, 0.07, 0.3], white = [0.7, 0.7, 0.68]; P.box(0, 0, 0, 0.06, 2.75, 0.06, STEEL); P.box(0, 2.1, 0.32, 0.03, 0.62, 0.5, blue); P.box(0, 1.15, 0, 0.05, 0.42, 0.24, white);
     for (const s of [-1, 1]) { const f = (z0, y0, z1, y1, c, o = 0.019) => P.face(s > 0 ? [[o, y0, z1], [o, y0, z0], [o, y1, z0], [o, y1, z1]] : [[-o, y0, z0], [-o, y0, z1], [-o, y1, z1], [-o, y1, z0]], [s, 0, 0], c); f(0.13, 2.33, 0.51, 2.6, white); f(0.16, 2.44, 0.48, 2.55, blue, 0.022); for (const z of [0.22, 0.42]) f(z - 0.035, 2.28, z + 0.035, 2.35, white, 0.021); f(0.13, 2.16, 0.51, 2.2, white); }
   },
-  // glass at the back and one end, a flat roof, a bench inside. Open to the street (+z)
-  shelter(P) {
-    const glass = [0.2, 0.25, 0.28], IR = IRON; for (const x of [-1.62, 1.62]) for (const z of [-0.34, 0.34]) P.box(x, 0, z, 0.07, 2.3, 0.07, IR); P.box(0, 2.3, 0.05, 3.5, 0.1, 1.0, IR, { under: true }); P.box(0, 2.16, 0.37, 3.24, 0.14, 0.04, [0.012, 0.07, 0.3]);
-    for (const x of [-0.81, 0.81]) P.box(x, 0.28, -0.36, 1.54, 1.86, 0.02, glass); P.box(0, 0.12, -0.36, 0.05, 2.1, 0.05, IR); P.box(-1.62, 0.28, 0, 0.02, 1.86, 0.6, [0.55, 0.52, 0.46]); P.box(-1.605, 0.5, 0, 0.02, 1.45, 0.46, [0.36, 0.06, 0.05]);
-    P.box(0.3, 0.42, -0.14, 2.0, 0.05, 0.34, WOOD, { under: true }); for (const x of [-0.5, 1.1]) P.box(x, 0, -0.14, 0.06, 0.42, 0.28, IR);
+  // Clear glass at the back: you look through it, so what is drawn is what you see of real glass: its frame, and the
+  // printed band at the height of your chest that keeps people from walking into it. A poster case at one end, a flat
+  // roof with a pale ceiling and a lamp along it, a bench inside. Open to the street (+z)
+  shelter(P, k, q) {
+    const M = [0.16, 0.17, 0.18], roof = [0.07, 0.075, 0.08], pale = [0.6, 0.61, 0.6], frost = [0.5, 0.56, 0.57], blue = [0.012, 0.07, 0.3], B = -0.36;
+    for (const x of [-1.62, 1.62]) for (const z of [-0.34, 0.34]) P.box(x, 0, z, 0.07, 2.3, 0.07, M);
+    P.box(0, 2.3, 0.05, 3.5, 0.1, 1.0, roof); P.face([[-1.75, 2.299, -0.45], [1.75, 2.299, -0.45], [1.75, 2.299, 0.55], [-1.75, 2.299, 0.55]], [0, -1, 0], pale);
+    P.box(0, 2.255, 0.02, 2.6, 0.044, 0.09, [0.9, 0.88, 0.8], { under: true }); P.box(0, 2.16, 0.37, 3.24, 0.14, 0.04, blue, { under: true });
+    P.box(0, 0.12, B, 0.05, 2.18, 0.05, M); for (const y of [0.24, 2.1]) P.box(0, y, B, 3.17, 0.045, 0.045, M, { under: true });
+    for (const s of [-1, 1]) for (let i = 0; i < 9; i++) for (const [y, h] of [[1.02, 0.1], [1.16, 0.035]]) { const x = s * (0.12 + i * 0.165), z = B + 0.006; for (const o of [1, -1]) P.face(o > 0 ? [[x - 0.055, y, z], [x + 0.055, y, z], [x + 0.055, y + h, z], [x - 0.055, y + h, z]] : [[x + 0.055, y, z - 0.012], [x - 0.055, y, z - 0.012], [x - 0.055, y + h, z - 0.012], [x + 0.055, y + h, z - 0.012]], [0, 0, o], frost); }
+    P.box(-1.62, 0.28, 0, 0.06, 1.86, 0.6, M, { under: true }); poster(P, q);
+    P.box(0.3, 0.42, -0.14, 2.0, 0.05, 0.34, WOOD, { under: true }); for (const x of [-0.5, 1.1]) P.box(x, 0, -0.14, 0.06, 0.42, 0.28, M);
   },
   mail(P) { const c = [0.012, 0.045, 0.16]; for (const x of [-0.22, 0.22]) for (const z of [-0.16, 0.16]) P.box(x, 0, z, 0.06, 0.16, 0.06, c); P.box(0, 0.14, 0, 0.55, 0.88, 0.42, c); for (let i = 0; i < 5; i++) { const a = Math.PI * i / 5, b = Math.PI * (i + 1) / 5, p = (t, x) => [x, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; P.face([p(a, -0.275), p(a, 0.275), p(b, 0.275), p(b, -0.275)], [0, Math.sin((a + b) / 2), Math.cos((a + b) / 2)], c.map((v) => v * 1.15)); }
     for (const s of [-1, 1]) P.face(Array.from({ length: 6 }, (_, i) => { const t = Math.PI * (s > 0 ? 5 - i : i) / 5; return [s * 0.275, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; }), [s, 0, 0], c); P.face([[-0.19, 0.98, 0.216], [0.19, 0.98, 0.216], [0.19, 1.05, 0.216], [-0.19, 1.05, 0.216]], [0, 0, 1], [0.4, 0.41, 0.42]); },
@@ -205,11 +289,14 @@ export function dressTiles(items, ground = () => 0, part = 0, of = 1) {
 }
 
 // (plain meshes in place: cells.js leaves out the squares too far away to make out, their shadows stay in the cache)
+// What lies flat on the ground is a mesh of its own that throws no shadow: it would throw it on itself, in stripes.
+const LIES = new Set(['court', 'chips']);
 export function dressMeshes(items, ground, mat, part, of, bushes = null) {
-  return dressTiles(items, ground, part, of).map(({ T }) => {
+  const lies = items.filter((q) => LIES.has(q.t)), make = (list, throws) => dressTiles(list, ground, part, of).map(({ T }) => {
     if (bushes) bushes.push(...T.bushes);
     const n = T.nor, nor = new Int8Array(n.length / 3 * 4); for (let i = 0, j = 0; i < n.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(n[i + c] * 127);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);
-    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.name = 'dressing'; return m;
+    const m = new THREE.Mesh(g, mat); m.castShadow = throws; m.receiveShadow = true; m.name = 'dressing'; return m;
   });
+  return lies.length ? [...make(items.filter((q) => !LIES.has(q.t)), true), ...make(lies, false)] : make(items, true);
 }

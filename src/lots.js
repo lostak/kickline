@@ -63,13 +63,16 @@ function fronts(buildings, roads) {
 // { px: RGBA bytes, n, half, cell }: how much of each cell is lawn, car park, courtyard
 export function cityLots({ size, roads = [], buildings = [], spots = [], pockets = [], trees = [] }, { cell = 0.5 } = {}) {
   const list = parcels({ size, trees, buildings, spots: [...spots, ...pockets], roads });
-  const n = Math.ceil((size + 6) * 2 / cell / 4) * 4, half = n * cell / 2, px = new Uint8Array(n * n * 4);
+  const n = Math.ceil((size + 6) * 2 / cell / 4) * 4, half = n * cell / 2, px = new Uint8Array(n * n * 4), all = new Uint32Array(px.buffer);
   // a rectangle of one kind over whatever was there; edge cells keep the part it doesn't cover
   const paint = (x0, x1, z0, z1, ch) => {
     const a0 = (x0 + half) / cell, a1 = (x1 + half) / cell, b0 = (z0 + half) / cell, b1 = (z1 + half) / cell;
+    // (the cells it covers whole, a row at a stroke: nearly all of them)
+    const i0 = Math.max(0, Math.ceil(a0)), i1 = Math.min(n, Math.floor(a1)), full = ch < 0 ? 0 : 255 << (ch * 8);
     for (let j = Math.max(0, Math.floor(b0)); j < Math.min(n, Math.ceil(b1)); j++) {
-      const cz = Math.min(j + 1, b1) - Math.max(j, b0);
+      const cz = Math.min(j + 1, b1) - Math.max(j, b0), whole = cz === 1 && i1 > i0; if (whole) all.fill(full, j * n + i0, j * n + i1);
       for (let i = Math.max(0, Math.floor(a0)); i < Math.min(n, Math.ceil(a1)); i++) {
+        if (whole && i === i0) { i = i1 - 1; continue; }
         const c = cz * (Math.min(i + 1, a1) - Math.max(i, a0)), o = (j * n + i) * 4;
         for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] * (1 - c) + (k === ch ? 255 * c : 0));
       }
@@ -86,7 +89,8 @@ export function cityLots({ size, roads = [], buildings = [], spots = [], pockets
   for (const { bounds: b } of spots) paint(b[0] - SPOT_EDGE, b[1] + SPOT_EDGE, b[2] - SPOT_EDGE, b[3] + SPOT_EDGE, -1);
   for (const { bounds: b } of pockets) paint(b[0] - 0.6, b[1] + 0.6, b[2] - 0.6, b[3] + 0.6, -1);
   for (const q of roadRects(roads, SIDEWALK_W)) paint(...q, -1);
-  const plan = { px, n, half, cell, parcels: list };
+  // bare(x0, x1, z0, z1): no lawn there after all
+  const plan = { px, n, half, cell, parcels: list, bare: (...q) => paint(...q, -1) };
   for (const t of trees) if (kindAt(plan, t.x, t.z) !== 'lawn') paint(t.x - WELL, t.x + WELL, t.z - WELL, t.z + WELL, 0);
   return plan;
 }
