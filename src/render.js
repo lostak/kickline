@@ -1809,7 +1809,7 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a

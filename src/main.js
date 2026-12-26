@@ -44,6 +44,7 @@ import { Crew, parseJoin } from './crew.js';
 import { parsePartyHash } from './net/party.js';
 import { Birds, birdMax, BIRDS } from './birds.js';
 import { footNet, pavement, People, bump } from './people.js';
+import { Hangout, HANG } from './hangout.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
@@ -1103,7 +1104,7 @@ let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false
 const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
 // The story's own bus (story/storybus.js) is one of the cars while it is there. Under way it has the street to itself; parked,
 // or with street life off, it is one more car, or the only one.
-let coach = null, clear = false;
+let coach = null, clear = false, hang = null;
 function driveCars(dt, inp) {
   const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads && geo.roads.length);
   coach = story && story.on ? story.bus(dt) : null;
@@ -1147,7 +1148,12 @@ function driveCars(dt, inp) {
 // Draw the street, and what happens between it and you
 function meetStreet(dt, inp, C, F) {
   if (coach && !C.includes(coach)) C = [coach, ...C];
-  scene.drawPeople(F);
+  // and those who sit, or shoot hoops (hangout.js); by the clock, so it is the same in everybody's game
+  if (folk && !folk.early && settings.traffic !== false) {
+    const L = level, geo = L.geo || L.town; if (!hang || hang.level !== L || hang.items !== geo.dressing) { hang = new Hangout(geo.dressing, { ground: L.world.base ? (x, z) => L.world.base(x, z) : undefined, quality: settings.quality }); hang.level = L; hang.items = geo.dressing; }
+    hang.step(dt, { t: Date.now() / 1000, at: scene.camera.position, riders: [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z }], rain: scene.weather ? scene.weather.rain : 0 }); F = F.concat(hang.list);
+  }
+  scene.drawPeople(F, hang ? hang.balls : []);
   scene.drawTraffic(C);
   sound.cars(loudness(C, s.pos));
   horn -= dt;
@@ -1192,11 +1198,11 @@ function birdTick(dt) {
   for (const F of birds.step(dt, s.pos, who)) { const d = Math.hypot(F.x - s.pos.x, F.z - s.pos.z); if (d < 26) sound.flutter(1 - d / 26); }
 }
 function startFolk(L, geo) {
-  if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high); return; }
+  if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high + HANG.most.high); return; }
   const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
   const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
   folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos, ...waiting(geo) });
-  scene.setPeople(FOLK.high);
+  scene.setPeople(FOLK.high + HANG.most.high);
 }
 // Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)
 function bumpFolk(dt, F) {
