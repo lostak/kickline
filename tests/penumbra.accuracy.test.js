@@ -45,3 +45,11 @@ test('blades and leaves take three\'s own shadow, with the same width, and nothi
   const { plainShadows } = await import('../src/penumbra.js'), T = await import('../vendor/three.module.min.js'), out = plainShadows('a\n#include <shadowmap_pars_fragment>\nb');
   assert.ok(!out.includes('shadowRadius < 0.0') && out.includes('abs( shadowRadius ) * texelSize') && out.startsWith('a\n') && out.endsWith('\nb')); assert.ok(T.ShaderChunk.shadowmap_pars_fragment.includes('shadowRadius < 0.0'), 'the walls keep the soft one');
 });
+
+test('blades and leaves take one look in the disc three takes five in, and walls turned away from the sun take none', async () => {
+  const { facing, oneLook, plainShadows } = await import('../src/penumbra.js'), { afterSun, skin, lightThrough } = await import('../src/sss.js'), T = await import('../vendor/three.module.min.js'), looks = (s) => { const i = s.indexOf('float getShadow( sampler2DShadow'), a = s.indexOf('vec2 texelSize', i); return s.slice(a, s.indexOf('return mix', a)).split('texture( shadowMap').length - 1; };
+  const own = T.ShaderChunk.shadowmap_pars_fragment, out = plainShadows('#include <shadowmap_pars_fragment>'); assert.equal(looks(own), 5); assert.equal(looks(out), 1); assert.throws(() => oneLook('x')); assert.throws(() => facing('x'));
+  const L = T.ShaderChunk.lights_fragment_begin; assert.equal(L.split('directLight.direction ) > K_BACK').length, 2); assert.ok(L.indexOf('#define K_BACK 0.0') < L.indexOf('> K_BACK') && L.includes('#ifdef USE_CLEARCOAT\n#define K_BACK - 1.1'));
+  // (light goes round into skin: it still asks behind the edge. A leaf lit from behind asks for itself)
+  assert.ok(afterSun(skin('1.0')).startsWith('#define K_BACK - 1.1')); const leaf = lightThrough({ thin: '0.9', tint: 'vec3(1.0)' }); assert.ok(leaf.includes('getShadow') && !afterSun(leaf).startsWith('#define K_BACK - 1.1'));
+});

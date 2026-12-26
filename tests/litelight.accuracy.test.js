@@ -14,19 +14,10 @@ test('the short sum is three\'s table: within a hundredth of the light on anythi
 });
 
 test('lacquer, cloth and the like keep three\'s own, and three\'s table stays where there is a picture of the sky', () => {
-  for (const k of ['CLEARCOAT', 'SHEEN', 'IRIDESCENCE', 'ANISOTROPY', 'RETROREFLECTION', 'DIFFUSE_ROUGHNESS']) assert.ok(LITE.includes(`!defined( USE_${k} )`));
-  const strip = (s) => { let o = '', i = 0; for (;;) { const a = [`#if ${LITE}`, `#if !defined( USE_ENVMAP ) && ${LITE}`].map((q) => s.indexOf(q, i)).filter((q) => q >= 0).sort((p, q) => p - q)[0]; if (a == null) return o + s.slice(i); o += s.slice(i, a); i = s.indexOf('#else', a) + 5; } }, all = (s) => s.replace(/#endif/g, '').replace(/\s+/g, '');
+  assert.match(LITE, /^!defined\( USE_ENVMAP \)/); for (const k of ['CLEARCOAT', 'SHEEN', 'IRIDESCENCE', 'ANISOTROPY', 'RETROREFLECTION', 'DIFFUSE_ROUGHNESS']) assert.ok(LITE.includes(`!defined( USE_${k} )`));
+  const strip = (s) => { let o = '', i = 0; for (;;) { const a = s.indexOf(`#if ${LITE}`, i); if (a < 0) return o + s.slice(i); o += s.slice(i, a); i = s.indexOf('#else', a) + 5; } }, all = (s) => s.replace(/#endif/g, '').replace(/\s+/g, '');
   for (const [k, f] of [['lights_physical_pars_fragment', liteMaterials], ['lights_fragment_begin', liteLights]]) { assert.equal(THREE.ShaderChunk[k], f(was[k])); assert.equal(all(strip(THREE.ShaderChunk[k])), all(was[k]), `${k}: the other half is three's own`); }
   assert.match(THREE.ShaderChunk.lights_fragment_begin, /#if !defined\( USE_ENVMAP \)[^\n]*\n[^\n]*\n#else\nmaterial\.dfg = texture2D\( dfgLUT/);
-});
-
-test('light from the sky\'s picture: the same as three\'s for wood and for metal', () => {
-  const PI = Math.PI, multi = ([a, b], F, f90) => { const one = F.map((v) => v * a + f90 * b), Ems = 1 - a - b, more = F.map((v, i) => { const avg = v + (1 - v) * 0.047619; return one[i] * avg / (1 - Ems * avg) * Ems; }); return [one, more]; };
-  for (const metal of [0, 1]) for (const r of [0.2, 0.5, 0.9]) for (const v of [0.3, 0.8]) {
-    const dfg = table(r, v), col = [0.7, 0.5, 0.3], dielectric = [0.04, 0.04, 0.04], rad = [0.6, 0.7, 0.9], irr = [1.1, 1.2, 1.4], own = col.map((c) => c * (1 - metal)), blended = metal ? col : dielectric;
-    const [sd, md] = multi(dfg, dielectric, 1), [sm, mm] = multi(dfg, col, 1), S = metal ? sm : sd, M = metal ? mm : md, three = [0, 1, 2].map((i) => rad[i] * S[i] + M[i] * irr[i] / PI + own[i] * (1 - sd[i] - md[i]) * irr[i] / PI);
-    const [o, m] = multi(dfg, blended, 1), ours = [0, 1, 2].map((i) => rad[i] * o[i] + m[i] * irr[i] / PI + own[i] * (1 - 0.04 * dfg[0] - dfg[1]) * irr[i] / PI); three.forEach((t, i) => assert.ok(Math.abs(t - ours[i]) < 0.012 * t + 1e-9, `${metal} ${r} ${v}: ${t} / ${ours[i]}`));
-  }
 });
 
 test('the light straight from the sun is worked out as three does', () => {

@@ -14,7 +14,7 @@ test('a square is drawn with enough blades for its nearest corner, and with no l
   for (const k of Q) for (let d = 0; d < GRASS[k].reach; d += 0.2) { const q = GRASS[k], s = standing(d, q), i = layerOf(d, q); assert.ok(GRASS.LAYERS[i] >= s, `${k} ${d}: ${GRASS.LAYERS[i]} for ${s}`); if (i < GRASS.LAYERS.length - 1) assert.ok(GRASS.LAYERS[i + 1] < s, `${k} ${d}: too many`); }
 });
 test('squares: those with lawn in them, all those in view and near enough, none behind you', () => {
-  const lawn = (x, z) => (x > 0 && x < 30 && z > 0 && z < 30 ? 1 : 0), all = grassy(lawn, 60); assert.equal(all.size, 100, 'a lawn of 30 m by 30 m is 10 squares by 10');
+  const lawn = (x, z) => (x > 0 && x < 30 && z > 0 && z < 30 ? 1 : 0), all = grassy(lawn, 60); assert.equal(all.size, (30 / P) ** 2, 'a lawn of 30 m by 30 m');
   const eye = { x: 15, y: 1.6, z: 1 }, q = GRASS.high, got = squares(all, eye, { x: 0, z: 1 }, 0.7, q).flat(), has = new Set(got.map(([x, z]) => `${x},${z}`)); assert.equal(has.size, got.length, 'none twice');
   for (let x = 0.2; x < 30; x += 0.7) for (let z = 1.5; z < 30; z += 0.7) { const d = Math.hypot(x - eye.x, z - eye.z), a = Math.abs(Math.atan2(x - eye.x, z - eye.z)); if (d < q.reach - 0.01 && a < 0.69) assert.ok(has.has(`${Math.floor(x / P) * P},${Math.floor(z / P) * P}`), `${x},${z} is missing`); }
   assert.equal(squares(all, { x: 15, y: 1.6, z: -40 }, { x: 0, z: 1 }, 0.7, q).flat().length, 0, 'too far'); assert.equal(squares(all, { x: 15, y: 1.6, z: 36 }, { x: 0, z: 1 }, 0.7, q).flat().length, 0, 'behind you');
@@ -23,7 +23,10 @@ test('squares: those with lawn in them, all those in view and near enough, none 
 test('the blades: the same every time, inside their square, spread evenly however few are left', () => {
   const n = GRASS.high.blades, a = bunch(n), b = bunch(n); assert.deepEqual(a.root, b.root); assert.deepEqual(a.blade, b.blade); assert.equal(a.idx.length, n * 9); assert.deepEqual([...a.plain.subarray(3, 6)], [5, 6, 9], 'the plain ones: from the foot to the tip'); assert.ok(n * 5 < 65536, 'numbers of 16 bits reach every corner');
   for (let i = 0; i < n; i++) { const [x, z, k] = a.root.subarray(i * 20, i * 20 + 3); assert.ok(x >= 0 && x < 1 && z >= 0 && z < 1); assert.ok(Math.abs(k - i / n) < 1e-6, 'sorted by who goes first'); }
-  for (const share of GRASS.LAYERS) { const m = Math.floor(n * share), box = new Array(16).fill(0); for (let i = 0; i < m; i++) box[Math.floor(a.root[i * 20] * 4) * 4 + Math.floor(a.root[i * 20 + 1] * 4)]++; for (const c of box) assert.ok(c > m / 16 * 0.55 && c < m / 16 * 1.5, `${share}: ${c} of ${m / 16}`); }
+  for (const share of GRASS.LAYERS) { const m = Math.floor(n * share), box = new Array(16).fill(0); for (let i = 0; i < m; i++) box[Math.floor(a.root[i * 20] * 4) * 4 + Math.floor(a.root[i * 20 + 1] * 4)]++; for (const c of box) assert.ok(c > m / 16 * 0.55 - 1 && c < m / 16 * 1.5 + 1, `${share}: ${c} of ${m / 16}`); }
+});
+test('few blades are worked out for nothing: of those sent to be drawn most stand', () => {
+  for (const k of Q) { const q = GRASS[k], all = { has: () => true }, out = squares(all, { x: 0.7, y: 1.6, z: 0.4 }, { x: 0, z: 1 }, 0.9, q); let sent = 0, stands = 0; out.forEach((l, i) => { for (const [x, z] of l) { sent += GRASS.LAYERS[i]; for (let a = 0.25; a < P; a += 0.5) for (let b = 0.25; b < P; b += 0.5) stands += standing(Math.hypot(x + a - 0.7, z + b - 0.4), q) / (P * 2) ** 2; } }); assert.ok(stands / sent > 0.55, `${k}: ${stands / sent}`); assert.ok(Math.abs(q.blades / P ** 2 - { high: 161, medium: 111, low: 66.7 }[k]) < 0.5, 'as many a square metre as ever'); }
 });
 test('a picture from above: green is lawn, roofs and roads are not, specks and what is built on are left out', () => {
   const n = 40, px = new Uint8Array(n * n * 4), keep = new Uint8Array(n * n).fill(1), put = (i, j, c) => px.set([...c, 255], (j * n + i) * 4);

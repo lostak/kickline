@@ -47,8 +47,8 @@ try {
   await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 60000 });
   const ps = await k(() => window.__kickline.folk.folk.map((w) => [w.x, w.z, w.phase]));
   await page.waitForFunction((was) => window.__kickline.folk.folk.filter((w, i) => Math.hypot(w.x - was[i][0], w.z - was[i][1]) > 1 && w.phase !== was[i][2]).length >= 4, ps, { timeout: 60000 });
-  const crowd = await k(() => { const v = window.__kickline.scene.people; return { meshes: v.root.children.length, n: v.mesh.count, folk: window.__kickline.folk.folk.length }; });
-  assert.ok(crowd.meshes === 2 && crowd.n === crowd.folk && crowd.folk <= 12, JSON.stringify(crowd));
+  const crowd = await k(() => { const S = window.__kickline.scene, v = S.people; v.lay(); const n = v.mesh.count; v.cull(S.camera); return { meshes: v.root.children.length, n, seen: v.mesh.count, folk: window.__kickline.folk.folk.length }; });
+  assert.ok(crowd.meshes === 2 && crowd.n === crowd.folk && crowd.seen <= crowd.n && crowd.folk <= 12, JSON.stringify(crowd));
   // roll right into one: they shout and jump back, you lose your speed but stay on the board
   // (aimed at one of them at a time: the one picked may step off the curb or round a corner just then)
   let hit = false;

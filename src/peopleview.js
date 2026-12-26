@@ -132,6 +132,7 @@ export function brollyGeometry() {
   const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); return g;
 }
 export const FAR = 35, HOP = 0.15;              // m
+const VIEW = new THREE.Matrix4(), OUT = new THREE.Matrix4(), EDGES = new THREE.Frustum(), ROUND = new THREE.Sphere(new THREE.Vector3(), 1.6);
 export class PeopleView {
   constructor({ max, low = false }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'people';
@@ -157,19 +158,24 @@ export class PeopleView {
   }
   // from: where it is seen from. Somebody far off gets the ground under their feet looked up every HOP metres, not every frame
   update(folk, height, from = null, rain = 0) {
-    const wet = rain > 0.1; if (wet && !this.brolly) this.addBrollies(); let up = 0;
-    const n = Math.min(this.max, folk.length), { m, c } = this; let dressed = false;
-    for (let i = 0; i < n; i++) {
-      const w = folk[i], s = w.scale, y = this.ground(i, w, height, from), bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
+    this.wet = rain > 0.1; if (this.wet && !this.brolly) this.addBrollies(); this.folk = folk; const n = Math.min(this.max, folk.length); for (let i = 0; i < n; i++) this.ground(i, folk[i], height, from); this.feet.length = n; if (!this.seen) this.lay();
+  }
+  /** Before each frame: only who is in the picture is drawn (a body is two thousand triangles). A little more than that: the rest of a step, a hat, a long shadow's start */
+  cull(camera) { this.seen = true; if (this.folk) { VIEW.multiplyMatrices(camera.projectionMatrix, OUT.copy(camera.matrixWorld).invert()); this.lay(EDGES.setFromProjectionMatrix(VIEW)); } }
+  lay(edges = null) {
+    const { m, c, folk } = this; let up = 0, n = 0, dressed = false;
+    for (let k = 0; k < this.feet.length; k++) {
+      const w = folk[k], s = w.scale, y = this.feet[k].y, bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
+      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND)) continue; } const i = n++;
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       this.mesh.setMatrixAt(i, m);
-      const own = wet && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
+      const own = this.wet && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
       m.set(0.75, 0, 0, w.x, 0, 1, 0, y + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
       this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0));
-      if (this.who[i] !== w) { this.who[i] = w; dressed = true; for (const k in this.wear) { c.setStyle(w.look[k]); this.wear[k].setXYZ(i, c.r, c.g, c.b); } }
+      if (this.who[i] !== w) { this.who[i] = w; dressed = true; for (const q in this.wear) { c.setStyle(w.look[q]); this.wear[q].setXYZ(i, c.r, c.g, c.b); } }
     }
-    this.mesh.count = this.shade.count = n; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = true;
-    if (dressed) for (const k in this.wear) this.wear[k].needsUpdate = true;
+    this.mesh.count = this.shade.count = n; this.mesh.visible = this.shade.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = n > 0;
+    if (dressed) for (const q in this.wear) this.wear[q].needsUpdate = true;
     if (this.brolly) { this.brolly.count = up; this.brolly.visible = up > 0; if (up) this.brolly.instanceMatrix.needsUpdate = this.brolly.instanceColor.needsUpdate = true; }
   }
   // (made the first time it rains)

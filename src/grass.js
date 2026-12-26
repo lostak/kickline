@@ -11,13 +11,13 @@ import { afterSun, lightThrough } from './sss.js';
 import { plainShadows } from './penumbra.js';
 
 export const GRASS = {
-  PATCH: 3,                                       // m: one square of it
-  high: { blades: 1450, reach: 24, full: 3.2 },      // blades in a square; m: where the last ones are, up to where all of them stand
-  medium: { blades: 1000, reach: 15, full: 2.8 },
-  low: { blades: 600, reach: 11, full: 2.5 },
+  PATCH: 2,                                       // m: one square of it (small ones: blades that are too far off are not even looked at)
+  high: { blades: 644, reach: 24, full: 3.2 },      // blades in a square; m: where the last ones are, up to where all of them stand
+  medium: { blades: 444, reach: 15, full: 2.8 },
+  low: { blades: 267, reach: 11, full: 2.5 },
   THIN: 1.7,                                      // how fast they thin out: (full / distance) to this power
   TALL: [0.05, 0.135], WIDE: 0.0085, MAX_WIDE: 3.6,   // m, m (half a blade), times wider at most where they are few
-  LAYERS: [1, 0.68, 0.46, 0.3, 0.18, 0.1],       // a square is drawn with all its blades, or only the first so many of them
+  LAYERS: [1, 0.8, 0.62, 0.48, 0.36, 0.26, 0.17, 0.1],       // a square is drawn with all its blades, or only the first so many of them
   PLAIN: 2,                                       // from this layer on a blade is one triangle, not three: nobody sees it bend from there
   MASK: 1024, HEIGHT: 256,
 };
@@ -31,7 +31,7 @@ export function layerOf(d, q) { const s = standing(d, q); let k = 0; while (k < 
 /** Which squares there are any grass in. at(x, z): 0..1; half: how far the map goes. A Set of "i:j", i the square's x / PATCH */
 export function grassy(at, half) {
   const P = GRASS.PATCH, n = Math.ceil(half / P), out = new Set();
-  for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) { let any = false; for (let a = 0.25; a < 3 && !any; a += 0.5) for (let b = 0.25; b < 3; b += 0.5) if (at((i * P) + a, (j * P) + b) > 0.5) { any = true; break; } if (any) out.add(i * 4096 + j); }
+  for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) { let any = false; for (let a = 0.25; a < P && !any; a += 0.5) for (let b = 0.25; b < P; b += 0.5) if (at((i * P) + a, (j * P) + b) > 0.5) { any = true; break; } if (any) out.add(i * 4096 + j); }
   return out;
 }
 /** The squares to draw: { layer: [[x, z], ...] }, from the eye at (x, y, z) looking along (dx, dz) (a unit vector) with half the view `half` wide (radians) */

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { erode, rain, RAIN } from '../src/erosion.js';
 import { MADE_LAND, madeLand, lieOf, noise, ridges } from '../src/madeland.js';
+import { CLIP, patches } from '../src/clipmap.js';
 import { landOf, horizon, HILLS } from '../src/hills.js';
 import { MESAS } from '../src/desertview.js';
 import { TOWN, farAt, landAt } from '../src/hilltown.js';
@@ -54,9 +55,9 @@ test('Fogline: hills round the bay, open sea at its mouth, the town as it was, a
   const level = landAt(0, 0), base = (x, z) => farAt(x, z) - level, M = MADE_LAND.fogline; assert.ok(Math.abs(M.sea - (level - TOWN.water)) < 0.7, `the sea is ${level - TOWN.water} m down`);
   assert.ok(M.r0 >= TOWN.far - 20 && M.r0 > 3 * TOWN.radius, 'it begins where the town leaves off'); const L = lieOf(land('fogline'), base, M.sea); for (const [x, z] of [[0, 0], [100, 60], [-150, -120]]) assert.ok(Math.abs(L.at(x, z) - base(x, z)) < 3, `${L.at(x, z)} where the town has ${base(x, z)}`);
   assert.ok(L.at(-9000, 450) <= -M.sea + 1, 'the mouth of the bay is sea'); let high = 0; for (let a = 0.5; a < 2.6; a += 0.05) high = Math.max(high, L.at(9000 * Math.cos(a), 9000 * Math.sin(a))); assert.ok(high > 300, `${high.toFixed(0)} m behind the bay`);
-  const { out } = run(horizon(L, { ...M, quality: 'low', water: true })); let wet = 0; for (let k = 0; k < out.idx.length; k += 3) if ([0, 1, 2].every((q) => { const p = 3 * out.idx[k + q], d = Math.hypot(out.pos[p], out.pos[p + 2]); return out.pos[p + 1] + d * d / (2 * HILLS.ROUND) < -M.sea + 0.9; })) wet++; assert.equal(wet, 0);
+  const { out } = run(horizon(L, { ...M, quality: 'low', water: true })), W = CLIP.N, side = (out.S.n - 1) / W, o = out.S.half + CLIP.SPARE; let wet = 0, dry = 0; out.seen.forEach((v, k) => { if (!v) return; const c = out.S.cells[Math.floor(k / side / side)], a = k % side, b = Math.floor(k / side) % side; let any = false; for (let j = 0; j <= W; j++) for (let i = 0; i <= W; i++) if (L.at((a * W + i - o) * c, (b * W + j - o) * c) > -M.sea + 0.9) any = true; if (any) dry++; else wet++; }); assert.equal(wet, 0); assert.ok(dry > 100);
 });
 test('every made place gets its horizon, never more triangles than a few dozen thousand, and no piece of work holds up a frame', () => {
   for (const key of Object.keys(MADE_LAND)) { const M = MADE_LAND[key], a = run(madeLand(key, 2)), base = key === 'dryfork' ? dryFar : key === 'fogline' ? (x, z) => farAt(x, z) - landAt(0, 0) : null, b = run(horizon(lieOf(landOf(a.out), base, M.sea || 0), { ...M, dry: !!M.strata, water: !!M.sea, quality: 'low', lat: 38, month: 6 }));
-    assert.ok(b.out && b.out.idx.length / 3 > 1500 && b.out.idx.length / 3 < 45000, `${key}: ${b.out && b.out.idx.length / 3} triangles`); assert.ok(b.out.pos.every(Number.isFinite) && b.out.col.every((v) => v >= 0 && v <= 1)); assert.ok(a.n > 30, `${key} in ${a.n} bits`); }
+    const P = patches(b.out.S, b.out.seen, 20, 30), t = P.length * 2 * CLIP.N * CLIP.N; assert.ok(t > 1500 && t < 45000, `${key}: ${t} triangles`); assert.ok(a.n > 30 && b.n > 100, `${key} in ${a.n} and ${b.n} bits`); }
 });

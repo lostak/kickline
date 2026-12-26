@@ -18,6 +18,7 @@ jobs:
           - { name: tutorial, q: '', spot: '', extra: '', gpu: swangle_indirect, feat: '' }
           - { name: tutorial-medium, q: medium, spot: '', extra: '', gpu: swangle_indirect, feat: '' }
           - { name: titan-high, q: high, spot: titan-mega, extra: '', gpu: swangle_indirect, feat: '' }
+          - { name: desert, q: low, spot: dryfork, extra: '', gpu: swangle_indirect, feat: '' }
           - { name: crash, q: '', spot: '', extra: '', gpu: swangle_indirect, feat: '' }
           - { name: story, q: medium, spot: story, extra: '', gpu: swangle_indirect, feat: '' }
     runs-on: ubuntu-latest

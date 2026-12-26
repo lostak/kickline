@@ -2,6 +2,7 @@
 // cross, how they get out of a skater's way, and a walk whose feet don't slide.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
 import { readFileSync } from 'node:fs';
 import { footNet, pavement, People, personLook, bump, footAt, shoeTip, LANE, STRIDE, THIGH, SHIN, CARRY, HEEL_IN, TOE_OFF, LOOKS } from '../src/people.js';
 import { PeopleView, personGeometry, kindOf, ELBOW, HEAD } from '../src/peopleview.js';
@@ -129,4 +130,15 @@ test('on Medium and High somebody has a face, a haircut, elbows, and only what i
   // who somebody is stays what it was for a game from before the haircuts
   const l = personLook(7, 3); assert.deepEqual(personLook(7, 3), l); const many = Array.from({ length: 300 }, (_, i) => personLook(9, i).look), share = (f) => many.filter(f).length / 300;
   for (const c of [0, 1, 2]) near(share((q) => q.cut === c), 1 / 3, 0.1); near(share((q) => q.cap), 0.18, 0.07); near(share((q) => q.bag), 0.22, 0.07);
+});
+
+test('only who is in the picture is drawn, each still themselves, and nobody you can see is missing', () => {
+  const P = new People(footNet(cross(), { R: 190 }), { count: 40, seed: 5 }), V = new PeopleView({ max: 40 }), c = new THREE.PerspectiveCamera(65, 2.2, 0.1, 2000), v = new THREE.Vector3(), col = new THREE.Color(); let drawn = 0, all = 0;
+  for (let i = 0; i < 48; i++) {
+    const yaw = i * 0.7, e = P.folk[i % 40]; c.position.set(e.x + 9 * Math.sin(i), 3, e.z + 9 * Math.cos(i)); c.lookAt(c.position.x + Math.sin(yaw), 2.8, c.position.z + Math.cos(yaw)); c.updateMatrixWorld(true); V.update(P.folk, () => 1.5, c.position); V.cull(c);
+    const m = V.mesh.instanceMatrix.array, there = new Set(); for (let k = 0; k < V.mesh.count; k++) { const w = P.folk.find((q) => Math.abs(q.x - m[k * 16 + 12]) < 1e-3 && Math.abs(q.z - m[k * 16 + 14]) < 1e-3); assert.ok(w && !there.has(w)); there.add(w); col.setStyle(w.look.top); near(V.wear.top.array[k * 3], col.r, 1e-5); near(V.walk.array[k * 4], w.phase, 1e-5); }
+    for (const w of P.folk) for (const h of [0, 0.9, 1.8]) for (const a of [-0.4, 0, 0.4]) { v.set(w.x + a, 1.5 + h, w.z + a).project(c); if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) assert.ok(there.has(w), 'somebody is missing'); }
+    drawn += V.mesh.count; all += P.folk.length;
+  }
+  assert.ok(drawn < all * 0.45, `${drawn} of ${all}`);
 });

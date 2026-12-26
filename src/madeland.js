@@ -19,7 +19,7 @@ const buttes = (x, z) => { let h = 0; for (const m of MESAS) { const t = inside(
 
 export const MADE_LAND = {
   // squares of heights, as in hills.js: half the square (m), points across, what is there before the rain, how much of it, and what is too hard for it
-  dryfork: { r0: 400, haze: 0, band: 0.008, low: [0.42, 0.235, 0.115], rock: [0.33, 0.16, 0.09], strata: 1, near: 1700, squares: [
+  dryfork: { r0: 400, haze: 0, band: 0.008, low: [0.42, 0.235, 0.115], rock: [0.33, 0.16, 0.09], strata: 1, squares: [
     { R: 1500, n: 257, seed: 31, h: buttes, hard: (h) => (h < 0.5 ? 1 : h > 60 ? 0.55 : 0.1), drops: 0.7, crumble: 1, slope: 2.6 },
     { R: 24000, n: 257, seed: 77, h: (x, z) => { const d = Math.hypot(x, z); return (130 + 1500 * ridges(x / 7600, z / 7600, 41)) * smooth(5200, 15000, d + 2600 * (noise(x / 5000, z / 5000, 9) - 0.5)); }, drops: 0.7, crumble: 1, slope: 0.9 }] },
   // (the mouth of the bay is open sea: x below 0, beyond the bridge)
@@ -37,7 +37,7 @@ export function landSpec(id) {
 }
 
 /** The new land on top of what a made place knows of its own (base(x, z), m against the park), which stands `sea` m above the water */
-export const lieOf = (flat, base, sea) => (base ? { ...flat, sea: flat.sea + sea, at: (x, z) => { const near = Math.max(base(x, z), -sea), k = 1 - smooth(1600, 3200, Math.hypot(x, z)); return near * k + (sea ? -sea * (1 - k) : 0) + flat.at(x, z); } } : flat);
+export const lieOf = (flat, base, sea) => (base ? { ...flat, step: Math.min(flat.step, 40), sea: flat.sea + sea, at: (x, z) => { const near = Math.max(base(x, z), -sea), k = 1 - smooth(1600, 3200, Math.hypot(x, z)); return near * k + (sea ? -sea * (1 - k) : 0) + flat.at(x, z); } } : flat);
 
 /** The grids of one of them, for hills.js landOf, a bit at a time. fine: 1, or 2 for half the points each way (Low) */
 export function* madeLand(key, fine = 1) {
