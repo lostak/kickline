@@ -212,6 +212,7 @@ export function busMaterials() {
 const PANES = `#include <color_fragment>
       float kGl = vColor.b > vColor.r * 1.7 && vColor.b < 0.05 ? 1.0 : 0.0;
       #ifdef USE_FOG
+      if (kGl > 0.5 && vPane.z > 2.5 && min(abs(vPane.x + 0.1), 0.86 - 0.45 * vPane.y - vPane.x) < 0.05) kGl = 0.0;      // (a post between two windows, or at the front of them)
       if (kGl > 0.5) {
         float kDay = 0.16;
         if (vPane.z > 0.5) {
@@ -223,7 +224,7 @@ const PANES = `#include <color_fragment>
       }
       #endif`;
 export function paneOn(sh) {
-  sh.vertexShader = 'attribute vec3 aPane;\nvarying vec3 vPane;\n' + sh.vertexShader.replace('vec3 transformed = position + aPos', 'vPane = aPane; vec3 transformed = position + aPos');
+  sh.vertexShader = 'attribute vec3 aPane;\nvarying vec3 vPane;\n' + sh.vertexShader.replace('vec3 transformed = position + aPos', 'vPane = aPane; if (aPane.z > 2.5) vPane.x += (aPos.z * kA + bPos.z * kB + cPos.z * kC) * 3.68; vec3 transformed = position + aPos');
   sh.fragmentShader = 'varying vec3 vPane;\n' + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);');
 }
 export function carMaterial(mat, range, trim = false) {

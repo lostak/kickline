@@ -73,7 +73,7 @@ import { FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadShape, pineShape, b
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -347,8 +347,22 @@ function mergeParts(parts) {
 export function carGeometry(low = false) {
   const make = low ? carBoxes : plainCar, g = make(PLAIN.sedan), away = (a, from) => new THREE.BufferAttribute(a.map((v, i) => v - from[i]), 3);
   for (const [kind, names] of Object.entries(CAR_MOVES)) { const k = make(PLAIN[kind]); for (const part of ['body', 'dark']) ['position', 'normal'].forEach((q, i) => g[part].setAttribute(names[i], away(k[part].attributes[q].array, g[part].attributes[q].array))); }
+  g.dark.setAttribute('aPane', plainPanes(g.dark.attributes, PLAIN.sedan, low));
   for (const part of ['body', 'dark']) indexed(g[part]);
   return g;
+}
+// What the good car's windows know of themselves (carview.js PANES), for the plain one's: m from the middle of the pane, how far up it, 2: two seats
+// behind it, 3: and posts painted on it (Low, where posts of their own cost too much). Its glass is what comes first in the dark part, a face at a time.
+function plainPanes({ position: p, color: c }, K, low) {
+  const out = new Float32Array(p.count * 3), [lo, hi, f, b] = K.cab; let n = 0; while (n < p.count && Math.abs(c.getX(n) - c.getX(0)) + Math.abs(c.getZ(n) - c.getZ(0)) < 1e-6) n++;
+  for (let i = 0; i < n; i += 6) { const flat = [...Array(6).keys()].every((k) => Math.abs(p.getY(i + k) - p.getY(i)) < 1e-6); if (flat) continue; let across = false; for (let k = 1; k < 6; k++) if (Math.sign(p.getX(i + k)) !== Math.sign(p.getX(i))) across = true; for (let k = 0; k < 6; k++) out.set([across ? p.getX(i + k) * 1.82 : (p.getZ(i + k) - (f + b) / 2) * 3.68, (p.getY(i + k) - lo) / (hi - lo), low && !across ? 3 : 2], (i + k) * 3); }
+  return new THREE.BufferAttribute(out, 3);
+}
+// the posts between its windows, in the body's color: at the front, in the middle and at the back of each side
+function posts(K, w, wide) {
+  const [lo, hi, f, b, tf, tb] = K.cab, pos = []; for (const s of [-1, 1]) for (const [t0, t1] of [[-0.01, 0.07], [0.47, 0.53], [0.9, 1.01]]) {
+    const at = (t, up) => [s * ((w / 2) * (up ? wide : 1) + 0.006), up ? hi : lo, up ? tf + (tb - tf) * t : f + (b - f) * t], q = [at(t0, 0), at(t1, 0), at(t1, 1), at(t0, 1)]; for (const i of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) pos.push(...q[i]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
 }
 // Each kind in the unit car. wheel: how high its middle, and half of its height; arch: what it turns in; sill, tail and
 // nose: the outline under it, up the back and over the front (z, y); cab: the glass, from y to y, front and back at its
@@ -402,9 +416,11 @@ function plainCar(K) {
   }
   const shell = new THREE.BufferGeometry();
   shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  shell.computeVertexNormals();
+  // (smooth where the real car bends, sharp where it folds)
+  const size = [1.82, 1.5, 4.6], soft = softNormals(Float32Array.from(pos, (v, i) => v * size[i % 3])); for (let i = 0; i < soft.length; i += 3) { const v = [0, 1, 2].map((c) => soft[i + c] * size[c]), l = Math.hypot(...v) || 1; for (let c = 0; c < 3; c++) soft[i + c] = v[c] / l; }
+  shell.setAttribute('normal', new THREE.BufferAttribute(soft, 3));
   const roof = new THREE.BoxGeometry(0.76, 0.03, K.roof[0] - K.roof[1]).translate(0, 0.982, (K.roof[0] + K.roof[1]) / 2);
-  const body = mergeParts([shell, roof, vanSides(K)]);
+  const body = mergeParts([shell, roof, vanSides(K), posts(K, 0.82, 0.92)]);
   // glasshouse: wide at the belt, narrower and shorter at the roof (raked windscreen, rear window)
   const parts = [[glassOf(K, 0.82, 0.92), CAR_TRIM.glass], [truckBed(K), CAR_TRIM.bed], [cabSign(K), CAR_TRIM.sign]];
   for (const [wx, wz] of [[-0.42, 0.31], [0.42, 0.31], [-0.42, -0.31], [0.42, -0.31]]) {
