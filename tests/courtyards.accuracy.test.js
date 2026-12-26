@@ -50,7 +50,7 @@ test('a real basketball court: the ring is 3.05 m up, over the arc and the key, 
 });
 
 test('nothing is drawn below the ground or sticks out of what you bump into, and every face looks out', () => {
-  for (const t of NEW) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
+  for (const t of [...NEW, 'bins', 'pallets']) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
     const K = KIT[t], P = dressTiles([{ t, x: 0, z: 0, yaw: 0, k }])[0].T, n = P.idx.length / 3; assert.ok(n < 560, `${t}: ${n} triangles`);
     for (let i = 0; i < P.pos.length; i += 3) { const [x, y, z] = P.pos.slice(i, i + 3); assert.ok(y > -0.001, `${t} ${y} below the ground`); if (y < 1.6) assert.ok(Math.abs(x) <= K.w / 2 + 0.11 && Math.abs(z) <= K.d / 2 + (t === 'slide' ? 0.35 : 0.11), `${t} sticks out: ${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}`); assert.ok(y <= K.h + ({ hoop: 0.5, grow: 0.9 }[t] || 0.25), `${t}: ${y}`); }
     for (let i = 0; i < P.nor.length; i += 3) assert.ok(Math.abs(Math.hypot(...P.nor.slice(i, i + 3)) - 1) < 0.02, `${t}: a normal`);

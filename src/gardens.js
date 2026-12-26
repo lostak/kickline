@@ -23,6 +23,8 @@ export const YARDS = {
 };
 const BACK = 0.3;                  // from the back of the sidewalk to what stands there
 const PIECE = 4, GATE = 0.8;       // the longest piece, and half the way through to the door
+// What stands by the way out at the back: bins on wheels at a house, a dumpster or a pile of pallets and crates at everything else; share of the doors, m from the door's middle to it, from the wall
+export const REAR = { bins: 0.6, dumpster: 0.55, pallets: 0.85, door: 0.98, wall: 0.16, most: 90 };
 export const BED = { share: 0.6, least: 1.8, most: 5.2 };      // of the walls of houses; m
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
@@ -41,17 +43,25 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     return free(L) ? L : null;
   };
   const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d || p.b.id - q.b.id);
-  const planted = [], pads = []; let only = 0;      // (only: houses past `max` that get no more than a path to the door, `walks` of them)
+  const planted = [], pads = [], behind = []; let only = 0;      // (only: houses past `max` that get no more than a path to the door, `walks` of them)
   for (const { b } of list) {
     const full = out.length - only >= max; if (full && only >= walks) break;
-    const look = buildingLook(b, climate); if (look.kind === 'garage' || look.kind === 'office' || look.style === 'industrial' || look.style === 'tower') continue;
-    const at0 = base ? floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, base) : 0, plan = planWalls(b, look, { blank: against(b), street, level: base ? (x, z) => base(x, z) - at0 : null }); if (look.style === 'house' && !full) planted.push({ b, plan });
+    const look = buildingLook(b, climate); if (look.kind === 'garage') continue; const plain = look.kind === 'office' || look.style === 'industrial' || look.style === 'tower'; if (plain && !slabs) continue;
+    const at0 = base ? floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, base) : 0, plan = planWalls(b, look, { blank: against(b), street, level: base ? (x, z) => base(x, z) - at0 : null }); if (look.style === 'house' && !full && !plain) planted.push({ b, plan });
     // a slab outside the way out at the back, unless it is paved there
     const rear = !full && pads.length < slabs && plan.quads.find((q) => q.flags & FLAG.back && q.flags & FLAG.ground && !(q.flags & FLAG.blank));
     if (rear) {
       const l = Math.hypot(rear.c.x - rear.a.x, rear.c.z - rear.a.z), s = (rear.door + 0.5 - rear.u0) * rear.bay / l, D = 0.58, q = { t: 'path', x: rear.a.x + (rear.c.x - rear.a.x) * s + rear.nx * D, z: rear.a.z + (rear.c.z - rear.a.z) * s + rear.nz * D, yaw: Math.atan2(rear.nx, rear.nz), d: 1.1, k: pick(b.id, 93) * 0.5, rear: true };
       if (corners(q).every((p) => Math.abs(g(p.x, p.z) - g(q.x, q.z)) < 0.06)) { const L = clear(q); if (L) { for (const v of L) note(...v); pads.push(q); } }
+      // and beside it, on the side that has the room, what is taken out there
+      const u = pick(b.id, 94), what = look.style === 'house' ? (u < REAR.bins ? 'bins' : '') : u < REAR.dumpster ? 'dumpster' : u < REAR.pallets ? 'pallets' : '';
+      if (what && behind.length < REAR.most) for (const e of pick(b.id, 95) < 0.5 ? [1, -1] : [-1, 1]) {
+        const S = KIT[what], m = s * l + e * (REAR.door + S.w / 2), o = REAR.wall + S.d / 2; if (m - S.w / 2 < 0.3 || m + S.w / 2 > l - 0.3) continue;
+        const v = { t: what, x: rear.a.x + (rear.c.x - rear.a.x) * m / l + rear.nx * o, z: rear.a.z + (rear.c.z - rear.a.z) * m / l + rear.nz * o, yaw: Math.atan2(rear.nx, rear.nz), k: pick(b.id, 96), back: `r${b.id}` };
+        if (!corners(v).every((p) => Math.abs(g(p.x, p.z) - g(v.x, v.z)) < 0.08)) continue; const L = clear(v); if (!L) continue; for (const d of L) note(...d); behind.push(v); break;
+      }
     }
+    if (plain) continue;
     const w = plan.quads.find((q) => { if (!(q.flags & FLAG.door)) return false; const m = (q.door + 0.5 - q.u0) * q.bay, l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z); return m > 1.2 && m < l - 1.2; }); if (!w) continue;
     const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z), tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay, dx = w.a.x + tx * m, dz = w.a.z + tz * m, e = near(dx, dz), yaw = Math.atan2(w.nx, w.nz); if (!e) continue;
     const back = e.d - e.r.hw; if (back > DEEP[1]) continue;
@@ -86,7 +96,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
   }
   // Flower beds and low shrubs along the walls of the houses, whichever side they are on: under the windows, not before a door
   // or where something stands already, and not on a slope that would lift one end of them off the ground
-  out.push(...pads); let n = 0;
+  out.push(...pads, ...behind); let n = 0;
   for (const { b, plan } of planted) for (const [i, e] of plan.edges.entries()) {
     if (n >= beds) return out;
     const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8) continue;

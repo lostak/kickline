@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { frontYards, BED, YARDS } from '../src/gardens.js';
+import { frontYards, BED, REAR, YARDS } from '../src/gardens.js';
 import { KIT, CLEAR, PORCH, corners, dressSolids, stoopParts, porchParts, streetNear } from '../src/dressing.js';
 import { dressTiles } from '../src/dressview.js';
 import { FLAG, STOOP_H, buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide } from '../src/facade.js';
@@ -146,4 +146,21 @@ test('a slab at each back door, level and whole, and no flower bed in front of o
     for (const d of at) for (const q of beds) assert.ok(!inRing({ x: d.x + d.nx * 0.3, z: d.z + d.nz * 0.3 }, corners(q)), `${id}: a bed in front of a back door`);
   }
   assert.ok(slabs > 60 && doors >= slabs, `${slabs} slabs, ${doors} doors`); console.log(slabs, 'slabs', doors, 'doors');
+});
+
+test('beside the way out at the back: bins at a house, a dumpster or pallets at the others; at the wall, on level ground, never in the door or its slab', () => {
+  const all = { bins: 0, dumpster: 0, pallets: 0 }; for (const [id, L] of PLACES) {
+    const street = streetSide(L.roads), against = neighbours(L.buildings.filter((b) => !b.far)), g = L.world.base || (() => 0), mine = L.items.filter((q) => q.back && q.t in all), slabs = L.items.filter((q) => q.rear); assert.ok(mine.length <= REAR.most); assert.equal(new Set(mine.map((q) => q.back)).size, mine.length, 'one to a building');
+    for (const q of mine) {
+      all[q.t]++; const b = L.buildings.find((v) => `r${v.id}` === q.back), look = buildingLook(b, L.climate), y = floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, g); assert.equal(q.t === 'bins', look.style === 'house', `${id}: ${q.t} at a ${look.style}`);
+      const w = planWalls(b, look, { blank: against(b), street, level: (x, z) => g(x, z) - y }).quads.find((e) => e.flags & FLAG.back && e.flags & FLAG.ground), l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z), tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, door = (w.door + 0.5 - w.u0) * w.bay;
+      for (const p of corners(q)) { const m = (p.x - w.a.x) * tx + (p.z - w.a.z) * tz, o = (p.x - w.a.x) * w.nx + (p.z - w.a.z) * w.nz; assert.ok(m > 0.25 && m < l - 0.25 && o > 0.1 && o < REAR.wall + KIT[q.t].d + 0.01, `${id}: ${q.t} ${m} of ${l}, ${o} out`); assert.ok(Math.abs(m - door) > 0.9, `${id}: ${q.t} in the door`); assert.ok(Math.abs(g(p.x, p.z) - g(q.x, q.z)) < 0.08); for (const s of slabs) assert.ok(!inRing(p, corners(s)), `${id}: ${q.t} on a slab`); }
+    }
+  }
+  console.log(JSON.stringify(all)); assert.ok(all.bins > 15 && all.dumpster > 8 && all.pallets > 4, JSON.stringify(all));
+});
+
+test('bins and pallets are solid where they are drawn, and you can jump up on the pallets', () => {
+  const S = dressSolids([{ t: 'pallets', x: 0, z: 0, yaw: 0, k: 0.4 }, { t: 'bins', x: 6, z: 0, yaw: 0, k: 0.4 }]), w = new World([], { size: 40, extra: S.features }), h = (x, z) => +w.height(x, z).toFixed(3);
+  assert.deepEqual([h(-0.55, 0), h(0.6, 0), h(0.14, 0), h(-0.55, 0.7), h(6, 0), h(6.5, 0.2), h(6, 0.5)], [0.72, 0.62, 0, 0, 1.06, 1.06, 0]); assert.ok(S.rails.length > 0, 'an edge to grind');
 });
