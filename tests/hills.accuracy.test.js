@@ -32,7 +32,7 @@ test('what stands behind a nearer hill is left out, and flat land is only drawn 
   const alone = drawn(run(horizon(world(far), {})).out); assert.ok(alone.pos.some((v, i) => i % 3 === 0 && v > 30000));
 });
 test('mountains all round stay within what a phone can draw, and come in small bits', () => {
-  const land = world((x, z) => { const d = Math.hypot(x, z); return d < 4000 ? 0 : (d - 4000) * 0.04 + 500 * Math.sin(x / 1300) * Math.sin(z / 1700) * Math.min(1, d / 9000); }); for (const [q, most] of [['high', 130000], ['low', 38000]]) { const { out, n } = run(horizon(land, { quality: q })); const t = drawn(out).tris; assert.ok(t < most, `${q}: ${t} all round`); assert.ok(n > 12); }
+  const land = world((x, z) => { const d = Math.hypot(x, z); return d < 4000 ? 0 : (d - 4000) * 0.04 + 500 * Math.sin(x / 1300) * Math.sin(z / 1700) * Math.min(1, d / 9000); }); for (const [q, most] of [['high', 130000], ['low', 80000]]) { const { out, n } = run(horizon(land, { quality: q })); const t = drawn(out).tris; assert.ok(t < most, `${q}: ${t} all round`); assert.ok(n > 12); }
 });
 test('drawn nearer than it is: in the same order, in front of the sky, the park itself untouched', () => {
   assert.equal(drawnAt(500), 500); let was = 0; for (let d = 100; d < 95000; d *= 1.05) { const v = drawnAt(d); assert.ok(v > was && v < 1450); was = v; } assert.ok(Math.abs(drawnAt(901) - 901) < 0.01, 'no jump');

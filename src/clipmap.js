@@ -7,7 +7,7 @@
 // Pure numbers and shader text; hills.js draws it. tests/clipmap.accuracy.test.js.
 export const CLIP = {
   N: 8,                                         // cells a side of the patch
-  HALF: { high: 64, medium: 48, low: 32 },      // cells from the middle of a square to its edge
+  HALF: { high: 64, medium: 64, low: 48 },      // cells from the middle of a square to its edge
   SPARE: 32,                                    // cells more in the picture, all round: how far the innermost square can go along with you (then all of them stay)
   SLIDE: 0.25,                                  // the outer share of a square over which it turns into the next (the one inside it may reach three quarters of the way out)
   NEAREST: [12, 28],                            // the innermost cells are at most this share of the way to where the land begins; and the second if the heights are known that closely
