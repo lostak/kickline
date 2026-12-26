@@ -11,6 +11,7 @@ import { SIDEWALK_W } from './streets.js';
 import { wash, washWide, box, wedge } from './world.js';
 import { hash, rect, sheet } from './hilltown.js';
 import { collapse, turns } from './wfc.js';
+import { bigThing, townGreens, onIt } from './towngreens.js';
 
 export const NEW = { n: 13, cell: 46, radius: 298, park: { x: 21, z: 17 }, street: 8, avenue: 13, ditch: { half: 2.6, R: 3.2, D: 4.6 }, far: 1300 };
 /** Which town it is on a day (UTC, so that it changes for everybody at once), counted like the daily session */
@@ -122,7 +123,7 @@ export function townPlan(n) {
   // the squares first: what stands in the open blocks
   const works = Math.floor(r() * 4);      // (one side of town is where the work is)
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const t = at(i, j), x = mid(i), z = mid(j), kind = lost.has(j * N + i) ? 'green' : t.kind; if (!OPEN.has(kind) || Math.hypot(x, z) > R - 36) continue; squares.push({ i, j, x, z, kind });
+    const t = at(i, j), x = mid(i), z = mid(j), kind = lost.has(j * N + i) ? 'green' : t.kind; if (!OPEN.has(kind) || Math.hypot(x, z) > R - 36) continue; const sq = { i, j, x, z, kind }; squares.push(sq);
     if (kind === 'plaza') {
       // ledges, a flat rail, a pad to manual on and two banks, laid out one of four ways
       const turn = Math.floor(r() * 2), Q = (u, v, a, b, h, o = { grind: 'all' }) => { const [cx, cz, sx, sz] = turn ? [x + v, z + u, b, a] : [x + u, z + v, a, b]; boxes.push({ ...box(cx - sx / 2, cx + sx / 2, cz - sz / 2, cz + sz / 2, h, o), y0: 0 }); }, rail = (u, v, l, h) => rails.push({ kind: 'rail', pts: turn ? [[x + v, h, z + u - l / 2], [x + v, h, z + u + l / 2]] : [[x + u - l / 2, h, z + v], [x + u + l / 2, h, z + v]] });
@@ -130,7 +131,7 @@ export function townPlan(n) {
       for (const s of [-1, 1]) { const u = s * 14.5, [x0, x1, z0, z1] = turn ? [x - 4, x + 4, z + u - 1.8, z + u + 1.8] : [x + u - 1.8, x + u + 1.8, z - 4, z + 4]; ramps.push(wedge(x0, x1, z0, z1, turn ? 'z' : 'x', s > 0 ? 0 : 1.1, s > 0 ? 1.1 : 0)); }
       for (const [u, v] of [[-17, -17], [17, -17], [-17, 17], [17, 17]]) trees.push({ x: x + u, z: z + v, g: look.trees[1] });
     } else if (kind === 'tower') put(x - 11 - 3 * r(), x + 11 + 3 * r(), z - 9 - 3 * r(), z + 9 + 3 * r(), 17 + 3.2 * Math.floor(r() * 7), r() < 0.5 ? 'apartments' : 'office', pick(look.shop)); else if (kind === 'cars') put(x - 17, x + 2, z - 17, z - 5, 6 + 2 * r(), 'retail', pick(look.shop));
-    else { paths.push({ hw: 1.5, pts: [{ x: x - 19, z: z - 19 }, { x, z }, { x: x + 19, z: z + 19 }] }, { hw: 1.5, pts: [{ x: x + 19, z: z - 19 }, { x, z }, { x: x - 19, z: z + 19 }] }); for (let k = 0; k < 9; k++) { const a = r() * 6.283, d = 6 + 13 * r(), u = Math.cos(a) * d, v = Math.sin(a) * d; if (Math.abs(Math.abs(u) - Math.abs(v)) > 4) trees.push({ x: x + u, z: z + v, g: pick(look.trees) }); } }
+    else { sq.big = bigThing(sq, squares.filter((q) => q.kind === 'green').length + n); paths.push({ hw: 1.5, pts: [{ x: x - 19, z: z - 19 }, { x, z }, { x: x + 19, z: z + 19 }] }); if (sq.big.what !== 'hoop') paths.push({ hw: 1.5, pts: [{ x: x + 19, z: z - 19 }, { x, z }, { x: x - 19, z: z + 19 }] }); for (let k = 0; k < 9; k++) { const a = r() * 6.283, d = 6 + 13 * r(), u = Math.cos(a) * d, v = Math.sin(a) * d; if (Math.abs(Math.abs(u) - Math.abs(v)) > 4) trees.push({ x: x + u, z: z + v, g: pick(look.trees) }); } }
   }
   // then both sides of every street: shops on Main Street, sheds where the work is, houses
   const sheds = (x, z) => Math.floor(((Math.atan2(z, x) / (2 * Math.PI) + 1) % 1) * 4) === works && Math.hypot(x, z) > 150;
@@ -147,7 +148,9 @@ export function townPlan(n) {
   for (const w of ditches) for (let k = 4; k < w.line.length - 5; k += 9) { const p = w.line[k], q = w.line[k + 1], L = Math.hypot(q.x - p.x, q.z - p.z), nx = -(q.z - p.z) / L, nz = (q.x - p.x) / L, s = r() < 0.5 ? 1 : -1, P = [p, q].map((v) => ({ x: v.x + nx * s * (wide + 1.6), z: v.z + nz * s * (wide + 1.6) })); if (P.every((v) => clear(v.x, v.z, 1) && toRoad(v.x, v.z) > 3)) walls.push({ pts: P, h: 0.45 }); }
   for (const s of segs) if (!s.bridge) { const L = Math.hypot(s.b.x - s.a.x, s.b.z - s.a.z), ex = (s.b.x - s.a.x) / L, ez = (s.b.z - s.a.z) / L; for (let d = 9; d < L - 9; d += 13) for (const k of [-1, 1]) if (r() < 0.62) { const x = s.a.x + ex * d - ez * k * (s.w + 1.1), z = s.a.z + ez * d + ex * k * (s.w + 1.1); if (toDitch(x, z) > 2.2 && segs.every((o) => o === s || Math.min(Math.hypot(o.a.x - x, o.a.z - z), Math.hypot(o.b.x - x, o.b.z - z)) > 8) && !inPark(x, z, 3)) trees.push({ x, z, g: look.trees[s.main ? 0 : 1], street: true }); } }
   for (let k = 0; k < 900 && trees.length < 420; k++) { const x = (r() - 0.5) * 2 * R, z = (r() - 0.5) * 2 * R; if (clear(x, z, 2.4) && toRoad(x, z) > 4 && !trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5)) trees.push({ x, z, g: pick(look.trees) }); }
-  const plan = { n, name, look, grid, roads, bridges, buildings, walls, trees, paths, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
+  // (a playground or a court has its corner of the green to itself)
+  const shade = trees.filter((t) => !squares.some((q) => q.big && onIt(q.big, t.x, t.z, 1.6)));
+  const plan = { n, name, look, grid, roads, bridges, buildings, walls, trees: shade, paths, boxes, rails, ramps, squares, ditches, toDitch, toRoad, wide }; plans.clear(); plans.set(n, plan); return plan;
 }
 
 function elements(plan, frame) {
@@ -193,7 +196,7 @@ export const buildNew = (n) => ({ canvas = null, far = NEW.far, pixels = 2048 } 
   const plan = townPlan(n), L = plan.look, frame = makeFrame(L.lat, L.lon, 0), geo = (p) => frame.toGeo(p.x, p.z), { x, z } = NEW.park, blurb = `Town number ${n}. A new one every day, the same for everybody: ditches, plazas and streets nobody has skated before.`;
   const lvl = assembleLevel({ id: townId(n), name: plan.name, lat: L.lat, lon: L.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: plan.name, lit: 'yes' }, around: elements(plan, frame), terrain: null, lidar: null, radius: NEW.radius, carve: plan.ditches }), { world, spot } = lvl;
   for (const f of [...plan.boxes, ...plan.ramps]) world.add(f); world.addRails(plan.rails); world.addRails(plan.boxes.flatMap((f) => (f.x1 - f.x0 > f.z1 - f.z0 ? [f.z0, f.z1].map((q) => ({ kind: 'ledge', pts: [[f.x0 + 0.08, f.h, q], [f.x1 - 0.08, f.h, q]] })) : [f.x0, f.x1].map((q) => ({ kind: 'ledge', pts: [[q, f.h, f.z0 + 0.08], [q, f.h, f.z1 - 0.08]] })))));
-  world.far = newFar; const dressing = lvl.dress([], plan.paths, plan.squares.map((q) => ({ x: q.x, z: q.z, r: SHARED[q.kind] || 21 }))); spot.kind = 'Town of the day'; spot.blurb = blurb;
+  world.far = newFar; const dressing = lvl.dress([], plan.paths, plan.squares.map((q) => ({ x: q.x, z: q.z, r: SHARED[q.kind] || 21 })), (items) => townGreens(plan, { items, trees: lvl.trees, keep: [...lvl.lamps, ...lvl.cars].map((q) => ({ x: q.x, z: q.z, r: 2.6 })), ok: (x, z) => plan.toDitch(x, z) > 2.2 && Math.abs(world.height(x, z)) < 0.06 })); spot.kind = 'Town of the day'; spot.blurb = blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farHouses(plan, far);
   return {
     ...lvl, trees, signs: [], dressing, name: plan.name, notes: [blurb], imagery: canvas ? paint(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'none', clear: 1.3, course: { plan: () => ditchRace(plan), words: 'along the ditch, under the bridges' },

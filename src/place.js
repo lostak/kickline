@@ -233,7 +233,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   if (bridges.decks.length) { world.ceiling = bridges.ceiling; world.tops = bridges.tops; }
   // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
   // the end. Solid like the rest. Returns the list, for the drawing
-  const dress = (stops = [], paths = [], open = []) => {        // open: squares nobody fences in, { x, z, r }
+  const dress = (stops = [], paths = [], open = [], more = null) => {        // open: squares nobody fences in, { x, z, r }; more(items): what else to put out
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
     const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
     chooseMurals(buildings, { roads: streets.roads, climate, max: 7, reach: RAD - 6, shy: 0.6 });
@@ -248,6 +248,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (paths) items.push(...frontYards({ buildings, roads: streets.roads, cuts: streets.cuts, ok, keep, taken: items, paths, climate, base, reach: RAD - 12, max: RAD < RADIUS ? 90 : 170 }));
     // (only on bare ground: a made town has ramps and ledges about)
     if (paths) items.push(...backYards({ buildings, roads: streets.roads, ok: (x, z) => ok(x, z) && !open.some((q) => Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < q.r) && Math.abs(world.height(x, z) - (base ? base(x, z) : 0)) < 0.06, keep: [...keep, ...cars.map((c) => ({ x: c.x, z: c.z, r: 2.4 }))], taken: items, paths, climate, base, reach: RAD - 20, max: RAD < RADIUS ? 24 : 40 }));
+    if (more) items.push(...more(items));
     // nobody parks at a bus stop
     const poles = items.filter((q) => q.t === 'busstop'), off = cars.filter((c) => inBay(c, poles)); if (off.length) { world.drop(off.map((c) => solidCar.get(c))); cars.splice(0, cars.length, ...cars.filter((c) => !off.includes(c))); }
     const S = dressSolids(items, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) });
