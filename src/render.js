@@ -166,16 +166,20 @@ function asphaltTex() {
 }
 // Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
 // specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
+// Lines, screws and specks are as wide as the pixel they fall in, and as faint as that makes them: sharper, they break into dashes far off
+// and flicker when you move (tests/finelines.accuracy.test.js). kFine: how much of a pixel w wide is within h of a line d away.
 const NOISE_GLSL = NOISE2 + `
+float kFine(float d, float h, float w) { return clamp((h - d) / w + 0.5, 0.0, 1.0) * min(1.0, 2.0 * h / w); }
 vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
   float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
-  float sp = kH(floor(p * 55.0));
+  vec2 px = fwidth(p) + 0.0005;
+  float near = 1.0 - smoothstep(0.008, 0.024, max(px.x, px.y)), sp = near > 0.0 ? kH(floor(p * 55.0)) : 0.5;
   vec3 c = base * (0.86 + 0.22 * m);
-  c -= step(0.965, sp) * 0.10; c += step(0.985, kH(floor(p * 55.0) + 7.0)) * 0.06;
+  c += (step(sp, 0.015) * 0.06 - step(0.965, sp) * 0.10) * near;
   float st = smoothstep(0.55, 0.85, kN(p * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
-  vec2 f = abs(fract(p / 4.0) - 0.5);
-  float j = abs(wn.y) > 0.6 ? smoothstep(0.488, 0.497, max(f.x, f.y)) : 0.0;
+  vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
+  float j = abs(wn.y) > 0.6 ? max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03)) : 0.0;
   return c * (1.0 - j * 0.35);
 }
 // Skatelite / ramp ply: 4x8 ft sheets (1.22 x 2.44 m) with dark seams, screw rows along the seams,
@@ -185,13 +189,14 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
   vec2 sz = vec2(1.22, 2.44);
   vec2 cell = floor(p / sz), f = fract(p / sz);
   vec3 c = vec3(0.215, 0.18, 0.15) * (0.9 + kH(cell) * 0.22);
-  c *= 0.9 + 0.16 * kN(p * vec2(1.5, 14.0) + cell * 3.1);
+  vec2 px = fwidth(p) + 0.004;
+  c *= 0.9 + 0.16 * mix(kN(p * vec2(1.5, 14.0) + cell * 3.1), 0.5, smoothstep(0.03, 0.09, px.y));
   c += vec3(0.05, 0.045, 0.04) * smoothstep(0.45, 0.85, kN(p * 0.55 + 4.0));
   vec2 e = min(f, 1.0 - f) * sz;
-  float seam = 1.0 - smoothstep(0.003, 0.011, min(e.x, e.y));
+  float seam = max(kFine(e.x, 0.007, px.x), kFine(e.y, 0.007, px.y));
   c *= 1.0 - seam * 0.65;
-  float along = e.x < e.y ? p.y : p.x;
-  float screw = (1.0 - smoothstep(0.03, 0.045, min(e.x, e.y))) * (1.0 - smoothstep(0.008, 0.016, abs(fract(along / 0.3) - 0.5) * 0.3));
+  vec2 row = abs(fract(p / 0.3) - 0.5) * 0.3;      // screws every 30 cm, 3 cm in from a seam
+  float screw = max(kFine(abs(e.x - 0.03), 0.012, px.x) * kFine(row.y, 0.012, px.y), kFine(abs(e.y - 0.03), 0.012, px.y) * kFine(row.x, 0.012, px.x));
   c += screw * 0.18;
   return c;
 }
