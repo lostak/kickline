@@ -1,6 +1,8 @@
 // Kickline world: spots built from analytic terrain features.
 // Pure module (no three.js) so physics and tests can share it.
 
+import { isRamp } from './rampshape.js';
+
 const SQ = (x) => x * x;
 
 // ---------- feature builders ----------
@@ -87,12 +89,12 @@ export function poolHeight(f, x, z) {
   const e = -poolSdf(f, x, z);             // distance in from the coping
   if (e < 0) return null;
   const { D, R } = poolDepth(f, x, z);
-  if (D <= R) {
+  if (D <= R + 1e-9) {
     const w = Math.sqrt(R * R - (R - D) ** 2);
     if (e >= w) return -D;
     return -D + R - Math.sqrt(Math.max(0, R * R - (w - e) ** 2));
   }
-  const vert = D - R, ve = 0.12;          // a sliver of over-vertical wall under the coping
+  const vert = D - R, ve = Math.min(0.12, vert);          // a sliver of steep wall under the coping (thinner where it is lower: all 12 cm from the first millimeter of it on was a step in the wall)
   if (e < ve) return -vert * (e / ve);
   const u = e - ve;
   if (u >= R) return -D;
@@ -352,6 +354,15 @@ export class World {
       if (skipBoxes && (f.type === 'box' || f.type === 'poly' || f.street)) continue;     // drawn by their own meshes
       const v = featureHeight(f, x, z); if (v !== null && v > h) h = v;
     }
+    return b + h;
+  }
+
+  // The ground under everything with a mesh of its own: what is dug into it and the odd shapes on it, no boxes and no ramps.
+  under(x, z) {
+    const b = this.base ? this.base(x, z) : 0, c = this.cellAt(x, z); let h = 0;
+    for (const f of c.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
+    for (const f of c.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
+    for (const f of c.pos) { if (f.type === 'box' || f.type === 'poly' || f.street || isRamp(f)) continue; const v = featureHeight(f, x, z); if (v !== null && v > h) h = v; }
     return b + h;
   }
 

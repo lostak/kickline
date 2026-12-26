@@ -2,8 +2,8 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadShape, bushShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
-import { Scene3D, foliageMaterial } from '../src/render.js';
+import { SPRAY_CLEAR, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadShape, bushShape, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { Scene3D, crownGeometry, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
 import { dressTiles, dressMeshes } from '../src/dressview.js';
@@ -36,6 +36,13 @@ test('the shapes: few triangles, leaves out to the crown and not past it, and gr
     assert.ok(leaves > 300); assert.equal(wood > 0, far === ico, 'a leafy tree shows its limbs');
     const half = shape === undefined ? 0 : far === ico ? [0, 0.5] : [0.5, 1]; for (let i = 0; i < n; i++) if (A.aFol.getZ(i) > 0) assert.ok(A.aFol.getX(i) >= half[0] && A.aFol.getX(i) <= half[1], 'its own half of the paint');
   }
+});
+test('no tuft of leaves floats beside a tree, on any tree, and the plain crown stays under them', () => {
+  const far = plain(crownGeometry(0, 3)), A = broadShape(far).attributes, core = far.attributes.position.count, cards = [];
+  for (let i = core; i < A.position.count; i += 6) if (A.aFol.getZ(i) > 0) cards.push({ c: [0, 1, 2].map((k) => A.position.getComponent(i, k)), h: Math.hypot(...[0, 1, 2].map((k) => A.aOff.getComponent(i, k))) / Math.SQRT2 });
+  assert.equal(cards.length, 60);
+  for (let t = 0; t < 300; t++) { const s = formSeed(t * 13.7, t * 7.9), at = cards.map((q) => formed(q.c, s)); at.forEach((p, i) => { const gap = Math.min(...at.map((q, j) => (j === i ? 9 : Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / (cards[i].h + cards[j].h)))); assert.ok(gap < 0.78, `sprig ${i} stands ${gap.toFixed(2)} of the way off (it was 0.87 when they floated)`); }); }
+  for (let i = 0; i < core; i++) { const p = [0, 1, 2].map((k) => A.position.getComponent(i, k)), l = Math.hypot(...p) || 1, by = cards.map((q) => ({ R: Math.hypot(...q.c), a: (p[0] * q.c[0] + p[1] * q.c[1] + p[2] * q.c[2]) / l / Math.hypot(...q.c) })).sort((a, b) => b.a - a.a)[0]; assert.ok(l < by.R - SPRAY_CLEAR + 1e-6, 'a bare lump shows between the leaves'); }
 });
 const forest = (n, R) => Array.from({ length: n }, (_, i) => { const a = i * 2.39996, d = R * Math.sqrt((i + 0.5) / n); return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: 2.2, sp: i % 3 ? 'broad' : 'pine' }; });
 test('from anywhere, after any ride, each tree is drawn once: with leaves near you, plain past that', () => {

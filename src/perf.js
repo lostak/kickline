@@ -12,6 +12,7 @@ export const FIT = {
   WAIT: [60, 300],             // s before a step that failed is tried again (then every 300)
   GRACE: 1.5,                  // s after a start or a pause that count for nothing (things are still loading)
   START: { desk: 3.7e6, touch: 1.2e6 },   // pixels a device we know nothing about starts with
+  CRAWL: 250,                  // ms: frames longer than this, one after the other, are no longer hitches
   FLOOR: 330,                  // never fewer lines than this
   DAYS: 14,                    // how long the device remembers where it settled
 };
@@ -45,20 +46,24 @@ export function startRung(list, { w = 1280, h = 720, touch = false, note = null,
 }
 export class Fit {
   constructor(list = rungs(), at = 0) { this.set(list, at); }
-  set(list, at = 0) { this.list = list; this.at = Math.max(0, Math.min(list.length - 1, at)); this.bad = new Map(); this.t = 0; this.held = 0; this.futile = 0; this.from = null; this.rest(); }
+  set(list, at = 0) { this.list = list; this.at = Math.max(0, Math.min(list.length - 1, at)); this.crawl = 0; this.bad = new Map(); this.t = 0; this.held = 0; this.futile = 0; this.from = null; this.rest(); }
   get rung() { return this.list[this.at]; }
   // a pause, a menu, a park still arriving: start counting afresh
   rest() { this.grace = FIT.GRACE; this.clear(); this.trial = 0; }
   clear() { this.late = 0; this.ema = 16.7; this.slowT = this.easyT = 0; }
   // ms: a drawn frame's length in 60 fps terms (capOf). Returns the new rung when it changes, else null.
   sample(ms, beat = 16.7) {
-    if (!(ms > 0) || ms > 1000) return null;                    // a tab switch
-    const dt = Math.min(ms, 250) / 1000;
+    if (!(ms > 0)) return null;
+    // One frame over a second long is a tab switch, a shorter one a hitch. The next one as long right after it is a device that
+    // needs that for every frame, and it needs help most: Android closes an app whose window waits too long for its drawing.
+    this.crawl = ms > FIT.CRAWL ? this.crawl + 1 : 0; const crawl = this.crawl > 1;
+    if (!crawl && ms > 1000) return null;
+    const dt = Math.min(ms, crawl ? 1000 : FIT.CRAWL) / 1000;
     this.t += dt;
     if (this.grace > 0) { this.grace -= dt; return null; }
     const isLate = ms > beat * FIT.LATE, k = Math.min(0.25, 0.05 * Math.max(1, ms / beat));   // (by time: at 10 fps a frame says more)
     this.late += ((isLate ? 1 : 0) - this.late) * k;
-    this.ema += (Math.min(ms, 250) - this.ema) * k;
+    if (crawl) this.ema = this.ema < FIT.CRAWL ? ms : (this.ema + ms) / 2; else this.ema += (Math.min(ms, FIT.CRAWL) - this.ema) * k;      // (a dozen such frames is all there is to go by)
     this.held = Math.max(0, this.held - dt);
     if (this.trial > 0) {
       this.trial -= dt;

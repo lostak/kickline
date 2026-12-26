@@ -89,7 +89,7 @@ export class Shape {
   constructor() { this.pos = []; this.nor = []; this.fol = []; this.off = []; }
   v(p, n, f, o = [0, 0, 0]) { const l = Math.hypot(...n) || 1; this.pos.push(...p); this.nor.push(n[0] / l, n[1] / l, n[2] / l); this.fol.push(...f); this.off.push(...o); }
   // what the far crown is, `k` as big, behind the leaves
-  core(g, k) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)]; this.v(p.map((c) => c * k), [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c) => c * (1 - k))); } return this; }
+  core(g, size) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)], k = typeof size === 'number' ? size : size(p); this.v(p.map((c) => c * k), [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c) => c * (1 - k))); } return this; }
   tube(a, b, r0, r1, n = 4) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), u = Math.abs(d[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0], x = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], xl = Math.hypot(...x); for (let i = 0; i < 3; i++) x[i] /= xl;
     const y = [(d[1] * x[2] - d[2] * x[1]) / l, (d[2] * x[0] - d[0] * x[2]) / l, (d[0] * x[1] - d[1] * x[0]) / l], N = (k) => { const t = k / n * Math.PI * 2; return [0, 1, 2].map((i) => x[i] * Math.cos(t) + y[i] * Math.sin(t)); }, P = (o, q, r) => o.map((c, i) => c + q[i] * r);
@@ -107,13 +107,21 @@ export class Shape {
 export function plain(g, what = 0) { const n = g.attributes.position.count, f = new Float32Array(n * 3); for (let i = 0; i < n; i++) f[i * 3 + 2] = what; g.setAttribute('aFol', new THREE.BufferAttribute(f, 3)); return g; }
 
 const M = 1.5 / LEAF_PX;
+// CORE: the crown behind the leaves, of its full size at most, and this far under them. A spray: at most this far out against those around it
+export const CORE = 0.68, SPRAY_OUT = 1.06, SPRAY_CLEAR = 0.15;
 export function broadShape(far, cards = 60) {
   const s = new Shape(), r = rng(9), P = far.attributes.position, hit = new THREE.Vector3(), ray = new THREE.Ray(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
-  s.core(far, 0.68);
   // how far out the far crown reaches that way: the leaves sit on it, so the lumps stay
   const reach = (d) => { let best = 0.6; ray.origin.set(0, 0, 0); ray.direction.set(...d); for (let i = 0; i < P.count; i += 3) if (ray.intersectTriangle(A.fromBufferAttribute(P, i), B.fromBufferAttribute(P, i + 1), C.fromBufferAttribute(P, i + 2), false, hit)) best = Math.max(best, hit.length()); return best; };
+  // (a corner of a lump that sticks out alone would carry its spray off into the air: no further than those around it)
+  const ways = Array.from({ length: cards }, (_, k) => { const y = 1 - (k + 0.5) / cards * 1.86, a = k * 2.39996 + r() * 0.25, q = Math.sqrt(1 - y * y); return [Math.cos(a) * q, y, Math.sin(a) * q]; });
+  const out = ways.map((d, k) => reach(d) * (k % 3 ? 0.86 + 0.1 * r() : 0.98 + 0.1 * r()));
+  const near = (d, of, n) => ways.map((e, j) => [d[0] * e[0] + d[1] * e[1] + d[2] * e[2], of[j]]).sort((p, q) => q[0] - p[0]).slice(0, n).map((e) => e[1]).sort((p, q) => p - q);
+  const tied = ways.map((d, k) => Math.min(out[k], near(d, out, 6)[3] * SPRAY_OUT));
+  // the crown behind them keeps under the sprays about each of its corners
+  s.core(far, (p) => { const l = Math.hypot(...p); return Math.min(CORE, (near(p, tied, 3)[0] - SPRAY_CLEAR) / l); });
   for (let k = 0; k < cards; k++) {
-    const y = 1 - (k + 0.5) / cards * 1.86, a = k * 2.39996 + r() * 0.25, q = Math.sqrt(1 - y * y), d = [Math.cos(a) * q, y, Math.sin(a) * q], R = reach(d) * (k % 3 ? 0.86 + 0.1 * r() : 0.98 + 0.1 * r()), c = d.map((v) => v * R);
+    const d = ways[k], R = tied[k], c = d.map((v) => v * R);
     // faces out and somewhat up, turned any way round; a few stand nearly edge-on, for a loose outline
     const f = [d[0] + (r() - 0.5) * 0.7, d[1] * 0.85 + 0.2 + (r() - 0.5) * 0.5, d[2] + (r() - 0.5) * 0.7], l = Math.hypot(...f); for (let i = 0; i < 3; i++) f[i] /= l;
     let x = [f[2], 0, -f[0]]; const xl = Math.hypot(...x) || 1; x = x.map((v) => v / xl); const z = [f[1] * x[2] - f[2] * x[1], f[2] * x[0] - f[0] * x[2], f[0] * x[1] - f[1] * x[0]], t = r() * 6.28, h = (0.31 + 0.08 * r()) * Math.max(1, R / 0.85), co = Math.cos(t) * h, si = Math.sin(t) * h;

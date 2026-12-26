@@ -26,6 +26,8 @@ try {
   const ups = q.ups; await go(6.4); await p.waitForFunction(() => __kickline.scene.birds.mesh.count > 0); q = await now(); assert.equal(q.drawn, q.n, 'all of the one flock in front of you'); if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/birds-0.png' });
   await go(1.5); await p.waitForFunction((n) => __kickline.birds.ups > n, ups); await p.waitForFunction(() => { const b = __kickline.birds.flocks[0].birds; return b.every((o) => o.air && o.y > 1); }); assert.ok(await p.evaluate(() => window.__heard) > 0.8); if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/birds-1.png' });
   assert.equal((await now()).drawn <= q.n, true);
+  // (nobody looks at them come down again: at a second and more for each picture it took a slow runner over 100 s, Dec 26 2026)
+  await p.evaluate(() => { __kickline.scene.render = () => {}; });
   await go(16); await p.waitForFunction(() => { const F = __kickline.birds.flocks[0]; return F && !F.up && F.birds.every((o) => !o.air); });
   await p.evaluate(() => { __kickline.settings.traffic = false; }); await p.waitForFunction(() => !__kickline.birds && !__kickline.scene.birds);
   assert.deepEqual(errs, []); console.log('birds ok', JSON.stringify(q));

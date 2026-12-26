@@ -13,14 +13,17 @@ const soft = (f, N = 32) => {
 export const CLOSE = 16;                     // moving cars near you, at most
 export const LIFT = 0.06;                    // the street's surface above the ground (render.js ROAD_LIFT)
 
+// How dark it is under a car, parked or moving (white in the texture darkens): a flat square, 1.3 cars wide and 1.14 long, this far off the street
+export const UNDER = { wid: 1.3, len: 1.14, up: 0.025 };      // (a parked one: above LIFT)
+export const underCar = () => new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: soft((x, z) => 0.62 * Math.min(1, 1.9 * (1 - Math.abs(x) ** 3)) * Math.min(1, 2.4 * (1 - Math.abs(z) ** 3))), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+
 export class TrafficView {
   constructor({ body, dark, paint, trim, max, bus = null }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'traffic';
     const inst = (geo, mat, n, order) => { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.frustumCulled = false; m.renderOrder = order; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; };
     this.body = inst(body, paint, max, 0); this.dark = inst(dark, trim, max, 0); this.body.receiveShadow = true;
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    // (white in the texture darkens: multiply by one minus it)
-    this.shade = inst(flat, new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: soft((x, z) => 0.62 * Math.min(1, 1.9 * (1 - Math.abs(x) ** 3)) * Math.min(1, 2.4 * (1 - Math.abs(z) ** 3))), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), max, 4);
+    this.shade = inst(flat, underCar(), max, 4);
     const glow = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
     this.beam = inst(flat, glow(soft((x, z) => { /* brightest at the bumper */ const u = (1 - z) / 2, w = 0.35 + 0.65 * u; return 0.75 * (1 - u) ** 1.3 * Math.min(1, u * 7) * Math.max(0, 1 - (x / w) ** 2); })), max, 5);
     this.lamps = inst(new THREE.PlaneGeometry(1, 1), glow(soft((x, y) => { const p = (c) => Math.max(0, 1 - Math.hypot((x - c) * 2.4, y)); return Math.max(p(-0.6), p(0.6)) ** 2 * 1.3; })), max * 2, 6);
@@ -62,7 +65,7 @@ export class TrafficView {
       const own = q.bus && this.bus && B < BUS.most, k = own ? 0 : g;                 // (a bus leaves its place among the cars empty)
       this.put(this.body, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); this.put(this.dark, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); if (own) { this.put(this.bus.body, B, q, 0, 0, g, g, g); this.put(this.bus.glass, B++, q, 0, 0, g, g, g); }
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
-      this.put(this.shade, i, q, 0.025, 0, q.wid * 1.3 * g, 1, q.len * 1.14 * g);
+      this.put(this.shade, i, q, UNDER.up, 0, q.wid * UNDER.wid * g, 1, q.len * UNDER.len * g);
       if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, q.parked ? 0 : 4.4, 1, q.parked ? 0 : 9.4);
       const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
       if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }

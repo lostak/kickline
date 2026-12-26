@@ -186,12 +186,14 @@ function paintFar(plan, far, canvas, R, n = 1024) {
   return S.imagery;
 }
 
+// a yard may take the edge of a green, but nothing of a plaza or the shops' car park
+export const SHARED = { green: 15, plaza: 21, cars: 20, tower: 21 };
 /** Town number n, in the shape loadPlace gives a real place (hilltown.js buildTown) */
 export const buildNew = (n) => ({ canvas = null, far = NEW.far, pixels = 2048 } = {}) => {
   const plan = townPlan(n), L = plan.look, frame = makeFrame(L.lat, L.lon, 0), geo = (p) => frame.toGeo(p.x, p.z), { x, z } = NEW.park, blurb = `Town number ${n}. A new one every day, the same for everybody: ditches, plazas and streets nobody has skated before.`;
   const lvl = assembleLevel({ id: townId(n), name: plan.name, lat: L.lat, lon: L.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: plan.name, lit: 'yes' }, around: elements(plan, frame), terrain: null, lidar: null, radius: NEW.radius, carve: plan.ditches }), { world, spot } = lvl;
   for (const f of [...plan.boxes, ...plan.ramps]) world.add(f); world.addRails(plan.rails); world.addRails(plan.boxes.flatMap((f) => (f.x1 - f.x0 > f.z1 - f.z0 ? [f.z0, f.z1].map((q) => ({ kind: 'ledge', pts: [[f.x0 + 0.08, f.h, q], [f.x1 - 0.08, f.h, q]] })) : [f.x0, f.x1].map((q) => ({ kind: 'ledge', pts: [[q, f.h, f.z0 + 0.08], [q, f.h, f.z1 - 0.08]] })))));
-  world.far = newFar; const dressing = lvl.dress([], plan.paths); spot.kind = 'Town of the day'; spot.blurb = blurb;
+  world.far = newFar; const dressing = lvl.dress([], plan.paths, plan.squares.map((q) => ({ x: q.x, z: q.z, r: SHARED[q.kind] || 21 }))); spot.kind = 'Town of the day'; spot.blurb = blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farHouses(plan, far);
   return {
     ...lvl, trees, signs: [], dressing, name: plan.name, notes: [blurb], imagery: canvas ? paint(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'none', clear: 1.3, course: { plan: () => ditchRace(plan), words: 'along the ditch, under the bridges' },

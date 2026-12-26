@@ -52,7 +52,7 @@ export function boxSides(f, wood, h, plain = false, e = 0.3) {
 }
 
 // Paintings along the sides of the long concrete ramps (muralart.js), smaller and smaller as the wall comes down.
-export const RAMP_ART = { long: 30, high: 9, foot: 0.45, most: 6.2, least: 2.6, share: 0.72, gap: 20, first: 7, out: 0.04, lean: 0.25 };
+export const RAMP_ART = { long: 30, high: 9, foot: 0.45, most: 6.2, least: 2.6, share: 0.72, gap: 20, first: 7, out: 0.04, lean: 0 };
 /** features: the parts of a concrete ramp. Returns paintings as buildBuildings wants them: [{ art, quads: [{ pts, uv }], z0, z1, h }] */
 export function rampArt(features) {
   const A = RAMP_ART, out = [], fine = ART.map((a, i) => i).filter((i) => !ART[i].old);

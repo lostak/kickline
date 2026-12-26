@@ -54,7 +54,7 @@ async function setup(ctx, name) {
 const T = 60000;
 // Nobody looks at the pictures here: once a page is up it draws one a second (fewer if one takes that long), and the street runs at its full pace. With every
 // frame drawn, the news of a tab on a crowded runner came too far apart to compare for a whole minute (seen Dec 25 2026).
-const SLOW = () => { const S = window.__kickline.scene, draw = S.render.bind(S); let next = 0; S.render = (...a) => { const t = performance.now(); if (t > next) { draw(...a); const e = performance.now(); next = e + Math.max(1000, 4 * (e - t)); } }; };
+const SLOW = () => { const S = window.__kickline.scene, draw = S.render.bind(S); let next = 0; S.render = (...a) => { const t = performance.now(); if (t > next && !window.__blind) { draw(...a); const e = performance.now(); next = e + Math.max(1000, 4 * (e - t)); } }; };
 try {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
   await setup(ctx, 'Ana');
@@ -81,10 +81,12 @@ try {
   await B.waitForTimeout(3500);
   // Looked at while the news comes on time, right after a step drawn between two pieces of it. When the running tab stalls (a
   // busy runner, seen Dec 23 2026) the other's cars roll on up to 0.4 s by themselves, on purpose, and are metres off till it is back.
-  for (const p of [A, B]) await k(p, () => { const s = window.__kickline.crew.session.street, step = s.step, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]);
+  // Neither tab draws meanwhile: on a runner where one picture took most of a second, no two pieces came close enough for a minute (Dec 26 2026).
+  for (const p of [A, B]) await k(p, () => { window.__blind = true; const s = window.__kickline.crew.session.street, step = s.step, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]);
     s.step = function (...a) { step.apply(this, a); const n = this.snaps.findIndex((q) => q.t > this.play); if (!window.__see && n > 0 && this.snaps[n].t - this.snaps[n - 1].t < 700) window.__see = { c: f(this.cars), p: f(this.folk) }; }; });
   const F = await Promise.any([A, B].map((p) => p.waitForFunction(() => window.__see, null, { timeout: T, polling: 50 }).then(() => p))), H = F === A ? B : A;   // who follows, who runs it
   const see = await k(F, () => { const S = window.__kickline.scene; S.people.lay(); return { ...window.__see, drawn: [S.traffic.body.count, S.people.mesh.count] }; });
+  for (const p of [A, B]) await k(p, () => { window.__blind = false; });
   const host = await k(H, () => ({ h: window.__h, c: window.__kickline.cars.cars.map((q) => q.colour), p: window.__kickline.folk.folk.map((q) => q.look.top) }));
   assert.ok(see.c.length >= 8 && see.c.length === host.c.length && see.p.length === host.p.length && see.p.length >= 6, `${see.c.length}/${host.c.length} cars, ${see.p.length}/${host.p.length} people`);
   assert.deepEqual(see.drawn, [see.c.length, see.p.length]); assert.deepEqual(see.c.map((q) => q[2]), host.c, 'the same cars'); assert.deepEqual(see.p.map((q) => q[2]), host.p, 'the same people');
