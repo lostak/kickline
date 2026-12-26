@@ -5,6 +5,7 @@
 
 import { ART, COLS, MH, MW } from './muralart.js';
 
+export const POURED = 1.3;      // m: a concrete block this tall was poured in panels, and shows it
 const NEAR = 0.7;      // this much of a drop has to happen within a couple of centimeters to be a wall and not a transition
 
 // Is there an upright wall between two points `d` meters apart, one height above the other? A quarter pipe is steep at the
@@ -43,10 +44,11 @@ export function markSides(d, base, n, h, filled = h) {
 }
 
 // What each side of a box is, in the order of THREE.BoxGeometry (+x, -x, up, down, +z, -z): 0 poured concrete, 1 a timber
-// frame, 2 ramp ply, where a transition comes up to it (the lip shows a hand's breadth of the platform behind it)
-export function boxSides(f, wood, h, e = 0.3) {
+// frame, 2 ramp ply, where a transition comes up to it (the lip shows a hand's breadth of the platform behind it), 3 a
+// concrete top (`plain`: a platform without a deck of ply)
+export function boxSides(f, wood, h, plain = false, e = 0.3) {
   const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, up = (x, z) => (!wood ? 0 : h(x, z) > f.h * 0.5 ? 2 : 1);
-  return [up(f.x1 + e, cz), up(f.x0 - e, cz), 2, 2, up(cx, f.z1 + e), up(cx, f.z0 - e)];
+  return [up(f.x1 + e, cz), up(f.x0 - e, cz), plain ? 3 : 2, 2, up(cx, f.z1 + e), up(cx, f.z0 - e)];
 }
 
 // Paintings along the sides of the long concrete ramps (muralart.js), smaller and smaller as the wall comes down.

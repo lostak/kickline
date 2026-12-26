@@ -39,7 +39,7 @@ test('platforms: ply where the transition comes up, a frame on the other sides, 
   const [a, b] = boxes('mini-ramp');
   assert.deepEqual([a, b].map((f) => boxSides(f, true, hb).filter((v, i) => i !== 2 && i !== 3)), a.x0 < b.x0 ? [[2, 1, 1, 1], [1, 2, 1, 1]] : [[1, 2, 1, 1], [2, 1, 1, 1]]);
   const m = boxes('mega-ramp')[0]; assert.deepEqual(boxSides(m, true, hb), [2, 1, 2, 2, 1, 1]);
-  assert.deepEqual(boxSides(boxes('skyway-bomb')[0], false, hb), [0, 0, 2, 2, 0, 0]);
+  assert.deepEqual(boxSides(boxes('skyway-bomb')[0], false, hb), [0, 0, 2, 2, 0, 0]); assert.deepEqual(boxSides(boxes('harbor-plaza')[0], false, hb, true), [0, 0, 3, 2, 0, 0], 'concrete all over');
 });
 
 test('flat ground and curbs have none', () => {

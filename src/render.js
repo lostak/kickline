@@ -24,7 +24,7 @@ import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
-import { SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
+import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
 import { PLANT, forward, rideNormal } from './physics.js';
@@ -246,7 +246,7 @@ function skateliteMaterial(mat) {
     sh.vertexShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = uv.x;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sideNormal(sh.fragmentShader).replace('#include <common>', '#include <common>\n' + NOISE_GLSL + SIDE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
 vec3 kG = kFacing(vWp); float kS = step(abs(vWn.y), 0.5) * step(vWood, 1.5);
-diffuseColor.rgb = kS > 0.5 ? kSide(vec3(0.62, 0.60, 0.575), vWp, kG, vWood) : kSkatelite(vWp, vWn);`);
+diffuseColor.rgb = kS > 0.5 ? kSide(vWood > 0.5 ? vec3(0.0) : kConcrete(vec3(0.72, 0.70, 0.67), vWp, kG), vWp, kG, vWood) : vWood > 2.5 ? kConcrete(vec3(0.79, 0.76, 0.72), vWp, vWn) : kSkatelite(vWp, vWn);`);
   };
   return mat;
 }
@@ -2265,9 +2265,9 @@ export class Scene3D {
       const cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2, wood = isWoodAt(this.world, cx, cz) && !f.y0;      // (the platforms of a wooden ramp are part of it)
       if (!y0 && f.h >= 2) (this.solid || (this.solid = [])).push({ pts: [[f.x0, f.z0], [f.x0, f.z1], [f.x1, f.z1], [f.x1, f.z0]].map(([x, z]) => ({ x, z })), top: f.h });      // (what stands behind it isn't drawn, unseen.js)
       if (walled.has(f)) continue;      // (a building, with a roof of its own: buildBuildings)
-      const mat = wood ? mats.deck : mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
+      const plain = !wood && f.h - y0 >= POURED && (!f.mat || f.mat === 'concrete'), mat = wood || plain ? mats.deck : mats[f.mat] || mats.concrete; if (!by.has(mat)) by.set(mat, []);
       const g = new THREE.BoxGeometry(f.x1 - f.x0, f.h - y0, f.z1 - f.z0).translate(cx, (f.h + y0) / 2, cz);
-      if (mat === mats.deck) boxSides(f, wood, (x, z) => this.world.height(x, z, true)).forEach((v, i) => g.attributes.uv.array.fill(v, i * 8, i * 8 + 8));
+      if (mat === mats.deck) boxSides(f, wood, (x, z) => this.world.height(x, z, true), plain).forEach((v, i) => g.attributes.uv.array.fill(v, i * 8, i * 8 + 8));
       by.get(mat).push(g);
     }
     for (const [mat, list] of by) { const m = new THREE.Mesh(mergeGeoms(list), mat); m.name = 'boxes'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
