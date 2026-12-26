@@ -2123,6 +2123,12 @@ export class Scene3D {
         const q = [at(a.x, a.z, 0, a.v, 0.008), at(b.x, b.z, 0, b.v, 0.008), at(b.x + b.nx * w, b.z + b.nz * w, w, b.v, 0.008), at(a.x + a.nx * w, a.z + a.nz * w, w, a.v, 0.008)]; face(q[0], q[1], q[2]); face(q[0], q[2], q[3]);
       }
     }
+    // the tips past the round ends of a green strip, up to where its two streets meet (medians.js)
+    for (const quad of geo.gores || []) {
+      const n = pos.length / 3, [p, q, r] = quad, up = (q.z - p.z) * (r.x - p.x) > (q.x - p.x) * (r.z - p.z);
+      for (const v of quad) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); }
+      idx.push(...(up ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
+    }
     // the streets beyond the edge (outskirts.js): only to look at
     for (const { a, b, hw, curb, line } of (geo.out && geo.out.streets) || []) {
       const l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, n = pos.length / 3, g = curb ? 99 : -99;

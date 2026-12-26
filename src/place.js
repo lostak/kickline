@@ -257,7 +257,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     for (const f of S.features) world.add(f); world.addRails(S.rails);
     return items;
   };
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

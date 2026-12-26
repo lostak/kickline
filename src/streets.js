@@ -5,6 +5,7 @@ import { polyFeature, turned } from './world.js';
 import { ringOf } from './geodata.js';
 import { hashStr } from './geo.js';
 import { junctions, crossingSpans } from './streetscape.js';
+import { medianNoses, noseQuads, goreQuads } from './medians.js';
 
 export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5 };
 export const CURB_H = 0.14;
@@ -62,7 +63,7 @@ function segDist(p, a, b) {
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [] }) {
   const features = [], rails = [], solids = [];
-  const count = { bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
+  const count = { nose: 0, bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
@@ -110,6 +111,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
+  const bare = [];      // where a bare curb just stops (medians.js)
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
   for (const ri of order) {
     const r = roads[ri], ends = new Map(), long = []; r.gutter = { left: [], right: [] };      // ends: the pieces that reach the end of their straight, by straight, side and end; long: m to where each straight starts
@@ -180,6 +182,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             if (open[1]) slope(r1 - S, r1, false); run[0] = r0; run[1] = r1;
             count.curb++;
             if (wide) count.sidewalk++;
+            else for (const e of [0, 1]) if (!(e ? next : run[3])) { const q = e ? e1 : e0, k = side * 0.1, u = e ? 1 / L : -1 / L; bare.push({ x: q.x + nx * k, z: q.z + nz * k, dx: dx * u, dz: dz * u, nx: nx * side, nz: nz * side, road: ri }); }
             for (const e of [0, 1]) if (Math.abs(run[e] - e * L) < 0.01) ends.set(`${i}:${side}:${e}`, w);
           }
           run = null;
@@ -228,6 +231,18 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         solid(side > 0 ? [P, Q, Q2, P2] : [P2, Q2, Q, P], CURB_H, w === SIDEWALK_W ? 'sidewalk' : 'curb', l > 0.4 ? { kind: 'curb', hidden: true, pts: edge } : null, { x: P.x, z: P.z, dx: d.dx, dz: d.dz, nx: -d.dz * side, nz: d.dx * side, s: long[v0] }); count.bend++;
       }
     }
+  }
+
+  // the strip between the two halves of a wide street: a round nose where both its curbs stop (not where one goes on round a bend)
+  const open = bare.filter((p) => !bare.some((q) => q !== p && q.road === p.road && Math.hypot(p.x - q.x, p.z - q.z) < 1 && p.nx * q.nx + p.nz * q.nz > 0));
+  const onRoads = (p, by) => (grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)) || []).some(([rj, i]) => segDist(p, roads[rj].pts[i], roads[rj].pts[i + 1]) < roads[rj].hw - by), gores = [];
+  for (const nose of medianNoses(open, (p) => inside(p) && !inPark(p.x, p.z) && !onRoads(p, -0.1))) {
+    if (count.curb >= LIMITS.curb) break; let s = 0; const { line } = nose; gores.push(...goreQuads(nose, onRoads));
+    for (const [k, quad] of noseQuads(line).entries()) {
+      const p = line[k], q = line[k + 1], l = Math.hypot(q.x - p.x, q.z - p.z), d = { x: (q.x - p.x) / l, z: (q.z - p.z) / l };
+      solid(quad, CURB_H, 'curb', { kind: 'curb', hidden: true, pts: [p, q].map((v) => [v.x, yAt(v, CURB_H), v.z]) }, { x: p.x, z: p.z, dx: d.x, dz: d.z, nx: -d.z, nz: d.x, s }); s += l;
+    }
+    count.nose++; count.curb++;
   }
 
   for (const el of around) {
@@ -279,7 +294,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       count.bench++;
     }
   }
-  return { features, rails, solids, count, roads, cuts };
+  return { features, rails, solids, count, roads, cuts, gores };
 }
 
 // Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
