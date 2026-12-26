@@ -27,6 +27,9 @@ export const KIT = {
   gwall: { w: 4, d: 0.24, h: 0.52, edge: true, yard: true },
   hedge: { w: 4, d: 0.6, h: 0.95, yard: true },
   picket: { w: 4, d: 0.09, h: 0.9, yard: true },
+  fence: { w: 3.6, d: 0.1, h: 1.7, yard: true },                   // (back yards, backyards.js: boards, a shed, a washing line)
+  shed: { w: 2.3, d: 1.7, h: 2.15, yard: true },
+  wash: { w: 4.2, d: 0.5, h: 1.8, yard: true, flat: true },
   path: { w: 1.1, d: 3, h: 0.02, flat: true, yard: true },
   bed: { w: 3, d: 0.72, h: 0.08, flat: true, yard: true },         // (shrubs give way: you can cut a corner through one)
 };

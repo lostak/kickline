@@ -277,7 +277,7 @@ export function isWoodAt(world, x, z) {
 }
 
 // A lumpy broadleaf crown: a few overlapping blobs with jittered corners, about 1 m in radius.
-function crownGeometry(detail = 1, blobs = 5) {
+export function crownGeometry(detail = 1, blobs = 5) {
   const r = rng(77), parts = [[0, 0, 0, 0.82], [0.42, -0.12, 0.18, 0.6], [-0.36, -0.08, -0.26, 0.62], [0.05, 0.34, -0.1, 0.58], [-0.1, -0.2, 0.42, 0.55]];
   const pos = [];
   for (const [x, y, z, k] of parts.slice(0, blobs)) {

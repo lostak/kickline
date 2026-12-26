@@ -89,10 +89,35 @@ const DRAW = {
     if (w0 > 4.2 && k * 13 % 1 < 0.6) { const s = (q.door || 0) > 0 ? -1 : 1, x = s * (W - 1.0), z = z0 + 0.42; P.box(x, h + 0.38, z, 1.1, 0.06, 0.48, WOOD, { under: true }); P.box(x, h + 0.44, z - 0.24, 1.1, 0.5, 0.05, WOOD); for (const i of [-0.5, 0.5]) P.box(x + i, h, z, 0.06, 0.4, 0.42, WOOD); }
   },
   gwall(P, k, q) { const c = k < 0.35 ? STONE : q.col; P.box(0, 0, 0, q.w, 0.46, 0.2, c.map((v) => v * 0.9)); P.box(0, 0.46, 0, q.w, 0.06, 0.24, STONE, { under: true }); },
-  hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.95)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.4, 0, 0.42, k); },
+  hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.95)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.4, 0, 0.42, k); for (const e of [-1, 1]) P.leaf(e * (q.w / 2 - 0.12), 0.28, 0, 0.36, k); },
   picket(P, k, q) {
     const c = k < 0.7 ? PALE : WOOD, n = Math.max(3, Math.round(q.w / 0.17)); for (const y of [0.2, 0.62]) P.box(0, y, -0.02, q.w, 0.07, 0.03, c);
     for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) * q.w, h = 0.82; P.face([[x - 0.045, 0.05, 0.012], [x + 0.045, 0.05, 0.012], [x + 0.045, h, 0.012], [x, h + 0.07, 0.012], [x - 0.045, h, 0.012]], [0, 0, 1], c); P.face([[x + 0.045, 0.05, -0.04], [x - 0.045, 0.05, -0.04], [x - 0.045, h, -0.04], [x, h + 0.07, -0.04], [x + 0.045, h, -0.04]], [0, 0, -1], c); }
+  },
+  // boards of one height, no two quite the same colour, two rails and posts on the yard's side (-z)
+  fence(P, k, q) {
+    const c = k < 0.35 ? [0.3, 0.19, 0.11] : k < 0.7 ? [0.27, 0.25, 0.22] : [0.38, 0.27, 0.16], n = Math.max(2, Math.round(q.w / 0.3)), w = q.w / n;
+    for (let i = 0; i < n; i++) {
+      const x = -q.w / 2 + (i + 0.5) * w, a = x - w / 2 + 0.008, b = x + w / 2 - 0.008, h = 1.62 + 0.03 * ((k * 53 * (i + 1)) % 1), m = c.map((v) => v * (0.82 + 0.36 * ((k * 29 * (i + 1)) % 1)));
+      P.face([[a, 0, 0.04], [b, 0, 0.04], [b, h, 0.04], [a, h, 0.04]], [0, 0, 1], m); P.face([[b, 0, -0.02], [a, 0, -0.02], [a, h, -0.02], [b, h, -0.02]], [0, 0, -1], m);
+    }
+    for (const y of [0.35, 1.3]) P.box(0, y, -0.04, q.w, 0.09, 0.04, c); for (const s of [-1, 1]) P.box(s * (q.w / 2 - 0.05), 0, -0.05, 0.1, 1.71, 0.1, c.map((v) => v * 0.9));
+  },
+  // boards, a door to the house (+z), a roof that falls to the back
+  shed(P, k, q) {
+    const c = pick([[0.25, 0.3, 0.27], [0.33, 0.22, 0.13], [0.42, 0.4, 0.35], [0.2, 0.26, 0.33]], k * 9.1), T = [0.55, 0.53, 0.48], w = q.w / 2, d = q.d / 2 - 0.05, h = 2.08, b = 1.9, dark = [0.11, 0.1, 0.1];
+    P.face([[-w, 0, d], [w, 0, d], [w, h, d], [-w, h, d]], [0, 0, 1], c); P.face([[w, 0, -d], [-w, 0, -d], [-w, b, -d], [w, b, -d]], [0, 0, -1], c); P.face([[w, 0, d], [w, 0, -d], [w, b, -d], [w, h, d]], [1, 0, 0], c); P.face([[-w, 0, -d], [-w, 0, d], [-w, h, d], [-w, b, -d]], [-1, 0, 0], c);
+    for (let i = 1; i < 8; i++) { const x = -w + i * q.w / 8; P.face([[x - 0.008, 0, d + 0.006], [x + 0.008, 0, d + 0.006], [x + 0.008, h, d + 0.006], [x - 0.008, h, d + 0.006]], [0, 0, 1], c.map((v) => v * 0.5)); }
+    P.box(-0.35, 0.05, d + 0.015, 0.86, 1.72, 0.03, T); P.box(-0.35, 0.1, d + 0.03, 0.74, 1.62, 0.03, c.map((v) => v * 0.8)); P.box(-0.08, 0.85, d + 0.06, 0.03, 0.14, 0.03, IRON); P.box(0.62, 1.05, d + 0.015, 0.5, 0.5, 0.03, T); P.box(0.62, 1.1, d + 0.03, 0.4, 0.4, 0.02, [0.05, 0.07, 0.09]);
+    const O = 0.13, y1 = h + 0.06 + O * 0.16, y0 = b + 0.06 - O * 0.16; P.face([[-w - O, y1, d + O], [w + O, y1, d + O], [w + O, y0, -d - O], [-w - O, y0, -d - O]], [0, 0.99, -0.15], dark); P.face([[-w - O, y0 - 0.07, -d - O], [w + O, y0 - 0.07, -d - O], [w + O, y1 - 0.07, d + O], [-w - O, y1 - 0.07, d + O]], [0, -0.99, 0.15], T.map((v) => v * 0.5));
+    P.face([[-w - O, y1 - 0.07, d + O], [w + O, y1 - 0.07, d + O], [w + O, y1, d + O], [-w - O, y1, d + O]], [0, 0, 1], T); for (const s of [-1, 1]) { const F = [[s * (w + O), y1 - 0.07, d + O], [s * (w + O), y0 - 0.07, -d - O], [s * (w + O), y0, -d - O], [s * (w + O), y1, d + O]]; P.face(s > 0 ? F : F.reverse(), [s, 0, 0], T); }
+  },
+  // two posts, two lines, and what hangs on them
+  wash(P, k, q) {
+    const w = q.w / 2 - 0.05; for (const s of [-1, 1]) { P.box(s * w, 0, 0, 0.07, 1.84, 0.07, STEEL); P.box(s * w, 1.79, 0, 0.05, 0.04, 0.5, STEEL); }
+    for (const z of [-0.22, 0.22]) { P.box(0, 1.82, z, q.w - 0.1, 0.008, 0.008, STONE); let x = -w + 0.25 + 0.2 * k; for (let i = 0; x < w - 0.5; i++) {
+      const u = (k * 31 * (i + 1) + z) % 1, a = Math.abs(u), W = 0.35 + 0.5 * a, H = 0.45 + 0.65 * ((a * 7) % 1), c = a < 0.35 ? [0.62, 0.62, 0.6] : pick(CLOTH, a * 17), X = Math.min(w - 0.2, x + W); P.face([[x, 1.82 - H, z + 0.01], [X, 1.82 - H, z + 0.01], [X, 1.82, z + 0.005], [x, 1.82, z + 0.005]], [0, 0, 1], c); P.face([[X, 1.82 - H, z - 0.01], [x, 1.82 - H, z - 0.01], [x, 1.82, z - 0.005], [X, 1.82, z - 0.005]], [0, 0, -1], c); x = X + 0.12 + 0.3 * ((a * 11) % 1);
+    } }
   },
   path(P, k, q) { const n = Math.max(1, Math.round(q.d / 1.1)), c = k < 0.5 ? STONE : [0.33, 0.25, 0.2]; for (let i = 0; i < n; i++) { const z = ((i + 0.5) / n - 0.5) * q.d, y = 0.025, h = q.d / n / 2 - 0.02; P.face([[-0.55, y, z + h], [0.55, y, z + h], [0.55, y, z - h], [-0.55, y, z - h]], [0, 1, 0], c.map((v) => v * (0.92 + 0.16 * ((k * 37 * (i + 1)) % 1)))); } },
   bed(P, k, q) {
