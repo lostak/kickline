@@ -15,7 +15,7 @@ export function chooseMurals(buildings, { roads = [], climate = 'mixed', max = 1
   const C = 32, grid = new Map(); for (const q of boxes) for (let i = Math.floor(q.x0 / C); i <= Math.floor(q.x1 / C); i++) for (let j = Math.floor(q.z0 / C); j <= Math.floor(q.z1 / C); j++) { const k = i * 65536 + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
   const built = (x, z, own) => (grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []).some((q) => q.b !== own && x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1 && inside(x, z, q.b.pts));
   const segs = roads.flatMap((r) => r.pts.slice(1).map((q, i) => [r.pts[i], q, r.hw || 3]));
-  const onRoad = (x, z) => segs.some(([p, q, hw]) => { if (x < Math.min(p.x, q.x) - hw || x > Math.max(p.x, q.x) + hw || z < Math.min(p.z, q.z) - hw || z > Math.max(p.z, q.z) + hw) return false; const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x + dx * t - x, p.z + dz * t - z) < hw; });
+  const onRoad = (x, z, segs) => segs.some(([p, q, hw]) => { if (x < Math.min(p.x, q.x) - hw || x > Math.max(p.x, q.x) + hw || z < Math.min(p.z, q.z) - hw || z > Math.max(p.z, q.z) + hw) return false; const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x + dx * t - x, p.z + dz * t - z) < hw; });
   for (const b of mine) {
     delete b.mural; if (b.h < MURAL.high[0] || b.h > MURAL.high[1] || (b.shops && b.shops.length) || pick(b.id, 61) > shy) continue;
     const ring = wallRing(b.pts), n = ring.length; if (n < 4 || n > 10) continue; const look = buildingLook(b, climate); if (look.pitched || look.mansard || look.kind === 'house' || look.kind === 'garage') continue;
@@ -29,7 +29,8 @@ export function chooseMurals(buildings, { roads = [], climate = 'mixed', max = 1
       // (nothing before it; and no second building drawn into the same wall, as maps have them)
       if ([-0.48, -0.25, 0, 0.25, 0.48].some((s) => [-0.5, 0.15, 0.6, 1.8, 3.4, MURAL.clear].some((d) => built(...at(s, d), b)))) continue;
       // how far off is the nearest street you see it from, straight ahead or to either side
-      let see = Infinity; for (const s of [0, -0.9, 0.9]) for (let d = 2; d < Math.min(see, MURAL.seen); d += 2) { const [x, z] = at(s * (d / 8), d); if (built(x, z, b)) break; if (onRoad(x, z)) see = d; }
+      const R = MURAL.seen * (1 + e.l * 0.9 / 8), by = segs.filter(([p, q, hw]) => Math.min(p.x, q.x) - hw < e.m.x + R && Math.max(p.x, q.x) + hw > e.m.x - R && Math.min(p.z, q.z) - hw < e.m.z + R && Math.max(p.z, q.z) + hw > e.m.z - R);
+      let see = Infinity; for (const s of [0, -0.9, 0.9]) for (let d = 2; d < Math.min(see, MURAL.seen); d += 2) { const [x, z] = at(s * (d / 8), d); if (built(x, z, b)) break; if (onRoad(x, z, by)) see = d; }
       if (see > MURAL.seen) continue; const v = see + 26 * pick(b.id, 62); if (!best || v < best.v) best = { v, e };
     }
     if (best) found.push({ b, ...best });

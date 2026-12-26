@@ -48,6 +48,7 @@ export function corners(q) {              // the footprint, on the ground
 }
 
 // the nearest street to a point: { r, ri, d (to its middle), s (along it), dx, dz, side (+1: its right), x, z }
+const NONE = [];
 export function streetNear(roads, reach = 22, cell = 24) {
   const grid = new Map();
   roads.forEach((r, ri) => { let s = 0; for (let i = 1; i < r.pts.length; i++) {
@@ -56,12 +57,14 @@ export function streetNear(roads, reach = 22, cell = 24) {
     s += l;
   } });
   return (x, z) => {
-    let best = null, gap = reach;
-    for (const { r, ri, a, b, l, s } of grid.get(Math.floor(x / cell) * 65536 + Math.floor(z / cell)) || []) {
-      const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, t = Math.max(0, Math.min(l, (x - a.x) * dx + (z - a.z) * dz)), d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
-      if (d - r.hw < gap) { gap = d - r.hw; best = { r, ri, d, s: s + t, dx, dz, side: (x - a.x) * -dz + (z - a.z) * dx >= 0 ? 1 : -1, x: a.x + dx * t, z: a.z + dz * t }; }
+    // (asked tens of thousands of times while a place is dressed: nothing is made up until the nearest is known)
+    let at = null, gap = reach, t0 = 0, d0 = 0;
+    for (const g of grid.get(Math.floor(x / cell) * 65536 + Math.floor(z / cell)) || NONE) {
+      const { a, b, l, r } = g, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, t = Math.max(0, Math.min(l, (x - a.x) * dx + (z - a.z) * dz)), ux = x - a.x - dx * t, uz = z - a.z - dz * t, d = Math.sqrt(ux * ux + uz * uz);
+      if (d - r.hw < gap) { gap = d - r.hw; at = g; t0 = t; d0 = d; }
     }
-    return best;
+    if (!at) return null; const { r, ri, a, b, l, s } = at, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+    return { r, ri, d: d0, s: s + t0, dx, dz, side: (x - a.x) * -dz + (z - a.z) * dx >= 0 ? 1 : -1, x: a.x + dx * t0, z: a.z + dz * t0 };
   };
 }
 
