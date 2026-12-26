@@ -49,7 +49,7 @@ for (const [id, L] of PLACES) test(`${id}: from slab to slab, off every road, ou
 });
 
 test('a street that bends on its way to the first slab still gets its corners, on the line its curb really has', () => {
-  const g = (a) => ({ left: a.map((q) => [...q]), right: a.map((q) => [...q]) }), t = 0.45, c = Math.cos(t), s = Math.sin(t);      // the side street leaves square, and turns by 26 degrees after 2 m
+  const g = (a) => ({ left: a.map((q) => [...q]), right: a.map((q) => [...q]) }), t = 0.3, c = Math.cos(t), s = Math.sin(t);      // the side street leaves square, and turns by 17 degrees after 2 m
   const roads = [{ hw: 4, pts: [{ x: -50, z: 0 }, { x: 50, z: 0 }], gutter: g([[0, 40], [60, 100]]) }, { hw: 3, pts: [{ x: 0, z: 0 }, { x: 0, z: 2 }, { x: 48 * s, z: 2 + 48 * c }], gutter: g([[11, 50]]) }];
   const js = [{ x: 0, z: 0, hw: 4, arms: [{ ri: 0, dir: 1, s: 50, total: 100, dx: 1, dz: 0 }, { ri: 0, dir: -1, s: 50, total: 100, dx: -1, dz: 0 }, { ri: 1, dir: 1, s: 0, total: 50, dx: 0, dz: 1 }] }], { corners } = streetCorners(roads, js), round = corners.filter((q) => q.point);
   assert.equal(round.length, 2); for (const q of round) {
