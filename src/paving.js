@@ -56,11 +56,11 @@ export function pavingPlan({ roads = [], buildings = [], poly = null, paths = []
     let last = -1;
     P.forEach((p, i) => { if (p && p.wall) { if (last >= 0 && i - last - 1 <= PAVE.gap) for (let k = last + 1; k < i; k++) if (P[k]) P[k].to = Math.min(P[last].d, p.d); last = i; } });
     // on to the corner: the last house stands back from the side street as well, and the corner between the two is sidewalk
-    P.forEach((p, i) => {
-      if (!p || p.wall || p.to) return;
-      const run = (step) => { for (let k = 1; k <= PAVE.gap; k++) { const q = P[i + step * k]; if (!q || q.wall) return q || 'end'; } return null; }, a = run(-1), b = run(1);
-      if (a === 'end' && b && b.wall) p.to = b.d; else if (b === 'end' && a && a.wall) p.to = a.d;
-    });
+    // (all of the way or none of it: a bigger lot on the corner keeps its lawn, without a patch of concrete in its middle)
+    for (let i = 0, k; i < P.length; i = k) {
+      k = i + 1; if (!P[i] || P[i].wall) continue; while (P[k] && !P[k].wall) k++;
+      const a = P[i - 1], b = P[k], d = a && !b ? a.d : b && !a ? b.d : 0; if (d && k - i <= PAVE.gap) for (let q = i; q < k; q++) P[q].to = P[q].to || d;
+    }
     P.forEach((p, i) => {
       if (!p) return;
       // (a wall that isn't square to the street: as far as it goes at the deeper of the ends)
