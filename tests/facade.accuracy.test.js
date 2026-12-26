@@ -200,3 +200,12 @@ test('one draw for all the walls, one for the mouldings, and a budget for the re
   // (New York: the tanks on the roofs are two draws more, and light)
   assert.ok(!by.tanks); ctx.L.kids = []; Scene3D.prototype.buildBuildings.call(ctx, { buildings, imagery: null, climate: 'brick', tanks: true }); const T = ctx.L.kids.filter((m) => /anks$/.test(m.name)); assert.deepEqual(T.map((m) => m.name), ['tanks', 'farTanks']); assert.ok(T[0].count + T[1].count > 60); assert.ok(T.reduce((n, m) => n + m.count * m.geometry.index.count / 3, 0) < 30000);
 });
+
+test('arches and the stone foot have room: no window starts below the top of the foot, no arch comes down past half its window', async () => {
+  const { ROWS, ROW, opening, facadeRhythm, ARCH, BASE } = await import('../src/facade.js');
+  for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => {
+    if (r.kind !== 0) return; const o = opening(i, bay, floor), foot = r.trim > 0.9 ? BASE.house : BASE.other; assert.ok(floor / 2 - o.hh > foot, `${r.name}: glass at ${(floor / 2 - o.hh).toFixed(2)}, foot ${foot}`);
+    if (r.ledge && r.trim < 0.9) assert.ok(ARCH.rise < o.hh * 0.5);
+  }); }
+  assert.ok(ROW.dressed > 0);
+});

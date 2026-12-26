@@ -424,6 +424,8 @@ export const FACADE_ROOM = 0.24;                    // what the bars, blinds, fu
 
 export const GLASS_STREET = 13;                     // m to the walls a window gives back, at the least (up to 8 more, by building)
 export const GLASS_GIVES = 2.4;                     // the sky's own light is turned well down for the walls it falls on; glass shows the sky itself
+export const ARCH = { share: 0.55, rise: 0.17 };       // brick buildings whose windows have an arch over them; m from its springing to its crown
+export const BASE = { house: 0.3, other: 0.38 };        // m: the foundation a house shows, and the stone foot of anything bigger
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
@@ -589,6 +591,12 @@ const FRAG_COLOR = `
     float mort = clamp((kT.a - 0.905) * 11.0, 0.0, 1.0);
     kWall = mix(kWall * vec3(1.0, 0.97 + 0.10 * kStr, 0.95 + 0.14 * kStr), vec3(dot(vFc.rgb, vec3(0.3, 0.5, 0.2))) * 0.75 + vec3(0.13, 0.12, 0.105), mort * 0.8);
   }
+  // what it stands on: a house on its foundation, a bigger building on a foot of stone with a lip along the top
+  if (kGround && kM.y < 0.9 && (kKind == 0.0 || kKind == 3.0)) {
+    float up = vFw.w > 0.9 ? ${f2(BASE.house)} : ${f2(BASE.other)}, on = clamp(0.5 - (kM.y - up) / kFw.y, 0.0, 1.0), lip = clamp(0.5 - (abs(kM.y - up + 0.035) - 0.035) / kFw.y, 0.0, 1.0), fine_ = 1.0 - smoothstep(0.02, 0.06, kFw.x);
+    vec3 foot = mix(vFc.rgb * 0.5, vec3(0.40, 0.385, 0.36), vFw.w > 0.9 ? 0.85 : 0.62) * (0.8 + 0.3 * kStr) * (1.0 + 0.24 * lip); if (vFw.w <= 0.9) foot *= 1.0 - 0.3 * fine_ * step(0.982, fract(kM.x * 0.72 + kSeed * 3.0));
+    kWall = mix(kWall, foot, on);
+  }
   if (kGround) kWall *= mix(0.66, 1.0, smoothstep(-0.1, 1.3, kM.y + kWea * 0.7));
   vec3 kCol = kWall, kGlow = vec3(0.0); float kGlass = 0.0, kRough = kT.a, kMet = 0.0, kShade = 1.0; vec2 kBump = (kT.gb * 2.0 - 1.004) * 0.9;
   vec2 kDir = vec2(dot(vFv.xz, vFt.xy), vFv.y); float kInto = abs(dot(vFv.xz, vec2(-vFt.y, vFt.x)));
@@ -629,6 +637,9 @@ const FRAG_COLOR = `
     else if (kLobby) { kO.y = 2.44; kCy = -0.12; }
     else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, 1.18); kCy = 1.18 + (kFlags >= 8.0 ? ${f2(STOOP_H)} : 0.0) - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.35; }
     vec2 kQ = kP - vec2(0.0, kCy);
+    // brick likes an arch: the upper half of the opening, and what is over it, bends down to the sides
+    float kArch = kKind == 0.0 && vFa.y < 0.5 && kLedge > 0.5 && vFw.w < 0.9 && kDoor < 0.5 && fract(kSeed * 5.3) < ${f2(ARCH.share)} ? ${f2(ARCH.rise)} : 0.0;
+    if (kArch > 0.0) { float x = kQ.x / max(kO.x, 0.1); kQ.y += kArch * min(x * x, 1.7) * smoothstep(-0.3, 0.3, kQ.y); }
     float kPx = 2.0 * min(kO.x / kFw.x, kO.y / kFw.y);                     // the window's size on screen, pixels
     float kNear = kO.x < 0.01 ? 0.0 : smoothstep(${f2(FACADE_FAR_PX)}, ${f2(FACADE_FAR_PX * 2.5)}, kPx * (kKind == 1.0 ? 0.6 : 1.0));
     float kShare = min(1.0, 2.0 * kO.x / kSz.x) * min(1.0, 2.0 * kO.y / kSz.y) * step(kRoll, 0.5);
@@ -659,6 +670,7 @@ const FRAG_COLOR = `
       // stone over and under the opening, and the shade it throws
       if (kLedge > 0.5 && kDoor < 0.5 && kEdge.x < 0.2 && kEdge.y < 0.25 && kQ.y > -kO.y - 1.7 - kFw.y) {
         vec3 stone = vFw.w > 0.9 ? kTrim : mix(vFc.rgb, vec3(0.62, 0.58, 0.50), 0.75);
+        if (kArch > 0.0 && kQ.y > 0.0) stone = mix(vFc.rgb * 0.62 * (1.0 - 0.4 * step(0.84, fract(kQ.x * 13.0)) * (1.0 - smoothstep(0.012, 0.03, kFw.x))), stone, clamp(0.5 - (abs(kQ.x) - 0.1) / kFw.x, 0.0, 1.0));      // bricks on end, a key of stone in the middle
         float sill = fBox(kQ + vec2(0.0, kO.y + 0.06), vec2(kO.x + 0.11, 0.065), kFw), lint = fBox(kQ - vec2(0.0, kO.y + 0.11), vec2(kO.x + 0.09, 0.12), kFw);
         kC *= 1.0 - 0.38 * fBox(kQ + vec2(0.0, kO.y + 0.22), vec2(kO.x + 0.08, 0.10), kFw + 0.12);
         kC *= 1.0 - 0.16 * fBox(kQ + vec2(0.0, kO.y + 0.75), vec2(kO.x * 0.9, 0.55), vec2(0.35, 0.7)) * kStr;
