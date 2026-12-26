@@ -5,10 +5,11 @@
 import { rimSquare } from './poolrim.js';
 import { rng } from './daily.js';
 import { SIDEWALK_W } from './streets.js';
+import { outskirts, outerBlocks } from './outskirts.js';
 
 const AVENUE = 78, STREET = 14;
 
-// near blocks inside the world + a skyline ring outside it. Same layout as before (seed 2026), now
+// near blocks inside the world + a skyline outside it: a ring of towers, or whole blocks where the streets go on (outskirts.js). Same layout as before (seed 2026), now
 // with a kind, a roof line and rooftop clutter per building.
 // (roads: the city's streets, citystreets.js; no building stands on one or its sidewalks)
 export function cityBlocks(world, roads = []) {
@@ -24,6 +25,7 @@ export function cityBlocks(world, roads = []) {
     if (!onRoad(b)) near.push(b);
   }
   if (roads.length) near.push(...frontage(w, roads, near, onRoad));
+  if (roads.length) { const out = outskirts(roads, w.size); for (const { x, z, sx, sz, h } of outerBlocks(out.cells)) ring.push({ ...block(id++, x, z, sx, sz, h), far: true }); return { near, ring, out }; }
   for (let i = 0; i < 70; i++) {                                                     // skyline ring
     const a = (i / 70) * Math.PI * 2, far = w.size + 30 + r() * 120, sx = 20 + r() * 25, sz = 20 + r() * 25, h = 30 + Math.pow(r(), 1.5) * 140;
     // the city is a square: on the diagonals a circle comes inside it (a tower once stood on Titan Mega's start)

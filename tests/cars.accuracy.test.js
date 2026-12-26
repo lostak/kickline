@@ -171,3 +171,9 @@ test('the plain car has windows too: each pane knows how far up it is, posts bet
     let out = 0; for (let i = 0; i < b.position.count; i++) if (b.position.getY(i) > 0.7 && b.position.getY(i) < 0.95 + 0.03 && Math.abs(b.position.getX(i)) > 0.38) out++; assert.ok(low || out >= 12, 'posts at the sides'); let painted = 0; for (const i of idx) if (w.getZ(i) === 3) painted++; assert.equal(painted, low ? 12 : 0, 'on Low they are painted on the two sides');
   }
 });
+
+test('the plain cars are made once, while the first place is still loading, and every place gets its own copy', () => {
+  const todo = [], s = { settings: { quality: 'low' }, warm: Scene3D.prototype.warm, carKit: Scene3D.prototype.carKit }; s.warm((f) => todo.push(f)); let n = 0; while (todo.length) { todo.shift()(); n++; } assert.ok(n >= 4, 'a piece at a time');
+  const fresh = carGeometry(true), a = s.carKit().far, b = (s.carParts = null, s.carKit().far); for (const [part, mine] of [['body', a.body], ['dark', a.dark]]) for (const [k, v] of Object.entries(fresh[part].attributes)) assert.deepEqual(mine.attributes[k].array, v.array, `${part} ${k}`);
+  assert.notEqual(a.body, b.body); a.body.attributes.position.array.fill(7); assert.deepEqual(b.body.attributes.position.array, fresh.body.attributes.position.array, 'what one place does to its cars stays there');
+});

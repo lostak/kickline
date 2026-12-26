@@ -98,7 +98,7 @@ export function groundTiles(w) {
   if (w.groundTiles) return w.groundTiles; const N = Math.ceil(w.size / TILE), out = new Uint8Array(4 * N * N);
   for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
     const x0 = i * TILE, z0 = j * TILE; let k = w.spotAt(x0 + TILE / 2, z0 + TILE / 2) ? 1 : 0;
-    for (let a = 0; a <= TILE && k < 2; a += 0.5) for (let b = 0; b <= TILE; b += 0.5) if (Math.abs(w.height(x0 + a, z0 + b, true)) > 1e-4) { k = 2; break; }
+    if (!w.levelIn || !w.levelIn(x0, z0, x0 + TILE, z0 + TILE)) for (let a = 0; a <= TILE && k < 2; a += 0.5) for (let b = 0; b <= TILE; b += 0.5) if (Math.abs(w.height(x0 + a, z0 + b, true)) > 1e-4) { k = 2; break; }
     out[(j + N) * 2 * N + i + N] = k;
   }
   return (w.groundTiles = { N, at: (i, j) => out[(j + N) * 2 * N + i + N] });

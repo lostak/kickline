@@ -554,6 +554,7 @@ async function skatePlace(p, mode) {
   try {
     const lite = coarse || settings.quality === 'low';
     let drawn; const firstFrame = new Promise((r) => { drawn = r; });
+    scene.warm();
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
       signal: ctrl.signal, progress, ...placeOpts(), surroundR: lite ? 800 : 1300,
       treesAfter: firstFrame,                        // photo-read trees after the first frame, not before it
