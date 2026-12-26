@@ -17,6 +17,7 @@ import { courtyards } from './courtyards.js';
 import { frontYards } from './gardens.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
+import { localTrees } from './habits.js';
 import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
@@ -122,7 +123,7 @@ export function createCity() {
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
   world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
-  const town = { roads, trees, treeMix: { broad: 1 }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
+  const town = { roads, trees, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

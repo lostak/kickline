@@ -3,6 +3,7 @@
 // and for the ones read from the photo, it goes by what grows in streets and parks in that part of the
 // world. Pure data and shapes; render.js buildTrees draws them.
 import * as THREE from '../vendor/three.module.min.js';
+import { localTrees, shaped } from './habits.js';
 
 const PALM = /palm|phoenix|washingtonia|cocos|syagrus|roystonea|sabal|trachycarpus|chamaerops|livistona|butia|arecaceae|howea|archontophoenix|dypsis/i;
 const PINE = /pinus|picea|\babies|cedrus|sequoia|pseudotsuga|thuja|cupress|larix|taxus|tsuga|juniperus|taxodium|araucaria|cryptomeria|chamaecyparis|\b(pine|spruce|fir|cedar|cypress|larch|yew|redwood)\b/i;
@@ -43,7 +44,9 @@ const MIX = [
   [30, 46, 129, 146, 0.02, 0.3],              // Japan
   [42.5, 55, -95, -60, 0, 0.3],               // New England, eastern Canada
 ];
-export function treeMix(lat, lon) {
+// leafy: which builds the rest of them have there (habits.js)
+export function treeMix(lat, lon) { return { ...share(lat, lon), leafy: localTrees(lat, lon) }; }
+function share(lat, lon) {
   for (const [a, b, c, d, palm, pine] of MIX) if (lat >= a && lat <= b && lon >= c && lon <= d) return { palm, pine };
   return Math.abs(lat) < 15 ? { palm: 0.3, pine: 0 } : { palm: 0, pine: 0.08 };
 }
@@ -61,7 +64,7 @@ export function treeKind(t, mix, u, street = false) {
 
 // How a tree of a kind stands: stem (m to the crown's middle), crown half-width and half-height, trunk
 // thickness (x the unit trunk) and lean. h: four per-tree numbers 0..1; tall: mapped height or null.
-export function treeShape(kind, cr, h, tall = null) {
+export function treeShape(kind, cr, h, tall = null, habit = 'round') {
   if (kind === 'palm') {
     const top = tall || 6.5 + h[2] * h[2] * 9, r = Math.min(3, Math.max(2, cr));
     return { stem: top, w: r, hh: r, trunk: 1.1 + h[0] * 0.5, lean: 0.02 + h[3] * 0.07 };
@@ -71,7 +74,7 @@ export function treeShape(kind, cr, h, tall = null) {
     return { stem: bare + (H - bare) / 2, w: Math.min(cr, H * 0.32), hh: (H - bare) / 2, trunk: cr * 0.45 + 0.5, lean: 0 };
   }
   const k = tall ? Math.max(0.6, Math.min(1.8, tall / (1.6 + cr * 1.95 + 0.4))) : 1, stem = (1.6 + cr * 0.55 + h[0] * 0.8) * k;
-  return { stem: stem + cr * 0.62, w: cr, hh: cr * (0.78 + h[2] * 0.3), trunk: cr * 0.55 + 0.4, lean: 0 };
+  return shaped({ stem: stem + cr * 0.62, w: cr, hh: cr * (0.78 + h[2] * 0.3), trunk: cr * 0.55 + 0.4, lean: 0 }, cr, habit, tall);
 }
 
 // A palm's crown, 1 m fronds round the origin: some rising, some level, old ones hanging. Each frond is a

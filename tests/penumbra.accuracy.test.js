@@ -2,7 +2,7 @@
 // near things keep a sharp one, and the plain cases are settled with few looks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EDGE, LOOKS, MOST, PENUMBRA, edgeOf, softShadow, withPenumbra } from '../src/penumbra.js';
+import { EDGE, LOOKS, MOST, PENUMBRA, edgeOf, floor, softShadow, withPenumbra } from '../src/penumbra.js';
 
 let looks = 0;
 // a wall whose edge is at x = 0, `d` metres off: it covers x < 0
@@ -22,6 +22,15 @@ test('darker all the way in, never past black or white', () => {
 test('a board\'s shadow stays sharp and black where a roof\'s edge runs over it', () => {
   const both = (at) => (x, y, k) => (k < 0.5 && Math.abs(at + x) < 0.1 ? 0 : k < 30 && x + 0.2 < 0 ? 0 : 1);
   assert.ok(mean(both(0)) < 0.05, 'under the board'); assert.ok(mean(both(0.4)) > 0.6, 'beside it');
+});
+test('no streak of sun between a near thing and a far one that are both dark: a wall, and what is seen through its window', () => {
+  for (const [near, far] of [[2, 12], [1, 8], [3, 30], [0.6, 20], [4, 50]]) for (let at = -0.6; at <= 0.6; at += 0.02) {
+    const both = (x, y, k) => (k < (at + x < 0 ? near : far) ? 0 : 1); assert.ok(mean(both) < 0.02, `${near} m and ${far} m, ${at.toFixed(2)} m from where they meet: ${mean(both)}`);
+  }
+  assert.equal(floor(5, 1, 0.2, 1), 5); assert.ok(floor(5, 0, 0.2, 1) < 0.4); assert.equal(floor(0.2, 0, 0.2, 9), 0.2); assert.ok(PENUMBRA.split('(kLow)').length - 1 === EDGE.SOFT);
+});
+test('a post in the soft edge of a roof\'s shadow: dark behind it, and the ground around it hardly darker than before', () => {
+  const roof = (x) => (x < 0 ? 30 : 0); for (const at of [0.1, 0.2]) { const plain = (x, y, k) => (k < roof(at + x) ? 0 : 1), post = (x, y, k) => (k < Math.max(roof(at + x), Math.abs(x - 0.25) < 0.05 ? 1.5 : 0) ? 0 : 1); assert.ok(Math.abs(mean(plain) - mean(post)) < 0.02, `${at}`); }
 });
 test('out in the open and deep in the shade it takes no more looks than three does, and at an edge there is a limit', () => {
   for (const at of [-3, 3]) { looks = 0; softShadow(wall(30, at), 0.3); assert.equal(looks, LOOKS); } assert.equal(LOOKS, 5);

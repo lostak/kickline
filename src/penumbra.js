@@ -15,13 +15,18 @@ export const EDGE = {
   LONG: 5, STEEP: 1.6,            // on a wall the looks are drawn out along it: how far at most, and how much for each time it is taller than wide in the map (see `along`)
   FLAT: 0.35,                     // the share of that on the ground, where it widens the shadow of a post at sundown
   KEEP: 0.4,                      // of the distance to what shades it: things nearer than that are the sharp shadow's
+  OWN: 0.03,                      // m: in the shade a near thing beside a far one shades too, but not the ground beside the spot itself (see `floor`)
 };
 export const LOOKS = 1 + EDGE.RING, MOST = LOOKS + 1 + EDGE.HALVES + EDGE.SOFT + EDGE.SHARP * 2;
 /** Half the width of a shadow's edge (m) from something d metres away */
 export const edgeOf = (d) => EDGE.SUN * Math.min(d, EDGE.FAR);
 
-/** lit(x, y, d): 1 if the sun reaches the spot moved (x, y) metres across the light and d metres toward the sun, by what stands farther off than that. turn: 0..1, any number */
-export function softShadow(lit, turn = 0.5) {
+/** In the shade of something far, what stands near counts as well, or the sun shines through where the two meet: a wall and what is seen through its window, both dark, had a thin streak of
+ *  light between them. Only what lies nearer than the ground beside the spot could be (w across, on a surface that falls away by `slope`) is left out; in the sun (c = 1) all of it, as it has a sharp shadow of its own */
+export const floor = (keep, c, w, slope) => Math.min(keep, (w * slope + EDGE.OWN) * (1 - c) + keep * c);
+
+/** lit(x, y, d): 1 if the sun reaches the spot moved (x, y) metres across the light and d metres toward the sun, by what stands farther off than that. turn: 0..1, any number; slope: how steeply the surface falls away from the light */
+export function softShadow(lit, turn = 0.5, slope = 1) {
   const disc = (i, n) => { const r = Math.sqrt((i + 0.5) / n), a = i * 2.399963229728653 + turn * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r]; }, R = edgeOf(EDGE.FAR) * 0.7;
   const c = lit(0, 0, 0); let ring = 0, x = 0, y = 0, hit = false;
   for (let i = 0; i < EDGE.RING; i++) { const a = (turn + i / EDGE.RING) * Math.PI * 2, u = Math.cos(a) * R, v = Math.sin(a) * R, l = lit(u, v, EDGE.NEAR); ring += l; if (l < 0.5 && !hit) { x = u; y = v; hit = true; } }
@@ -30,7 +35,7 @@ export function softShadow(lit, turn = 0.5) {
   let far = 1, keep = 1e9;
   if (hit) {
     let a = Math.log2(EDGE.NEAR), b = Math.log2(EDGE.FAR); for (let i = 0; i < EDGE.HALVES; i++) { const m = (a + b) / 2; if (lit(x, y, 2 ** m) < 0.5) a = m; else b = m; }
-    const d = 2 ** (a + (b - a) * turn), w = edgeOf(d); keep = d * EDGE.KEEP; far = 0; for (let i = 0; i < EDGE.SOFT; i++) { const [u, v] = disc(i, EDGE.SOFT); far += lit(u * w, v * w, keep); } far /= EDGE.SOFT;
+    const d = 2 ** (a + (b - a) * turn), w = edgeOf(d); keep = d * EDGE.KEEP; const low = floor(keep, c, w, slope); far = 0; for (let i = 0; i < EDGE.SOFT; i++) { const [u, v] = disc(i, EDGE.SOFT); far += lit(u * w, v * w, low); } far /= EDGE.SOFT;
   }
   if (c >= 1) return far;                                         // (lit in the middle: no sharp edge here)
   let near = 0; const t = EDGE.ACROSS / 2048; for (let i = 0; i < EDGE.SHARP; i++) { const [u, v] = disc(i, EDGE.SHARP); near += lit(u * t, v * t, 0); if (hit) near += 1 - lit(u * t, v * t, keep); }
@@ -64,7 +69,8 @@ export const PENUMBRA = `
 						float a = ${f(Math.log2(EDGE.NEAR))}, b = ${f(Math.log2(EDGE.FAR))};
 						for ( int i = 0; i < ${EDGE.HALVES}; i ++ ) { float m = ( a + b ) * 0.5; if ( ${AT('kAt', 'exp2( m )')} < 0.5 ) a = m; else b = m; }
 						float d = exp2( mix( a, b, kTurn ) ), w = d * ${f(EDGE.SUN / EDGE.ACROSS)}; kKeep = d * ${f(EDGE.KEEP)}; kFar = 0.0;
-						${each(EDGE.SOFT, (i) => `kFar += ${AT(`${spot(i, EDGE.SOFT)} * w`, 'kKeep')};`)}
+						float kLow = min( kKeep, mix( d * ${f(EDGE.SUN)} * kH / max( abs( kNo.z ), 1e-12 ) + ${f(EDGE.OWN)}, kKeep, kC ) );
+						${each(EDGE.SOFT, (i) => `kFar += ${AT(`${spot(i, EDGE.SOFT)} * w`, 'kLow')};`)}
 						kFar *= ${f(1 / EDGE.SOFT)};
 					}
 					if ( kC >= 0.999 && kLo < 0.01 ) kNear = ${f(EDGE.SHARP)}; else { ${each(EDGE.SHARP, (i) => `{ vec2 o = kLong * ( ${spot(i, EDGE.SHARP)} ) / shadowMapSize; kNear += ${AT('o', '0.0')}; if ( kHit ) kNear += 1.0 - ${AT('o', 'kKeep')}; }`)} }

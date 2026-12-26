@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { SIDEWALK_W } from '../src/streets.js';
 import { pavingPlan, pavingMask, roadbed, alongRoads, PAVE, UNDER_ROAD, ROAD_BEND, followLand, SLAB } from '../src/paving.js';
 
 const box = (x0, z0, x1, z1, o = {}) => ({ pts: [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], ...o });
@@ -46,6 +47,13 @@ test('a sliver between the curb and a mapped footpath is paved in town, left as 
   assert.ok(!map({ roads: [street], buildings: [], paths })(6.5, 60));
   assert.ok(!map({ roads: [street], buildings: [box(11, -100, 30, -60)], paths })(6.5, 60), 'one building does not make a town');
   assert.ok(!map({ roads: [street], buildings: row, paths: [{ ...paths[0], soft: true }] })(7.5, 60), 'a trodden path is no sidewalk');
+});
+
+test('a strip as narrow as a board between the sidewalk and a paved path is paved on any street, up to the corner', () => {
+  const path = (x, o = {}) => [{ hw: 1.1, pts: [{ x, z: -100 }, { x, z: 96.5 }], ...o }], edge = street.hw + SIDEWALK_W;
+  for (const gap of [0.2, 0.5, 0.8]) { const at = map({ roads: [street], paths: path(edge + gap + 1.1) }); for (const z of [-90, -31, 0, 42, 93, 98]) assert.ok(at(edge + gap / 2, z), `${gap} at ${z}`); assert.ok(!at(-edge - gap / 2, 0), 'the other side has no path'); assert.ok(!at(edge + 3.4, 0), 'no further than the path'); }
+  assert.ok(!map({ roads: [street], paths: path(edge + 1.6 + 1.1) })(edge + 0.8, 0), 'a verge as wide as a stride stays grass');
+  assert.ok(!map({ roads: [street], paths: path(edge + 1.6, { soft: true }) })(edge + 0.25, 0), 'beside a trodden path too');
 });
 
 test('never in the park, nor over another street', () => {

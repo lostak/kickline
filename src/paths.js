@@ -1,9 +1,10 @@
 // Footpaths, cycle paths and promenades around a real park: taken from the vector tiles the game already
 // downloads for the skyline (OpenMapTiles 'transportation', class path), so they cost no extra request and
-// work for every park. Drawn as thin paving over the ground; people walk them (people.js). No DOM, no three.
+// work for every park. Drawn as thin paving over the ground; people walk them (people.js). No DOM.
 import { makeBlocker } from './canopy.js';
 import { tileWays } from './surround.js';
 import { SIDEWALK_W } from './streets.js';
+import { streetNear } from './dressing.js';
 
 export const PATH_LIFT = 0.035;                  // above the ground, under the streets
 // what a tile path becomes: half its width and what it's made of
@@ -14,6 +15,30 @@ export function pathKind(p) {
   return { hw, soft, bike: p.subclass === 'cycleway' };
 }
 
+// A sidewalk the map has as a path of its own, a few meters behind the one we lay at the curb: two of them side by side with a strip of grass between.
+// Only one is walked on, so the path goes where it runs along the street. In a built-up street it stays: paving.js makes one wide sidewalk of the two.
+// far: m from our sidewalk to the path's near edge; turn: how far from the street's direction it may run (sine); least: a shorter piece that is left over goes too
+export const TWICE = { far: 5, turn: 0.3, least: 4, wall: 9, town: 0.35 };
+export function onceWalked(paths, roads, buildings = []) {
+  const near = streetNear(roads, SIDEWALK_W + TWICE.far + 3), wall = makeBlocker({ polys: buildings.filter((b) => !b.far && !(b.h0 > 0)).map((b) => b.pts) }), known = new Map(), out = [];
+  // is this side of the street built up, so that everything from the curb to the walls is paved?
+  const town = (r, side) => {
+    const k = side > 0 ? 1 : 0; if (!known.has(r)) known.set(r, []); const K = known.get(r); if (K[k] !== undefined) return K[k]; let n = 0, hit = 0;
+    for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l; for (let s = 1.5; s < l; s += 4) { n++; for (let d = 1; d <= TWICE.wall; d += 1) if (wall(a.x + dx * s - dz * side * (r.hw + d), a.z + dz * s + dx * side * (r.hw + d))) { hit++; break; } } }
+    return K[k] = hit >= n * TWICE.town;
+  };
+  for (const w of paths) {
+    if (w.soft || w.bike) { out.push(w); continue; }
+    const twice = w.pts.map((p, i) => {
+      const e = near(p.x, p.z); if (!e || !e.r.walk || !(e.side > 0 ? e.r.walk.right : e.r.walk.left) || e.d - w.hw > e.r.hw + SIDEWALK_W + TWICE.far) return false;
+      const a = w.pts[Math.max(0, i - 1)], b = w.pts[Math.min(w.pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return Math.abs((b.x - a.x) / l * e.dz - (b.z - a.z) / l * e.dx) < TWICE.turn && !town(e.r, e.side);
+    });
+    if (!twice.some(Boolean)) { out.push(w); continue; }
+    let run = [], len = 0; const flush = () => { if (run.length > 1 && len > TWICE.least) out.push({ ...w, pts: run }); run = []; len = 0; };
+    w.pts.forEach((p, i) => { if (twice[i]) return flush(); if (run.length) len += Math.hypot(p.x - run[run.length - 1].x, p.z - run[run.length - 1].z); run.push(p); }); flush();
+  }
+  return out;
+}
 // The paths near the park as [{ pts, hw, soft, bike }]: not in the park, buildings or water, and not where
 // a street or its sidewalk already is (the tiles carry mapped sidewalks too).
 export function footpaths(tiles, frame, { R, poly = null, buildings = [], roads = [], depth = () => -99, step = 2 }) {
@@ -34,7 +59,7 @@ export function footpaths(tiles, frame, { R, poly = null, buildings = [], roads 
     }
     flush();
   }
-  return out;
+  return onceWalked(out, roads, buildings);
 }
 
 // Pieces between the points where paths meet, so a walker can turn off at each.

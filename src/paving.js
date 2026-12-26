@@ -14,6 +14,7 @@ export const PAVE = {
   gap: 4,            // an alley of this many steps between two paved fronts is paved as well
   urban: 0.35,       // a side of a street with this share of it built up is a town street: its slivers are paved too
   sliver: 6,         // how far from the curb a mapped footpath may run to be part of the sidewalk
+  strip: 0.9,        // a strip as narrow as this between the sidewalk and a mapped footpath beside it is paved on any street: nobody leaves a board's width of dirt there
 };
 const under = 0.4;   // and in under the street's edge
 
@@ -28,15 +29,15 @@ export function pavingPlan({ roads = [], buildings = [], poly = null, paths = []
   const street = makeBlocker({ segs: segs(roads, (r) => r.hw) }), park = makeBlocker({ polys: [poly] }), path = makeBlocker({ segs: segs(paths.filter((p) => !p.soft), (p) => p.hw) });
   // what a look from the curb meets first: how far off, and what
   const look = (x, z, nx, nz) => {
-    let seen = 0;
+    let seen = 0, first = 0;
     for (let d = 0.5; d <= PAVE.reach; d += 0.5) {
       const px = x + nx * d, pz = z + nz * d;
       if (wall(px, pz)) return { d, wall: true };
-      if (home(px, pz)) return d <= PAVE.yard ? { d, wall: true } : { d: seen };
-      if (park(px, pz) || street(px, pz)) return { d: seen };
-      if (d <= PAVE.sliver && path(px, pz)) seen = d;
+      if (home(px, pz)) return d <= PAVE.yard ? { d, wall: true } : { d: seen, first };
+      if (park(px, pz) || street(px, pz)) return { d: seen, first };
+      if (d <= PAVE.sliver && path(px, pz)) { seen = d; first = first || d; }
     }
-    return { d: seen };
+    return { d: seen, first };
   };
   const quads = [];
   for (const r of roads) for (const side of [-1, 1]) {
@@ -51,8 +52,8 @@ export function pavingPlan({ roads = [], buildings = [], poly = null, paths = []
         P.push({ a, dx, dz, nx, nz, s0, s1, ...look(x, z, nx, nz) });
       }
     }
-    const open = P.filter(Boolean), built = open.filter((p) => p.wall).length; if (!built) continue;
-    const town = built >= open.length * PAVE.urban;
+    const open = P.filter(Boolean), built = open.filter((p) => p.wall).length; if (!built && !open.some((p) => p.first)) continue;
+    const town = built > 0 && built >= open.length * PAVE.urban;
     let last = -1;
     P.forEach((p, i) => { if (p && p.wall) { if (last >= 0 && i - last - 1 <= PAVE.gap) for (let k = last + 1; k < i; k++) if (P[k]) P[k].to = Math.min(P[last].d, p.d); last = i; } });
     // on to the corner: the last house stands back from the side street as well, and the corner between the two is sidewalk
@@ -61,10 +62,12 @@ export function pavingPlan({ roads = [], buildings = [], poly = null, paths = []
       k = i + 1; if (!P[i] || P[i].wall) continue; while (P[k] && !P[k].wall) k++;
       const a = P[i - 1], b = P[k], d = a && !b ? a.d : b && !a ? b.d : 0; if (d && k - i <= PAVE.gap) for (let q = i; q < k; q++) P[q].to = P[q].to || d;
     }
+    const strip = (p) => !!p && p.first > 0 && p.first <= SIDEWALK_W + PAVE.strip;
     P.forEach((p, i) => {
       if (!p) return;
       // (a wall that isn't square to the street: as far as it goes at the deeper of the ends)
-      let to = p.wall ? p.d + PAVE.under : Math.max(p.to || 0, town ? Math.max(p.d, SIDEWALK_W * 0.5) : 0); if (!to) return;
+      const beside = strip(p) || (strip(P[i - 1]) && !P[i + 1]) || (strip(P[i + 1]) && !P[i - 1]);      // (or the last bit, up to the corner)
+      let to = p.wall ? p.d + PAVE.under : Math.max(p.to || 0, beside ? (p.first || SIDEWALK_W + PAVE.strip) + 0.3 : 0, town ? Math.max(p.d, SIDEWALK_W * 0.5) : 0); if (!to) return;
       if (p.wall) for (const q of [P[i - 1], P[i + 1]]) if (q && q.wall && q.d > p.d && q.d - p.d < 2) to = Math.max(to, (p.d + q.d) / 2 + PAVE.under);
       const at = (s, o) => ({ x: p.a.x + p.dx * s + p.nx * (r.hw + o), z: p.a.z + p.dz * s + p.nz * (r.hw + o) }), e = 0.15;
       quads.push([at(p.s0 - e, -under), at(p.s1 + e, -under), at(p.s1 + e, to), at(p.s0 - e, to)]);
