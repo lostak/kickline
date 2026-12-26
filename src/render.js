@@ -74,7 +74,7 @@ import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
@@ -619,7 +619,8 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
           vec3 kIp = vec3(0.0);
         #endif
         vec3 kSd = kSeed(kIp.xz);
-        vec3 kSkin = kFormSkin(normal, position, kSd);
+        // (part of it straight out from the middle: a hollow between two boughs is no edge of the crown, or a thin strand was left beyond it)
+        vec3 kSkin = normalize(kFormSkin(normal, position, kSd) + ${RIM_OUT.toFixed(2)} * normalize(position));
         if (aFol.z == 0.0) objectNormal = normalize(mix(objectNormal, normalize(position + vec3(0.0, 0.3, 0.0)), 0.75));
         if (aFol.z > -0.5) objectNormal = kFormLight(objectNormal, position, kSd);       // (each bough catches its own light)`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>

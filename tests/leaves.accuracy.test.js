@@ -2,7 +2,7 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRAY_CLEAR, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { SPRAY_CLEAR, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
 import { Scene3D, crownGeometry, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
@@ -121,4 +121,21 @@ test('both shaders do it the same way, to the crown and the leaves but not the w
   for (const sh of [near, far]) { assert.ok(sh.vertexShader.includes(FORM_GLSL)); assert.match(sh.vertexShader, /if \(aFol\.z > -0\.5\) objectNormal = kFormLight/); assert.equal(sh.uniforms.uForm.value, 1); assert.ok(sh.vertexShader.indexOf('vec3 kSd = ') < sh.vertexShader.search(/k(Formed|Puffed)\(transformed/)); assert.equal(sh.vertexShader.split('vec3 kIp = vec3(0.0)').length, 2); }
   assert.match(near.vertexShader, /aFol\.z < -0\.5 \? transformed/); for (const l of FORM.lump) for (const v of l) assert.ok(FORM_GLSL.includes(v.toFixed(3)), `${v}`);
   for (const kind of ['pine', 'bush']) assert.equal(src({ near: true, kind }).uniforms.uForm.value, 0, kind);
+});
+
+test('the leafy rim is cut at the edge of the crown, not in the hollows: no thin strand is left standing beyond a gap', () => {
+  // walk over the crown from the middle of what you see to its outline: once the skin was thin enough to be cut away, is it whole again further out?
+  const strands = (out) => {
+    let n = 0, all = 0;
+    for (let t = 0; t < 40; t++) for (let v = 0; v < 3; v++) for (let a = 0; a < 24; a++) {
+      const s = formSeed(t * 7.3, t * 3.1), va = v * 2.1, V = [Math.cos(va), 0, Math.sin(va)], c = Math.cos(a * Math.PI / 12), q = Math.sin(a * Math.PI / 12), U = [-Math.sin(va) * c, q, Math.cos(va) * c]; let far = 0, cut = 0, bad = false;
+      for (let k = 0; k <= 60; k++) {
+        const w = k / 60 * 1.9, e = V.map((x, i) => x * Math.cos(w) + U[i] * Math.sin(w)), p = formed(e, s), r = p[0] * U[0] + p[1] * U[1] + p[2] * U[2]; if (r <= far) continue; far = r;
+        const g = formedSkin(e, e, s).map((x, i) => x + out * e[i]), rim = (g[0] * V[0] + g[1] * V[1] + g[2] * V[2]) / Math.hypot(...g); if (rim < 0.25) cut = cut || r; else if (cut && rim > 0.4 && r > cut * 1.05) bad = true;
+      }
+      all++; if (bad) n++;
+    }
+    return n / all;
+  };
+  const before = strands(0), now = strands(RIM_OUT); assert.ok(before > 0.005, `the check sees them: ${before}`); assert.ok(now < before / 8, `${now} of ${before}`);
 });

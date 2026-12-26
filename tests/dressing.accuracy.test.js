@@ -110,7 +110,7 @@ test('a shrub is round: closed, lit from outside, dark at the foot and light on 
 
 test('a board fence: each board has an edge in the shade and a dark foot, so it is no gray wall', () => {
   const [m] = dressMeshes([{ t: 'fence', x: 0, z: 0, yaw: 0, k: 0.5, w: 3.6 }], () => 0, new THREE.MeshBasicMaterial()), P = m.geometry.attributes.position, C = m.geometry.attributes.color, N = m.geometry.attributes.normal, at = new Map();
-  for (let i = 0; i < P.count; i++) if (N.getZ(i) > 0.9 && Math.abs(P.getZ(i) - 0.04) < 1e-4) at.set(`${P.getX(i).toFixed(3)} ${P.getY(i) < 0.01 ? 0 : P.getY(i) > 1 ? 2 : 1}`, C.getY(i));
+  for (let i = 0; i < P.count; i++) if (N.getZ(i) > 0.9 && Math.abs(P.getZ(i) - 0.04) < 1e-4) at.set(`${P.getX(i).toFixed(3)} ${P.getY(i) < 0.01 ? 0 : 2}`, C.getY(i));
   const X = [...new Set([...at.keys()].map((k) => +k.split(' ')[0]))].sort((a, b) => a - b); assert.equal(X.length, 24, 'twelve boards');
-  for (let i = 0; i < 24; i += 2) { assert.ok(X[i + 1] - X[i] > 0.25); for (const y of [0, 1, 2]) assert.ok(at.get(`${X[i + 1].toFixed(3)} ${y}`) > 1.3 * at.get(`${X[i].toFixed(3)} ${y}`)); assert.ok(at.get(`${X[i].toFixed(3)} 2`) > 2 * at.get(`${X[i].toFixed(3)} 0`)); }
+  for (let i = 0; i < 24; i += 2) { assert.ok(X[i + 1] - X[i] > 0.25); for (const y of [0, 2]) assert.ok(at.get(`${X[i + 1].toFixed(3)} ${y}`) > 1.3 * at.get(`${X[i].toFixed(3)} ${y}`)); assert.ok(at.get(`${X[i].toFixed(3)} 2`) > 2 * at.get(`${X[i].toFixed(3)} 0`)); }
 });

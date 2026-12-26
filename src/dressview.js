@@ -57,12 +57,12 @@ function pen(T, q, ground) {
     // (five petals open to the outside, on the leaves)
     if (bloom) for (let i = 0; i < 9; i++) { const a = i * 2.4 + k * 6, up = 1 - i * 0.085, o = Math.sqrt(1 - up * up), n = [Math.cos(a) * o, up, Math.sin(a) * o], m = [x + n[0] * r * 1.16, y + r * (0.76 + 1.0 * up), z + n[2] * r * 1.16], u = [-Math.sin(a), 0, Math.cos(a)], v = [-Math.cos(a) * up, o, -Math.sin(a) * up], h = 0.036 + 0.012 * ((k * 11 * (i + 1)) % 1);
       face(Array.from({ length: 5 }, (_, j) => { const t = -j * 1.2566; return m.map((p, q2) => p + (u[q2] * Math.cos(t) + v[q2] * Math.sin(t)) * h); }), n, shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
-mound(x, y, z, r, r * 1.5, shade(LEAF, 1 + 0.6 * k), 6, [[0.72, 0, 0.45], [1, 0.42, 0.9], [0.7, 0.84, 1.15]]);
+    mound(x, y, z, r, r * 1.5, shade(LEAF, 1 + 0.6 * k), 6, [[0.72, 0, 0.45], [1, 0.42, 0.9], [0.7, 0.84, 1.15]]);
   };
   // a small one in a flower bed: one drum and four flowers, for there are hundreds of them
   const tuft = (x, y, z, r, k, bloom = null) => {
-    leaf(x, y, z, r, k); mound(x, y, z, r, r * 1.3, shade(LEAF, 0.95 + 0.6 * k), 6, [[0.8, 0, 0.45], [0.97, 0.62, 1]]);
-    if (bloom) for (let i = 0; i < 4; i++) { const a = i * 1.7 + k * 6, u = r * (0.25 + 0.2 * (i % 2)), h = 0.075, m = [x + Math.cos(a) * u, y + r * 1.3 - 0.62 * u + 0.05, z + Math.sin(a) * u]; face([[m[0] - h, m[1], m[2]], [m[0], m[1], m[2] + h], [m[0] + h, m[1], m[2]], [m[0], m[1], m[2] - h]], [0, 1, 0], shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
+    leaf(x, y, z, r, k); mound(x, y, z, r, r * 1.3, shade(LEAF, 0.95 + 0.6 * k), 6, [[0.8, 0, 0.45], [0.95, 0.7, 1]]);
+    if (bloom) for (let i = 0; i < 4; i++) { const a = i * 1.7 + k * 6, u = r * (0.25 + 0.2 * (i % 2)), h = 0.075, m = [x + Math.cos(a) * u, y + r * 1.3 - 0.42 * u + 0.045, z + Math.sin(a) * u]; face([[m[0] - h, m[1], m[2]], [m[0], m[1], m[2] + h], [m[0] + h, m[1], m[2]], [m[0], m[1], m[2] - h]], [0, 1, 0], shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
   };
   // leaves alone, for a clipped hedge: near you they grow out of the plain box
   const leaf = (x, y, z, r, k) => { const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]); };
@@ -111,8 +111,8 @@ const DRAW = {
     for (let i = 0; i < n; i++) {
       const x = -q.w / 2 + (i + 0.5) * w, a = x - w / 2 + 0.008, b = x + w / 2 - 0.008, h = 1.62 + 0.03 * ((k * 53 * (i + 1)) % 1), m = c.map((v) => v * (0.76 + 0.48 * ((k * 29 * (i + 1)) % 1)));
       // (dark and damp at the foot, bleached toward the top, one edge in the shade of the next board: what tells it from a gray wall when it stands in the shade)
-      const at = (y, l) => m.map((v, u) => (v * [0.45, 1, 1.2][y] + 0.012 * (y > 1 ? u + 1 : 0)) * (l ? 0.62 : 1.08));
-      for (const [z, n] of [[0.04, 1], [-0.02, -1]]) P.skin([[a, 0, 0], [b, 0, 0], [b, 0.42, 1], [a, 0.42, 1], [b, h, 2], [a, h, 2]].map(([x, y, t]) => [[x, y, z], [0, 0, n], at(t, x === a)]), n > 0 ? [[0, 1, 2], [0, 2, 3], [3, 2, 4], [3, 4, 5]] : [[0, 2, 1], [0, 3, 2], [3, 4, 2], [3, 5, 4]]);
+      const at = (top, l) => m.map((v, u) => (v * (top ? 1.25 : 0.6) + (top ? 0.012 * (u + 1) : 0)) * (l ? 0.62 : 1.08));
+      for (const [z, n] of [[0.04, 1], [-0.02, -1]]) P.skin([[a, 0], [b, 0], [b, h], [a, h]].map(([x, y]) => [[x, y, z], [0, 0, n], at(y > 0, x === a)]), n > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]);
     }
     for (const y of [0.35, 1.3]) P.box(0, y, -0.04, q.w, 0.09, 0.04, c); for (const s of [-1, 1]) P.box(s * (q.w / 2 - 0.05), 0, -0.05, 0.1, 1.71, 0.1, c.map((v) => v * 0.9));
   },

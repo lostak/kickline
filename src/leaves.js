@@ -195,6 +195,8 @@ export function formedSkin(n, p, s) {
   const l = Math.hypot(...p), e = p.map((c) => c / l), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], q = FORM.lump.map(([, u, v, w], i) => e[0] * u + e[1] * v + e[2] * w + s[i] * 6.2832), G = [1, 2, 3].map((k) => FORM.lump.reduce((t, m, i) => t + m[0] * m[k] * Math.cos(q[i]), 0)), g = G.map((c, i) => c - e[i] * dot(e, G)), b = FORM.lump.reduce((t, m, i) => t + m[0] * Math.sin(q[i]), 0), k = 1 + bulge(b), soft = b > FORM.most ? 1 / 3 : 1;
   const o = n.map((c, i) => c * k - g[i] * soft * dot(e, n)), r = Math.hypot(...o); return o.map((c) => c / r);
 }
+// how much of the way straight out from the middle goes into what counts as the crown's edge (render.js: the leafy rim)
+export const RIM_OUT = 0.8;
 const n3 = (v) => v.toFixed(3);
 export const FORM_GLSL = `uniform float uForm;
 // (told by the way out from the middle alone: the crown behind the leaves bulges where they do)
