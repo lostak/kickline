@@ -98,7 +98,7 @@ test('the ripple tile repeats without a seam and has no slope on average', () =>
 test('the water reaches the shader in every place it has to, on a plain and a photo ground', () => {
   const m = withWater(new THREE.MeshStandardMaterial()), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
   m.onBeforeCompile(sh);
-  for (const k of ['kFoam = open', 'mix(0.1, 0.32, kFar)', 'vec4(kWn, 0.0)', 'vec3 kSky']) assert.equal(sh.fragmentShader.split(k).length, 2, k);
+  for (const k of ['kFoam = open', 'mix(0.1, 0.32, kFar)', 'vec4(kWn, 0.0)', 'vec3 kSky =', 'uniform vec3 uSkyHor', 'vec3 kSkyline(']) assert.equal(sh.fragmentShader.split(k).length, 2, k);
   assert.match(sh.vertexShader, /varying vec3 vWp;/); assert.match(sh.vertexShader, /vWp = \(modelMatrix/);
   assert.ok(sh.fragmentShader.indexOf('float kW') < sh.fragmentShader.indexOf('uWaterBox.z > 0.5')); assert.match(m.customProgramCacheKey(), /^water\|/);
 });

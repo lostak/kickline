@@ -8,6 +8,8 @@
 // ground under it is levelled, and the same field tells the game when somebody rides in.
 import * as THREE from '../vendor/three.module.min.js';
 import { lonToPx, latToPx, pxToLon, pxToLat, pointInPoly } from './geo.js';
+import { skyUniforms } from './skyfog.js';
+import { MIRROR_GLSL } from './mirror.js';
 
 export const SHORE = 16;            // m each side of the shoreline that the field resolves
 export const LAP = 4;               // m of bank that slopes down to the water
@@ -183,7 +185,8 @@ export function inWater(world, p, grounded = true) {
 const dryTex = new THREE.DataTexture(new Uint8Array(4), 1, 1); dryTex.needsUpdate = true;
 export const WATER = {
   field: { value: dryTex }, waves: { value: null }, box: { value: new THREE.Vector4(1, 0.5, 0, 0) },     // half, 1/(2*half), on, time
-  hor: { value: new THREE.Color(0xd9e6f2) }, top: { value: new THREE.Color(0x2f6fd6) },
+  // what stands round the shore, for the mirror in it (mirror.js): the ring, where it was seen from, and the light on the land and on the town
+  ring: { value: null }, at: { value: new THREE.Vector4() }, land: { value: new THREE.Color() }, town: { value: new THREE.Color() },
 };
 export function setWaterField(w) {
   if (WATER.field.value !== dryTex) WATER.field.value.dispose();
@@ -220,7 +223,7 @@ function waveTexture() {
   return t;
 }
 
-const HEAD = 'uniform sampler2D uWater;\nuniform sampler2D uWaves;\nuniform vec4 uWaterBox;\nuniform vec3 uWHor;\nuniform vec3 uWTop;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\n';
+const HEAD = 'uniform sampler2D uWater;\nuniform sampler2D uWaves;\nuniform vec4 uWaterBox;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\n' + MIRROR_GLSL + '\n';
 const COLOUR = `#include <map_fragment>
 { if (uWaterBox.z > 0.5) {
     vec2 kf = texture2D(uWater, clamp((vWp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999)).rg;
@@ -263,7 +266,11 @@ const LIGHT = `#include <lights_fragment_end>
 if (kW > 0.0) {
   vec3 kV = normalize(cameraPosition - vWp), kR = reflect(-kV, kWn);
   float kF = 0.02 + 0.98 * pow(1.0 - max(dot(kV, kWn), 0.0), 5.0);
-  vec3 kSky = mix(uWHor, uWTop, pow(max(kR.y, 0.0), 0.5));
+  float kUp = sqrt(kR.y * kR.y + 0.008) + 0.04 * kFar, kSun = dot(kR, uSkySunDir);      // (far off you see the sides of the waves that face you: they mirror higher up)
+  vec3 kSky = kSkyAt(kUp, kSun), kLine = kSkyline(vWp, kR.xz);
+  // the hills and the houses over there, paler the farther they are, with an edge the ripples blur
+  float kHid = 1.0 - smoothstep(-0.1, 0.1, kUp - kLine.x);
+  if (kHid > 0.0 && kLine.x > 0.002) kSky = mix(kSky, mix(kSkyAt(0.03, kSun), mix(uRingLand, uRingTown, kLine.z), exp(-0.00045 / max(kLine.y, 1e-5))), kHid * smoothstep(0.0, 0.04, kLine.x));
   reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, kSky * kF * mix(1.0, 0.62, kFar) * (1.0 - kFoam), kW);
 }`;
 // Teach a ground material to draw water (nothing happens until setWaterField has some).
@@ -272,7 +279,7 @@ export function withWater(mat) {
   mat.customProgramCacheKey = () => 'water|' + (own ? own.call(mat) : prev.toString());
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uWater = WATER.field; sh.uniforms.uWaves = WATER.waves; sh.uniforms.uWaterBox = WATER.box; sh.uniforms.uWHor = WATER.hor; sh.uniforms.uWTop = WATER.top;
+    sh.uniforms.uWater = WATER.field; sh.uniforms.uWaves = WATER.waves; sh.uniforms.uWaterBox = WATER.box; sh.uniforms.uRing = WATER.ring; sh.uniforms.uRingAt = WATER.at; sh.uniforms.uRingLand = WATER.land; sh.uniforms.uRingTown = WATER.town;
     if (!/varying vec3 vWp;/.test(sh.vertexShader)) {
       sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader;
@@ -281,7 +288,7 @@ export function withWater(mat) {
     let f = sh.fragmentShader;
     f = f.replace('#include <color_fragment>', COLOUR.replace('#include <map_fragment>', '#include <color_fragment>'));
     f = f.replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <normal_fragment_maps>', NORMAL).replace('#include <lights_fragment_end>', LIGHT);
-    sh.fragmentShader = HEAD + f;
+    sh.fragmentShader = HEAD + f; skyUniforms(sh);
   };
   return mat;
 }

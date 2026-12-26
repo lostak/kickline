@@ -7,9 +7,10 @@
 // Things too small to make out from far away (REACH) are also left out past the distance where they
 // are about two pixels wide. Their shadows stay: shadows are drawn on another layer (shadowcache.js).
 import * as THREE from '../vendor/three.module.min.js';
+import { Unseen } from './unseen.js';
 
-export const PIECE = 12000;           // triangles in a piece, at most (unless they all stand in one spot)
-export const WORTH = 8000;             // a mesh smaller than this stays whole: one more draw costs more
+export const PIECE = 5000;            // triangles in a piece, at most (unless they all stand in one spot)
+export const WORTH = 5000;             // a mesh smaller than this stays whole: one more draw costs more
 export const BIN = 16;                // m: pieces are made of whole squares this big
 export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, roofGear: 300, railSteel: 170, furniture: 140, dressing: 95 };   // m
 
@@ -110,10 +111,15 @@ export function cut(o) {
   return parts;
 }
 
-const _s = new THREE.Sphere();
+// where a thing stands, for cull(): the ball round it and the box
+function standing(o, reach) {
+  const g = o.geometry, whole = !o.isInstancedMesh; if (whole ? !g.boundingSphere : !o.boundingSphere) (whole ? g : o).computeBoundingSphere(); if (whole && !g.boundingBox) g.computeBoundingBox();
+  const s = whole ? g.boundingSphere : o.boundingSphere, c = s.center, r = s.radius, b = whole ? g.boundingBox : { min: { x: c.x - r, z: c.z - r }, max: { x: c.x + r, y: c.y + r, z: c.z + r } };
+  return { o, reach, x: c.x, y: c.y, z: c.z, r, x0: b.min.x, z0: b.min.z, x1: b.max.x, y1: b.max.y, z1: b.max.z, on: true };
+}
 export class Cells {
-  constructor() { this.reset(null); }
-  reset(L) { this.L = L; this.seen = new Set(); this.far = []; this.pieces = 0; }
+  constructor() { this.unseen = new Unseen(); this.reset(null); }
+  reset(L) { this.L = L; this.seen = new Set(); this.town = []; this.pieces = 0; }
   // one mesh a frame, until nothing new is waiting. Returns the mesh it cut.
   step(L) {
     if (L !== this.L) this.reset(L);
@@ -123,21 +129,23 @@ export class Cells {
       this.seen.add(o);
       const reach = REACH[o.name], c = cuttable(o) ? cut(o) : null;
       if (c) this.pieces += c.length;
-      if (reach) for (const p of c || [o]) this.far.push({ o: p, reach });
+      if (c || reach) for (const p of c || [o]) this.town.push(standing(p, reach || 0));
       if (c) return o;
     }
     if (this.seen.size > L.children.length) {          // something was taken away
       const live = new Set(L.children); for (const o of this.seen) if (!live.has(o)) this.seen.delete(o);
-      this.far = this.far.filter(({ o }) => live.has(o) || live.has(o.parent));
+      this.town = this.town.filter(({ o }) => live.has(o) || live.has(o.parent));
     }
     return null;
   }
-  // leave out the small things that are too far away to make out (layer 0 is what the camera draws)
+  /** What hides what is behind it: solid blocks [{ pts, top }] (unseen.js) */
+  solid(blocks) { this.unseen.town(blocks); }
+  // leave out the small things that are too far away to make out, and all that is behind houses (layer 0 is what the camera draws)
   cull(cam) {
-    const p = cam.position, k = Math.tan((cam.fov || 72) * Math.PI / 360) / Math.tan(36 * Math.PI / 180);
-    for (const { o, reach } of this.far) {
-      if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); _s.copy(o.boundingSphere); } else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); _s.copy(o.geometry.boundingSphere); }
-      if (_s.center.distanceTo(p) - _s.radius < reach / k) o.layers.enable(0); else o.layers.disable(0);
+    const p = cam.position, k = Math.tan((cam.fov || 72) * Math.PI / 360) / Math.tan(36 * Math.PI / 180), U = this.unseen; U.look(p.x, p.y, p.z);
+    for (const q of this.town) {
+      const show = (!q.reach || Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) - q.r < q.reach / k) && !U.hides(q.x0, q.y1, q.z0, q.x1, q.z1);
+      if (show !== q.on) { q.on = show; if (show) q.o.layers.enable(0); else q.o.layers.disable(0); }
     }
   }
 }

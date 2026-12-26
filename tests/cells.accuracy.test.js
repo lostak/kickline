@@ -25,7 +25,7 @@ test('every triangle is in exactly one piece, corners in the same order', () => 
   for (const indexed of [false, true]) {
     const g = town(50000, indexed), pos = g.attributes.position.array, ix = g.index ? g.index.array : null;
     const parts = cutTriangles(pos, ix);
-    assert.ok(parts.length >= 50000 / PIECE && parts.length <= 12, `${parts.length} pieces`);
+    assert.ok(parts.length >= 50000 / PIECE && parts.length <= (2 * 50000) / PIECE, `${parts.length} pieces`);
     const was = keys(ix || Array.from({ length: 150000 }, (_, i) => i)).sort(), now = parts.flatMap((p) => keys(p.index)).sort();
     assert.equal(now.length, was.length); assert.deepEqual(now, was);
     for (const p of parts) {
