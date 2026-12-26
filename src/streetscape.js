@@ -138,6 +138,22 @@ export function crossingSpans(roads, js) {
   return spans;
 }
 
+// Does a crosswalk lie on another street? Where streets with two halves cross there are four junctions side by side, and the
+// ones painted between them lay in the middle of the crossing, one over the other. (d: the way along its own street)
+const AMID = [[-0.6, 0], [0, 0], [0.6, 0], [0, 3], [0, 6], [0, 9]];      // [across its street as a share of its half width, m on past it: the other half beyond the strip]
+function amid(roads, ri, p, d, hw) {
+  const ahead = { x: d.dx, z: d.dz };
+  for (let j = 0; j < roads.length; j++) {
+    if (j === ri) continue; const r = roads[j], w = r.hw - 0.4, far = w + hw + 9; if (w <= 0) continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i]; if ((a.x < p.x - far && b.x < p.x - far) || (a.x > p.x + far && b.x > p.x + far) || (a.z < p.z - far && b.z < p.z - far) || (a.z > p.z + far && b.z > p.z + far)) continue;
+      const x = b.x - a.x, z = b.z - a.z, l = Math.sqrt(x * x + z * z); if (l < 0.01 || Math.abs(x * d.dx + z * d.dz) > 0.9 * l) continue;      // (its own other half, or the same street going on)
+      for (const [o, on] of oneway(r.tags || {}) ? AMID : AMID.slice(0, 3)) { const px = p.x - d.dz * hw * o + ahead.x * on - a.x, pz = p.z + d.dx * hw * o + ahead.z * on - a.z, t = Math.max(0, Math.min(1, (px * x + pz * z) / (l * l))), gx = px - x * t, gz = pz - z * t; if (gx * gx + gz * gz < w * w) return true; }
+    }
+  }
+  return false;
+}
+
 /**
  * Painted crossings at junctions. Junctions with a major road are painted, quiet residential ones are not
  * (as in most cities). North America: ladder bars across major roads, two lines across side streets, and a
@@ -158,7 +174,7 @@ export function crosswalks(roads, js, region = 'na', ok = () => true) {
       const room = a.dir > 0 ? a.total - a.s : a.s;
       if (room < d + CROSSWALK_W) continue;
       const p = pointAlong(r, a.s + a.dir * d);
-      if (!ok(p.x, p.z)) continue;
+      if (!ok(p.x, p.z) || amid(roads, a.ri, p, a, r.hw)) continue;
       const isMajor = MAJOR.test(t.highway || '');
       walks.push({ x: p.x, z: p.z, dx: a.dx, dz: a.dz, hw: r.hw, style: NA && !isMajor ? 'lines' : 'bars' });
       if (NA && !isMajor && !oneway(t)) {
@@ -292,6 +308,21 @@ export const CAR = { len: [4.4, 4.9], wid: CAR_WID, h: [KINDS.sedan.h, KINDS.suv
 /** One parked car, looking the way of (dx, dz); roll: a whole number that says which */
 export const carHere = (x, z, dx, dz, roll, mix = 'na') => ({ x, z, dx, dz, len: CAR.len[0] + ((roll >>> 3) % 6) / 10, wid: CAR.wid, ...pick(mix, ((roll >>> 7) % 997) / 997, ((roll >>> 17) % 991) / 991) });
 
+// Is that side of a one-way street its middle: the other half beyond it, a strip of at most MIDDLE m between them? Nobody parks there.
+export const MIDDLE = 9;
+function besideOther(roads, ri, p, nx, nz, hw) {
+  for (let j = 0; j < roads.length; j++) {
+    if (j === ri) continue; const r = roads[j], far = hw + MIDDLE + r.hw;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i]; if ((a.x < p.x - far && b.x < p.x - far) || (a.x > p.x + far && b.x > p.x + far) || (a.z < p.z - far && b.z < p.z - far) || (a.z > p.z + far && b.z > p.z + far)) continue;
+      const x = b.x - a.x, z = b.z - a.z, l = Math.sqrt(x * x + z * z); if (l < 0.01 || Math.abs(x * nx + z * nz) > 0.35 * l) continue;      // (runs along it)
+      const t = ((p.x - a.x) * x + (p.z - a.z) * z) / (l * l); if (t < 0 || t > 1) continue;
+      const out = (a.x + x * t - p.x) * nx + (a.z + z * t - p.z) * nz; if (out > hw && out < far) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Cars parked along the curbs: 6 m slots, some empty (more on side streets than main roads), never in a
  * junction or its crosswalks, or across a driveway (cuts: per road [[s0, s1, side]]). Facing the way traffic drives on that side (right-hand traffic).
@@ -321,7 +352,7 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         const nx = -p.dz * side, nz = p.dx * side;
         const off = r.hw - CAR.wid / 2 - 0.25;
         const x = p.x + nx * off, z = p.z + nz * off;
-        if (keepOut(x, z) || !ok(x, z)) continue;
+        if (keepOut(x, z) || !ok(x, z) || (ow && besideOther(roads, ri, p, nx, nz, r.hw))) continue;
         // facing the way traffic drives on that side; one-way roads all face the flow
         const f = ow ? ow : left ? -side : side;
         cars.push(carHere(x, z, p.dx * f, p.dz * f, hsh, mix));

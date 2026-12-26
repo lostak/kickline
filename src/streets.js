@@ -5,7 +5,7 @@ import { polyFeature, turned } from './world.js';
 import { ringOf } from './geodata.js';
 import { hashStr } from './geo.js';
 import { junctions, crossingSpans } from './streetscape.js';
-import { medianNoses, noseQuads, goreQuads } from './medians.js';
+import { medianNoses, noseQuads, goreQuads, slitQuads } from './medians.js';
 
 export const ROAD_WIDTH = { motorway: 0, trunk: 14, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5 };
 export const CURB_H = 0.14;
@@ -235,7 +235,15 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 
   // the strip between the two halves of a wide street: a round nose where both its curbs stop (not where one goes on round a bend)
   const open = bare.filter((p) => !bare.some((q) => q !== p && q.road === p.road && Math.hypot(p.x - q.x, p.z - q.z) < 1 && p.nx * q.nx + p.nz * q.nz > 0));
-  const onRoads = (p, by) => (grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)) || []).some(([rj, i]) => segDist(p, roads[rj].pts[i], roads[rj].pts[i + 1]) < roads[rj].hw - by), gores = [];
+  // the first other street that p lies on, at least `by` m in, or -1 (asked tens of thousands of times: squares, no roots)
+  const roadAt = (p, ri, by) => {
+    const near = grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)); if (!near) return -1;
+    for (let k = 0; k < near.length; k++) {
+      const rj = near[k][0]; if (rj === ri) continue; const r = roads[rj], a = r.pts[near[k][1]], b = r.pts[near[k][1] + 1], x = b.x - a.x, z = b.z - a.z, px = p.x - a.x, pz = p.z - a.z, w = r.hw - by;
+      const t = Math.max(0, Math.min(1, (px * x + pz * z) / (x * x + z * z || 1))), gx = px - x * t, gz = pz - z * t; if (gx * gx + gz * gz < w * w) return rj;
+    }
+    return -1;
+  }, onRoads = (p, by) => roadAt(p, -1, by) >= 0, gores = [];
   for (const nose of medianNoses(open, (p) => inside(p) && !inPark(p.x, p.z) && !onRoads(p, -0.1))) {
     if (count.curb >= LIMITS.curb) break; let s = 0; const { line } = nose; gores.push(...goreQuads(nose, onRoads));
     for (const [k, quad] of noseQuads(line).entries()) {
@@ -244,6 +252,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     }
     count.nose++; count.curb++;
   }
+  const slits = slitQuads(roads, (p, ri) => roadAt(p, ri, 0), (p) => inside(p) && !inPark(p.x, p.z)); gores.push(...slits.quads);
 
   for (const el of around) {
     const t = el.tags || {};
@@ -294,7 +303,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       count.bench++;
     }
   }
-  return { features, rails, solids, count, roads, cuts, gores };
+  return { features, rails, solids, count, roads, cuts, gores, middles: slits.lines };
 }
 
 // Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
@@ -331,13 +340,13 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     const c = pts.reduce((o, p) => ({ x: o.x + p.x / pts.length, z: o.z + p.z / pts.length }), { x: 0, z: 0 });
     if (!inside(c)) continue;
     // nearest street centreline to the house
-    let best = null;
-    for (const g of segs) {
-      const dx = g.b.x - g.a.x, dz = g.b.z - g.a.z;
-      const u = Math.max(0, Math.min(1, ((c.x - g.a.x) * dx + (c.z - g.a.z) * dz) / (g.L * g.L || 1)));
-      const d = Math.hypot(g.a.x + dx * u - c.x, g.a.z + dz * u - c.z);
-      if (!best || d < best.d) best = { g, u, d, side: Math.sign(-dz * (c.x - g.a.x) + dx * (c.z - g.a.z)) || 1 };
+    let g = null, u = 0, d2 = Infinity;      // (every house asks every street: squares, no roots)
+    for (let k = 0; k < segs.length; k++) {
+      const q = segs[k], a = q.a, dx = q.b.x - a.x, dz = q.b.z - a.z, x = c.x - a.x, z = c.z - a.z;
+      const t = Math.max(0, Math.min(1, (x * dx + z * dz) / (q.L * q.L || 1))), ex = dx * t - x, ez = dz * t - z, e = ex * ex + ez * ez;
+      if (e < d2) { d2 = e; g = q; u = t; }
     }
+    const best = { g, u, side: Math.sign(-(g.b.z - g.a.z) * (c.x - g.a.x) + (g.b.x - g.a.x) * (c.z - g.a.z)) || 1 };
     const r = roads[best.g.ri];
     // the house must face the street: its nearest wall within a front yard of it
     const wall = Math.min(...pts.map((p) => { const g = best.g, dx = g.b.x - g.a.x, dz = g.b.z - g.a.z; return Math.abs(-dz * (p.x - g.a.x) + dx * (p.z - g.a.z)) / (g.L || 1); }));

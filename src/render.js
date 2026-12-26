@@ -2130,6 +2130,11 @@ export class Scene3D {
       for (const v of quad) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); }
       idx.push(...(up ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
     }
+    // the line between two halves that touch, where neither has a curb: like any other wide street's
+    for (const [a, b] of geo.middles || []) {
+      if (clear((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
+      for (const off of US ? [-0.18, 0.18] : [0]) ribbonLine(mk[US ? 'yellow' : 'white'], [a, b], [n, n], off, 0.12, 0, yb);
+    }
     // the streets beyond the edge (outskirts.js): only to look at
     for (const { a, b, hw, curb, line } of (geo.out && geo.out.streets) || []) {
       const l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, n = pos.length / 3, g = curb ? 99 : -99;

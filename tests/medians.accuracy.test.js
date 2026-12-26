@@ -54,3 +54,13 @@ test('a green that runs on into the open is left green', () => {
   const [n] = medianNoses([{ x: 0, z: -2, dx: 1, dz: 0, nx: 0, nz: 1, road: 0 }, { x: 0, z: 2, dx: 1, dz: 0, nx: 0, nz: -1, road: 1 }], () => true), sides = (p) => Math.abs(p.z) > 2.15;
   assert.equal(goreQuads(n, sides).length, 0); assert.ok(goreQuads(n, (p) => sides(p) || p.x > 6).length > 5);
 });
+
+test('halves with no room for a curb between them: the slit is asphalt, and nothing else is', () => {
+  const st = wide(0.8), paved = (x, z) => st.gores.some((q) => pointInPoly(x, z, q));
+  for (let x = -140; x <= 140; x += 0.7) if (Math.abs(x) > 4.2) for (const z of [-0.35, 0, 0.35]) assert.ok(paved(x, z), `bare ground at ${x.toFixed(1)}, ${z}`);
+  for (let x = -140; x <= 140; x += 7) for (const z of [-8.8, 8.8]) assert.ok(!paved(x, z), 'behind the curbs');
+  assert.ok(st.count.curb > 0);
+  // and the line between the halves runs down its middle, all the way but for the side street
+  assert.ok(st.middles.every(([a, b]) => Math.abs(a.z) < 0.06 && Math.abs(b.z) < 0.06)); const drawn = st.middles.reduce((m, [a, b]) => m + Math.abs(b.x - a.x), 0); assert.ok(drawn > 270 && drawn < 293, `${drawn} m`);
+  assert.equal(wide(4).middles.length, 0, 'a real strip has none');
+});
