@@ -1,0 +1,35 @@
+// What you see beyond the edge of the app's city (src/outskirts.js): streets that carry on, blocks between them, and no
+// building or paving on a street.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { OUT, outskirts, outerBlocks } from '../src/outskirts.js';
+import { createCity } from '../src/citystreets.js';
+
+const { blocks, town, world } = createCity(), { streets, pads, cells } = blocks.out, S = world.size;
+const box = ({ a, b, hw }) => (Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? [Math.min(a.x, b.x), Math.max(a.x, b.x), a.z - hw, a.z + hw] : [a.x - hw, a.x + hw, Math.min(a.z, b.z), Math.max(a.z, b.z)]);
+const over = (p, q) => Math.min(p[1], q[1]) - Math.max(p[0], q[0]) > 1e-6 && Math.min(p[3], q[3]) - Math.max(p[2], q[2]) > 1e-6;
+const ways = streets.map(box), own = town.roads.flatMap((r) => r.pts.slice(1).map((b, i) => box({ a: r.pts[i], b, hw: r.hw }))), walls = blocks.ring.map((b) => [b.x - b.sx / 2, b.x + b.sx / 2, b.z - b.sz / 2, b.z + b.sz / 2]);
+
+test('every street that leaves the city goes on, as wide as it was, from where it ended until the haze takes it', () => {
+  let n = 0; for (const r of town.roads) for (const p of [r.pts[0], r.pts.at(-1)]) {
+    if (Math.max(Math.abs(p.x), Math.abs(p.z)) <= S) continue; n++; const alongX = Math.abs(p.x) > Math.abs(p.z), sign = Math.sign(alongX ? p.x : p.z); let at = Math.abs(alongX ? p.x : p.z);
+    while (at < OUT.end) { const q = streets.find((s) => s.hw === r.hw && [s.a, s.b].some((e) => Math.abs((alongX ? e.x : e.z) - at * sign) < 1e-6 && Math.abs((alongX ? e.z : e.x) - (alongX ? p.z : p.x)) < 1e-6) && Math.max(...[s.a, s.b].map((e) => (alongX ? e.x : e.z) * sign)) > at); assert.ok(q, `street ends at ${at}`); at = Math.max(...[q.a, q.b].map((e) => (alongX ? e.x : e.z) * sign)); }
+    assert.equal(at, OUT.end);
+  }
+  assert.ok(n >= 12, `${n} streets lead out`);
+});
+
+test('no two pieces of street lie on each other, nor on the city\'s own', () => {
+  ways.forEach((p, i) => { ways.forEach((q, j) => { if (j > i) assert.ok(!over(p, q), `${p} on ${q}`); }); own.forEach((q) => assert.ok(!over(p, q), `${p} on the city's ${q}`)); });
+});
+
+test('no building and no paving stands on a street, and no building on another or inside the city', () => {
+  for (const p of [...walls, ...pads.map((q) => [q.x0, q.x1, q.z0, q.z1])]) for (const q of [...ways, ...own]) assert.ok(!over(p, q), `${p} on the street ${q}`);
+  walls.forEach((p, i) => { walls.forEach((q, j) => { if (j > i) assert.ok(!over(p, q), `${p} in ${q}`); }); assert.ok(Math.max(p[0], -p[1], p[2], -p[3]) >= S, `${p} inside the city`); assert.ok(pads.some((q) => p[0] >= q.x0 && p[1] <= q.x1 && p[2] >= q.z0 && p[3] <= q.z1), `${p} is on a paved block`); });
+});
+
+test('a skyline: towers behind, lower houses in front, on every side, and about as many as it can carry', () => {
+  const B = blocks.ring; assert.ok(B.length >= 70 && B.length <= 105, String(B.length)); assert.ok(B.every((b) => b.far && b.h >= 9 && b.h < 181)); assert.equal(new Set([...blocks.near, ...B].map((b) => b.id)).size, blocks.near.length + B.length, 'every one its own number');
+  for (const side of ['n', 's', 'w', 'e']) { const far = (b) => (side === 'n' ? -b.z : side === 's' ? b.z : side === 'w' ? -b.x : b.x), mean = (l) => l.reduce((a, b) => a + b.h, 0) / l.length, first = B.filter((b) => far(b) > S && far(b) < 310), second = B.filter((b) => far(b) > 322); assert.ok(first.length > 6 && second.length > 6, side); assert.ok(mean(second) > mean(first) * 1.8, `${side}: ${mean(first)} then ${mean(second)}`); assert.ok(second.some((b) => b.h > 120), `${side}: a real tower`); }
+  assert.deepEqual(outerBlocks(cells), outerBlocks(cells)); assert.deepEqual(outskirts(town.roads, S), blocks.out, 'the same city for everyone');
+});

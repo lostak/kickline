@@ -51,6 +51,7 @@ import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { drawWorks } from './works.js';
 import { shareSky } from './skyfog.js';
+import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { skyProbe, withPlain } from './skyprobe.js';
 import { Sight, makeGlare } from './glare.js';
@@ -832,6 +833,7 @@ export class Scene3D {
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
+    if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
     this.skyline = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1643,6 +1645,12 @@ export class Scene3D {
     if (!this.shadeSun || this.shadeSun.angleTo(this.sunOffset) > 0.03) { this.shadeSun = this.sunOffset.clone(); this.shadeWork = shine(S.out, this.shadeSun); this.shadeDue = true; }
   }
   growGrass() { if (!this.grassSteps) { this.grassDue = false; this.sowGrass(); return; } if (this.grassSteps[0]()) this.grassSteps.shift(); if (this.grassSteps && !this.grassSteps.length) this.grassSteps = null; }
+  // the shapes of the clouds, painted once you are in, anew in every place: a phone may have lost the picture in between (clouds.js)
+  tendClouds() {
+    const u = this.sky.material.uniforms, size = CLOUDS[this.settings.quality] || CLOUDS.low; if (!(u.cloud.value > 0) || this.opening || (this.townSteps && this.townSteps.length)) return;
+    if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; u.uCloudsAt.value.z = 0; }
+    if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u);
+  }
   growLeaves() { if (this.leafSteps[0]()) this.leafSteps.shift(); if (!this.leafSteps.length) this.leafSteps = null; }
   // shaders for something added while you play, built beside the game where the device can (never a stopped frame)
   compileLate(list) {
@@ -2089,6 +2097,12 @@ export class Scene3D {
         const q = [at(a.x, a.z, 0, a.v, 0.008), at(b.x, b.z, 0, b.v, 0.008), at(b.x + b.nx * w, b.z + b.nz * w, w, b.v, 0.008), at(a.x + a.nx * w, a.z + a.nz * w, w, a.v, 0.008)]; face(q[0], q[1], q[2]); face(q[0], q[2], q[3]);
       }
     }
+    // the streets beyond the edge (outskirts.js): only to look at
+    for (const { a, b, hw, curb, line } of (geo.out && geo.out.streets) || []) {
+      const l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, n = pos.length / 3, g = curb ? 99 : -99;
+      for (const [p, v] of [[a, 0], [b, l]]) for (const s of [-1, 1]) { pos.push(p.x + nx * hw * s, ROAD_LIFT, p.z + nz * hw * s); uv.push(s * hw, v); gut.push(hw, g, g); }
+      idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); if (!line) continue; const y = ROAD_LIFT + 0.014, c = [[a, -1], [a, 1], [b, -1], [b, 1]].map(([p, s]) => [p.x + nx * 0.12 * s, y, p.z + nz * 0.12 * s]); mk.yellow.push(...c[0], ...c[1], ...c[2], ...c[1], ...c[3], ...c[2]);
+    }
     // crosswalks and stop lines at junctions with a major road
     const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
     const okAt = (x, z) => Math.hypot(x, z) < w.size - 2 && !(poly && pointInPoly(x, z, poly));
@@ -2156,12 +2170,12 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, air: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, airK: { value: 0 }, sunHue: { value: new THREE.Color(1, 0.75, 0.45) }, uKNoise: { value: noiseTexture() } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, air: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, airK: { value: 0 }, sunHue: { value: new THREE.Color(1, 0.75, 0.45) }, uClouds: { value: null }, uCloudsAt: { value: new THREE.Vector3() }, uKNoise: { value: noiseTexture() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z = gl_Position.w; }',
       fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; uniform vec3 haze; uniform float stars; uniform vec3 glow; uniform vec3 moon; uniform vec3 moonPh; uniform vec3 air[9]; uniform float airK; uniform vec3 sunHue; varying vec3 vP;
         ${SCATTER}
         ${NOISE2}
-        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * kN(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        ${CLOUD_GLSL}
         ${NIGHT_SKY_GLSL}
         void main(){
           float h = clamp(vP.y, 0., 1.);
@@ -2174,9 +2188,9 @@ export class Scene3D {
           if (stars > 0.0) c += kStars(normalize(vP)) * stars * (1.0 - min(0.85, glow.r * 11.0));     // (a city's lights drown all but the brightest)
           if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
-            vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
-            float d = fbm(uv) ; float k = mix(smoothstep(0.55 - min(cloud, 1.0) * 0.18, 0.85, d), 0.35 + 0.65 * d, over) * smoothstep(0.0, 0.12, vP.y);
-            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), pow(sd, 3.0)) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
+            vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + time * vec2(${DRIFT.join()});
+            float from = 0.55 - min(cloud, 1.0) * 0.18, d = kClouds(uv), k = mix(smoothstep(from, 0.85, d), 0.35 + 0.65 * d, over) * smoothstep(0.0, 0.12, vP.y);
+            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), sd * sd * sd) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
             vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
             c = mix(c, shade, k * 0.85);
           }
@@ -2382,6 +2396,8 @@ export class Scene3D {
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
+    // the blocks beyond the edge: paved (outskirts.js)
+    for (const { x0, x1, z0, z1 } of (geo.out && geo.out.pads) || []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
     // round the corners: flush with the street
     if (geo.roads && geo.roads.length) for (const { front, back } of cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads), w.size).corners) {
       const y = (p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + ROAD_LIFT + 0.012, p.z]; to = flat; cc = 1; lie = null;
@@ -2693,6 +2709,7 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
+    this.tendClouds();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, this.settings.quality === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);

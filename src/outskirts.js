@@ -1,0 +1,52 @@
+// What lies beyond the edge of the app's city. You can't ride out there, but you see it down every street: the streets
+// carry on until the haze takes them, two avenues cross them, and between them stand whole blocks, mid-rises first and
+// the towers of the skyline behind. (Before, towers stood in a circle on bare ground and every street ran into one.)
+// Pure (tests/outskirts.accuracy.test.js); citylayout.js stands the buildings on it, render.js draws streets and paving.
+import { rng } from './daily.js';
+import { SIDEWALK_W } from './streets.js';
+
+// end: how far from the middle the streets go, m; avenue: half as wide; past: from the end of the city's own streets to its middle
+export const OUT = { end: 700, avenue: 6, second: 410, deep: 470 };
+
+/**
+ * roads: the city's ({ hw, pts }), size: half as wide as the world. Returns { streets, pads, cells }.
+ * streets: [{ a: { x, z }, b, hw, curb, line }], straight pieces that never lie on each other (curb: with a gutter at its sides, line: down its middle);
+ * pads: [{ x0, x1, z0, z1 }] paved blocks between them; cells: the same, as { side, row, along: 'x' | 'z', lo, hi, near, far } for the buildings, near and far from the middle
+ */
+export function outskirts(roads, size) {
+  const ends = { n: [], s: [], w: [], e: [] }; let own = size;
+  for (const r of roads) for (const [p, q] of [[r.pts[0], r.pts[1]], [r.pts.at(-1), r.pts.at(-2)]]) {
+    const alongX = Math.abs(p.x - q.x) > Math.abs(p.z - q.z), v = alongX ? p.x : p.z; if (Math.abs(v) <= size) continue;
+    own = Math.max(own, Math.abs(v)); ends[alongX ? (v < 0 ? 'w' : 'e') : v < 0 ? 'n' : 's'].push({ at: alongX ? p.z : p.x, hw: r.hw });
+  }
+  const A = OUT.avenue, W = SIDEWALK_W, av = [own + A, OUT.second], streets = [], pads = [], cells = [];
+  for (const [side, list] of Object.entries(ends)) {
+    list.sort((a, b) => a.at - b.at); const along = side === 'n' || side === 's' ? 'x' : 'z', sign = side === 'n' || side === 'w' ? -1 : 1, P = (t, d) => (along === 'x' ? { x: t, z: d * sign } : { x: d * sign, z: t });
+    // out from the city: a street, a crossing, a street...
+    const cuts = [own, own + 2 * A, av[1] - A, av[1] + A, OUT.end];
+    for (const { at, hw } of list) for (let i = 1; i < cuts.length; i++) streets.push({ a: P(at, cuts[i - 1]), b: P(at, cuts[i]), hw, curb: i % 2 === 0, line: i % 2 === 0 });
+    // the avenues, from corner to corner, in pieces between those streets; north and south take the corners
+    for (const v of av) { const to = along === 'z' ? v - A : v === av[0] ? av[1] - A : v + A; let t = -to; for (const { at, hw } of [...list, { at: to, hw: 0 }]) { if (at - hw > t) streets.push({ a: P(t, v), b: P(at - hw, v), hw: A, curb: true, line: true }); t = at + hw; } }
+    // the blocks: inside the first avenue, between the two, and a strip of paving beyond
+    for (const [row, near, far] of [[0, size, own], [1, own + 2 * A, av[1] - A], [2, av[1] + A, OUT.deep]]) {
+      const to = along === 'x' ? (row === 0 ? own : far) : row === 0 ? size : near - 2 * A; let lo = -to;
+      for (const { at, hw } of [...list, { at: to, hw: 0 }]) { const hi = at - hw; if (hi - lo > 4) { const p = P(lo, near), q = P(hi, far); pads.push({ x0: Math.min(p.x, q.x), x1: Math.max(p.x, q.x), z0: Math.min(p.z, q.z), z1: Math.max(p.z, q.z) }); cells.push({ side, row, along, sign, lo: lo + W + 1, hi: hi - W - 1, near: near + (row ? W + 1 : 4), far: far - W - 1 }); } lo = at + hw; }
+    }
+  }
+  return { streets, pads, cells };
+}
+
+/** Buildings for those blocks: [{ x, z, sx, sz, h }], shoulder to shoulder along the streets with a gap here and there */
+export function outerBlocks(cells, seed = 2026) {
+  const r = rng(seed), out = [];
+  for (const { row, along, sign, lo, hi, near, far } of cells) {
+    if (row > 1) continue;
+    for (let s = lo; hi - s > 14;) {
+      const left = hi - s, w = left < 34 ? left : Math.min(left, 24 + r() * 22), deep = Math.min(far - near, 20 + r() * 18), tall = r(), gap = row ? 18 + r() * 52 : r() < 0.4 ? 4 + r() * 14 : 1.5;
+      // the first row's front stands on its avenue, the second's too: a wall of houses either side of it
+      const d = row ? near + deep / 2 : far - deep / 2, t = s + w / 2, h = row ? 34 + tall ** 2 * 146 : tall > 0.92 ? 55 + r() * 40 : 9 + tall * tall * 24;
+      out.push(along === 'x' ? { x: t, z: d * sign, sx: w, sz: deep, h } : { x: d * sign, z: t, sx: deep, sz: w, h }); s += w + gap;
+    }
+  }
+  return out;
+}
