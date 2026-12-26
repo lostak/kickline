@@ -4,6 +4,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { drawSoarers } from './birdview.js';
 import { SOAR } from './soar.js';
+import { MOTEL, drawMotel } from './motel.js';
+import { lampOf } from './bayview.js';
 import { rng } from './daily.js';
 
 export const MESAS = [[-560, 470, 190, 120, 118, 0.4], [-790, 160, 120, 95, 92, 1.2], [120, 800, 260, 130, 134, 0.1], [560, 640, 130, 105, 106, 0.8], [830, 120, 170, 110, 128, 1.5], [640, -480, 210, 120, 112, 2.3], [-90, -860, 300, 120, 122, 0], [-640, -520, 110, 90, 146, 0.6], [-560, -590, 60, 52, 126, 0.2]];      // x, z, half as long, half as wide, how tall, turned
@@ -37,7 +39,7 @@ const word = (text) => { const c = document.createElement('canvas'); c.width = 1
 /** Tumbleweed i at t seconds: { x, z, y, roll } or null while there is none about. The wind goes toward x+ */
 export function weedAt(i, t) { const every = 46 + 9 * i, u = (t + 17 * i) % every, run = 38; if (u > run) return null; const n = Math.floor((t + 17 * i) / every), lane = -210 + ((n * 137 + i * 83) % 420), x = -150 + u * 7.4 + 1.6 * Math.sin(u * 1.3), hop = Math.abs(Math.sin(u * 2.1 + i)); return { x, z: lane + 9 * Math.sin(u / 7 + i), y: 0.42 + 0.55 * hop * hop, roll: u * 7.4 / 0.42 }; }
 
-/** Draws it into `into`. geo: { cacti, surround: { R } }. Returns { tick(t) } */
+/** Draws it into `into`. geo: { cacti, surround: { R } }. Returns { tick(t, the air's color) } */
 export function drawDesert(into, world, geo, low = false) {
   const rough = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), ground = (x, z) => (world.far ? world.far(x, z) : 0), hid = geo.surround.R;
   // the mesas, one mesh; nearer in on a phone, where the land ends sooner
@@ -61,8 +63,9 @@ export function drawDesert(into, world, geo, low = false) {
   // tumbleweeds: a ball of twigs each, blown across town
   const twigs = [], tr = rng(88); for (let i = 0; i < 46; i++) { const a = tr() * 6.283, b = Math.acos(2 * tr() - 1), g = new THREE.TorusGeometry(0.3 + 0.12 * tr(), 0.012, 3, 9, 2.4 + 2 * tr()); g.rotateX(a).rotateY(b).rotateZ(a * 2); twigs.push({ g, c: i % 3 ? '#a98a5c' : '#8a6d45' }); }
   const weeds = new THREE.InstancedMesh(merge(twigs), rough, 3), gone = new THREE.Matrix4().makeScale(0, 0, 0); weeds.name = 'tumbleweeds'; weeds.frustumCulled = false; into.add(weeds);
+  const sign = drawMotel(into, world.natural ? world.natural(MOTEL.x, MOTEL.z) : 0);
   const up = drawSoarers(SOAR.vultures, 0); into.add(up.mesh);
   let last = -1;
-  const tick = (t) => { if (Math.abs(t - last) < 0.015) return; last = t; up.tick(t); for (let i = 0; i < 3; i++) { const w = weedAt(i, t), g = w && world.height(w.x, w.z); weeds.setMatrixAt(i, !w || g > 1.2 ? gone : m.compose(p.set(w.x, g + w.y, w.z), q.setFromEuler(e.set(0, 0, -w.roll)), s.setScalar(1.15))); } weeds.instanceMatrix.needsUpdate = true; };
+  const tick = (t, air = null) => { if (Math.abs(t - last) < 0.015) return; if (air) sign.tick(t, lampOf(air.g)); last = t; up.tick(t); for (let i = 0; i < 3; i++) { const w = weedAt(i, t), g = w && world.height(w.x, w.z); weeds.setMatrixAt(i, !w || g > 1.2 ? gone : m.compose(p.set(w.x, g + w.y, w.z), q.setFromEuler(e.set(0, 0, -w.roll)), s.setScalar(1.15))); } weeds.instanceMatrix.needsUpdate = true; };
   tick(0); return { tick };
 }
