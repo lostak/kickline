@@ -629,6 +629,27 @@ export const FOLIAGE_TIME = { value: 0 };
 export const SKY_K = { value: 1 };
 // (and the sun behind a crown comes through it, green and gold: most at its rim, sss.js)
 const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.95)', tint: 'vec3(1.35, 1.35, 0.45)', dense: '0.75', radius: '1.5' }), THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'));
+// Bark (vLeaf: where on the trunk, m). Rough kinds have ridges that run up the trunk, part and join again, with dark furrows between them, `deep` m; pale smooth
+// ones (birch, plane, gum) flake in patches, and a birch has short dark lines round it. Far off, where a furrow is less than a pixel, it is as dark as all of them together.
+export const BARK = { deep: 0.012, even: 0.62, pale: [0.17, 0.25], birch: 1.09 };
+const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}; float kPale = smoothstep(${BARK.pale[0]}, ${BARK.pale[1]}, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+          float kLow = kN3(vLeaf * vec3(5.0, 0.9, 5.0)), kSee = 1.0 - smoothstep(12.0, 30.0, kDist);
+          if (kPale < 0.5) {
+            // plates: long furrows, and cracks across them
+            kBark = ${BARK.even};
+            if (kSee > 0.0) {
+              float kFur = kN3(vec3(vLeaf.x * 23.0, vLeaf.y * 3.4, vLeaf.z * 23.0) + kLow * 1.3), kCrack = kN3(vLeaf * vec3(12.0, 17.0, 12.0) + 7.0);
+              float kPlate = smoothstep(0.015, 0.16, abs(kFur - 0.5)) * (0.72 + 0.28 * smoothstep(0.01, 0.10, abs(kCrack - 0.5)));
+              if (kRidge > 0.0) kPlate *= mix(1.0, 0.6 + 0.8 * kN3(vLeaf * vec3(90.0, 30.0, 90.0)), kRidge);
+              kBark = mix(kBark, kPlate, kSee);
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.9), 0.55) * (0.3 + 1.2 * kBark) * (0.75 + 0.5 * kLow);
+          } else {
+            float kMid = kN3(vec3(vLeaf.x * 15.0, vLeaf.y * 1.7, vLeaf.z * 15.0) + kLow * 2.5), kFlake = mix(0.6, smoothstep(0.47, 0.51, kMid * 0.5 + kLow * 0.5), kSee), kOld = smoothstep(0.60, 0.64, kLow);
+            diffuseColor.rgb *= mix(vec3(0.62, 0.6, 0.55), vec3(1.05), kFlake) * mix(vec3(1.0), vec3(0.8, 0.84, 0.72), kOld);
+            if (kBirch && kRidge > 0.0) diffuseColor.rgb *= 1.0 - 0.72 * kRidge * smoothstep(0.66, 0.72, kN3(vec3(vLeaf.x * 5.0, vLeaf.y * 34.0, vLeaf.z * 5.0)));
+            kBark = kFlake * 0.25;
+          }`;
 export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
   // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
   const mat = new THREE.MeshLambertMaterial({ color, side });
@@ -658,7 +679,10 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
-        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;`)
+        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;
+        #ifdef USE_INSTANCING
+          if (aFol.z < -0.5) vLeaf = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) + vec3(0.0, fract(kIp.x * 0.37 + kIp.z * 0.71) * 40.0, 0.0);      // (bark in meters)
+        #endif`)
       // how squarely you look at the skin there: 0 at the rim
       .replace('#include <project_vertex>', `#include <project_vertex>
         #ifdef USE_INSTANCING
@@ -675,9 +699,10 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         if (vFol.z > 0.5) {       // (none right in front of the camera, and a spray seen on its edge is let go, or it stands there as a green line)
           vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 1.3 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
         }` : ''}
-        if (vFol.z < -0.5) {                                    // bark: furrows up and down
+        float kBark = 0.0, kRidge = 1.0 - smoothstep(9.0, 22.0, kDist);
+        if (vFol.z < -0.5) {
           ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
-          diffuseColor.rgb *= 0.55 + 0.75 * kN3(vec3(vLeaf.x * 9.0, vLeaf.y * 1.3, vLeaf.z * 9.0));
+          ${BARK_GLSL}
         }${near ? ` else if (vFol.z > 0.5) {                    // a leaf
           vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vLy));
           kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
@@ -694,7 +719,11 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
-        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));`);
+        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));
+        if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep
+          vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kR1 = cross(kY, normal), kR2 = cross(normal, kX); float kDet = dot(kX, kR1);
+          normal = normalize(abs(kDet) * normal - ${BARK.deep.toFixed(4)} * kRidge * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
+        }`);
   };
   return mat;
 }
