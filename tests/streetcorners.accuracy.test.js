@@ -47,3 +47,15 @@ for (const [id, L] of PLACES) test(`${id}: from slab to slab, off every road, ou
   assert.equal(gaps, 0, `${gaps} of ${corners.length * 2} ends off their slab`);
   for (const [ri, g] of gutters) for (const k of ['left', 'right']) g[k].forEach(([a, b], i) => { const [a0, b0] = L.roads[ri].gutter[k][i]; assert.ok(a <= a0 && b >= b0 && a0 - a < CORNER.far + 12 && b - b0 < CORNER.far + 12); assert.ok(inCurb(g[k], (a + b) / 2) > 0); });
 });
+
+test('a street that bends on its way to the first slab still gets its corners, on the line its curb really has', () => {
+  const g = (a) => ({ left: a.map((q) => [...q]), right: a.map((q) => [...q]) }), t = 0.45, c = Math.cos(t), s = Math.sin(t);      // the side street leaves square, and turns by 26 degrees after 2 m
+  const roads = [{ hw: 4, pts: [{ x: -50, z: 0 }, { x: 50, z: 0 }], gutter: g([[0, 40], [60, 100]]) }, { hw: 3, pts: [{ x: 0, z: 0 }, { x: 0, z: 2 }, { x: 48 * s, z: 2 + 48 * c }], gutter: g([[11, 50]]) }];
+  const js = [{ x: 0, z: 0, hw: 4, arms: [{ ri: 0, dir: 1, s: 50, total: 100, dx: 1, dz: 0 }, { ri: 0, dir: -1, s: 50, total: 100, dx: -1, dz: 0 }, { ri: 1, dir: 1, s: 0, total: 50, dx: 0, dz: 1 }] }], { corners } = streetCorners(roads, js), round = corners.filter((q) => q.point);
+  assert.equal(round.length, 2); for (const q of round) {
+    for (const p of q.front) assert.ok(toRoad(roads[0], p) > -0.26 && toRoad(roads[1], p) > -0.26, 'in the street');
+    // one end on the curb of each street, and the last bit before it runs along that street
+    const [a, b] = Math.abs(q.front[0].z - 4) < 1e-6 ? [q.front[0], q.front.at(-1)] : [q.front.at(-1), q.front[0]]; assert.ok(Math.abs(a.z - 4) < 1e-6 && Math.abs(toRoad(roads[1], b)) < 1e-6); assert.ok(Math.abs(b.nx * s + b.nz * c) < 1e-6, 'its curb looks square off the street as it runs there');
+  }
+});
+test('Venice: hardly a corner between two sidewalks is left open', () => { const L = load('venice'), { corners } = streetCorners(L.roads, L.junctions); assert.ok(corners.length >= 78, `${corners.length}`); });

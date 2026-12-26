@@ -2406,7 +2406,7 @@ export class Scene3D {
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
-      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' ? 1 : 0;      // poured concrete, with joints
+      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'slope' ? 1 : 0;      // poured concrete, with joints
       to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
