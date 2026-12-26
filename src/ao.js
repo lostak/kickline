@@ -142,15 +142,17 @@ export function* sunRows(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
 
 // AO (R) and baked sun (G) packed for one RG texture
 // height: what to march over instead of world.height (Kickline City adds its buildings: citylayout.js)
-export function bakeWorldLight(world, sun, { cell = 0.5, strength = 0.75, shadows = true, height = null } = {}) {
-  const half = world.size;
-  const g = heightGrid(height || ((x, z) => world.height(x, z)), half, cell);
-  const ao = blur(aoFromGrid(g, { strength }), g.n);
-  const sh = shadows && sun ? blur(sunShadow(g, sun), g.n) : null;
-  const data = new Uint8Array(ao.length * 2);
-  for (let k = 0; k < ao.length; k++) {
-    data[k * 2] = Math.max(0, Math.min(255, Math.round(ao[k] * 255)));
-    data[k * 2 + 1] = sh ? Math.max(0, Math.min(255, Math.round(sh[k] * 255))) : 255;
-  }
-  return { data, n: g.n, half, cell, grid: g };
+export const bakeWorldLight = (world, sun, o) => all(lightRows(world, sun, o));
+/** The same a little at a time, for work done while you play (render.js lightCity) */
+export function* lightRows(world, sun, { cell = 0.5, strength = 0.75, shadows = true, height = null } = {}) {
+  const half = world.size, n = Math.round((half * 2) / cell), g = { h: new Float32Array(n * n), n, cell, half }, at = height || ((x, z) => world.height(x, z));
+  for (let j = 0; j < n; j++) { if (j % 8 === 7) yield; const z = -half + (j + 0.5) * cell; for (let i = 0; i < n; i++) g.h[j * n + i] = at(-half + (i + 0.5) * cell, z); }
+  const ao = yield* blurRows(yield* aoRows(g, { strength }), n), data = new Uint8Array(n * n * 2).fill(255);
+  for (let k = 0; k < ao.length; k++) data[k * 2] = Math.max(0, Math.min(255, Math.round(ao[k] * 255)));
+  if (shadows && sun) yield* shineRows(g, sun, data);
+  return { data, n, half, cell, grid: g };
+}
+/** Only the sun's half of it anew: it has moved. Written into data when all of it is known */
+export function* shineRows(g, sun, data) {
+  const sh = yield* blurRows(yield* sunRows(g, sun), g.n); for (let k = 0; k < sh.length; k++) data[k * 2 + 1] = Math.max(0, Math.min(255, Math.round(sh[k] * 255))); return data;
 }

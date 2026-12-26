@@ -118,8 +118,10 @@ function sprays(far, cards, r) {
   // (a corner of a lump that sticks out alone would carry its spray off into the air: no further than those around it)
   const ways = Array.from({ length: cards }, (_, k) => { const y = 1 - (k + 0.5) / cards * 1.86, a = k * 2.39996 + r() * 0.25, q = Math.sqrt(1 - y * y); return [Math.cos(a) * q, y, Math.sin(a) * q]; });
   const out = ways.map((d, k) => reach(d) * (k % 3 ? 0.86 + 0.1 * r() : 0.98 + 0.1 * r()));
-  const near = (d, of, n) => ways.map((e, j) => [d[0] * e[0] + d[1] * e[1] + d[2] * e[2], of[j]]).sort((p, q) => q[0] - p[0]).slice(0, n).map((e) => e[1]).sort((p, q) => p - q);
-  const mean = (d, of) => near(d, of, 6).reduce((a, b) => a + b, 0) / 6, tie = (of) => ways.map((d, k) => Math.min(of[k], mean(d, of) * SPRAY_OUT)), tied = tie(tie(out));
+  // (which n of them lie closest to a way, picked in one pass: sorted lists of all of them took a third of a tree's making)
+  const closest = (d, n) => { const at = [], by = []; for (let j = 0; j < ways.length; j++) { const e = ways[j], c = d[0] * e[0] + d[1] * e[1] + d[2] * e[2]; let k = at.length; if (k === n && c <= by[n - 1]) continue; if (k === n) k--; for (; k > 0 && by[k - 1] < c; k--) { by[k] = by[k - 1]; at[k] = at[k - 1]; } by[k] = c; at[k] = j; } return at; };
+  const near = (d, of, n) => closest(d, n).map((j) => of[j]).sort((p, q) => p - q), six = ways.map((d) => closest(d, 6));
+  const mean = (k, of) => six[k].map((j) => of[j]).sort((p, q) => p - q).reduce((a, b) => a + b, 0) / 6, tie = (of) => ways.map((_, k) => Math.min(of[k], mean(k, of) * SPRAY_OUT)), tied = tie(tie(out));
   return { ways, tied, near };
 }
 // The whole tree from far off (and every one on Low): one closed skin round where its sprays reach, so it is the same tree

@@ -34,6 +34,8 @@ export function sidewalkSides(t) {
 }
 
 // A thin quad strip either side of a segment, offset sideways by `off`.
+/** How far inside a stretch of curb a place s m along the street is (below 0: that far from the nearest one). spans: road.gutter.left or .right */
+export function inCurb(spans, s) { let best = -99; if (spans) for (let i = 0; i < spans.length; i++) { const q = spans[i], d = Math.min(s - q[0], q[1] - s); if (d > best) best = d; } return best; }
 function strip(a, b, off, w) {
   const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
   const nx = -dz / l, nz = dx / l;
@@ -61,9 +63,9 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
   const yAt = (p, h) => base(p.x, p.z) + h;
-  const solid = (pts, h, kind, rail) => {
+  const solid = (pts, h, kind, rail, curb) => {
     features.push(polyFeature(pts, h, kind));
-    solids.push({ pts, h, kind });
+    solids.push(curb ? { pts, h, kind, curb } : { pts, h, kind });
     if (rail) rails.push(rail);
   };
 
@@ -107,7 +109,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
   for (const ri of order) {
-    const r = roads[ri];
+    const r = roads[ri]; r.gutter = { left: [], right: [] };
     let segS = 0;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1];
@@ -122,6 +124,9 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         const dx = b.x - a.x, dz = b.z - a.z, nx = -dz / L, nz = dx / L;
         const wantWalk = side < 0 ? r.walk.left : r.walk.right;
         let run = null;
+        // how a slab lies: its curb line (a point on it, the way along, the way out from the street, m along the street there);
+        // and the road remembers where it has a curb, for the gutter
+        const lay = () => { const o = side * r.hw, g = side < 0 ? r.gutter.left : r.gutter.right, s0 = sAt + run[0], s1 = sAt + run[1], was = g[g.length - 1]; if (was && s0 - was[1] < 0.02) was[1] = s1; else g.push([s0, s1]); return { x: a.x + nx * o, z: a.z + nz * o, dx: dx / L, dz: dz / L, nx: nx * side, nz: nz * side, s: sAt }; };
         const flush = () => {
           if (run && (run[2] === 3 || run[2] === 4) && count.curb < LIMITS.curb) {
             // a curb ramp: from street level at the curb face up to the sidewalk at its back
@@ -134,7 +139,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             // street: true = drawn as a street solid, so the ground mesh neither follows it nor refines under it
             features.push({ ...turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)), street: true });
             const drive = run[2] === 4;
-            solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp' });
+            solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp', curb: lay() });
             // the bumpy warning pad at the bottom of a crossing's ramp, where it meets the street
             if (!drive) {
               const pad = strip(p0, p1, side * (r.hw + 0.35), 0.6), k = (0.6 / SIDEWALK_W) * (CURB_H - lo);
@@ -151,7 +156,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             const pts = strip(p0, p1, side * (r.hw + w / 2), w);
             const o = side * (r.hw + 0.05);
             const e0 = { x: p0.x + nx * o, z: p0.z + nz * o }, e1 = { x: p1.x + nx * o, z: p1.z + nz * o };
-            solid(pts, CURB_H, wide ? 'sidewalk' : 'curb', { kind: 'curb', hidden: true, pts: [[e0.x, yAt(e0, CURB_H), e0.z], [e1.x, yAt(e1, CURB_H), e1.z]] });
+            solid(pts, CURB_H, wide ? 'sidewalk' : 'curb', { kind: 'curb', hidden: true, pts: [[e0.x, yAt(e0, CURB_H), e0.z], [e1.x, yAt(e1, CURB_H), e1.z]] }, lay());
             count.curb++;
             if (wide) count.sidewalk++;
           }
