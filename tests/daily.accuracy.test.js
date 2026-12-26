@@ -63,7 +63,7 @@ test('goal ranges hold for a whole year of dailies', () => {
     assert.equal(score.n % 500, 0);
     assert.ok(score.n >= Math.round(sp.target * 0.8 / 500) * 500 && score.n <= Math.round(sp.target * 1.3 / 500) * 500, `${c.key} score ${score.n}`);
     assert.ok(combo.n >= 3 && combo.n <= 5);
-    assert.ok(trick.name && trick.label.startsWith('Land'));
+    assert.ok(trick.name && (trick.label.startsWith('Land') || trick.label === 'Bomb a hill'));
     assert.equal(c.number, i + 1);
   }
 });

@@ -97,15 +97,18 @@ export function* horizon(land, { r0 = 1290, haze = 1900, quality = 'high', lat =
 }
 /** The mesh: one patch, drawn once for each part of the squares in view. up: m, strata, band: hillsMaterial's */
 export function hillsMesh(H, up = 0, strata = null, band = 0.019) {
-  const { S, px, seen } = H, g = new THREE.InstancedBufferGeometry(), P = patchGrid(), pos = new THREE.BufferAttribute(P.pos, 3); g.setAttribute('position', pos); g.setAttribute('normal', pos); g.setIndex(new THREE.BufferAttribute(P.idx, 1));      // (three asks for normals before it shades with any: the real ones come from the picture)
+  const { S, px, seen, tops } = H, g = new THREE.InstancedBufferGeometry(), P = patchGrid(), pos = new THREE.BufferAttribute(P.pos, 3); g.setAttribute('position', pos); g.setAttribute('normal', pos); g.setIndex(new THREE.BufferAttribute(P.idx, 1));      // (three asks for normals before it shades with any: the real ones come from the picture)
   const most = Math.min(H.count, 4 * S.cells.length * (S.half / CLIP.N + 1) ** 2); for (const [k, n] of [['aAt', 4], ['aMid', 2]]) { const a = new THREE.InstancedBufferAttribute(new Float32Array(most * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); } g.instanceCount = 0;
   const t = new THREE.DataArrayTexture(px, S.n, S.n, S.cells.length); t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; g.addEventListener('dispose', () => t.dispose());
-  const mesh = new THREE.Mesh(g, hillsMaterial({ strata, band, land: H, tex: t })); mesh.name = 'hills'; mesh.position.y = up; mesh.frustumCulled = false; mesh.userData.clip = { S, seen, most, key: '' }; return mesh;
+  const mesh = new THREE.Mesh(g, hillsMaterial({ strata, band, land: H, tex: t })); mesh.name = 'hills'; mesh.position.y = up; mesh.frustumCulled = false; mesh.userData.clip = { S, seen, tops, most, key: '', list: [], stamp: -1 }; return mesh;
 }
-/** Before each frame: the patches in view of the camera, laid out anew when it has gone a patch on or turned */
-export function layHills(mesh, camera) {
-  const C = mesh.userData.clip; if (!C) return 0; const { S } = C, p = camera.position, ty = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom, view = wedge(camera.matrixWorld.elements, ty * camera.aspect, ty), M = middles(S, p.x, p.z), step = CLIP.N * S.cells[0], ix = Math.round(p.x / step), iz = Math.round(p.z / step), key = M.join() + '|' + ix + ',' + iz + '|' + (view || ''), g = mesh.geometry; if (key === C.key) return g.instanceCount; C.key = key;
+/** Before each frame: the patches in view of the camera, laid out anew when it has gone a patch on or turned; and of those the ones that no row of houses hides (houses: unseen.js) */
+export function layHills(mesh, camera, houses = null) {
+  const C = mesh.userData.clip; if (!C) return 0; const { S } = C, p = camera.position, g = mesh.geometry, ty = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom, view = wedge(camera.matrixWorld.elements, ty * camera.aspect, ty), M = middles(S, p.x, p.z), step = CLIP.N * S.cells[0], ix = Math.round(p.x / step), iz = Math.round(p.z / step), key = M.join() + '|' + ix + ',' + iz + '|' + (view || ''), stamp = houses ? houses.stamp : 0;
+  if (key === C.key && stamp === C.stamp) return g.instanceCount;
   // (seen from the middle of the spot you are in: a way of looking wide enough for all of it)
-  const list = patches(S, C.seen, p.x, p.z, view, step * 0.7072), n = Math.min(list.length, C.most), A = g.attributes.aAt, B = g.attributes.aMid; for (let i = 0; i < n; i++) { const [x, z, l] = list[i]; A.setXYZW(i, x, z, l, S.cells[l]); B.setXY(i, M[l][0], M[l][1]); }
+  if (key !== C.key) C.list = patches(S, C.seen, p.x, p.z, view, step * 0.7072); C.key = key; C.stamp = stamp;
+  const A = g.attributes.aAt, B = g.attributes.aMid, up = mesh.position.y; let n = 0;
+  for (const [x, z, l, , k] of C.list) { const c = S.cells[l], e = CLIP.N * c; if (n >= C.most) break; if (houses && houses.hides(x * c, C.tops[k] + up, z * c, x * c + e, z * c + e)) continue; A.setXYZW(n, x, z, l, c); B.setXY(n++, M[l][0], M[l][1]); }
   A.clearUpdateRanges(); B.clearUpdateRanges(); A.addUpdateRange(0, n * 4); B.addUpdateRange(0, n * 2); A.needsUpdate = B.needsUpdate = true; g.instanceCount = n; return n;
 }

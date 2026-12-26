@@ -160,13 +160,13 @@ export class PeopleView {
   update(folk, height, from = null, rain = 0) {
     this.wet = rain > 0.1; if (this.wet && !this.brolly) this.addBrollies(); this.folk = folk; const n = Math.min(this.max, folk.length); for (let i = 0; i < n; i++) this.ground(i, folk[i], height, from); this.feet.length = n; if (!this.seen) this.lay();
   }
-  /** Before each frame: only who is in the picture is drawn (a body is two thousand triangles). A little more than that: the rest of a step, a hat, a long shadow's start */
-  cull(camera) { this.seen = true; if (this.folk) { VIEW.multiplyMatrices(camera.projectionMatrix, OUT.copy(camera.matrixWorld).invert()); this.lay(EDGES.setFromProjectionMatrix(VIEW)); } }
-  lay(edges = null) {
+  /** Before each frame: only who is in the picture is drawn (a body is two thousand triangles), and not behind a house. A little more than that: the rest of a step, a hat, a long shadow's start */
+  cull(camera, houses = null) { this.seen = true; if (this.folk) { VIEW.multiplyMatrices(camera.projectionMatrix, OUT.copy(camera.matrixWorld).invert()); this.lay(EDGES.setFromProjectionMatrix(VIEW), houses); } }
+  lay(edges = null, houses = null) {
     const { m, c, folk } = this; let up = 0, n = 0, dressed = false;
     for (let k = 0; k < this.feet.length; k++) {
       const w = folk[k], s = w.scale, y = this.feet[k].y, bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
-      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND)) continue; } const i = n++;
+      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND) || (houses && houses.hides(w.x - 0.8, y + 2.6, w.z - 0.8, w.x + 0.8, w.z + 0.8))) continue; } const i = n++;
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       this.mesh.setMatrixAt(i, m);
       const own = this.wet && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }

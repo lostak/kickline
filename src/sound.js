@@ -165,6 +165,7 @@ export class Sound {
   bail() { this.burst(200, 'lowpass', 0.4, 0.9); this.burst(1200, 'bandpass', 0.25, 0.3); }
   splash() { this.burst(700, 'lowpass', 0.5, 0.8); this.burst(2600, 'bandpass', 0.45, 0.28, 0.04); this.burst(5200, 'highpass', 0.7, 0.1, 0.1); }
   bank() { this.tone(660, 0.12, 0.12); setTimeout(() => this.tone(990, 0.16, 0.1), 70); }
+  flutter(k = 1) { for (let i = 0; i < 9; i++) this.burst(900 + 90 * (i % 3), 'bandpass', 0.05, k * 0.3 * (1 - i / 11), i * 0.052 + 0.012 * (i % 2)); }     // a flock goes up
   slap() { this.burst(1500, 'bandpass', 0.06, 0.9); this.burst(3400, 'highpass', 0.035, 0.5); }       // a high five
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }
   goal() { [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 0.12), i * 90)); }

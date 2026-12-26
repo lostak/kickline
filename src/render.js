@@ -1,6 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import './litelight.js';
 import { TrafficView } from './trafficview.js';
+import { BirdView } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -9,6 +10,7 @@ import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
 import { LAMPS, LAMP_POWER, ARM, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
+import { Mirror } from './mirror.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
@@ -770,7 +772,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = null; this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
@@ -1184,6 +1186,19 @@ export class Scene3D {
     if (this.farRing) this.farRing.position.y = sea - 0.6;
   }
 
+  /** What stands round the water, for the mirror in it (mirror.js), seen from its edge nearest to the camera */
+  mirrorShore() {
+    const S = this.geoNow && this.geoNow.surround; if (!S || !S.water) return; const M = this.mirror || (this.mirror = new Mirror(WATER)), w = this.world, R = w.size * 0.98, now = performance.now(), c = this.camera.position;
+    if (this.shoreOf !== S || this.shoreHill !== this.hillAt || this.shoreN !== S.buildings.length) {
+      const near = (x, z) => (w.base && Math.max(Math.abs(x), Math.abs(z)) < R ? w.base(x, z) : this.farGround(x, z)), hill = this.hillAt, b = [...(this.geoNow.buildings || []), ...S.buildings].filter((q) => q.h && !(q.h0 > 0));
+      this.shoreWater = { depth: S.water.depth, level: S.water.level, buildings: b, ground: hill ? (x, z) => Math.max(near(x, z), Math.hypot(x, z) > R ? hill(x, z) : -1e9) : near, top: (q) => near(q.pts[0].x, q.pts[0].z) + q.h };
+      this.shoreOf = S; this.shoreHill = hill; this.shoreN = S.buildings.length; this.shoreAnew = true;
+    }
+    M.update(Math.min(0.1, (now - (this.shoreAt || now)) / 1000), c.x, c.z, this.shoreWater, this.shoreAnew); this.shoreAt = now; this.shoreAnew = false;
+    // (their light: the sky's from one side, some of the sun's, and after dark the windows)
+    const h = this.hemi, q = this.sun, lit = (k, a) => (h.color[k] * h.intensity * 0.8 + q.color[k] * q.intensity * 0.3) * a / Math.PI, g = WINDOW_GLOW.value;
+    WATER.land.value.setRGB(lit('r', 0.075), lit('g', 0.1), lit('b', 0.065)); WATER.town.value.setRGB(lit('r', 0.4) + 0.1 * g, lit('g', 0.36) + 0.066 * g, lit('b', 0.32) + 0.03 * g);
+  }
   addSurround(S) {
     if (!this.L || !S) return;
     if (S.water && this.world.water) { setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
@@ -1211,7 +1226,7 @@ export class Scene3D {
     const L = this.L, land = !this.world.far && landOf([S.land, ...grids]); if (!land || !this.realPlace) return 0;
     const work = horizon(land, { r0: S.R * 0.985, quality: this.settings.quality, lat: this.realPlace.lat, month, low: this.landHue(S), water: !!S.water });
     let r; for (;;) { const end = performance.now() + 5; do r = work.next(); while (!r.done && performance.now() < end); if (r.done) break; await new Promise((ok) => setTimeout(ok, 12)); if (this.L !== L) return 0; }
-    if (!r.value) return 0; const n = await this.raiseHills(r.value, (this.landOff || 0) - 0.8); if (n && this.farRing && !S.water) this.farRing.visible = false; return n;
+    if (!r.value) return 0; const up = (this.landOff || 0) - 0.8; this.hillAt = (x, z) => land.at(x, z) + up; const n = await this.raiseHills(r.value, up); if (n && this.farRing && !S.water) this.farRing.visible = false; return n;
   }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
   // how long a frame may work on what can wait, ms: more where frames take long anyway, or it would never arrive there
@@ -1219,8 +1234,8 @@ export class Scene3D {
   growLand() {
     if (!this.landWork) { const key = this.landDue, M = landSpec(key), low = this.settings.quality === 'low', L = this.L, self = this; this.landWork = (function* () {
       const grids = yield* madeLand(key, low ? 2 : 1), base = self.world.far, flat = landOf(grids); if (!flat) return;
-      const land = lieOf(flat, base, M.sea || 0), got = yield* horizon(land, { r0: M.r0, haze: M.haze, quality: self.settings.quality, lat: 38, month: 6, low: M.low, rock: M.rock, dry: !!M.strata, water: !!M.sea, band: M.band });
-      if (got && self.L === L) { if (M.reach) { self.reach = M.reach; self.lookFar(); } self.raiseHills(got, base ? -0.8 : -1, M.strata ? BANDS : null, M.band).then((n) => { const old = n && L.getObjectByName('mesas'); if (old) old.visible = false; }); }
+      const land = lieOf(flat, base, M.sea || 0), up = base ? -0.8 : -1, got = yield* horizon(land, { r0: M.r0, haze: M.haze, quality: self.settings.quality, lat: 38, month: 6, low: M.low, rock: M.rock, dry: !!M.strata, water: !!M.sea, band: M.band });
+      if (got && self.L === L) { if (M.reach) { self.reach = M.reach; self.lookFar(); } self.hillAt = (x, z) => land.at(x, z) + up; self.raiseHills(got, up, M.strata ? BANDS : null, M.band).then((n) => { const old = n && L.getObjectByName('mesas'); if (old) old.visible = false; }); }
     })(); }
     const end = performance.now() + this.share(); let r; do r = this.landWork.next();
     while (!r.done && performance.now() < end); if (r.done) { this.landWork = null; this.landDue = ''; }
@@ -1289,7 +1304,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [];
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) }).map((q) => [q.b, q])); this.cranes = [];
@@ -1298,6 +1313,7 @@ export class Scene3D {
       let y0 = Infinity;
       for (const p of ring) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const look = buildingLook(b, geo.climate), up = raw.get(b), steep = look.mansard && !b.far && !up && mansardFits(ring), roof = y0 + b.h - (steep ? MANSARD : 0);
+      if (!up && !(b.h0 > 0)) this.solid.push({ pts: ring, top: roof });
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
       let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep ? 0 : parapetOf(b, { ...look, pitched: false });
       const up0 = w.base && street && !b.far && !look.shopfront && !b.mural ? gradeOf(ring, roof - y0, street, w.base) : 0, gy = y0 + up0;
@@ -1415,6 +1431,7 @@ export class Scene3D {
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
       const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
       const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
+      if (!(b.h0 > 0)) (this.solid || (this.solid = [])).push({ pts: ring, top });
       const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });
       for (const q of plan.quads) q.door = 255;
       pushPlan(P.walls, plan.quads, look, b.id);
@@ -1689,7 +1706,14 @@ export class Scene3D {
     this.people = new PeopleView({ max, low: !!(this.settings && this.settings.quality === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
-  drawPeople(folk) { if (this.people) this.people.update(folk, this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))), this.camera.position, this.weather.rain); }
+  // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
+  setBirds(max) {
+    if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
+    const v = this.birds = new BirdView(max), L = this.L; lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
+  }
+  groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
+  drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
+  drawPeople(folk) { if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
   drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
 
   carKit() {
@@ -2530,13 +2554,14 @@ export class Scene3D {
     if (this.cranes && this.cranes.length) this.swingCranes();
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
-    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
-    if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WATER.hor.value.copy(u.hor.value); WATER.top.value.copy(u.top.value); WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     if (this.probe.visible && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
-    if (this.people) this.people.cull(this.camera);
-    if (this.hills && this.hills.visible) layHills(this.hills, this.camera);
+    if (this.people) this.people.cull(this.camera, this.cells.unseen);
+    if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
+    if (WATER.box.value.z) this.mirrorShore();
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now;
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;

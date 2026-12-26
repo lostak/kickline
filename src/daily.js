@@ -27,12 +27,14 @@ export function rng(seed) {
 // Goals any park can give you (every generated park has a ledge or rail and room to flip).
 const GENERIC_GOALS = ['Kickflip', 'Heelflip', 'Hardflip', 'Tre Flip', 'Varial Kickflip', 'Pop Shove-it', 'Manual', 'Grind', 'Slide', '180 Kickflip', 'Impossible', 'Melon Grab'];
 
+const LABELS = { Grind: 'Land any grind', Slide: 'Land any slide', 'Hill Bomb': 'Bomb a hill' }, trickLabel = (t) => LABELS[t] || `Land a ${t}`;
 const TRICK_GOALS = {
   'harbor-plaza': ['Kickflip', 'Heelflip', 'Boardslide', '5-0 Grind', '180 Kickflip', '50-50 Grind', 'Smith Grind'],
   'moon-bowl': ['Coping 50-50', 'Air 180', 'Indy Air', 'Coping Slide'],
   'mega-ramp': ['360 Kickflip', '540', 'Varial Kickflip', 'Double Kickflip', 'Indy Air'],
   'mini-ramp': ['Coping 50-50', 'Coping Slide', 'Air 180', 'Indy Air'],
-  'skyway-bomb': ['50-50 Grind', 'Boardslide', '360', 'Kickflip Indy'],
+  'skyway-bomb': ['50-50 Grind', 'Boardslide', '360', 'Kickflip Indy', 'Hill Bomb'],
+  'city:fogline': ['Hill Bomb'],
   'spillway': ['180 Heelflip', 'Kickflip', 'Indy Grab', '360 Shove-it', 'Hardflip'],
 };
 
@@ -48,7 +50,7 @@ export function dailyChallenge(key, spots) {
     key, number: n, spotId: spot.id, spotName: spot.name,
     goals: [
       { id: 'score', type: 'score', n: target, label: `Score ${target.toLocaleString('en-US')}` },
-      { id: 'trick', type: 'trick', name: trick, label: trick === 'Grind' ? 'Land any grind' : trick === 'Slide' ? 'Land any slide' : `Land a ${trick}` },
+      { id: 'trick', type: 'trick', name: trick, label: trickLabel(trick) },
       { id: 'combo', type: 'combo', n: combo, label: `Land a ${combo}-trick combo` },
     ],
   };
@@ -66,7 +68,7 @@ export function parkGoals(key, target = 6000, poolKey = key) {
     key,
     goals: [
       { id: 'score', type: 'score', n: score, label: `Score ${score.toLocaleString('en-US')} in one session` },
-      { id: 'trick', type: 'trick', name: trick, label: trick === 'Grind' ? 'Land any grind' : trick === 'Slide' ? 'Land any slide' : `Land a ${trick}` },
+      { id: 'trick', type: 'trick', name: trick, label: trickLabel(trick) },
       { id: 'combo', type: 'combo', n, label: `Land a ${n}-trick combo` },
     ],
   };

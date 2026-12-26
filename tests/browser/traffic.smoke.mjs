@@ -64,6 +64,9 @@ try {
   const met = await k(() => ({ alarm: window.__who.alarm, bail: window.__kickline.s.bail, v: Math.hypot(window.__kickline.s.vel.x, window.__kickline.s.vel.z) }));
   assert.ok(met.alarm > 0.2 && met.bail <= 0 && met.v < 3.5, JSON.stringify(met));
 
+  // (from here on it is about the street, not the picture: every eighth frame is drawn, or a slow machine lives a second a minute)
+  await k(() => { const S = window.__kickline.scene, r = S.render.bind(S); let n = 0; S.render = () => { if (n++ % 8 === 0) r(); }; });
+
   // stand in a lane well ahead of a moving car: it stops short and waits
   const pick = (gap) => k((g2) => {
     const K = window.__kickline, T = K.cars, w = K.level.world;

@@ -15,11 +15,16 @@ vec3 kSkyAt(float h, float nu) { vec3 c = mix(uSkyHor, uSkyMid, smoothstep(0.0, 
 /** How much of the haze a lit window goes through */
 export const THROUGH = 0.8;
 
-/** Puts it into a lit material as it compiles. lit: what in its shader is a light of its own, a vec3 */
-export function skyFog(sh, lit = null) {
+/** Gives a shader the sky: kSkyAt */
+export function skyUniforms(sh) {
+  if (sh.fragmentShader.includes('uSkyHor')) return;
   for (const k in AIR) sh.uniforms['uSky' + k[0].toUpperCase() + k.slice(1)] = AIR[k];
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uSkyHor, uSkyMid, uSkyTop, uSkyHaze, uSkyGlow;
-uniform vec3 uSkyAir[9]; uniform float uSkyAirK; uniform vec3 uSkySunDir;\n${SKY_AT}`).replace('#include <fog_fragment>', `#ifdef USE_FOG
+uniform vec3 uSkyAir[9]; uniform float uSkyAirK; uniform vec3 uSkySunDir;\n${SKY_AT}`);
+}
+/** Puts it into a lit material as it compiles. lit: what in its shader is a light of its own, a vec3 */
+export function skyFog(sh, lit = null) {
+  skyUniforms(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth); vec3 kAir = fogColor; float kUp = -dot(normalize(vViewPosition), viewMatrix[1].xyz);
     if (kUp > 0.0 && fogFactor > 0.0) kAir = linearToOutputTexel(vec4(kSkyAt(kUp, -dot(normalize(vViewPosition), (viewMatrix * vec4(uSkySunDir, 0.0)).xyz)), 1.0)).rgb;
     ${lit ? `fogFactor *= 1.0 - ${THROUGH.toFixed(2)} * smoothstep(0.0, 0.09, max(${lit}.r, ${lit}.g));` : ''}

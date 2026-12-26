@@ -26,10 +26,10 @@ export function middles(S, x, z) { const s = CLIP.N * 2, most = CLIP.SPARE * S.c
 
 /**
  * The land as pictures, a bit at a time (a generator). land: hills.js landOf; sunk(d): how far the earth has curved away. haze: how far off flat ground is gone in it (m); flat: lower than that over the horizon (as a slope)
- * it is all haze (dim: farther off than deep m); water: leave the sea out; eye: m. Returns { px: half floats, four a point (height, slope east, slope south, 0), seen: a flag for each patch of each layer, count } or null if there is nothing to see
+ * it is all haze (dim: farther off than deep m); water: leave the sea out; eye: m. Returns { px: half floats, four a point (height, slope east, slope south, 0), seen: a flag for each patch of each layer, tops: its highest point, count } or null if there is nothing to see
  */
 export function* clipPictures(land, S, sunk, { haze = 1900, flat = 0.0015, dim = flat, deep = 0, water = false, eye = 45 } = {}) {
-  const { n, half: H, cells, r0, R } = S, o = H + CLIP.SPARE, side = (n - 1) / CLIP.N, px = new Uint16Array(n * n * 4 * cells.length), seen = new Uint8Array(side * side * cells.length), w = n + 2, h = new Float32Array(w * w), sky = yield* skyline(land, r0, R, sunk, eye); let count = 0;
+  const { n, half: H, cells, r0, R } = S, o = H + CLIP.SPARE, side = (n - 1) / CLIP.N, px = new Uint16Array(n * n * 4 * cells.length), seen = new Uint8Array(side * side * cells.length), tops = new Float32Array(side * side * cells.length), w = n + 2, h = new Float32Array(w * w), sky = yield* skyline(land, r0, R, sunk, eye); let count = 0;
   for (let l = 0; l < cells.length; l++) {
     const c = cells[l], at = (i) => (i - o) * c;
     for (let j = 0; j < w; j++) { const z = at(j - 1); for (let i = 0; i < w; i++) h[j * w + i] = land.at(at(i - 1), z); if (j % 8 === 7) yield; }
@@ -40,10 +40,10 @@ export function* clipPictures(land, S, sunk, { haze = 1900, flat = 0.0015, dim =
     for (let b = 0; b < side; b++) { for (let a = 0; a < side; a++) {
       const x0 = at(a * CLIP.N), z0 = at(b * CLIP.N), s = CLIP.N * c, nx = Math.max(x0, -x0 - s, 0), nz = Math.max(z0, -z0 - s, 0), near = Math.hypot(nx, nz), far = Math.hypot(Math.max(Math.abs(x0), Math.abs(x0 + s)), Math.max(Math.abs(z0), Math.abs(z0 + s))); if (far <= r0 || near >= R) continue;
       let top = -Infinity, dry = !water, up = -9; for (let j = 0; j <= CLIP.N; j++) for (let i = 0; i <= CLIP.N; i++) { const v = h[(b * CLIP.N + j + 1) * w + a * CLIP.N + i + 1], d = Math.max(r0, Math.hypot(x0 + i * c, z0 + j * c)), t = v - sunk(d); if (t > top) top = t; if (t / d > up) up = t / d; if (v + land.sea >= 1) dry = true; }
-      if (!dry || (near >= haze && up <= (near > deep ? dim : flat)) || hidden(sky, x0 + s / 2, z0 + s / 2, s * 0.7072, top, eye)) continue; seen[l * side * side + b * side + a] = 1; count++;
+      if (!dry || (near >= haze && up <= (near > deep ? dim : flat)) || hidden(sky, x0 + s / 2, z0 + s / 2, s * 0.7072, top, eye)) continue; tops[l * side * side + b * side + a] = top; seen[l * side * side + b * side + a] = 1; count++;
     } yield; }
   }
-  return count ? { px, seen, count } : null;
+  return count ? { px, seen, tops, count } : null;
 }
 /** For each way round, the steepest slope from the eye up to the land before each distance: { up: RAYS x steps, d: the steps } */
 export function* skyline(land, r0, R, sunk, eye) {
@@ -58,15 +58,15 @@ export function hidden({ up, d }, x, z, r, top, eye) {
   for (let k = Math.floor(a - w) - 1; k <= Math.ceil(a + w) + 1; k++) { const u = up[(((k % CLIP.RAYS) + CLIP.RAYS) % CLIP.RAYS) * d.length + j]; if (u * CLIP.ROAM <= want) return false; } return true;
 }
 
-/** The patches to draw for somebody at (x, z), the near ones first, so that what they hide costs nothing: [first column, first row (in cells of its layer, from the middle of the land), layer]. view: wedge(); room: how far you may go (m) before it is asked again */
+/** The patches to draw for somebody at (x, z), the near ones first, so that what they hide costs nothing: [first column, first row (in cells of its layer, from the middle of the land), layer, how far (squared), its number in `seen`]. view: wedge(); room: how far you may go (m) before it is asked again */
 export function patches(S, seen, x, z, view = null, room = 0) {
   const M = middles(S, x, z), { half: H, cells } = S, N = CLIP.N, side = (S.n - 1) / N, o = H + CLIP.SPARE, out = [];
   for (let l = 0; l < cells.length; l++) {
     const c = cells[l], [mx, mz] = M[l], q = l && M[l - 1], own = [];
     for (let j = mz - H; j < mz + H; j += N) for (let i = mx - H; i < mx + H; i += N) {
-      if (!seen[l * side * side + ((j + o) / N) * side + (i + o) / N]) continue;
+      const k = l * side * side + ((j + o) / N) * side + (i + o) / N; if (!seen[k]) continue;
       if (q && i * 2 >= q[0] - H && i * 2 + 2 * N <= q[0] + H && j * 2 >= q[1] - H && j * 2 + 2 * N <= q[1] + H) continue;      // (that is the next one in)
-      const dx = (i + N / 2) * c - x, dz = (j + N / 2) * c - z; if (view && !within(view, dx, dz, N * c * 0.7072 + room)) continue; own.push([i, j, l, dx * dx + dz * dz]);
+      const dx = (i + N / 2) * c - x, dz = (j + N / 2) * c - z; if (view && !within(view, dx, dz, N * c * 0.7072 + room)) continue; own.push([i, j, l, dx * dx + dz * dz, k]);
     }
     own.sort((a, b) => a[3] - b[3]); for (const p of own) out.push(p);
   }
