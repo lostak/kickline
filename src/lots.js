@@ -103,9 +103,9 @@ export function groundTiles(w) {
   }
   return (w.groundTiles = { N, at: (i, j) => out[(j + N) * 2 * N + i + N] });
 }
-// No lawn under that concrete: the grass would grow through it
+// No lawn under that concrete: the grass would grow through it. Done once, when the ground is drawn: starting up shouldn't wait for it
 export function clearConcrete(plan, w) {
-  const G = groundTiles(w), L = KINDS.indexOf('lawn'); for (let j = 0; j < plan.n; j++) for (let i = 0; i < plan.n; i++) {
+  if (plan.cleared) return plan; plan.cleared = true; const G = groundTiles(w), L = KINDS.indexOf('lawn'); for (let j = 0; j < plan.n; j++) for (let i = 0; i < plan.n; i++) {
     const o = (j * plan.n + i) * 4; if (!plan.px[o + L]) continue; const a = Math.floor(((i + 0.5) * plan.cell - plan.half) / TILE), b = Math.floor(((j + 0.5) * plan.cell - plan.half) / TILE);
     if (a >= -G.N && a < G.N && b >= -G.N && b < G.N && G.at(a, b)) plan.px[o + L] = 0;
   }

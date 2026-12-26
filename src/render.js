@@ -20,7 +20,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
-import { LOTS_GLSL, TILE, groundTiles } from './lots.js';
+import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { layOf, roofingOn } from './roofing.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
@@ -2172,7 +2172,7 @@ export class Scene3D {
     const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
     const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
     // (with streets drawn on it, what's between them is paving, not one endless road)
-    const plan = this.townLit && this.world.lots;
+    const plan = this.townLit && this.world.lots && clearConcrete(this.world.lots, w);
     const paved = plan ? lotsMaterial(plan, this.settings.quality !== 'low') : null; this.lotsTex = plan ? paved.userData.lots : null;
     const asphalt = withAO(plan ? paved : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
     const flatA = [], flatC = [], parts = new Map();
