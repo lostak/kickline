@@ -53,3 +53,17 @@ test('blades and leaves take one look in the disc three takes five in, and walls
   // (light goes round into skin: it still asks behind the edge. A leaf lit from behind asks for itself)
   assert.ok(afterSun(skin('1.0')).startsWith('#define K_BACK - 1.1')); const leaf = lightThrough({ thin: '0.9', tint: 'vec3(1.0)' }); assert.ok(leaf.includes('getShadow') && !afterSun(leaf).startsWith('#define K_BACK - 1.1'));
 });
+
+test('on a wall under a high sun the looks spread along the wall, never up or down it, and not on the ground or a wall the sun meets head on', async () => {
+  const { along } = await import('../src/penumbra.js'), at = ([xx, xy, yy], [x, y]) => [xx * x + xy * y, xy * x + yy * y], len = (v) => Math.hypot(...v);
+  // a wall's normal seen from the light: the sun at elev, the wall turned by az from it
+  const wall = (elev, az) => { const e = elev * Math.PI / 180, a = az * Math.PI / 180; return [Math.sin(a), -Math.sin(e) * Math.cos(a), Math.cos(e) * Math.cos(a)]; };
+  let was = 0; for (const elev of [5, 40, 55, 65, 80]) {
+    const n = wall(elev, 20), h = Math.hypot(n[0], n[1]), side = [-n[1] / h, n[0] / h], down = [n[0] / h, n[1] / h], m = along(n), k = len(at(m, side));
+    assert.ok(Math.abs(len(at(m, down)) - 1) < 1e-9, `${elev}: up and down it stays as it was`); assert.ok(k >= was - 1e-9 && k <= EDGE.LONG + 1e-9, `${elev}: ${k}`); was = k;
+    // along the wall means at the same depth: the step lies in the wall's own plane without going toward the light or away
+    const [x, y] = at(m, side); assert.ok(Math.abs(x * n[0] + y * n[1]) < 1e-9, 'the depth there is the same');
+  }
+  assert.equal(was, EDGE.LONG); assert.deepEqual(along([0, 0, 1]).map((v) => +v.toFixed(9) + 0), [1, 0, 1]); assert.deepEqual(along([0, 0.97, 0.26], 0.98).map((v) => +v.toFixed(9) + 0), [1, 0, 1]);
+  assert.ok(PENUMBRA.includes('kLong * (')); const T = await import('../vendor/three.module.min.js'); assert.equal(T.ShaderChunk.shadowmap_pars_fragment.split('kLong * (').length - 1, EDGE.SHARP + 5, 'in the soft shadow and in three\'s own');
+});
