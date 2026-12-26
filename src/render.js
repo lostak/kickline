@@ -738,7 +738,7 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
         ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));
         if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep (not right before your eyes: the noise comes in steps there)
           vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kR1 = cross(kY, normal), kR2 = cross(normal, kX); float kDet = dot(kX, kR1);
-          normal = normalize(abs(kDet) * normal - ${(near ? BARK.deep / 2 : BARK.deep).toFixed(4)} * kRidge * smoothstep(0.4, 1.4, kDist) * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
+          normal = normalize(max(abs(kDet), 1e-12) * normal - ${(near ? BARK.deep / 2 : BARK.deep).toFixed(4)} * kRidge * smoothstep(0.4, 1.4, kDist) * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
         }`);
   };
   return mat;

@@ -113,7 +113,7 @@ vec3 kPanel(vec3 c, vec2 p, float f) {
   return c * (1.0 - 0.28 * smoothstep(1.3, 0.0, p.y + kN(p * vec2(1.4, 0.2)) * 0.6));
 }
 // The way a face really looks (a point at the foot of a wall is lit like the street it is on), toward whoever sees it
-vec3 kFacing(vec3 wp) { return normalize(cross(dFdx(wp), dFdy(wp))); }
+vec3 kFacing(vec3 wp) { return normalize(cross(dFdx(wp), dFdy(wp)) + vec3(0.0, 1e-12, 0.0)); }
 vec3 kSide(vec3 c, vec3 wp, vec3 g, float wood) {
   bool x = abs(g.x) > abs(g.z); vec2 p = x ? wp.zy : wp.xy;
   vec3 d = wp - cameraPosition; float f = length(d), k = max(-dot(d, g), 0.12 * f);

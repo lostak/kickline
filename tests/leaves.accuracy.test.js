@@ -163,3 +163,10 @@ test('only the trees in front of you wear their leaves, and none in the picture 
   }
   assert.ok(drawn < all * 0.66, `${(drawn / all).toFixed(2)} of them drawn`); assert.ok(sorted < n * 0.45, `sorted out ${sorted} times in ${n} frames`); NEAR_U.value.set(0, 0);
 });
+
+test('a spruce shows no bare core near its top: from the side, a bough stands before all of it', () => {
+  const g = pineShape(plain(pineGeometry(true))), P = g.attributes.position, O = g.attributes.aOff, F = g.attributes.aFol, at = (i) => new THREE.Vector3(P.getX(i) + O.getX(i), P.getY(i) + O.getY(i), P.getZ(i) + O.getZ(i)), ray = new THREE.Ray(), hit = new THREE.Vector3(), cards = [];
+  for (let i = 0; i < P.count; i += 3) if (F.getZ(i) === 1) cards.push([at(i), at(i + 1), at(i + 2)]); assert.ok(cards.length > 80);
+  const bare = (y0, y1) => { let n = 0, open = 0; for (let a = 0; a < 24; a++) for (let y = y0; y <= y1; y += 0.02) { const t = a / 24 * Math.PI * 2; ray.origin.set(Math.cos(t) * 3, y, Math.sin(t) * 3); ray.direction.set(-Math.cos(t), 0, -Math.sin(t)); n++; if (!cards.some(([p, q, r]) => ray.intersectTriangle(p, q, r, false, hit) && hit.distanceTo(ray.origin) < 2.98)) open++; } return open / n; };
+  assert.equal(bare(0.4, 0.85), 0, 'near the top (three dark holes there before)'); assert.equal(bare(-0.6, 0.4), 0, 'below');
+});

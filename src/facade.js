@@ -494,7 +494,7 @@ const VERT_BODY = `#include <begin_vertex>
   { int r = int(aFa.x + 0.5); vec2 sz = aFb.xy / 32.0;
     vFa = vec4(ROW_C[r].x + 0.5 * ROW_C[r].y, aFa.yzw); vFb = vec4(sz, aFb.zw); vFc = vec4(aFc.rgb * aFc.rgb, aFc.a);
     vFw = vec4(min(ROW_A[r].x * sz.x, ROW_A[r].y), min(ROW_A[r].z * sz.y, ROW_A[r].w), ROW_B[r].w, ROW_C[r].z); vFx = vec4(ROW_B[r].xyz, ROW_C[r].w);
-    vec3 n = mat3(modelMatrix) * normal; vFt = vec3(normalize(vec2(n.z, -n.x)), uDark > 0.0 ? smoothstep(0.02, 0.3, textureLod(uPowTex, ((modelMatrix * vec4(position, 1.0)).xz + uPowBox.x) * uPowBox.y, 0.0).a) : 1.0);
+    vec3 n = mat3(modelMatrix) * normal; vFt = vec3(normalize(vec2(n.z + 1e-6, -n.x)), uDark > 0.0 ? smoothstep(0.02, 0.3, textureLod(uPowTex, ((modelMatrix * vec4(position, 1.0)).xz + uPowBox.x) * uPowBox.y, 0.0).a) : 1.0);
     vFuv = uv; vFv = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; }`;
 const FRAG_HEAD = `
 precision highp sampler2DArray;
