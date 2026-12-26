@@ -681,7 +681,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
         vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;
         #ifdef USE_INSTANCING
-          if (aFol.z < -0.5) vLeaf = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) + vec3(0.0, fract(kIp.x * 0.37 + kIp.z * 0.71) * 40.0, 0.0);      // (bark in meters)
+if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz), aFol.y * length(instanceMatrix[1].xyz), 0.0)' : 'position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz))'} + vec3(0.0, fract(kIp.x * 0.37 + kIp.z * 0.71) * 40.0, 0.0);      // (bark in meters; on a bough it runs along it)
         #endif`)
       // how squarely you look at the skin there: 0 at the rim
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -701,7 +701,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         }` : ''}
         float kBark = 0.0, kRidge = 1.0 - smoothstep(9.0, 22.0, kDist);
         if (vFol.z < -0.5) {
-          ${near ? 'diffuseColor.rgb = vec3(0.075, 0.05, 0.032);' : ''}
+          ${near ? 'diffuseColor.rgb = vec3(0.11, 0.08, 0.055);' : ''}
           ${BARK_GLSL}
         }${near ? ` else if (vFol.z > 0.5) {                    // a leaf
           vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vLy));
@@ -720,9 +720,9 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
         ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));
-        if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep
+        if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep (not right before your eyes: the noise comes in steps there)
           vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kR1 = cross(kY, normal), kR2 = cross(normal, kX); float kDet = dot(kX, kR1);
-          normal = normalize(abs(kDet) * normal - ${BARK.deep.toFixed(4)} * kRidge * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
+          normal = normalize(abs(kDet) * normal - ${(near ? BARK.deep / 2 : BARK.deep).toFixed(4)} * kRidge * smoothstep(0.4, 1.4, kDist) * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
         }`);
   };
   return mat;

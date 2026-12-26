@@ -83,7 +83,7 @@ export function warmLeaves(ms = Infinity) {
 }
 export function leafTexture() { warmLeaves(); return tex; }
 
-// ---- the shapes. aFol: u, v, what it is (1 leaves, 0 the crown behind them, -1 wood); aOff: a leaf card's corner from
+// ---- the shapes. aFol: u, v, what it is (1 leaves, 0 the crown behind them, -1 wood: u, v then are how far around it and along it); aOff: a leaf card's corner from
 // its middle (position is the middle), so the card can grow; for the crown, the way back out to its full size. Crown space: 1 m of half-width, -1 to 1 high. ----
 export class Shape {
   constructor() { this.pos = []; this.nor = []; this.fol = []; this.off = []; }
@@ -93,7 +93,7 @@ export class Shape {
   tube(a, b, r0, r1, n = 4) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), u = Math.abs(d[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0], x = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], xl = Math.hypot(...x); for (let i = 0; i < 3; i++) x[i] /= xl;
     const y = [(d[1] * x[2] - d[2] * x[1]) / l, (d[2] * x[0] - d[0] * x[2]) / l, (d[0] * x[1] - d[1] * x[0]) / l], N = (k) => { const t = k / n * Math.PI * 2; return [0, 1, 2].map((i) => x[i] * Math.cos(t) + y[i] * Math.sin(t)); }, P = (o, q, r) => o.map((c, i) => c + q[i] * r);
-    for (let k = 0; k < n; k++) { const p = N(k), q = N(k + 1); for (const [o, m, r] of [[a, p, r0], [b, p, r1], [a, q, r0], [a, q, r0], [b, p, r1], [b, q, r1]]) this.v(P(o, m, r), m, [0, 0, -1]); }
+    for (let k = 0; k < n; k++) { const p = N(k), q = N(k + 1); for (const [o, m, r, u] of [[a, p, r0, k], [b, p, r1, k], [a, q, r0, k + 1], [a, q, r0, k + 1], [b, p, r1, k], [b, q, r1, k + 1]]) this.v(P(o, m, r), m, [u / n * 2 * Math.PI * r0, o === a ? 0 : Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), -1]); }
     return this;
   }
   // four corners about a middle c, each lit as the crown is there
