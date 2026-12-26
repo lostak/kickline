@@ -55,6 +55,7 @@ import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
+import { houseTrim } from './housetrim.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
@@ -1320,7 +1321,7 @@ export class Scene3D {
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null });
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, plan.quads.filter((q) => !q.paint), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       else pushPlan(W, plan.quads, look, b.id);
-      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) chimneys(T, slope, b, geo.climate);
+      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); chimneys(T, slope, b, geo.climate); }
       const col = slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col, layOf(ring));
