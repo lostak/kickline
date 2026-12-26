@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { heightGrid, aoFromGrid, sunShadow, bakeWorldLight, aoAt } from '../src/ao.js';
 import { createWorld } from '../src/world.js';
-import { isWoodAt, blobSize, WOOD_KINDS } from '../src/render.js';
+import { isWoodAt, blobSize, lieUnder, WOOD_KINDS } from '../src/render.js';
 
 const wall = (x, z) => (z >= 0 && z < 1 && x > -10 && x < 10 ? 4 : 0);
 
@@ -113,4 +113,10 @@ test('the city bake shades the streets with the buildings: a street cell north o
   let shadedPlain = 0, shadedLit = 0;
   for (let k = 1; k < lit.data.length; k += 2) { if (plain.data[k] < 128) shadedPlain++; if (lit.data[k] < 128) shadedLit++; }
   assert.ok(shadedLit > shadedPlain * 1.5, `${shadedLit} vs ${shadedPlain} shaded cells`);
+});
+
+test('the shadow under you lies on a bank as the bank does, and flat over a ledge', () => {
+  const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} for ${b}`), bank = (x) => (x > 0 ? 4 - Math.sqrt(16 - Math.min(x, 3) ** 2) : 0);      // (a quarter pipe 4 m round)
+  for (const x of [-1, 0.5, 1.2, 2]) { const [a, b] = lieUnder(bank, x, 0), [c, d] = lieUnder((u, v) => bank(v), 0, x), want = x > 0 ? x / Math.sqrt(16 - x * x) : 0; near(a, want, 0.03); near(b, 0, 1e-9); near(d, want, 0.03); near(c, 0, 1e-9); }
+  assert.deepEqual(lieUnder((x) => (x > 0.1 ? 0.45 : 0), 0, 0), [0, 0]); assert.deepEqual(lieUnder(() => 2, 5, 5), [0, 0]);
 });

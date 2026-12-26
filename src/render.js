@@ -192,6 +192,11 @@ export function blobSize(up) {
   const u = Math.max(0, up);
   return { size: 0.9 + Math.min(1.2, u * 0.25), opacity: Math.max(0.12, 0.6 - u * 0.09) };
 }
+const UP = new THREE.Vector3(0, 1, 0), BANK = new THREE.Vector3(), TURNED = new THREE.Quaternion();
+/** How the ground lies under that shadow: [slope along x, slope along z]. at(x, z): its height. Not over a ledge or a curb, where it is two grounds: 0 there */
+export function lieUnder(at, x, z, e = 0.35) {
+  const h = at(x, z), way = (a, b) => (Math.abs(a + b - 2 * h) > 0.12 || Math.abs(a - b) > 4 * e ? 0 : (b - a) / (2 * e)); return [way(at(x - e, z), at(x + e, z)), way(at(x, z - e), at(x, z + e))];
+}
 
 // 1 while real shadow maps are off (Low): the baked sun shadows stand in for them
 const BAKED_SUN = { value: 0 };
@@ -2404,7 +2409,7 @@ export class Scene3D {
     const k = blobSize(up);
     this.blob.position.set(s.pos.x, gy + 0.02, s.pos.z);
     this.blob.scale.set(k.size, 1, k.size * 1.3);
-    this.blob.rotation.y = s.yaw || 0;
+    const [sx, sz] = lieUnder((x, z) => this.world.height(x, z, false, s.pos.y), s.pos.x, s.pos.z); this.blob.quaternion.setFromUnitVectors(UP, BANK.set(-sx, 1, -sz).normalize()).multiply(TURNED.setFromAxisAngle(UP, s.yaw || 0));      // (flat on a bank, or half of it is under it)
     this.blob.material.opacity = k.opacity;
   }
 
