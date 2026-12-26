@@ -69,7 +69,7 @@ import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
-import { LIFE, lifeOn, drawLife } from './rooflife.js';
+import { LIFE, lifeOn, drawLife, drawGlow } from './rooflife.js';
 import { CURB_GLSL } from './curbstone.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
@@ -2749,10 +2749,11 @@ export class Scene3D {
       const Q = this.roofsDue, L = this.L;
       for (let n = 0; Q.at < Q.list.length && n < 12; Q.at++) {
         const [b, look, plan, taken, roof] = Q.list[Q.at], q = lifeOn(b, look, plan, taken, Q.reach); n++; if (!q) continue; n += 3;
-        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) Q.tiles.set(k, newTrim()); drawLife(Q.tiles.get(k), q, roof);
+        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) Q.tiles.set(k, newTrim()); drawLife(Q.tiles.get(k), q, roof); drawGlow(Q.glow || (Q.glow = newTrim()), q, roof);
       }
       if (Q.at >= Q.list.length) {
         this.roofsDue = null; const mat = trimMaterial(), all = [...Q.tiles.values()].map((T) => { const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; lampAll(m); return m; });
+        if (Q.glow && Q.glow.idx.length) { const m = new THREE.Mesh(trimGeometry(Q.glow), new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false })); m.name = 'roofGlow'; m.onBeforeRender = () => m.material.color.setScalar(this.dark ? 0 : Math.min(1, WINDOW_GLOW.value / 1.4)); all.push(m); }
         if (L && all.length) this.compileLate(all).then(() => { if (this.L !== L) return; L.add(...all); if (this.shadowCache) this.shadowCache.invalidate(); });
       }
     }

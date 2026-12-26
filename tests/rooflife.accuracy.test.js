@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createCity } from '../src/citystreets.js';
 import { planWalls, buildingLook, neighbours, streetSide } from '../src/facade.js';
 import { roofGear, newTrim, clearOf } from '../src/trim.js';
-import { lifeOn, drawLife, areaOf, LIFE, PANEL, SKYLIGHT, DECK } from '../src/rooflife.js';
+import { lifeOn, drawLife, drawGlow, strings, areaOf, LIFE, PANEL, SKYLIGHT, DECK, STRING, LIT } from '../src/rooflife.js';
 
 const { town, blocks } = createCity(), against = neighbours(blocks.near), street = streetSide(town.roads);
 const ALL = blocks.near.filter((b) => !b.ridden && !b.far).map((b) => { const look = buildingLook(b, 'city'), plan = planWalls(b, look, { blank: against(b), street }), gear = roofGear(b, plan, b.h), taken = gear.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 })); return { b, look, plan, gear, taken, q: look.pitched ? null : lifeOn(b, look, plan, taken, LIFE.city) }; }), ON = ALL.filter((a) => a.q);
@@ -37,7 +37,7 @@ test('solar panels look south and up, are tilted as said, and no row stands in t
 test('every face looks out, stands on the roof, and no taller than it should be', () => {
   const tall = { solar: PANEL.foot + PANEL.l, skylight: SKYLIGHT.curb + SKYLIGHT.rise + 0.1, deck: DECK.lift + 2.5 };
   for (const { b, q } of ON) {
-    const T = newTrim(), n = drawLife(T, q, 7); assert.equal(n, T.idx.length / 3); assert.ok(n < 340, `${q.kind}: ${n}`);
+    const T = newTrim(), n = drawLife(T, q, 7); assert.equal(n, T.idx.length / 3); assert.ok(n < 360, `${q.kind}: ${n}`);
     for (let i = 0; i < T.pos.length; i += 3) { const y = T.pos[i + 1] - 7, u = (T.pos[i] - q.x) * q.tx + (T.pos[i + 2] - q.z) * q.tz, v = (T.pos[i + 2] - q.z) * q.tx - (T.pos[i] - q.x) * q.tz; assert.ok(y >= -1e-6 && y <= tall[q.kind], `${q.kind} ${y}`); assert.ok(Math.abs(u) <= q.w + 0.15 && Math.abs(v) <= q.d + 0.15, `${q.kind} of ${b.id}: ${u.toFixed(2)}, ${v.toFixed(2)} of ${q.w}, ${q.d}`); }
     for (let i = 0; i < T.idx.length; i += 3) { const p = [0, 1, 2].map((c) => T.pos.slice(T.idx[i + c] * 3, T.idx[i + c] * 3 + 3)), e = p[1].map((x, c) => x - p[0][c]), f = p[2].map((x, c) => x - p[0][c]), m = T.nor.slice(T.idx[i] * 3, T.idx[i] * 3 + 3); assert.ok((e[1] * f[2] - e[2] * f[1]) * m[0] + (e[2] * f[0] - e[0] * f[2]) * m[1] + (e[0] * f[1] - e[1] * f[0]) * m[2] > -1e-9, `${q.kind}: face ${i / 3}`); }
   }
@@ -48,4 +48,25 @@ test('the same for everyone; none far out, on a small roof, a low shed or a towe
   const { b, look, plan, taken } = ON[0]; assert.equal(lifeOn({ ...b, far: true }, look, plan, taken, LIFE.city), null); assert.equal(lifeOn(b, look, plan, taken, 1), null); assert.equal(lifeOn({ ...b, h: 3 }, look, plan, taken, LIFE.city), null); assert.equal(lifeOn({ ...b, h: 90 }, look, plan, taken, LIFE.city), null);
   for (const { plan } of ON) assert.ok(areaOf(plan.ring) >= LIFE.least);
   const T = newTrim(); for (const { b, q } of ON) drawLife(T, q, b.h); assert.ok(T.idx.length / 3 < 18000, `${T.idx.length / 3} triangles`);
+});
+
+test('after dark: about two in three skylights and decks shine, solar panels never; the light lies on the glass, on the boards and close round the curb', () => {
+  for (const [k, on] of [['skylight', LIT.on], ['deck', STRING.on]]) { const f = of(k).filter((a) => a.q.lit).length / of(k).length; assert.ok(Math.abs(f - on) < 0.25, `${k}: ${f}`); }
+  let all = 0; for (const { q } of ON) {
+    const T = newTrim(), n = drawGlow(T, q, 7); all += n; assert.equal(n, T.idx.length / 3); assert.equal(n > 0, q.lit && q.kind !== 'solar', `${q.kind} ${q.lit}`); if (!n) continue;
+    assert.ok(T.pos.length === T.col.length && T.col.every((v) => v >= 0 && v <= 1.5) && T.pos.every(Number.isFinite));
+    for (let i = 0; i < T.pos.length; i += 3) {
+      const y = T.pos[i + 1] - 7, u = Math.abs((T.pos[i] - q.x) * q.tx + (T.pos[i + 2] - q.z) * q.tz), v = Math.abs((T.pos[i + 2] - q.z) * q.tx - (T.pos[i] - q.x) * q.tz), c = Math.max(...T.col.slice(i, i + 3));
+      if (q.kind === 'deck') { assert.ok(u <= q.w && v <= q.d, 'light past the deck'); assert.ok(y < 0.2 ? c <= 0.2 && y > DECK.lift : y > DECK.lift + 1.85 && c > 1, `${y} ${c}`); continue; }
+      if (y < 0.05) { const past = Math.max(u - q.w, v - q.d); if (past > LIT.spill - 0.05) assert.ok(c < 1e-9, 'it ends in the dark, not in an edge'); assert.ok(c < 0.2); } else { const glass = SKYLIGHT.curb + SKYLIGHT.rise * (1 - v / (SKYLIGHT.d / 2)); assert.ok(y <= glass + 0.02 && y > SKYLIGHT.curb && u <= q.w + 0.01 && c > 0.3, `on the glass: ${y} of ${glass}`); }
+    }
+  }
+  assert.ok(all > 1000 && all < 9000, `${all} triangles`);
+});
+
+test('the strings run from the parasol to the top of the corner posts, hang between them and never at head height', () => {
+  for (const { q } of of('deck')) for (const line of strings(q)) {
+    const a = line[0], b = line.at(-1); assert.ok(Math.abs(b[2] - DECK.lift - STRING.end) < 1e-9 && Math.abs(Math.abs(b[0]) - q.w + 0.05) < 1e-9 && Math.abs(Math.abs(b[1]) - q.d + 0.05) < 1e-9);
+    line.forEach((p, i) => { const t = i / (line.length - 1); assert.ok(p[2] <= a[2] + (b[2] - a[2]) * t + 1e-9 && p[2] > DECK.lift + 2.05, `${p[2]}`); });
+  }
 });

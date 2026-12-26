@@ -1,7 +1,7 @@
 // What people have put on their flat roofs, besides the machines (trim.js roofGear): rows of solar panels that look south,
 // skylights over a workshop, a wooden deck with a railing, planters and a parasol. One of them to a roof at most, by the
 // building's number, so it is the same for everyone; and only on the roofs near enough to look down on. lifeOn says what
-// and where (pure numbers), drawLife adds its corners to a batch. render.js does it a few roofs a frame once you are in: 20 ms
+// and where (pure numbers), drawLife adds its corners to a batch, drawGlow those of what shines after dark. render.js does it a few roofs a frame once you are in: 20 ms
 // that the start of the city can't spare.
 import { pick, ROW } from './facade.js';
 import { quad, block, clearOf } from './trim.js';
@@ -10,6 +10,8 @@ export const LIFE = { tile: 130, reach: 170, city: 270, least: 62, high: [4.5, 4
 export const PANEL = { w: 1.05, l: 1.7, gap: 0.05, tilt: 0.42, foot: 0.22, aisle: 1.0 };              // m; tilt: radians (24 degrees)
 export const SKYLIGHT = { w: 2.6, d: 1.5, curb: 0.28, rise: 0.55, step: 3.5 };
 export const DECK = { rail: 1.02, lift: 0.14, plank: 0.3 };
+export const STRING = { on: 0.7, mid: 2.46, end: 2.2, sag: 0.16, steps: 6, bulbs: 5 };                // lights on a string over a deck: on so many of them; from the parasol's tip down to the four corner posts, above the boards; how far it hangs
+export const LIT = { on: 0.65, warm: [1, 0.66, 0.33], cool: [0.6, 0.72, 0.8], bulb: [1, 0.42, 0.1], spill: 0.9 };              // skylights with a lamp on under them; m: how far their light falls on the roof
 
 const share = (b, look) => (look.style === 'industrial' || look.row === ROW.factory ? [0.3, 0.72, 0.72] : look.kind === 'office' || look.kind === 'civic' ? [0.36, 0.46, 0.6] : [0.18, 0.3, 0.62]);      // solar, then skylights, then decks: each up to its number
 export const areaOf = (ring) => Math.abs(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
@@ -27,7 +29,7 @@ export function lifeOn(b, look, plan, taken = [], reach = LIFE.reach) {
     const a = pick(b.id * 11 + k, 112), c = pick(b.id * 11 + k, 113), p = plan.ring[Math.floor(a * plan.ring.length)], f = k === 0 ? 0 : 0.15 + 0.6 * c, x = mx + (p.x - mx) * f, z = mz + (p.z - mz) * f, at = (i, j) => [x + tx * s.w * i - tz * s.d * j, z + tz * s.w * i + tx * s.d * j];
     if (![[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]].every(([i, j]) => clearOf(plan, ...at(i, j), LIFE.edge))) continue;
     if (taken.some((q) => { const u = Math.abs((q.x - x) * tx + (q.z - z) * tz) - s.w, v = Math.abs((q.z - z) * tx - (q.x - x) * tz) - s.d; return Math.hypot(Math.max(0, u), Math.max(0, v)) < q.r + LIFE.apart; })) continue;
-    return { kind, x, z, tx, tz, ...s, k: pick(b.id, 114) };
+    return { kind, x, z, tx, tz, ...s, k: pick(b.id, 114), lit: pick(b.id, 115) < (kind === 'deck' ? STRING.on : kind === 'skylight' ? LIT.on : 0) };
   }
   return null;
 }
@@ -65,11 +67,47 @@ export function drawLife(T, q, roof) {
     for (let i = 0; i < n; i++) { const o = -q.d + (i + 0.5) * pd, k = 0.85 + 0.35 * ((q.k * 71 * (i + 1)) % 1); quad(T, [P(-q.w, o + pd / 2 - 0.015, lift + 0.01), P(q.w, o + pd / 2 - 0.015, lift + 0.01), P(q.w, o - pd / 2 + 0.015, lift + 0.01), P(-q.w, o - pd / 2 + 0.015, lift + 0.01)], [0, 1, 0], WOOD.map((v) => v * k)); }
     // a railing on three sides and half of the fourth: that is the way in
     const y = lift + rail, bar = (s0, o0, s1, o1, c = IRON) => { for (const v of [y, lift + rail * 0.55]) box((s0 + s1) / 2, (o0 + o1) / 2, Math.max(0.025, Math.abs(s1 - s0) / 2), Math.max(0.025, Math.abs(o1 - o0) / 2), v - 0.04, v, c); }, e = 0.05, W = q.w - e, D = q.d - e;
-    bar(-W, D, W, D); bar(-W, -D, -W, D); bar(W, -D, W, D); bar(-W, -D, 0.2, -D); for (const [s, o] of [[-W, D], [W, D], [-W, -D], [W, -D], [0.2, -D], [0, D], [-W, 0], [W, 0]]) box(s, o, 0.03, 0.03, lift, y, IRON);
+    bar(-W, D, W, D); bar(-W, -D, -W, D); bar(W, -D, W, D); bar(-W, -D, 0.2, -D); for (const [s, o] of [[-W, D], [W, D], [-W, -D], [W, -D], [0.2, -D], [0, D], [-W, 0], [W, 0]]) box(s, o, 0.03, 0.03, lift, q.lit && s && o && s !== 0.2 ? lift + STRING.end : y, IRON);
+    if (q.lit) for (const line of strings(q)) for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]], e = 0.012; quad(T, [P(a[0], a[1], a[2] - e), P(b[0], b[1], b[2] - e), P(b[0], b[1], b[2] + e), P(a[0], a[1], a[2] + e)], N(a[1] - b[1], b[0] - a[0], 0), IRON); }
     // two planters, a table, two stools, and shade
-    const s0 = -W * 0.55; for (const [i, s] of [-W + 0.55, W - 0.55].entries()) { box(s, D - 0.32, 0.45, 0.2, lift, lift + 0.42, WOOD.map((v) => v * 0.7)); quad(T, [P(s - 0.42, D - 0.15, lift + 0.425), P(s + 0.42, D - 0.15, lift + 0.425), P(s + 0.42, D - 0.49, lift + 0.425), P(s - 0.42, D - 0.49, lift + 0.425)], [0, 1, 0], SOIL); for (let j = 0; j < 3; j++) cone(T, P, N, s - 0.28 + j * 0.28, D - 0.32, 0.2, lift + 0.42, lift + 0.78 + 0.25 * ((q.k * 19 * (j + 1 + i * 3)) % 1), GREEN[(j + i) % 3], 5); }
-    const ts = s0 + W * 0.35, to = -0.1; box(ts, to, 0.42, 0.42, lift + 0.68, lift + 0.73, WOOD); box(ts, to, 0.03, 0.03, lift, lift + 2.2, IRON); for (const o of [-1, 1]) box(ts + o * 0.85, to, 0.19, 0.19, lift, lift + 0.44, WOOD.map((v) => v * 0.8));
+    const [ts, to] = poleOf(q); for (const [i, s] of [-W + 0.55, W - 0.55].entries()) { box(s, D - 0.32, 0.45, 0.2, lift, lift + 0.42, WOOD.map((v) => v * 0.7)); quad(T, [P(s - 0.42, D - 0.15, lift + 0.425), P(s + 0.42, D - 0.15, lift + 0.425), P(s + 0.42, D - 0.49, lift + 0.425), P(s - 0.42, D - 0.49, lift + 0.425)], [0, 1, 0], SOIL); for (let j = 0; j < 3; j++) cone(T, P, N, s - 0.28 + j * 0.28, D - 0.32, 0.2, lift + 0.42, lift + 0.78 + 0.25 * ((q.k * 19 * (j + 1 + i * 3)) % 1), GREEN[(j + i) % 3], 5); }
+    box(ts, to, 0.42, 0.42, lift + 0.68, lift + 0.73, WOOD); box(ts, to, 0.03, 0.03, lift, lift + 2.2, IRON); for (const o of [-1, 1]) box(ts + o * 0.85, to, 0.19, 0.19, lift, lift + 0.44, WOOD.map((v) => v * 0.8));
     cone(T, P, N, ts, to, 1.35, lift + 1.95, lift + 2.4, CLOTH[Math.floor(q.k * 97) % CLOTH.length], 8, true);
+  }
+  return (T.idx.length - was) / 3;
+}
+// where a deck's parasol stands, and the four strings from its tip to the corner posts: [[s, o, y], ...] each
+const poleOf = (q) => [-(q.w - 0.05) * 0.2, -0.1];
+export function strings(q) {
+  const [ts, to] = poleOf(q), W = q.w - 0.05, D = q.d - 0.05, n = STRING.steps;
+  return [[-W, D], [W, D], [W, -D], [-W, -D]].map(([s, o]) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return [ts + (s - ts) * t, to + (o - to) * t, DECK.lift + STRING.mid + (STRING.end - STRING.mid) * t - STRING.sag * 4 * t * (1 - t)]; }));
+}
+
+// what of it shines after dark, as light to add to the picture (black = none): the panes of a skylight and the roof round it,
+// the bulbs over a deck and the boards under them. Returns how many triangles.
+export function drawGlow(T, q, roof) {
+  if (!q.lit) return 0; const was = T.idx.length, P = (s, o, y) => [q.x + q.tx * s - q.tz * o, roof + y, q.z + q.tz * s + q.tx * o], up = [0, 1, 0];
+  // a sheet that fades: [corner, brightness] each
+  const sheet = (p, c, n = up) => { const at = T.pos.length / 3; quad(T, p.map((v) => v[0]), n, c); p.forEach((v, i) => { for (let j = 0; j < 3; j++) T.col[(at + i) * 3 + j] = c[j] * v[1]; }); };
+  if (q.kind === 'skylight') {
+    const { w, d, curb, rise, step } = SKYLIGHT, W = w / 2, D = d / 2, c = q.k < 0.7 ? LIT.warm : LIT.cool, e = LIT.spill;
+    for (let i = 0; i < q.n; i++) {
+      const s = -q.w + W + i * step, k = 0.75 + 0.35 * ((q.k * 37 * (i + 1)) % 1);
+      for (const o of [1, -1]) {
+        for (let j = 0; j < 4; j++) { const a = s - W + 0.03 + (j / 4) * (w - 0.06) + 0.035, b = a + (w - 0.06) / 4 - 0.07, [l, r] = o > 0 ? [a, b] : [b, a], F = (x, t) => P(x, o * D * (1 - t), curb + rise * t + 0.012); sheet([[F(l, 0.04), 0.95 * k], [F(r, 0.04), 0.95 * k], [F(r, 0.94), 0.55 * k], [F(l, 0.94), 0.55 * k]], c); }
+        const g = s + o * W * 1.004; tri(T, o > 0 ? [P(g, D * 0.92, curb + 0.02), P(g, -D * 0.92, curb + 0.02), P(g, 0, curb + rise * 0.92)] : [P(g, -D * 0.92, curb + 0.02), P(g, D * 0.92, curb + 0.02), P(g, 0, curb + rise * 0.92)], up, c.map((v) => v * 0.7 * k));
+      }
+      // on the roof round it: four strips, bright at the curb, nothing at the far side
+      const A = [[-W - 0.08, D + 0.08], [W + 0.08, D + 0.08], [W + 0.08, -D - 0.08], [-W - 0.08, -D - 0.08]], far = ([a, b]) => P(a + Math.sign(a) * e, b + Math.sign(b) * e, 0.03);
+      for (let j = 0; j < 4; j++) { const a = A[j], b = A[(j + 1) % 4]; sheet([[far(a), 0], [far(b), 0], [P(...b, 0.03), 0.13 * k], [P(...a, 0.03), 0.13 * k]], c); }
+    }
+  } else {
+    const c = LIT.warm, W = q.w - 0.12, D = q.d - 0.12, y = DECK.lift + 0.03;
+    for (const line of strings(q)) for (let i = 1; i <= STRING.bulbs; i++) {
+      const u = (i / (STRING.bulbs + 0.6)) * (line.length - 1), j = Math.floor(u), f = u - j, [a, b] = [line[j], line[j + 1]], [s, o, h] = a.map((v, m) => v + (b[m] - v) * f), r = 0.055, m = h - 0.07;
+      const ring = [[r, 0], [0, r], [-r, 0], [0, -r]]; for (let n = 0; n < 4; n++) { const [a0, a1] = ring[n], [b0, b1] = ring[(n + 1) % 4]; tri(T, [P(s + b0, o + b1, m), P(s + a0, o + a1, m), P(s, o, m + r)], up, LIT.bulb); tri(T, [P(s + a0, o + a1, m), P(s + b0, o + b1, m), P(s, o, m - r)], up, LIT.bulb); }
+    }
+    const A = [[-W, D], [0, D], [W, D], [W, 0], [W, -D], [0, -D], [-W, -D], [-W, 0]]; for (let j = 0; j < 8; j++) { const a = A[j], b = A[(j + 1) % 8], L = (p) => (p[0] && p[1] ? 0.07 : 0.12), o = T.pos.length / 3; tri(T, [P(...a, y), P(...b, y), P(0, 0, y)], up, c); [L(a), L(b), 0.2].forEach((k, i) => { for (let m = 0; m < 3; m++) T.col[(o + i) * 3 + m] = c[m] * k; }); }
   }
   return (T.idx.length - was) / 3;
 }
