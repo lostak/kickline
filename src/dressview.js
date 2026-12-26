@@ -20,6 +20,11 @@ function pen(T, q, ground) {
     for (const p of P) { const x = q.x + p[0] * c + p[2] * s, z = q.z - p[0] * s + p[2] * c; T.pos.push(x, ground(x, z) + (q.up || 0) + p[1], z); T.nor.push(n[0] * c + n[2] * s, n[1], -n[0] * s + n[2] * c); T.col.push(col[0], col[1], col[2]); }
     for (let i = 2; i < P.length; i++) T.idx.push(o, o + i - 1, o + i);
   };
+  // corners [[x, y, z], the way it faces, colour] and the faces between them: for what is round, or changes colour on its way up
+  const skin = (V, F) => {
+    const o = T.pos.length / 3; for (const [p, n, col] of V) { const x = q.x + p[0] * c + p[2] * s, z = q.z - p[0] * s + p[2] * c; T.pos.push(x, ground(x, z) + (q.up || 0) + p[1], z); T.nor.push(n[0] * c + n[2] * s, n[1], -n[0] * s + n[2] * c); T.col.push(...col); }
+    for (const f of F) T.idx.push(o + f[0], o + f[1], o + f[2]);
+  };
   const shade = (col, k) => [col[0] * k, col[1] * k, col[2] * k];
   // a box: middle x, foot y, middle z, size, colour; low: the foot of its sides is darker; under: draw its underside too
   const box = (x, y, z, w, h, d, col, { turn = 0, under = false, tilt = 0 } = {}) => {
@@ -40,22 +45,28 @@ function pen(T, q, ground) {
   const ring = (x, y, z, r, w, col, n = 16) => { for (const k of [1, -1]) for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832 * k, b = ((i + 1) / n) * 6.2832 * k, P = (t, q2) => [x + Math.cos(t) * q2, y + Math.sin(t) * q2, z + k * 0.012]; face([P(a, r - w), P(a, r), P(b, r), P(b, r - w)], [0, 0, k], col); } };
   // a bar from a to b in the x-y plane
   const bar = (a, b, w, col, z = 0) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2; for (const k of [1, -1]) face([[a[0] - nx * k, a[1] - ny * k, z + k * 0.014], [b[0] - nx * k, b[1] - ny * k, z + k * 0.014], [b[0] + nx * k, b[1] + ny * k, z + k * 0.014], [a[0] + nx * k, a[1] + ny * k, z + k * 0.014]], [0, 0, k], col); };
+  // a rounded bush, r wide and h high: in at the foot and dark there, widest at the waist, light on top. No two rings line up
+  const mound = (x, y, z, r, h, col, n, rows) => {
+    const V = [], F = []; rows.forEach(([k, up, light], j) => { for (let i = 0; i < n; i++) { const a = (i + j * 0.5) / n * 6.2832, w = r * k * (0.94 + 0.12 * ((i * 7 + j * 3) % 4) / 3), t = (up - 0.35) * 1.5, l = Math.hypot(1, t); V.push([[x + Math.cos(a) * w, y + h * up, z + Math.sin(a) * w], [Math.cos(a) / l, t / l, Math.sin(a) / l], shade(col, light)]); } });
+    for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n; F.push([a, a + n, b], [b, a + n, b + n]); }
+    const o = (rows.length - 1) * n, top = V.length; V.push([[x, y + h, z], [0, 1, 0], shade(col, 1.2)]); for (let i = 0; i < n; i++) F.push([o + i, top, o + (i + 1) % n]); skin(V, F);
+  };
   // blooms: flowers on top, of one colour, each five petals
   const shrub = (x, y, z, r, k, bloom = null) => {
     const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]);
     // (five petals open to the outside, on the leaves)
     if (bloom) for (let i = 0; i < 9; i++) { const a = i * 2.4 + k * 6, up = 1 - i * 0.085, o = Math.sqrt(1 - up * up), n = [Math.cos(a) * o, up, Math.sin(a) * o], m = [x + n[0] * r * 1.16, y + r * (0.76 + 1.0 * up), z + n[2] * r * 1.16], u = [-Math.sin(a), 0, Math.cos(a)], v = [-Math.cos(a) * up, o, -Math.sin(a) * up], h = 0.036 + 0.012 * ((k * 11 * (i + 1)) % 1);
       face(Array.from({ length: 5 }, (_, j) => { const t = -j * 1.2566; return m.map((p, q2) => p + (u[q2] * Math.cos(t) + v[q2] * Math.sin(t)) * h); }), n, shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
-    drum(x, y, z, r * 0.7, r * 0.75, shade(LEAF, 0.7 + 0.5 * k), 6, r); drum(x, y + r * 0.75, z, r, r * 0.7, shade(LEAF, 1 + 0.6 * k), 6, r * 0.45);
+mound(x, y, z, r, r * 1.5, shade(LEAF, 1 + 0.6 * k), 6, [[0.72, 0, 0.45], [1, 0.42, 0.9], [0.7, 0.84, 1.15]]);
   };
   // a small one in a flower bed: one drum and four flowers, for there are hundreds of them
   const tuft = (x, y, z, r, k, bloom = null) => {
-    leaf(x, y, z, r, k); drum(x, y, z, r, r * 1.3, shade(LEAF, 0.9 + 0.6 * k), 5, r * 0.55);
-    if (bloom) for (let i = 0; i < 4; i++) { const a = i * 1.7 + k * 6, u = r * (0.25 + 0.2 * (i % 2)), h = 0.075, m = [x + Math.cos(a) * u, y + r * 1.3 + 0.035, z + Math.sin(a) * u]; face([[m[0] - h, m[1], m[2]], [m[0], m[1], m[2] + h], [m[0] + h, m[1], m[2]], [m[0], m[1], m[2] - h]], [0, 1, 0], shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
+    leaf(x, y, z, r, k); mound(x, y, z, r, r * 1.3, shade(LEAF, 0.95 + 0.6 * k), 6, [[0.8, 0, 0.45], [0.97, 0.62, 1]]);
+    if (bloom) for (let i = 0; i < 4; i++) { const a = i * 1.7 + k * 6, u = r * (0.25 + 0.2 * (i % 2)), h = 0.075, m = [x + Math.cos(a) * u, y + r * 1.3 - 0.62 * u + 0.05, z + Math.sin(a) * u]; face([[m[0] - h, m[1], m[2]], [m[0], m[1], m[2] + h], [m[0] + h, m[1], m[2]], [m[0], m[1], m[2] - h]], [0, 1, 0], shade(bloom, 0.75 + 0.5 * ((k * 7 * (i + 1)) % 1))); }
   };
   // leaves alone, for a clipped hedge: near you they grow out of the plain box
   const leaf = (x, y, z, r, k) => { const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]); };
-  return { box, drum, ring, bar, shrub, tuft, face, leaf };
+  return { box, drum, ring, bar, shrub, tuft, face, leaf, skin };
 }
 
 const PALE = [0.62, 0.61, 0.57];
@@ -98,8 +109,10 @@ const DRAW = {
   fence(P, k, q) {
     const c = k < 0.35 ? [0.3, 0.19, 0.11] : k < 0.7 ? [0.27, 0.25, 0.22] : [0.38, 0.27, 0.16], n = Math.max(2, Math.round(q.w / 0.3)), w = q.w / n;
     for (let i = 0; i < n; i++) {
-      const x = -q.w / 2 + (i + 0.5) * w, a = x - w / 2 + 0.008, b = x + w / 2 - 0.008, h = 1.62 + 0.03 * ((k * 53 * (i + 1)) % 1), m = c.map((v) => v * (0.82 + 0.36 * ((k * 29 * (i + 1)) % 1)));
-      P.face([[a, 0, 0.04], [b, 0, 0.04], [b, h, 0.04], [a, h, 0.04]], [0, 0, 1], m); P.face([[b, 0, -0.02], [a, 0, -0.02], [a, h, -0.02], [b, h, -0.02]], [0, 0, -1], m);
+      const x = -q.w / 2 + (i + 0.5) * w, a = x - w / 2 + 0.008, b = x + w / 2 - 0.008, h = 1.62 + 0.03 * ((k * 53 * (i + 1)) % 1), m = c.map((v) => v * (0.76 + 0.48 * ((k * 29 * (i + 1)) % 1)));
+      // (dark and damp at the foot, bleached toward the top, one edge in the shade of the next board: what tells it from a gray wall when it stands in the shade)
+      const at = (y, l) => m.map((v, u) => (v * [0.45, 1, 1.2][y] + 0.012 * (y > 1 ? u + 1 : 0)) * (l ? 0.62 : 1.08));
+      for (const [z, n] of [[0.04, 1], [-0.02, -1]]) P.skin([[a, 0, 0], [b, 0, 0], [b, 0.42, 1], [a, 0.42, 1], [b, h, 2], [a, h, 2]].map(([x, y, t]) => [[x, y, z], [0, 0, n], at(t, x === a)]), n > 0 ? [[0, 1, 2], [0, 2, 3], [3, 2, 4], [3, 4, 5]] : [[0, 2, 1], [0, 3, 2], [3, 4, 2], [3, 5, 4]]);
     }
     for (const y of [0.35, 1.3]) P.box(0, y, -0.04, q.w, 0.09, 0.04, c); for (const s of [-1, 1]) P.box(s * (q.w / 2 - 0.05), 0, -0.05, 0.1, 1.71, 0.1, c.map((v) => v * 0.9));
   },

@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCity } from '../src/citystreets.js';
 import { dressStreets, dressSolids, streetNear, corners, KIT } from '../src/dressing.js';
-import { dressTiles, TILE } from '../src/dressview.js';
+import { dressMeshes, dressTiles, TILE } from '../src/dressview.js';
+import * as THREE from '../vendor/three.module.min.js';
 import { buildingLook, planWalls, neighbours, streetSide, SHOP_BAY } from '../src/facade.js';
 import { footNet, pavement, LANE } from '../src/people.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
@@ -94,4 +95,22 @@ test('cheap: drawn in squares, each a small mesh; the parts add up to the whole'
 test('a park in the woods, or a town with no shops, is left alone', () => {
   assert.deepEqual(dressStreets({}), []); assert.deepEqual(dressStreets({ roads: T.roads, js: T.junctions }), []);
   const homes = blocks.near.map((b) => ({ ...b, kind: 'house', h: 6 })); assert.deepEqual(dressStreets({ buildings: homes, roads: T.roads, js: T.junctions }), []);
+});
+
+test('a shrub is round: closed, lit from outside, dark at the foot and light on top; its flowers sit on it', () => {
+  for (const [t, kw] of [['bed', { w: 4 }], ['planter', {}]]) {
+    const [m] = dressMeshes([{ t, x: 0, z: 0, yaw: 0, k: 0.2, ...kw }], () => 0, new THREE.MeshBasicMaterial()), g = m.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, I = g.index.array, v = (i) => new THREE.Vector3().fromBufferAttribute(P, i);
+    let green = 0, low = [1e9, 0], high = [-1e9, 0]; for (let i = 0; i < I.length; i += 3) {
+      const T = [I[i], I[i + 1], I[i + 2]]; if (!T.every((j) => C.getY(j) > C.getX(j) * 1.6 && C.getY(j) > C.getZ(j) * 2)) continue; green++;
+      const [a, b, c] = T.map(v), n = b.clone().sub(a).cross(c.clone().sub(a)).normalize(); for (const j of T) { assert.ok(n.dot(new THREE.Vector3().fromBufferAttribute(N, j)) > 0.3, `${t}: turned inside out`); const y = P.getY(j), lum = C.getY(j); if (y < low[0]) low = [y, lum]; if (y > high[0]) high = [y, lum]; }
+    }
+    assert.ok(green >= 18, `${t} ${green}`); assert.ok(high[1] > low[1] * 1.8, `${t}: foot ${low[1]}, top ${high[1]}`);
+  }
+});
+
+test('a board fence: each board has an edge in the shade and a dark foot, so it is no gray wall', () => {
+  const [m] = dressMeshes([{ t: 'fence', x: 0, z: 0, yaw: 0, k: 0.5, w: 3.6 }], () => 0, new THREE.MeshBasicMaterial()), P = m.geometry.attributes.position, C = m.geometry.attributes.color, N = m.geometry.attributes.normal, at = new Map();
+  for (let i = 0; i < P.count; i++) if (N.getZ(i) > 0.9 && Math.abs(P.getZ(i) - 0.04) < 1e-4) at.set(`${P.getX(i).toFixed(3)} ${P.getY(i) < 0.01 ? 0 : P.getY(i) > 1 ? 2 : 1}`, C.getY(i));
+  const X = [...new Set([...at.keys()].map((k) => +k.split(' ')[0]))].sort((a, b) => a - b); assert.equal(X.length, 24, 'twelve boards');
+  for (let i = 0; i < 24; i += 2) { assert.ok(X[i + 1] - X[i] > 0.25); for (const y of [0, 1, 2]) assert.ok(at.get(`${X[i + 1].toFixed(3)} ${y}`) > 1.3 * at.get(`${X[i].toFixed(3)} ${y}`)); assert.ok(at.get(`${X[i].toFixed(3)} 2`) > 2 * at.get(`${X[i].toFixed(3)} 0`)); }
 });
