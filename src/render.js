@@ -65,6 +65,8 @@ import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
+import { CURB_GLSL } from './curbstone.js';
+import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
@@ -185,14 +187,15 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
   return c;
 }
 `;
-function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null) {
+function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false) {
   mat.userData.kBase = base;
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
-  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '');
+  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (walk ? 'walk' : '');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? 'if (vConc > 0.001) ' : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
+    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', 'if (vWalk.z > 0.5) diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy); else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(').replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', CURB_GLSL + '\nvoid main() {'); }
   };
   return mat;
 }
@@ -580,13 +583,14 @@ function lotsMaterial(plan, relief = true) {
 function asphaltMaterial(mat) {
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.vertexShader = 'varying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
-    sh.fragmentShader = 'varying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
+    sh.vertexShader = 'attribute vec3 gutter;\nvarying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGut = gutter;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
+    sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 p = vWp.xz; float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
         vec3 c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
         float gr = kH(floor(p * 70.0)); c += step(0.93, gr) * 0.05; c -= step(0.97, kH(floor(p * 70.0) + 3.0)) * 0.04;
         float lat = abs(vRd.x); float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
         float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
+        if ((vRd.x < 0.0 ? vGut.y : vGut.z) > 0.0) c = kGutter(c, p, vGut.x - lat, vRd.y);
         diffuseColor.rgb = c; }`);
   };
   return mat;
@@ -2015,7 +2019,7 @@ export class Scene3D {
     if (!roads.length) return;
     const w = this.world, yb = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 20;
-    const pos = [], uv = [], idx = [], mk = { yellow: [], white: [] };
+    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
@@ -2038,7 +2042,9 @@ export class Scene3D {
       let along = 0;
       line.forEach((p, i) => {
         if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
+        const gl = rd.gutter ? inCurb(rd.gutter.left, along) : -99, gr = rd.gutter ? inCurb(rd.gutter.right, along) : -99;
         for (const sd of ACROSS) {
+          gut.push(rd.hw, gl, gr);
           const x = p.x + nrm[i][0] * rd.hw * sd, z = p.z + nrm[i][1] * rd.hw * sd;
           pos.push(x, yb(x, z) + ROAD_LIFT, z); uv.push(sd * rd.hw, along);
         }
@@ -2070,7 +2076,7 @@ export class Scene3D {
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('gutter', new THREE.Float32BufferAttribute(gut, 3));
     g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     withAO(asphaltMaterial(mat), this.ao, true);
@@ -2331,10 +2337,10 @@ export class Scene3D {
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
-    const w = this.world, set = () => ({ pos: [], col: [], conc: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
+    const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
-    let cc = 0;
-    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { to.col.push(...cl); to.conc.push(cc); } };
+    let cc = 0, lie = null;
+    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' ? 1 : 0;      // poured concrete, with joints
@@ -2343,8 +2349,9 @@ export class Scene3D {
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
       // every face looks one way, out: seen from both sides they shaded themselves in stripes when the sun was low
+      lie = sb.curb || null;      // (its joints follow the street, not the compass: curb.js)
       for (let i = 1; i < n - 1; i++) { const [a, b, c] = [top[0], top[i], top[i + 1]]; if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
-      const dark = cl.map((c) => c * 0.82);
+      lie = null; const dark = cl.map((c) => c * 0.82);
       if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
       const round = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p.x * q.z - q.x * p.z; }, 0) > 0;
       for (let k = 0; k < n; k++) {
@@ -2352,12 +2359,12 @@ export class Scene3D {
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
-    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc'), this.ao);
+    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true), this.ao);
     for (const q of [flat, tall]) {
       if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(q.col, 3));
-      g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1));
+      g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1)); g.setAttribute('walk', new THREE.Float32BufferAttribute(q.walk, 3));
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
     }
