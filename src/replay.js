@@ -45,7 +45,7 @@ export function snapRide(s, t) {
 
 // anything a viewer would want to see again
 export function isAction(f) {
-  return !f.grounded || !!(f.grind || f.manual || f.lip || f.wallride || f.powerslide || f.flip || f.grab) || f.bail > 0;
+  return !f.grounded || !!(f.grind || f.manual || f.lip || f.wallride || f.powerslide || f.flip || f.grab || f.tow) || f.bail > 0;
 }
 const speedOf = (f) => Math.hypot(f.vel.x, f.vel.z);
 const gap = (a, b) => Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y, b.pos.z - a.pos.z);

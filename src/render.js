@@ -20,7 +20,7 @@ import { Rainbow, bowOf } from './rainbow.js';
 import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
 import { rng } from './daily.js';
-import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
+import { NOISE2, GRIT, NOISE3, noiseTexture, withNoise } from './noise.js';
 import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { shedTrim } from './shedtrim.js';
 import { outerLots, outerParked, outerWalks } from './outskirts.js';
@@ -73,6 +73,7 @@ import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
 import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL } from './curbstone.js';
+import { InView } from './inview.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
@@ -80,6 +81,7 @@ import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, doorHood, f
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
+import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase, carStand } from './streetscape.js';
 import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
@@ -90,7 +92,7 @@ import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
-import { ShadowCache, snapShadow, SNAP_TEXELS } from './shadowcache.js';
+import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -165,16 +167,20 @@ function asphaltTex() {
 }
 // Poured concrete in the shader: world-space so it never stretches, with trowel mottling, aggregate
 // specks, faint stains and 4 m expansion joints. `mixAttr` blends it over the map per vertex (terrain).
-const NOISE_GLSL = NOISE2 + `
+// Lines, screws and specks are as wide as the pixel they fall in, and as faint as that makes them: sharper, they break into dashes far off
+// and flicker when you move (tests/finelines.accuracy.test.js). kFine: how much of a pixel w wide is within h of a line d away.
+const NOISE_GLSL = NOISE2 + GRIT + `
+float kFine(float d, float h, float w) { return clamp((h - d) / w + 0.5, 0.0, min(1.0, 2.0 * h / w)); }
 vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
   float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
+  vec2 px = fwidth(p) + 0.0005;
   float sp = kH(floor(p * 55.0));
   vec3 c = base * (0.86 + 0.22 * m);
-  c -= step(0.965, sp) * 0.10; c += step(0.985, kH(floor(p * 55.0) + 7.0)) * 0.06;
+  c += (step(sp, 0.015) * 0.06 - step(0.965, sp) * 0.10) * kFew(55.0, sqrt(px.x * px.y));
   float st = smoothstep(0.55, 0.85, kN(p * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
-  vec2 f = abs(fract(p / 4.0) - 0.5);
-  float j = abs(wn.y) > 0.6 ? smoothstep(0.488, 0.497, max(f.x, f.y)) : 0.0;
+  vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
+  float j = abs(wn.y) > 0.6 ? max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03)) : 0.0;
   return c * (1.0 - j * 0.35);
 }
 // Skatelite / ramp ply: 4x8 ft sheets (1.22 x 2.44 m) with dark seams, screw rows along the seams,
@@ -184,13 +190,14 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
   vec2 sz = vec2(1.22, 2.44);
   vec2 cell = floor(p / sz), f = fract(p / sz);
   vec3 c = vec3(0.215, 0.18, 0.15) * (0.9 + kH(cell) * 0.22);
-  c *= 0.9 + 0.16 * kN(p * vec2(1.5, 14.0) + cell * 3.1);
+  vec2 px = fwidth(p) + 0.004;
+  c *= 0.9 + 0.16 * mix(kN(p * vec2(1.5, 14.0) + cell * 3.1), 0.5, smoothstep(0.03, 0.09, px.y));
   c += vec3(0.05, 0.045, 0.04) * smoothstep(0.45, 0.85, kN(p * 0.55 + 4.0));
   vec2 e = min(f, 1.0 - f) * sz;
-  float seam = 1.0 - smoothstep(0.003, 0.011, min(e.x, e.y));
+  float seam = max(kFine(e.x, 0.007, px.x), kFine(e.y, 0.007, px.y));
   c *= 1.0 - seam * 0.65;
-  float along = e.x < e.y ? p.y : p.x;
-  float screw = (1.0 - smoothstep(0.03, 0.045, min(e.x, e.y))) * (1.0 - smoothstep(0.008, 0.016, abs(fract(along / 0.3) - 0.5) * 0.3));
+  vec2 row = abs(fract(p / 0.3) - 0.5) * 0.3;      // screws every 30 cm, 3 cm in from a seam
+  float screw = max(kFine(abs(e.x - 0.03), 0.012, px.x) * kFine(row.y, 0.012, px.y), kFine(abs(e.y - 0.03), 0.012, px.y) * kFine(row.x, 0.012, px.x));
   c += screw * 0.18;
   return c;
 }
@@ -565,7 +572,7 @@ function groundDetail(mat, pave, relief = true) {
             c = mix(c0, light * vec3(1.42, 0.92, 0.55), 0.7 * green * min(bare, 1.0)) * kSplat(share, p, 1.0);
             c = mix(c, c * vec3(1.08, 1.0, 0.72), green * smoothstep(0.45, 0.2, big) * 0.6);
           }
-          if (gray > 0.0) { c = mix(c, c0 * (0.9 + 0.18 * kH(floor(p * 60.0))) * (0.94 + 0.12 * kN(p * 2.3)), gray); kRelief *= 1.0 - gray; }
+          if (gray > 0.0) { c = mix(c, c0 * (0.9 + 0.18 * kGrit(p, 60.0, kWide(p))) * (0.94 + 0.12 * kN(p * 2.3)), gray); kRelief *= 1.0 - gray; }
           kRelief *= max(0.0, near * 3.0 - 2.0); diffuseColor.rgb = mix(c0, c, near);
         }
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
@@ -601,7 +608,7 @@ function asphaltMaterial(mat) {
     sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 p = vWp.xz; float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
         vec3 c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
-        float gr = kH(floor(p * 70.0)); c += step(0.93, gr) * 0.05; c -= step(0.97, kH(floor(p * 70.0) + 3.0)) * 0.04;
+        float gr = kH(floor(p * 70.0)); c += (step(0.93, gr) * 0.05 - step(gr, 0.03) * 0.04) * kFew(70.0, kWide(p));
         float lat = abs(vRd.x); float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
         float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         if ((vRd.x < 0.0 ? vGut.y : vGut.z) > 0.0) c = kGutter(c, p, vGut.x - lat, vRd.y);
@@ -753,7 +760,7 @@ const wearLeaves = (S) => {
   const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[S.settings.quality], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[S.settings.quality], list: () => L.userData.bushes || [] }));
 };
 // every drawn set of trees, whole or cut into pieces (cells.js)
-const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(...(o.userData.cut ? o.children : [o])); return out; };
+const treesIn = (L) => { const out = []; for (const o of L.children) if (o.isInstancedMesh && (o.name === 'trunks' || o.name === 'crowns')) out.push(o); return out; };
 
 // With reflections of the sky on, the plain sky light gives up this much for them.
 const ENV_HEMI = 0.8, ENV_SKY = 1.6;
@@ -798,7 +805,7 @@ export class Scene3D {
     this.L = null;
     this.cells = new Cells();
     setTimeout(warmFacade, 60);
-    this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
+    castAside(this.sun); this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
     if (settings && settings.shadowCopy) { this.shadowCache.byDraw = settings.shadowCopy === 'draw'; this.shadowCache.enabled = settings.shadowCopy !== 'off'; }
     this.applySettings(settings);
@@ -1568,9 +1575,9 @@ export class Scene3D {
   // its real crown. Grouped into 8 pie slices x 2 rings so the camera skips what it can't see; the
   // near ring gets lumpy, shadow-casting crowns, the far ring cheap ones without shadows.
   buildTrees(geo) {
-    const T = (geo.trees || []).concat((geo.out && geo.out.trees) || []);      // (out: beyond the edge, outskirts.js)
+    // (out: beyond the edge, outskirts.js. On Low every second tree of the city's rows stays away, so that they cost it no speed)
+    const w = this.world, low = this.settings.quality === 'low', T = (geo.trees || []).concat((geo.out && geo.out.trees) || []).filter((t, i) => !(low && t.street && i & 1));
     if (!T.length) return;
-    const w = this.world, low = this.settings.quality === 'low';
     const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2 };
     if (geo.treeMix) this.treeMix = geo.treeMix; const leafy = this.treeMix && this.treeMix.leafy;
     // a trunk: wide at the roots, its thickness from there on up
@@ -1821,7 +1828,7 @@ export class Scene3D {
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
   drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
-  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(cars, this.camera.position)); }
+  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
   // time: nobody waits for it then. Whatever isn't ready is made when it is asked for.
@@ -2169,13 +2176,13 @@ export class Scene3D {
       mm.receiveShadow = true; mm.renderOrder = 2;
       this.L.add(mm);
     }
-    this.wearDue = { roads, js, ok: okAt, left: geo.left, y: (x, z) => yb(x, z) + ROAD_LIFT + 0.02 };
+    this.wearDue = { roads, js, ok: okAt, left: geo.left, pits: () => treePits((this.planted || geo.trees || []).map((t) => { const to = !t.fixed && this.aside && this.aside(t.x, t.z); return to ? { ...t, ...to } : t; }), geo.streets || [], { ok: okAt, iron: inTown(geo.buildings || []) }).map((q) => ({ ...q, up: q.up - ROAD_LIFT - 0.012 })), y: (x, z) => yb(x, z) + ROAD_LIFT + 0.02 };
   }
 
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
   layWear() {
     const D = this.wearDue;
-    if (!D.items) { D.items = streetWear(D.roads, D.js, D); if (!D.items.length) this.wearDue = null; return; }
+    if (!D.items) { D.items = streetWear(D.roads, D.js, D).concat(D.pits()); if (!D.items.length) this.wearDue = null; return; }
     if (!wearSheet) { wearSheet = document.createElement('canvas'); wearSheet.width = WS; wearSheet.height = WH; paintWear(wearSheet.getContext('2d')); return; }
     this.wearDue = null; const { pos, uv, idx } = wearGeometry(D.items, D.y), t = new THREE.CanvasTexture(wearSheet), g = new THREE.BufferGeometry(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
@@ -2192,7 +2199,7 @@ export class Scene3D {
       withNoise(sh);
       sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <color_fragment>', `#include <color_fragment>
-        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kH(floor(p * 60.0)) - 0.5) * 0.1; }`);
+        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kGrit(p, 60.0, kWide(p)) - 0.5) * 0.1; }`);
     };
     mat.customProgramCacheKey = () => 'paths'; withAO(mat, this.ao, true);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'paths'; this.L.add(m);
@@ -2713,12 +2720,13 @@ export class Scene3D {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade();
-    if (this.signalTick) this.signalTick(Date.now());
+    if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
     if (this.skyLive) this.updateSky();
     if (this.cranes && this.cranes.length) this.swingCranes();
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
-    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } this.cells.cull(this.camera); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
+    this.camera.updateMatrixWorld();      // (what is in the picture is worked out from here on)
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, treesIn); this.inView.update(this.camera, this.cells.unseen); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }

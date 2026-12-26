@@ -88,8 +88,8 @@ export function leafTexture() { warmLeaves(); return tex; }
 export class Shape {
   constructor() { this.pos = []; this.nor = []; this.fol = []; this.off = []; }
   v(p, n, f, o = [0, 0, 0]) { const l = Math.hypot(...n) || 1; this.pos.push(...p); this.nor.push(n[0] / l, n[1] / l, n[2] / l); this.fol.push(...f); this.off.push(...o); }
-  // what the far crown is, `k` as big, behind the leaves
-  core(g, size) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)], k = typeof size === 'number' ? size : size(p); this.v(p.map((c) => c * k), [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c) => c * (1 - k))); } return this; }
+  // what the far crown is, `size` as big (or that along x, y and z), behind the leaves
+  core(g, size) { const P = g.attributes.position, A = g.attributes.normal; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)], k = [].concat(typeof size === 'function' ? size(p) : size), q = p.map((c, j) => c * k[j % k.length]); this.v(q, [A.getX(i), A.getY(i), A.getZ(i)], [0, 0, 0], p.map((c, j) => c - q[j])); } return this; }
   tube(a, b, r0, r1, n = 4) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), u = Math.abs(d[1]) > 0.9 * l ? [1, 0, 0] : [0, 1, 0], x = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], xl = Math.hypot(...x); for (let i = 0; i < 3; i++) x[i] /= xl;
     const y = [(d[1] * x[2] - d[2] * x[1]) / l, (d[2] * x[0] - d[0] * x[2]) / l, (d[0] * x[1] - d[1] * x[0]) / l], N = (k) => { const t = k / n * Math.PI * 2; return [0, 1, 2].map((i) => x[i] * Math.cos(t) + y[i] * Math.sin(t)); }, P = (o, q, r) => o.map((c, i) => c + q[i] * r);
@@ -153,8 +153,10 @@ export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   for (let k = 0; k < 5; k++) { const a = k * 1.2566 + r() * 0.6, o = 0.42 + 0.22 * r(), e = [Math.cos(a) * o, -0.2 + 0.25 * r(), Math.sin(a) * o]; s.tube([0, -1.02, 0], e, 0.055, 0.018, 3); }
   return s.geometry();
 }
+export const PINE_CORE = [0.17, 0.88, 0.17];
 export function pineShape(far, tiers = 10) {
-  const s = new Shape(), r = rng(31); s.core(far, 0.5);
+  // (slim, and as tall as the tree: half as tall, its skirts' hems stood between the boughs like a dark tent)
+  const s = new Shape(), r = rng(31); s.core(far, PINE_CORE);
   for (let k = 0; k < tiers; k++) {
     const t = (k + 0.4) / tiers, y0 = 0.93 - t * 1.72, R = 0.16 + 0.88 * Math.pow(t, 0.8), n = 4 + Math.round(t * 3), turn = k * 1.1;
     for (let i = 0; i < n; i++) {
@@ -236,11 +238,20 @@ export function nearBushes(list, x, z, reach, max = BUSH_MAX) {
   const out = []; for (const b of list) { const d = Math.hypot(b[0] - x, b[2] - z); if (d < reach) out.push({ b, d }); }
   return out.sort((p, q) => p.d - q.d).slice(0, max + 1);
 }
+/** Which way the camera looks over the ground and how far to each side it sees: { yaw, half } (rad), or null: it looks down or up so steeply that it may see all round */
+export function lookOf(cam) {
+  if (!cam.projectionMatrix || !cam.matrixWorld) return null; const e = cam.matrixWorld.elements, p = cam.projectionMatrix.elements, l = Math.hypot(e[8], e[10]), c = l - Math.sqrt(Math.max(0, 1 - l * l)) / p[5]; if (!(c > 0.15)) return null;
+  return { yaw: Math.atan2(-e[8], -e[10]), half: Math.atan(1 / p[0] / c) };
+}
+const apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+/** Whether something r m wide standing (dx, dz) from the camera may come into the picture before the leaves are sorted out again (TURN) */
+export const TURN = 0.25, SPARE = 0.32;
+export const inLook = (look, dx, dz, r) => { if (!look) return true; const d = Math.hypot(dx, dz); return d < r + 2 || apart(Math.atan2(dx, dz), look.yaw) < look.half + SPARE + Math.asin(Math.min(1, r / d)); };
 export class Leaves {
   // kinds: { broad: { shape, material }, pine: ... }; crowns(kind): the far crowns standing in the level now.
   // bushes: { shape, material, swap, list() }
   constructor(level, swap, kinds, crowns, bushes = null) {
-    this.level = level; this.swap = swap; this.crowns = crowns; this.at = null; this.waiting = false; this.t0 = 0; this.reach = [0, 0];
+    this.level = level; this.swap = swap; this.crowns = crowns; this.at = null; this.look = null; this.near = []; this.waiting = false; this.t0 = 0; this.reach = [0, 0];
     const set = (shape, material, max) => { const o = new THREE.InstancedMesh(shape, material, max); o.setColorAt(0, new THREE.Color()); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'leaves'; o.userData.live = true; level.add(o); return o; };
     this.sets = Object.entries(kinds).map(([kind, { shape, material }]) => ({ kind, o: set(shape, material, NEAR_MAX) }));
     this.bushes = bushes && { ...bushes, o: set(bushes.shape, bushes.material, BUSH_MAX), reach: [0, 0] };
@@ -257,18 +268,26 @@ export class Leaves {
     this.k = k; return picked;
   }
   pick(cam) {
-    const p = cam.position; if (this.at && Math.hypot(p.x - this.at.x, p.z - this.at.z) < REPICK) return false;
+    const p = cam.position, look = lookOf(cam);
+    if (this.at && Math.hypot(p.x - this.at.x, p.z - this.at.z) < REPICK) {
+      // (turned: the same trees, but only those in front of you are drawn)
+      if (!look === !this.look && (!look || (apart(look.yaw, this.look.yaw) < TURN && Math.abs(look.half - this.look.half) < SPARE - TURN))) return false; this.look = look; this.fill(p); return false;
+    }
+    this.look = look;
     this.at = { x: p.x, z: p.z }; let begin = this.swap; const got = this.sets.map((s) => nearest(this.crowns(s.kind), p.x, p.z, this.swap + REPICK));
     // a wood: more trees than that near you. The leaves begin nearer, where the last one still fits
     for (const g of got) if (g.length > NEAR_MAX) begin = Math.min(begin, g[NEAR_MAX].d - REPICK);
     this.reach = [begin, Math.max(0, begin * 0.6)];
+    this.near = got.map((g) => g.slice(0, NEAR_MAX));
+    if (this.bushes) this.pickBushes(this.bushes, p);
+    this.fill(p); return true;
+  }
+  fill(p) {
     this.sets.forEach(({ o }, k) => {
-      const list = got[k].slice(0, NEAR_MAX); o.count = list.length; o.visible = !!list.length;
+      const list = this.look ? this.near[k].filter((t) => { const A = t.o.instanceMatrix.array, j = t.i * 16; return inLook(this.look, A[j + 12] - p.x, A[j + 14] - p.z, 1.6 * Math.max(Math.hypot(A[j], A[j + 1], A[j + 2]), A[j + 5])); }) : this.near[k]; o.count = list.length; o.visible = !!list.length;
       list.forEach((t, i) => { t.o.getMatrixAt(t.i, _m); o.setMatrixAt(i, _m); o.instanceColor.array.set(t.o.instanceColor.array.subarray(t.i * 3, t.i * 3 + 3), i * 3); });
       o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true;
     });
-    if (this.bushes) this.pickBushes(this.bushes, p);
-    return true;
   }
   pickBushes(B, p) {
     const got = nearBushes(B.list(), p.x, p.z, B.swap + REPICK), begin = got.length > BUSH_MAX ? Math.min(B.swap, got[BUSH_MAX].d - REPICK) : B.swap, list = got.slice(0, BUSH_MAX), { o } = B; B.reach = [begin, Math.max(0, begin * 0.6)];

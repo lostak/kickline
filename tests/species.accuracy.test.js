@@ -7,7 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 
 test('kinds from the map: palms, conifers and leafy trees by genus, species or leaf type', () => {
   for (const [t, k] of [[{ species: 'Washingtonia robusta' }, 'palm'], [{ genus: 'Phoenix' }, 'palm'], [{ 'species:en': 'Mexican Fan Palm' }, 'palm'], [{ species: 'Pinus sylvestris' }, 'pine'], [{ leaf_type: 'needleleaved' }, 'pine'], [{ genus: 'Cupressus' }, 'pine'],
-    [{ species: 'Platanus × hispanica' }, 'broad'], [{ genus: 'Tilia', leaf_type: 'broadleaved' }, 'broad'], [{ species: 'Abelia grandiflora' }, 'broad'], [{ natural: 'tree' }, null], [null, null]]) assert.equal(speciesOf(t), k, JSON.stringify(t));
+    [{ species: 'Platanus × hispanica' }, 'broad'], [{ genus: 'Tilia', leaf_type: 'broadleaved' }, 'broad'], [{ species: 'Abelia grandiflora' }, 'broad'], [{ genus: 'Carpinus' }, 'broad'], [{ species: 'Acer palmatum' }, 'broad'], [{ species: 'Pinus nigra' }, 'pine'], [{ taxon: 'Date palm' }, 'palm'], [{ natural: 'tree' }, null], [null, null]]) assert.equal(speciesOf(t), k, JSON.stringify(t));
   assert.equal(treeHeight({ height: '12 m' }), 12); assert.equal(treeHeight({ height: '900' }), null); assert.equal(treeHeight({}), null);
 });
 

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, SLICE_LAYER, SLICE_TRIS, FAR_JUMP, Z_STEPS } from '../src/shadowcache.js';
+import { snapShadow, shadowAxes, ShadowCache, SNAP_TEXELS, DYN_LAYER, SLICE_LAYER, SLICE_TRIS, FAR_JUMP, Z_STEPS, ASIDE_LAYER, aside, back, castAside } from '../src/shadowcache.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const OFFSETS = [new THREE.Vector3(-80, 40, -30), new THREE.Vector3(35, 75, -45)];   // dusk, day
@@ -281,4 +281,14 @@ test('a teleport redraws at once, and moving on during a slide starts the next o
   by(4); cache.prepare(); assert.equal(cache.stats.refreshes, 2); assert.equal(cache.stats.swaps, 1);
   by(4); cache.due = false; cache.begin(cache.root()); by(4); cache.prepare(); assert.equal(cache.stats.swaps, 2); cache.prepare(); assert.equal(cache.stats.swaps, 3);
   assert.ok(Math.abs(sun.shadow.camera.position.x - sun.position.x) < 1e-6, 'it catches up with the rider');
+});
+
+test('what the picture leaves out still throws its shadow, with the stored map and without', () => {
+  const { R, cache, sun, level, scene } = rig(), wall = level.children[1]; castAside(sun); aside(wall);
+  const cast = () => R.log.filter((e) => e.pass === 'static').pop().drawn, seen = () => R.log.filter((e) => e.pass === 'main').pop().drawn;
+  cache.prepare(); assert.deepEqual(cast(), ['ground', 'wall'], 'the first map, and the one after a jump');
+  R.render(scene, cache.camera); assert.ok(!seen().includes('wall') && seen().includes('ground'));
+  assert.equal(sun.shadow.camera.layers.mask, 1 | (1 << ASIDE_LAYER), 'put back as it was');
+  cache.enabled = false; cache.prepare(); R.render(scene, cache.camera); assert.ok(cast().includes('wall') && cast().includes('body'), 'and each picture anew'); assert.ok(!seen().includes('wall'));
+  back(wall); assert.equal(wall.layers.mask, 1); R.render(scene, cache.camera); assert.ok(seen().includes('wall'));
 });

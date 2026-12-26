@@ -88,12 +88,15 @@ try {
     while ((C.job || C.due) && guard++ < 60) S.render();
     const sun = grab(); C.enabled = false; S.render(); out.sun = diff(sun, grab()); C.enabled = true; C.invalidate(); S.render();
     const r1 = C.stats.refreshes; S.followShadow({ x: p0.x + 60, y: p0.y, z: p0.z }); S.render(); out.teleport = C.stats.refreshes - r1;
+    { // (and draws all of it: also what the picture leaves out, behind you and behind houses)
+      const a = grab(), put = S.cells.town.filter((q) => !q.on).length; C.enabled = false; S.render(); out.jumped = { ...diff(a, grab()), put }; C.enabled = true; C.invalidate(); S.render();
+    }
     S.camera.position.copy(cp); S.camera.quaternion.copy(cq);
     out.enabledAfter = C.enabled;
     performance.now = realNow;
     return out;
   }, byDraw);
-  console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, cuts: r.cuts, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun }));
+  console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, cuts: r.cuts, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun, jumped: r.jumped }));
   assert.equal(r.shadows, true, 'medium quality has sun shadows');
   // the even part of the sky's light (skynine.js): nine numbers come back from the graphics chip, and the picture is the one it was
   await page.waitForFunction(() => window.__kickline.scene.probe.sh.coefficients[0].y > 0, null, { timeout: 90000 });
@@ -107,6 +110,7 @@ try {
   console.log('sky light', JSON.stringify(nine));
   assert.equal(r.enabled, true, 'shadow cache running');
   for (const s of r.steps) assert.ok(s.px === 0, `cached frame differs from the full shadow pass: ${JSON.stringify(r.steps)}`);
+  assert.ok(r.jumped.px <= 8, `after a jump the shadows are all there: ${JSON.stringify(r.jumped)}`);
   assert.ok(r.riderShadow.px > 20, `rider shadow drawn (${r.riderShadow.px} px)`);
   assert.equal(r.stillRedraws, 0, 'no level redraws while the box stays put');
   assert.equal(r.moveRedraws, 0, 'the box moving on never redraws the whole level in one frame');

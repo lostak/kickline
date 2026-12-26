@@ -95,6 +95,9 @@ try {
   assert.match(await k(() => document.getElementById('toast').textContent), /car|bus/i);
   await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 40000 });
 
+  // (how far the car that pulls you was, frame by frame: what its replay is held against)
+  await k(() => { const K = window.__kickline, D = K.scene.drawTraffic, S = K.scene.updateSkater; window.__gaps = []; K.scene.updateSkater = function (v, dt) { if (K.tow && !K.g.replay) window.__gaps.push([K.g.time, Math.hypot(K.tow.car.x - v.pos.x, K.tow.car.z - v.pos.z) - K.tow.car.len / 2, K.tow.car]); return S.call(this, v, dt); };
+    K.scene.drawTraffic = function (C) { window.__drawn = C; return D.call(this, C); }; });
   // behind a bumper with GRAB held: a tow at the car's speed, then a Skitch in the combo
   let towed = false;
   for (let tries = 0; tries < 8 && !towed; tries++) {
@@ -111,9 +114,24 @@ try {
   await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 30000 });
   assert.ok(await k(() => window.__kickline.combo.tricks.some((t) => (t.name || t) === 'Skitch') || window.__kickline.combo.score > 0), 'it scores');
 
+  // the replay of it: the car that pulls you is there, as near as it was, and drives (streettape.js); then the street goes on as it is now
+  const again = await k(() => new Promise((ok, no) => {
+    const K = window.__kickline, T = K.scene.traffic, G = window.__gaps, late = setTimeout(() => no(new Error('no replay')), 60000), out = { n: 0, off: 0, gap: 0, drove: 0, bare: 0, close: 0 }, draw = K.scene.render, pick = T.near, live = K.cars.cars.map((c) => [c.x, c.z]); let was = null, drawn = false;
+    T.near = function (e) { drawn = true; return pick.call(this, e); }; K.scene.render = () => { drawn = false; draw(); look(); };       // (bodies: only in what is really drawn, one in eight here)
+    document.getElementById('tReplay').click();
+    const look = () => {
+      const r = K.g.replay; if (!r) { if (out.n) { K.scene.render = draw; T.near = pick; clearTimeout(late); ok(out); } return; }
+      const i = G.findIndex((g) => g[0] > r.t); out.still = K.cars.cars.every((c, i) => !live[i] || (c.x === live[i][0] && c.z === live[i][1])); if (i < 1 || G[i][0] - G[i - 1][0] > 0.2 || G[i][2] !== G[i - 1][2]) return;      // (not in a tow)
+      const [a, b] = [G[i - 1], G[i]], c = window.__drawn.find((q) => Object.getPrototypeOf(q) === a[2]), p = K.scene.skater.root.position, d = Math.hypot(c.x - p.x, c.z - p.z) - c.len / 2, then = a[1] + (b[1] - a[1]) * (r.t - a[0]) / (b[0] - a[0]);
+      out.n++; out.off = Math.max(out.off, Math.abs(d - then)); out.gap = Math.max(out.gap, then); if (was) out.drove += Math.hypot(c.x - was[0], c.z - was[1]); was = [c.x, c.z];
+      if (T.close && drawn && !c.bus && Math.hypot(c.x - K.scene.camera.position.x, c.z - K.scene.camera.position.z) < T.close.reach) { out.close++; const C = T.close.body, B = C.instanceMatrix.array; let has = false; for (let i = 0; i < C.count; i++) if (Math.hypot(B[i * 16 + 12] - c.x, B[i * 16 + 14] - c.z) < 0.01) has = true; if (!has) out.bare++; }
+    };
+  }));
+  assert.ok(again.n > 3 && again.off < 0.4 && again.drove > 2 && !again.bare && again.still, `the replay of the tow: ${JSON.stringify(again)}`);
+
   // the switch in Settings
   await k(() => { const e = document.getElementById('sCars'); e.checked = false; e.dispatchEvent(new Event('input')); });
   await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 30000 });
   assert.deepEqual(errors, []);
-  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1) }));
+  console.log('traffic smoke ok', JSON.stringify({ cars: a.length, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1), replay: again }));
 } finally { await browser.close(); srv.close(); }

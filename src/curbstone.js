@@ -11,7 +11,7 @@ float kEvery(float x, float n) { return (fract(x / n + 0.5) - 0.5) * n; }
 float kCurbPx(float x) { return max(fwidth(x), 1e-4); }
 vec3 kPoured(vec3 base, vec2 p) {
   float sp = kH(floor(p * 80.0)); vec3 c = base * (0.86 + 0.22 * (kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15));
-  return c - step(0.965, sp) * 0.10 + step(0.985, kH(floor(p * 80.0) + 7.0)) * 0.06;
+  return c + (step(sp, 0.015) * 0.06 - step(0.965, sp) * 0.10) * kFew(80.0, kWide(p));
 }
 vec3 kSidewalk(vec3 base, vec3 wp, vec2 q) {
   vec3 c = kPoured(base, wp.xz); float u = q.x, v = q.y, pu = kCurbPx(u), pv = kCurbPx(v);

@@ -68,6 +68,7 @@ import { PocketTour } from './pocketspots.js';
 import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
+import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
 import { parkRank } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
@@ -477,7 +478,7 @@ function renderPanel() {
 }
 
 function showGlobe() {
-  stopReplay(); replays.clear(); hideRiderPop();
+  stopReplay(); replays.clear(); street.clear(); hideRiderPop();
   const played = g.view === 'play' && g.recap && performance.now() - g.recap.t0 > 60000;
   if (g.view === 'play') { recap(); saveBest(); }
   if (story) story.leave();
@@ -676,7 +677,7 @@ function followParty(pl) {
 function startSpot(sp, mode) {
   saveBest();
   if (story && story.on) story.leave();
-  stopReplay(); replays.clear(); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
+  stopReplay(); replays.clear(); street.clear(); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
   level.spot = sp;
   g.mode = mode;
   if (!s) s = createSkater(level.world, sp.start);
@@ -918,7 +919,7 @@ function updateLine(dt) {
 // Ride: WASD or arrows. Ollie: Space. Tricks: J flip · K grab/manual · L shove · I special/lip.
 const keys = new Set();
 const edges = new PressQueue();
-const replays = new ReplayBuffer(), film = new FilmCam();   // instant replay (replay.js)
+const replays = new ReplayBuffer(), film = new FilmCam(), street = new StreetTape();   // instant replay (replay.js)
 const chase = new ChaseCam(), poseSm = new PoseSmoother();
 const dirOrder = [];
 const DIR_OF = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
@@ -1155,7 +1156,7 @@ function meetStreet(dt, inp, C, F) {
     hang.step(dt, { t: Date.now() / 1000, at: scene.camera.position, riders: [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z }], rain: scene.weather ? scene.weather.rain : 0 }); F = F.concat(hang.list);
   }
   scene.drawPeople(F, hang ? hang.balls : []);
-  scene.drawTraffic(C);
+  scene.drawTraffic(C); street.push(g.time, Date.now(), C, F, hang ? hang.balls : []);
   sound.cars(loudness(C, s.pos));
   horn -= dt;
   if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
@@ -1367,7 +1368,7 @@ function startReplay() {
 function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
-  g.replay = null; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
+  g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
 }
@@ -1380,6 +1381,8 @@ function replayFrame(dt) {
   scene.skater.root.visible = true;
   scene.setHeading && scene.setHeading(0);
   scene.followShadow(frame.pos);
+  // the cars and the people, and what the signals showed, as they were then
+  const st = street.at(r.t); if (st) { scene.drawPeople(st.folk, st.balls); scene.drawTraffic(st.cars); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
   const hv = Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
   sound.wind(!frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);

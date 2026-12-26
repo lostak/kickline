@@ -12,6 +12,11 @@ export const Z_STEPS = 4;             // along the light the grid is 4x coarser 
 export const DYN_LAYER = 5;           // layer the moving casters join for the overlay pass
 export const PROBE_LAYER = 6;         // nothing lives here: a main pass on it draws no objects
 export const SLICE_LAYER = 7;         // layer a slice of the level joins while it is drawn into the next cache
+export const ASIDE_LAYER = 8;         // what the picture leaves out (behind you, behind a house): its shadow may well be in it
+/** Leave o out of the picture, but not out of the shadows. three tests what casts against the shadow camera's layers: castAside() adds this one to them */
+export const aside = (o) => { o.layers.disable(0); o.layers.enable(ASIDE_LAYER); };
+export const back = (o) => { o.layers.enable(0); o.layers.disable(ASIDE_LAYER); };
+export const castAside = (light) => light.shadow.camera.layers.enable(ASIDE_LAYER);
 export const SLICE_TRIS = 60000;      // triangles of the level drawn into the next cache per frame
 export const FAR_JUMP = 28;           // m: moved further than this at once (a teleport): redraw now
 
@@ -145,7 +150,7 @@ export class ShadowCache {
     for (const o of still) o.castShadow = false;
     try {
       sh.needsUpdate = true;
-      sh.camera.layers.mask = 1 | (1 << PROBE_LAYER);
+      sh.camera.layers.mask = prev.sc | 1 | (1 << PROBE_LAYER);
       cam.layers.set(PROBE_LAYER); L.layers.enable(PROBE_LAYER);
       S.background = null; R.autoClear = false;
       R.setRenderTarget(this.probe);

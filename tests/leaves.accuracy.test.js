@@ -77,9 +77,9 @@ test('a thick wood: never more than there is room for, and still nobody twice or
   const trees = forest(3000, 80).map((t) => ({ ...t, sp: 'broad' })), c = build(trees), at = cam(0, 0); c.leaves.update(at); const { o } = c.leaves.sets[0]; assert.equal(o.count, NEAR_MAX); assert.ok(NEAR_U.value.x > 5 && NEAR_U.value.x < SWAP.high);
   for (const p of [at, cam(REPICK - 0.1, 0), cam(-3, 3)]) { const near = new Set(placed(o).map(String)); for (const t of trees) if (!drawnFar(t.x, t.z, p)) assert.ok(near.has(String(spot(t.x, t.z))), 'left out of one, it is in the other'); }
 });
-test('cut into pieces, moved off the path or drowned: the leaves go with the trees; low quality has none', () => {
+test('never cut into pieces, moved off the path or drowned: the leaves go with the trees; low quality has none', () => {
   const trees = forest(6000, 100), c = build(trees), cells = new Cells(), at = cam(0, 0); c.leaves.update(at); const before = placed(c.leaves.sets[0].o).map(String).sort();
-  while (cells.step(c.L)); assert.ok(cells.pieces > 0); assert.ok(!c.leaves.sets[0].o.userData.cut); c.leaves.stale(); c.leaves.update(at); assert.deepEqual(placed(c.leaves.sets[0].o).map(String).sort(), before);
+  while (cells.step(c.L)); assert.equal(cells.pieces, 0, 'inview.js sees to the trees'); assert.ok(!c.leaves.sets[0].o.userData.cut); c.leaves.stale(); c.leaves.update(at); assert.deepEqual(placed(c.leaves.sets[0].o).map(String).sort(), before);
   c.drownTrees((x) => x); assert.ok(c.leaves.update(at), 'chosen again at once'); for (const { o } of c.leaves.sets) for (const [x] of placed(o)) assert.ok(x <= -0.5 + 1e-3, 'none left standing in the water');
   c.addTrees = Scene3D.prototype.buildTrees; c.addTrees({ trees: [{ x: -1, z: 0.5, r: 2, sp: 'broad' }] }); assert.equal(c.L.children.filter((o) => o.name === 'leaves').length, 3, 'one set (two kinds of tree, and bushes), however often trees arrive'); c.leaves.update(at); assert.ok(placed(c.leaves.sets[0].o).some(([x, z]) => Math.abs(x + 1) < 0.01 && Math.abs(z - 0.5) < 0.01), 'a late tree too');
   NEAR_U.value.set(0, 0); assert.equal(build(trees, 'low').leaves, undefined); assert.ok(drawnFar(0, 0, at), 'and nothing is left out for them');
@@ -149,4 +149,17 @@ test('no spray stands off the crown like a wing: every corner of one stays withi
     assert.ok(l <= most + 1e-5, `${l.toFixed(3)} with ${most.toFixed(3)} about it`); if (l > most - 1e-5) bent++;
   }
   assert.ok(bent > 20, `only ${bent} corners were bent`);
+});
+test('only the trees in front of you wear their leaves, and none in the picture ever lacks them, however you turn, look up or down', () => {
+  const trees = forest(700, 90).map((t) => ({ ...t, sp: 'broad' })), c = build(trees), L = c.leaves, F = new THREE.Frustum(), M = new THREE.Matrix4(), S = new THREE.Sphere(), o = L.sets[0].o; let drawn = 0, all = 0, n = 0, sorted = 0, was = -1;
+  for (const [w, h, fov] of [[412, 915, 70], [915, 412, 60], [1280, 720, 50]]) {
+    const C = new THREE.PerspectiveCamera(fov, w / h, 0.1, 900); L.stale();
+    for (let k = 0; k < 240; k++) {
+      const yaw = k * 0.041 * (1 + (k % 7 === 0)), pitch = 0.75 * Math.sin(k * 0.09); C.position.set(Math.sin(k * 0.02) * 12, 2.4, Math.cos(k * 0.013) * 9); C.lookAt(C.position.x + Math.sin(yaw) * Math.cos(pitch), 2.4 + Math.sin(pitch), C.position.z + Math.cos(yaw) * Math.cos(pitch)); C.updateMatrixWorld(true); L.update(C);
+      F.setFromProjectionMatrix(M.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)); const near = L.near[0], A = o.instanceMatrix.array, have = new Set(); for (let i = 0; i < o.count; i++) have.add(`${A[i * 16 + 12].toFixed(2)},${A[i * 16 + 14].toFixed(2)}`);
+      for (const t of near) { const B = t.o.instanceMatrix.array, j = t.i * 16; S.center.set(B[j + 12], B[j + 13], B[j + 14]); S.radius = Math.max(B[j + 5], Math.hypot(B[j], B[j + 1], B[j + 2])) * 1.2; if (F.intersectsSphere(S)) assert.ok(have.has(`${B[j + 12].toFixed(2)},${B[j + 14].toFixed(2)}`), `${w}x${h}, frame ${k}: a tree in the picture has none`); }
+      drawn += o.count; all += near.length; n++; if (o.instanceMatrix.version !== was) { was = o.instanceMatrix.version; sorted++; }
+    }
+  }
+  assert.ok(drawn < all * 0.66, `${(drawn / all).toFixed(2)} of them drawn`); assert.ok(sorted < n * 0.45, `sorted out ${sorted} times in ${n} frames`); NEAR_U.value.set(0, 0);
 });
