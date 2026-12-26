@@ -209,3 +209,9 @@ test('arches and the stone foot have room: no window starts below the top of the
   }); }
   assert.ok(ROW.dressed > 0);
 });
+
+test('a shop one storey high: its side windows sit in the middle of the wall, not low down on a tall blank one', async () => {
+  const { planWalls, buildingLook, HEAD, SHOP_H } = await import('../src/facade.js'); let seen = 0;
+  for (let id = 1; id < 60; id++) for (const h of [4.2, 5, 5.6]) { const b = { id, h, kind: 'shop', pts: [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 9 }, { x: 0, z: 9 }] }, look = buildingLook(b), p = planWalls(b, look, { ground: 0, roof: h, street: (m) => m.z < 1 }); if (!look.shopfront) continue; seen++; const side = p.quads.filter((q) => q.row === look.row && !(q.flags & 1)); assert.ok(side.length >= 3); for (const q of side) { assert.equal(q.floors, 1); assert.ok(Math.abs(q.floor - Math.max(SHOP_H, h - HEAD)) < 1e-9, `${h}: ${q.floor}`); } }
+  assert.ok(seen > 60, String(seen));
+});

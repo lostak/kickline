@@ -174,7 +174,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     if (k && p.tx * e.tx + p.tz * e.tz > CORNER) chains[chains.length - 1].push(e); else chains.push([e]);
   }
   const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + 1.5, lobby = !shop && !b.far && look.style === 'tower' && look.kind !== 'garage', base = split ? SHOP_H : lobby ? LOBBY_H : 0;
-  const up = shop && !split ? { n: 1, floor: SHOP_H } : fitFloors(h, base, rh.floor);
+  const up = shop && !split ? { n: 1, floor: Math.max(SHOP_H, h - HEAD) } : fitFloors(h, base, rh.floor);
   // the shops the map says are here (shops.js), each to the free bay nearest its dot, on the front nearest to it
   const named = b.shops && b.shops.length ? new Map() : null;
   if (shop && named) for (const s of b.shops) {
