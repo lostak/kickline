@@ -254,6 +254,10 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   }
   const slits = slitQuads(roads, (p, ri) => roadAt(p, ri, 0), (p) => inside(p) && !inPark(p.x, p.z)); gores.push(...slits.quads);
 
+  const alongStreet = (p) => {
+    let best = null, far = 144; for (const [rj, i] of grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)) || []) { const a = roads[rj].pts[i], b = roads[rj].pts[i + 1], x = b.x - a.x, z = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1))), d = (p.x - a.x - x * t) ** 2 + (p.z - a.z - z * t) ** 2; if (d < far) { far = d; best = Math.atan2(z, x); } }
+    return best;
+  };
   for (const el of around) {
     const t = el.tags || {};
     // Stairs: handrails down both sides.
@@ -294,9 +298,9 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     // Benches: a short ledge, turned a stable random way.
     else if (t.amenity === 'bench' && Number.isFinite(el.lat) && count.bench < LIMITS.bench) {
       const c = frame.toLocal(el.lat, el.lon);
-      if (!inside(c) || inPark(c.x, c.z)) continue;
+      if (!inside(c) || inPark(c.x, c.z) || roadAt(c, -1, -0.3) >= 0) continue;
       const ang = parseFloat(t.direction);
-      const a = Number.isFinite(ang) ? (ang * Math.PI) / 180 + Math.PI / 2 : ((hashStr(String(el.id)) % 360) * Math.PI) / 180;
+      const a = Number.isFinite(ang) ? (ang * Math.PI) / 180 + Math.PI / 2 : alongStreet(c) ?? ((hashStr(String(el.id)) % 360) * Math.PI) / 180;      // (which way it looks, if the map says; else along the street it stands at)
       const ux = Math.cos(a) * 0.9, uz = Math.sin(a) * 0.9;
       const p0 = { x: c.x - ux, z: c.z - uz }, p1 = { x: c.x + ux, z: c.z + uz };
       solid(strip(p0, p1, 0, 0.5), 0.45, 'bench', { kind: 'ledge', street: true, pts: [[p0.x, yAt(p0, 0.45), p0.z], [p1.x, yAt(p1, 0.45), p1.z]] });
