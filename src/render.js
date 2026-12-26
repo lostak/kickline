@@ -481,6 +481,12 @@ function mergeColoured(parts) {
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
 const ROAD_LIFT = 0.06;
+// the corners of a place's crossings, worked out once for its sidewalks and its asphalt
+const CORNERS = new WeakMap(), NO_CORNERS = { corners: [], gutters: new Map() };
+function cornersOf(geo, roads, js, size) {
+  if (!roads.some((r) => r.gutter)) return NO_CORNERS; const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null;
+  if (!CORNERS.has(geo)) CORNERS.set(geo, streetCorners(roads, js, (x, z) => Math.hypot(x, z) < size - 1 && !(poly && pointInPoly(x, z, poly)))); return CORNERS.get(geo);
+}
 
 // Points along a polyline no more than `step` apart, so ribbons follow the terrain.
 function densify(pts, step) {
@@ -2024,7 +2030,7 @@ export class Scene3D {
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
-    const round = this.cornersOf(geo, roads, js);
+    const round = cornersOf(geo, roads, js, w.size);
     for (const [ri, rd] of roads.entries()) {
       const line = densify(rd.pts, 2.5), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
@@ -2345,11 +2351,6 @@ export class Scene3D {
     }
   }
 
-  // the corners of the crossings, once for the sidewalks and the asphalt
-  cornersOf(geo, roads, js) {
-    if (this.rounded && this.rounded.geo === geo) return this.rounded; const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null, R = this.world.size - 1;
-    return (this.rounded = { geo, ...(roads.some((r) => r.gutter) ? streetCorners(roads, js, (x, z) => Math.hypot(x, z) < R && !(poly && pointInPoly(x, z, poly))) : { corners: [], gutters: new Map() }) });
-  }
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
@@ -2376,7 +2377,7 @@ export class Scene3D {
       }
     }
     // round the corners: flush with the street
-    if (geo.roads && geo.roads.length) for (const { front, back } of this.cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads)).corners) {
+    if (geo.roads && geo.roads.length) for (const { front, back } of cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads), w.size).corners) {
       const y = (p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + ROAD_LIFT + 0.012, p.z]; to = flat; cc = 1; lie = null;
       const put = (...T) => { const [a, b, c] = T.map((t) => t[0]), up = (b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2]); for (const [p, u, v] of up ? T : [T[0], T[2], T[1]]) { to.pos.push(...p); to.col.push(...shade.sidewalk); to.conc.push(1); to.walk.push(u, v, 1); } };
       for (let i = 1; i < front.length; i++) {
