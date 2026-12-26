@@ -304,8 +304,8 @@ test('curb ramp meshes slope with the ramp; warning pads are yellow and paint-th
 test('sidewalks do not shade themselves: every face is there once and looks out, whichever way round it was given', () => {
   const pts = [{ x: 0, z: 0 }, { x: 6, z: 0 }, { x: 6, z: 2 }, { x: 0, z: 2 }];
   for (const ring of [pts, [...pts].reverse()]) {
-    const ctx = { world: { size: 200, base: () => 0 }, L: { kids: [], add(...o) { this.kids.push(...o); } } }; Scene3D.prototype.buildStreetBits.call(ctx, { streets: [{ pts: ring, h: 0.15, kind: 'sidewalk' }] });
-    const [m] = ctx.L.kids, p = m.geometry.attributes.position, n = m.geometry.attributes.normal; assert.equal(m.material.side, 0, 'drawn from outside only: its shadow is then cast by the far faces, not by the ones the sun falls on'); assert.ok(m.castShadow && m.receiveShadow);
+    const ctx = { world: { size: 200, base: () => 0 }, L: { kids: [], add(...o) { this.kids.push(...o); } } }; Scene3D.prototype.buildStreetBits.call(ctx, { streets: [{ pts: ring, h: 0.15, kind: 'sidewalk' }, { pts: ring, h: 0.5, kind: 'ledge' }] });
+    const [m, ledge] = ctx.L.kids, p = m.geometry.attributes.position, n = m.geometry.attributes.normal; assert.equal(ctx.L.kids.length, 2); assert.equal(m.material.side, 0, 'drawn from outside only: its shadow is then cast by the far faces, not by the ones the sun falls on'); assert.ok(ledge.castShadow && ledge.receiveShadow && m.receiveShadow && !m.castShadow, 'a ledge throws a shadow, a sidewalk a hand high does not');
     let top = 0; for (let i = 0; i < p.count; i += 3) { const mid = (k) => (p[k](i) + p[k](i + 1) + p[k](i + 2)) / 3; if (n.getY(i) > 0.9) { top++; assert.ok(Math.abs(p.getY(i) - 0.15) < 1e-6); } else assert.ok(n.getX(i) * (mid('getX') - 3) + n.getZ(i) * (mid('getZ') - 1) > 0, 'a side looks away from the middle'); assert.ok(n.getY(i) > -0.1); }
     assert.equal(top, 2, 'the top once'); assert.equal(p.count / 3, 10);
   }

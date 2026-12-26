@@ -2293,13 +2293,14 @@ export class Scene3D {
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
-    const w = this.world, pos = [], col = [], conc = [];
+    const w = this.world, set = () => ({ pos: [], col: [], conc: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0;
-    const tri = (a, b, c, cl) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { col.push(...cl); conc.push(cc); } };
+    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { to.col.push(...cl); to.conc.push(cc); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' ? 1 : 0;      // poured concrete, with joints
+      to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
@@ -2313,14 +2314,15 @@ export class Scene3D {
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setAttribute('conc', new THREE.Float32BufferAttribute(conc, 1));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc'), this.ao));
-    m.castShadow = m.receiveShadow = true;
-    this.L.add(m);
+    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc'), this.ao);
+    for (const q of [flat, tall]) {
+      if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(q.col, 3));
+      g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
+    }
   }
 
   // Background skyline past the edge, scaled to how built-up the real neighbourhood is.
