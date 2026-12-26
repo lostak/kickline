@@ -2,12 +2,14 @@
 // ditch can be ridden from end to end under its bridges, and everybody has the same town.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NEW, TILES, townGrid, townPlan, townId, townNumber, townOfDay, buildNew } from '../src/newtown.js';
+import { NEW, TILES, townGrid, townPlan, townId, townNumber, townOfDay, buildNew, ditchRace, RUN } from '../src/newtown.js';
 import { MADE, madePlace } from '../src/made.js';
 import { EPOCH } from '../src/daily.js';
 import { landSpec } from '../src/madeland.js';
 import { createSkater, step, emptyInput } from '../src/physics.js';
 import { roadNet } from '../src/drive.js';
+import { cleanRoute, isLoop, slot, through } from '../src/net/race.js';
+import { rng } from '../src/daily.js';
 
 const DAYS = Array.from({ length: 60 }, (_, i) => 20 + i), D = NEW.ditch.D, built = {}, town = (n) => built[n] || (built[n] = buildNew(n)());
 test('a new one every day at midnight UTC, counted like the daily session, and found again by its id', () => {
@@ -48,4 +50,18 @@ test('plazas: ledges and a rail to grind in every one, standing on level ground,
   const L = town(25), w = L.world, p = townPlan(25); for (const b of p.boxes) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2; assert.ok(Math.abs(w.height(x, z) - b.h) < 0.05, `${w.height(x, z)} for ${b.h}`); assert.ok(Math.abs(w.height(b.x0 - 1.2, b.z0 - 1.2)) < 0.05); }
   for (const s of p.squares.filter((q) => q.kind === 'plaza')) { const near = (q) => Math.abs(q[0] - s.x) < 18 && Math.abs(q[2] - s.z) < 18; assert.ok(p.boxes.filter((b) => near([b.x0, 0, b.z0])).length >= 3); assert.ok(p.rails.some((r) => near(r.pts[0]))); }
   const st = L.spot.start, s = createSkater(w, st); for (let i = 0; i < 600; i++) step(w, s, emptyInput(), 1 / 120); assert.ok(Math.hypot(s.pos.x - st.x, s.pos.z - st.z) < 1.5 + 4 * (st.speed || 0)); assert.ok(Math.abs(st.x) < NEW.park.x + 4 && Math.abs(st.z) < NEW.park.z + 4); assert.match(L.spot.blurb, /number 25\./);
+});
+test('a party race along the ditch, any day: rings down in it all the way, a line everybody stands level on, both ways, and it can be won', () => {
+  let ways = 0, first = null;
+  for (const n of DAYS) for (let seed = 1; seed < 7; seed++) {
+    const p = townPlan(n), R = ditchRace(p, rng(seed)); assert.ok(R && R.length >= 5 && R.length <= RUN.most + 1, `${n}: ${R && R.length}`); assert.deepEqual(cleanRoute(R), R); assert.deepEqual(ditchRace(p, rng(seed)), R);
+    const f = [...p.ditches].sort((a, b) => b.line.length - a.line.length)[0]; for (let i = 1; i < R.length; i++) { const l = Math.hypot(R[i][0] - R[i - 1][0], R[i][1] - R[i - 1][1]); assert.ok(l > 10 && l < 27, `${n}: ${l} m to the next`); for (let t = 0; t <= 1; t += 0.1) { const x = R[i - 1][0] + (R[i][0] - R[i - 1][0]) * t, z = R[i - 1][1] + (R[i][1] - R[i - 1][1]) * t; assert.ok(Math.min(...p.ditches.map((d) => d.at(x, z).d)) < NEW.ditch.half + 1.6, `${n}: out of the ditch at ${x},${z}`); } }
+    if (seed === 1) first = R; else if (f && Math.sign(R[1][0] - R[0][0]) !== Math.sign(first[1][0] - first[0][0])) ways++;
+  }
+  assert.ok(ways > 20, 'one way and the other');
+  for (const n of [25, 27, 30]) {
+    const { world: w, course } = town(n); assert.ok(cleanRoute(course.plan()) && /ditch/.test(course.words)); const R = ditchRace(townPlan(n), rng(n)); for (let k = 0; k < 8; k++) { const q = slot(R, k); assert.ok(w.height(q.x, q.z) < -D + 0.6, `${n}: rider ${k} at ${w.height(q.x, q.z)}`); }
+    const s = createSkater(w, { ...slot(R, 0), speed: 0 }); let k = 0, t = 0; for (; t < 150 && k < R.length - 1 && !(s.bail > 0); t += 1 / 120) { const was = { x: s.pos.x, z: s.pos.z }, a = R[k + 1], d = Math.atan2(a[0] - s.pos.x, a[1] - s.pos.z) - s.yaw; step(w, s, { ...emptyInput(), steer: Math.max(-1, Math.min(1, -2.5 * Math.atan2(Math.sin(d), Math.cos(d)))), push: Math.hypot(s.vel.x, s.vel.z) < 7.5 }, 1 / 120); if (through(R, k, was, s.pos)) k++; }
+    assert.ok(!(s.bail > 0), `${n}: fell at ${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)}`); assert.equal(k, R.length - 1, `${n}: ${k} rings`); assert.ok(t > 12 && t < 90, `${n}: ${t} s, loop ${isLoop(R)}`);
+  }
 });

@@ -79,6 +79,15 @@ function ditchLine({ cells, closed }, at) {
   if (closed) add(out[0].x, out[0].z); return out;
 }
 
+/** A race along the longest ditch of a town (net/race.js route): under its bridges and round its bends, one way or the other, home again where it goes round. rnd: 0..1 numbers */
+export const RUN = { apart: 21, most: 15, ends: 5 };      // m from ring to ring, at most so many, and m it keeps from the ditch's ends
+export function ditchRace(plan, rnd = Math.random) {
+  const long = (l) => l.reduce((n, p, i) => n + (i ? Math.hypot(p.x - l[i - 1].x, p.z - l[i - 1].z) : 0), 0), one = (v) => Math.round(v * 10) / 10; let line = plan.ditches.map((d) => d.line).sort((a, b) => long(b) - long(a))[0]; if (rnd() < 0.5) line = [...line].reverse();
+  const L = long(line), loop = Math.hypot(line[0].x - line.at(-1).x, line[0].z - line.at(-1).z) < 1, room = loop ? L : L - 2 * RUN.ends, n = Math.min(RUN.most, Math.round(room / RUN.apart)); if (n < 4) return null;
+  const at = (d) => { d = loop ? ((d % L) + L) % L : d; for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (d <= l) return [one(a.x + (b.x - a.x) * d / l), one(a.z + (b.z - a.z) * d / l)]; d -= l; } return [one(line.at(-1).x), one(line.at(-1).z)]; };
+  const all = loop && n * RUN.apart > L - RUN.apart, step = all ? L / n : Math.min(room / n, RUN.apart * 1.2), d0 = loop ? rnd() * L : RUN.ends + rnd() * (room - n * step); return Array.from({ length: n + 1 }, (_, i) => at(d0 + (all && i === n ? 0 : i * step)));
+}
+
 const plans = new Map();
 /** Town number n as map elements in meters, and what there is to skate in its squares */
 export function townPlan(n) {
@@ -185,7 +194,7 @@ export const buildNew = (n) => ({ canvas = null, far = NEW.far, pixels = 2048 } 
   world.far = newFar; const dressing = lvl.dress([], plan.paths); spot.kind = 'Town of the day'; spot.blurb = blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, fixed: p.fixed })), out = farHouses(plan, far);
   return {
-    ...lvl, trees, signs: [], dressing, name: plan.name, notes: [blurb], imagery: canvas ? paint(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'none', clear: 1.3,
+    ...lvl, trees, signs: [], dressing, name: plan.name, notes: [blurb], imagery: canvas ? paint(plan, canvas, pixels) : null, later: null, surroundP: null, view: 'none', clear: 1.3, course: { plan: () => ditchRace(plan), words: 'along the ditch, under the bridges' },
     surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintFar(plan, out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 };

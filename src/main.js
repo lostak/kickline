@@ -255,7 +255,7 @@ const crew = new Crew({
   onCard: () => { if (g.view !== 'play' || !level) return null; const R = level.world.rails, cope = R.filter((r) => r.kind === 'coping').length; return newCard({ rail: R.length > cope, coping: cope > 0 }); },
   // (where there is a hill, down its streets more often than not; a phone's map of a real place ends sooner than a computer's)
   onRace: () => {
-    if (g.view !== 'play' || !level || !s) return null; const W = level.world, own = level.geo && level.geo.course; if (own && Math.random() < 0.75) return own.plan();
+    if (g.view !== 'play' || !level || !s) return null; const W = level.world, own = level.geo && level.geo.course; const way = own && Math.random() < 0.75 && own.plan(); if (way) return way;
     const down = level.made || Math.random() < 0.65 ? planDownhill(W, level.town ? level.town.roads : level.geo ? level.geo.roads : [], { near: s.pos, size: level.made ? W.size : Math.min(W.size, RADIUS_LITE) }) : null;
     return down || planRace(W, s.pos);
   },
