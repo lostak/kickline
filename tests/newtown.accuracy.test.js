@@ -65,3 +65,9 @@ test('a party race along the ditch, any day: rings down in it all the way, a lin
     assert.ok(!(s.bail > 0), `${n}: fell at ${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)}`); assert.equal(k, R.length - 1, `${n}: ${k} rings`); assert.ok(t > 12 && t < 90, `${n}: ${t} s, loop ${isLoop(R)}`);
   }
 });
+
+test('houses past the edge of a made town have colors of their own, not all white', async () => {
+  const { buildNew } = await import('../src/newtown.js'), { buildDry } = await import('../src/drytown.js').then((m) => ({ buildDry: m.buildDry || m.buildDrytown || m.buildTown })), { surround: S } = buildNew(31)(), seen = new Set();
+  for (const b of S.buildings) { assert.match(b.colour, /^#[0-9a-f]{6}$/i); assert.equal(b.own, true); assert.equal(b.colour, b.tags['building:colour']); seen.add(b.colour); }
+  assert.ok(S.buildings.length > 60 && seen.size >= 4, `${seen.size} colors on ${S.buildings.length} houses`); if (buildDry) for (const b of buildDry().surround.buildings) assert.ok(b.colour);
+});

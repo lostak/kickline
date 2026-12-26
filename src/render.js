@@ -1451,13 +1451,13 @@ export class Scene3D {
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
-      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
+      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false || !b.colour ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
       const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
       if (!(b.h0 > 0)) (this.solid || (this.solid = [])).push({ pts: ring, top });
       const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });
       for (const q of plan.quads) q.door = 255;
       pushPlan(P.walls, plan.quads, look, b.id);
-      const col = [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];
+      const col = b.own && st === 'house' ? [0.5, 0.46, 0.43] : [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];      // (in a made town a house has a roof of shingles, whatever its walls are)
       try {
         const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
         if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col, layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
