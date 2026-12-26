@@ -44,6 +44,16 @@ const M = {
   tutorialDone: (c) => c.app
     ? (c.touch ? 'Tutorial done. Tap Menu for every park and fun map.' : 'Tutorial done. Press M for every park and fun map.')
     : (c.touch ? 'Tutorial done. Tap Globe and skate any park on Earth.' : 'Tutorial done. Press M for the globe and skate any park on Earth.'),
+  // written into the page (data-say, dress() below)
+  globe: (c) => c.touch ? '<b>Tap a pin</b> to skate a park · zoom right in and <b>tap a street</b> to skate anywhere · <b>drag</b> to spin · <b>two fingers</b> to tilt'
+    : '<b>Click a pin</b> to skate a park · zoom right in and <b>click a street</b> to skate anywhere · <b>drag</b> to spin · <b>right-drag</b> to tilt',
+  replay: (c) => c.touch ? 'More, then Replay to skip or Cam to change the shot' : 'Z or Esc to skip · C to change the shot',
+  help: (c) => c.touch ? 'Every trick is a trick button plus the way you hold the stick as you tap it: FLIP alone is a kickflip, stick down + FLIP a hardflip, stick left + SHOVE a 360 flip. Tap the same trick again mid-air for a double. Hold the stick a way as you land on a rail to pick the grind, and tap GRAB or SPECIAL with the stick any way while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Tap SLIDE to powerslide. Tap WALK to step off your board and walk (RUN to run, HOP to hop; you can climb out of pools and up ledges), RIDE to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.'
+    : 'Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Press E to step off your board and walk (W walk, Shift run, Space hop; you can climb out of pools and up ledges), E again to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.',
+  locker: (c) => c.touch ? 'Flick for the next wall · drag to spin your skater · tap gear to try it on' : 'WASD walk · drag to look · click gear to wear it · PgUp/PgDn next wall',
+  photo: (c) => c.touch ? 'Drag to orbit · pinch to zoom' : 'Drag to orbit · scroll to zoom',
+  parksHere: (c, n) => `${n} skatepark${n > 1 ? 's' : ''} in view. ${c.touch ? 'Tap' : 'Click'} one to skate it.`,
+  mapNorth: (c) => c.touch ? 'Drag to turn the map, tap to face north' : 'Drag to turn the map, click to face north',
   areaMap: (c) => c.touch ? 'Tap a point to go there. Drag to move, pinch to zoom.' : 'Click a point to go there. Drag to move, scroll to zoom.',
   lineOff: (c) => c.touch ? 'Line off. Restart runs it again' : 'Line off. R runs it again',
   gearEquip: (c, slot) => c.touch ? `New ${slot} · equip it in your Locker` : `New ${slot} · equip it in your Locker (G)`,
@@ -83,6 +93,14 @@ const M = {
 };
 export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }
 export const MESSAGES = Object.keys(M);
+
+// The page's own lines and titles, said for the device: data-say="id" gets that message, and on a phone a title loses
+// the key it names ("Get off your board and walk (E)").
+export const titled = (title, ctx = {}) => ctx.touch ? String(title).replace(/ \((?:[A-Z]|Space|Shift|Esc)\)$/, '') : title;
+export function dress(doc, ctx = {}) {
+  for (const e of doc.querySelectorAll('[data-say]')) e.innerHTML = msg(e.dataset.say, ctx);   // (our own constant words)
+  if (ctx.touch) for (const e of doc.querySelectorAll('[title]')) e.title = titled(e.title, ctx);
+}
 
 // park blurbs are written for the keyboard; said for a phone where they name a key
 export function blurbFor(text, ctx = {}) {
