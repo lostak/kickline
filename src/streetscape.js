@@ -258,7 +258,7 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } 
         const x = p.x + nx * off, z = p.z + nz * off;
         if (inJunction(x, z) || tooClose(x, z) || !ok(x, z)) continue;
         const h = major ? 8 : 6.5;
-        const l = { x, z, ax: -nx, az: -nz, h };
+        const l = { x, z, ax: -nx, az: -nz, h, r: ri, s, major };      // (r, s: whose lamp it is and how far along; powerlines.js)
         lamps.push(l);
         const k = Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
         if (!grid.has(k)) grid.set(k, []);
@@ -335,6 +335,13 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
 export function carFootprint(c) {
   const hl = c.len / 2, hw = c.wid / 2, vx = -c.dz, vz = c.dx;
   return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([a, b]) => ({ x: c.x + c.dx * a + vx * b, z: c.z + c.dz * a + vz * b }));
+}
+
+/** How a parked car stands on its four wheels where the street goes up or falls to the side: { y (under its middle), ahead: [x, y, z], up: [x, y, z] }, unit vectors. height(x, z): the ground */
+export function carStand(c, height) {
+  const a = c.len * 0.29, b = c.wid * 0.42, vx = -c.dz, vz = c.dx, at = (s, t) => height(c.x + c.dx * s * a + vx * t * b, c.z + c.dz * s * a + vz * t * b), P = [at(1, 1), at(1, -1), at(-1, 1), at(-1, -1)];
+  const rise = (P[0] + P[1] - P[2] - P[3]) / (4 * a), lean = (P[0] + P[2] - P[1] - P[3]) / (4 * b), n = Math.hypot(1, rise, lean), l = Math.hypot(1, rise);
+  return { y: (P[0] + P[1] + P[2] + P[3]) / 4, ahead: [c.dx / l, rise / l, c.dz / l], up: [-(rise * c.dx + lean * vx) / n, 1 / n, -(rise * c.dz + lean * vz) / n] };
 }
 
 /**

@@ -91,6 +91,27 @@ export function cityLots({ size, roads = [], buildings = [], spots = [], pockets
   return plan;
 }
 
+// The ground is drawn in squares TILE m wide: one with a ramp on it, or whose middle is in a park, is a park's concrete to
+// its edges (render.js buildGround). 0: the town's ground, 1: concrete, 2: with something built on it. Worked out once for a world
+export const TILE = 10;
+export function groundTiles(w) {
+  if (w.groundTiles) return w.groundTiles; const N = Math.ceil(w.size / TILE), out = new Uint8Array(4 * N * N);
+  for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
+    const x0 = i * TILE, z0 = j * TILE; let k = w.spotAt(x0 + TILE / 2, z0 + TILE / 2) ? 1 : 0;
+    for (let a = 0; a <= TILE && k < 2; a += 0.5) for (let b = 0; b <= TILE; b += 0.5) if (Math.abs(w.height(x0 + a, z0 + b, true)) > 1e-4) { k = 2; break; }
+    out[(j + N) * 2 * N + i + N] = k;
+  }
+  return (w.groundTiles = { N, at: (i, j) => out[(j + N) * 2 * N + i + N] });
+}
+// No lawn under that concrete: the grass would grow through it. Done once, when the ground is drawn: starting up shouldn't wait for it
+export function clearConcrete(plan, w) {
+  if (plan.cleared) return plan; plan.cleared = true; const G = groundTiles(w), L = KINDS.indexOf('lawn'); for (let j = 0; j < plan.n; j++) for (let i = 0; i < plan.n; i++) {
+    const o = (j * plan.n + i) * 4; if (!plan.px[o + L]) continue; const a = Math.floor(((i + 0.5) * plan.cell - plan.half) / TILE), b = Math.floor(((j + 0.5) * plan.cell - plan.half) / TILE);
+    if (a >= -G.N && a < G.N && b >= -G.N && b < G.N && G.at(a, b)) plan.px[o + L] = 0;
+  }
+  return plan;
+}
+
 // what you stand on: 'lawn', 'lot', 'court', or 'slab' (concrete)
 export function kindAt(plan, x, z) {
   const i = Math.floor((x + plan.half) / plan.cell), j = Math.floor((z + plan.half) / plan.cell);

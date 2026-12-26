@@ -1,7 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import './litelight.js';
 import { TrafficView } from './trafficview.js';
-import { BirdView } from './birdview.js';
+import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -20,7 +20,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
 import { rng } from './daily.js';
 import { NOISE2, NOISE3, noiseTexture, withNoise } from './noise.js';
-import { LOTS_GLSL } from './lots.js';
+import { LOTS_GLSL, TILE, groundTiles, clearConcrete } from './lots.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { layOf, roofingOn } from './roofing.js';
 import { cityBlocks, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
@@ -52,6 +52,8 @@ import { skyProbe, withPlain } from './skyprobe.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
+import { powerPoles, powerLines, perchRows } from './powerlines.js';
+import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -62,7 +64,7 @@ import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings,
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
-import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase } from './streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase, carStand } from './streetscape.js';
 import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
@@ -775,7 +777,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear();
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.muralsDue = this.wearDue = this.pave = null;
@@ -1637,23 +1639,30 @@ export class Scene3D {
     const dusk = this.mood && this.mood !== 'day';
     const glass = new THREE.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.3, emissive: 0xffd9a0, emissiveIntensity: dusk ? 2.2 : 0.05 });
     this.lampGlass = glass;
-    const quads = [[], [], [], []];
+    const quads = [[], [], [], []], wood = this.buildPower(geo);
     for (const l of L) quads[(l.x >= 0 ? 1 : 0) + (l.z >= 0 ? 2 : 0)].push(l);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const list of quads) {
       if (!list.length) continue;
-      const P = new THREE.InstancedMesh(pole, metal, list.length), H = new THREE.InstancedMesh(head, glass, list.length);
+      const steel = list.filter((l) => !wood.has(l)), P = new THREE.InstancedMesh(pole, metal, Math.max(1, steel.length)), H = new THREE.InstancedMesh(head, glass, list.length);
       list.forEach((l, i) => {
         q.setFromAxisAngle(up, Math.atan2(l.ax, l.az));
         m.compose(new THREE.Vector3(l.x, w.height(l.x, l.z, true) - 0.05, l.z), q, new THREE.Vector3(1, l.h / LAMP_H, 1));
-        P.setMatrixAt(i, m); H.setMatrixAt(i, m);
+        H.setMatrixAt(i, m); const k = steel.indexOf(l); if (k >= 0) P.setMatrixAt(k, m);      // (a wooden pole has its own shape)
       });
-      P.computeBoundingSphere(); H.computeBoundingSphere();
+      P.count = steel.length; P.computeBoundingSphere(); H.computeBoundingSphere();
       P.castShadow = !low; P.receiveShadow = true;
-      this.L.add(P, H);
+      if (steel.length) this.L.add(P); this.L.add(H);
     }
   }
 
+  // Along streets of houses the lamps hang on power poles (powerlines.js, powerview.js). Returns those lamps
+  buildPower(geo) {
+    const P = powerPoles(geo), w = this.world, wood = new Set(P.map((p) => geo.lamps[p.i])); if (!P.length) return wood;
+    const low = !!(this.settings && this.settings.quality === 'low'), T = newTrim(), foot = (p) => w.height(p.x, p.z, true) - 0.05; for (const p of P) { const l = geo.lamps[p.i], k = l.h / LAMP_H; poleShape(T, p, foot(p), { h: (LAMP_H - 0.2) * k, out: 1.6 }, low); }
+    const M = new THREE.Mesh(trimGeometry(T), trimMaterial()); M.name = 'poles'; M.receiveShadow = true; M.castShadow = !low; this.L.add(M);
+    this.wires = () => wiresOf(powerLines(geo, P), foot, (b) => (w.base ? Math.min(...b.pts.map((p) => w.base(p.x, p.z))) : 0), (x, z) => (w.base ? w.base(x, z) : 0)); return wood;
+  }
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
   buildLampLight(geo) {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0);
@@ -1739,13 +1748,13 @@ export class Scene3D {
     const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const m = new THREE.Matrix4(), up = new THREE.Vector3(), ahead = new THREE.Vector3(), side = new THREE.Vector3(), k = new THREE.Vector3(), col = new THREE.Color();
     for (const list of quads) {
       if (!list.length) continue;
       const B = new THREE.InstancedMesh(g.body, paint, list.length), D = new THREE.InstancedMesh(g.dark, dark, list.length);
       list.forEach((c, i) => {
-        q.setFromAxisAngle(up, Math.atan2(c.dx, c.dz));
-        m.compose(new THREE.Vector3(c.x, w.height(c.x, c.z, true), c.z), q, new THREE.Vector3(c.wid, c.h, c.len));
+        const S = carStand(c, (x, z) => w.height(x, z, true)); up.fromArray(S.up); ahead.fromArray(S.ahead);
+        m.makeBasis(side.crossVectors(up, ahead).normalize(), up, ahead).scale(k.set(c.wid, c.h, c.len)).setPosition(c.x, S.y, c.z);
         B.setMatrixAt(i, m); D.setMatrixAt(i, m);
         B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, m: m.clone(), colour: c.colour });
       });
@@ -2159,20 +2168,18 @@ export class Scene3D {
   }
 
   buildGround() {
-    const w = this.world, T = 10, N = Math.ceil(w.size / T), res = 0.25;
+    const w = this.world, T = TILE, G = groundTiles(w), N = G.N, res = 0.25;
     const concrete = withAO(new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.86, color: 0xffffff }), this.ao);
     const park = withAO(parkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), [0.70, 0.68, 0.66]), this.ao);
     // (with streets drawn on it, what's between them is paving, not one endless road)
-    const plan = this.townLit && this.world.lots;
+    const plan = this.townLit && this.world.lots && clearConcrete(this.world.lots, w);
     const paved = plan ? lotsMaterial(plan, this.settings.quality !== 'low') : null; this.lotsTex = plan ? paved.userData.lots : null;
     const asphalt = withAO(plan ? paved : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
     const flatA = [], flatC = [], parts = new Map();
     const hb = (x, z) => w.height(x, z, true);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
-      let bumpy = false;
-      for (let a = 0; a <= T && !bumpy; a += 0.5) for (let b = 0; b <= T; b += 0.5) if (Math.abs(hb(x0 + a, z0 + b)) > 1e-4) { bumpy = true; break; }
-      if (!bumpy) { (w.spotAt(x0 + T / 2, z0 + T / 2) ? flatC : flatA).push([x0, z0]); continue; }
+      if (G.at(i, j) < 2) { (G.at(i, j) ? flatC : flatA).push([x0, z0]); continue; }
       // in 60 m pieces, so only the ramps in view are drawn (as one mesh it was 1.6 million triangles every frame)
       const pk = Math.floor(x0 / 60) * 1000 + Math.floor(z0 / 60);
       if (!parts.has(pk)) parts.set(pk, { pos: [], nor: [], uv: [], idx: [], wood: [] });
@@ -2589,6 +2596,9 @@ export class Scene3D {
   }
   // Smoke from the chimneys (chimsmoke.js) and what holds up the cornices (brackets.js), also made once the place stands
   hearths() {
+    if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
+    else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, this.settings.quality === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
+    if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const L = this.L, v = new Brackets(this.ledges, trimMaterial(), this.settings.quality); this.ledges = null; if (!L) return; lampAll(v.mesh); this.compileLate([v.mesh]).then(() => { if (this.L === L) { L.add(v.mesh); this.brackets = v; } });
     }

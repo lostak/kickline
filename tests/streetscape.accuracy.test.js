@@ -2,7 +2,7 @@
 // buildRoads, the lamp meshes, and lamps as solid poles in a real assembled level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, cornerFurniture, crossingAt } from '../src/streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carStand, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, cornerFurniture, crossingAt } from '../src/streetscape.js';
 import { SIDEWALK_W, sidewalkSides } from '../src/streets.js';
 import { Scene3D, LAMP_H, carGeometry, hydrantGeometry } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
@@ -127,7 +127,7 @@ test('paint stops at a junction, crosswalks are drawn, lamps are one pole + one 
   assert.ok(near >= 6 * (8 * 2 + 2 + 2), `crosswalk paint vertices ${near}`);
   const lamps = streetLamps(R, junctions(R));
   ctx.L.kids = [];
-  Scene3D.prototype.buildLamps.call(ctx, { lamps });
+  ctx.buildPower = Scene3D.prototype.buildPower; Scene3D.prototype.buildLamps.call(ctx, { lamps });
   const total = ctx.L.kids.reduce((s, m) => s + m.count, 0);
   assert.equal(total, lamps.length * 2);
   assert.ok(ctx.L.kids.length <= 8);
@@ -364,4 +364,16 @@ test('corner furniture: a hydrant at the curb past a crossing (North America), t
   assert.deepEqual(ctx.L.kids.map((m) => m.count), [1, 1]);
   const g = hydrantGeometry(); g.computeBoundingBox();
   assert.ok(Math.abs(g.boundingBox.max.y - 0.82) < 0.01 && g.boundingBox.min.y >= 0.13);
+});
+
+test('a parked car stands on the street it is parked on: all four wheels down on a hill, across a slope, on the level', () => {
+  const plane = (gx, gz) => (x, z) => 3 + gx * x + gz * z;
+  for (const [gx, gz] of [[0, 0], [0.29, 0], [0, -0.2], [0.12, 0.08]]) for (const a of [0, 0.7, 2.1, -1.4]) {
+    const c = { x: 12, z: -7, dx: Math.sin(a), dz: Math.cos(a), len: 4.6, wid: 1.82, h: 1.45 }, h = plane(gx, gz), S = carStand(c, h), [ax, ay, az] = S.ahead, [ux, uy, uz] = S.up;
+    assert.ok(Math.abs(ax * ux + ay * uy + az * uz) < 1e-9 && Math.abs(Math.hypot(ax, ay, az) - 1) < 1e-9 && Math.abs(Math.hypot(ux, uy, uz) - 1) < 1e-9 && uy > 0.9); assert.ok(Math.abs(Math.atan2(ax, az) - a) < 1e-9, 'it points where it did');
+    const rx = uy * az - uz * ay, ry = uz * ax - ux * az, rz = ux * ay - uy * ax; for (const s of [-1.3, 1.3]) for (const t of [-0.8, 0.8]) { const x = c.x + ax * s + rx * t, y = S.y + ay * s + ry * t, z = c.z + az * s + rz * t; assert.ok(Math.abs(y - h(x, z)) < 1e-6, `a wheel ${y - h(x, z)} off the ground`); }
+  }
+  // and that is how the game draws it
+  const c = { x: 4, z: 5, dx: 1, dz: 0, wid: 1.8, h: 1.5, len: 4.6, colour: '#fff' }, ctx = { world: { size: 200, height: (x) => 0.25 * x }, settings: { quality: 'low' }, carKit: Scene3D.prototype.carKit, L: { kids: [], add(...o) { this.kids.push(...o); } } }; Scene3D.prototype.buildCars.call(ctx, { cars: [c] });
+  const M = ctx.L.kids[0].instanceMatrix.array; assert.ok(Math.abs(M[13] - 1) < 1e-6); assert.ok(Math.abs(M[9] / M[8] - 0.25) < 1e-6, 'nose up the hill'); assert.ok(Math.abs(Math.hypot(M[8], M[9], M[10]) - 4.6) < 1e-5 && Math.abs(Math.hypot(M[0], M[1], M[2]) - 1.8) < 1e-5);
 });
