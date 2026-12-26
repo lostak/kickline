@@ -781,7 +781,7 @@ const NIGHT_SKY_GLSL = `
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 // the green of a tree, by its kind and its number
-const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.31 + h[3] * 0.08, 0.3 + h[0] * 0.12, 0.13 + h[2] * 0.06) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
+const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
 const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
 const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
