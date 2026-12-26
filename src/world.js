@@ -1,6 +1,8 @@
 // Kickline world: spots built from analytic terrain features.
 // Pure module (no three.js) so physics and tests can share it.
 
+import { isRamp } from './rampshape.js';
+
 const SQ = (x) => x * x;
 
 // ---------- feature builders ----------
@@ -352,6 +354,15 @@ export class World {
       if (skipBoxes && (f.type === 'box' || f.type === 'poly' || f.street)) continue;     // drawn by their own meshes
       const v = featureHeight(f, x, z); if (v !== null && v > h) h = v;
     }
+    return b + h;
+  }
+
+  // The ground under everything with a mesh of its own: what is dug into it and the odd shapes on it, no boxes and no ramps.
+  under(x, z) {
+    const b = this.base ? this.base(x, z) : 0, c = this.cellAt(x, z); let h = 0;
+    for (const f of c.surf) { const v = featureHeight(f, x, z); if (v !== null) { h = v; break; } }
+    for (const f of c.neg) { const v = featureHeight(f, x, z); if (v !== null && v < h) h = v; }
+    for (const f of c.pos) { if (f.type === 'box' || f.type === 'poly' || f.street || isRamp(f)) continue; const v = featureHeight(f, x, z); if (v !== null && v > h) h = v; }
     return b + h;
   }
 

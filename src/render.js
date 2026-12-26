@@ -25,6 +25,7 @@ import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from '
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { moveRim, rimPoints } from './poolrim.js';
+import { isRamp, layRamps } from './rampshape.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -1141,7 +1142,7 @@ export class Scene3D {
       for (let a = x0; a < x0 + T; a += w.cell) for (let b = z0; b < z0 + T; b += w.cell) {
         const c = w.cellAt(a + 0.01, b + 0.01);
         for (const f of c.neg) if (f.type !== 'wash' && overlaps(f, x0, z0, T)) return true;
-        for (const f of c.pos) if (f.type !== 'box' && f.type !== 'poly' && !f.street && overlaps(f, x0, z0, T)) return true;
+        for (const f of c.pos) if (f.type !== 'box' && f.type !== 'poly' && !f.street && !isRamp(f) && overlaps(f, x0, z0, T)) return true;
       }
       return false;
     };
@@ -1154,7 +1155,7 @@ export class Scene3D {
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, this.settings.quality !== 'low'); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
     const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null, box = poly && polyFeature(poly, 0), inPark = (x, z) => poly && x >= box.bx0 && x <= box.bx1 && z >= box.bz0 && z <= box.bz1 && pointInPoly(x, z, poly);
-    const hb = (x, z) => w.height(x, z, true);
+    const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
     const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed(geo.roads, w.base);
@@ -1194,6 +1195,7 @@ export class Scene3D {
       for (const f of dug) cut(idx, cutFrom, (p) => washEdge(f, pos[p * 3], pos[p * 3 + 2]), mix);
     }
     if (washes.length) layWashes(raw, washes, { base: nat, uv: uvOf });
+    layRamps(raw, w.pos.filter(isRamp), nat, (x, z) => { const t = uvOf(x, z); uv.push(t[0], t[1]); conc.push(1); });
     const g = new THREE.BufferGeometry(), lean = dropUnused(raw);
     g.setAttribute('position', new THREE.Float32BufferAttribute(lean.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(lean.nor, 3));
@@ -2206,14 +2208,12 @@ export class Scene3D {
     const paved = plan ? lotsMaterial(plan, this.settings.quality !== 'low') : null; this.lotsTex = plan ? paved.userData.lots : null;
     const asphalt = withAO(plan ? paved : new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.95 }), this.ao);
     const flatA = [], flatC = [], parts = new Map(), pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl');
-    const hb = (x, z) => w.height(x, z, true);
+    const hb = (x, z) => w.under(x, z), part = (x, z) => { const k = Math.floor(x / 60) * 1000 + Math.floor(z / 60); if (!parts.has(k)) parts.set(k, { pos: [], nor: [], uv: [], idx: [], wood: [] }); return parts.get(k); };
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const x0 = i * T, z0 = j * T;
       if (G.at(i, j) < 2) { (G.at(i, j) ? flatC : flatA).push([x0, z0]); continue; }
       // in 60 m pieces, so only the ramps in view are drawn (as one mesh it was 1.6 million triangles every frame)
-      const pk = Math.floor(x0 / 60) * 1000 + Math.floor(z0 / 60);
-      if (!parts.has(pk)) parts.set(pk, { pos: [], nor: [], uv: [], idx: [], wood: [] });
-      const detail = parts.get(pk), n = Math.round(T / res) + 1, base = detail.pos.length / 3;
+      const detail = part(x0, z0), n = Math.round(T / res) + 1, base = detail.pos.length / 3;
       for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
         const x = x0 + a * res, z = z0 + b * res, y = hb(x, z);
         detail.pos.push(x, y, z);
@@ -2226,6 +2226,7 @@ export class Scene3D {
       const rim = rimPoints(pools, x0, z0, n, res); if (rim) moveRim(detail, base, rim, hb, () => 0, [[detail.uv, 2, () => [0, 0]], [detail.wood, 1, (x, z) => [isWoodAt(w, x, z) ? 1 : 0]]]);
       flatPatches(detail, base, n, 10, rim);
     }
+    for (const f of w.pos) if (isRamp(f)) { const b = featureBox(f), x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2, d = part(x, z), wood = isWoodAt(w, x, z) ? 1 : 0; layRamps(d, [f], () => 0, (px, pz, wall) => { d.uv.push(wall ? 1 : 0, 0); d.wood.push(wood); }, true); }
     const flatGeo = (tiles, uvScale) => {
       const pos = [], uv = [], idx = [];
       tiles.forEach(([x0, z0], k) => {
