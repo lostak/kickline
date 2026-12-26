@@ -62,9 +62,10 @@ export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = 
   }
   // biggest crowns first (patch centres), then fill in; no two crowns overlap much. Equal sizes go
   // in scan order, which spaces a row of street trees evenly, as they are planted.
-  const cells = [];
-  for (let k = 0; k < N * N; k++) if (can[k]) cells.push([k, Math.round(d[k] * 4)]);
-  cells.sort((p, q) => q[1] - p[1] || p[0] - q[0]);
+  let much = 0; for (let k = 0; k < N * N; k++) much += can[k];
+  const cells = new Float64Array(much), last = N * N - 1; let c = 0;      // (one number each, size first: tens of thousands of them are sorted)
+  for (let k = 0; k <= last; k++) if (can[k]) cells[c++] = Math.round(d[k] * 4) * (last + 1) + last - k;
+  cells.sort();
   const trees = [], HC = 8, hash = new Map();
   const near = (x, z, r) => {
     const gx = Math.floor(x / HC), gz = Math.floor(z / HC);
@@ -73,8 +74,8 @@ export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = 
     }
     return false;
   };
-  for (const [k] of cells) {
-    if (trees.length >= max) break;
+  for (let n = much - 1; n >= 0 && trees.length < max; n--) {
+    const k = last - cells[n] % (last + 1);
     const i = k % N, j = (k - i) / N;
     const [x, z] = at(i, j);
     const r = Math.max(MIN_R, Math.min(MAX_R, d[k] * step + 0.4));

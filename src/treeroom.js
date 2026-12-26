@@ -26,9 +26,10 @@ export function settleTrees(trees, roads, hit, ramps = []) {
     }
     return best;
   };
-  const cuts = ramps.filter((q) => q.curb).map((q) => { const xs = q.pts.map((p) => p.x), zs = q.pts.map((p) => p.z); return { q, x0: Math.min(...xs) - 0.4, x1: Math.max(...xs) + 0.4, z0: Math.min(...zs) - 0.4, z1: Math.max(...zs) + 0.4 }; });
+  const cuts = ramps.filter((q) => q.curb).map((q) => { const xs = q.pts.map((p) => p.x), zs = q.pts.map((p) => p.z); return { q, x0: Math.min(...xs) - 0.4, x1: Math.max(...xs) + 0.4, z0: Math.min(...zs) - 0.4, z1: Math.max(...zs) + 0.4 }; }), byCut = new Map();
+  for (const c of cuts) for (let gx = Math.floor(c.x0 / CELL); gx <= Math.floor(c.x1 / CELL); gx++) for (let gz = Math.floor(c.z0 / CELL); gz <= Math.floor(c.z1 / CELL); gz++) { const k = gx * 65536 + gz; if (!byCut.has(k)) byCut.set(k, []); byCut.get(k).push(c); }
   const inCut = (x, z) => {
-    for (const c of cuts) {
+    for (const c of byCut.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || []) {
       if (x < c.x0 || x > c.x1 || z < c.z0 || z > c.z1) continue; const u = c.q.curb, off = (x - u.x) * u.nx + (z - u.z) * u.nz, on = c.q.pts.map((p) => (p.x - u.x) * -u.nz + (p.z - u.z) * u.nx), s = (x - u.x) * -u.nz + (z - u.z) * u.nx;
       if (off > -0.4 && off < BEHIND - 0.3 && s > Math.min(...on) - 0.4 && s < Math.max(...on) + 0.4) return { u, off };
     }

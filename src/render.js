@@ -1375,7 +1375,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
@@ -1407,13 +1407,14 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
-      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); doorHood(T, plan, look, b); flowerBoxes(T, plan, look, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      if (look.style === 'house') late.push([b, look, plan]);      // (the roof over its door and the boxes under its windows)
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
         const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
-        if (!steep && !b.works && !(b.h0 > 0)) (this.roofsDue || (this.roofsDue = { at: 0, list: [], tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach })).list.push([b, look, plan, taken, roof]);
+        if (!steep && !b.works && !(b.h0 > 0)) late.push([b, look, plan, taken, roof]);
       }
     }
     // the upper storeys of the tall towers, set back from the ones below
@@ -1422,6 +1423,7 @@ export class Scene3D {
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
       pushPlan(W, plan.quads, look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
+    if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
     const tm = trimMaterial();
@@ -2765,15 +2767,18 @@ export class Scene3D {
       const list = fires(this.stacks, this.settings.quality), L = this.L; this.stacks = null; if (!list.length || !L) return;
       const v = new ChimneySmoke(list, FOLIAGE_TIME); this.compileLate([v.mesh]).then(() => { if (this.L !== L) return v.dispose(); L.add(v.mesh); this.smoke = v; });
     }
-    // what people have put on their roofs (rooflife.js), a few roofs a frame, then all of it at once
+    // what people have put on their roofs (rooflife.js), over their doors and under their windows (trim.js), a few houses a frame, then all of it at once
     if (this.roofsDue && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const Q = this.roofsDue, L = this.L;
       for (let n = 0; Q.at < Q.list.length && n < 12; Q.at++) {
-        const [b, look, plan, taken, roof] = Q.list[Q.at], q = lifeOn(b, look, plan, taken, Q.reach); n++; if (!q) continue; n += 3;
-        const k = `${Math.floor(q.x / LIFE.tile)}:${Math.floor(q.z / LIFE.tile)}`; if (!Q.tiles.has(k)) { Q.tiles.set(k, newTrim()); Q.far.set(k, newTrim()); } drawLife(Q.tiles.get(k), q, roof); drawFar(Q.far.get(k), q, roof); if (q.lit) { const G = Q.glow || (Q.glow = new Map()); if (!G.has(k)) G.set(k, newTrim()); drawGlow(G.get(k), q, roof); }
+        const [b, look, plan, taken, roof] = Q.list[Q.at]; n++;
+        const tile = (x, z) => { const k = `${Math.floor(x / LIFE.tile)}:${Math.floor(z / LIFE.tile)}`; if (!Q.tiles.has(k)) { Q.tiles.set(k, newTrim()); Q.far.set(k, newTrim()); } return k; };
+        if (!taken) { const { x, z } = plan.ring[0], k = tile(x, z), T = Q.tiles.get(k); if (doorHood(T, plan, look, b)) doorHood(Q.far.get(k), plan, look, b); flowerBoxes(T, plan, look, b); continue; }
+        const q = lifeOn(b, look, plan, taken, Q.reach); if (!q) continue; n += 3;
+        const k = tile(q.x, q.z); drawLife(Q.tiles.get(k), q, roof); drawFar(Q.far.get(k), q, roof); if (q.lit) { const G = Q.glow || (Q.glow = new Map()); if (!G.has(k)) G.set(k, newTrim()); drawGlow(G.get(k), q, roof); }
       }
       if (Q.at >= Q.list.length) {
-        this.roofsDue = null; const mat = trimMaterial(), pairs = [], all = [...Q.tiles].map(([k, T]) => {
+        this.roofsDue = null; const mat = trimMaterial(), pairs = [], all = [...Q.tiles].filter(([, T]) => T.idx.length).map(([k, T]) => {
           // (in full, and behind it the few faces it is from far off: one mesh, of which one part or the other is drawn; its shadow is always that of the full one, also in the scene of its own shadowcache.js draws it in, so what is drawn of the shadows can stay)
           const full = T.idx.length, F = Q.far.get(k), at = T.pos.length / 3; for (const n of ['pos', 'nor', 'col']) for (const v of F[n]) T[n].push(v); for (const i of F.idx) T.idx.push(i + at);
           const m = new THREE.Mesh(trimGeometry(T), mat); m.name = 'roofLife'; m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); const g = m.geometry, P = { g, near: true, set: () => { if (P.near) g.setDrawRange(0, full); else g.setDrawRange(full, F.idx.length); } }; P.set(); m.onBeforeShadow = () => g.setDrawRange(0, full); m.onBeforeRender = (_, scene) => { if (scene === this.scene) P.set(); else g.setDrawRange(0, full); }; pairs.push(P); lampAll(m); return m;

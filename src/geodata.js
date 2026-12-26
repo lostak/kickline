@@ -492,11 +492,11 @@ export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}
   return { canvas: cv, uv: imageryUV(frame, z, tx0, ty0, W, H), zoom: z, mpp: metersPerPx(frame.lat0, z) };
 }
 // local (x, z) -> texture uv over the tile range tx0.., ty0.. at zoom z, W x H pixels at that zoom
-function imageryUV(frame, z, tx0, ty0, W, H) {
-  return (x, zz) => {
-    const p = frame.toGeo(x, zz);
-    return [(lonToPx(p.lon, z) - tx0 * 256) / W, 1 - (latToPx(p.lat, z) - ty0 * 256) / H];
-  };
+// (asked half a million times while a place is built. East to west it is a straight line; north to south a parabola through three points is the map's own curve to less than a millimeter)
+export function imageryUV(frame, z, tx0, ty0, W, H) {
+  const at = (n) => 1 - (latToPx(frame.lat0 + n, z) - ty0 * 256) / H, D = 0.01, v0 = at(0), a = (at(D) + at(-D) - 2 * v0) / (2 * D * D), b = (at(D) - at(-D)) / (2 * D);      // D, n: degrees
+  const u0 = (lonToPx(frame.lon0, z) - tx0 * 256) / W, u1 = (256 * 2 ** z) / 360 / W;
+  return (x, zz) => { const p = frame.toGeo(x, zz), n = p.lat - frame.lat0; return [u0 + (p.lon - frame.lon0) * u1, v0 + n * (b + n * a)]; };
 }
 
 // Load speed (Dec 18 2026): a quick, softer version of loadImagery's photo, from tiles `drop` zooms

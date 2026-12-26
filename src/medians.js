@@ -93,9 +93,9 @@ export function slitQuads(roads, roadAt, ok = () => true) {
         const nx = -dz * side, nz = dx * side, curb = r.gutter && (side < 0 ? r.gutter.left : r.gutter.right); let was = null;
         for (let k = 0; k <= n; k++) {
           const s = l * k / n, p = { x: a.x + dx * s + nx * r.hw, z: a.z + dz * s + nz * r.hw }, at = (o) => ({ x: p.x + nx * o, z: p.z + nz * o });
-          let wide = -1;      // -1: no slit here, 0: a street comes through, else how wide it is
+          let wide = -1;      // -1: no slit here, 0: a street comes through, else how wide it is (no street is so narrow that it would be over again at SLIT.MOST)
           if (roadAt(at(0.04), ri) >= 0) wide = 0;
-          else if (ok(p) && !(curb && curb.some((q) => s0 + s > q[0] - 0.01 && s0 + s < q[1] + 0.01))) for (let o = 0.14; o <= SLIT.MOST; o += 0.1) { const j = roadAt(at(o), ri); if (j >= 0) { if (j > ri) wide = o; break; } }
+          else if (roadAt(at(SLIT.MOST), ri) >= 0 && ok(p) && !(curb && curb.some((q) => s0 + s > q[0] - 0.01 && s0 + s < q[1] + 0.01))) for (let o = 0.14; o <= SLIT.MOST; o += 0.1) { const j = roadAt(at(o), ri); if (j >= 0) { if (j > ri) wide = o; break; } }
           const now = { at, wide }, o = Math.max(wide, was ? was.wide : -1);
           if (was && o > 0 && was.wide >= 0 && wide >= 0) out.push([was.at(-SLIT.UNDER), now.at(-SLIT.UNDER), now.at((wide || o) + SLIT.UNDER), was.at((was.wide || o) + SLIT.UNDER)]);
           if (was && was.wide > 0 && wide > 0) lines.push([was.at(was.wide / 2), now.at(wide / 2)]);

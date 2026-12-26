@@ -215,7 +215,9 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   for (const q of traffic.signals) post(q.x, q.z, 6);
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
   const bHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
-  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || lamps.some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
+  const byLamp = new Map(); for (const q of lamps) for (const i of new Set([Math.floor((q.x - 0.7) / 8), Math.floor((q.x + 0.7) / 8)])) for (const j of new Set([Math.floor((q.z - 0.7) / 8), Math.floor((q.z + 0.7) / 8)])) { const k = i * 65536 + j; if (byLamp.has(k)) byLamp.get(k).push(q); else byLamp.set(k, [q]); }
+  const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
+  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon),
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,

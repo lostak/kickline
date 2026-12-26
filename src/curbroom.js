@@ -12,8 +12,14 @@ export function besideCuts(solids) {
     const u = q.curb, S = q.pts.map((p) => (p.x - u.x) * u.dx + (p.z - u.z) * u.dz), O = q.pts.map((p) => (p.x - u.x) * u.nx + (p.z - u.z) * u.nz);
     return { u, s0: Math.min(...S), s1: Math.max(...S), o0: Math.min(...O), o1: Math.max(...O) };
   });
+  // by squares, each with all the cuts whose reach goes into it
+  const CELL = 16, grid = new Map();
+  for (const c of cuts) {
+    const at = [c.s0 - ASIDE, c.s1 + ASIDE].flatMap((s) => [c.o0 - 0.3, c.o1 + 0.1].map((o) => [c.u.x + c.u.dx * s + c.u.nx * o, c.u.z + c.u.dz * s + c.u.nz * o])), xs = at.map((q) => q[0]), zs = at.map((q) => q[1]);
+    for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) { const k = i * 65536 + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(c); }
+  }
   const cutAt = (x, z, room) => {
-    for (const c of cuts) {
+    for (const c of grid.get(Math.floor(x / CELL) * 65536 + Math.floor(z / CELL)) || []) {
       const gx = x - c.u.x, gz = z - c.u.z, s = gx * c.u.dx + gz * c.u.dz; if (s <= c.s0 - room || s >= c.s1 + room) continue;
       const o = gx * c.u.nx + gz * c.u.nz; if (o > c.o0 - 0.3 && o < c.o1 + 0.1) return { c, s };
     }
