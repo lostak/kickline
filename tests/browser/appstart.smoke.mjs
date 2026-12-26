@@ -22,10 +22,11 @@ const origin = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 // one phone: what it has stored, how its last run ended. Returns { page, q(): the quality now }
-async function phone(stored = {}, { exit, url = '', hash = '' } = {}) {
+async function phone(stored = {}, { exit, url = '', hash = '', late = 0 } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }), page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  if (late) await page.route('**/src/story/game.js*', async (rt) => { await new Promise((ok) => setTimeout(ok, late)); await rt.continue(); });      // a slow phone reads the story file for seconds
   await page.addInitScript(({ stored, exit }) => {
     if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }
     if (exit !== undefined && !sessionStorage.getItem('told')) window.KicklineApp = { lastExit: () => { sessionStorage.setItem('told', '1'); return exit; }, version: () => 'test', playing() {} };
@@ -56,6 +57,8 @@ try {
       await p.page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 40000 });
       assert.equal(await p.q(), 'medium'); assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await p.ctx.close();
     },
+    // Dec 26 2026, the real app on a busy phone: "Cannot access 'g' before initialization", every 3 seconds until the story was there
+    async () => { const p = await phone({}, { late: 4500 }); assert.equal(await p.page.evaluate(() => window.__kickline.g.view), 'globe', 'it opens all the same'); await p.ctx.close(); },
   ];
   for (let i = 0; i < checks.length; i += 3) await Promise.all(checks.slice(i, i + 3).map((f) => f()));
   assert.deepEqual(errors, [], 'no page errors');
