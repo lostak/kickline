@@ -213,7 +213,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const bHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon),
-    max: RAD < RADIUS ? 150 : 400, cuts: streets.cuts,
+    max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
   cars.push(...parked.map((c) => carHere(c.x, c.z, c.dx, c.dz, c.roll, mixAt(lat, lon))));      // (in the lots of a made town)

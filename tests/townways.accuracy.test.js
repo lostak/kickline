@@ -45,3 +45,29 @@ test('you bump into the cars of a lot, and they are the same for everyone', () =
   const { L, plan, n } = made.find((m) => m.plan.squares.some((q) => q.kind === 'cars')), q = plan.squares.find((s) => s.kind === 'cars'), want = lotCars(q, plan.drives, n); assert.deepEqual(want, lotCars(q, plan.drives, n));
   for (const c of want) { const here = L.cars.find((o) => Math.hypot(o.x - c.x, o.z - c.z) < 0.01); assert.ok(here); assert.ok(L.world.height(c.x, c.z) > 1, 'solid'); }
 });
+
+test('most houses have their own drive beside them, from the curb, with the curb cut to its width', () => {
+  for (const { n, plan, L } of made) {
+    const houses = plan.buildings.filter((b) => b.tags.building === 'house'); assert.ok(plan.homes.length > houses.length * 0.45 && plan.homes.length < houses.length, `town ${n}: ${plan.homes.length} drives for ${houses.length} houses`);
+    for (const w of plan.homes) {
+      const [a, b] = w.pts; assert.ok(Math.abs(plan.toRoad(b.x, b.z)) < 0.05, 'starts at the curb'); assert.ok(plan.toRoad(a.x, a.z) > SIDEWALK_W + 6, 'goes back beside the house');
+      for (const [x, z] of along(w)) { assert.ok(!plan.buildings.some((h) => inside(h, x, z, 0.1)), `town ${n}: a drive through a house`); assert.ok(plan.toDitch(x, z) > 0.9, 'in a ditch'); }
+      for (const t of L.trees) assert.ok(toWay(w, t.x, t.z) > w.hw + 0.3, `town ${n}: a tree on a drive`);
+      for (const q of L.dressing) if (Math.hypot(q.x - b.x, q.z - b.z) < 14) assert.ok(toWay(w, q.x, q.z) > w.hw, `town ${n}: a ${q.t} on a drive`);
+      for (const q of [...L.lamps, ...L.furniture.hydrants, ...L.furniture.bins]) assert.ok(toWay(w, q.x, q.z) > w.hw, `town ${n}: something on a drive`);
+    }
+    const cut = plan.homes.filter((w) => L.streets.some((s) => s.kind === 'driveway' && Math.min(...s.pts.map((p) => Math.hypot(p.x - w.pts[1].x, p.z - w.pts[1].z))) < w.hw + 0.1)).length; assert.ok(cut > plan.homes.length * 0.9, `town ${n}: ${cut} of ${plan.homes.length} have their curb cut`);
+  }
+});
+
+test('a car on a drive leaves the sidewalk free and touches no wall, and a town does not fill up with cars', () => {
+  for (const { n, plan, L } of made) {
+    const cars = plan.homes.filter((w) => w.car); assert.ok(cars.length > plan.homes.length * 0.15 && cars.length < plan.homes.length * 0.55, `${cars.length} of ${plan.homes.length}`);
+    for (const { car } of cars) for (const v of carFootprint({ ...car, len: 4.9, wid: 1.9 })) { assert.ok(plan.toRoad(v.x, v.z) > SIDEWALK_W, 'over the sidewalk'); assert.ok(!plan.buildings.some((h) => inside(h, v.x, v.z)), 'in a wall'); }
+    assert.ok(L.cars.length < 215, `town ${n}: ${L.cars.length} cars`);
+  }
+});
+
+test('nearly every house near the middle has a path to its front door', () => {
+  for (const { n, plan, L } of made) { const near = plan.buildings.filter((b) => b.tags.building === 'house' && Math.hypot(b.pts[0].x, b.pts[0].z) < 170), way = L.dressing.filter((q) => ['path', 'stoop', 'porch'].includes(q.t) && !q.rear), have = near.filter((b) => way.some((q) => inside(b, q.x, q.z, 3.4))); assert.ok(have.length >= near.length * 0.75, `town ${n}: ${have.length} of ${near.length}`); }
+});

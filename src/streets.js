@@ -269,7 +269,7 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     roads.forEach((r, ri) => { acc = 0; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), u = Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.z - a.z) * dz) / (L * L || 1))), d = Math.hypot(a.x + dx * u - e.x, a.z + dz * u - e.z) - r.hw; if (!best || d < best.d) best = { ri, d, s: acc + L * u, side: Math.sign(-dz * (e.x - a.x) + dx * (e.z - a.z)) || 1 }; acc += L; } });
     if (best && best.d < SIDEWALK_W + 1 && !spans[best.ri].some((q) => Math.min(q[1], best.s + w.hw) > Math.max(q[0], best.s - w.hw))) cuts[best.ri].push([best.s - w.hw, best.s + w.hw, best.side, true]);
   }
-  if (!segs.length) return cuts;
+  if (!segs.length || ways.length) return cuts;      // (such a town says where each house's drive is)
   for (const el of around) {
     const t = el.tags || {};
     if (el.type !== 'way' || !t.building || !HOUSE.test(t.building)) continue;

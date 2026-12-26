@@ -5,6 +5,7 @@ import { SIDEWALK_W } from './streets.js';
 
 export const WAY = { walk: 1.2, drive: 2.6, lane: 1.9, aside: 0.7, tight: 0.35, far: 34, park: 14 };      // m: half the width of a walk, a drive and a narrow drive; kept free either side, and beside a narrow drive; the longest; the furthest from a square's middle that one starts to the side
 export const LOT = { half: 19, bay: 2.7, long: 5, rows: [{ z: 12.5, face: 1 }, { z: 0.4, face: -1 }], aisle: 6.4, full: 0.55 };      // the parking lot: rows of bays from its middle, the way their cars look, and the lane between them
+export const HOME = { hw: 1.3, share: 0.85, deep: 6.5, aside: 0.2, corner: 13, car: 0.34, nose: 3.4 };      // a house's own drive: half its width; how many houses have one; m it goes back beside the house; m kept free; m from where streets meet; how many have a car on them, and how far back from the front wall's line
 const FIRST = ['cars', 'plaza', 'tower', 'green'], DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]], dice = (a, b, c) => { let h = Math.imul(a + 419, 374761393) ^ Math.imul(b + 263, 668265263) ^ Math.imul(c + 71, 2147483629); h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
 
 /** squares: [{ x, z, kind, big }]; houses: [[x0, x1, z0, z1]]; toRoad, toDitch: m to the nearest one's edge; shut(x, z, m): is it closed ground?; corners: [{ x, z }], where streets meet or bend (no drive comes out there).
@@ -45,6 +46,19 @@ export function townWays({ squares, houses: all, toRoad, toDitch, shut = () => f
   return { walks, drives, gone };
 }
 const between = (a, b, x, z) => { const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))); return Math.hypot(x - a.x - ex * t, z - a.z - ez * t); };
+/** The drives of the houses, in the gap beside each, from the curb to halfway along the house. gaps: [{ down (does the street run along z?), line, side, w, at, gap, front }], the free ground beside a house: from `at`
+ *  along the street, `gap` wide, its street in the middle of `line` and w to the curb, the house's front `front` behind the sidewalk. Returns [{ hw, pts, dir, car }], car: { x, z, dx, dz, roll } or null */
+export function homeDrives({ gaps, houses, toRoad, toDitch, corners = [], ways = [], n = 0 }) {
+  const out = []; gaps.forEach((g, i) => {
+    const roll = dice(i, n, 5); if (roll % 100 >= HOME.share * 100 || g.gap < 2 * (HOME.hw + HOME.aside)) return;
+    const c = g.at + g.gap / 2, P = (d) => (g.down ? { x: g.line + g.side * d, z: c } : { x: c, z: g.line + g.side * d }), end = g.w + SIDEWALK_W + g.front + HOME.deep, a = P(end), b = P(g.w), m = HOME.hw + HOME.aside, box = [Math.min(a.x, b.x) - (g.down ? 0 : m), Math.max(a.x, b.x) + (g.down ? 0 : m), Math.min(a.z, b.z) - (g.down ? m : 0), Math.max(a.z, b.z) + (g.down ? m : 0)];
+    if (houses.some((h) => h[0] < box[1] && h[1] > box[0] && h[2] < box[3] && h[3] > box[2]) || corners.some((q) => Math.hypot(q.x - b.x, q.z - b.z) < HOME.corner) || Math.abs(toRoad(b.x, b.z)) > 0.05) return;      // (the last: its street goes on past here, and no other one runs there)
+    const w = { hw: HOME.hw, pts: [a, b] }; for (let d = g.w; d <= end; d += 1) { const p = P(d); if (toDitch(p.x, p.z) < m + 1 || ways.some((o) => toWay(o, p.x, p.z) < o.hw + m + 0.3)) return; }
+    const k = (roll >>> 8) % 1000 / 1000, p = P(g.w + SIDEWALK_W + g.front + HOME.nose), f = (roll >>> 20) % 5 ? g.side : -g.side; out.push({ ...w, car: k < HOME.car ? { ...p, dx: g.down ? f : 0, dz: g.down ? 0 : f, roll } : null });
+  });
+  return out;
+}
+
 /** m from (x, z) to the middle of a way */
 export const toWay = (w, x, z) => { let d = Infinity; for (let i = 1; i < w.pts.length; i++) d = Math.min(d, between(w.pts[i - 1], w.pts[i], x, z)); return d; };
 
