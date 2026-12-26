@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { frontYards, YARDS } from '../src/gardens.js';
+import { frontYards, BED, YARDS } from '../src/gardens.js';
 import { KIT, CLEAR, PORCH, corners, dressSolids, stoopParts, porchParts, streetNear } from '../src/dressing.js';
 import { dressTiles } from '../src/dressview.js';
 import { FLAG, STOOP_H, buildingLook, planWalls, neighbours, streetSide } from '../src/facade.js';
@@ -28,7 +28,7 @@ const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner', 'ballard
 test('every kind of place has its yards, and they turn up on real streets', () => {
   assert.deepEqual(Object.keys(YARDS).sort(), Object.keys(BUILT).sort());
   for (const y of Object.values(YARDS)) { let last = 0; for (const [k, s] of y.line) { assert.ok(KIT[k].yard && s > last && s <= 1); last = s; } }
-  for (const [id, L] of PLACES) assert.ok(L.yards.length > 60 && L.yards.length <= 178, `${id}: ${L.yards.length}`);
+  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed').length; assert.ok(n > 60 && n <= 178, `${id}: ${n}`); }      // (flower beds are counted on their own)
   const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
   // no picket fences in Tokyo or Bristol, and porches only where houses have them
   for (const [id, L] of PLACES) assert.equal(L.yards.some((q) => q.t === 'porch'), !['deanlane', 'komazawa'].includes(id), id);
@@ -115,4 +115,21 @@ test('the same map gives the same yards, in whatever order the buildings come', 
   const [, L] = PLACES[1], look = (list) => JSON.stringify(list.map(({ col, ...q }) => q)), M = place('vicpark'); assert.equal(look(M.yards), look(L.yards));
   const args = { roads: L.roads, climate: 'mixed' }, a = frontYards({ ...args, buildings: L.buildings }), b = frontYards({ ...args, buildings: L.buildings.slice().reverse() }); assert.ok(a.length > 25); assert.equal(look(a), look(b));
   assert.deepEqual(frontYards({}), []); assert.ok(createCity().town.dressing.some((q) => q.t === 'stoop'));
+});
+
+test('flower beds: against the wall of a house, clear of its doors and of everything else, and no more than there should be', () => {
+  let all = 0;
+  for (const [id, L] of PLACES) {
+    const beds = L.yards.filter((q) => q.t === 'bed'), near = streetNear(L.roads); all += beds.length; assert.ok(beds.length <= 110, `${id}: ${beds.length}`);
+    for (const q of beds) {
+      assert.ok(q.w >= BED.least && q.w <= BED.most, `${q.w} m`);
+      // its back is along a wall, and it looks away from it
+      const nx = Math.sin(q.yaw), nz = Math.cos(q.yaw), back = { x: q.x - nx * (KIT.bed.d / 2 + 0.04), z: q.z - nz * (KIT.bed.d / 2 + 0.04) }, own = L.buildings.find((b) => inRing({ x: back.x - nx * 0.1, z: back.z - nz * 0.1 }, b.pts) && !inRing({ x: back.x + nx * 0.02, z: back.z + nz * 0.02 }, b.pts));
+      assert.ok(own, `${id}: a bed at ${q.x.toFixed(1)}, ${q.z.toFixed(1)} against nothing`);
+      for (const p of rim(q)) { assert.ok(!L.buildings.some((b) => inRing(p, b.pts)), `${id}: a bed in a house`); const e = near(p.x, p.z); if (e) assert.ok(e.d > e.r.hw, `${id}: a bed on a road`); }
+      for (const o of L.items) if (o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 6) for (const p of rim(q)) assert.ok(!inRing(p, corners(o)), `${id}: a bed through a ${o.t}`);
+    }
+  }
+  assert.ok(all > 60, `${all} beds in six places`);
+  assert.equal(dressSolids([{ t: 'bed', x: 0, z: 0, yaw: 0, w: 3, k: 0.4 }]).features.length, 0, 'you ride through one');
 });

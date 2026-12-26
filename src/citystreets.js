@@ -85,7 +85,7 @@ export function createCity() {
   const stops = madeUpStops(roads), works = chooseWorks(blocks.near, { roads, cuts: streets.cuts, keep: [...keep, ...stand(stops, 5)], climate: 'city', ok, ground: (x, z) => paved.height(x, z), reach: SIZE * 1.4, max: 6 });
   for (const w of works) for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } extra.push(...worksSolids(works));
   const dressing = dressStreets({ buildings: blocks.near, roads, js, cuts: streets.cuts, reach: SIZE * 1.4, max: 420, stops, ok, keep });
-  dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160 }));
+  dressing.push(...frontYards({ buildings: blocks.near, roads, cuts: streets.cuts, ok, keep, taken: dressing, climate: 'city', reach: SIZE * 1.4, max: 160, beds: 0 }));
   // cars along the curbs, but nobody parks at a bus stop
   const poles = dressing.filter((q) => q.t === 'busstop'), cars = parkedCars(roads, js, { mix: 'cab', max: 150, cuts: streets.cuts, ok: curbside }).filter((c) => !inBay(c, poles));
   for (const c of cars) extra.push(polyFeature(carFootprint(c), c.h, 'car'));
