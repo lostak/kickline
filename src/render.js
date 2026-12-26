@@ -61,6 +61,7 @@ import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from '
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
+import { gearMaterial } from './roofgear.js';
 import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
@@ -1432,7 +1433,7 @@ export class Scene3D {
     if (gear.length) {
       const c = new THREE.Color(), M = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.7 }), gear.length), s = new THREE.Vector3(); M.name = 'roofGear';
       gear.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y + o.h / 2, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.w, o.h, o.d))); M.setColorAt(i, c.setHex(o.kind === 'stair' ? 0xa39a8c : i % 3 ? 0x9aa0a4 : 0x7c8186)); });
-      M.castShadow = M.receiveShadow = true; this.L.add(M);
+      M.castShadow = M.receiveShadow = true; this.L.add(M); this.plainGear = true;      // (painted once you are in: hearths)
     }
   }
 
@@ -2644,6 +2645,11 @@ export class Scene3D {
       const v = new ChimneySmoke(list, FOLIAGE_TIME); this.compileLate([v.mesh]).then(() => { if (this.L !== L) return v.dispose(); L.add(v.mesh); this.smoke = v; });
     }
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);
+    // louvers, fans and doors on the roofs (roofgear.js), on every piece the mesh has been cut into by then
+    if (this.plainGear && !(this.opening || (this.townSteps && this.townSteps.length))) {
+      this.plainGear = false; const L = this.L; if (!L) return; const o = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), gearMaterial(), 1), all = () => { const out = []; L.traverse((q) => { if (q.name === 'roofGear' && q.isMesh) out.push(q); }); return out; }, was = all()[0]; if (!was) return;
+      o.setColorAt(0, new THREE.Color()); o.receiveShadow = was.receiveShadow; lampAll(o); this.compileLate([o]).then(() => { if (this.L === L) for (const q of all()) q.material = o.material; o.dispose(); });
+    }
   }
   // What a device can hold at 60 (perf.js Fit): how sharp, how smooth the edges, bloom or not. null = all of it.
   setRung(r) { this.rung = r || null; this.fitPost(this.settings.quality); if (this.softEdges) this.softEdges(); }
