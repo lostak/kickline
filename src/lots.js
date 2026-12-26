@@ -3,6 +3,7 @@
 // city from above, one channel per kind of ground, which render.js samples in the shader: no extra
 // geometry and no extra draw. Flat everywhere, so nothing about the riding changes.
 // Pure (tested in tests/lots.accuracy.test.js).
+import { GRIT } from './noise.js';
 import { SIDEWALK_W } from './streets.js';
 
 export const PARCEL = 24, PATH = 1.5;       // parcels line up with the world's grid, a path runs around each
@@ -159,14 +160,14 @@ export function bays(plan) {
 const f = (v) => (Number.isInteger(v) ? v + '.0' : String(v));
 // the shader's side: colour for a spot on the flat ground. Edges are cut sharp halfway between two cells and
 // get a concrete curb line; fine grain fades with distance so it never shimmers.
-export const LOTS_GLSL = `
+export const LOTS_GLSL = GRIT + `
 uniform sampler2D uLots; uniform vec2 uLotsR;
 vec3 kLots(vec3 wp, float dist) {
   vec2 p = wp.xz, uv = (p + uLotsR.x) * uLotsR.y;
   vec3 k = texture2D(uLots, uv).rgb;
-  float w = clamp(fwidth(p.x) + fwidth(p.y), 0.02, 0.5), near = 1.0 - smoothstep(18.0, 80.0, dist), mid = 1.0 - smoothstep(60.0, 220.0, dist);
+  vec2 px = fwidth(p); float fine = sqrt(px.x * px.y) + 0.0005, w = clamp(px.x + px.y, 0.02, 0.5), near = 1.0 - smoothstep(18.0, 80.0, dist), mid = 1.0 - smoothstep(60.0, 220.0, dist);
   vec3 on = smoothstep(vec3(0.5 - w), vec3(0.5 + w), k);
-  float big = kN(p * 0.07 + 3.1), m = kN(p * 0.6), g = on.r < 1.0 ? kH(floor(p * 55.0)) : 0.5;
+  float big = kN(p * 0.07 + 3.1), m = kN(p * 0.6), g = on.r < 1.0 ? kGrit(p, 55.0, fine) : 0.5;
   // each pixel works out only the kind it stands on (two along an edge)
   vec3 c = vec3(0.0); float rest = 1.0 - on.r - on.g - on.b;
   if (rest > 0.0) {      // slabs, 1.5 m

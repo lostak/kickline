@@ -30,6 +30,14 @@ export function noiseTexture() {
 
 // kH: a random number per whole-number cell. kN: smooth 2D noise. Both 0..1, like the old ones. A cell's
 // 256-wide block is nudged by which block it is, so fine grit doesn't repeat in straight lines.
+// Grit for a surface (fragment shaders, with NOISE2). kFew: how much of its contrast is left where a pixel holds more than one of its n grains
+// a meter: the mean of many differs less than one does. w: how wide that pixel is, m (kWide). kGrit: a random number per grain, with that done.
+// Left out, it flickers when you move (tests/finelines.accuracy.test.js)
+export const GRIT = `
+float kFew(float n, float w) { return clamp(0.85 / (w * n) - 0.06, 0.0, 1.0); }
+float kGrit(vec2 p, float n, float w) { return mix(0.5, kH(floor(p * n)), kFew(n, w)); }
+float kWide(vec2 p) { vec2 w = fwidth(p) + 0.0005; return sqrt(w.x * w.y); }
+`;
 export const NOISE2 = `
 uniform sampler2D uKNoise;
 float kH(vec2 p){ ivec2 i = ivec2(p); i += (i.yx >> 8) * 57; return texelFetch(uKNoise, i & 255, 0).r; }

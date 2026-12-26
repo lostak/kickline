@@ -77,9 +77,9 @@ test('a thick wood: never more than there is room for, and still nobody twice or
   const trees = forest(3000, 80).map((t) => ({ ...t, sp: 'broad' })), c = build(trees), at = cam(0, 0); c.leaves.update(at); const { o } = c.leaves.sets[0]; assert.equal(o.count, NEAR_MAX); assert.ok(NEAR_U.value.x > 5 && NEAR_U.value.x < SWAP.high);
   for (const p of [at, cam(REPICK - 0.1, 0), cam(-3, 3)]) { const near = new Set(placed(o).map(String)); for (const t of trees) if (!drawnFar(t.x, t.z, p)) assert.ok(near.has(String(spot(t.x, t.z))), 'left out of one, it is in the other'); }
 });
-test('cut into pieces, moved off the path or drowned: the leaves go with the trees; low quality has none', () => {
+test('never cut into pieces, moved off the path or drowned: the leaves go with the trees; low quality has none', () => {
   const trees = forest(6000, 100), c = build(trees), cells = new Cells(), at = cam(0, 0); c.leaves.update(at); const before = placed(c.leaves.sets[0].o).map(String).sort();
-  while (cells.step(c.L)); assert.ok(cells.pieces > 0); assert.ok(!c.leaves.sets[0].o.userData.cut); c.leaves.stale(); c.leaves.update(at); assert.deepEqual(placed(c.leaves.sets[0].o).map(String).sort(), before);
+  while (cells.step(c.L)); assert.equal(cells.pieces, 0, 'inview.js sees to the trees'); assert.ok(!c.leaves.sets[0].o.userData.cut); c.leaves.stale(); c.leaves.update(at); assert.deepEqual(placed(c.leaves.sets[0].o).map(String).sort(), before);
   c.drownTrees((x) => x); assert.ok(c.leaves.update(at), 'chosen again at once'); for (const { o } of c.leaves.sets) for (const [x] of placed(o)) assert.ok(x <= -0.5 + 1e-3, 'none left standing in the water');
   c.addTrees = Scene3D.prototype.buildTrees; c.addTrees({ trees: [{ x: -1, z: 0.5, r: 2, sp: 'broad' }] }); assert.equal(c.L.children.filter((o) => o.name === 'leaves').length, 3, 'one set (two kinds of tree, and bushes), however often trees arrive'); c.leaves.update(at); assert.ok(placed(c.leaves.sets[0].o).some(([x, z]) => Math.abs(x + 1) < 0.01 && Math.abs(z - 0.5) < 0.01), 'a late tree too');
   NEAR_U.value.set(0, 0); assert.equal(build(trees, 'low').leaves, undefined); assert.ok(drawnFar(0, 0, at), 'and nothing is left out for them');

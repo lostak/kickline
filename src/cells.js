@@ -8,6 +8,7 @@
 // are about two pixels wide. Their shadows stay: shadows are drawn on another layer (shadowcache.js).
 import * as THREE from '../vendor/three.module.min.js';
 import { Unseen } from './unseen.js';
+import { aside, back } from './shadowcache.js';
 
 export const PIECE = 5000;            // triangles in a piece, at most (unless they all stand in one spot)
 export const WORTH = 5000;             // a mesh smaller than this stays whole: one more draw costs more
@@ -61,7 +62,7 @@ export function cutTriangles(pos, index, max = PIECE) {
 const trisOf = (o) => ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position ? o.geometry.attributes.position.count : 0) / 3) * (o.isInstancedMesh ? o.count : 1);
 // a merged thing that stands still, whole, solid and big enough to be worth cutting.
 export function cuttable(o) {
-  if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.children.length || !o.frustumCulled || !o.geometry || o.userData.live) return false;
+  if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.children.length || !o.frustumCulled || !o.geometry || o.userData.live || o.name === 'crowns' || o.name === 'trunks') return false;      // (trees: inview.js)
   const m = o.material, g = o.geometry;
   if (Array.isArray(m) || m.transparent || g.groups.length || g.drawRange.count !== Infinity || !g.attributes.position || g.attributes.position.isInterleavedBufferAttribute) return false;
   return trisOf(o) >= WORTH && (!o.isInstancedMesh || o.count > 1);
@@ -145,7 +146,7 @@ export class Cells {
     const p = cam.position, k = Math.tan((cam.fov || 72) * Math.PI / 360) / Math.tan(36 * Math.PI / 180), U = this.unseen; U.look(p.x, p.y, p.z);
     for (const q of this.town) {
       const show = (!q.reach || Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) - q.r < q.reach / k) && !U.hides(q.x0, q.y1, q.z0, q.x1, q.z1);
-      if (show !== q.on) { q.on = show; if (show) q.o.layers.enable(0); else q.o.layers.disable(0); }
+      if (show !== q.on) { q.on = show; if (show) back(q.o); else aside(q.o); }
     }
   }
 }
