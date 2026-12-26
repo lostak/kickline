@@ -36,10 +36,15 @@ export function softShadow(lit, turn = 0.5) {
 }
 
 const f = (v) => v.toFixed(5), AT = (uv, d) => `textureLod(shadowMap, vec3(shadowCoord.xy + ${uv}, shadowCoord.z - (${d}) * ${f(1 / EDGE.ALONG)}), 0.0)`;
+// the spots looked at are the same for every pixel, only turned: one sine and one cosine a pixel, not one of each a look
+const TURN = 'float kPhi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, kS = sin( kPhi ), kO = cos( kPhi ); mat2 kSpin = mat2( kO, kS, - kS, kO );';
+/** Spot i of n in three's disc (its vogelDiskSample) before it is turned, times k */
+export const spot = (i, n, k = 1) => { const r = Math.sqrt((i + 0.5) / n) * k, a = i * 2.399963229728653; return `kSpin * vec2( ${(Math.cos(a) * r).toFixed(8)}, ${(Math.sin(a) * r).toFixed(8)} )`; };
+const each = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('\n'), RING_R = edgeOf(EDGE.FAR) * 0.7 / EDGE.ACROSS;
 export const PENUMBRA = `
 			if ( frustumTest && shadowRadius < 0.0 ) {
-				float kTurn = interleavedGradientNoise( gl_FragCoord.xy ), kPhi = kTurn * PI2, kC = ${AT('vec2(0.0)', '0.0')}, kRing = 0.0; vec2 kAt = vec2(0.0); bool kHit = false;
-				for ( int i = 0; i < ${EDGE.RING}; i ++ ) { float a = kPhi + float( i ) * ${f(Math.PI * 2 / EDGE.RING)}; vec2 o = vec2( cos( a ), sin( a ) ) * ${f(edgeOf(EDGE.FAR) * 0.7 / EDGE.ACROSS)}; float l = ${AT('o', f(EDGE.NEAR))}; kRing += l; if ( l < 0.5 && ! kHit ) { kAt = o; kHit = true; } }
+				${TURN} float kTurn = kPhi / PI2, kC = ${AT('vec2(0.0)', '0.0')}, kRing = 0.0; vec2 kAt = vec2(0.0); bool kHit = false;
+				${each(EDGE.RING, (i) => { const a = i / EDGE.RING * Math.PI * 2; return `{ vec2 o = kSpin * vec2( ${f(Math.cos(a) * RING_R)}, ${f(Math.sin(a) * RING_R)} ); float l = ${AT('o', f(EDGE.NEAR))}; kRing += l; if ( l < 0.5 && ! kHit ) { kAt = o; kHit = true; } }`; })}
 				if ( kC >= 0.999 && kRing >= ${f(EDGE.RING - 0.001)} ) shadow = 1.0;
 				else if ( kC <= 0.001 && kRing <= 0.001 ) shadow = 0.0;
 				else {
@@ -49,17 +54,19 @@ export const PENUMBRA = `
 						float a = ${f(Math.log2(EDGE.NEAR))}, b = ${f(Math.log2(EDGE.FAR))};
 						for ( int i = 0; i < ${EDGE.HALVES}; i ++ ) { float m = ( a + b ) * 0.5; if ( ${AT('kAt', 'exp2( m )')} < 0.5 ) a = m; else b = m; }
 						float d = exp2( mix( a, b, kTurn ) ), w = d * ${f(EDGE.SUN / EDGE.ACROSS)}; kKeep = d * ${f(EDGE.KEEP)}; kFar = 0.0;
-						for ( int i = 0; i < ${EDGE.SOFT}; i ++ ) kFar += ${AT(`vogelDiskSample( i, ${EDGE.SOFT}, kPhi ) * w`, 'kKeep')};
+						${each(EDGE.SOFT, (i) => `kFar += ${AT(`${spot(i, EDGE.SOFT)} * w`, 'kKeep')};`)}
 						kFar *= ${f(1 / EDGE.SOFT)};
 					}
-					if ( kC >= 0.999 ) kNear = ${f(EDGE.SHARP)}; else for ( int i = 0; i < ${EDGE.SHARP}; i ++ ) { vec2 o = vogelDiskSample( i, ${EDGE.SHARP}, kPhi ) / shadowMapSize; kNear += ${AT('o', '0.0')}; if ( kHit ) kNear += 1.0 - ${AT('o', 'kKeep')}; }
+					if ( kC >= 0.999 ) kNear = ${f(EDGE.SHARP)}; else { ${each(EDGE.SHARP, (i) => `{ vec2 o = ${spot(i, EDGE.SHARP)} / shadowMapSize; kNear += ${AT('o', '0.0')}; if ( kHit ) kNear += 1.0 - ${AT('o', 'kKeep')}; }`)} }
 					shadow = min( kFar, min( 1.0, kNear * ${f(1 / EDGE.SHARP)} ) );
 				}
 			} else`;
+/** Three's own five looks, turned the same way */
+const spun = (chunk) => chunk.replace('float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;', TURN).replace(/vogelDiskSample\( (\d), 5, phi \)/g, (_, i) => `( ${spot(+i, 5)} )`);
 /** three's own shadow, with the soft one in front of it for a light that asks */
 export function withPenumbra(chunk) {
   const i = chunk.indexOf('if ( frustumTest ) {'), g = chunk.lastIndexOf('float getShadow( sampler2DShadow', i); if (i < 0 || g < 0) throw new Error('three\'s shadows have changed');
-  return chunk.slice(0, i) + PENUMBRA.trim() + ' ' + chunk.slice(i);
+  return chunk.slice(0, i) + PENUMBRA.trim() + ' ' + spun(chunk.slice(i));
 }
 THREE.ShaderChunk.shadowmap_pars_fragment = withPenumbra(THREE.ShaderChunk.shadowmap_pars_fragment);
 /** Whether the sun is asked for at all: not on the side turned away from it, where it adds nothing whatever the answer (half the walls in town). K_BACK: how far round light still counts (sss.js skin); lacquer has a second surface of its own */
@@ -71,6 +78,6 @@ THREE.ShaderChunk.lights_fragment_begin = facing(THREE.ShaderChunk.lights_fragme
 /** For what is too fine to show a shadow's soft edge (blades of grass, leaves): one look at the map for each pixel, somewhere in the disc three would look at five spots of. Into its fragment shader */
 export const oneLook = (chunk) => {
   const i = chunk.indexOf('if ( frustumTest ) {', chunk.indexOf('float getShadow( sampler2DShadow')), a = chunk.indexOf('shadow = (', i), b = chunk.indexOf(') * 0.2;', a); if (i < 0 || a < 0 || b < 0) throw new Error('three\'s shadows have changed');
-  return chunk.slice(0, a) + 'shadow = texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 5, phi ) * radius, shadowCoord.z ) );' + chunk.slice(b + 8);
+  return chunk.slice(0, a) + `shadow = texture( shadowMap, vec3( shadowCoord.xy + ( ${spot(2, 5)} ) * radius, shadowCoord.z ) );` + chunk.slice(b + 8);
 };
 export const plainShadows = (frag) => frag.replace('#include <shadowmap_pars_fragment>', oneLook(THREE.ShaderChunk.shadowmap_pars_fragment.replace('shadowRadius < 0.0', 'false').replace(/shadowRadius \*/g, 'abs( shadowRadius ) *')));
