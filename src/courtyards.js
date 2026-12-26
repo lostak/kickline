@@ -4,10 +4,17 @@
 // (dressing.js KIT, dressview.js). No DOM, no three (tests/courtyards.accuracy.test.js).
 import { APRON, SPOT_EDGE } from './lots.js';
 import { KIT } from './dressing.js';
+import { backDoorAt } from './facade.js';
 import { SIDEWALK_W } from './streets.js';
 
 export const COURT = { w: 14, d: 10.6, line: 0.07, key: [4.9, 5.8], arc: 6.6, ring: 1.35 };      // m: half a basketball court; ring: how far its ring hangs in from the end line
 export const CHIPS = { w: 10.4, d: 7 };                                                          // the bed of wood chips under a playground
+// a dumpster doesn't stand in front of the way out (facade.js): s, metres from the wall's middle, moves to the nearer side of it
+const besideDoor = (b, side, along, s, half) => {
+  const turn = side === 0 || side === 3 ? 1 : -1, door = turn * (backDoorAt(b.id, along) - along / 2), need = half + 1.35, end = along / 2 - half - 0.3;
+  if (Math.abs(s - door) >= need) return s;
+  const spots = [door - need, door + need].filter((q) => Math.abs(q) <= end).sort((p, q) => Math.abs(p - s) - Math.abs(q - s)); return spots.length ? spots[0] : null;
+};
 export const SHARE = { hoop: 0.6, play: 0.13, grow: 0.27, picnic: 0.55, seats: 0.74, dumpster: 0.8 };      // hoop: of the brick courts; then of the lawns, each up to its number; dumpster: of the buildings that aren't shops
 // Squares (lots.js, column:row) the story's people stand on, ride over or draw on: they stay open. (tests/storyride, story and chalk say so if one is missing)
 export const CLEAR = new Set(['-7:2', '-6:0', '-6:2', '-5:4', '-3:2', '-2:-1', '-2:0', '-2:1', '0:1', '7:-7', '7:-5', '7:-1']);
@@ -67,7 +74,7 @@ export function courtyards({ parcels = [], buildings = [], roads = [], spots = [
     now = `b${b.id ?? i}`;
     if (b.kind === 'shop' || dice(i, 5, 9) >= SHARE.dumpster) return; const K = KIT.dumpster;
     for (let n = 0; n < 4; n++) {
-      const side = (Math.floor(dice(i, 6, 9) * 4) + n) % 4, along = side % 2 ? b.sz : b.sx, s = (dice(i, 7, n) - 0.5) * (along - K.w - 2); if (along < K.w + 3) continue;
+      const side = (Math.floor(dice(i, 6, 9) * 4) + n) % 4, along = side % 2 ? b.sz : b.sx, s = besideDoor(b, side, along, (dice(i, 7, n) - 0.5) * (along - K.w - 2), K.w / 2); if (along < K.w + 3 || s === null) continue;
       const deep = K.d / 2 + GAP, x = side === 1 ? b.x + b.sx / 2 + deep : side === 3 ? b.x - b.sx / 2 - deep : b.x + s, z = side === 0 ? b.z + b.sz / 2 + deep : side === 2 ? b.z - b.sz / 2 - deep : b.z + s, [w, d] = side % 2 ? [K.d, K.w] : [K.w, K.d], A = area(x, z, w, d);
       if (Math.abs(x) > size - 6 || Math.abs(z) > size - 6) continue;
       // the strip in front of it, 9 m deep, has to be a yard's, with no other house in it

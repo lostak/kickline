@@ -73,7 +73,7 @@ import { CURB_GLSL } from './curbstone.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
-import { newTrim, parapetOf, crownEdge, shopLedge, entrances, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -1400,7 +1400,7 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
-      shopLedge(T, plan); entrances(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
