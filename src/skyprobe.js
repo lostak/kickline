@@ -46,11 +46,12 @@ export function skyProbe(S, sun, up, down, cloud = 0) {
 /**
  * What is left of the light on the ground in a painted shadow (Low has no shadow maps), color by color: the sky's part of it. So a shadow is blue in the
  * evening, when the sun that is missing in it is orange, and nearly gone under a gray sky. It was one gray for every color and hour, brown on warm concrete.
- * up: the plain light from above, sun: what the sun gives flat ground, both as [r, g, b]. DEEP: never darker than that, whatever the sun
+ * up: the plain light from above, sun: what the sun gives flat ground, both as [r, g, b]. LEFT: how much darker than its
+ * share of the light a shadow is on High, where the houses beside it take some of the sky as well; DEEP: that at DIM; DARK: never darker, whatever the sun
  */
-export const DEEP = 0.55, DIM = 0.68;       // DIM: from this much light left, by the numbers, it gets paler, to none at all (the evening of High is at DIM and looks like DEEP)
+export const DEEP = 0.55, DIM = 0.67, LEFT = DEEP / DIM, DARK = 0.25;       // DIM: from this much light left, by the numbers, it gets paler, to none at all (the evening of High is at DIM and looks like DEEP)
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 export function paintedShade(up, sun, out = [1, 1, 1]) {
-  const all = lum(up) + lum(sun); if (all < 1e-6) return out.fill(1); const left = lum(up) / all, want = left <= DIM ? DEEP : DEEP + (1 - DEEP) * (left - DIM) / (1 - DIM);
+  const all = lum(up) + lum(sun); if (all < 1e-6) return out.fill(1); const left = lum(up) / all, want = left <= DIM ? Math.max(DARK, LEFT * left) : DEEP + (1 - DEEP) * (left - DIM) / (1 - DIM);
   for (let k = 0; k < 3; k++) out[k] = up[k] / Math.max(1e-6, up[k] + sun[k]); const have = lum(out); for (let k = 0; k < 3; k++) out[k] = Math.min(1, out[k] * want / have); return out;
 }

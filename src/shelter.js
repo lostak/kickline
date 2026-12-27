@@ -2,7 +2,7 @@
 // City has had all along (ao.js), worked out from the place's own heights once you are in, a few milliseconds a frame, and faded
 // in. Under every tree it is a little darker too. Where there are no real shadow maps (Low), the sun's shadows of the houses and
 // the treetops come with it. Pure numbers here (tests/shelter.accuracy.test.js); render.js makes the texture.
-import { aoRows, sunRows, blurRows } from './ao.js';
+import { aoRows, shineRows, blurRows } from './ao.js';
 
 export const SHELTER = { high: 1024, medium: 1024, low: 512, STRENGTH: 0.95, LEAFY: 0.34, ROWS: 4, DEEP: 24 };      // cells across; how dark in a corner; under the middle of a crown; m: nothing higher than this counts for more
 
@@ -27,13 +27,9 @@ export function* shelter({ built, bare, half, n, trees = [], sun = null }) {
   const data = new Uint8Array(n * n * 2); for (let k = 0; k < n * n; k++) { if (k % 65536 === 0) yield; data[k * 2] = Math.max(0, Math.min(255, Math.round(ao[k] * 255))); data[k * 2 + 1] = 255; } yield;
   const out = { data, n, half, grid: null };
   if (sun) {
-    const top = new Float32Array(n * n).fill(-1e9), low = new Float32Array(n * n).fill(1e9);
-    for (const t of trees) each(t, t.r, (k, d) => { if (d > t.r) return; const s = Math.sqrt(1 - (d / t.r) ** 2), mid = (t.low + t.top) / 2, tall = (t.top - t.low) / 2; top[k] = Math.max(top[k], mid + tall * s); low[k] = Math.min(low[k], mid - tall * s); }); yield;
-    out.grid = { h, n, cell, half, crowns: { top, low } }; yield* shine(out, sun);
+    out.grid = { h, n, cell, half, trees }; yield* shine(out, sun);
   }
   return out;
 }
 /** The sun's shadows again, for where it stands now, into the same data */
-export function* shine(out, sun) {
-  const sh = yield* blurRows(yield* sunRows(out.grid, sun), out.n); for (let k = 0; k < sh.length; k++) out.data[k * 2 + 1] = Math.max(0, Math.min(255, Math.round(sh[k] * 255)));
-}
+export const shine = (out, sun) => shineRows(out.grid, sun, out.data);

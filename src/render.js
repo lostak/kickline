@@ -1021,7 +1021,7 @@ export class Scene3D {
       this.buildEdge();
       if (level.made) this.buildView(level);
     } else {
-      this.blocks = level.blocks || cityBlocks(level.world);
+      this.blocks = level.blocks || cityBlocks(level.world); this.crowned = [];
       this.ao = this.cityAO(level.world);
       this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null;
       this.buildGround();
@@ -1804,7 +1804,7 @@ export class Scene3D {
       if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
       if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
       const e = { t, h, kind, habit, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
-      groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh });
+      groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh, thin: kind === 'palm' ? 0.3 : 0 });
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), top = new THREE.Vector3();
     const lean = ({ t, h, S }) => { q.identity(); const a = h[1] * Math.PI * 2; if (S.lean) q.setFromAxisAngle(side.set(Math.cos(a), 0, Math.sin(a)), S.lean); return top.set(0, S.stem, 0).applyQuaternion(q); };
@@ -2174,7 +2174,7 @@ export class Scene3D {
     const w = this.world; this.ghostP.show(p, lift, ok, w.base ? (x, z) => w.base(x, z) : undefined);
   }
   // a street plaza in a real park (plaza.js)
-  buildPlaza() { const P = this.world.plaza; if (P) for (const p of P) this.L.add(spotMesh(p)); }
+  buildPlaza() { const P = this.world.plaza, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }      // (with what the trees keep off it: it was the one ground without shadows on Low, and without dark corners anywhere)
   raiseTown() {
     const had = this.L.children.length;
     this.townSteps.shift()();
@@ -2517,8 +2517,8 @@ export class Scene3D {
   cityAO(world) {
     const sun = (this.sunOffset || new THREE.Vector3(-80, 40, -30)).clone(), sig = `${sun.x},${sun.y},${sun.z}`; if (this._ao && this._ao.world === world) { this._ao.want = { sun, sig }; return this._ao; }
     if (this._ao && this._ao.tex) this._ao.tex.dispose();
-    // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
-    const height = withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near); return (this._ao = { world, half: world.size, tex: null, sig, want: { sun, sig }, work: lightRows(world, sun, { height }), ...openGround(world.size) });
+    // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO). Its trees stand by the time this is worked out (buildTrees fills the list)
+    const height = withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near); return (this._ao = { world, half: world.size, tex: null, sig, want: { sun, sig }, work: lightRows(world, sun, { height, trees: this.crowned }), ...openGround(world.size) });
   }
   // ms: how long it may take now (0: 8 ms, and more where a frame takes long anyway: a very slow phone was at it for a minute). True while there is work left
   lightCity(ms = 0) {
