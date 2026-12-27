@@ -249,7 +249,7 @@ const low0 = (plan) => (plan.base ? 0 : 1);
 export const hasBands = (plan, look, b, climate) => look.style === 'mid' && look.kind !== 'office' && look.kind !== 'civic' && plan.floors >= 3 && plan.ring.length <= 16 && pick(b.id, 20) < builtIn(climate).bands;
 // A balcony along every floor of the long sides: a slab, a parapet and a board between one flat and the next. Returns
 // [{ e, s0, s1, y }]: the wall it runs on, from where to where along it, and the height of its floor.
-export function bandBalconies(T, plan, look, b, { ground = 0, climate = 'mixed' } = {}) {
+export function bandBalconies(T, plan, look, b, { ground = 0, climate = 'mixed', clear = [] } = {}) {
   const out = []; if (!hasBands(plan, look, b, climate)) return out;
   const n = plan.edges.length, D = 1.25, UP = 1.08, SLAB = 0.18, longest = Math.max(...plan.edges.map((e) => e.l)), c = look.col, t = pick(b.id, 21);
   const face = t < 0.45 ? [c.r * 0.96, c.g * 0.96, c.b * 0.95] : t < 0.75 ? [0.34, 0.40, 0.42] : [0.62, 0.60, 0.56], slab = [0.50, 0.49, 0.46], board = [0.66, 0.65, 0.61];
@@ -257,7 +257,8 @@ export function bandBalconies(T, plan, look, b, { ground = 0, climate = 'mixed' 
     if (e.blank || behindWorks(b, e) || e.l < 6 || e.l < longest * 0.55) return;
     // (in a corner of the building it stops short of the other wall's balcony)
     const p = plan.edges[(i + n - 1) % n], q = plan.edges[(i + 1) % n];
-    const a0 = p.tx * e.nx + p.tz * e.nz < -0.1 ? D + 0.2 : 0.12, a1 = q.tx * e.nx + q.tz * e.nz > 0.1 ? e.l - D - 0.2 : e.l - 0.12; if (a1 - a0 < 4) return;
+    const sign = clear.find((v) => v.e === e);      // (and of a tall sign at the end of the front: blades.js)
+    const a0 = p.tx * e.nx + p.tz * e.nz < -0.1 ? D + 0.2 : sign ? sign.s + 0.35 : 0.12, a1 = q.tx * e.nx + q.tz * e.nz > 0.1 ? e.l - D - 0.2 : e.l - 0.12; if (a1 - a0 < 4) return;
     const at = (s, d, y) => [e.a.x + e.tx * s + e.nx * d, y, e.a.z + e.tz * s + e.nz * d], N = [e.nx, 0, e.nz], I = [-e.nx, 0, -e.nz], L = [-e.tx, 0, -e.tz], R = [e.tx, 0, e.tz];
     const flats = Math.max(1, Math.round((a1 - a0) / 6.4));
     for (let f = low0(plan); f < plan.floors; f++) {

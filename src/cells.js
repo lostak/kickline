@@ -13,7 +13,8 @@ import { aside, back } from './shadowcache.js';
 export const PIECE = 5000;            // triangles in a piece, at most (unless they all stand in one spot)
 export const WORTH = 5000;             // a mesh smaller than this stays whole: one more draw costs more
 export const BIN = 16;                // m: pieces are made of whole squares this big
-export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, roofGear: 300, railSteel: 170, furniture: 140, dressing: 95 };   // m
+export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, roofGear: 300, railSteel: 170, furniture: 140, dressing: 95, signArms: 130, blades: 300 };   // m
+export const SMALL = { signArms: 1200, blades: 1200 };      // triangles in a piece of these, which stand all over town: most are too far off to be drawn
 
 // Group items (triangles or instances) by square, then halve the squares until each group is small enough.
 // at(i, out) puts item i's place into out[0], out[1]; weight = triangles per item. Returns [[square ids], ...]
@@ -65,11 +66,11 @@ export function cuttable(o) {
   if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.children.length || !o.frustumCulled || !o.geometry || o.userData.live || o.name === 'crowns' || o.name === 'trunks' || o.name === 'parkedCars') return false;      // (inview.js)
   const m = o.material, g = o.geometry;
   if (Array.isArray(m) || m.transparent || g.groups.length || g.drawRange.count !== Infinity || !g.attributes.position || g.attributes.position.isInterleavedBufferAttribute) return false;
-  return trisOf(o) >= WORTH && (!o.isInstancedMesh || o.count > 1);
+  return trisOf(o) >= (SMALL[o.name] || WORTH) && (!o.isInstancedMesh || o.count > 1);
 }
 
 function cutMesh(o) {
-  const g = o.geometry, parts = cutTriangles(g.attributes.position.array, g.index ? g.index.array : null);
+  const g = o.geometry, parts = cutTriangles(g.attributes.position.array, g.index ? g.index.array : null, SMALL[o.name] || PIECE);
   if (parts.length < 2) return null;
   return parts.map((p) => {
     const s = new THREE.BufferGeometry(), B = p.box;

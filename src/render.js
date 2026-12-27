@@ -97,6 +97,9 @@ import { weld } from './weld.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
+import { SKIN_GLSL, skinTexture } from './leafskin.js';
+import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
+import { bladeGeometry, bladeMaterial } from './bladeview.js';
 import { newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
@@ -721,9 +724,15 @@ const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.9
 // Bark (vLeaf: where on the trunk, m). Rough kinds have ridges that run up the trunk, part and join again, with dark furrows between them, `deep` m; pale smooth
 // ones (birch, plane, gum) flake in patches, and a birch has short dark lines round it. Far off, where a furrow is less than a pixel, it is as dark as all of them together.
 export const BARK = { deep: 0.012, even: 0.62, pale: [0.17, 0.25], birch: 1.09 };
+// A palm's trunk is known by a color no other bark has, more blue than green: rings all the way up, where its old leaves sat, and fine cracks along it
+export const PALM_BARK = new THREE.Color(1, 1, 1.25), RINGS = 8.5;      // rings a meter
 const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}; float kPale = smoothstep(${BARK.pale[0]}, ${BARK.pale[1]}, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
           float kLow = kN3(vLeaf * vec3(5.0, 0.9, 5.0)), kSee = 1.0 - smoothstep(12.0, 30.0, kDist);
-          if (kPale < 0.5) {
+          if (diffuseColor.b > diffuseColor.g) {
+            float kTurn = kN3(vLeaf * vec3(6.0, 1.3, 6.0)), kUp = vLeaf.y * ${RINGS.toFixed(1)} + kTurn * 0.55, kAt = abs(fract(kUp) - 0.5) * 2.0, kFib = kSee > 0.0 ? kN3(vec3(vLeaf.x * 46.0, vLeaf.y * 6.0, vLeaf.z * 46.0)) : 0.5;
+            kBark = mix(0.72, (1.0 - 0.8 * smoothstep(0.66, 0.96, kAt)) * (0.72 + 0.5 * kFib), kSee);
+            diffuseColor.rgb = diffuseColor.rgb * vec3(1.0, 1.0, 0.74) * (0.35 + 0.95 * kBark) * (0.82 + 0.36 * kTurn);
+          } else if (kPale < 0.5) {
             // plates: long furrows, and cracks across them
             kBark = ${BARK.even};
             if (kSee > 0.0) {
@@ -739,6 +748,9 @@ const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}
             if (kBirch && kRidge > 0.0) diffuseColor.rgb *= 1.0 - 0.72 * kRidge * smoothstep(0.66, 0.72, kN3(vec3(vLeaf.x * 5.0, vLeaf.y * 34.0, vLeaf.z * 5.0)));
             kBark = kFlake * 0.25;
           }`;
+// A palm's crown, and the plainer one for those further off (inview.js)
+export const PALM_POINTS = 24;
+export function palmCrown() { const g = palmGeometry(); g.userData.far = palmGeometry(true); g.userData.points = PALM_POINTS; return g; }
 export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
   // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
   const mat = new THREE.MeshLambertMaterial({ color, side });
@@ -746,8 +758,8 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
   mat.customProgramCacheKey = () => 'foliage' + (near ? 1 : 0);
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = kind === 'bush' ? BUSH_U : NEAR_U; sh.uniforms.uSkyK = SKY_K; sh.uniforms.uForm = { value: kind === 'broad' ? 1 : 0 }; if (near) sh.uniforms.uLeaves = { value: leafTexture() };
-    sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\nvarying float vRim;\n${FORM_GLSL}` + sh.vertexShader
+    sh.uniforms.uFolT = FOLIAGE_TIME; sh.uniforms.uNear = kind === 'bush' ? BUSH_U : NEAR_U; sh.uniforms.uSkyK = SKY_K; sh.uniforms.uForm = { value: kind === 'broad' ? 1 : 0 }; if (near) sh.uniforms.uLeaves = { value: leafTexture() }; sh.uniforms.uSkin = { value: skinTexture() }; sh.uniforms.uNeedles = { value: kind === 'pine' ? 1 : 0 };
+    sh.vertexShader = `uniform float uFolT;\nuniform vec2 uNear;\nattribute vec3 aFol;\n${near ? 'attribute vec3 aOff;\nvarying float vGrow;\n' : ''}varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying vec3 vCrown;\nvarying float vRim;\n${FORM_GLSL}` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         #ifdef USE_INSTANCING
           vec3 kIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -768,7 +780,7 @@ export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff
         float kSw = ${near ? '' : 'aFol.z < -0.5 ? 0.0 : '}(position.y + 0.9) * 0.03;
         transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw;
         transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7;
-        vLeaf = position * 4.6 + kIp * 0.37; vLy = position.y;
+        vLeaf = position * 4.6 + kIp * 0.37; vCrown = position;
         #ifdef USE_INSTANCING
 if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz), aFol.y * length(instanceMatrix[1].xyz), 0.0)' : 'position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz))'} + vec3(0.0, fract(kIp.x * 0.37 + kIp.z * 0.71) * 40.0, 0.0);      // (bark in meters; on a bough it runs along it)
         #endif`)
@@ -778,8 +790,8 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
           { mat3 kIm = mat3(instanceMatrix); kSkin = kIm * (kSkin / vec3(dot(kIm[0], kIm[0]), dot(kIm[1], kIm[1]), dot(kIm[2], kIm[2]))); }
         #endif
         vRim = dot(normalize(normalMatrix * kSkin), normalize(-mvPosition.xyz));`);
-    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying float vLy;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
-      .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3)
+    sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying vec3 vCrown;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
+      .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3 + SKIN_GLSL)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
@@ -793,18 +805,18 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
           ${near ? 'diffuseColor.rgb = vec3(0.16, 0.12, 0.085);' : ''}
           ${BARK_GLSL}
         }${near ? ` else if (vFol.z > 0.5) {                    // a leaf
-          vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vLy));
+          vec3 kC = diffuseColor.rgb * (0.3 + 1.7 * kT.r) * (0.62 + 0.42 * smoothstep(-0.9, 0.7, vCrown.y));
           kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
           diffuseColor.rgb = mix(kC, vec3(0.075, 0.05, 0.032), kT.b);
         }` : ''} else {
         float kLeaf = kN3(vLeaf); kClump.xz = vec2(kLeaf);
         if (kFine > 0.0) { kClump.y = kN3(vLeaf * 2.9 + 13.0); kLeaf = mix(kLeaf, kLeaf * 0.55 + kClump.y * 0.45, kFine); }
         float kNear = 1.0 - smoothstep(35.0, 70.0, kDist);      // single leaf clusters
-        if (kNear > 0.0) { float kOne = kN3(vLeaf * 6.1 + 29.0); kClump.z = mix(kLeaf, kOne, kNear); kLeaf = mix(kLeaf, kLeaf * 0.6 + (smoothstep(0.3, 0.7, kOne) * 0.7 + 0.15) * 0.4, kNear); }
+        if (kNear > 0.0) { vec2 kOne = kSkinAt(vCrown, vLeaf, kLeaf); kClump.z = mix(kLeaf, kOne.x, kNear); kClump.x = mix(kClump.x, kOne.y, kNear); kLeaf = mix(kLeaf, kLeaf * 0.5 + kOne.x * 0.5, kNear); }
         // the outline is leaves too: toward the rim, where you look along the crown, there are gaps between them
         if (vRim < 0.55 && kFine > 0.0 && vRim < kFine * ${near ? 'min(1.0, 2.0 - 2.0 * vGrow) * ' : ''}0.6 * (0.92 - mix(kClump.y, kClump.z, 0.55))) discard;
         float kGap = smoothstep(0.26, 0.68, kLeaf);
-        diffuseColor.rgb *= (0.4 + 0.96 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vLy));
+        diffuseColor.rgb *= (0.4 + 0.96 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vCrown.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
@@ -837,7 +849,7 @@ export function palmMaterial() {
         transformed.x += sin(uFolT * 0.9 + kPh) * 0.04;
         vFr = uv;`);
     sh.fragmentShader = 'varying vec2 vFr;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        float kU = abs(vFr.x), kL = fract(vFr.y * 17.0 - kU * 1.3), kPx = fwidth(vFr.y * 17.0);
+        float kU = abs(vFr.x), kL = fract(vFr.y * 24.0 - kU * 1.6), kPx = fwidth(vFr.y * 24.0);
         if (kPx < 0.7 && kU > 0.1 && kL > 0.9 - 0.62 * kU * kU) discard;            // gaps between leaflets, wider to the tips
         diffuseColor.rgb *= 0.62 + 0.5 * (1.0 - kU) + 0.25 * step(kU, 0.09);`);
   };
@@ -1539,7 +1551,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length)) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(); this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
@@ -1584,9 +1596,11 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
-      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b);
+      const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }) : [];
+      for (const q of blades) { drawBlades(signs[meshOf(q)], [q]); this.signs.push({ kind: q.kind, x: q.x, z: q.z, y0: q.y0, y1: q.y1, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz }); }
+      bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate, clear: blades.filter((q) => q.kind === 'tower') });
       if (look.style === 'house') late.push([b, look, plan]);      // (the roof over its door and the boxes under its windows)
-      const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
@@ -1609,6 +1623,7 @@ export class Scene3D {
     if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
+    if (this.signs.length) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; this.L.add(m); } }
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
@@ -1765,7 +1780,7 @@ export class Scene3D {
     // a trunk: wide at the roots, its thickness from there on up
     const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
-    const crownOf = (kind, ring) => (kind === 'palm' ? once('palm' + ring, () => palmGeometry(ring === 1 || low)) : farCrown(kind));
+    const crownOf = (kind, ring) => (kind === 'palm' ? once('palm', palmCrown) : farCrown(kind));
     const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
     const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
@@ -1795,7 +1810,7 @@ export class Scene3D {
     for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
       const { t, h, kind, habit, y, S } = e; lean(e);
       m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
-      if (kind === 'palm') col.setHSL(0.09, 0.14, 0.3 + h[0] * 0.08); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
+      if (kind === 'palm') col.setHex(0x7d756f).multiplyScalar(0.85 + h[0] * 0.35).multiply(PALM_BARK); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);
