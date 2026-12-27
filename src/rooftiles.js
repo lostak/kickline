@@ -11,7 +11,7 @@ const CLAY = ['#a8644a', '#9a5a44', '#b67456', '#8c5240', '#c08466', '#a56e54', 
 // region: [[kind, colors, up to which share of the houses]]
 export const ROOFED = {
   mixed: [['shingle', SHINGLE, 1]], city: [['shingle', SHINGLE, 1]], brick: [['shingle', SHINGLE, 0.9], ['slate', SLATE, 1]], bayarea: [['shingle', SHINGLE, 1]],
-  dry: [['tile', CLAY, 0.6], ['metal', ZINC, 0.8], ['shingle', SHINGLE, 1]],
+  dry: [['tile', CLAY, 0.42], ['metal', ZINC, 0.55], ['shingle', SHINGLE, 1]],
   med: [['tile', CLAY, 0.97], ['slate', SLATE, 1]], luso: [['tile', CLAY, 1]],
   euro: [['tile', CLAY, 0.6], ['slate', SLATE, 0.85], ['metal', ZINC, 1]], paris: [['slate', SLATE, 0.6], ['tile', CLAY, 0.8], ['metal', ZINC, 1]],
   oldbrick: [['slate', SLATE, 0.5], ['tile', CLAY, 1]], london: [['slate', SLATE, 0.8], ['tile', CLAY, 1]],
