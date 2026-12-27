@@ -19,7 +19,8 @@ export const YARDS = {
   med: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] }, luso: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] },
   bayarea: { stoop: 0.75, porch: 0.15, line: [['gwall', 0.3], ['hedge', 0.55]] },
   dry: { stoop: 0.3, porch: 0.4, line: [['gwall', 0.4], ['hedge', 0.6]] },
-  tropic: { stoop: 0.3, porch: 0.55, line: [['gwall', 0.6], ['hedge', 0.75]] },
+  nordic: { stoop: 0.4, porch: 0.3, line: [['hedge', 0.35], ['picket', 0.7]] },
+  tropic: { stoop: 0.3, porch: 0.55, line: [['gwall', 0.6], ['hedge', 0.75]] }, africa: { stoop: 0.15, porch: 0.5, line: [['gwall', 0.7], ['hedge', 0.8]] }, isles: { stoop: 0.25, porch: 0.7, line: [['gwall', 0.75], ['hedge', 0.85]] },
   asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] },
 };
 const BACK = 0.3;                  // from the back of the sidewalk to what stands there

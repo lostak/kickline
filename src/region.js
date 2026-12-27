@@ -10,7 +10,10 @@
 //   london   London: yellow stock brick gone gray, white ground floors, public buildings of pale Portland stone
 //   brick    US Northeast and Midwest: red and brown brick, fire escapes, air conditioners in the windows
 //   asia     Japan, Korea, China: pale tile and concrete, sliding windows, a balcony along every floor
-//   tropic   Latin America, Africa, South Asia: plaster in strong and faded colors, balconies
+//   nordic   Norway, Sweden, Finland, Iceland: painted boards in deep red, ocher, white and gray-blue; plaster blocks in warm colors, no shutters
+//   tropic   Latin America, South Asia, the Caribbean: plaster in strong and faded colors, balconies
+//   africa   Africa south of the Sahara: plain and faded plaster, bare cement, roofs of iron sheets
+//   isles    Indonesia and Malaysia: white and gray walls and bare brick under big roofs of clay tile
 //   bayarea  San Francisco and its bay: painted wood and stucco in light colors, bay windows
 //   mixed    anywhere else; city: the app's own town
 const BOXES = [
@@ -19,9 +22,10 @@ const BOXES = [
   ['bayarea', 37.4, 38.05, -122.6, -122.0], ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
   ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
   ['brick', 38, 48, -95, -66],
+  ['nordic', 58.6, 71.5, 4, 32], ['nordic', 57.5, 58.6, 5, 24], ['nordic', 63, 67, -25, -13],
   ['euro', 52.2, 52.8, 12.8, 14], ['oldbrick', 50, 59.5, -11, 2], ['oldbrick', 51, 57.5, 2, 15], ['euro', 42, 71.5, -5, 32],
   ['asia', 18, 46, 105, 146],
-  ['tropic', -35, 23, -118, -34], ['tropic', -36, 14, -18, 52], ['tropic', -11, 30, 60, 128],
+  ['tropic', -35, 23, -118, -34], ['africa', -36, 14, -18, 52], ['isles', -11, 7.6, 95, 128], ['tropic', -11, 30, 60, 128],
 ];
 export function climateOf(lat, lon) {
   for (const [k, a, b, c, d] of BOXES) if (lat >= a && lat <= b && lon >= c && lon <= d) return k;
@@ -131,6 +135,30 @@ BUILT.luso = { ...BUILT.med, ac: 'wall', walls: { house: [['tile', 0.3], ['stucc
 CLIMATE_PALETTES.london = { ...CLIMATE_PALETTES.oldbrick, house: ['#c2ae8a', '#cbb993', '#b3a180', '#bba98a', '#a89a80', '#d0c09c', '#9a5f4a', '#e9e4d6', '#efeadf', '#beac8e'], apartments: ['#c0ac88', '#c9b791', '#b0a082', '#9c5c47', '#bca98a', '#a69a82', '#e6e0d1', '#a4654e', '#cebd98', '#b4a282'],
   shop: ['#c0ad8a', '#b0a184', '#ddd4c2', '#9c6450', '#cbb994', '#a89a80'], office: ['#d6d2c5', '#c9c4b5', '#b8b6ae', '#dcd8cc', '#bfae8c', '#c2beb2'], civic: ['#d4cfc0', '#cbc5b4', '#dcd8cb', '#c3bca9'] };
 BUILT.london = { ...BUILT.oldbrick, gabled: 0.4, chimneys: 0.95, oriels: 0.3, white: 0.55, walls: { house: [['brick', 0.72], ['stucco', 1]], mid: [['brick', 0.82], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.75], ['concrete', 1]] } };
+// The north of Europe builds with wood and paints it: the deep red of the copper mines, ocher, white. Its towns are plaster in warm colors
+CLIMATE_PALETTES.nordic = {
+  house: ['#8a3a2c', '#7e3428', '#93432f', '#e9e6dc', '#f0eee6', '#d9b466', '#cfa65a', '#b9c2c4', '#8d9ca3', '#dcd3b8', '#6f7f78', '#e6dcc0'],
+  apartments: ['#dcbf86', '#d3ad72', '#e3cda0', '#cf9f7c', '#e2d8c4', '#c2c4b0', '#d8b494', '#e8e2d2', '#b98a68', '#c9c6bc', '#a4604a', '#d6c49a'],
+  shop: ['#dcc698', '#e2dacb', '#c8c2b4', '#cfa67c', '#b8bcb4'], office: ['#d2cec4', '#b8bcbc', '#e0dacb', '#c6b89e', '#9fa5a8'], civic: ['#dcc48c', '#d0b27a', '#e4dac2', '#b8705a'],
+};
+BUILT.nordic = { ...BUILT.euro, red: false, hung: 0.55, mansard: 0.12, gabled: 0.7, chimneys: 0.75, oriels: 0.12, blocks: 0.45,
+  walls: { house: [['boards', 0.86], ['stucco', 1]], mid: [['stucco', 0.78], ['brick', 0.92], ['stone', 1]], work: [['stucco', 0.4], ['stone', 0.7], ['concrete', 1]] },
+  rows: { house: ['casement', 'pair', 'casement'], mid: ['casement', 'casement', 'pair', 'casement'] } };
+// Three parts of the hot countries: what they share is in `tropic`
+CLIMATE_PALETTES.africa = {
+  house: ['#e8dcc0', '#d9c39a', '#cdb48c', '#b8b2a4', '#c9c0ae', '#a9c0bc', '#e2c08c', '#d2a884', '#efe8d8', '#bcb49c', '#9fb0b8', '#d8cbb0'],
+  apartments: ['#e0d4bc', '#d2c3a4', '#c4bba8', '#dcc8a0', '#b8b0a0', '#cfd0c4', '#e6dcc8', '#c8a888', '#bcc4c4'],
+  shop: ['#d8c49c', '#a8bcb8', '#e2d6bc', '#c89c74', '#b4b0a4', '#dcb878'], office: ['#cfcabc', '#b8bcbc', '#dcd6c6', '#a8b0b4'], civic: ['#dccba4', '#ccb88c', '#e6dcc4'],
+};
+BUILT.africa = { ...BUILT.tropic, flat: 0.2, tanks: 0.55, bars: 0.75, hung: 0.25, bands: 0.4, gabled: 0.35,
+  walls: { house: [['stucco', 0.86], ['concrete', 0.94], ['brick', 1]], mid: [['stucco', 0.66], ['concrete', 1]], work: [['concrete', 0.55], ['stucco', 1]] }, rows: { house: ['pair', 'sliding', 'pair'], mid: ['sliding', 'pair', 'sliding'] } };
+CLIMATE_PALETTES.isles = {
+  house: ['#f0ede4', '#e8e3d6', '#f3f1ea', '#d6d2c6', '#c4c0b4', '#e6d9bc', '#b46a4c', '#a8604a', '#a9a498', '#dfe0da', '#d9c8a4', '#bcc8bc'],
+  apartments: ['#ebe6da', '#dcd6c8', '#c8c3b6', '#e6d8ba', '#d4d2ca', '#b8b2a4', '#efece4'],
+  shop: ['#e8e2d2', '#cfc6b2', '#b4aea0', '#dcc8a0', '#a8604a', '#c0c8c0'], office: ['#d2cfc4', '#bcbeba', '#e2ddd0'], civic: ['#b4664a', '#c4785a', '#dcd2bc', '#c8bfa8'],
+};
+BUILT.isles = { ...BUILT.tropic, flat: 0.16, tanks: 0.5, bars: 0.4, hung: 0.35, bands: 0.4, gabled: 0.8,
+  walls: { house: [['stucco', 0.86], ['stone', 1]], mid: [['stucco', 0.85], ['concrete', 1]], work: [['stucco', 0.6], ['stone', 0.8], ['concrete', 1]] }, rows: { house: ['pair', 'french', 'sliding'], mid: ['sliding', 'pair', 'french', 'sliding'] } };
 // San Francisco paints its wood
 CLIMATE_PALETTES.bayarea = { ...CLIMATE_PALETTES.dry, house: ['#ece6d8', '#f2eee4', '#cfd8d6', '#b9cbd0', '#e8d9b0', '#d9c0b0', '#c4d0ba', '#e3d6bd', '#a9bac0', '#dcc5a0', '#c9b6c4', '#8fa39c'], apartments: ['#e9e3d4', '#d6c8ac', '#c2cdca', '#e3d2b0', '#cdbfae', '#b4c0b6', '#dcc3b0', '#efe9dc', '#a8b4ba'] };
 BUILT.bayarea = { ...NORTH_AMERICA, chimneys: 0.2, oriels: 0.62, blocks: 0.5, walls: { house: [['boards', 0.6], ['stucco', 1]], mid: [['stucco', 0.55], ['boards', 1]], work: [['stucco', 0.5], ['concrete', 1]] },
@@ -141,7 +169,7 @@ export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
 // (fewer than 140 m2, fewer than 700, more), so a street in Bali isn't as tall as one in Barcelona and no street is all one height.
 const STOREYS = {
   dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], luso: [[2, 4], [3, 5], [4, 6]], euro: [[2, 3], [4, 6], [4, 6]], paris: [[3, 5], [5, 6], [5, 6]], london: [[2, 4], [3, 5], [4, 7]], oldbrick: [[2, 3], [2, 4], [3, 5]],
-  brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], bayarea: [[2, 3], [3, 4], [3, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
+  brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], africa: [[1, 1], [1, 3], [2, 6]], isles: [[1, 2], [1, 2], [2, 4]], nordic: [[1, 2], [3, 5], [4, 6]], bayarea: [[2, 3], [3, 4], [3, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
 };
 export function guessHeight(building, area, id, climate = 'mixed') {
   let q = Math.imul((Number(id) || 0) ^ 0x5bd1e995, 0x27d4eb2d) >>> 0; q = ((q ^ (q >>> 15)) >>> 0) / 4294967296;

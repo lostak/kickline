@@ -8,7 +8,7 @@ import * as T from '../src/trim.js';
 import { BLADE, bladesOf, drawBlades, newBlades, nameShare, squares, kindOf, waysOf, onSheet } from '../src/blades.js';
 import { BLANK, SHOPS, OWN } from '../src/shops.js';
 
-const CLIMATES = ['city', 'mixed', 'dry', 'euro', 'london', 'paris', 'med', 'asia', 'tropic'];
+const CLIMATES = ['city', 'mixed', 'dry', 'euro', 'london', 'paris', 'med', 'asia', 'tropic', 'nordic', 'africa', 'isles'];
 // a street of shops: buildings 9 to 26 m wide, one storey to seven
 function* street(climate, n = 60, extra = {}) {
   for (let i = 0; i < n; i++) {

@@ -88,6 +88,7 @@ import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from '
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { AIR, CITY_AIR, FLOOD, RIM as LINE, airLamps, floodQuads, rimQuads, peakSides } from './skyline.js';
 import { skyLights } from './skylights.js';
+import { drawSite } from './buildsite.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
@@ -1560,7 +1561,7 @@ export class Scene3D {
   }
 
   buildBuildings(geo) {
-    if (!geo.buildings.length && !(geo.open && geo.open.length)) return;
+    if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
     const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
@@ -1629,6 +1630,7 @@ export class Scene3D {
     for (const q of geo.peaks || []) for (const { p, n } of peakSides(q)) tri(T, p, n, q.col);
     for (const q of geo.slopes || []) for (const { p, n, col } of slopeFaces(q)) for (let i = 2; i < p.length; i++) tri(T, [p[0], p[i - 1], p[i]], n, col);
     // roofs on posts, and the ceilings of archways: a mesh of their own, for the lamps in some of them
+    for (const b of geo.sites || []) this.buildSite(T, b);
     for (const o of geo.open || []) drawOpenRoof(O, o, { flat: (r, y, c) => pushFlat(flats, r, y, uvOf, c), sloped: (t, c, r) => pushRoofTris(roofs, t, uvOf, c, layOf(r)), soffit: (r, y, c) => pushSlab(O, r, y, c, true) });
     if (O.pos.length) { const m = new THREE.Mesh(trimGeometry(O), litTrim()); m.name = 'openRoofs'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     this.buildSkyLights(geo);
@@ -1661,6 +1663,12 @@ export class Scene3D {
     for (const q of Q.flatMap((m) => m.quads)) { const o = pos.length / 3, [a, b, c, d] = q.uv; for (const p of q.pts) pos.push(...p); uv.push(a, b, c, b, c, d, a, d); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     const m = new THREE.Mesh(g, onWhat(new THREE.MeshBasicMaterial({ map: t }))); m.name = 'murals'; m.renderOrder = 1; this.L.add(m);
+  }
+  // A building that is still going up (buildsite.js), and the crane over it
+  buildSite(T, b) {
+    const w = this.world, ground = (x, z) => (w.base ? w.base(x, z) : 0), y0 = b.pts.reduce((m, p) => Math.min(m, ground(p.x, p.z)), Infinity), S = drawSite(T, b, { y0, ground }); this.solid.push({ pts: wallRing(b.pts), top: S.hides });      // (you see between its floors to what stands behind it)
+    S.slabs.forEach((y, i) => pushSlab(T, S.ring, y, i < S.slabs.length - 1 ? S.colors.inner : S.colors.top)); for (const y of S.under) pushSlab(T, S.ring, y, S.colors.under, true);
+    if (S.seat && S.seat.crane && !this.cranes.some((q) => Math.hypot(q.x - S.seat.x, q.z - S.seat.z) < CRANE.beside)) { mastInto(T, S.seat, S.top, b.h); this.cranes.push({ ...S.seat, at: mastTop(S.seat, S.top) }); }
   }
   // The arms of the tower cranes (crane.js), which turn, with the red lights on them
   buildCranes() {
@@ -2730,11 +2738,11 @@ export class Scene3D {
   buildEdge() {
     const w = this.world; this.fence = null;
     if (!w.round) return;
-    const N = 160, pos = [], uv = [], idx = [];
+    const N = 160, bars = Math.round(Math.PI * 2 * w.size / 2.5), pos = [], uv = [], idx = [];       // (a bar of light every 2.5 m: with one every 40 there was a hard green edge across the picture)
     for (let i = 0; i <= N; i++) {
       const a = (i / N) * Math.PI * 2, x = Math.cos(a) * w.size, z = Math.sin(a) * w.size;
       const y = w.base ? w.base(x, z) : 0;
-      pos.push(x, y - 1, z, x, y + 7, z); uv.push(i / N * 40, 0, i / N * 40, 1);
+      pos.push(x, y - 1, z, x, y + 7, z); uv.push(i / N * bars, 0, i / N * bars, 1);
       if (i < N) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
     }
     const g = new THREE.BufferGeometry();
@@ -2745,7 +2753,7 @@ export class Scene3D {
       transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
       uniforms: { c: { value: new THREE.Color(COLORS.lime) }, dim: { value: 1 } },
       vertexShader: 'varying vec2 vUv; varying float vFar; void main(){ vUv = uv; vec4 q = modelViewMatrix * vec4(position,1.0); vFar = -q.z; gl_Position = projectionMatrix * q; }',
-      fragmentShader: 'uniform vec3 c; uniform float dim; varying vec2 vUv; varying float vFar; void main(){ if (vFar > 70.0) discard; float stripe = step(0.5, fract(vUv.x)); float a = (1.0 - vUv.y) * (0.18 + 0.14 * stripe) * (1.0 - smoothstep(18.0, 70.0, vFar)) * dim; gl_FragColor = vec4(c, a); }',
+      fragmentShader: 'uniform vec3 c; uniform float dim; varying vec2 vUv; varying float vFar; void main(){ if (vFar > 70.0) discard; float bar = 0.5 + 0.5 * cos(6.2832 * vUv.x), up = 1.0 - vUv.y; float a = up * up * (0.05 + 0.4 * bar * bar * bar * bar) * (1.0 - smoothstep(18.0, 70.0, vFar)) * dim; gl_FragColor = vec4(c, a); }',
     });
     this.L.add(this.fence = new THREE.Mesh(g, mat));
   }

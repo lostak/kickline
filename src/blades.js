@@ -10,7 +10,8 @@ import { behindWorks, hasBands } from './trim.js';
 
 export const BLADE = { low: 2.5, gap: 0.16, most: 1.15, half: 0.085, thin: 0.045, arm: 3.5, up: SHOP_H + 0.15, storeys: 13 };     // m: no part is lower or farther out; half a box's thickness and half a board's; the arm's height; where the ones up the wall begin
 const EURO = { share: 0.5, up: 0, lit: 0.25 }, AMERICA = { share: 0.5, up: 0.6, lit: 0.6 }, HOW = { asia: { share: 0.85, up: 1, lit: 1 }, tropic: { share: 0.6, up: 0.6, lit: 0.8 } };
-for (const k of ['med', 'euro', 'oldbrick', 'paris', 'luso', 'london']) HOW[k] = EURO;
+HOW.isles = HOW.tropic; HOW.africa = { share: 0.5, up: 0.5, lit: 0.35 };
+for (const k of ['med', 'euro', 'oldbrick', 'paris', 'luso', 'london', 'nordic']) HOW[k] = EURO;
 export const waysOf = (climate) => HOW[climate] || AMERICA;
 
 const WIDE = /[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\uff00-\uffef]/, THIN = /[iljtfrI1.,'’:;!|() -]/;
