@@ -3,7 +3,7 @@
 // everyone; and which kinds stand where (src/carkinds.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER } from '../src/carview.js';
+import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER, LAMP, FACE, slice } from '../src/carview.js';
 import { carGeometry, Scene3D } from '../src/render.js';
 import { CAR, parkedCars } from '../src/streetscape.js';
 import { KINDS as LOOKS, FROM, MIX, CAR_WID, kindOf, mixAt, mixOf, pick, seedFor } from '../src/carkinds.js';
@@ -174,7 +174,7 @@ test('you see into them: every window is known as one, with seats behind it, lev
   const g = near.dark, A = g.attributes, P = A.aPane, I = g.index.array, kit = Scene3D.prototype.carKit.call({ settings: { quality: 'high' } }); let front = 0, side = 0;
   for (let t = 0; t < I.length; t += 3) {
     const v = [0, 1, 2].map((k) => I[t + k]), col = [0, 1, 2].map((c) => A.color.getComponent(v[0], c)), glass = col[2] > col[0] * 1.7 && col[2] < 0.05, seats = P.getZ(v[0]);
-    if (!glass) { for (const i of v) assert.equal(P.getZ(i), 0, 'no seats in a tyre'); continue; }
+    if (!glass) { for (const i of v) assert.ok(P.getZ(i) <= 0, 'no seats in a tyre'); continue; }
     if (!seats) continue;       // (a mirror)
     for (const i of v) { assert.equal(P.getZ(i), seats); assert.ok(P.getY(i) >= -1e-6 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(P.getX(i)) <= (seats === 2 ? 0.71 : 0.95) || (seats === 1 && P.getX(i) === 5), `${P.getX(i)}`);      // (5: the SUV's trunk, no seat there)
       if (seats === 2) assert.ok(Math.abs(P.getX(i) - A.position.getX(i) * WID) < 1e-3, 'meters across the car'); }
@@ -247,4 +247,29 @@ test('in a replay the cars stand still and only the camera flies: every car it c
   }
   assert.ok(seen > 100, `${seen}`);
   const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'); assert.match(src.slice(src.indexOf('\n  render() {')), /^[^]{0,2600}this\.traffic\.near\(this\.camera\.position\)/, 'chosen when the picture is drawn');
+});
+
+test('the face of a car: each lamp, the grille and both plates know in metres where along them you look, and the plates can be read', () => {
+  const A = near.dark.attributes, P = A.aPane, I = near.dark.index.array, seen = {};
+  for (let t = 0; t < I.length; t += 3) {
+    const v = [I[t], I[t + 1], I[t + 2]], z = P.getZ(v[0]); if (z >= 0) continue; assert.ok(v.every((i) => P.getZ(i) === z), 'one thing to a face');
+    const F = (seen[z] = seen[z] || { n: 0, most: 0, low: 9, high: -9, front: 0, y: new Set() }); F.n++; if (A.position.getZ(v[0]) > 0) F.front++;
+    for (const i of v) { F.most = Math.max(F.most, Math.abs(P.getX(i))); F.y.add(P.getY(i)); F.low = Math.min(F.low, A.position.getY(i) * HIGH); F.high = Math.max(F.high, A.position.getY(i) * HIGH); }
+    // as far apart along it as they are on the car, at its foot
+    for (const [a, b] of [[v[0], v[1]], [v[1], v[2]], [v[2], v[0]]]) { if (P.getY(a) || P.getY(b)) continue; const d = Math.hypot((A.position.getX(a) - A.position.getX(b)) * WID, (A.position.getZ(a) - A.position.getZ(b)) * LEN), u = Math.abs(P.getX(a) - P.getX(b)); assert.ok(Math.abs(d - u) < 0.012, `${u.toFixed(3)} m along for ${d.toFixed(3)}`); }
+  }
+  assert.deepEqual(Object.keys(seen).map(Number).sort((a, b) => a - b), Object.values(LAMP).sort((a, b) => a - b)); for (const F of Object.values(seen)) assert.deepEqual([...F.y].sort(), [0, 1]);
+  const h = (k) => seen[LAMP[k]]; assert.equal(h('head').front, h('head').n); assert.equal(h('tail').front, 0); assert.equal(h('plate').front, h('plate').n / 2, 'one in front, one behind');
+  assert.ok(h('head').most > 0.55 && h('head').most < 0.85, `lamps ${h('head').most.toFixed(2)} m long`); assert.ok(Math.abs(h('plate').most - 0.26) < 1e-3); assert.ok(h('plate').high < h('tail').high && h('intake').high <= h('grille').low);
+  // the letters: three dots by five each, every one another, none empty; the shader has the same numbers
+  const nums = (name) => FACE.match(new RegExp(name + '\\[\\d+\\] = int\\[\\d+\\]\\(([^)]*)\\)'))[1].split(',').map(Number), abc = nums('PLATE_ABC'), dig = nums('PLATE_123');
+  assert.equal(abc.length, 8); assert.equal(dig.length, 10); assert.equal(new Set([...abc, ...dig]).size, 18); const draw = (g) => [0, 1, 2, 3, 4].map((y) => [0, 1, 2].map((x) => ((g >> (14 - y * 3 - x)) & 1 ? '#' : '.')).join('')).join('/');
+  assert.equal(draw(abc[0]), '#.#/#.#/##./#.#/#.#', 'a K'); assert.equal(draw(dig[7]), '###/..#/.#./.#./.#.', 'a 7'); assert.equal(draw(448), '.../.../###/.../...', 'the dash');
+  // on no kind of car does the paint come through its lamps: a slice of the body goes up all the way, and they lie on it
+  for (const [kind, K] of Object.entries(SHAPE)) for (const z of [2.3, 2.26, 2.16, 1.99, -2.02, -2.14, -2.25, -2.3]) { const S = slice(z, K); for (let i = 1; i < 6; i++) assert.ok(S[i][1] >= S[i - 1][1] - 1e-9, `${kind} folds at z ${z}: ${S[i - 1][1].toFixed(3)} then ${S[i][1].toFixed(3)}`); }
+  // the plain car far off has the same on its lamps and grille, on Low too
+  for (const low of [true, false]) {
+    const g = carGeometry(low).dark, Q = g.attributes.aPane, X = g.attributes.position, n = {}; for (const i of g.index.array) { const z = Q.getZ(i); if (z >= 0) continue; n[z] = (n[z] || 0) + 1; assert.ok(Q.getY(i) >= 0 && Q.getY(i) <= 1); assert.ok(X.getZ(i) > 0 === (z !== LAMP.tail), 'at its own end'); assert.ok(Math.abs(Q.getX(i)) <= 0.45, `${Q.getX(i)} m`); }
+    assert.ok(n[LAMP.head] >= 12 && n[LAMP.tail] >= 12 && n[LAMP.grille] >= 6, JSON.stringify(n));
+  }
 });

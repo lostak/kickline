@@ -8,6 +8,7 @@ import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, 
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { HEIGHTS } from './hills.js';
+import { outOfTheHill } from './hillside.js';
 import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLand, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch, imageryUrl } from './geodata.js';
 import { loadPhoto, photoMeta } from './bakedphoto.js';
 import { loadBaked, within } from './baked.js';
@@ -199,6 +200,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 
   // streets and paths that go through a building (archways.js)
   const through = around.filter((el) => el.type === 'way' && el.tags && goesThrough(el.tags)).map((el) => { const hw = realHalfWidth(el.tags, regionOf(lat, lon)); return { pts: ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), path: !hw, half: hw ? hw + ARCH.beside : ARCH.foot }; }).filter((w) => w.pts.length > 1);
+  outOfTheHill(buildings, base);
   if (through.length) cutArchways(buildings, through, base || (() => 0));
   if (buildings.some((b) => b.h0 && !b.arch)) restRaised(buildings, around.filter((el) => el.type === 'way' && el.tags && roadHalfWidth(el.tags) && el.tags.tunnel !== 'yes').map((el) => ({ pts: ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)) })).filter((w) => w.pts.length > 1));
   for (const b of buildings) if (!b.h0) extra.push(polyFeature(b.pts, b.h));

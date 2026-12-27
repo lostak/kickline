@@ -90,7 +90,16 @@ export function busShape({ line = 22, paint = LIVERY[0], left = false } = {}) {
   }
   // the front: a big windshield, the number over it, lamps and a bumper; the back: a window, a grille, lamps
   end(body, 1, -W + 0.1, W - 0.1, 1.12, 2.86, dark, 0.006); end(glass, 1, -W + 0.18, W - 0.18, 1.2, 2.36, pane, 0.012, 0.35); for (const P of bust(1.62)) face(glass, P.map(([u, v]) => [(left ? -1 : 1) * (W - 0.7) + u * 1.15, v, L + 0.016]), [0, 0, 1], [0.05, 0.06, 0.1]); end(body, -1, -W + 0.35, W - 0.35, 1.5, 2.4, dark, 0.006); end(glass, -1, -W + 0.42, W - 0.42, 1.56, 2.34, pane.map((v) => v * 0.8), 0.012, 0.5);
-  for (const k of [1, -1]) { end(body, k, -W + 0.06, W - 0.06, 0.32, 0.55, dark, 0.03); end(body, k, -W + 0.12, -W + 0.5, 0.68, 0.92, k > 0 ? [0.8, 0.8, 0.76] : [0.4, 0.02, 0.02]); end(body, k, W - 0.5, W - 0.12, 0.68, 0.92, k > 0 ? [0.8, 0.8, 0.76] : [0.4, 0.02, 0.02]); }
+  for (const k of [1, -1]) { end(body, k, -W + 0.06, W - 0.06, 0.32, 0.55, dark, 0.03); }
+  // front lamps: two lenses in a dark cup, amber beside them; behind: red, amber and white one over the other; a plate at both ends, wipers at rest
+  const round = (x, y, r, c, out) => face(body, Array.from({ length: 8 }, (_, q) => [x + Math.cos((q + 0.5) * Math.PI / 4) * r, y + Math.sin((q + 0.5) * Math.PI / 4) * r, L + out]), [0, 0, 1], c), rim = [0.36, 0.37, 0.38], lens = [0.8, 0.84, 0.86], cup = [0.035, 0.037, 0.042];
+  const at = (k, m, x0, x1, y0, y1, c, out) => end(body, k, Math.min(m * x0, m * x1), Math.max(m * x0, m * x1), y0, y1, c, out);
+  for (const m of [1, -1]) {
+    at(1, m, W - 0.56, W - 0.08, 0.68, 0.92, cup, 0.012); for (const x of [W - 0.43, W - 0.23]) { round(m * x, 0.8, 0.088, rim, 0.016); round(m * x, 0.8, 0.066, lens, 0.02); } at(1, m, W - 0.115, W - 0.08, 0.7, 0.9, [0.5, 0.2, 0.02], 0.018);
+    [[0.98, 1.2, [0.4, 0.02, 0.02]], [0.82, 0.96, [0.5, 0.2, 0.02]], [0.66, 0.8, [0.6, 0.6, 0.58]]].forEach(([y0, y1, c]) => at(-1, m, W - 0.3, W - 0.12, y0, y1, c, 0.018)); at(-1, m, W - 0.33, W - 0.09, 0.63, 1.23, dark, 0.012);
+    const x = m * 0.12, X = m * 0.78, y = 1.17, z = L + 0.03, t = 0.02; face(body, m > 0 ? [[x, y - t, z], [X, y + 0.12 - t, z], [X, y + 0.12, z], [x, y, z]] : [[X, y + 0.12 - t, z], [x, y - t, z], [x, y, z], [X, y + 0.12, z]], [0, 0, 1], [0.012, 0.012, 0.014]);
+  }
+  for (const k of [1, -1]) { end(body, k, -0.26, 0.26, 0.375, 0.495, [0.68, 0.69, 0.7], 0.034); end(body, k, -0.17, 0.17, 0.395, 0.455, [0.2, 0.22, 0.28], 0.038); }
   for (let i = 0; i < 4; i++) end(body, -1, -0.62, 0.62, 0.66 + i * 0.17, 0.74 + i * 0.17, dark);
   const text = String(line), px = 0.052; [...text].forEach((d, i) => { const cx = (i - (text.length - 1) / 2) * px * 4.4; for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (DIGIT[d][r * 3 + c] === '1') { const x = cx + (c - 1) * px, y = 2.74 - r * px; end(glass, 1, x - px * 0.42, x + px * 0.42, y - px * 0.42, y + px * 0.42, [4, 1.9, 0.12], 0.016); } });
   // on the roof

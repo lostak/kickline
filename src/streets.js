@@ -297,15 +297,19 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
             const lo = RAMP_LIP, hs = side > 0 ? [lo, lo, CURB_H, CURB_H] : [CURB_H, CURB_H, lo, lo];
             const hl = (run[1] - run[0]) / 2, z0 = side > 0 ? r.hw : -(r.hw + SIDEWALK_W), z1 = side > 0 ? r.hw + SIDEWALK_W : -r.hw;
             const inner = { type: 'wedge', x0: -hl, x1: hl, z0, z1, axis: 'z', h0: side > 0 ? lo : CURB_H, h1: side > 0 ? CURB_H : lo };
-            // flared sides, not a step, where a sidewalk goes on: [at its start, at its end]
-            const flare = [run[3] === 2, next === 2].map((on) => (on && L / n >= 2.5 ? FLARE : 0));
-            if (flare[0] || flare[1]) { inner.flare = flare; inner.top = CURB_H; inner.lip = lo; }
+            // flared sides, not a step, where a sidewalk goes on: [at its start, at its end]; and where nothing does, at the corner between two
+            // streets, its back comes down to the pavement there over the same length
+            const size = Math.min(FLARE, (run[1] - run[0]) * 0.36), past = [run[3], next], on = past.map((st, e) => st >= 2 || ((e ? run[1] > L - 0.01 : run[0] < 0.01) && goesOn(i, side, e)));
+            const flare = on.map((v) => (v ? size : 0)), drop = on.map((v, e) => (!v && !past[e] ? size : 0));
+            if (flare[0] || flare[1]) { inner.flare = flare; inner.top = CURB_H; inner.lip = lo; } if (drop[0] || drop[1]) { inner.drop = drop; inner.top = CURB_H; inner.lip = lo; }
             // street: true = drawn as a street solid, so the ground mesh neither follows it nor refines under it
             features.push({ ...turned(inner, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, Math.atan2(dz, dx)), street: true });
             const drive = run[2] === 4, curb = lay();
+            const whole = pts.map((p) => ({ ...p })), ends_ = (e) => (side > 0 ? [e, 3 - e] : [3 - e, e]);      // (front and back corner at an end)
+            for (const e of [0, 1]) if (drop[e]) { const [f, b] = ends_(e), k = (e ? -1 : 1) * drop[e] / L; pts[b] = { x: whole[b].x + dx * k, z: whole[b].z + dz * k }; solids.push({ pts: [whole[f], whole[b], pts[b]], h: CURB_H, hs: [lo, lo, CURB_H], kind: 'drop', lie: curb }); }
             solids.push({ pts, h: CURB_H, hs, kind: drive ? 'driveway' : 'ramp', curb });
             for (const e of [0, 1]) if (flare[e]) {
-              const [front, back] = side > 0 ? [pts[e], pts[3 - e]] : [pts[3 - e], pts[e]], k = (e ? -1 : 1) * flare[e] / L;
+              const [front, back] = ends_(e).map((q) => whole[q]), k = (e ? -1 : 1) * flare[e] / L;
               solids.push({ pts: [back, front, { x: front.x + dx * k, z: front.z + dz * k }], h: CURB_H, hs: [CURB_H, CURB_H, lo], kind: 'flare', curb });
             }
             // the bumpy warning pad at the bottom of a crossing's ramp, where it meets the street

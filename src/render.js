@@ -2,7 +2,7 @@
 import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
 import { BUSLANE, busPaint, busWords } from './buslanes.js';
 import { lawnGLSL } from './treelawn.js';
-import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
+import { YIELD, laidAs, painted, yields, cutLine, sideways, coversOf, without, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { HEADS } from './headlights.js';
@@ -110,7 +110,7 @@ import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smal
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -407,6 +407,14 @@ export function carGeometry(low = false) {
 function plainPanes({ position: p, color: c }, K, low) {
   const out = new Float32Array(p.count * 3), [lo, hi, f, b] = K.cab; let n = 0; while (n < p.count && Math.abs(c.getX(n) - c.getX(0)) + Math.abs(c.getZ(n) - c.getZ(0)) < 1e-6) n++;
   for (let i = 0; i < n; i += 6) { const flat = [...Array(6).keys()].every((k) => Math.abs(p.getY(i + k) - p.getY(i)) < 1e-6); if (flat) continue; let across = false; for (let k = 1; k < 6; k++) if (Math.sign(p.getX(i + k)) !== Math.sign(p.getX(i))) across = true; for (let k = 0; k < 6; k++) out.set([across ? p.getX(i + k) * 1.82 : (p.getZ(i + k) - (f + b) / 2) * 3.68, (p.getY(i + k) - lo) / (hi - lo), low && !across ? 3 : 2], (i + k) * 3); }
+  // its lamps and grille, a face at a time, have the good car's lenses and slats (carview.js FACE): m from their inner end, how far up them, which
+  const is = (i, hex) => { const q = is[hex] || (is[hex] = new THREE.Color(hex)); return Math.abs(c.getX(i) - q.r) + Math.abs(c.getY(i) - q.g) + Math.abs(c.getZ(i) - q.b) < 1e-4; };
+  for (let i = n; i + 6 <= p.count;) {
+    const what = is(i, CAR_TRIM.head) || is(i, CAR_TRIM.lens) ? LAMP.head : is(i, CAR_TRIM.tail) ? LAMP.tail : is(i, CAR_TRIM.grille) ? LAMP.grille : 0; if (!what) { i++; continue; }
+    const X = [0, 1, 2, 3, 4, 5].map((k) => Math.abs(p.getX(i + k))), Y = X.map((_, k) => p.getY(i + k)), y0 = Math.min(...Y), y1 = Math.max(...Y), x0 = Math.min(...X), wide = Math.max(...X) - x0 > 0.05 || what === LAMP.grille;
+    if (y1 - y0 > 0.02 && wide) for (let k = 0; k < 6; k++) out.set([what === LAMP.grille ? p.getX(i + k) * 1.82 : (X[k] - x0) * 1.82, (Y[k] - y0) / (y1 - y0), what], (i + k) * 3);
+    i += 6;
+  }
   return new THREE.BufferAttribute(out, 3);
 }
 // the posts between its windows, in the body's color: at the front, in the middle and at the back of each side
@@ -486,7 +494,7 @@ function plainCar(K) {
   parts.push([faces(new THREE.BoxGeometry(0.44, 0.07, 0.02), [0, 1, 2, 3, 4]).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
   return { body, dark: mergeColoured(parts) };
 }
-const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
+const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', lens: '#aebac3', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
 // Low's car past a few steps: the lower body in five slices from nose to tail (sill, belt, and the edge of the hood), so
 // the hood falls to the lamps and the corners are rounded, on about as many triangles as the plain box it once was.
 // Its wheels stand a hair out of the sides: a dark round where the good car has its arches.
@@ -510,7 +518,7 @@ function carBoxes(K) {
   // lamps on the slope between the bumper and the hood or the trunk, and a dark grille between the front ones' feet
   const pane = (Q, hex) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => Q[i]), 3)); g.computeVertexNormals(); parts.push([g, hex]); };
   const lamp = (d, [z0, y0], [z1, y1], [x0, x1], [t0, t1], hex) => { const at = (x, t) => [d * x, y0 + (y1 - y0) * t + 0.004, z0 + (z1 - z0) * t + d * 0.003]; pane([at(x0, t0), at(x1, t0), at(x1, t1), at(x0, t1)], hex); };
-  for (const x of [[0.16, 0.345], [-0.345, -0.16]]) { lamp(1, K.nose[4], K.nose[2], x, [0.12, 0.55], '#aebac3'); lamp(-1, K.tail[1], K.tail[3], x, [0.06, 0.55], CAR_TRIM.tail); }
+  for (const x of [[0.16, 0.345], [-0.345, -0.16]]) { lamp(1, K.nose[4], K.nose[2], x, [0.12, 0.55], CAR_TRIM.lens); lamp(-1, K.tail[1], K.tail[3], x, [0.06, 0.55], CAR_TRIM.tail); }
   pane([[-0.24, K.box[0] + 0.06, 0.503], [0.24, K.box[0] + 0.06, 0.503], [0.24, K.nose[4][1] - 0.06, 0.503], [-0.24, K.nose[4][1] - 0.06, 0.503]], CAR_TRIM.grille);
   return { body, dark: mergeColoured(parts) };
 }
@@ -2259,21 +2267,11 @@ export class Scene3D {
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
-    const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds);
+    const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds), lines = roads.map((rd, ri) => cutLine(densify(rd.pts, 2.5), under[ri])), covers = coversOf(roads, kinds, lines);
     for (const [ri, rd] of roads.entries()) {
-      const { pts: line, skip } = cutLine(densify(rd.pts, 2.5), under[ri]), kind = kinds[ri], lift = ROAD_LIFT - (skip ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
+      const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const nrm = line.map((p, i) => {
-        const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
-        const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
-        let nx = -dz / l, nz = dx / l, k = 1;
-        if (i > 0 && i < line.length - 1) {     // miter at a bend, capped so sharp corners don't spike
-          const d0x = p.x - a.x, d0z = p.z - a.z, l0 = Math.hypot(d0x, d0z) || 1;
-          const c = Math.abs((-d0z / l0) * nx + (d0x / l0) * nz);
-          k = Math.min(1.6, 1 / Math.max(0.3, c));
-        }
-        return [nx * k, nz * k];
-      });
+      const nrm = sideways(line);
       // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
       const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
@@ -2286,8 +2284,14 @@ export class Scene3D {
           pos.push(x, yb(x, z) + lift, z); uv.push(sd * rd.hw, along);
         }
       });
+      const corner = (k) => [pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], uv[k * 2], uv[k * 2 + 1], gut[k * 3], gut[k * 3 + 1], gut[k * 3 + 2]];
       for (let i = 0; i < line.length - 1; i++) if (!skip || !skip[i]) for (let c = 0; c < C - 1; c++) {
         const a = base + i * C + c, b2 = a + C;
+        if (cover) {      // (a bigger street, laid with something else, lies over part of it: only what is beside that one)
+          const T = [corner(a), corner(a + 1), corner(b2 + 1), corner(b2)], X = T.map((p) => p[0]), Z = T.map((p) => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), near = cover.filter((e) => e.x0 < x1 && e.x1 > x0 && e.z0 < z1 && e.z1 > z0);
+          let left = [[T[0], T[1], T[3]], [T[1], T[2], T[3]]]; for (const e of near) left = left.flatMap((p) => without(p, e.q));
+          if (near.length && (left.length !== 2 || left[0][0] !== T[0] || left[1][0] !== T[1])) { for (const P of left) { const at = pos.length / 3; for (const p of P) { pos.push(p[0], p[2], p[1]); uv.push(p[3], p[4]); gut.push(p[5], p[6], p[7]); } for (let k = 2; k < P.length; k++) idx.push(at, at + k - 1, at + k); } continue; }
+        }
         idx.push(a, a + 1, b2, a + 1, b2 + 1, b2);       // counter-clockwise seen from above
       }
       // markings: two-way roads get a centre line (yellow in North America, white elsewhere),
@@ -2607,18 +2611,18 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
     const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
-    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
-      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'slope' ? 1 : 0;      // poured concrete, with joints
+      cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'drop' || sb.kind === 'slope' ? 1 : 0;      // poured concrete, with joints
       to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
       const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
       // every face looks one way, out: seen from both sides they shaded themselves in stripes when the sun was low
-      lie = sb.curb || null;      // (its joints follow the street, not the compass: curb.js)
+      lie = sb.curb || sb.lie || null;      // (its joints follow the street, not the compass: curb.js)
       for (let i = 1; i < n - 1; i++) { const [a, b, c] = [top[0], top[i], top[i + 1]]; if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
       lie = null; const dark = cl.map((c) => c * 0.82);
       if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
