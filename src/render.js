@@ -97,6 +97,8 @@ import { weld } from './weld.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
+import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
+import { bladeGeometry, bladeMaterial } from './bladeview.js';
 import { newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
@@ -1539,7 +1541,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length)) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(); this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
@@ -1584,9 +1586,11 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
-      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b); bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate });
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b);
+      const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }) : [];
+      for (const q of blades) { drawBlades(signs[meshOf(q)], [q]); this.signs.push({ kind: q.kind, x: q.x, z: q.z, y0: q.y0, y1: q.y1, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz }); }
+      bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate, clear: blades.filter((q) => q.kind === 'tower') });
       if (look.style === 'house') late.push([b, look, plan]);      // (the roof over its door and the boxes under its windows)
-      const H = hangings(plan, look, b, { ground: gy, climate: geo.climate });
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
@@ -1609,6 +1613,7 @@ export class Scene3D {
     if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
+    if (this.signs.length) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; this.L.add(m); } }
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
