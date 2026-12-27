@@ -58,3 +58,17 @@ test('the inside of a roof edge is roofing or masonry, never near black, whateve
   const kinds = new Set(); for (let id = 1; id < 400; id++) for (const c of [{ r: 0.12, g: 0.05, b: 0.03 }, { r: 0.6, g: 0.55, b: 0.45 }]) { const v = parapetInside({ id }, c); assert.equal(v.length, 3); assert.ok(v.every((q) => q >= 0.14 && q < 0.6), v.join()); if (c.r < 0.2) kinds.add(v.join()); }
   assert.equal(kinds.size, 3);
 });
+
+test('a house in a row has its cornice on the street, closed at both ends, and a coping round the rest; one that stands free has it all round', async () => {
+  const { buildingLook, planWalls } = await import('../src/facade.js'), { crownEdge, corniceOf, newTrim, dressed } = await import('../src/trim.js'); let n = 0;
+  for (let id = 1; id < 80; id++) {
+    const b = { id: id * 7919, h: 11, kind: 'apartments', pts: [{ x: 0, z: 0 }, { x: 8, z: 0 }, { x: 8, z: 12 }, { x: 0, z: 12 }] }, look = buildingLook(b, 'brick'), C = corniceOf(look, b, 11, 0.8); if (!C) continue; n++;
+    const street = (m) => m.z < 0.01, make = (blank) => { const T = newTrim(), plan = planWalls(b, look, { roof: 11, para: 0.8, street, blank }); return { T, plan, K: crownEdge(T, plan, look, b, 11, 0.8) }; }, row = make((m) => m.x < 0.01 || m.x > 7.99), free = make(null);
+    const reach = (T, k, s) => Math.max(...T.pos.filter((_, i) => i % 3 === k).map((v) => v * s)), near = (a, v) => assert.ok(Math.abs(a - v) < 1e-6, `${a}, not ${v}`);
+    near(reach(row.T, 2, -1), C.o); near(reach(row.T, 2, 1), 12.05); near(reach(row.T, 0, 1), 8.05); near(reach(row.T, 0, -1), 0.05); for (const [k, s, v] of [[0, 1, 8], [0, -1, 0], [2, 1, 12], [2, -1, 0]]) near(reach(free.T, k, s), v + C.o);
+    assert.deepEqual([0, 1, 2, 3].map(dressed(row.plan)), row.plan.edges.map((e) => e.nz === -1)); assert.ok(row.T.idx.length < free.T.idx.length); assert.ok(row.K.list.every((q) => q.nz === -1)); if (free.K.list.length) assert.ok(new Set(free.K.list.map((q) => `${Math.round(q.nx)},${Math.round(q.nz)}`)).size === 4);
+    // the two cuts lie in the planes of the side walls and close the whole shape
+    for (const [x, s] of [[0, -1], [8, 1]]) { let area = 0; const T = row.T; for (let i = 0; i < T.idx.length; i += 3) { const p = [0, 1, 2].map((k) => T.pos.slice(T.idx[i + k] * 3, T.idx[i + k] * 3 + 3)); if (!p.every((q) => Math.abs(q[0] - x) < 1e-9) || T.nor[T.idx[i] * 3] !== s) continue; const u = p[1].map((v, k) => v - p[0][k]), v = p[2].map((e, k) => e - p[0][k]), a = u[1] * v[2] - u[2] * v[1]; area += (a * s) / 2; } assert.ok(area > C.o * 0.3 && area < C.o * 1.3, `${area}`); }
+  }
+  assert.ok(n > 30);
+});
