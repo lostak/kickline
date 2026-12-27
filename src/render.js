@@ -110,7 +110,7 @@ import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smal
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -407,6 +407,14 @@ export function carGeometry(low = false) {
 function plainPanes({ position: p, color: c }, K, low) {
   const out = new Float32Array(p.count * 3), [lo, hi, f, b] = K.cab; let n = 0; while (n < p.count && Math.abs(c.getX(n) - c.getX(0)) + Math.abs(c.getZ(n) - c.getZ(0)) < 1e-6) n++;
   for (let i = 0; i < n; i += 6) { const flat = [...Array(6).keys()].every((k) => Math.abs(p.getY(i + k) - p.getY(i)) < 1e-6); if (flat) continue; let across = false; for (let k = 1; k < 6; k++) if (Math.sign(p.getX(i + k)) !== Math.sign(p.getX(i))) across = true; for (let k = 0; k < 6; k++) out.set([across ? p.getX(i + k) * 1.82 : (p.getZ(i + k) - (f + b) / 2) * 3.68, (p.getY(i + k) - lo) / (hi - lo), low && !across ? 3 : 2], (i + k) * 3); }
+  // its lamps and grille, a face at a time, have the good car's lenses and slats (carview.js FACE): m from their inner end, how far up them, which
+  const is = (i, hex) => { const q = is[hex] || (is[hex] = new THREE.Color(hex)); return Math.abs(c.getX(i) - q.r) + Math.abs(c.getY(i) - q.g) + Math.abs(c.getZ(i) - q.b) < 1e-4; };
+  for (let i = n; i + 6 <= p.count;) {
+    const what = is(i, CAR_TRIM.head) || is(i, CAR_TRIM.lens) ? LAMP.head : is(i, CAR_TRIM.tail) ? LAMP.tail : is(i, CAR_TRIM.grille) ? LAMP.grille : 0; if (!what) { i++; continue; }
+    const X = [0, 1, 2, 3, 4, 5].map((k) => Math.abs(p.getX(i + k))), Y = X.map((_, k) => p.getY(i + k)), y0 = Math.min(...Y), y1 = Math.max(...Y), x0 = Math.min(...X), wide = Math.max(...X) - x0 > 0.05 || what === LAMP.grille;
+    if (y1 - y0 > 0.02 && wide) for (let k = 0; k < 6; k++) out.set([what === LAMP.grille ? p.getX(i + k) * 1.82 : (X[k] - x0) * 1.82, (Y[k] - y0) / (y1 - y0), what], (i + k) * 3);
+    i += 6;
+  }
   return new THREE.BufferAttribute(out, 3);
 }
 // the posts between its windows, in the body's color: at the front, in the middle and at the back of each side
@@ -486,7 +494,7 @@ function plainCar(K) {
   parts.push([faces(new THREE.BoxGeometry(0.44, 0.07, 0.02), [0, 1, 2, 3, 4]).translate(0, 0.36 * K.lamp, 0.502), CAR_TRIM.grille]);
   return { body, dark: mergeColoured(parts) };
 }
-const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
+const CAR_TRIM = { glass: '#27313b', tyre: '#141414', hub: '#9a9da1', head: '#ece9de', lens: '#aebac3', tail: '#a5151d', grille: '#1e2023', bed: '#17181a', sign: '#f6efcf' };
 // Low's car past a few steps: the lower body in five slices from nose to tail (sill, belt, and the edge of the hood), so
 // the hood falls to the lamps and the corners are rounded, on about as many triangles as the plain box it once was.
 // Its wheels stand a hair out of the sides: a dark round where the good car has its arches.
@@ -510,7 +518,7 @@ function carBoxes(K) {
   // lamps on the slope between the bumper and the hood or the trunk, and a dark grille between the front ones' feet
   const pane = (Q, hex) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => Q[i]), 3)); g.computeVertexNormals(); parts.push([g, hex]); };
   const lamp = (d, [z0, y0], [z1, y1], [x0, x1], [t0, t1], hex) => { const at = (x, t) => [d * x, y0 + (y1 - y0) * t + 0.004, z0 + (z1 - z0) * t + d * 0.003]; pane([at(x0, t0), at(x1, t0), at(x1, t1), at(x0, t1)], hex); };
-  for (const x of [[0.16, 0.345], [-0.345, -0.16]]) { lamp(1, K.nose[4], K.nose[2], x, [0.12, 0.55], '#aebac3'); lamp(-1, K.tail[1], K.tail[3], x, [0.06, 0.55], CAR_TRIM.tail); }
+  for (const x of [[0.16, 0.345], [-0.345, -0.16]]) { lamp(1, K.nose[4], K.nose[2], x, [0.12, 0.55], CAR_TRIM.lens); lamp(-1, K.tail[1], K.tail[3], x, [0.06, 0.55], CAR_TRIM.tail); }
   pane([[-0.24, K.box[0] + 0.06, 0.503], [0.24, K.box[0] + 0.06, 0.503], [0.24, K.nose[4][1] - 0.06, 0.503], [-0.24, K.nose[4][1] - 0.06, 0.503]], CAR_TRIM.grille);
   return { body, dark: mergeColoured(parts) };
 }

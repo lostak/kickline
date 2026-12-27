@@ -27,7 +27,7 @@ const up = (T, k) => T.map(([z, y]) => [z, y * k]), UP = 1.75 / HIGH;
 // pane: half widths of the front and back window, win: where the side windows begin and end (y, y, the post between them,
 // how far from the back edge), seams: the doors, each from how high, at: more slices along it, bed: a pickup's, z to z and
 // its floor, wide: where its sides run other than a sedan's
-const PICKUP = [[2.3, 0.98], [2.26, 1.03], [2.16, 1.07], [1.9, 1.11], [1.4, 1.15], [0.7, 1.175], [-2.2, 1.17], [-2.3, 1.14]], VAN = [[2.3, 0.9], [2.26, 0.96], [2.16, 1.01], [1.9, 1.1], [1.6, 1.18], [1.3, 1.22], [-2.2, 1.22], [-2.3, 1.19]], AT = [0.6, -0.5, -0.9, -1.95, -2.14, -2.25];
+const PICKUP = [[2.3, 0.98], [2.26, 1.03], [2.16, 1.07], [1.9, 1.11], [1.4, 1.15], [0.7, 1.175], [-2.2, 1.17], [-2.3, 1.14]], VAN = [[2.3, 0.965], [2.26, 1.005], [2.16, 1.04], [1.9, 1.1], [1.6, 1.18], [1.3, 1.22], [-2.2, 1.22], [-2.3, 1.19]], AT = [0.6, -0.5, -0.9, -1.95, -2.14, -2.25];
 export const SHAPE = {
   sedan: { h: HIGH, k: 1, r: WHEEL.r, arch: 0.385, deck: DECK, roof: ROOF.sedan, lean: [0.8, 1, 0.27], pane: [0.7, 0.63, 0.68, 0.62], win: [1.035, 1.385, -0.44, -0.5, 0.17], seams: [[0.7, 0.34], [-0.47, 0.34], [-1.0, 0.72]], handles: [-0.3, -1.06], mirror: 0.5, at: AT },
   suv: { h: 1.75, k: UP, r: 0.35, arch: 0.425, deck: up(DECK, UP), roof: up(ROOF.suv, UP), lean: [0.8, UP, 0.27 / UP], pane: [0.7, 0.63, 0.68, 0.62], win: [1.035 * UP, 1.385 * UP, -0.44, -0.5, 0.12], seams: [[0.7, 0.34], [-0.47, 0.34], [-1.24, 0.72]], handles: [-0.3, -1.06], mirror: 0.5, at: AT },
@@ -39,7 +39,7 @@ const cabX = (y, K) => K.lean[0] - (y - K.lean[1]) * K.lean[2];                /
 const arch = (z, K) => { const d = Math.min(Math.abs(z - WHEEL.z), Math.abs(z + WHEEL.z)); return d < K.arch ? K.r + Math.sqrt(K.arch * K.arch - d * d) : 0; };
 const inBed = (z, K) => !!K.bed && z <= K.bed[0] && z >= K.bed[1];
 // half of a slice across the lower body, sill to the middle of the top
-function slice(z, K) {
+export function slice(z, K) {
   const w = along(K.wide || WIDE, z), t = along(K.deck, z), a = arch(z, K), b = Math.max(along(SILL, z) * K.k, a), up = (y, k) => Math.max(y * K.k, a + k);
   return [[w - 0.05, b], [w - 0.008, Math.max(b + 0.06, a + 0.012)], [w, up(0.56, 0.03)], [w - 0.012, up(0.75, 0.05)], [w - 0.055, t - 0.055], [w - 0.15, t], ...(inBed(z, K) ? [[w - 0.155, K.bed[2]], [0, K.bed[2]]] : [[w * 0.5, t + 0.018], [0, t + 0.024]])];
 }
@@ -74,6 +74,7 @@ export function softNormals(pos, fold = 0.72) {
 
 const C = (hex) => new THREE.Color(hex).toArray();
 const GLASS = C('#1a222b'), TYRE = C('#131313'), RIM = C('#a3a6ab'), WELL = C('#08080a'), HEAD = C('#bcc6cd'), TAIL = C('#9c1219'), AMBER = C('#b85a10'), GRILLE = C('#121316'), SEAM = C('#0d0e10'), PLATE = C('#d9dadb'), PLASTIC = C('#1b1c1e'), SIGN = C('#f6efcf');
+export const LAMP = { head: -1, tail: -2, grille: -3, intake: -4, plate: -5 };      // aPane.z of what is not a window; the shader draws the rest of it (FACE)
 const BOX = [0.3, 0.115, 0.075];                                              // a taxi's sign: half its width, its height, half its depth
 
 // one of the kinds, in metres: { paint, dark: Part }
@@ -116,9 +117,12 @@ function build(kind) {
   }
   for (const [a, b] of [[2.24, WHEEL.z + ARCH + 0.02], [WHEEL.z - ARCH - 0.01, ARCH - WHEEL.z + 0.01], [-WHEEL.z - ARCH - 0.02, -2.24]]) dark.quad(V(-0.8, 0.3 * k1, a), V(0.8, 0.3 * k1, a), V(0.8, 0.3 * k1, b), V(-0.8, 0.3 * k1, b), up, WELL);        // (no daylight through it from under)
   // ---- lamps, grille, bumpers, plates: bands laid round the corners
-  const band = (path, low, high, col, k = 0.006) => { const y0 = low * k1, y1 = high * k1; for (const s of [-1, 1]) for (let i = 1; i < path.length; i++) { const P = ([x, z], y) => (x == null ? V(s * (sideX(y, z, K) + k), y, z + Math.sign(z) * k) : V(s * x, y, z + Math.sign(z) * k)), a = path[i - 1], b = path[i], m = P(a, y0).add(P(b, y0)); dark.quad(P(a, y0), P(b, y0), P(b, y1), P(a, y1), V(m.x * 0.6, 0, m.z * 0.6), col); } };
-  band([[0.4, 2.3], [null, 2.3], [null, 2.26], [null, 2.16], [null, 1.99]], 0.66, 0.748, HEAD); band([[0, 2.3], [0.36, 2.3]], 0.6, 0.748, GRILLE); band([[0, 2.3], [0.6, 2.3]], 0.36, 0.5, GRILLE);
-  band([[0.42, -2.3], [null, -2.3], [null, -2.25], [null, -2.14], [null, -2.02]], 0.68, 0.79, TAIL); band([[0, -2.3], [0.62, -2.3]], 0.36, 0.45, PLASTIC); band([[0, -2.3], [0.26, -2.3]], 0.52, 0.63, PLATE); band([[0, 2.3], [0.26, 2.3]], 0.51, 0.6, PLATE, 0.012);
+  // (what: which of them, for the shader, LAMP; every corner knows how far along the band it is, in meters, and how far up)
+  const band = (path, low, high, col, k = 0.006, what = 0) => { const y0 = low * k1, y1 = high * k1; for (const s of [-1, 1]) for (let i = 1, u = 0; i < path.length; i++) {
+    const P = ([x, z], y) => (x == null ? V(s * (sideX(y, z, K) + k), y, z + Math.sign(z) * k) : V(s * x, y, z + Math.sign(z) * k)), a = path[i - 1], b = path[i], m = P(a, y0).add(P(b, y0)), n = V(m.x * 0.6, 0, m.z * 0.6), v = u + Math.hypot(P(b, y0).x - P(a, y0).x, b[1] - a[1]), Q = [P(a, y0), P(b, y0), P(b, y1), P(a, y1)], w = [[u, 0, what], [v, 0, what], [v, 1, what], [u, 1, what]].map(([d, y, z]) => [what === LAMP.plate ? s * d : d, y, z]);      // (a plate is read across both halves)
+    dark.tri(Q[0], Q[1], Q[2], n, col, what ? [w[0], w[1], w[2]] : null); dark.tri(Q[0], Q[2], Q[3], n, col, what ? [w[0], w[2], w[3]] : null); u = v; } };
+  band([[0.4, 2.3], [null, 2.3], [null, 2.26], [null, 2.16], [null, 1.99]], 0.635, 0.755, HEAD, 0.006, LAMP.head); band([[0, 2.3], [0.37, 2.3]], 0.605, 0.755, GRILLE, 0.006, LAMP.grille); band([[0, 2.3], [0.6, 2.3]], 0.36, 0.5, GRILLE, 0.006, LAMP.intake);
+  band([[0.42, -2.3], [null, -2.3], [null, -2.25], [null, -2.14], [null, -2.02]], 0.68, 0.79, TAIL, 0.006, LAMP.tail); band([[0, -2.3], [0.62, -2.3]], 0.36, 0.45, PLASTIC); band([[0, -2.3], [0.26, -2.3]], 0.52, 0.63, PLATE, 0.006, LAMP.plate); band([[0, 2.3], [0.26, 2.3]], 0.505, 0.6, PLATE, 0.012, LAMP.plate);
   band([[null, 1.985], [null, 1.93]], 0.68, 0.735, AMBER);
   // ---- wheels: tread, wall, a rim with five spokes over the dark behind it; and the arch they turn in
   for (const s of [-1, 1]) for (const c of [WHEEL.z, -WHEEL.z]) {
@@ -217,6 +221,7 @@ export function busMaterials() {
 // Its windows (trim: true): what is behind them, the light of the far side of the street above the seat backs and the
 // headrests dark against it, and over that the street in the glass, more of it the flatter you look along it.
 const PANES = `#include <color_fragment>
+      if (vPane.z < -0.5) diffuseColor.rgb = kFace(diffuseColor.rgb, vPane);
       float kGl = vColor.b > vColor.r * 1.7 && vColor.b < 0.05 ? 1.0 : 0.0;
       #ifdef USE_FOG
       if (kGl > 0.5 && vPane.z > 2.5 && min(abs(vPane.x + 0.1), 0.86 - 0.45 * vPane.y - vPane.x) < 0.05) kGl = 0.0;      // (a post between two windows, or at the front of them)
@@ -224,15 +229,56 @@ const PANES = `#include <color_fragment>
         float kDay = 0.16;
         if (vPane.z > 0.5) {
           float sx = (vPane.z > 1.5 ? abs(vPane.x) - 0.36 : vPane.x) * 2.5, sy = vPane.y;       // in window heights
-          float kE = max(fwidth(sy), 0.02), kHead = length(max(abs(vec2(sx, sy - 0.52)) - vec2(0.2, 0.06), 0.0)), kBack = length(max(abs(vec2(sx, sy + 0.1)) - vec2(0.46, 0.32), 0.0));
-          kDay = mix(0.06, 0.26, smoothstep(0.05, 0.6, sy)) * (1.0 - 0.4 * smoothstep(0.75, 1.0, sy)) * (1.0 - 0.8 * (1.0 - smoothstep(0.07, 0.07 + kE * 1.5, min(kHead, kBack))));
+          float kE = max(fwidth(sy), 0.02), kHead = length(max(abs(vec2(sx, sy - 0.47)) - vec2(0.15, 0.05), 0.0)), kBack = length(max(abs(vec2(sx, sy + 0.1)) - vec2(0.36, 0.38), 0.0));
+          kDay = mix(0.06, 0.26, smoothstep(0.05, 0.6, sy)) * (1.0 - 0.4 * smoothstep(0.75, 1.0, sy)) * (1.0 - 0.62 * (1.0 - smoothstep(0.07, 0.07 + kE * 1.5, min(kHead, kBack))));
         }
         totalEmissiveRadiance += fogColor * vec3(0.84, 0.95, 1.0) * kDay;
       }
       #endif`;
+// The face of a car: lamps with a lens, slats, a badge, letters on the plate. q: meters along from the middle or the inner end, 0 to 1 up, which (LAMP).
+// All of it is as soft as a pixel is wide, so it melts into one color as you walk away
+export const FACE = `
+const int PLATE_ABC[8] = int[8](23469, 31015, 18727, 11245, 29842, 23533, 23213, 31140), PLATE_123[10] = int[10](31599, 11415, 29671, 29647, 23497, 31183, 31215, 29330, 31727, 31695);
+flat varying float vFront; flat varying float vPlate;
+float kIn(float d, float w) { return clamp(0.5 - d / w, 0.0, 1.0); }
+vec3 kFace(vec3 c, vec3 q) {
+  vec2 w = max(fwidth(q.xy), vec2(1e-4)); float e = min(q.y, 1.0 - q.y);
+  if (q.z > -1.5) {                                                        // a head lamp: a dark cup, two lenses in it, a white strip under them that runs round the corner
+    vec2 p = vec2(q.x, (q.y - 0.58) * 0.125); float px = max(w.x, w.y * 0.125);
+    vec3 o = vec3(0.045, 0.05, 0.056) + vec3(0.10, 0.11, 0.12) * smoothstep(0.35, 1.0, q.y);
+    for (int i = 0; i < 2; i++) { float d = length(p - vec2(0.085 + 0.125 * float(i), 0.0)); o = mix(o, vec3(0.42, 0.44, 0.46), kIn(d - 0.047, px)); o = mix(o, vec3(0.10, 0.115, 0.13), kIn(d - 0.039, px)); o = mix(o, vec3(0.80, 0.86, 0.90), kIn(d - 0.026, px)); }
+    o = mix(o, vec3(0.88, 0.90, 0.92), kIn(abs(q.y - 0.12) - 0.07, w.y) * kIn(q.x - 0.52, w.x));
+    return mix(vec3(0.02), o, kIn(0.03 - e, w.y));
+  }
+  if (q.z > -2.5) {                                                        // a tail lamp: red glass in ribs, the white one for backing up at its inner end
+    float rib = kIn(abs(fract(q.y * 3.0) - 0.5) - 0.34, w.y * 3.0); vec3 o = c * (0.62 + 0.75 * rib);
+    o = mix(o, vec3(0.62, 0.60, 0.58), kIn(abs(q.x - 0.075) - 0.05, w.x) * kIn(abs(q.y - 0.5) - 0.26, w.y));
+    return mix(vec3(0.03, 0.006, 0.007), o, kIn(0.06 - e, w.y));
+  }
+  if (q.z > -3.5) {                                                        // the grille: slats in a bright frame, the maker's badge in the middle
+    float slat = kIn(abs(fract(q.y * 5.0) - 0.5) - 0.17, w.y * 5.0); vec3 o = mix(vec3(0.006), vec3(0.075, 0.078, 0.084), slat);
+    o = mix(o, vec3(0.40, 0.41, 0.43), max(kIn(e - 0.075, w.y), kIn(0.36 - abs(q.x), w.x)));
+    float d = length(vec2(q.x, (q.y - 0.5) * 0.15) / vec2(0.062, 0.04)), dw = w.x / 0.04; o = mix(o, vec3(0.50, 0.51, 0.53), kIn(d - 1.0, dw)); return mix(o, vec3(0.05, 0.055, 0.065), kIn(d - 0.72, dw) * (1.0 - kIn(abs(q.x) - 0.009, w.x)));
+  }
+  if (q.z > -4.5) {                                                        // the air intake under the plate: bars across it, a fog lamp at each end
+    vec3 o = c * (0.5 + 1.3 * kIn(abs(fract(q.y * 4.0) - 0.5) - 0.12, w.y * 4.0)); float d = length(vec2(q.x - 0.525, (q.y - 0.5) * 0.14)), px = max(w.x, w.y * 0.14);
+    o = mix(o, vec3(0.016), kIn(0.455 - q.x, w.x)); o = mix(o, vec3(0.30, 0.31, 0.33), kIn(d - 0.044, px)); return mix(o, vec3(0.66, 0.70, 0.72), kIn(d - 0.034, px));
+  }
+  // a plate: a colored strip along the top, and under it seven letters and numbers, three dots by five each
+  vec2 g = vec2(vFront * q.x / 0.062 + 3.5, (q.y - 0.14) / 0.56), f = fract(g), k = floor(vec2(f.x * 4.0, 5.0 - g.y * 5.0)); int n = int(floor(g.x)); float in_ = step(0.0, g.x) * step(g.x, 7.0) * step(0.0, g.y) * step(g.y, 1.0);
+  int row = n < 0 || n > 6 ? 0 : n < 3 ? PLATE_ABC[int(mod(vPlate * float(1 + n * 2) + float(n), 8.0))] : n == 3 ? 448 : PLATE_123[int(mod(floor(vPlate * 0.37) * float(n) + vPlate + float(n), 10.0))];
+  float ink = k.x < 2.5 && k.y >= 0.0 && k.y < 5.0 ? float((row >> (14 - int(k.y) * 3 - int(k.x))) & 1) : 0.0;
+  vec3 o = mix(c, vec3(0.03, 0.05, 0.13), mix(ink * 0.92, 0.36, smoothstep(0.006, 0.016, w.x)) * in_);
+  return mix(o, vec3(0.10, 0.17, 0.42), kIn(abs(q.y - 0.86) - 0.055, w.y) * kIn(abs(q.x) - 0.17, w.x));
+}
+`;
 export function paneOn(sh) {
-  sh.vertexShader = 'attribute vec3 aPane;\nvarying vec3 vPane;\n' + sh.vertexShader.replace('vec3 transformed = position + aPos', 'vPane = aPane; if (aPane.z > 2.5) vPane.x += (aPos.z * kA + bPos.z * kB + cPos.z * kC) * 3.68; vec3 transformed = position + aPos');
-  sh.fragmentShader = 'varying vec3 vPane;\n' + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);');
+  sh.vertexShader = 'attribute vec3 aPane;\nvarying vec3 vPane;\nflat varying float vFront; flat varying float vPlate;\n' + sh.vertexShader.replace('vec3 transformed = position + aPos', `vPane = aPane; vFront = position.z > 0.0 ? 1.0 : -1.0; vPlate = 0.0;
+#ifdef USE_INSTANCING
+vPlate = floor(length(instanceMatrix[0].xyz) * 400.0 + 0.5) + floor(length(instanceMatrix[2].xyz) * 200.0 + 0.5);
+#endif
+if (aPane.z > 2.5) vPane.x += (aPos.z * kA + bPos.z * kB + cPos.z * kC) * 3.68; vec3 transformed = position + aPos`);
+  sh.fragmentShader = 'varying vec3 vPane;\n' + FACE + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);');
 }
 export function carMaterial(mat, range, trim = false) {
   mat.onBeforeCompile = (sh) => {
