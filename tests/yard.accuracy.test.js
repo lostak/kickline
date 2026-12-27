@@ -14,6 +14,7 @@ test('no slabs in grass, on asphalt, in shade or on white paint', () => {
   assert.equal(slabShare(0.12, 0.2, 0.08), 0); assert.equal(slabShare(0.3, 0.4, 0.25), 0); assert.equal(slabShare(0.09, 0.09, 0.09), 0); assert.equal(slabShare(0.02, 0.02, 0.02), 0); assert.equal(slabShare(0.95, 0.95, 0.95), 0);
 });
 test('the shader uses the same numbers, and a joint is as wide as a real one', () => {
-  for (const v of [...YARD.warm, ...YARD.light, ...YARD.green, ...YARD.slab, YARD.joint]) assert.ok(yardGLSL.includes(v.toFixed(4)), String(v));
+  for (const full of [true, false]) for (const v of [...YARD.warm, ...YARD.light, ...YARD.green, ...YARD.slab, YARD.joint]) assert.ok(yardGLSL(full).includes(v.toFixed(4)), String(v));
   assert.ok(YARD.joint >= 0.01 && YARD.joint <= 0.03); assert.ok(YARD.slab.every((v) => v >= 1.5 && v <= 4.5));
 });
+test('Low does less for every pixel: no smooth noise at all', () => { assert.ok(!yardGLSL(false).includes('kN(')); assert.ok(yardGLSL(true).includes('kN(')); });
