@@ -41,10 +41,10 @@ try {
   let a = await now(); assert.equal(a.shadows, false); assert.equal(a.sky, false);
   
   // shadows want nearly every program anew. Until they are there the picture stays as it was and goes on, Settings says so, and thinking better of it is free
-  await p.tap('#gfx [data-gfx="shadows"] [data-v="soft"]'); await p.waitForFunction(() => __kickline.scene.swap && __kickline.scene.swap.started > 2);
+  await fresh(); await p.tap('#gfx [data-gfx="shadows"] [data-v="soft"]'); await p.waitForFunction(() => __kickline.scene.swap && __kickline.scene.swap.started > 2);
   assert.equal((await now()).shadows, false, 'still the picture there was'); assert.ok(await p.isVisible('#sMaking')); await p.tap('#gfx [data-gfx="shadows"] [data-v="off"]');
   assert.equal(await p.evaluate(() => __kickline.scene.swap), null); assert.equal(await p.isVisible('#sMaking'), false); assert.equal((await now()).shadows, false);
-  const many = await set('shadows', 'soft'); assert.ok(many.all > AT_ONCE && many.frames > many.all / 4, JSON.stringify(many)); assert.equal(await p.isVisible('#sMaking'), false); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 1024, false]); await set('shadows', 'full'); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 2048, true]);
+  const begun = await p.evaluate(() => __links.all), many = await set('shadows', 'soft'); assert.ok(begun + many.all > AT_ONCE && many.frames > many.all / 4, JSON.stringify([begun, many])); assert.equal(await p.isVisible('#sMaking'), false); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 1024, false]); await set('shadows', 'full'); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 2048, true]);
   const sky = (on) => p.waitForFunction((on) => !!__kickline.scene.scene.environment === on, on, { timeout: 20000 }); await set('reflect', '1'); await sky(true); await set('reflect', '0'); await sky(false);
   await set('glow', '1'); a = await now(); assert.equal(a.post.glow, true); assert.equal(a.post.color, false); assert.equal(a.post.rays, true); await set('beams', '0'); assert.equal((await now()).post.rays, false); await set('smooth', '2'); assert.equal((await now()).post.samples, 2); await set('smooth', '0'); assert.equal((await now()).post.samples, 0);
   await set('bright', 'bright'); assert.equal((await now()).light, 1.28); await set('bright', 'normal'); await set('res', '50'); const half = (await now()).P.cap; await set('res', '100'); assert.equal((await now()).P.cap, half * 2); await set('res', '50');

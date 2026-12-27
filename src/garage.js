@@ -867,7 +867,7 @@ export class Garage {
     if (document.hidden) return;
     const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;   // rAF time can trail the open() stamp: never step backwards
     this.update(dt);
-    if (this.warm) this.renderer.render(this.scene, this.camera);
+    if (this.warm) this.renderer.render(this.scene, this.camera); else this.scene.updateMatrixWorld(), this.camera.updateMatrixWorld();      // (a tap finds things by where they are)
   };
   update(dt) {
     const C = this.cam;
