@@ -43,6 +43,9 @@ export function sweep(T, ring, profile, col) {
 // how far the walls run on above a flat roof
 export const parapetOf = (b, look) => (look.pitched ? 0 : b.h >= 45 ? 1.4 : b.h < 4 ? 0.25 : 0.65 + 0.5 * pick(b.id, 3));
 
+// The inside of a parapet, seen from the roof: the roofing runs up it, pale or gray, or it is the bare masonry; never the near black that a dark brick in its own shade was
+export function parapetInside(b, c) { const t = pick(b.id, 6); return t < 0.4 ? [0.46, 0.455, 0.44] : t < 0.75 ? [0.30, 0.295, 0.285] : [c.r, c.g, c.b].map((v) => Math.max(0.14, v * 0.85)); }
+
 // The top of the building: a cornice under old roof lines, a plain metal coping on new ones; the parapet's inside down to the roof
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   if (para <= 0 || plan.ring.length > 40) return null;
@@ -53,7 +56,7 @@ export function crownEdge(T, plan, look, b, roof, para, simple = false) {
     const { o, y } = old;
     sweep(T, plan.ring, [[0.0, y], [0.07, y], [0.09, top - 0.42], [o * 0.6, top - 0.34], [o, top - 0.2], [o, top - 0.03], [o - 0.03, top], [-th, top]], pale);
   } else sweep(T, plan.ring, [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top], [-th, top]], simple ? [0.42, 0.43, 0.44] : [0.36, 0.37, 0.38]);
-  sweep(T, plan.ring, [[-th, top], [-th, roof]], [c.r * 0.6, c.g * 0.6, c.b * 0.6]);
+  sweep(T, plan.ring, [[-th, top], [-th, roof]], parapetInside(b, c));
   return old && plan.edges ? { col: pale, list: corniceDress(plan, b, old) } : null;
 }
 // Which old buildings have a cornice, and its measures: o how far it stands out, y its lower edge, top its upper one (m)

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { wallRing, buildingLook, planWalls, MAT } from '../src/facade.js';
-import { newTrim, crownEdge, corniceOf, parapetOf, bracketKind, BRACKET } from '../src/trim.js';
+import { parapetInside, newTrim, crownEdge, corniceOf, parapetOf, bracketKind, BRACKET } from '../src/trim.js';
 import { NEAR, Brackets, bracketGroup, bracketsNear, bracketShape } from '../src/brackets.js';
 
 const box = (X, Z) => [{ x: X, z: Z }, { x: X + 18, z: Z }, { x: X + 18, z: Z + 12 }, { x: X, z: Z + 12 }];
@@ -52,4 +52,9 @@ test('drawn where the list says, facing out, at most a few thousand triangles', 
 test('cornices are painted sheet metal in North America, now and then nearly black; in Paris, Lisbon or Tokyo they are stone', async () => {
   const { buildingLook } = await import('../src/facade.js'), dark = (climate) => [...Array(200)].filter((_, i) => { const b = { id: (i + 1) * 7919, h: 15, pts: [{ x: 0, z: 0 }, { x: 16, z: 0 }, { x: 16, z: 12 }, { x: 0, z: 12 }], roof: 'flat' }, look = buildingLook(b, climate), K = crownEdge(newTrim(), planWalls(b, look, { roof: 15, para: 0.9 }), look, b, 15, 0.9); return K && Math.max(...K.col) < 0.2; }).length;
   assert.ok(dark('brick') > 10, `${dark('brick')}`); for (const k of ['paris', 'luso', 'med', 'euro', 'oldbrick', 'asia', 'tropic']) assert.equal(dark(k), 0, k);
+});
+
+test('the inside of a roof edge is roofing or masonry, never near black, whatever the wall', () => {
+  const kinds = new Set(); for (let id = 1; id < 400; id++) for (const c of [{ r: 0.12, g: 0.05, b: 0.03 }, { r: 0.6, g: 0.55, b: 0.45 }]) { const v = parapetInside({ id }, c); assert.equal(v.length, 3); assert.ok(v.every((q) => q >= 0.14 && q < 0.6), v.join()); if (c.r < 0.2) kinds.add(v.join()); }
+  assert.equal(kinds.size, 3);
 });

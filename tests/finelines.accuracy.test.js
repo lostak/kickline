@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { GRIT } from '../src/noise.js';
+import { GRIT, noisePixels } from '../src/noise.js';
 
 const read = (n) => readFileSync(new URL(`../src/${n}`, import.meta.url), 'utf8'), render = read('render.js');
 // a line of the shader, run here
@@ -34,4 +34,16 @@ test('grit has the contrast that the mean of the grains in a pixel has: all of i
 test('no surface draws fine grit without asking how wide a pixel is', () => {
   let n = 0; for (const f of readdirSync(new URL('../src/', import.meta.url)).filter((q) => q.endsWith('.js'))) for (const [i, line] of read(f).split('\n').entries()) for (const m of line.matchAll(/kH\(floor\(\w+ \* (\d+)\.0\)/g)) { n++; if (+m[1] > 20) assert.match(read(f).split('\n').slice(i, i + 6).join('\n'), /near|fw|kPx|kFew/, `${f}: ${line.trim().slice(0, 120)}`); }
   assert.ok(n > 2); assert.match(render, /NOISE_GLSL = NOISE2 \+ GRIT/); assert.ok(!/smoothstep\(0\.003, 0\.011/.test(render));
+});
+
+test('a pit in the concrete is round and whole: never the square of its cell, and each lies somewhere else in it', () => {
+  // the shader's own numbers (GRIT, kGrain)
+  const m = GRIT.match(/f = q - c - 0\.5 \+ ([\d.]+) \* \(fract\(t\.y \* vec2\(([\d.]+), ([\d.]+)\)\) - 0\.5\); f\.y \*= 1\.0 \+ ([\d.]+) \* fract\(t\.y \* ([\d.]+)\);[\s\S]*?smoothstep\(([\d.]+), ([\d.]+), length\(f\)\)/); assert.ok(m, 'kGrain as this test knows it'); const [move, ax, ay, flat, af, out, inn] = m.slice(1).map(Number), fr = (x) => x - Math.floor(x);
+  const px = noisePixels(), at = (x, y, i) => { const t = px[i * 2 + 1] / 255, u = x - 0.5 + move * (fr(t * ax) - 0.5), v = (y - 0.5 + move * (fr(t * ay) - 0.5)) * (1 + flat * fr(t * af)), k = Math.max(0, Math.min(1, (Math.hypot(u, v) - out) / (inn - out))); return k * k * (3 - 2 * k); };
+  const mids = []; for (let i = 0; i < 400; i++) {
+    for (let k = 0; k <= 10; k++) for (const [x, y] of [[k / 10, 0], [k / 10, 1], [0, k / 10], [1, k / 10]]) assert.ok(at(x, y, i) < 0.02, `cell ${i}: cut off at its edge`);
+    let area = 0, sx = 0, sy = 0; for (let a = 0.5; a < 20; a++) for (let b = 0.5; b < 20; b++) { const v = at(a / 20, b / 20, i); area += v; sx += v * a / 20; sy += v * b / 20; } const share = area / 400; assert.ok(share > 0.12 && share < 0.4, `cell ${i}: ${share.toFixed(2)} of it`); mids.push([sx / area, sy / area]);
+  }
+  for (const c of [0, 1]) { const v = mids.map((q) => q[c]); assert.ok(Math.max(...v) - Math.min(...v) > 0.18, 'not in rows'); }
+  for (const src of ['render.js', 'curbstone.js']) assert.ok(!/float (sp|gr) = kH\(floor/.test(readFileSync(new URL(`../src/${src}`, import.meta.url), 'utf8')), `${src}: no square grains`);
 });

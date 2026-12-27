@@ -74,3 +74,18 @@ test('a street is only as wide as there is room for it and its sidewalks: not in
   // a street across it is no reason
   const cross = { pts: [{ x: 0, z: -60 }, { x: 0, z: 60 }], hw: 3.5 }; assert.deepEqual(go([road(0), cross], [5, 5], free), [5, 5]);
 });
+
+test('where the map cuts a street in two, curb and sidewalk run on: straight, round a bend, over a short stub, and whichever way each piece is drawn', () => {
+  const frame = makeFrame(40, -105), way = (id, pts, tags = {}) => ({ type: 'way', id, tags: { highway: 'residential', name: 'Elm', ...tags }, geometry: pts.map(([x, z]) => { const g = frame.toGeo(x, z); return { lat: g.lat, lon: g.lon }; }) });
+  const lay = (...ways) => buildStreets({ around: ways, frame, radius: 200 }), hw = 3.5, pip = (x, z, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i].z > z) !== (p[j].z > z) && x < (p[j].x - p[i].x) * (z - p[i].z) / (p[j].z - p[i].z) + p[i].x) c = !c; return c; };
+  const slab = (st, x, z) => st.solids.find((q) => (q.kind === 'sidewalk' || q.kind === 'slope') && pip(x, z, q.pts)), dir = (P) => [P, [...P].reverse()];
+  for (const A of dir([[-90, 0], [0, 0]])) for (const B of dir([[0, 0], [90, 0]])) {
+    const st = lay(way(1, A), way(2, B)); for (let x = -80.3; x < 81; x += 0.5) for (const o of [0.2, 1.1, 2]) for (const s of [-1, 1]) { const q = slab(st, x, s * (hw + o)); assert.ok(q && q.kind === 'sidewalk', `a gap at ${x.toFixed(1)}, ${o} m in`); }
+    assert.equal(st.solids.filter((q) => q.kind === 'slope').length, 0 + st.solids.filter((q) => q.kind === 'slope' && Math.abs(q.pts[0].x) > 80).length);
+  }
+  // a bend of 25 degrees with a stub of 2 m before it: the outside is closed as well
+  const c = Math.cos(0.436), z = Math.sin(0.436), far = [2 + 80 * c, 80 * z];
+  for (const A of dir([[-90, 0], [0, 0], [2, 0]])) for (const B of dir([[2, 0], far])) { const st = lay(way(1, A), way(2, B)); for (let k = 0; k <= 40; k++) { const x = -4 + k * 0.15; if (x <= 2) assert.ok(slab(st, x, -(hw + 1.1)), `outside, at ${x.toFixed(2)}`); const t = 0.436 * k / 40 - Math.PI / 2, chord = Math.cos(0.218); assert.ok(slab(st, 2 + Math.cos(t) * (hw + 1.1) * chord, Math.sin(t) * (hw + 1.1) * chord) || slab(st, 2 + Math.cos(t) * (hw + 1.1), Math.sin(t) * (hw + 1.1)), `round the bend, ${k}`); } }
+  // a street that comes in there is a crossing as ever: no slab across its roadway
+  const st = lay(way(1, [[-90, 0], [0, 0]]), way(2, [[0, 0], [90, 0]]), way(3, [[0, 0], [0, 80]], { name: 'Oak' })); for (let x = -3; x <= 3; x += 0.5) assert.ok(!slab(st, x, hw + 1.1));
+});
