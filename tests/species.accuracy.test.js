@@ -56,3 +56,8 @@ test('drawing: each kind its own crowns, trunks shared, crowns sit on top of lea
   assert.equal(Scene3D.prototype.drownTrees.call(c, (x) => x), 2 * trees.filter((t) => t.x > -0.5).length, 'and when the water comes later');
   assert.equal(Scene3D.prototype.drownTrees.call({ L: c.L }, () => -9), 0);
 });
+
+test('at the curb itself no conifer stands among the parked cars, where the map does not say so', () => {
+  const mix = { palm: 0.1, pine: 0.9 }; let pine = 0; for (let u = 0; u < 1; u += 0.01) { const k = treeKind({ r: 2.4, row: true }, mix, u, true); assert.notEqual(k, 'pine'); if (treeKind({ r: 2.4 }, mix, u) === 'pine') pine++; }
+  assert.ok(pine > 70); assert.equal(treeKind({ r: 2.4, row: true, sp: 'pine' }, mix, 0.5), 'pine'); assert.equal(treeKind({ r: 2.4, row: true }, mix, 0.01), 'palm');
+});

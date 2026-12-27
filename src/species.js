@@ -60,7 +60,7 @@ export function treeKind(t, mix, u, street = false) {
   if (!mix) return 'broad';
   const r = t.r || 2.4;
   if (r <= 3.2 && u < mix.palm) return 'palm';
-  return r <= 4.2 && u > 1 - mix.pine * (street ? STREET_PINE : 1) ? 'pine' : 'broad';
+  return !t.row && r <= 4.2 && u > 1 - mix.pine * (street ? STREET_PINE : 1) ? 'pine' : 'broad';      // (row: at the curb itself, where no branches may hang down to the ground)
 }
 
 // How a tree of a kind stands: stem (m to the crown's middle), crown half-width and half-height, trunk
