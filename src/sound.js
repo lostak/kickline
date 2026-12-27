@@ -112,9 +112,9 @@ export class Sound {
     src.connect(f); f.connect(g); g.connect(this.master); src.start(t); src.stop(t + dur);
   }
 
-  tone(freq, dur, vol, type = 'triangle') {
+  tone(freq, dur, vol, type = 'triangle', after = 0) {
     if (!this.live()) return;
-    const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+    const ctx = this.ctx, t = ctx.currentTime + after, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
@@ -137,6 +137,7 @@ export class Sound {
   wind(v) { this.set('wind', Math.min(0.12, Math.max(0, v - 6) / 80)); }
   // traffic: how loud it is where you are (drive.js loudness), brighter the closer and faster it goes by
   cars(v) { this.set('cars', Math.min(0.3, v * 0.3)); const f = this.carsF; if (f && this.ctx) f.frequency.setTargetAtTime(150 + 420 * Math.min(1, v), this.ctx.currentTime, 0.12); }
+  bell() { for (const t of [0, 0.13]) for (const [f, v] of [[2350, 0.05], [3720, 0.025]]) this.tone(f, 0.5, v, 'sine', t); }        // a bike's: two quick rings
   horn() { for (const f of [415, 523]) this.tone(f, 0.42, 0.07, 'sawtooth'); }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping

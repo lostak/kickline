@@ -64,3 +64,9 @@ test('a mapped sidewalk beside our own goes, one way of walking to a side; in to
   // it turns off into a park: only the part along the street goes
   const bend = W([...run(edge + 2).slice(0, 31), ...[...Array(20)].map((_, i) => ({ x: 0.5, z: edge + 4 + i * 2 }))]), [left] = onceWalked([bend], [road]); assert.ok(left.pts.length >= 16 && left.pts.every((p) => p.x >= -2.1));
 });
+
+test("a bike path has its country's color: red in Holland and Berlin, asphalt elsewhere; a footpath keeps its own", () => {
+  const P = (bike) => [{ pts: [{ x: 0, z: 0 }, { x: 10, z: 0 }], hw: 1.4, soft: false, bike }], first = (m) => m.col.slice(0, 3), y = () => 0;
+  for (const k of ['tegels', 'berlin']) { const [r, g, b] = first(pathMesh(P(true), y, k)); assert.ok(r > 1.6 * g && g >= b, k); assert.deepEqual(first(pathMesh(P(false), y, k)), first(pathMesh(P(false), y))); }
+  for (const k of [null, 'panot', 'copen']) { const [r, g, b] = first(pathMesh(P(true), y, k)); assert.ok(Math.abs(r - g) < 0.02 && Math.abs(g - b) < 0.02, `${k}`); }
+});

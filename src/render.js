@@ -1,4 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
+import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
 import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
@@ -7,6 +8,8 @@ import { mixNow, pictureOf, tier } from './graphics.js';
 import { SQUARES, bankMesh, hasBank } from './shorebank.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
+import { BikeView } from './bikeview.js';
+import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
@@ -521,7 +524,7 @@ function mergeColoured(parts) {
 }
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
-const ROAD_LIFT = 0.06;
+const ROAD_LIFT = 0.06, BIKE_DYE = { red: 0xff8a78, green: 0x7ff0a0, blue: 0x7fb4ff };
 // the corners of a place's crossings, worked out once for its sidewalks and its asphalt
 const CORNERS = new WeakMap(), NO_CORNERS = { corners: [], gutters: new Map() };
 function cornersOf(geo, roads, js, size) {
@@ -565,6 +568,25 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
       const v = (c, n, o) => { const x = c.x + n[0] * o, z = c.z + n[1] * o; return [x, yb(x, z) + ROAD_LIFT + 0.012, z]; };
       const A = v(c0, n0, off - wd / 2), B = v(c0, n0, off + wd / 2), C = v(c1, n1, off + wd / 2), D = v(c1, n1, off - wd / 2);
       out.push(...A, ...B, ...C, ...A, ...C, ...D);     // counter-clockwise seen from above
+    }
+  }
+}
+
+// Bike lanes (bikelanes.js): their line, their color, the bicycles on the ground
+function paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }) {
+  const { left, right, shared } = side.lanes, t = rd.tags || {}, ow = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0, drv = geo.left ? -1 : 1; if (!left && !right && !shared) return;
+  const near = js.filter((j) => line.some((p) => Math.hypot(p.x - j.x, p.z - j.z) < j.hw + STRIP.near + 2)), close = (x, z, m) => near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + m), signs = [];
+  for (const [s, q] of [[-1, left], [1, right]]) if (q) {
+    ribbonLine(mk.white, line, nrm, s * q.a, 0.12, q.soft ? 1.5 : 0, yb, clear); if (q.car) ribbonLine(mk.white, line, nrm, s * q.b, 0.1, 0, yb, clear);
+    const tint = tintOf(q, geo); if (tint) ribbonLine(mk[tint.color], line, nrm, s * (q.a + q.b) / 2, q.b - q.a - 0.12, 0, yb, (x, z) => clear(x, z) || (!tint.all && !close(x, z, STRIP.near)));
+    signs.push([s * (q.a + q.b) / 2, q.dir, geo.region === 'na' ? ARROW : BIKE]);
+  }
+  if (shared && !signs.length) { const W = 2 * rd.hw - side.left - side.right; if (ow) signs.push([(side.left - side.right) / 2, ow, SHARROW]); else if (W >= 4) for (const k of [-1, 1]) signs.push([(side.left - side.right) / 2 + k * Math.min(3, W / 4), k * drv, SHARROW]); }
+  for (const [off, dir, sign] of signs) {
+    let along = 0, next = STRIP.first; for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+      for (; next <= along + l; next += 1) { const x = a.x + dx * (next - along) - dz * off, z = a.z + dz * (next - along) + dx * off; if (close(x, z, 7)) continue; for (const [u, v] of signTriangles(sign, { x, z }, dx * dir, dz * dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.013, v); next += STRIP.every - 1; }
+      along += l;
     }
   }
 }
@@ -929,7 +951,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -953,7 +975,7 @@ export class Scene3D {
       // the small things on the sidewalks go up a share a frame once you are in (raiseTown): no wait for them
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
       this.buildStreetBits(level.geo);
-      if (level.geo.surround) this.buildPaths(level.geo.surround.paths);
+      if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) this.lieOfLand(level.geo.surround); if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
       this.buildEdge();
@@ -1379,7 +1401,7 @@ export class Scene3D {
     }
     this.lieOfLand(S);
     this.buildSurround(S);
-    if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths); this.parkTrees(S.paths); }
+    if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths, this.paveKind); this.parkTrees(S.paths); }
     lampAll(this.L);
     this.applySettings(this.settings);
   }
@@ -1909,6 +1931,7 @@ export class Scene3D {
   // Moving traffic (drive.js, trafficview.js), added once the park is up. null takes it away.
   setTraffic(max) {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
+    this.bikes = null; this.riding = [];
     if (!max) return;
     this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); lampAll(this.traffic.root);
     this.L.add(this.traffic.root); this.carsDue = true;
@@ -1938,7 +1961,7 @@ export class Scene3D {
   setPeople(max) {
     if (this.people) { this.L.remove(this.people.root); this.people = null; }
     if (!max) return;
-    this.people = new PeopleView({ max, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
+    this.people = new PeopleView({ max: max + RIDES.most, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
@@ -1948,8 +1971,13 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(folk, this.groundAt(), this.camera.position, this.weather.rain); }
-  drawTraffic(cars) { if (this.traffic) this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), LAMPS.k.value / LAMP_POWER); }
+  drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  // (before the people: whoever rides a bike is one of them, at the height the street has there)
+  drawTraffic(cars, dt = 0) {
+    const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
+    if (!this.bikes) { if (!cars.length || !cars[cars.length - 1].bike) return; const v = this.bikes = new BikeView({ fine: tier(this.settings, 'street') !== 'low' }); lampAll(v.mesh); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); }
+    const P = this.realPlace, on = mounted(cars, dt, !!P && drivesLeft(P.lat, P.lon)); this.riding = this.bikes.ready ? on : []; this.bikes.update(on, night, this.camera.position);
+  }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
   // time: nobody waits for it then. Whatever isn't ready is made when it is asked for.
@@ -2198,7 +2226,7 @@ export class Scene3D {
     if (!roads.length) return;
     const w = this.world, yb = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 20;
-    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [] };
+    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
@@ -2236,14 +2264,15 @@ export class Scene3D {
       // markings: two-way roads get a centre line (yellow in North America, white elsewhere),
       // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
-      const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2;
+      const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2, side = kerbs(t, rd.hw, geo.left), bikes = side.lanes;
+      if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk });
       if (!major || rd.hw < 3 || !painted(kind)) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';
         if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb, clear); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb, clear); }
         else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb, clear);
       } else if (lanes >= 2) {
-        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
+        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, bikes.left || bikes.right ? -rd.hw + side.left + ((2 * rd.hw - side.left - side.right) * k) / lanes : -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
       }
     }
     // asphalt out to the rounded corners, with the gutter going round (streetcorners.js; how far from the curb: hw - |across|)
@@ -2293,6 +2322,8 @@ export class Scene3D {
       if (!arr.length) continue;
       const mg = new THREE.BufferGeometry();
       mg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      // (a bike lane's color: the asphalt under it, dyed, with its grain, its shade and its light)
+      if (BIKE_DYE[c]) { const d = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: BIKE_DYE[c], blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); d.renderOrder = 1; d.name = 'bikes-' + c; this.L.add(d); continue; }
       mg.computeVertexNormals();
       const mm = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: c === 'yellow' ? 0xd9a520 : 0xe8e6df, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       mm.receiveShadow = true; mm.renderOrder = 2;
@@ -2312,9 +2343,9 @@ export class Scene3D {
   }
 
   // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
-  buildPaths(paths) {
+  buildPaths(paths, pave = null) {
     if (!paths || !paths.length) return;
-    const w = this.world, { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (w.base ? w.base(x, z) : 0));
+    const w = this.world, { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (w.base ? w.base(x, z) : 0), pave);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     mat.onBeforeCompile = (sh) => {

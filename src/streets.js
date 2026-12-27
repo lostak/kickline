@@ -1,6 +1,7 @@
 // The streets around a park: sidewalks (curb height) along real roads, ledges on real low walls,
 // benches, handrails beside real stairs. Placement comes from OpenStreetMap; where a road does not
 // say whether it has sidewalks (most don't), it gets them on both sides, as most city streets do.
+import { stripsAt } from './bikelanes.js';
 import { polyFeature, turned } from './world.js';
 import { ringOf } from './geodata.js';
 import { hashStr } from './geo.js';
@@ -34,12 +35,12 @@ export function roadHalfWidth(t) {
 // How wide a real street is from curb to curb: its lanes, and the cars parked beside them, which the map's lanes leave out. Measured (Dec 27 2026) on 590 streets of 19 cities
 // that have their sidewalks mapped: a two-way residential street in North America is 10 m, not the 7 its lanes make. Elsewhere only parking the map tells of counts.
 // region: 'na', 'world', or null for a made town, which is as wide as its plan says
-export const REAL = { lane: 3.2, quiet: 2.8, one: 4.2, car: 2.2, turn: 4 };      // m: a lane, one of a quiet street, a lone one, a row of parked cars; from so many lanes on, only one row untold
+export const REAL = { lane: 3.2, quiet: 2.8, one: 4.2, car: 2.2, turn: 4, bike: 1.5 };      // m: a lane, one of a quiet street, a lone one, a row of parked cars, a bike lane painted beside them (the map's lanes don't count it); from so many lanes on, only one row untold
 export function realHalfWidth(t, region) {
   const hw = roadHalfWidth(t); if (!hw || !region || parseFloat(t.width) > 2 || !/^(residential|unclassified|tertiary|secondary|primary)$/.test(t.highway)) return hw;
   const n = Math.min(9, parseInt(t.lanes, 10)) || (/^(yes|1|-1)$/.test(t.oneway || '') ? 1 : 2), untold = region !== 'na' || n > REAL.turn ? 0 : n === REAL.turn ? 0.5 : 1;
   const row = (side) => { const v = [`parking:${side}`, 'parking:both', `parking:lane:${side}`, 'parking:lane:both'].map((k) => t[k]).find(Boolean); return !v ? untold : /^(lane|parallel|diagonal|perpendicular|marked|on_street)$/.test(v) ? 1 : v === 'half_on_kerb' ? 0.5 : 0; };
-  return Math.max(hw, (n * (n === 1 ? REAL.one : /^(residential|unclassified)$/.test(t.highway) ? REAL.quiet : REAL.lane) + (row('left') + row('right')) * REAL.car) / 2);
+  return Math.max(hw, (n * (n === 1 ? REAL.one : /^(residential|unclassified)$/.test(t.highway) ? REAL.quiet : REAL.lane) + (row('left') + row('right')) * REAL.car + stripsAt(t) * REAL.bike) / 2);
 }
 
 // Which sides of a road have a sidewalk. OSM: sidewalk=both|left|right|no|separate (left/right
@@ -122,6 +123,14 @@ export function evenWidths(roads) {
   return roads.map((r, i) => Math.min(most.get(top(i)), r.hw + EVEN.MOST));
 }
 
+// Where two pieces of one street came out a little unequal (a house beside one of them left less room), both get the narrower one's width: a curb that jumps by a hand
+// or two, and a sidewalk that ends in a step there, is worse than a street that is that much narrower
+export const LEVEL = { most: 0.85, rounds: 3 };
+export function levelOff(roads) {
+  const J = [...jointsOf(roads), ...jointsOf(roads, true)].filter(({ a, b, turn }) => turn >= EVEN.BEND && ((roads[a[0]].tags || {}).name || '') === ((roads[b[0]].tags || {}).name || ''));
+  for (let k = 0; k < LEVEL.rounds; k++) for (const { a, b } of J) { const p = roads[a[0]], q = roads[b[0]]; if (Math.abs(p.hw - q.hw) <= LEVEL.most) p.hw = q.hw = Math.min(p.hw, q.hw); }
+}
+
 // A thin quad strip either side of a segment, offset sideways by `off`.
 /** How far inside a stretch of curb a place s m along the street is (below 0: that far from the nearest one). spans: road.gutter.left or .right */
 export function inCurb(spans, s) { let best = -99; if (spans) for (let i = 0; i < spans.length; i++) { const q = spans[i], d = Math.min(s - q[0], q[1] - s); if (d > best) best = d; } return best; }
@@ -170,7 +179,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   }
   const real = evenWidths(roads.map((r) => ({ ...r, hw: realHalfWidth(r.tags, region) }))), even = evenWidths(roads);
   roads.forEach((r, i) => { r.hw = fitWidth(r.pts, even[i], indoors, /^(trunk|primary|secondary|tertiary)$/.test(r.tags.highway)); });
-  if (region) widen(roads, real, (x, z) => indoors(x, z) || inPark(x, z));
+  if (region) { widen(roads, real, (x, z) => indoors(x, z) || inPark(x, z)); levelOff(roads); }
   const CELL = 24, grid = new Map();
   roads.forEach((r, ri) => {
     for (let i = 0; i < r.pts.length - 1; i++) {

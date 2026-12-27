@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { readFileSync } from 'node:fs';
 import { footNet, pavement, People, personLook, bump, footAt, shoeTip, LANE, STRIDE, THIGH, SHIN, CARRY, HEEL_IN, TOE_OFF, LOOKS } from '../src/people.js';
-import { PeopleView, personGeometry, kindOf, ELBOW, HEAD } from '../src/peopleview.js';
+import { CLEAR, PeopleView, personGeometry, kindOf, ELBOW, HEAD } from '../src/peopleview.js';
 import { roadNet, Traffic, drivesLeft, hitCar } from '../src/drive.js';
 import { signalPhase, SIGNAL_CYCLE } from '../src/streetscape.js';
 import { makeBlocker } from '../src/canopy.js';
@@ -111,10 +111,10 @@ test('shoes: heel first, flat while they carry you, toes last, and never through
   }
 });
 
-test('drawn in two calls, person-sized, each in their own clothes', () => {
+test('drawn in two calls on Low and three above it, person-sized, each in their own clothes', () => {
   for (const low of [true, false]) { const g = personGeometry(low); g.computeBoundingBox(); const b = g.boundingBox; near(b.min.y, 0, 0.01); near(b.max.y, 1.78, 0.05); near(b.max.x - b.min.x, 0.56, 0.08); assert.ok(g.attributes.position.count < (low ? 1080 : 1500), `${g.attributes.position.count} points`); assert.ok([...g.attributes.position.array, ...g.attributes.normal.array].every(Number.isFinite)); }
   const P = new People(footNet(cross(), { R: 190 }), { count: 10, seed: 2 }), V = new PeopleView({ max: 10 }); V.update(P.folk, () => 1.5);
-  assert.equal(V.root.children.length, 2); assert.equal(V.mesh.count, P.folk.length); const m = V.mesh.instanceMatrix.array, w = P.folk[3]; near(m[3 * 16 + 12], w.x, 1e-4); near(m[3 * 16 + 14], w.z, 1e-4); near(m[3 * 16 + 13], 1.5, 0.05); near(m[3 * 16 + 5], w.scale, 1e-5);
+  assert.equal(V.root.children.length, 3); assert.equal(new PeopleView({ max: 2, low: true }).root.children.length, 2); assert.equal(V.mesh.count, P.folk.length); assert.ok(!V.far.mesh.visible); const m = V.mesh.instanceMatrix.array, w = P.folk[3]; near(m[3 * 16 + 12], w.x, 1e-4); near(m[3 * 16 + 14], w.z, 1e-4); near(m[3 * 16 + 13], 1.5, 0.05); near(m[3 * 16 + 5], w.scale, 1e-5);
   // facing the way they walk: the model looks down +z
   near(m[3 * 16 + 8], w.dx * w.scale, 1e-5); near(m[3 * 16 + 10], w.dz * w.scale, 1e-5); assert.ok(P.folk.every((q) => LOOKS.top.includes(q.look.top) && LOOKS.skin.includes(q.look.skin))); near(V.walk.array[3 * 4], w.phase, 1e-5);
 });
@@ -136,12 +136,19 @@ test('on Medium and High somebody has a face, a haircut, elbows, and only what i
 });
 
 test('only who is in the picture is drawn, each still themselves, and nobody you can see is missing', () => {
-  const P = new People(footNet(cross(), { R: 190 }), { count: 40, seed: 5 }), V = new PeopleView({ max: 40 }), c = new THREE.PerspectiveCamera(65, 2.2, 0.1, 2000), v = new THREE.Vector3(), col = new THREE.Color(); let drawn = 0, all = 0;
+  const P = new People(footNet(cross(), { R: 190 }), { count: 40, seed: 5 }), V = new PeopleView({ max: 40 }), c = new THREE.PerspectiveCamera(65, 2.2, 0.1, 2000), v = new THREE.Vector3(), col = new THREE.Color(), close = new Set(), apart = new Set(); let drawn = 0, all = 0;
   for (let i = 0; i < 48; i++) {
     const yaw = i * 0.7, e = P.folk[i % 40]; c.position.set(e.x + 9 * Math.sin(i), 3, e.z + 9 * Math.cos(i)); c.lookAt(c.position.x + Math.sin(yaw), 2.8, c.position.z + Math.cos(yaw)); c.updateMatrixWorld(true); V.update(P.folk, () => 1.5, c.position); V.cull(c);
-    const m = V.mesh.instanceMatrix.array, there = new Set(); for (let k = 0; k < V.mesh.count; k++) { const w = P.folk.find((q) => Math.abs(q.x - m[k * 16 + 12]) < 1e-3 && Math.abs(q.z - m[k * 16 + 14]) < 1e-3); assert.ok(w && !there.has(w)); there.add(w); col.setStyle(w.look.top); near(V.wear.top.array[k * 3], col.r, 1e-5); near(V.walk.array[k * 4], w.phase, 1e-5); }
+    const there = new Set(); for (const S of [V, V.far]) { const m = S.mesh.instanceMatrix.array; for (let k = 0; k < S.mesh.count; k++) { const w = P.folk.find((q) => Math.abs(q.x - m[k * 16 + 12]) < 1e-3 && Math.abs(q.z - m[k * 16 + 14]) < 1e-3); assert.ok(w && !there.has(w)); there.add(w); col.setStyle(w.look.top); near(S.wear.top.array[k * 3], col.r, 1e-5); near(S.walk.array[k * 4], w.phase, 1e-5); const d = Math.hypot(w.x - c.position.x, w.z - c.position.z); assert.ok(S === V ? d <= CLEAR : d > CLEAR, `${d} m`); (S === V ? close : apart).add(w); } }
     for (const w of P.folk) for (const h of [0, 0.9, 1.8]) for (const a of [-0.4, 0, 0.4]) { v.set(w.x + a, 1.5 + h, w.z + a).project(c); if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) assert.ok(there.has(w), 'somebody is missing'); }
-    drawn += V.mesh.count; all += P.folk.length;
+    assert.equal(V.shade.count, there.size); drawn += there.size; all += P.folk.length;
   }
-  assert.ok(drawn < all * 0.45, `${drawn} of ${all}`);
+  assert.ok(drawn < all * 0.45, `${drawn} of ${all}`); assert.ok(close.size > 5 && apart.size > 5);
+});
+
+test('further off somebody has half the faces and the same outline, so nothing jumps when they come near', () => {
+  const a = personGeometry(false), b = personGeometry(false, true); assert.ok(b.index.count < a.index.count * 0.56, `${b.index.count} of ${a.index.count}`); assert.deepEqual(Object.keys(b.attributes), Object.keys(a.attributes));
+  // each part, by what it is and what it hangs from, reaches as far
+  const box = (g) => { const H = {}, P = g.attributes.position, T = g.attributes.aTag; for (let i = 0; i < P.count; i++) { const k = `${T.getX(i)}/${T.getY(i)}`, q = H[k] || (H[k] = [9, 9, 9, -9, -9, -9]); [P.getX(i), P.getY(i), P.getZ(i)].forEach((v, e) => { q[e] = Math.min(q[e], v); q[e + 3] = Math.max(q[e + 3], v); }); } return H; }, A = box(a), B = box(b);
+  for (const k in A) { if (k === '5/0') { assert.ok(!B[k], 'no eyes to see from there'); continue; } A[k].forEach((v, e) => near(B[k][e], v, k.startsWith('0/') ? 0.034 : 0.022, `${k} side ${e}`)); }
 });

@@ -1,6 +1,7 @@
 // Street furniture that the map rarely records but every real street has: junctions found from the
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
+import { STRIP, roomFor, stripOn, stripsAt } from './bikelanes.js';
 import { SIDEWALK_W } from './streets.js';
 import { KINDS, CAR_WID, pick } from './carkinds.js';
 import { hashStr, pointInPoly } from './geo.js';
@@ -303,6 +304,11 @@ export function parkingSides(t, hw) {
   // and a lane goes on past them: one side only in a narrow one-way street, nobody in an alley
   if (hw < 2.8) return { left: false, right: false };
   if (hw < 3.25 && left && right && oneWay(t)) left = false;
+  // a bike lane the map tells of comes before parked cars it doesn't: where there is no room for both, nobody parks beside it, or at all
+  const strips = [stripOn(t, -1), stripOn(t, 1)]; if (strips[0] || strips[1]) {
+    const told = (k) => !!(both || v(k)), free = () => 2 * hw - (left ? 2.15 : 0.42) - (right ? 2.15 : 0.42) - STRIP.wide * stripsAt(t) >= roomFor(t);
+    if (!free() && strips[0] && !told('left')) left = false; if (!free() && strips[1] && !told('right')) right = false; if (!free() && !told('left')) left = false; if (!free() && !told('right')) right = false;
+  }
   return { left, right };
 }
 

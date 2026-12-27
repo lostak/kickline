@@ -85,11 +85,11 @@ try {
   for (const p of [A, B]) await k(p, () => { window.__blind = true; const s = window.__kickline.crew.session.street, step = s.step, f = (a) => a.map((q) => [q.x, q.z, q.colour || q.look.top]);
     s.step = function (...a) { step.apply(this, a); const n = this.snaps.findIndex((q) => q.t > this.play); if (!window.__see && n > 0 && this.snaps[n].t - this.snaps[n - 1].t < 700) window.__see = { c: f(this.cars), p: f(this.folk) }; }; });
   const F = await Promise.any([A, B].map((p) => p.waitForFunction(() => window.__see, null, { timeout: T, polling: 50 }).then(() => p))), H = F === A ? B : A;   // who follows, who runs it
-  const see = await k(F, () => { const S = window.__kickline.scene; S.people.lay(); return { ...window.__see, drawn: [S.traffic.body.count, S.people.mesh.count] }; });
+  const see = await k(F, () => { const S = window.__kickline.scene; S.people.lay(); return { ...window.__see, drawn: [S.traffic.body.count, S.people.mesh.count], ride: S.riding.length, bikes: window.__kickline.crew.session.street.cars.filter((c) => c.bike).length }; });
   for (const p of [A, B]) await k(p, () => { window.__blind = false; });
   const host = await k(H, () => ({ h: window.__h, c: window.__kickline.cars.cars.map((q) => q.colour), p: window.__kickline.folk.folk.map((q) => q.look.top) }));
   assert.ok(see.c.length >= 8 && see.c.length === host.c.length && see.p.length === host.p.length && see.p.length >= 6, `${see.c.length}/${host.c.length} cars, ${see.p.length}/${host.p.length} people`);
-  assert.deepEqual(see.drawn, [see.c.length, see.p.length]); assert.deepEqual(see.c.map((q) => q[2]), host.c, 'the same cars'); assert.deepEqual(see.p.map((q) => q[2]), host.p, 'the same people');
+  assert.deepEqual(see.drawn, [see.c.length - see.bikes, see.p.length + see.ride]); assert.ok(see.bikes > 0 && (see.ride === see.bikes || see.ride === 0), `${see.ride} riders on ${see.bikes} bikes`); assert.deepEqual(see.c.map((q) => q[2]), host.c, 'the same cars'); assert.deepEqual(see.p.map((q) => q[2]), host.p, 'the same people');
   const off = (q, i, key) => { let m = 1e9; for (let j = 1; j < host.h.length; j++) { const a = host.h[j - 1][key][i], b = host.h[j][key][i], ex = b[0] - a[0], ez = b[1] - a[1], l = ex * ex + ez * ez; if (l > 100) continue; const u = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * ex + (q[1] - a[1]) * ez) / l)) : 0; m = Math.min(m, Math.hypot(a[0] + ex * u - q[0], a[1] + ez * u - q[1])); } return m; };
   const co = see.c.map((q, i) => off(q, i, 'c')).sort((x, y) => x - y), po = see.p.map((q, i) => off(q, i, 'p')).sort((x, y) => x - y);
   assert.ok(co[Math.floor(co.length * 0.8)] < 1 && po[Math.floor(po.length * 0.8)] < 0.6, `cars off ${co.map((v) => v.toFixed(1))}, people off ${po.map((v) => v.toFixed(1))}`);

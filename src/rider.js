@@ -77,8 +77,8 @@ export const HAIR = {
 const COVER = { beanie: 0.0, cap: 0.01, crown: 0.02, helmet: -0.035 };
 const NOBACK = Array.from({ length: 6 }, (_, i) => [-0.02 - i * 0.002, 0, 0.004, 0.004]);        // tucked away in the skull
 // Every style has the same points in the same order, so one rider's hair can change shape where it stands (fuse.js)
-export function hairGeo(style = 'short', hat = null) {
-  const S = HAIR[style] || HAIR.short, long = S.long || 0, seg = 20, rows = [0, 0.02, 0.3, 0.6, 0.79, 0.9, 0.975], top = 0.128;
+export function hairGeo(style = 'short', hat = null, seg = 20) {
+  const S = HAIR[style] || HAIR.short, long = S.long || 0, rows = [0, 0.02, 0.3, 0.6, 0.79, 0.9, 0.975], top = 0.128;
   const at = (j, t, i) => {
     const a = (j / seg) * Math.PI * 2, r = a > Math.PI ? 2 * Math.PI - a : a, low = along(HAIRLINE, r) - long * Math.max(0, Math.min(1, (r - 1.05) / 0.5));
     const y = lerp(low, top, t); let out = S.out;

@@ -4,22 +4,26 @@
 // are made like the rider (rider.js): a face, one of three haircuts, bare or covered arms that bend at the elbow, and
 // some of them a cap or a backpack; all of it in the one shape, and the shader leaves out what somebody hasn't got.
 import * as THREE from '../vendor/three.module.min.js';
-import { SKULL, EYE, loft, ball, nose, smile, hairGeo, shoe } from './rider.js';
+import { SKULL, EYE, loft as round, ball, nose, smile, hairGeo, shoe } from './rider.js';
 import { afterSun, skin } from './sss.js';
-import { THIGH, SHIN, SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
+import { SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
+import { THIGH, SHIN, ANKLE, HIP, SHOULDER, ELBOW, WRIST, NECK } from './body.js';
+import { FIT } from './cyclists.js';
 
-const ANKLE = 0.07, HIP = THIGH + SHIN + 0.05, SHOULDER = 1.42;      // m, for somebody 1.75 tall
 // slots: whose colour a vertex takes; parts: what it hangs from
-const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8;
+const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8, HELMET = 9;
 const BODY = 0, THIGH_L = 1, THIGH_R = 2, SHIN_L = 3, SHIN_R = 4, ARM_L = 5, ARM_R = 6, FORE_L = 7, FORE_R = 8;
-export const ELBOW = 1.15;
+export { ELBOW };
 export const SIT = { hip: 1.52, up: 0.085 };      // somebody who sits: how far forward the thighs go; m from the seat up to the hip
 export const seatDrop = (scale) => (SIT.up - HIP) * scale;      // from the seat to where the feet would be if they stood in the same place
 // what somebody has, as one number for the shader: a haircut (0 short, 1 long, 2 tied back) and yes or no to the rest
-export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0);
+export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0) + (l.helmet ? 512 : 0);      // (64: an umbrella, 128: sits, 256: rides a bike)
 
-export const personGeometry = (low = false) => (low ? plainPerson() : shapedPerson());
-function shapedPerson() {
+export const personGeometry = (low = false, far = false) => (low ? plainPerson() : shapedPerson(far));
+// far: the same body for somebody further away than CLEAR, with half the faces and nothing too small to see from there
+export const CLEAR = 14;       // m
+function shapedPerson(far = false) {
+  const loft = far ? (rows, n, ends) => round(rows, Math.max(4, Math.round(n * 0.56)), ends) : round, hair = (k) => hairGeo(k, null, far ? 10 : 20);
   const pos = [], nor = [], tag = [], alt = [], alt2 = [], idx = [];
   // others: the same points in the other haircuts
   const add = (g, sl, pt, others = null) => {
@@ -35,11 +39,11 @@ function shapedPerson() {
     const k = s ? -1 : 1, x = 0.095 * k, ax = 0.196 * k, knee = HIP - THIGH;
     add(loft([[knee - 0.045, 0.045, 0.045], [knee - 0.02, 0.064, 0.064], [knee + 0.03, 0.068, 0.068], [knee + 0.2, 0.078, 0.08], [HIP - 0.06, 0.084, 0.092], [HIP + 0.02, 0.07, 0.08]], 9, { low: knee - 0.055 }).translate(x * 0.92, 0, 0), LEGS, THIGH_L + s);
     add(loft([[0.062, 0.05, 0.052], [0.066, 0.061, 0.064], [0.1, 0.064, 0.067], [0.14, 0.057, 0.06], [knee - 0.12, 0.06, 0.063], [knee, 0.066, 0.066], [knee + 0.035, 0.045, 0.045]], 9).translate(x, 0, 0), LEGS, SHIN_L + s);
-    add(shoe(8).translate(x, -0.016, 0.02), SHOE, SHIN_L + s);
+    add(shoe(far ? 5 : 8).translate(x, -0.016, 0.02), SHOE, SHIN_L + s);
     add(loft([[ELBOW - 0.035, 0.028, 0.028], [ELBOW - 0.01, 0.042, 0.042], [ELBOW + 0.08, 0.046, 0.048], [SHOULDER - 0.06, 0.053, 0.058], [SHOULDER - 0.01, 0.052, 0.056], [SHOULDER + 0.018, 0.036, 0.04]], 8, { high: SHOULDER + 0.03 }).translate(ax, 0, 0), TOP, ARM_L + s);
     add(loft([[0.888, 0.026, 0.028], [0.89, 0.03, 0.032], [0.97, 0.034, 0.036], [ELBOW - 0.06, 0.04, 0.042], [ELBOW, 0.042, 0.042], [ELBOW + 0.03, 0.026, 0.026]], 8).translate(ax, 0, 0), SLEEVE, FORE_L + s);
     add(loft([[0.79, 0.009, 0.016, -0.012 * k, 0.012], [0.82, 0.014, 0.03, -0.006 * k, 0.008], [0.86, 0.016, 0.034, 0, 0.004], [0.9, 0.017, 0.024]], 6, { low: 0.782 }).translate(ax, 0, 0), SKIN, FORE_L + s);
-    add(loft([[0.815, 0.007, 0.007, -0.004 * k, 0.05], [0.84, 0.0095, 0.0095, 0, 0.044], [0.87, 0.011, 0.011, 0, 0.026]], 5, { low: 0.808 }).translate(ax, 0, 0), SKIN, FORE_L + s);
+    if (far) continue; add(loft([[0.815, 0.007, 0.007, -0.004 * k, 0.05], [0.84, 0.0095, 0.0095, 0, 0.044], [0.87, 0.011, 0.011, 0, 0.026]], 5, { low: 0.808 }).translate(ax, 0, 0), SKIN, FORE_L + s);
     add(head(ball(-0.008, -0.008, 0.098 * k, 0.018, 0.029, 0.01, 5, 3)), SKIN, BODY);
     add(head(ball(EYE.x - 0.002, EYE.y, EYE.z * k, 0.006, 0.0095, 0.0125, 5, 3)), INK, BODY);
     add(head(ball(0.103, 0.033, 0.043 * k, 0.008, 0.0045, 0.022, 5, 2)), HAIR, BODY);
@@ -47,10 +51,11 @@ function shapedPerson() {
   add(loft([[0.785, 0.08, 0.07], [0.81, 0.14, 0.105], [0.88, 0.162, 0.115], [0.94, 0.155, 0.11]], 10, { low: 0.775 }), LEGS, BODY);
   add(loft([[0.888, 0.158, 0.112], [0.892, 0.17, 0.122], [0.98, 0.164, 0.118], [1.1, 0.156, 0.11], [1.25, 0.176, 0.12], [1.36, 0.192, 0.115], [1.42, 0.186, 0.103], [1.455, 0.142, 0.086], [1.485, 0.085, 0.068], [1.507, 0.056, 0.056]], 12), TOP, BODY);
   add(loft([[1.46, 0.05, 0.05], [1.56, 0.046, 0.05, 0, 0.006]], 8), SKIN, BODY);
-  add(head(loft(SKULL, 10, { low: -0.131, high: 0.133 })), SKIN, BODY); add(head(nose()), SKIN, BODY); add(head(smile()), INK, BODY);
-  add(head(hairGeo('short')), HAIR, BODY, [head(hairGeo('long')), head(hairGeo('tail'))]);
+  add(head(loft(SKULL, 10, { low: -0.131, high: 0.133 })), SKIN, BODY); if (!far) { add(head(nose()), SKIN, BODY); add(head(smile()), INK, BODY); }
+  add(head(hair('short')), HAIR, BODY, [head(hair('long')), head(hair('tail'))]);
   add(head(loft([[0.034, 0.126, 0.114], [0.08, 0.125, 0.113, -0.002], [0.115, 0.104, 0.095, -0.006], [0.14, 0.066, 0.06, -0.008]], 10, { high: 0.152 }).rotateZ(0.08)), CAP, BODY);
   add(head(loft([[0.041, 0.07, 0.085, 0.13], [0.048, 0.07, 0.085, 0.13]], 10).rotateZ(-0.05)), CAP, BODY);
+  add(head(loft([[0.03, 0.134, 0.118, -0.004], [0.036, 0.146, 0.128, -0.004], [0.08, 0.148, 0.128, -0.006], [0.125, 0.128, 0.108, -0.012], [0.16, 0.09, 0.074, -0.018], [0.176, 0.04, 0.034, -0.02]], 10, { high: 0.179 }).rotateZ(0.05)), HELMET, BODY);
   add(loft([[1.0, 0.11, 0.05, 0, -0.16], [1.03, 0.135, 0.075, 0, -0.165], [1.2, 0.138, 0.078, 0, -0.165], [1.36, 0.12, 0.06, 0, -0.15], [1.41, 0.07, 0.035, 0, -0.13]], 10), BAG, BODY);
   const g = new THREE.BufferGeometry(); g.setIndex(idx);
   for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aTag', tag, 2], ['aAlt', alt, 3], ['aAlt2', alt2, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
@@ -84,7 +89,11 @@ function plainPerson(low = true) {
   return g;
 }
 
-const f = (x) => x.toFixed(4);
+const f = (x) => x.toFixed(4), yz = ([z, y]) => `vec2(${f(y)}, ${f(z)})`;
+const NUMBERS = {
+  LEAN0: f(FIT.down.lean), LEAN1: f(FIT.lean), HIP0: yz(FIT.down.hip), HIP1: yz(FIT.hip), NECK: f(NECK), HIP: f(HIP), TRUNK: f(SHOULDER - HIP), GRIP: yz(FIT.grip), WIDE: f(FIT.grip[2] - 0.196), SHOULDER: f(SHOULDER), WRIST: f(WRIST), ARM: f(SHOULDER - WRIST), UPPER: f(SHOULDER - ELBOW), FORE: f(ELBOW - WRIST),
+  ELBOW: f(ELBOW), BOTTOM: yz(FIT.bottom), CRANK: f(FIT.crank), FOOT: yz(FIT.foot), DOWN: yz(FIT.down.foot), THIGH: f(THIGH), CALF: f(HIP - THIGH - ANKLE), OUT: f(FIT.down.out), ANKLE: f(ANKLE), KNEE: f(HIP - THIGH),
+};
 export const HEAD = `
 attribute vec2 aTag; attribute vec4 aWalk; attribute vec3 aSkin, aTop, aLegs, aHair;
 varying vec3 vWear; varying float vBare;
@@ -92,7 +101,31 @@ varying vec3 vWear; varying float vBare;
 #define aPart aTag.y
 bool has(float bit) { return mod(floor(aWalk.w / bit), 2.0) > 0.5; }
 vec2 spin(vec2 q, float a) { float c = cos(a), s = sin(a); return vec2(q.x * c + q.y * s, q.y * c - q.x * s); }   // (y, z), a > 0 swings the bottom forward
+// two joints that put the end of a limb at t = (y, z) of where it hangs: how far each swings forward (cyclists.js reach)
+vec2 bend(vec2 t, float a, float b, float knee) {
+  float d = clamp(length(t), abs(a - b) + 0.002, a + b - 0.002);
+  return vec2(atan(t.y, -t.x) + knee * acos((a * a + d * d - b * b) / (2.0 * a * d)), 3.14159265 - acos((a * a + b * b - d * d) / (2.0 * a * b)));
+}
+void turn(inout vec3 q, inout vec3 m, vec2 from, float a, vec2 to) { q.yz = spin(q.yz - from, a) + to; m.yz = spin(m.yz, a); }
+// On a bike (cyclists.js seat): aWalk.x how far the pedals are round, y: 1 riding, 0 waiting with a foot down, z: 1 the left one
+void rides(inout vec3 q, inout vec3 m) {
+  float on = aWalk.y, lean = mix(%LEAN0%, %LEAN1%, on), right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, side = 1.0 - 2.0 * right; vec2 hip = mix(%HIP0%, %HIP1%, on);
+  if (aPart < 0.5) { turn(q, m, vec2(%NECK%, 0.0), 0.8 * lean * smoothstep(%NECK% - 0.03, %NECK% + 0.06, q.y), vec2(%NECK%, 0.0)); turn(q, m, vec2(%HIP%, 0.0), -lean, hip); return; }
+  if (aPart > 4.5) {
+    vec2 hangs = hip + %TRUNK% * vec2(cos(lean), sin(lean)), to = %GRIP% - hangs; q.x += side * %WIDE% * smoothstep(%SHOULDER%, %WRIST%, q.y);
+#ifdef PLAIN
+    q.y = %SHOULDER% + (q.y - %SHOULDER%) * length(to) / %ARM%; turn(q, m, vec2(%SHOULDER%, 0.0), atan(to.y, -to.x), hangs); return;
+#endif
+    vec2 arm = bend(to, %UPPER%, %FORE%, -1.0); if (aPart > 6.5) turn(q, m, vec2(%ELBOW%, 0.0), arm.y, vec2(%ELBOW%, 0.0)); turn(q, m, vec2(%SHOULDER%, 0.0), arm.x, hangs); return;
+  }
+  float a = aWalk.x + right * 3.14159265, down = (1.0 - on) * (abs(right + aWalk.z - 1.0) < 0.5 ? 1.0 : 0.0);
+  vec2 foot = mix(%BOTTOM% + %CRANK% * vec2(cos(a), sin(a)) + %FOOT%, %DOWN%, down), leg = bend(foot - hip, %THIGH%, %CALF%, 1.0); q.x += side * %OUT% * down * (1.0 - q.y / %HIP%);
+  if (aSlot > 3.5 && aSlot < 4.5) turn(q, m, vec2(%ANKLE%, 0.0), leg.y - leg.x, vec2(%ANKLE%, 0.0));      // the foot stays flat
+  if (aPart > 2.5) turn(q, m, vec2(%KNEE%, 0.0), -leg.y, vec2(%KNEE%, 0.0));
+  turn(q, m, vec2(%HIP%, 0.0), leg.x, hip);
+}
 void limbs(inout vec3 q, inout vec3 m) {
+  if (has(256.0)) { rides(q, m); return; }
   if (aPart < 0.5) return;
   float right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, sits = has(128.0) ? 1.0 : 0.0, held = right > 0.5 && has(64.0) ? 1.0 : 0.0, ph = aWalk.x + right * 3.14159265, amp = aWalk.y;
   if (aPart > 6.5) { float e = 0.16 + amp * (0.22 + 0.24 * max(0.0, -sin(ph))) + aWalk.z * 0.5; e = mix(mix(e, 0.95, sits * (1.0 - aWalk.z)), 1.9, held); q.yz = spin(q.yz - vec2(${f(ELBOW)}, 0.0), e) + vec2(${f(ELBOW)}, 0.0); m.yz = spin(m.yz, e); }   // the elbow, most as the hand comes forward
@@ -110,17 +143,18 @@ void limbs(inout vec3 q, inout vec3 m) {
   if (aPart > 2.5) { q.yz = spin(q.yz - vec2(${f(HIP - THIGH)}, 0.0), -knee) + vec2(${f(HIP - THIGH)}, 0.0); m.yz = spin(m.yz, -knee); }
   q.yz = spin(q.yz - vec2(${f(HIP)}, 0.0), hip) + vec2(${f(HIP)}, 0.0); m.yz = spin(m.yz, hip);
 }
-`;
+`.replace(/%(\w+)%/g, (_, k) => NUMBERS[k]);
 
 // Medium and High: the haircut, and what somebody hasn't got gone to a point inside them
 const SHAPED = `
 void shaped(inout vec3 q) {
   if (aSlot > 2.5 && aSlot < 3.5) { float cut = mod(aWalk.w, 4.0); q = cut < 0.5 ? q : cut < 1.5 ? aAlt : aAlt2; }
-  if ((aSlot > 6.5 && aSlot < 7.5 && !has(8.0)) || (aSlot > 7.5 && !has(16.0))) q = vec3(0.0, 1.3, 0.0);
+  if ((aSlot > 6.5 && aSlot < 7.5 && !has(8.0)) || (aSlot > 7.5 && aSlot < 8.5 && !has(16.0)) || (aSlot > 8.5 && !has(512.0))) q = vec3(0.0, 1.3, 0.0);
 }
 vec3 worn() {
   if (aSlot < 0.5) return aSkin; if (aSlot < 1.5) return aTop; if (aSlot < 2.5) return aLegs; if (aSlot < 3.5) return aHair;
   if (aSlot < 4.5) return has(32.0) ? vec3(0.72) : vec3(0.05); if (aSlot < 5.5) return vec3(0.02);
+  if (aSlot > 8.5) return has(32.0) ? vec3(0.62) : aTop * 0.5 + 0.02;
   if (aSlot < 6.5) return has(4.0) ? aTop : aSkin; return aSlot < 7.5 ? aLegs * 1.25 + 0.02 : mix(aLegs, aTop, 0.3);
 }
 `;
@@ -139,46 +173,53 @@ const VIEW = new THREE.Matrix4(), OUT = new THREE.Matrix4(), EDGES = new THREE.F
 export class PeopleView {
   constructor({ max, low = false }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'people';
-    const g = personGeometry(low), inst = (n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
-    this.walk = inst(4); g.setAttribute('aWalk', this.walk);
-    this.wear = {}; for (const [k, a] of [['skin', 'aSkin'], ['top', 'aTop'], ['legs', 'aLegs'], ['hair', 'aHair']]) { this.wear[k] = inst(3); g.setAttribute(a, this.wear[k]); }
+    const inst = (n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + HEAD + (low ? '' : 'attribute vec3 aAlt, aAlt2;' + SHAPED))
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + (low ? '\n#define PLAIN' : '') + HEAD + (low ? '' : 'attribute vec3 aAlt, aAlt2;' + SHAPED))
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vBare = aSlot < 0.5 ? 1.0 : 0.0; vWear = ' + (low ? 'aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);' : 'worn();'))
         .replace('#include <begin_vertex>', 'vec3 transformed = walked;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; varying float vBare;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;')
         .replace('#include <lights_fragment_begin>', afterSun(skin('vBare')));
     };
     mat.customProgramCacheKey = () => (low ? 'people' : 'people shaped');
-    this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.count = 0;
+    // everybody of one shape: { mesh, walk, wear, who }. The view itself is that for those near you, `far` for the rest (not on Low, where all are plain)
+    const make = (o, g) => {
+      o.walk = inst(4); g.setAttribute('aWalk', o.walk); o.wear = {}; for (const [k, a] of [['skin', 'aSkin'], ['top', 'aTop'], ['legs', 'aLegs'], ['hair', 'aHair']]) { o.wear[k] = inst(3); g.setAttribute(a, o.wear[k]); }
+      o.mesh = new THREE.InstancedMesh(g, mat, max); o.mesh.frustumCulled = false; o.mesh.receiveShadow = true; o.mesh.count = 0; o.who = []; return o;
+    };
+    make(this, personGeometry(low)); this.far = low ? null : make({}, personGeometry(false, true));
     const N = 32, px = new Uint8Array(N * N * 4); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const r = Math.hypot(i + 0.5 - N / 2, j + 0.5 - N / 2) / (N / 2), v = Math.round(255 * 0.5 * Math.max(0, 1 - r) ** 1.2), o = (j * N + i) * 4; px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
     const tex = new THREE.DataTexture(px, N, N); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), max);
     this.shade.frustumCulled = false; this.shade.renderOrder = 4; this.shade.count = 0;
-    for (const m of [this.mesh, this.shade]) m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.root.add(this.mesh, this.shade); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.who = []; this.feet = [];
+    const all = [this.mesh, this.shade]; if (this.far) all.push(this.far.mesh); for (const m of all) m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.root.add(...all); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.eye = new THREE.Vector3(); this.feet = [];
   }
   // from: where it is seen from. Somebody far off gets the ground under their feet looked up every HOP metres, not every frame
   update(folk, height, from = null, rain = 0) {
     this.wet = rain > 0.1; if (this.wet && !this.brolly) this.addBrollies(); this.folk = folk; const n = Math.min(this.max, folk.length); for (let i = 0; i < n; i++) this.ground(i, folk[i], height, from); this.feet.length = n; if (!this.seen) this.lay();
   }
   /** Before each frame: only who is in the picture is drawn (a body is two thousand triangles), and not behind a house. A little more than that: the rest of a step, a hat, a long shadow's start */
-  cull(camera, houses = null) { this.seen = true; if (this.folk) { VIEW.multiplyMatrices(camera.projectionMatrix, OUT.copy(camera.matrixWorld).invert()); this.lay(EDGES.setFromProjectionMatrix(VIEW), houses); } }
-  lay(edges = null, houses = null) {
-    const { m, c, folk } = this; let up = 0, n = 0, dressed = false;
+  cull(camera, houses = null) { this.seen = true; if (this.folk) { VIEW.multiplyMatrices(camera.projectionMatrix, OUT.copy(camera.matrixWorld).invert()); this.lay(EDGES.setFromProjectionMatrix(VIEW), houses, this.eye.setFromMatrixPosition(camera.matrixWorld)); } }
+  lay(edges = null, houses = null, eye = null) {
+    const { m, c, folk, far } = this, sets = far ? [this, far] : [this]; let up = 0, all = 0; for (const o of sets) { o.n = 0; o.dressed = false; }
     for (let k = 0; k < this.feet.length; k++) {
-      const w = folk[k], s = w.scale, y = this.feet[k].y, bob = 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
-      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND) || (houses && houses.hides(w.x - 0.8, y + 2.6, w.z - 0.8, w.x + 0.8, w.z + 0.8))) continue; } const i = n++;
+      const w = folk[k], s = w.scale * (w.rides ? w.grow : 1), y = this.feet[k].y, bob = w.rides ? 0 : 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
+      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND) || (houses && houses.hides(w.x - 0.8, y + 2.6, w.z - 0.8, w.x + 0.8, w.z + 0.8))) continue; }
+      const o = far && eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 > CLEAR * CLEAR ? far : this, i = o.n++;
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
-      this.mesh.setMatrixAt(i, m);
-      const own = this.wet && !w.sit && !w.play && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
-      m.set(0.75, 0, 0, w.x, 0, 1, 0, (w.sit ? w.foot : y) + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(i, m);
-      this.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0) + (w.sit ? 128 : 0));
-      if (this.who[i] !== w) { this.who[i] = w; dressed = true; for (const q in this.wear) { c.setStyle(w.look[q]); this.wear[q].setXYZ(i, c.r, c.g, c.b); } }
+      // (on a bike: as the bike stands, on a hill too)
+      if (w.rides) { const u = w.rise, h = Math.sqrt(1 - u * u); m.set(w.dz * s, -w.dx * u * s, w.dx * h * s, w.x, 0, h * s, u * s, y, -w.dx * s, -w.dz * u * s, w.dz * h * s, w.z, 0, 0, 0, 1); }
+      o.mesh.setMatrixAt(i, m);
+      const own = this.wet && !w.sit && !w.play && !w.rides && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
+      if (w.rides) m.set(w.dz * 0.6 * s, 0, w.dx * w.grow * 1.9, w.x, 0, 1, w.rise * 1.9, y + 0.025, -w.dx * 0.6 * s, 0, w.dz * w.grow * 1.9, w.z, 0, 0, 0, 1);
+      else m.set(0.75, 0, 0, w.x, 0, 1, 0, (w.sit ? w.foot : y) + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(all++, m);
+      o.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0) + (w.sit ? 128 : 0) + (w.rides ? 256 : 0));
+      if (o.who[i] !== w) { o.who[i] = w; o.dressed = true; for (const q in o.wear) { c.setStyle(w.look[q]); o.wear[q].setXYZ(i, c.r, c.g, c.b); } }
     }
-    this.mesh.count = this.shade.count = n; this.mesh.visible = this.shade.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = this.shade.instanceMatrix.needsUpdate = this.walk.needsUpdate = n > 0;
-    if (dressed) for (const q in this.wear) this.wear[q].needsUpdate = true;
+    for (const { mesh, walk, wear, n, dressed } of sets) { mesh.count = n; mesh.visible = n > 0; if (n) mesh.instanceMatrix.needsUpdate = walk.needsUpdate = true; if (dressed) for (const q in wear) wear[q].needsUpdate = true; }
+    this.shade.count = all; this.shade.visible = all > 0; if (all) this.shade.instanceMatrix.needsUpdate = true;
     if (this.brolly) { this.brolly.count = up; this.brolly.visible = up > 0; if (up) this.brolly.instanceMatrix.needsUpdate = this.brolly.instanceColor.needsUpdate = true; }
   }
   // basketballs (hangout.js): made when there is a court near, shown when their program is ready
@@ -194,6 +235,7 @@ export class PeopleView {
   }
   ground(i, w, height, from) {
     const l = this.feet[i] || (this.feet[i] = { w: null, x: 0, z: 0, y: 0 });
+    if (w.rides) { l.w = null; return (l.y = w.y); }
     if (w.sit || w.play) { l.w = null; return (l.y = w.sit ? w.y + seatDrop(w.scale) : w.y); }      // (hangout.js knows)
     if (from && l.w === w && (w.x - from.x) ** 2 + (w.z - from.z) ** 2 > FAR * FAR && Math.abs(w.x - l.x) + Math.abs(w.z - l.z) < HOP) return l.y;
     l.w = w; l.x = w.x; l.z = w.z; return (l.y = height(w.x, w.z));
