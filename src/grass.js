@@ -8,6 +8,7 @@ import { rng } from './daily.js';
 import { classify } from './canopy.js';
 import { corners as outline } from './dressing.js';
 import { NOISE2, withNoise } from './noise.js';
+import { DAYLIT_GLSL } from './daylit.js';
 import { afterSun, lightThrough } from './sss.js';
 import { plainShadows } from './penumbra.js';
 
@@ -117,8 +118,7 @@ const bladeShader = (v) => `attribute vec4 aRoot; attribute vec2 aAt; varying ve
 uniform sampler2D uTall; uniform vec2 uTallR;
 #endif
 #ifdef G_PHOTO
-uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;
-#endif
+uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;${DAYLIT_GLSL}#endif
 #ifdef G_SHADE
 uniform sampler2D uKAO; uniform vec3 uKAOr; uniform float uKSun;
 #endif
@@ -143,7 +143,7 @@ ${NOISE2}
     float wide = ${GRASS.WIDE} * min(${GRASS.MAX_WIDE.toFixed(1)}, inversesqrt(max(stand, 0.02))) * (up < 0.1 ? 1.0 : 0.8) * step(0.0001, grow);
     transformed = vec3(gp.x + c * side * wide + lean.x * tall * up * up, gh - 0.012 + tall * up * (1.0 - 0.18 * dot(lean, lean) * up), gp.y + s * side * wide + lean.y * tall * up * up);
     #ifdef G_PHOTO
-      vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl));
+      vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; gc = kDaylit(gc); float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl));
     #else
       vec3 gc = mix(vec3(0.115, 0.215, 0.050), vec3(0.165, 0.265, 0.070), 0.55 * gn + 0.45 * big);
     #endif

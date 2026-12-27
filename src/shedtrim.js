@@ -18,7 +18,7 @@ export const SHED = {
 };
 // the firm's color: band, side door and the edge of the canopy
 export const FIRMS = [[0.11, 0.21, 0.42], [0.45, 0.10, 0.08], [0.10, 0.30, 0.20], [0.55, 0.30, 0.05], [0.16, 0.17, 0.19], [0.62, 0.60, 0.54], [0.08, 0.33, 0.38]];
-const STEEL = [0.42, 0.43, 0.44], DARK = [0.07, 0.075, 0.08], YELLOW = [0.72, 0.52, 0.03];
+const STEEL = [0.42, 0.43, 0.44], DARK = [0.07, 0.075, 0.08], YELLOW = [0.72, 0.52, 0.03], UNDER = [0.66, 0.66, 0.64];      // (UNDER: sheet metal painted light; only light from the ground gets there, so a dark one was a black hole)
 // how high above its foot the bottom of the strip of windows is, and the top of a gate (as facade.js draws them)
 export const windowFoot = (plan) => (plan.floors - 1) * plan.floor + plan.floor * 0.72 - opening(ROW.industrial, 3, plan.floor).hh;
 export const gateSize = (bay, floor) => ({ half: Math.min(bay * 0.42, 1.7), top: 2 * Math.min(floor * 0.45, 1.7) });
@@ -42,7 +42,7 @@ export function shedTrim(T, plan, look, b, { ground = 0, roof = ground + b.h, li
     for (let i = 0; i < cells.length; i++) if (gate(cells[i]) && whole(cells[i])) {
       let j = i; while (j + 1 < cells.length && gate(cells[j + 1]) && whole(cells[j + 1])) j++;
       const s0 = Math.max(0.05, mid(cells[i]) - G.half - 0.3), s1 = Math.min(l - 0.05, mid(cells[j]) + G.half + 0.3), y = G.top + S.canopy.over, C = S.canopy;
-      quad(T, [P(s0, y, 0), P(s0, y, C.out), P(s1, y, C.out), P(s1, y, 0)], [0, -1, 0], DARK); quad(T, [P(s0, y + C.thick + 0.12, 0), P(s1, y + C.thick + 0.12, 0), P(s1, y + C.thick, C.out), P(s0, y + C.thick, C.out)], [0, 1, 0], STEEL);
+      quad(T, [P(s0, y, 0), P(s0, y, C.out), P(s1, y, C.out), P(s1, y, 0)], [0, -1, 0], UNDER); quad(T, [P(s0, y + C.thick + 0.12, 0), P(s1, y + C.thick + 0.12, 0), P(s1, y + C.thick, C.out), P(s0, y + C.thick, C.out)], [0, 1, 0], STEEL);
       face(s0, s1, y, y + C.thick, C.out, firm); for (const [s, k] of [[s0, -1], [s1, 1]]) quad(T, [P(s, y, 0), P(s, y, C.out), P(s, y + C.thick, C.out), P(s, y + C.thick + 0.12, 0)], [tx * k, 0, tz * k], firm);
       for (let k = i; k <= j; k++) { did.gates.push([at, mid(cells[k])]); for (const e of [-1, 1]) { const s = mid(cells[k]) + e * (G.half + S.guard.half + 0.01); if (s > S.guard.half && s < l - S.guard.half) box(s - S.guard.half, s + S.guard.half, 0, S.guard.h, S.guard.out, YELLOW); } }
       i = j;

@@ -89,3 +89,19 @@ test('where the map cuts a street in two, curb and sidewalk run on: straight, ro
   // a street that comes in there is a crossing as ever: no slab across its roadway
   const st = lay(way(1, [[-90, 0], [0, 0]]), way(2, [[0, 0], [90, 0]]), way(3, [[0, 0], [0, 80]], { name: 'Oak' })); for (let x = -3; x <= 3; x += 0.5) assert.ok(!slab(st, x, hw + 1.1));
 });
+
+test('opposite a side street the sidewalk runs on: the same width, wider on one side, and whichever way each piece is drawn', () => {
+  const frame = makeFrame(40, -105), way = (id, pts, tags = {}) => ({ type: 'way', id, tags: { highway: 'residential', name: 'Elm', ...tags }, geometry: pts.map(([x, z]) => { const g = frame.toGeo(x, z); return { lat: g.lat, lon: g.lon }; }) });
+  const lay = (...ways) => buildStreets({ around: ways, frame, radius: 200 }), hw = 3.5, pip = (x, z, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i].z > z) !== (p[j].z > z) && x < (p[j].x - p[i].x) * (z - p[i].z) / (p[j].z - p[i].z) + p[i].x) c = !c; return c; };
+  const at = (st, x, z) => st.solids.find((q) => /sidewalk|slope|ramp|flare/.test(q.kind) && pip(x, z, q.pts)), dir = (P) => [P, [...P].reverse()], lanes = (n) => ({ lanes: String(n) });
+  for (const A of dir([[-90, 0], [0, 0]])) for (const B of dir([[0, 0], [90, 0]])) for (const C of dir([[0, 0], [0, 80]])) for (const oak of [2, 4]) {
+    const st = lay(way(1, A), way(2, B), way(3, C, { name: 'Oak', ...lanes(oak) })); for (let x = -30.3; x < 31; x += 0.5) for (const o of [0.2, 1.1, 2]) assert.ok(at(st, x, -(hw + o)), `a gap opposite Oak at ${x.toFixed(1)}, ${o} m in`);
+    for (let x = -2.5; x <= 2.5; x += 0.5) for (const o of [0.3, 1.1, 2]) assert.ok(!at(st, x, hw + o), 'and none across its roadway');
+  }
+  // one side wider: no gap, no hole behind, and the curb runs out at an angle
+  for (const C of [null, [[0, 0], [0, 80]]]) {
+    const st = lay(way(1, [[-90, 0], [0, 0]], { width: '7' }), way(2, [[0, 0], [90, 0]], { width: '10', name: 'Elm Row' }), ...(C ? [way(3, C, { name: 'Oak' })] : [])), [n, w] = [1, 2].map((id) => st.roads.find((r) => r.id === id).hw), step = w - n; assert.ok(step > 1 && step < 2.2, `${n} to ${w}`);
+    for (let x = -12.3; x < 13; x += 0.25) { const c = x < 0 ? n : n + step * Math.min(1, x / 4); for (const o of [0.15, 1.1, 1.9]) assert.ok(at(st, x, -(c + o)), `wider: a gap at ${x.toFixed(2)}, ${o} m in`); }
+    for (let x = 0.4; x < 4; x += 0.4) assert.ok(!at(st, x, -(n + step * (x / 4) - 0.2)), `the roadway is free at ${x.toFixed(1)}`);
+  }
+});

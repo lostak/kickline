@@ -1,6 +1,6 @@
 // Draws the street spots (pocketspots.js): every block, bank, bench and planter of one in one mesh, one material
 // for them all, the surface (pavers, brick, planks, ply, poured concrete, paint) picked per triangle in the shader.
-import { NOISE2, withNoise } from './noise.js';
+import { NOISE2, GRIT, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 
@@ -74,7 +74,7 @@ export function spotGeometry(spots) {
   return { pos, nor, col, pat };
 }
 
-const GLSL = NOISE2 + `
+const GLSL = NOISE2 + GRIT + `
 // fw: metres to a pixel. Joints and boards fade to their average before they get thinner than one, so nothing shimmers
 vec3 sSurf(vec3 c, float pat, vec3 wp, vec3 wn) {
   bool flat_ = abs(wn.y) > 0.6;
@@ -84,7 +84,7 @@ vec3 sSurf(vec3 c, float pat, vec3 wp, vec3 wn) {
   c *= 0.86 + 0.26 * m;
   if (pat < 0.5) {                                       // poured: a joint every 2 m, specks up close
     vec2 e = abs(fract(p / 2.0) - 0.5) * 2.0; float j = flat_ ? smoothstep(0.985, 0.994, max(e.x, e.y)) * clamp(0.012 / fw, 0.0, 1.0) : 0.0;
-    c *= 1.0 - 0.35 * j; c *= 1.0 - 0.14 * step(0.95, kH(floor(p * 45.0))) * clamp(0.02 / fw, 0.0, 1.0);
+    c *= 1.0 - 0.35 * j; vec2 sp = kGrain(p * 45.0); c *= 1.0 - 0.2 * step(0.9, sp.x) * sp.y * kFew(45.0, fw);
   } else if (pat < 1.5) {                                // bricks: 22 x 7 cm in a wall, 20 x 10 flat
     vec2 z = flat_ ? vec2(0.2, 0.1) : vec2(0.225, 0.075), q = p / z; q.x += 0.5 * mod(floor(q.y), 2.0);
     vec2 f = abs(fract(q) - 0.5) * z; float near = clamp(0.03 / fw - 0.4, 0.0, 1.0);
@@ -99,7 +99,7 @@ vec3 sSurf(vec3 c, float pat, vec3 wp, vec3 wn) {
     float w = smoothstep(0.52, 0.74, kN(p * vec2(3.0, 9.0)) * 0.6 + kN(p * 1.3) * 0.4); c = mix(c, vec3(0.62, 0.6, 0.57), w * 0.8);
   } else if (pat < 4.5) {                                // leaves
     c *= 0.72 + 0.62 * mix(0.5, kN(p * 17.0), clamp(0.05 / fw - 0.2, 0.0, 1.0));
-  } else c *= 0.84 + 0.32 * mix(0.5, kH(floor(p * 60.0)), clamp(0.02 / fw, 0.0, 1.0));   // tarmac, soil
+  } else c *= 0.84 + 0.32 * kGrit(p, 60.0, fw);   // tarmac, soil
   return c;
 }
 `;

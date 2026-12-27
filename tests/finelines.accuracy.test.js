@@ -31,9 +31,16 @@ test('grit has the contrast that the mean of the grains in a pixel has: all of i
   for (const m of [2, 3, 5]) { let sum = 0, one = 0; for (let k = 0; k < 4000; k++) { let a = 0; for (let i = 0; i < m * m; i++) a += R() - 0.5; sum += (a / (m * m)) ** 2; one += (R() - 0.5) ** 2; } const real = Math.sqrt(sum / one), got = few(55, m / 55); assert.ok(Math.abs(got - real) < 0.15, `${m} grains across: ${got.toFixed(2)} for ${real.toFixed(2)}`); }
 });
 
-test('no surface draws fine grit without asking how wide a pixel is', () => {
-  let n = 0; for (const f of readdirSync(new URL('../src/', import.meta.url)).filter((q) => q.endsWith('.js'))) for (const [i, line] of read(f).split('\n').entries()) for (const m of line.matchAll(/kH\(floor\(\w+ \* (\d+)\.0\)/g)) { n++; if (+m[1] > 20) assert.match(read(f).split('\n').slice(i, i + 6).join('\n'), /near|fw|kPx|kFew/, `${f}: ${line.trim().slice(0, 120)}`); }
-  assert.ok(n > 2); assert.match(render, /NOISE_GLSL = NOISE2 \+ GRIT/); assert.ok(!/smoothstep\(0\.003, 0\.011/.test(render));
+test('no surface draws fine grit as squares, nor without asking how wide a pixel is', () => {
+  let n = 0; for (const f of readdirSync(new URL('../src/', import.meta.url)).filter((q) => q.endsWith('.js'))) { const src = read(f), lines = src.split('\n');
+    for (const m of src.matchAll(/kH\(floor\(\w+ \* (\w+)(\.\d+)?\)/g)) assert.ok(+m[1] < 20, `${f}: square grains, ${m[0]}`);
+    for (const [i, line] of lines.entries()) if (f !== 'noise.js' && /kGrain\(|kGrit\(/.test(line)) { n++; assert.match(lines.slice(i, i + 6).join('\n'), /near|fine|fw|kPx|kFew|kWide\(|\bpx\b/, `${f}: ${line.trim().slice(0, 120)}`); } }
+  assert.ok(n > 6, `${n} surfaces with grit`); assert.match(render, /NOISE_GLSL = NOISE2 \+ GRIT/); assert.ok(!/smoothstep\(0\.003, 0\.011/.test(render));
+});
+
+test('beside a grain grit leaves the color alone, and on average it makes nothing darker or lighter', () => {
+  const [, mid, back, k] = GRIT.match(/float kGrit\(vec2 p, float n, float w\) \{ vec2 g = kGrain\(p \* n\); return ([\d.]+) \+ \(g\.x - ([\d.]+)\) \* g\.y \* ([\d.]+) \* kFew\(n, w\); \}/) || []; assert.equal(+mid, 0.5); assert.equal(+back, 0.5); assert.ok(+k <= 2);
+  const px = noisePixels(); let sum = 0; for (let i = 0; i < 65536; i++) sum += px[i * 2] / 255; assert.ok(Math.abs(sum / 65536 - 0.5) < 0.02, `mean shade of the grains ${(sum / 65536).toFixed(3)}`);
 });
 
 test('a pit in the concrete is round and whole: never the square of its cell, and each lies somewhere else in it', () => {

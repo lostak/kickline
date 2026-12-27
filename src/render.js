@@ -47,7 +47,7 @@ import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky } from './sun.js';
-import { buildingLook, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { buildingLook, glassTower, aloft, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -71,6 +71,8 @@ import { afterSun, lightThrough, skin } from './sss.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
 import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
+import { AIR, CITY_AIR, FLOOD, RIM as LINE, airLamps, floodQuads, rimQuads, peakSides } from './skyline.js';
+import { skyLights } from './skylights.js';
 import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
@@ -78,11 +80,12 @@ import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL, curbGLSL } from './curbstone.js';
 import { grain } from './localpave.js';
 import { yardGLSL } from './yard.js';
+import { DAYLIT_GLSL } from './daylit.js';
 import { InView } from './inview.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
-import { newTrim, parapetOf, crownEdge, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, tri, parapetOf, crownEdge, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -574,8 +577,8 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
     prev(sh, r);
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
-      { vec3 c0 = diffuseColor.rgb;
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 c0 = kDaylit(diffuseColor.rgb);
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
         // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
@@ -919,12 +922,12 @@ export class Scene3D {
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
-    this.skyline = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
     this.isCity = !level.geo; this.byHand = !level.geo || !!level.made; this.climate = level.geo ? level.geo.climate : 'city'; this.tankTown = !!level.geo && isTankTown(level.lat, level.lon);
-    this.clearAir = (level.geo && level.made && level.geo.clear) || 1; this.setMood(!this.byHand ? 'day' : (this.settings.cityMood || 'dusk'));
+    this.clearAir = this.isCity ? CITY_AIR : (level.made && level.geo.clear) || 1; this.setMood(!this.byHand ? 'day' : (this.settings.cityMood || 'dusk'));
     if (level.geo) {
       this.ao = openGround(level.world.size); this.shade = null; this.crowned = []; this.shadeDue = true;
       this.buildGeoGround(level.geo); this.buildPlaza();
@@ -1523,8 +1526,10 @@ export class Scene3D {
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
       const look = buildingLook(b, geo.climate), c = { pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => ({ x: x + (i * sx) / 2, z: z + (k * sz) / 2 })), h, id: b.id, far: true }, y0 = y - h / 2;
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
-      pushPlan(W, plan.quads, look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
+      pushPlan(W, aloft(plan.quads, y0 - (w.base ? w.base(x, z) : 0)), look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
+    for (const q of geo.peaks || []) for (const { p, n } of peakSides(q)) tri(T, p, n, q.col);
+    this.buildSkyLights(geo);
     if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
@@ -1536,6 +1541,13 @@ export class Scene3D {
     this.buildCranes(); this.buildHung(hung, gear); if (geo.paints) murals.push(...geo.paints); this.muralsDue = murals.length ? murals : null;
     // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
     const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
+  }
+  // What a skyline shows after dark (skyline.js): red lights for aircraft, floodlit old tops, lines of light round new ones
+  buildSkyLights(geo) {
+    const w = this.world, tips = new Map((geo.tips || []).map((t) => [t.b, t.y])), quads = [], tops = [];
+    for (const b of geo.buildings) { if (b.h < AIR.from || b.ridden) continue; const n = b.pts.length, x = b.pts.reduce((s, p) => s + p.x, 0) / n, z = b.pts.reduce((s, p) => s + p.z, 0) / n, y0 = w.base ? w.base(x, z) : 0; tops.push({ x, z, h: b.h, roof: y0 + b.h, tip: tips.get(b) ?? y0 + b.h + 1.5, ring: b.pts }); }
+    for (const q of geo.crowns || []) { const b = q[6], glass = glassTower(b.id, 'tower', b.kind, geo.climate); if (!glass && pick(b.id, 133) < FLOOD.share) quads.push(...floodQuads(q)); else if (glass && q.last && b.h >= LINE.from && pick(b.id, 134) < LINE.share) quads.push(...rimQuads(q, LINE.cols[Math.floor(pick(b.id, 135) * LINE.cols.length)])); }
+    const lamps = airLamps(tops); this.skyLit = lamps.length || quads.length ? skyLights(lamps, quads) : null; if (this.skyLit) this.L.add(...this.skyLit.all);
   }
   // The paintings on bare side walls (murals.js, muralart.js), once everything else stands: one of them a frame onto one
   // sheet, then all of them as one mesh. Paint only colors the wall under it, so it is lit, wet and in shade as the wall is.
@@ -1610,8 +1622,8 @@ export class Scene3D {
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
-      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false || !b.colour ? wallColor(b.id, b.h, this.climate) : b.colour), mat = wallMat(b.id, st, 'yes', paint, this.climate);
-      const look = { style: st, col: tintFor(st, paint), kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
+      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false || !b.colour ? wallColor(b.id, b.h, this.climate) : b.colour), tint = tintFor(st, paint, { id: b.id }, this.climate, b.own !== false && !!b.colour), mat = wallMat(b.id, st, 'yes', tint, this.climate);
+      const look = { style: st, col: tint, kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
       if (!(b.h0 > 0)) (this.solid || (this.solid = [])).push({ pts: ring, top });
       const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });
       for (const q of plan.quads) q.door = 255;
@@ -2660,7 +2672,7 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
-    this.buildBuildings({ buildings: all, crowns: R.crowns, climate: 'city', imagery: null, roads: this.townWays, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
@@ -2817,6 +2829,7 @@ export class Scene3D {
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
     if (this.skyLive) this.updateSky();
     if (this.cranes && this.cranes.length) this.swingCranes();
+    if (this.skyLit) this.skyLit.set(this.dark ? 0 : Math.min(1, WINDOW_GLOW.value / 1.4), performance.now() / 1000, this.renderer.domElement.height / 2);
     this.bakeDue();
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     this.camera.updateMatrixWorld();      // (what is in the picture is worked out from here on)

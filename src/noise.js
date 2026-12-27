@@ -31,17 +31,17 @@ export function noiseTexture() {
 // kH: a random number per whole-number cell. kN: smooth 2D noise. Both 0..1, like the old ones. A cell's
 // 256-wide block is nudged by which block it is, so fine grit doesn't repeat in straight lines.
 // Grit for a surface (fragment shaders, with NOISE2). kFew: how much of its contrast is left where a pixel holds more than one of its n grains
-// a meter: the mean of many differs less than one does. w: how wide that pixel is, m (kWide). kGrit: a random number per grain, with that done.
+// a meter: the mean of many differs less than one does. w: how wide that pixel is, m (kWide). kGrit: the shade of a grain, 0.5 beside it, with that done.
 // Left out, it flickers when you move (tests/finelines.accuracy.test.js)
 // kGrain: a pit or a pebble in a cell: its random number (kH) and how far this point is in it. Round, uneven, and each somewhere else in its cell: with the whole cell
 // in one color, concrete had square pixels on it wherever you came close
 export const GRIT = `
 float kFew(float n, float w) { return clamp(0.85 / (w * n) - 0.06, 0.0, 1.0); }
-float kGrit(vec2 p, float n, float w) { return mix(0.5, kH(floor(p * n)), kFew(n, w)); }
 vec2 kGrain(vec2 q) {
   vec2 c = floor(q); ivec2 i = ivec2(c); i += (i.yx >> 8) * 57; vec2 t = texelFetch(uKNoise, i & 255, 0).rg, f = q - c - 0.5 + 0.24 * (fract(t.y * vec2(7.0, 19.0)) - 0.5); f.y *= 1.0 + 0.7 * fract(t.y * 41.0);
   return vec2(t.x, smoothstep(0.38, 0.24, length(f)));
 }
+float kGrit(vec2 p, float n, float w) { vec2 g = kGrain(p * n); return 0.5 + (g.x - 0.5) * g.y * 1.5 * kFew(n, w); }
 float kWide(vec2 p) { vec2 w = fwidth(p) + 0.0005; return sqrt(w.x * w.y); }
 `;
 export const NOISE2 = `
