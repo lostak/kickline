@@ -63,7 +63,7 @@ import { realSky } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
 import { builtIn } from './region.js';
-import { WINDOW_BARS, buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { CUT, MAT, WINDOW_BARS, buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -109,7 +109,8 @@ import { netMesh } from './netting.js';
 import { SKIN_GLSL, skinTexture } from './leafskin.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
 import { bladeGeometry, bladeMaterial } from './bladeview.js';
-import { newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { belts, headsOf, trimOf } from './stonefronts.js';
+import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -1590,12 +1591,13 @@ export class Scene3D {
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
       const bows = up ? [] : orielsOf(plan, look, b, { climate: geo.climate, roof, eave: slope ? ORIEL.under : 0, steep, ground: land }); b.oriels = bows.length ? bows : null;
       const parts = up || bows.length ? [] : sectionsOf(plan, look, b, { climate: geo.climate, roof, para, flat: !slope && !steep, ground: land }); b.sections = parts.length ? parts : null;
-      if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink }, b.id); sectionTrim(T, parts, ink, roof); }
+      if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink, cut: CUT.fine * (ink.mat === MAT.stone) }, b.id); sectionTrim(T, parts, ink, roof); }
       // (before the wall behind them, which is then not painted where they hide it)
-      if (bows.length) { const d = dressOf(look, b.id), own = d ? { ...look, mat: d.mat, col: { r: d.col[0], g: d.col[1], b: d.col[2] } } : look; pushPlan(W, orielWalls(bows), own, b.id); orielTrim(T, bows, own); }
+      if (bows.length) { const d = dressOf(look, b.id), own = d ? { ...look, cut: CUT.fine * (d.mat === MAT.stone), mat: d.mat, col: { r: d.col[0], g: d.col[1], b: d.col[2] } } : { ...look, cut: CUT.fine * (look.cut === CUT.fine) }; pushPlan(W, orielWalls(bows), own, b.id); orielTrim(T, bows, own); }
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, unsunk(plan.quads.filter((q) => !q.paint), land), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
-      else if (look.white) { const low = plan.quads.filter((q) => q.white); pushPlan(W, unsunk(plan.quads.filter((q) => !q.white), land), look, b.id); if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...look.white }, b.id); whiteBand(T, plan, look, gy); } }
+      else if (look.white || (look.front && look.front.base)) { const low = plan.quads.filter((q) => q.white); pushPlan(W, unsunk(plan.quads.filter((q) => !q.white), land), look, b.id); if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...(look.white || look.front.base) }, b.id); if (look.white) whiteBand(T, plan, look, gy); } }
       else pushPlan(W, unsunk(plan.quads, land), look, b.id);
+      if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); }      // (before its cornice: they are nearer, and there is a limit)
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
       const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
@@ -1612,6 +1614,7 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
+      if (look.front && !up) { belts(T, plan, look, b, { ground: gy, lowest: land, skip: hasBands(plan, look, b, geo.climate) }); }
       shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b);
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }) : [];
       for (const q of blades) { drawBlades(signs[meshOf(q)], [q]); this.signs.push({ kind: q.kind, x: q.x, z: q.z, y0: q.y0, y1: q.y1, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz }); }

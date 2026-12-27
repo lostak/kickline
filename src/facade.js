@@ -60,6 +60,11 @@ export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal', 
 export const TILE = { side: 0.14, colors: ['#8fa6bd', '#a9bccb', '#c3cdd0', '#8fae9b', '#afc2aa', '#d8c795', '#d3cfb8', '#b98d72', '#9fb5b8'], ink: [0.28, 0.24, 0.40, 0] };
 export const MAT = Object.fromEntries(MATS.map((m, i) => [m, i]));
 export const FLAG = { blank: 1, ground: 2, door: 4, stoop: 8, back: 16, low: 32 };      // back: the wall with the way out at the back, `door` says in which bay (nobody plants or paves in front of that one). low: a wall partly in the ground, lowWindow()
+// How the stone of a wall is cut, the two top bits of its flags. fine: smooth blocks with hardly a joint to see; grooved: a ground floor with deep
+// grooves right across; quoins: plaster, with dressed stone up the corners. (0: the big blocks of the wall texture.) Sizes in m: a course, a
+// block, half a joint, and for the corners how far a long and a short stone reach
+export const CUT = { fine: 1, grooved: 2, quoins: 3, bit: 64, course: 0.36, block: 0.82, joint: 0.0035, deep: 0.42, groove: 0.02, reach: [0.62, 0.38] };
+const FOOT_STONE = ['#cfc6b2', '#c4bba8', '#bdb7aa', '#d6cfbf'];
 export const STOOP_H = 0.51;                             // a door with steps up to it (gardens.js) is drawn this much higher
 
 const scramble = (id) => { let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
@@ -108,8 +113,12 @@ function lookOf(b, climate) {
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
-  const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
-  return { style, white, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
+  const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 148) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
+  // An old front of dressed stone or plaster, as in the towns of Europe: a grooved ground floor, moldings, heads over the windows (stonefronts.js)
+  const grand = !white && style === 'mid' && h >= 7.5 && h < 34 && kind !== 'garage' && (mat === MAT.stone || mat === MAT.stucco) && pick(b.id, 140) < (builtIn(climate).fronts || 0);
+  const front = grand ? { base: !shopfront && pick(b.id, 141) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 143) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 144) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 142) < 0.7, both: pick(b.id, 145) < 0.4 } : null;
+  const cut = mat === MAT.stone ? (style !== 'house' && (grand || pick(b.id, 146) < 0.7) ? CUT.fine : 0) : grand && pick(b.id, 147) < 0.45 ? CUT.quoins : 0;
+  return { style, white, front, cut, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
 const CREAM = ['#efebe0', '#e8e2d2', '#f2efe7', '#e3dac4', '#dedbd2'];
 // brick is a colour before it is anything else: red-brown walls are brick, pale ones what the region builds with
@@ -280,7 +289,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
         // (on a slope the floors start at the front door, gradeOf: under them is plain wall)
         const low = foot > 1.2 ? 0 : foot; if (!low) { put(ground - foot, ground, ground, look.row, bay, up.floor, bays, 0, FLAG.blank | FLAG.low); if (no || look.row === ROW.industrial) quads[quads.length - 1].bare = true; else if (door !== 255 || back) quads[quads.length - 1].keep = back ? exit : door; }
         // (a white ground floor: the same wall in two pieces, told apart by `white`)
-        const over = look.white && e.street && !no && up.n > 1 ? ground + up.floor : top; if (over < top) put(over, top, ground, look.row, bay, up.floor, bays, up.n, 0);
+        const over = (look.white || (look.front && look.front.base)) && e.street && !no && up.n > 1 ? ground + up.floor : top; if (over < top) put(over, top, ground, look.row, bay, up.floor, bays, up.n, 0);
         put(ground - low, over, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 && look.row !== ROW.industrial ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0) | rear, back ? exit : door); if (over < top) quads[quads.length - 1].white = true;
       }
       at += e.l;
@@ -408,13 +417,14 @@ export function aloft(quads, m) {
 export function pushPlan(W, quads, look, id) {
   const seed = scramble(id) & 255, c8 = (v) => Math.max(0, Math.min(255, Math.round(Math.sqrt(Math.max(0, v)) * 255)));
   const r = c8(look.col.r), g = c8(look.col.g), b = c8(look.col.b), i8 = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  const cut = look.cut && (look.mat === MAT.stone || look.mat === MAT.stucco) ? look.cut * CUT.bit : 0;
   for (const q of quads) {
     const o = W.pos.length / 3;
     W.pos.push(q.a.x, q.y0, q.a.z, q.c.x, q.y0, q.c.z, q.c.x, q.y1, q.c.z, q.a.x, q.y1, q.a.z);
     W.uv.push(q.u0, q.v0, q.u1, q.v0, q.u1, q.v1, q.u0, q.v1);
     for (let k = 0; k < 4; k++) {
       W.nor.push(Math.round(q.nx * 127), 0, Math.round(q.nz * 127), 0);
-      W.a.push(q.row, look.mat, q.flags, q.door); W.b.push(i8(q.bay * 32), i8(q.floor * 32), q.bays, q.floors); W.c.push(r, g, b, seed);
+      W.a.push(q.row, look.mat, q.flags + cut, q.door); W.b.push(i8(q.bay * 32), i8(q.floor * 32), q.bays, q.floors); W.c.push(r, g, b, seed);
     }
     // seen from outside, front faces
     W.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
@@ -423,7 +433,7 @@ export function pushPlan(W, quads, look, id) {
 // the triangle of wall under a gabled roof
 export function pushGable(W, g, look, id) {
   const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z) || 1, rh = facadeRhythm(id);
-  pushPlan(W, [{ a: g.a, c: g.c, y0: g.y0, y1: g.y0, u0: 0, u1: l / rh.bay, v0: 0, v1: 0, nx: -(g.c.z - g.a.z) / l, nz: (g.c.x - g.a.x) / l, row: look.row, bay: rh.bay, floor: rh.floor, bays: 1, floors: 0, flags: FLAG.blank, door: 255 }], look, id);
+  pushPlan(W, [{ a: g.a, c: g.c, y0: g.y0, y1: g.y0, u0: 0, u1: l / rh.bay, v0: 0, v1: 0, nx: -(g.c.z - g.a.z) / l, nz: (g.c.x - g.a.x) / l, row: look.row, bay: rh.bay, floor: rh.floor, bays: 1, floors: 0, flags: FLAG.blank, door: 255 }], look.cut === CUT.quoins ? { ...look, cut: 0 } : look, id);
   const n = W.pos.length, m = W.uv.length;                                 // top corners meet at the ridge
   for (const k of [n - 6, n - 3]) { W.pos[k] = g.apex.x; W.pos[k + 1] = g.apex.y; W.pos[k + 2] = g.apex.z; }
   for (const k of [m - 4, m - 2]) { W.uv[k] = l / rh.bay / 2; W.uv[k + 1] = (g.apex.y - g.y0) / rh.floor; }
@@ -808,8 +818,9 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
 const FRAG_COLOR = `
   vec2 kSz = vFb.xy, kM = vFuv * kSz, kFw = max(fwidth(kM), vec2(1e-4)), kCell = floor(vFuv), kP = (vFuv - kCell - 0.5) * kSz;
   float kSeed = vFc.a, kKind = floor(vFa.x), kLedge = fract(vFa.x) * 2.0, kFlags = vFa.z + 0.5;
-  bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = mod(floor(kFlags / 16.0), 2.0) >= 1.0, kLow = kFlags >= 32.0; float kStep = mod(floor(kFlags / 8.0), 2.0) >= 1.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
-  vec4 kT = texture(uWallTex, vec3(kM * 0.5, min(vFa.y, 5.0))); if (vFa.y > 5.5) kT = vec4(0.502, 0.502, 0.502, 0.3);
+  bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = mod(floor(kFlags / 16.0), 2.0) >= 1.0, kLow = mod(floor(kFlags / 32.0), 2.0) >= 1.0; float kStep = mod(floor(kFlags / 8.0), 2.0) >= 1.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
+  float kCut = floor(kFlags / ${f2(CUT.bit)}), kQuoin = 0.0;
+  vec4 kT = texture(uWallTex, vec3(kM * 0.5, kCut > 0.5 ? 1.0 : min(vFa.y, 5.0))); if (vFa.y > 5.5) kT = vec4(0.502, 0.502, 0.502, 0.3);
   #ifndef FACADE_LITE
   { float px = max(kFw.x, kFw.y), k = 1.0 - smoothstep(${GRAIN.seen[0]}, ${GRAIN.seen[1]}, px);
     if (k > 0.0 && (vFa.y < 1.5 || (vFa.y > 2.5 && vFa.y < 4.5))) {
@@ -817,13 +828,24 @@ const FRAG_COLOR = `
       kT.r *= 1.0 + (g.r * 1.992 - 1.0) * ${f2(GRAIN.tone)} * k; kT.gb += (g.gb - 0.502) * ${f2(GRAIN.deep)} * k;
     } }
   #endif
+  if (kCut > 0.5) {                                                        // cut stone (CUT): its courses, and the joints between them
+    bool deep = kCut > 1.5 && kCut < 2.5; float h = deep ? kSz.y / floor(kSz.y / ${f2(CUT.deep)} + 0.5) : ${f2(CUT.course)}, r = floor(kM.y / h), y = kM.y - (r + 0.5) * h, d = 0.5 * h - abs(y), g = deep ? ${f2(CUT.groove)} : ${CUT.joint.toFixed(4)}, on = 1.0, odd = mod(r, 2.0);
+    float ln = mix(clamp((g - d) / kFw.y + 0.5, 0.0, 1.0) + clamp((g + d) / kFw.y + 0.5, 0.0, 1.0) - 1.0, 2.0 * g / h, smoothstep(0.35, 0.7, kFw.y / h));
+    if (deep) { kT.r *= 1.0 - 0.6 * ln; kT.b += 0.34 * sign(y) * clamp(1.0 - (d - g) / 0.035, 0.0, 1.0) * (1.0 - smoothstep(0.015, 0.05, kFw.y)); }
+    else {
+      float x = kM.x / ${f2(CUT.block)} + 0.5 * odd, e = (0.5 - abs(fract(x) - 0.5)) * ${f2(CUT.block)}, t = fH(vec2(floor(x), r) + kSeed * 37.0) - 0.5, see = 1.0 - smoothstep(0.12, 0.3, kFw.x);
+      if (kCut > 2.5) { float w = mix(${f2(CUT.reach[0])}, ${f2(CUT.reach[1])}, odd), m = min(kM.x, vFb.z * kSz.x - kM.x); on = kQuoin = clamp((w - m) / kFw.x + 0.5, 0.0, 1.0); t = fH(vec2(r, kSeed * 91.0)) - 0.5; e = abs(m - w); }
+      ln = max(ln, (clamp((g - e) / kFw.x + 0.5, 0.0, 1.0) + clamp((g + e) / kFw.x + 0.5, 0.0, 1.0) - 1.0) * see);
+      kT.r *= 1.0 + on * (0.09 * t * see - 0.42 * ln);
+    }
+  }
   // the wall: its material, uneven weathering, rain streaks, splash and grime at the foot
   #ifdef FACADE_LITE
   float kWea = 0.5, kStr = fN(vec2(kM.x * 1.9, kM.y * 0.14) + kSeed * 57.0);
   #else
   float kWea = fN(kM * vec2(0.31, 0.13) + kSeed * 91.0), kNigh = 1.0 - smoothstep(0.12, 0.25, kFw.x), kStr = 0.5; if (kNigh > 0.0) kStr = mix(0.5, fN(vec2(kM.x * 2.7, kM.y * 0.12) + kSeed * 57.0), kNigh);      // (streaks: none to see from afar)
   #endif
-  vec3 kWall = vFc.rgb * (kT.r * 1.992) * (0.84 + 0.26 * kWea) * (0.95 + 0.09 * kStr);
+  vec3 kWall = mix(vFc.rgb, vec3(0.60, 0.56, 0.48), 0.75 * kQuoin) * (kT.r * 1.992) * (0.84 + 0.26 * kWea) * (0.95 + 0.09 * kStr);
   if (vFa.y < 0.5) {                                                       // mortar is grey whatever the brick, and no two bricks quite match
     float mort = clamp((kT.a - 0.905) * 11.0, 0.0, 1.0);
     kWall = mix(kWall * vec3(1.0, 0.97 + 0.10 * kStr, 0.95 + 0.14 * kStr), vec3(dot(vFc.rgb, vec3(0.3, 0.5, 0.2))) * 0.75 + vec3(0.13, 0.12, 0.105), mort * 0.8);

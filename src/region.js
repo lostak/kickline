@@ -100,6 +100,7 @@ export const CLIMATE_PALETTES = {
 //   white: homes of brick whose ground floor is painted white or cream on the street side, with a molding over it
 //   bars: houses with iron bars before the windows of the ground floor
 //   flat: houses with a flat roof; tanks: flat roofs with a water tank on them (watertanks.js)
+//   fronts: old fronts of stone or plaster with a grooved ground floor, moldings and heads over the windows (stonefronts.js)
 //   gabled: pitched roofs on blocks of up to four storeys (houses have them everywhere); chimneys: on pitched roofs
 const NORTH_AMERICA = { shed: 0.75, red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
 export const BUILT = {
@@ -107,10 +108,10 @@ export const BUILT = {
   brick: { ...NORTH_AMERICA, chimneys: 0.5, oriels: 0.35, blocks: 0.55 },
   city: { ...NORTH_AMERICA, chimneys: 0.5, oriels: 0.35, blocks: 0.45 },
   dry: { ...NORTH_AMERICA, flat: 0.22, bars: 0.2, red: false, escapes: 0, hung: 0.75, chimneys: 0, blocks: 0.55, walls: { house: [['stucco', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
-  med: { flat: 0.12, bars: 0.35, shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
+  med: { fronts: 0.55, flat: 0.12, bars: 0.35, shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['stucco', 1]] },
     rows: { house: ['shutters', 'shutters', 'pair'], mid: ['shutters', 'french', 'shutters', 'french', 'shutters'] } },
-  euro: { shed: 0.15, red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6, oriels: 0.18, blocks: 0.3,
+  euro: { fronts: 0.6, shed: 0.15, red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6, oriels: 0.18, blocks: 0.3,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.6], ['stone', 1]], work: [['stone', 0.7], ['concrete', 1]] },
     rows: { house: ['casement', 'shutters', 'casement'], mid: ['casement', 'french', 'casement', 'shutters'] } },
   oldbrick: { shed: 0.35, red: true, escapes: 0, hung: 0, bands: 0.12, ac: null, mansard: 0, gabled: 0.85, chimneys: 0.9, oriels: 0.35, blocks: 0.35,
@@ -126,7 +127,7 @@ export const BUILT = {
 // The limestone cities of France: one stone, one height, and iron
 const cream = ['#e6dcc4', '#ded2b6', '#ebe3cf', '#d8cbac', '#e2d8c2', '#d3c6a8'];
 CLIMATE_PALETTES.paris = { ...CLIMATE_PALETTES.euro, house: [...cream, '#efe8d6', '#d9d6cc'], apartments: cream, shop: cream.slice(0, 4), civic: cream.slice(1) };
-BUILT.paris = { ...BUILT.euro, oriels: 0, blocks: 0.12, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
+BUILT.paris = { ...BUILT.euro, fronts: 0.92, oriels: 0, blocks: 0.12, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
   rows: { house: ['shutters', 'casement'], mid: ['french', 'french', 'french', 'french', 'casement'] } };
 // Portugal builds as its neighbours do, but tiles its fronts
 CLIMATE_PALETTES.luso = CLIMATE_PALETTES.med;
@@ -134,14 +135,14 @@ BUILT.luso = { ...BUILT.med, ac: 'wall', walls: { house: [['tile', 0.3], ['stucc
 // London is built of its own clay, which is yellow, and a hundred years of coal smoke; the roof hides behind the front wall
 CLIMATE_PALETTES.london = { ...CLIMATE_PALETTES.oldbrick, house: ['#c2ae8a', '#cbb993', '#b3a180', '#bba98a', '#a89a80', '#d0c09c', '#9a5f4a', '#e9e4d6', '#efeadf', '#beac8e'], apartments: ['#c0ac88', '#c9b791', '#b0a082', '#9c5c47', '#bca98a', '#a69a82', '#e6e0d1', '#a4654e', '#cebd98', '#b4a282'],
   shop: ['#c0ad8a', '#b0a184', '#ddd4c2', '#9c6450', '#cbb994', '#a89a80'], office: ['#d6d2c5', '#c9c4b5', '#b8b6ae', '#dcd8cc', '#bfae8c', '#c2beb2'], civic: ['#d4cfc0', '#cbc5b4', '#dcd8cb', '#c3bca9'] };
-BUILT.london = { ...BUILT.oldbrick, gabled: 0.4, chimneys: 0.95, oriels: 0.3, white: 0.55, walls: { house: [['brick', 0.72], ['stucco', 1]], mid: [['brick', 0.82], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.75], ['concrete', 1]] } };
+BUILT.london = { ...BUILT.oldbrick, fronts: 0.6, gabled: 0.4, chimneys: 0.95, oriels: 0.3, white: 0.55, walls: { house: [['brick', 0.72], ['stucco', 1]], mid: [['brick', 0.82], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.75], ['concrete', 1]] } };
 // The north of Europe builds with wood and paints it: the deep red of the copper mines, ocher, white. Its towns are plaster in warm colors
 CLIMATE_PALETTES.nordic = {
   house: ['#8a3a2c', '#7e3428', '#93432f', '#e9e6dc', '#f0eee6', '#d9b466', '#cfa65a', '#b9c2c4', '#8d9ca3', '#dcd3b8', '#6f7f78', '#e6dcc0'],
   apartments: ['#dcbf86', '#d3ad72', '#e3cda0', '#cf9f7c', '#e2d8c4', '#c2c4b0', '#d8b494', '#e8e2d2', '#b98a68', '#c9c6bc', '#a4604a', '#d6c49a'],
   shop: ['#dcc698', '#e2dacb', '#c8c2b4', '#cfa67c', '#b8bcb4'], office: ['#d2cec4', '#b8bcbc', '#e0dacb', '#c6b89e', '#9fa5a8'], civic: ['#dcc48c', '#d0b27a', '#e4dac2', '#b8705a'],
 };
-BUILT.nordic = { ...BUILT.euro, red: false, hung: 0.55, mansard: 0.12, gabled: 0.7, chimneys: 0.75, oriels: 0.12, blocks: 0.45,
+BUILT.nordic = { ...BUILT.euro, fronts: 0.5, red: false, hung: 0.55, mansard: 0.12, gabled: 0.7, chimneys: 0.75, oriels: 0.12, blocks: 0.45,
   walls: { house: [['boards', 0.86], ['stucco', 1]], mid: [['stucco', 0.78], ['brick', 0.92], ['stone', 1]], work: [['stucco', 0.4], ['stone', 0.7], ['concrete', 1]] },
   rows: { house: ['casement', 'pair', 'casement'], mid: ['casement', 'casement', 'pair', 'casement'] } };
 // Three parts of the hot countries: what they share is in `tropic`
