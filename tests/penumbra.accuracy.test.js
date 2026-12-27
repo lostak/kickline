@@ -45,9 +45,11 @@ test('it goes in front of three\'s own, for a light that asks', () => {
 });
 
 test('soft edges are the first thing a busy device lets go: only on High, and only while the picture is as sharp as the screen', async () => {
-  const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'), body = /softEdges\(\) (\{.*?\})  /.exec(src)[1], soft = new Function(body), { rungs } = await import('../src/perf.js');
-  const on = (quality, rung) => { const S = { settings: { quality }, rung, sun: { shadow: { radius: 0 } } }; soft.call(S); return S.sun.shadow.radius < 0; };
+  const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'), body = /softEdges\(\) (\{.*?\})  /.exec(src)[1], soft = new Function(body), { rungs } = await import('../src/perf.js'), { mixOf, pictureOf } = await import('../src/graphics.js');
+  const on = (quality, rung) => { const S = { picture: pictureOf(typeof quality === 'string' ? { quality } : { mix: quality }, 3), rung, sun: { shadow: { radius: 0 } } }; soft.call(S); return S.sun.shadow.radius < 0; };
   assert.ok(on('high', null)); assert.ok(!on('medium', null) && !on('low', null)); const L = rungs({ w: 412, h: 915, dpr: 2.6 }).map((r) => on('high', r)); assert.ok(L[0] && !L.at(-1)); assert.equal(L.indexOf(false), L.lastIndexOf(true) + 1);
+  // your own mix: full shadows without the glow, whose steps down know no glow either
+  const own = { ...mixOf('medium'), shadows: 'full' }, M = rungs({ w: 412, h: 915, dpr: 2.6, cap: 1.5, post: false }).map((r) => on(own, r)); assert.ok(on(own, null) && M[0] && !M.at(-1)); assert.ok(!on({ ...own, shadows: 'soft' }, null));
 });
 
 test('blades and leaves take three\'s own shadow, with the same width, and nothing else changes', async () => {

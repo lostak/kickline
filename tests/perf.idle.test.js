@@ -42,7 +42,7 @@ test('the loop wires it: menus are idle only when no other skater is moving, and
   assert.match(src, /const alone = !\(crew\.session && crew\.session\.peers && crew\.session\.peers\.size\);/);
   // Fit only reads gaps between two drawn, non-menu play frames
   assert.match(src, /const measured = steady && !modal && !document\.hidden;/);
-  assert.match(src, /if \(!measured\) fit\.rest\(\);\s+else if \(settings\.autoRes !== false\) \{ const r = fit\.sample\(capOf\(now - lastDraw, capFps\), beatOf\(autoCap\.refresh\)\)/);
+  assert.match(src, /if \(!measured\) fit\.rest\(\);\s+else if \(settings\.autoRes !== false && !scene\.picture\.fixed\) \{ const r = fit\.sample\(capOf\(now - lastDraw, capFps\), beatOf\(autoCap\.refresh\)\)/);
   assert.match(src, /scene\.render\(\); lastDraw = now; steady = !modal;/);
   assert.equal((src.match(/fit\.sample\(/g) || []).length, 1, 'no other sample');
   assert.equal((src.match(/scene\.render\(\)/g) || []).length, 1, 'no other unthrottled draw in the loop');
