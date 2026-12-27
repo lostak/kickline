@@ -61,5 +61,5 @@ float kWorn(vec2 p) { return 0.88 + 0.2 * (kN(p * 0.6) * 0.6 + kN(p * 0.13) * 0.
 vec3 kLocal(vec2 p, vec2 q, float px) {
   ${LOOK[kind]}
 }
-vec3 kFront(vec2 p) { return kLocal(p, vec2(dot(p, vec2(${f(-Math.sin(turned))}, ${f(Math.cos(turned))})) - 2400.0, dot(p, vec2(${f(Math.cos(turned))}, ${f(Math.sin(turned))}))), kWide(p)) * kWorn(p); }
+vec3 kFront(vec2 p) { return kLocal(p, vec2(dot(p, vec2(${f(-Math.sin(turned))}, ${f(Math.cos(turned))})) - 2400.0, dot(p, vec2(${f(Math.cos(turned))}, ${f(Math.sin(turned))}))), kWide(p)) * kWorn(p) * vec3(0.74, 0.73, 0.7); }      // (as light as the sidewalk's mesh makes its own, render.js shade)
 ` : '');

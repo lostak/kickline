@@ -1236,7 +1236,7 @@ export class Scene3D {
     const P = this.pave; if (!P) return;
     const go = (P.go = {}), turn = () => new Promise((r) => setTimeout(r)), off = () => this.pave !== P || P.go !== go, geo = P.geo;
     await turn(); if (off()) return;
-    const buildings = geo.buildings.map((b) => (buildingLook(b, geo.climate).style === 'house' ? { ...b, house: true } : b));
+    const buildings = geo.buildings.map((b) => { const look = buildingLook(b, geo.climate); return look.style === 'house' ? { ...b, house: true } : look.shopfront ? { ...b, shop: true } : b; });
     const quads = pavingPlan({ roads: geo.roads, buildings, poly: geo.poly, paths: paths || (geo.surround && geo.surround.paths) || [], R: P.R });
     let px; for (let i = 0; i < quads.length; i += 1500) { await turn(); if (off()) return; px = pavingMask(quads.slice(i, i + 1500), P.R, P.n, px); }
     if (px) { P.tex.image.data.set(px); P.tex.needsUpdate = true; } P.laid = quads.length; this.grassSteps = null; this.grassDue = true;

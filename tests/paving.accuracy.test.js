@@ -20,6 +20,13 @@ test('a shop front: paved from the curb to the wall, no further, and nothing on 
   assert.ok(!at(0, 0) && !at(3, 0), 'the street itself is not paved over');
 });
 
+test('a shop further back is paved up to as well, and the houses in one row with it; a block of flats that far back keeps its lawn', () => {
+  const shops = map({ roads: [street], buildings: [box(17, -60, 30, -10, { shop: true }), box(17, -10, 30, 20), box(17, 20, 30, 60, { shop: true })] }); for (const z of [-50, 0, 50]) for (const x of [4.2, 9, 14, 16.8]) assert.ok(shops(x, z), `${x}, ${z}`);
+  const flats = map({ roads: [street], buildings: [box(17, -60, 30, 60)] }); for (const z of [-50, 0, 50]) for (const x of [9, 14]) assert.ok(!flats(x, z), `${x}, ${z}`);
+  const far = map({ roads: [street], buildings: [box(4 + PAVE.shop + 1.5, -60, 40, 60, { shop: true })] }); assert.ok(!far(12, 0), 'a car park away');
+  const behind = map({ roads: [street], buildings: [box(17, -60, 30, 60, { shop: true })], poly: [{ x: 6, z: -90 }, { x: 14, z: -90 }, { x: 14, z: 90 }, { x: 6, z: 90 }] }); assert.ok(!behind(10, 0), 'not through a park');
+});
+
 test('an alley between two fronts is paved, a wide gap is left, and the corner lot goes on to the corner', () => {
   const at = map({ roads: [street], buildings: [box(10, -60, 30, -10), box(10, -4, 30, 20), box(10, 55, 30, 97)] });
   assert.ok(at(8, -7), 'the alley'); assert.ok(!at(8, 38), 'a 35 m gap is a lot, not an alley');
