@@ -1591,7 +1591,7 @@ export class Scene3D {
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, unsunk(plan.quads.filter((q) => !q.paint), land), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       else if (look.white) { const low = plan.quads.filter((q) => q.white); pushPlan(W, unsunk(plan.quads.filter((q) => !q.white), land), look, b.id); if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...look.white }, b.id); whiteBand(T, plan, look, gy); } }
       else pushPlan(W, unsunk(plan.quads, land), look, b.id);
-      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
       const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
