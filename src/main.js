@@ -7,7 +7,7 @@ import { HILL } from './hill.js';
 import { Dynamo } from './dynamo.js';
 import { cleanMix, markOf, mixNow, mixOf, pictureOf, sameWorld, tier } from './graphics.js';
 import { GraphicsPanel } from './graphicspanel.js';
-import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
+import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
@@ -2005,7 +2005,7 @@ resize();
 
 const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
-let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false;
+let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false; const busy = new Busy();
 const cap = new FrameCap(), autoCap = new AutoCap();
 const rate = { ms: 0, fps: 0 };         // how fast it has been going while you skate, for the settings
 let autoFps = 0, strained = false;
@@ -2092,7 +2092,8 @@ function frame(now) {
     const idle = modal && alone && !scene.swap;                                 // (another picture is being made ready: a few programs a frame)
     const auto = settings.fpsCap === 'auto';
     const capFps = auto ? autoFps : Number(settings.fpsCap) || 0;
-    if (idle ? shouldDraw(now, lastDraw, true) : cap.ok(now, capFps)) {
+    busy.tick(raw);
+    if (idle ? shouldDraw(now, lastDraw, true, undefined, busy.ms) : cap.ok(now, capFps)) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
       const measured = steady && !modal && !document.hidden && !scene.swap;
@@ -2101,7 +2102,7 @@ function frame(now) {
       else if (settings.autoRes !== false && !scene.picture.fixed) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
-      tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal;
+      tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal; busy.drawn();
       if (story && story.on) story.shoot(scene.renderer.domElement);
       if (clipper && clipper.on && g.replay) clipper.frame(g.replay.t, g.replay.end);
       if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }

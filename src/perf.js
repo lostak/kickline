@@ -109,8 +109,17 @@ export class Fit {
 // Battery: behind a menu the world holds still (only clouds drift, and other skaters if there are
 // any), so the scene is drawn at IDLE_FPS instead of the screen's 60-165 Hz.
 export const IDLE_FPS = 15;
-export function shouldDraw(now, lastDraw, idle, fps = IDLE_FPS) {
-  return !idle || now - lastDraw >= 1000 / fps - 1;          // 1 ms slack: 60 Hz gives exactly 15
+// busy: how long the last picture kept the device from its next one, ms (class Busy). Where that is long, the world behind a menu takes a
+// quarter of the time at most: the list you are reading scrolls, and Android doesn't close the app for a screen that waits seconds.
+export const SHARE = 4, HEAVY = 60, STILLEST = 20000;
+export function shouldDraw(now, lastDraw, idle, fps = IDLE_FPS, busy = 0) {
+  return !idle || now - lastDraw >= (busy > HEAVY ? Math.min(STILLEST, busy * SHARE) : 1000 / fps - 1);          // 1 ms slack: 60 Hz gives exactly 15
+}
+/** The longest wait between two calls since the last picture: what drawing it cost, also where the graphics chip is a frame or two behind. */
+export class Busy {
+  constructor() { this.ms = 0; }
+  tick(gap) { if (gap > this.ms) this.ms = gap; return this.ms; }
+  drawn() { this.ms = 0; }
 }
 
 // Battery: a frame-rate cap. Phones with 90-120 Hz screens otherwise draw every refresh, doubling the
