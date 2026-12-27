@@ -7,7 +7,8 @@
 //   city = new Traffic(net, { count, seed })
 //   city.step(dt, { t, riders: [{ x, z, vx, vz }], focus: { x, z } })     every frame
 //   city.cars: [{ x, z, dx, dz, v, len, wid, h, suv, colour, brake, grow }]
-import { CAR, MAJOR, parkingSides, signalPhase } from './streetscape.js';
+import { CAR, MAJOR, signalPhase } from './streetscape.js';
+import { kerbs } from './bikelanes.js';
 import { mixOf, pick } from './carkinds.js';
 import { BUS, isBus, busLook, busLines } from './bus.js';
 
@@ -98,7 +99,7 @@ export function roadNet(roads, { R = 390, left = false, signals = [], signs = []
   const node = (p) => { const k = key(p); let n = nodes.get(k); if (!n) nodes.set(k, n = { x: p.x, z: p.z, out: [], in: [], edge: !!p.edge, arms: 0, wide: 0, using: [] }); n.edge = n.edge || !!p.edge; return n; };
   const arcs = [];
   for (const w of ways) {
-    const t = w.r.tags || {}, park = parkingSides(t, w.r.hw), left1 = 2 * w.r.hw - (park.left ? 2.15 : 0.35) - (park.right ? 2.15 : 0.35); let s = 0;
+    const t = w.r.tags || {}, side = kerbs(t, w.r.hw, left), left1 = 2 * w.r.hw - side.left - side.right; let s = 0;
     // (where two cars can't pass each other they all go the same way, whatever the map says: which one is up to where the street lies)
     const ow = oneway(t) || (left1 < 4 && left1 >= 2.2 ? (Math.round(w.r.pts[0].x + w.r.pts[0].z) & 1 ? 1 : -1) : 0);
     for (let i = 1; i < w.pts.length; i++) {
@@ -107,8 +108,8 @@ export function roadNet(roads, { R = 390, left = false, signals = [], signs = []
       const a = node(pts[0]), b = node(pts[pts.length - 1]); if (a === b) continue;
       a.arms++; b.arms++;
       const c = cls(w.r), v = SPEED[c], hw = w.r.hw, major = MAJOR.test(c);
-      // the lanes share what the parked cars leave; + is right of the way the street was drawn
-      const ml = park.left ? 2.15 : 0.35, mr = park.right ? 2.15 : 0.35, W = 2 * hw - ml - mr, mid = (ml - mr) / 2;
+      // the lanes share what the parked cars and the bike lanes leave; + is right of the way the street was drawn
+      const ml = side.left, mr = side.right, W = 2 * hw - ml - mr, mid = (ml - mr) / 2;
       const wide = W >= (ow ? 2.2 : 4), drv = left ? -1 : 1, lined = (major || Number(t.lanes) >= 2) && hw - Math.max(ml, mr) >= 2;
       // where a centre line is painted each way has its own half; elsewhere they share the middle of what's free
       const laneAt = (k) => (lined ? k * Math.min(3, (hw - (k > 0 ? mr : ml)) / 2) : mid + k * Math.min(3, W / 4));

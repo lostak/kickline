@@ -1,4 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
+import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
 import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
@@ -521,7 +522,7 @@ function mergeColoured(parts) {
 }
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
-const ROAD_LIFT = 0.06;
+const ROAD_LIFT = 0.06, BIKE_DYE = { red: 0xff8a78, green: 0x7ff0a0, blue: 0x7fb4ff };
 // the corners of a place's crossings, worked out once for its sidewalks and its asphalt
 const CORNERS = new WeakMap(), NO_CORNERS = { corners: [], gutters: new Map() };
 function cornersOf(geo, roads, js, size) {
@@ -565,6 +566,25 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
       const v = (c, n, o) => { const x = c.x + n[0] * o, z = c.z + n[1] * o; return [x, yb(x, z) + ROAD_LIFT + 0.012, z]; };
       const A = v(c0, n0, off - wd / 2), B = v(c0, n0, off + wd / 2), C = v(c1, n1, off + wd / 2), D = v(c1, n1, off - wd / 2);
       out.push(...A, ...B, ...C, ...A, ...C, ...D);     // counter-clockwise seen from above
+    }
+  }
+}
+
+// Bike lanes (bikelanes.js): their line, their color, the bicycles on the ground
+function paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }) {
+  const { left, right, shared } = side.lanes, t = rd.tags || {}, ow = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0, drv = geo.left ? -1 : 1; if (!left && !right && !shared) return;
+  const near = js.filter((j) => line.some((p) => Math.hypot(p.x - j.x, p.z - j.z) < j.hw + STRIP.near + 2)), close = (x, z, m) => near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + m), signs = [];
+  for (const [s, q] of [[-1, left], [1, right]]) if (q) {
+    ribbonLine(mk.white, line, nrm, s * q.a, 0.12, q.soft ? 1.5 : 0, yb, clear); if (q.car) ribbonLine(mk.white, line, nrm, s * q.b, 0.1, 0, yb, clear);
+    const tint = tintOf(q, geo); if (tint) ribbonLine(mk[tint.color], line, nrm, s * (q.a + q.b) / 2, q.b - q.a - 0.12, 0, yb, (x, z) => clear(x, z) || (!tint.all && !close(x, z, STRIP.near)));
+    signs.push([s * (q.a + q.b) / 2, q.dir, geo.region === 'na' ? ARROW : BIKE]);
+  }
+  if (shared && !signs.length) { const W = 2 * rd.hw - side.left - side.right; if (ow) signs.push([(side.left - side.right) / 2, ow, SHARROW]); else if (W >= 4) for (const k of [-1, 1]) signs.push([(side.left - side.right) / 2 + k * Math.min(3, W / 4), k * drv, SHARROW]); }
+  for (const [off, dir, sign] of signs) {
+    let along = 0, next = STRIP.first; for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+      for (; next <= along + l; next += 1) { const x = a.x + dx * (next - along) - dz * off, z = a.z + dz * (next - along) + dx * off; if (close(x, z, 7)) continue; for (const [u, v] of signTriangles(sign, { x, z }, dx * dir, dz * dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.013, v); next += STRIP.every - 1; }
+      along += l;
     }
   }
 }
@@ -2198,7 +2218,7 @@ export class Scene3D {
     if (!roads.length) return;
     const w = this.world, yb = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 20;
-    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [] };
+    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
@@ -2236,14 +2256,15 @@ export class Scene3D {
       // markings: two-way roads get a centre line (yellow in North America, white elsewhere),
       // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
-      const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2;
+      const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2, side = kerbs(t, rd.hw, geo.left), bikes = side.lanes;
+      if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk });
       if (!major || rd.hw < 3 || !painted(kind)) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';
         if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb, clear); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb, clear); }
         else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb, clear);
       } else if (lanes >= 2) {
-        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
+        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, bikes.left || bikes.right ? -rd.hw + side.left + ((2 * rd.hw - side.left - side.right) * k) / lanes : -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
       }
     }
     // asphalt out to the rounded corners, with the gutter going round (streetcorners.js; how far from the curb: hw - |across|)
@@ -2293,6 +2314,8 @@ export class Scene3D {
       if (!arr.length) continue;
       const mg = new THREE.BufferGeometry();
       mg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      // (a bike lane's color: the asphalt under it, dyed, with its grain, its shade and its light)
+      if (BIKE_DYE[c]) { const d = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: BIKE_DYE[c], blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); d.renderOrder = 1; d.name = 'bikes-' + c; this.L.add(d); continue; }
       mg.computeVertexNormals();
       const mm = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: c === 'yellow' ? 0xd9a520 : 0xe8e6df, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       mm.receiveShadow = true; mm.renderOrder = 2;
