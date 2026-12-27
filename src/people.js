@@ -9,6 +9,7 @@
 import { makeBlocker } from './canopy.js';
 import { offset, track, at } from './drive.js';
 import { SIDEWALK_W } from './streets.js';
+import { LAWN } from './treelawn.js';
 import { pathPieces } from './paths.js';
 import { THIGH, SHIN } from './body.js';
 import { signalPhase } from './streetscape.js';
@@ -28,7 +29,7 @@ export function footNet(roads, { R = 200, blocked = () => false, paved = () => t
     if (!r.walk) continue;
     for (const side of [-1, 1]) {
       if (!(side > 0 ? r.walk.right : r.walk.left)) continue;
-      const tr = track(offset(r.pts, side * (r.hw + LANE))); let run = [], bare = 0, good = 0;
+      const tr = track(offset(r.pts, side * (r.hw + LANE + (r.lawn && (side > 0 ? r.lawn.right : r.lawn.left) ? LAWN.walk : 0)))); let run = [], bare = 0, good = 0;
       const flush = () => { while (bare-- > 0) run.pop(); bare = 0; if (run.length * STEP >= MIN && good > run.length * 0.75) { const p = track(run); paths.push({ tr: p, hw: r.hw, ends: [[], []] }); } run = []; good = 0; };
       for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && ![0, 0.55, -0.55].some((o) => blocked(p.x - p.dz * o, p.z + p.dx * o))) { if (paved(p.x, p.z)) { bare = 0; good++; } else if (!run.length) continue; else bare++; run.push({ x: p.x, z: p.z }); if (bare > 2) flush(); } else flush(); }
       flush();

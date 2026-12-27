@@ -10,6 +10,7 @@ import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, load
 import { loadPhoto, photoMeta } from './bakedphoto.js';
 import { loadBaked, within } from './baked.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
+import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railLines } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
@@ -197,7 +198,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
   const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon) });
-  extra.push(...streets.features);
+  extra.push(...streets.features); const verge = !ways.length && lawnsAt(lat, lon) ? dryAt(lat, lon) : null;
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
   const bridges = buildBridges({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), base: base || (() => 0), floor: carve.length ? dug : undefined, roads: streets.roads, poly, buildings, radius: RAD });
@@ -278,9 +279,10 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     const poles = items.filter((q) => q.t === 'busstop'), off = cars.filter((c) => inBay(c, poles)); if (off.length) { world.drop(off.map((c) => solidCar.get(c))); cars.splice(0, cars.length, ...cars.filter((c) => !off.includes(c))); }
     const S = dressSolids(items, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) });
     for (const f of S.features) world.add(f); world.addRails(S.rails);
+    if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, spot, frame, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, verge, poly, buildings, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

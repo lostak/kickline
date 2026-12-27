@@ -19,6 +19,7 @@ import { frontYards } from './gardens.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
 import { localTrees } from './habits.js';
+import { layLawns } from './treelawn.js';
 import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
@@ -126,7 +127,9 @@ export function createCity() {
   world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
   // rows of trees at the curb (after the lots and the yards, which know only the trees between the buildings)
   trees.push(...avenueTrees({ solids: streets.solids, ok, wall, taken: [...keep, ...stand(stops, 3), ...dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 }))] }));
-  const town = { roads, trees, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
+  // (the quiet streets have their strip of grass)
+  const verge = layLawns(streets.solids, roads.filter((r) => r.tags.highway === 'residential'), blocks.near, dressing) ? 0 : null;
+  const town = { roads, trees, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 
