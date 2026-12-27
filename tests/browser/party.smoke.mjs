@@ -49,6 +49,7 @@ async function open(ctx, hash, name) {
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
   await page.goto(`${origin}/${hash}`, { waitUntil: 'commit' });
+  // (three minutes for each: on GitHub's slowest machines a tab that isn't in front goes over a minute without a turn, and what it waits for is there when it wakes)
   // ask on a timer: by default a wait asks once a drawn frame, and with three tabs drawing in software one of
   // them went most of a minute without a frame, what it waited for long since true
   const ask = page.waitForFunction.bind(page); page.waitForFunction = (fn, arg, o) => ask(fn, arg, { polling: 100, ...o });
@@ -79,12 +80,12 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await setup(ctx, 'Ana');
   const A = await open(ctx, '#city', 'Ana');
-  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 180000 });
   await A.waitForFunction(() => window.__kickline.crew.b, null, { timeout: 10000 });
   // the leader starts a party from the Party tool
   await A.click('#tCrew');
   await A.click('#ptyNew');
-  await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p && p.place && p.place.key === 'city:harbor-plaza'; }, null, { timeout: 60000 });
+  await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p && p.place && p.place.key === 'city:harbor-plaza'; }, null, { timeout: 180000 });
   const code = await k(A, () => window.__kickline.crew.party.code);
   assert.match(code, /^[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(await k(A, () => location.hash), `#party/${code}`, 'the page link is the party link');
@@ -94,20 +95,20 @@ try {
 
   // a friend opens the link: same park, in the party's park room, sees Ana lead
   const B = await open(ctx, `#party/${code}`, 'Bo');
-  await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline; return k2 && k2.g.view === 'play' && k2.crew.party && k2.crew.party.at === 1 && k2.crew.session; }, null, { timeout: 180000 });
   // (on a slow machine Ana's tab can stall long enough for Bo to step up; she takes the lead back
   // as soon as she wakes, so wait for the party to agree)
-  await B.waitForFunction(() => window.__kickline.crew.party.leaderId && !window.__kickline.crew.party.isLeader, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.leaderId && !window.__kickline.crew.party.isLeader, null, { timeout: 180000 });
   const bState = await k(B, () => { const c = window.__kickline.crew; return { spot: window.__kickline.level.spot.id, room: c.session.room, leader: c.party.isLeader, count: c.party.count }; });
   assert.deepEqual(bState, { spot: 'harbor-plaza', room: `pt-${code}-1`, leader: false, count: 2 });
-  await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__kickline.crew.party.members().every((m) => m.at === 1), null, { timeout: 180000 });
 
   // riders see each other: Ana pushes off, and Bo's copy of her follows her within a few metres,
   // and moves with her
   const aStart = await k(A, () => ({ x: window.__kickline.s.pos.x, z: window.__kickline.s.pos.z }));
   await A.keyboard.down('KeyW');
   await A.waitForTimeout(1500);
-  await B.waitForFunction(() => { const s = window.__kickline.scene; return s.ghosts && s.ghosts.size === 1; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const s = window.__kickline.scene; return s.ghosts && s.ghosts.size === 1; }, null, { timeout: 180000 });
   const track = await k(B, () => new Promise((done) => {
     const out = []; const ses = window.__kickline.crew.session;
     const t0 = performance.now();
@@ -126,14 +127,14 @@ try {
   // shows each rider's link, the HUD tag carries the connection dot
   await A.waitForFunction(() => { const ses = window.__kickline.crew.session; const id = ses && [...ses.peers.keys()][0]; return id && ses.link(id).route === 'direct'; }, null, { timeout: 180000 });   // two starved software-GL tabs: long enough for the game's own redials (15 s, then 1 min, after a dial that missed)
   await B.click('#tCrew');
-  await B.waitForFunction(() => [...document.querySelectorAll('#crewBody .lk')].some((e) => /^Direct/.test(e.textContent)), null, { timeout: 60000 });
+  await B.waitForFunction(() => [...document.querySelectorAll('#crewBody .lk')].some((e) => /^Direct/.test(e.textContent)), null, { timeout: 180000 });
   assert.ok(await k(B, () => !!document.querySelector('#crewTag .nd')), 'connection dot on the HUD tag');
   assert.match(await k(B, () => document.getElementById('netLine') ? document.getElementById('netLine').textContent : 'none'), /none|1 direct/);
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
   // Doubles: a trick each, side by side and within a moment, goes into both lines and floats over the friend
   await k(B, () => { const K = window.__kickline, id = [...K.crew.session.peers.keys()][0], g = K.crew.liveGhosts().find((q) => q.id === id); Object.assign(K.s.pos, { x: g.s.pos.x + 2, y: g.s.pos.y, z: g.s.pos.z }); });
-  await A.waitForFunction(() => { const K = window.__kickline; return K.crew.liveGhosts().some((g) => Math.hypot(g.s.pos.x - K.s.pos.x, g.s.pos.z - K.s.pos.z) < 6); }, null, { timeout: 60000 });
+  await A.waitForFunction(() => { const K = window.__kickline; return K.crew.liveGhosts().some((g) => Math.hypot(g.s.pos.x - K.s.pos.x, g.s.pos.z - K.s.pos.z) < 6); }, null, { timeout: 180000 });
   for (const p of [A, B]) await k(p, () => { const K = window.__kickline; K.was = K.prog.stat('doubles') || 0; K.got = []; const f = K.crew.onDoubles; K.crew.onDoubles = (h) => { f(h); K.got.push([h.name, h.who, h.same, document.getElementById('toast').textContent, K.crew.session.peers.get(h.id).bubble.text, K.combo.tricks.some((t) => t.name === 'Doubles') || !!K.s.bail, K.prog.stat('doubles')]); K.crew.onDoubles = f; }; });
   // (each lands one every 0.6 s until it has happened: these tabs draw 2 or 3 pictures a second)
   await Promise.all([A, B].map((p) => k(p, () => { const K = window.__kickline, i = setInterval(() => { if (K.got.length) return clearInterval(i); K.crew.land('Kickflip', K.s.pos); }, 600); })));
@@ -141,12 +142,12 @@ try {
 
   // a high five: rolling along side by side, a hand each, and both phones count it
   for (const [p, off] of [[A, 0], [B, 1.2]]) await k(p, (off) => { const K = window.__kickline, st = K.level.spot.start, x = st.x + off, z = st.z; K.combo.bail(); window.__pin = setInterval(() => { Object.assign(K.s.pos, { x, y: K.level.world.height(x, z), z }); Object.assign(K.s.vel, { x: 0, y: 0, z: 2 }); K.s.bail = 0; }, 8); }, off);
-  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.prog.stat('fives') >= 1, null, { timeout: 60000 }); for (const p of [A, B]) await k(p, () => clearInterval(window.__pin));
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.prog.stat('fives') >= 1, null, { timeout: 180000 }); for (const p of [A, B]) await k(p, () => clearInterval(window.__pin));
 
   // options: only the leader has the pickers; members see them read-only
   await A.selectOption('#ptyMode', 'points');
   await A.selectOption('#ptyLen', '1');
-  await B.waitForFunction(() => { const o = window.__kickline.crew.party.opts; return o.mode === 'points' && o.minutes === 1; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const o = window.__kickline.crew.party.opts; return o.mode === 'points' && o.minutes === 1; }, null, { timeout: 180000 });
   await B.click('#tCrew');
   assert.equal(await k(B, () => !!document.getElementById('ptyMode')), false);
   assert.match(await crewText(B), /Most points\s*1 min/);
@@ -157,16 +158,16 @@ try {
   // (the lines the Doubles went into end here: on a slow machine they were banked in the middle of the round)
   for (const p of [A, B]) await k(p, () => window.__kickline.combo.bail());
   await A.click('#ptyStart');
-  await B.waitForFunction(() => /Points starts in [1-5]/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
-  await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });
-  await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });
+  await B.waitForFunction(() => /Points starts in [1-5]/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
+  await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await k(A, () => window.__kickline.crew.bank({ label: 'Kickflip + 50-50 Grind', value: 1200, names: ['Kickflip', '50-50 Grind'] }));
   await k(B, () => window.__kickline.crew.bank({ label: 'Ollie', value: 800, names: ['Ollie'] }));
   const rows = (page) => k(page, () => window.__kickline.crew.party.roundState().results.map((r) => [r.you, r.value, r.place]));
-  await B.waitForFunction(() => window.__kickline.crew.party.roundState().results[0].value === 1200, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.roundState().results[0].value === 1200, null, { timeout: 180000 });
   assert.deepEqual(await rows(A), [[true, 1200, 1], [false, 800, 2]]);
   assert.deepEqual(await rows(B), [[false, 1200, 1], [true, 800, 2]]);
-  await B.waitForFunction(() => /^Points 0:[0-5]\d · you 2nd · 800$/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
+  await B.waitForFunction(() => /^Points 0:[0-5]\d · you 2nd · 800$/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
   // when each tab thinks the round ends, on the machine's one wall clock (reading the two tabs one
   // after the other took up to ~0.8 s on a starved runner, which made "time left" look different)
   const endAt = (page) => k(page, () => Date.now() + window.__kickline.crew.party.roundState().left);
@@ -176,58 +177,58 @@ try {
   // the leader ends it; after the grace both have the final standings, and Bo's panel shows them
   await k(A, () => window.__kickline.crew.open());
   await A.click('#ptyEnd');
-  await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 60000 });
-  await B.waitForFunction(() => !document.getElementById('crew').classList.contains('hide') && /Most points · final/.test(document.getElementById('crewBody').textContent), null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 180000 });
+  await B.waitForFunction(() => !document.getElementById('crew').classList.contains('hide') && /Most points · final/.test(document.getElementById('crewBody').textContent), null, { timeout: 180000 });
   assert.deepEqual(await rows(B), [[false, 1200, 1], [true, 800, 2]]);
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
   // Own the spot: Ana banks a line over a ledge and it turns her colour in both games; Bo hears whose it is when he
   // grinds it, banks a bigger one and takes it, and Ana is told. The next round starts with bare metal
   await A.selectOption('#ptyMode', 'own');
-  await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'own', null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'own', null, { timeout: 180000 });
   assert.match(await crewText(A), /Most spots wins/);
   await A.click('#ptyStart');
   for (const p of [A, B]) {
     await k(p, () => { document.getElementById('crew').classList.add('hide'); const c = window.__kickline.crew, t = c.toast; window.__said = []; c.toast = (m, ...r) => { window.__said.push(m); return t(m, ...r); }; });
-    await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r.mode === 'own' && r.phase === 'live'; }, null, { timeout: 60000 });
+    await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r.mode === 'own' && r.phase === 'live'; }, null, { timeout: 180000 });
   }
   const rail = await k(A, () => window.__kickline.level.world.rails.find((r) => r.kind === 'rail').id);
   const line = (p, value) => k(p, ([id, value]) => { const { combo, crew } = window.__kickline; combo.bail(); combo.add({ name: 'Boardslide', points: value }); combo.onRail(id); crew.bank(combo.bank()); }, [rail, value]);
   // the colour of the paint on it, in each game's own picture ('' = none)
   const paint = (p) => k(p, () => { const m = window.__kickline.scene.scene.getObjectByName('owned'); if (!m) return ''; const c = m.geometry.getAttribute('color'), hex = '#' + m.material.color.clone().setRGB(c.getX(0), c.getY(0), c.getZ(0)).getHexString(); return ([...window.__kickline.crew.tints()].find(([, c]) => c.toLowerCase() === hex) || [hex])[0]; });
   const id = (p) => k(p, () => window.__kickline.crew.party.me.id), ana = await id(A), bo = await id(B), owner = (p) => k(p, () => [...window.__kickline.crew.party.owned().values()].map((o) => [o.id, o.pts]));
-  await line(A, 900); await B.waitForFunction(() => window.__kickline.crew.party.owned().size === 1, null, { timeout: 60000 });
+  await line(A, 900); await B.waitForFunction(() => window.__kickline.crew.party.owned().size === 1, null, { timeout: 180000 });
   for (const p of [A, B]) { assert.deepEqual(await owner(p), [[ana, 900]]); assert.equal(await paint(p), ana, 'painted in her colour'); }
   await k(B, (id) => window.__kickline.crew.onEdge(window.__kickline.level.world.rails[id]), rail); assert.match((await k(B, () => window.__said)).at(-1), /'s\. Beat 900$/);
   await line(B, 700); assert.deepEqual(await owner(B), [[ana, 900]], 'a smaller line takes nothing');
-  await line(B, 1500); await A.waitForFunction((bo) => [...window.__kickline.crew.party.owned().values()][0].id === bo, bo, { timeout: 60000 });
+  await line(B, 1500); await A.waitForFunction((bo) => [...window.__kickline.crew.party.owned().values()][0].id === bo, bo, { timeout: 180000 });
   for (const p of [A, B]) { assert.deepEqual(await owner(p), [[bo, 1500]]); assert.equal(await paint(p), bo); }
   assert.match((await k(A, () => window.__said)).join('|'), /That spot is yours\|.*took a spot off you with 1,500/);
-  await B.waitForFunction(() => /^Own the spot .* · you 1st · 1 spot$/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
+  await B.waitForFunction(() => /^Own the spot .* · you 1st · 1 spot$/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
   await k(A, () => window.__kickline.crew.open()); await A.click('#ptyEnd');
-  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 60000 });
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over', null, { timeout: 180000 });
   assert.deepEqual((await rows(A)), [[false, 1, 1], [true, 0, 2]]);
   await k(B, () => document.getElementById('crew').classList.add('hide'));
 
   // Race: both are put on the line, side by side, and held there; the same rings in both games; Bo gets home first and it says so
-  await A.selectOption('#ptyMode', 'race'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'race', null, { timeout: 60000 }); assert.match(await crewText(A), /First one through them all wins/);
-  await A.click('#ptyStart'); await Promise.all([A, B].map((p) => p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'race' && r.phase === 'countdown' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000, polling: 50 }))); for (const p of [A, B]) { await k(p, () => document.getElementById('crew').classList.add('hide')); }
+  await A.selectOption('#ptyMode', 'race'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'race', null, { timeout: 180000 }); assert.match(await crewText(A), /First one through them all wins/);
+  await A.click('#ptyStart'); await Promise.all([A, B].map((p) => p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'race' && r.phase === 'countdown' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 180000, polling: 50 }))); for (const p of [A, B]) { await k(p, () => document.getElementById('crew').classList.add('hide')); }
   const line2 = await Promise.all([A, B].map((p) => k(p, () => { const { s, crew } = window.__kickline, r = crew.party.round.route; return { r, d: Math.hypot(s.pos.x - r[0][0], s.pos.z - r[0][1]), x: s.pos.x, z: s.pos.z }; })));
   assert.deepEqual(line2[0].r, line2[1].r); assert.ok(line2.every((q) => q.d < 3)); assert.ok(Math.hypot(line2[0].x - line2[1].x, line2[0].z - line2[1].z) > 0.8, 'side by side');
-  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 60000 });
+  for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   if (process.env.RACE_SHOT) { await B.waitForTimeout(600); await B.screenshot({ path: process.env.RACE_SHOT }); }
   // (rides by being put in one ring after another, as many as `n`)
   const rings = (p, n) => k(p, async (n) => { const K = window.__kickline, P = K.crew.party, r = P.round.route, read = () => Math.floor(P.mine.race / 1e7); while (read() < Math.min(n, r.length - 1)) { const [x, z] = r[read() + 1], y = K.level.world.height(x, z); Object.assign(K.s.pos, { x, y, z }); await new Promise((ok) => setTimeout(ok, 60)); } return [read(), r.length - 1]; }, n);
-  await rings(A, 2); await A.waitForFunction(() => /of \d+ · \d+ m$/.test(document.getElementById('raceHud').textContent) && /Ring 3/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 });
-  const [got, all8] = await rings(B, 99); assert.equal(got, all8); await B.waitForFunction(() => /Home/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 });
-  await A.waitForFunction(() => { const r = window.__kickline.crew.party.results('race'); return !r[0].you && r[0].value > r[1].value && r[1].you; }, null, { timeout: 60000 });
-  await rings(A, 99); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('raceHud').classList.contains('hide'), null, { timeout: 60000 });
-  await B.waitForFunction(() => /Race · final/.test(document.getElementById('crewBody').textContent), null, { timeout: 60000 }); assert.match(await crewText(B), /Race · final\s*1\. \S+ \(you\)\s*\d+:\d\d\.\d/);
+  await rings(A, 2); await A.waitForFunction(() => /of \d+ · \d+ m$/.test(document.getElementById('raceHud').textContent) && /Ring 3/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
+  const [got, all8] = await rings(B, 99); assert.equal(got, all8); await B.waitForFunction(() => /Home/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
+  await A.waitForFunction(() => { const r = window.__kickline.crew.party.results('race'); return !r[0].you && r[0].value > r[1].value && r[1].you; }, null, { timeout: 180000 });
+  await rings(A, 99); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('raceHud').classList.contains('hide'), null, { timeout: 180000 });
+  await B.waitForFunction(() => /Race · final/.test(document.getElementById('crewBody').textContent), null, { timeout: 180000 }); assert.match(await crewText(B), /Race · final\s*1\. \S+ \(you\)\s*\d+:\d\d\.\d/);
   await k(B, () => document.getElementById('crew').classList.add('hide')); await k(A, () => window.__kickline.crew.open());
 
   // Tag: the same one is it in both games, who pushes faster for it; a rail is safe, a touch is not, and both hear about it
   // (ten minutes of it: one ran out before a slow machine was through)
-  await A.selectOption('#ptyLen', '10'); await A.selectOption('#ptyMode', 'tag'); await B.waitForFunction(() => { const o = window.__kickline.crew.party.opts; return o.mode === 'tag' && o.minutes === 10; }, null, { timeout: 60000 }); assert.match(await crewText(A), /Longest free wins/); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
+  await A.selectOption('#ptyLen', '10'); await A.selectOption('#ptyMode', 'tag'); await B.waitForFunction(() => { const o = window.__kickline.crew.party.opts; return o.mode === 'tag' && o.minutes === 10; }, null, { timeout: 180000 }); assert.match(await crewText(A), /Longest free wins/); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
   // (stood where a test wants them: U in the open, I beside them)
   // (both step 2 m aside and back every 5 s, together: whoever is it and does not move for 20 s has put the phone down, and the game hands the tag on. On a slow machine that came first)
   // (away: where to go the moment the tag has passed on. Told from here, it took a slow machine over 3 s, and by then they were tagged straight back)
@@ -236,28 +237,28 @@ try {
   // (nor may they be tagged straight back: at a frame every few seconds nobody had moved away in the 3 s of the rule, and the tag had come and gone before a screen showed it)
   for (const p of [A, B]) await k(p, async () => { const { TAG } = await import('./src/net/tag.js'); window.__idle = TAG.idle; TAG.idle = 1e9; window.__head = TAG.head; TAG.head = 12000; });
   await stand(A, 0); await stand(B, 14);
-  await A.click('#ptyStart'); for (const p of [A, B]) { await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'tag' && r.phase === 'live' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000 }); await k(p, () => document.getElementById('crew').classList.add('hide')); }
+  await A.click('#ptyStart'); for (const p of [A, B]) { await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'tag' && r.phase === 'live' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 180000 }); await k(p, () => document.getElementById('crew').classList.add('hide')); }
   const itOf = (p) => k(p, () => { const P = window.__kickline.crew.party; return { it: P.round.tag.it, me: P.me.id, pace: window.__kickline.s.pace || 1 }; });
-  const t0 = await itOf(A); assert.equal((await itOf(B)).it, t0.it); const [I, U] = t0.it === t0.me ? [A, B] : [B, A]; await I.waitForFunction(() => window.__kickline.s.pace > 1, null, { timeout: 60000 }); assert.equal((await itOf(U)).pace, 1);
-  await stand(U, 0); await stand(I, 14); await I.waitForFunction(() => /You're it · \S.* · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 }); await U.waitForFunction(() => / is it · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 });
+  const t0 = await itOf(A); assert.equal((await itOf(B)).it, t0.it); const [I, U] = t0.it === t0.me ? [A, B] : [B, A]; await I.waitForFunction(() => window.__kickline.s.pace > 1, null, { timeout: 180000 }); assert.equal((await itOf(U)).pace, 1);
+  await stand(U, 0); await stand(I, 14); await I.waitForFunction(() => /You're it · \S.* · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 }); await U.waitForFunction(() => / is it · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
   if (process.env.TAG_SHOT) { await stand(I, 5); await U.waitForTimeout(800); await U.screenshot({ path: process.env.TAG_SHOT.replace('.', '-u.') }); await I.screenshot({ path: process.env.TAG_SHOT.replace('.', '-i.') }); await stand(I, 14); await I.waitForTimeout(3500); }
   assert.ok(await k(U, () => { const v = window.__kickline.scene.scene.getObjectByName('tag'); return v && v.visible && v.children[1].visible; }), 'an arrow over whoever is it');
-  await stand(I, 1, 30); for (const p of [I, U]) await p.waitForFunction((was) => window.__kickline.crew.party.round.tag.it !== was, t0.it, { timeout: 60000 });
-  await U.waitForFunction(() => window.__said.some((t) => /got you. You're it$/.test(t)), null, { timeout: 60000 }); assert.ok((await k(I, () => window.__said)).some((t) => /^Got \S.*\. Go!$/.test(t))); await U.waitForFunction(() => /head start|You're it/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 });
-  for (const p of [A, B]) await k(p, () => clearInterval(window.__stand)); await I.waitForFunction(() => /^Tag .* s free$/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
+  await stand(I, 1, 30); for (const p of [I, U]) await p.waitForFunction((was) => window.__kickline.crew.party.round.tag.it !== was, t0.it, { timeout: 180000 });
+  await U.waitForFunction(() => window.__said.some((t) => /got you. You're it$/.test(t)), null, { timeout: 180000 }); assert.ok((await k(I, () => window.__said)).some((t) => /^Got \S.*\. Go!$/.test(t))); await U.waitForFunction(() => /head start|You're it/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
+  for (const p of [A, B]) await k(p, () => clearInterval(window.__stand)); await I.waitForFunction(() => /^Tag .* s free$/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
   for (const p of [A, B]) await k(p, async () => { const { TAG } = await import('./src/net/tag.js'); TAG.idle = window.__idle; TAG.head = window.__head; });
-  await k(A, () => window.__kickline.crew.open()); await A.click('#ptyEnd'); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('raceHud').classList.contains('hide') && !window.__kickline.scene.scene.getObjectByName('tag').visible, null, { timeout: 60000 });
-  const ends = await Promise.all([A, B].map((p) => k(p, () => window.__kickline.crew.party.results('tag').map((r) => [r.id, r.value]).sort()))); assert.deepEqual(ends[0], ends[1], 'the same table in both'); for (const p of [A, B]) { await k(p, () => document.getElementById('crew').classList.add('hide')); await p.waitForFunction(() => window.__kickline.s.pace === 1, null, { timeout: 60000 }); } await k(A, () => window.__kickline.crew.open()); await A.selectOption('#ptyLen', '1');
+  await k(A, () => window.__kickline.crew.open()); await A.click('#ptyEnd'); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('raceHud').classList.contains('hide') && !window.__kickline.scene.scene.getObjectByName('tag').visible, null, { timeout: 180000 });
+  const ends = await Promise.all([A, B].map((p) => k(p, () => window.__kickline.crew.party.results('tag').map((r) => [r.id, r.value]).sort()))); assert.deepEqual(ends[0], ends[1], 'the same table in both'); for (const p of [A, B]) { await k(p, () => document.getElementById('crew').classList.add('hide')); await p.waitForFunction(() => window.__kickline.s.pace === 1, null, { timeout: 180000 }); } await k(A, () => window.__kickline.crew.open()); await A.selectOption('#ptyLen', '1');
 
   // Keep it alive: one clock on both screens, no length to pick; a line from either puts time on it, a slam takes some off, and it runs out for both at once
-  await A.selectOption('#ptyMode', 'keep'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'keep', null, { timeout: 60000 }); assert.match(await crewText(A), /against one clock/); assert.ok(await k(A, () => !document.getElementById('ptyLen').offsetParent), 'no length to pick'); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
+  await A.selectOption('#ptyMode', 'keep'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'keep', null, { timeout: 180000 }); assert.match(await crewText(A), /against one clock/); assert.ok(await k(A, () => !document.getElementById('ptyLen').offsetParent), 'no length to pick'); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
   // (Bo banks one after another, so the clock can't run out before a slow machine has looked, and began before the start: on GitHub's slowest the 25 s were gone before he had. There it has a minute)
   for (const p of [A, B]) await k(p, async () => { const { KEEP } = await import('./src/net/keep.js'); window.__keep = { ...KEEP }; KEEP.first = KEEP.most = 60000; });
   await k(B, () => { document.getElementById('crew').classList.add('hide'); window.__up = setInterval(() => window.__kickline.crew.bank({ value: 4000, count: 3, label: 'Kickflip', names: ['Kickflip'] }), 2500); }); await A.click('#ptyStart');
-  for (const p of [A, B]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(), h = document.getElementById('raceHud'); return r && r.mode === 'keep' && r.phase === 'live' && !h.classList.contains('hide') && Number(h.querySelector('b').textContent) > 5 && r.keep.lines > 1; }, null, { timeout: 60000 });
-  await A.waitForFunction(() => /\+\d+\.\d s$/.test(document.getElementById('raceHud').textContent), null, { timeout: 60000 }); if (process.env.KEEP_SHOT) await A.screenshot({ path: process.env.KEEP_SHOT });
-  await k(A, () => window.__kickline.crew.note('slam', 6)); for (const p of [A, B]) await p.waitForFunction(() => Object.values(window.__kickline.crew.party.round.keep.by).some((v) => v[1] === 1), null, { timeout: 60000 });
-  await A.waitForFunction(() => /^Keep it alive \d+:\d\d · \d+:\d\d left$/.test(document.getElementById('crewTag').textContent), null, { timeout: 60000 });
+  for (const p of [A, B]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(), h = document.getElementById('raceHud'); return r && r.mode === 'keep' && r.phase === 'live' && !h.classList.contains('hide') && Number(h.querySelector('b').textContent) > 5 && r.keep.lines > 1; }, null, { timeout: 180000 });
+  await A.waitForFunction(() => /\+\d+\.\d s$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 }); if (process.env.KEEP_SHOT) await A.screenshot({ path: process.env.KEEP_SHOT });
+  await k(A, () => window.__kickline.crew.note('slam', 6)); for (const p of [A, B]) await p.waitForFunction(() => Object.values(window.__kickline.crew.party.round.keep.by).some((v) => v[1] === 1), null, { timeout: 180000 });
+  await A.waitForFunction(() => /^Keep it alive \d+:\d\d · \d+:\d\d left$/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
   await k(B, () => clearInterval(window.__up)); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('raceHud').classList.contains('hide'), null, { timeout: 120000 });
   const kept = await Promise.all([A, B].map((p) => k(p, () => { const P = window.__kickline.crew.party; return [P.round.keep.due, P.results('keep').map((r) => [r.id, r.value]).sort()]; }))); assert.deepEqual(kept[0], kept[1], 'the same end and the same table in both');
   for (const p of [A, B]) { assert.ok((await k(p, () => window.__said)).some((t) => /^You kept it alive for \d+:\d\d\. Your best yet!$/.test(t))); assert.match(await crewText(p), /Keep it alive · you lasted \d+:\d\d/); assert.equal(await k(p, () => window.__kickline.prog.stat('keptAlive')), Math.floor(kept[0][0] / 1000)); }
@@ -265,16 +266,16 @@ try {
   await k(B, () => document.getElementById('crew').classList.add('hide')); await k(A, () => window.__kickline.crew.open());
 
   // Bingo: one card on both screens, a square lights up when a line with it is banked, a dot shows what the other one has, and three in a row ends it
-  await A.selectOption('#ptyMode', 'bingo'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'bingo', null, { timeout: 60000 }); await A.selectOption('#ptyLen', '10');      // (a minute was over before the slowest machine had looked at both screens)
+  await A.selectOption('#ptyMode', 'bingo'); await B.waitForFunction(() => window.__kickline.crew.party.opts.mode === 'bingo', null, { timeout: 180000 }); await A.selectOption('#ptyLen', '10');      // (a minute was over before the slowest machine had looked at both screens)
   for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
-  await A.click('#ptyStart'); await k(B, () => document.getElementById('crew').classList.add('hide')); for (const p of [A, B]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'bingo' && r.phase === 'live' && document.querySelectorAll('#bingo:not(.hide) > div').length === 9 && document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000 });
+  await A.click('#ptyStart'); await k(B, () => document.getElementById('crew').classList.add('hide')); for (const p of [A, B]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'bingo' && r.phase === 'live' && document.querySelectorAll('#bingo:not(.hide) > div').length === 9 && document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 180000 });
   const words = (p) => k(p, () => [...document.querySelectorAll('#bingo span')].map((e) => e.textContent)); assert.deepEqual(await words(A), await words(B)); assert.deepEqual(await k(A, async () => { const { SQUARES } = await import('/src/net/bingo.js'), box = document.getElementById('bingo'), d = box.firstElementChild.cloneNode(true), out = []; box.append(d); for (const q of Object.values(SQUARES)) { d.firstElementChild.textContent = q.text; if (d.scrollHeight > d.clientHeight + 1 || d.scrollWidth > d.clientWidth + 1) out.push(q.text); } d.remove(); return out; }), [], 'every square there is can be read');
   const DO = { flip: 'Kickflip', shove: 'Pop Shove-it', spin180: 'FS 180', manual: 'Manual', grab: 'Indy', slide: 'Powerslide', jump: 'Boneless', grind: '50-50 Grind', heel: 'Heelflip', spin360: 'FS 360', nose: 'Nose Manual', stance: 'Nollie', bert: 'Bertslide', feet: 'No Comply', board: 'Boardslide', lip: 'Invert', flat: 'Pivot' };
   // (one square of a row from A, then a line with all it takes from B)
   await k(A, (D) => { const c = window.__kickline.crew, i = c.party.round.card.findIndex((q) => D[q]); window.__sq = i; c.bank({ value: 100, count: 1, label: 'x', names: [D[c.party.round.card[i]]] }); }, DO); const sq = await k(A, () => window.__sq);
-  await A.waitForFunction((i) => document.querySelectorAll('#bingo > div')[i].classList.contains('on'), sq, { timeout: 60000 }); await B.waitForFunction((i) => document.querySelectorAll('#bingo > div')[i].querySelectorAll('u i').length === 1, sq, { timeout: 60000 }); assert.ok((await k(A, () => window.__said)).some((t) => /^(Marked: |[2-9] squares marked$)/.test(t)), 'said, one square or (a nose manual is a manual too) more');
+  await A.waitForFunction((i) => document.querySelectorAll('#bingo > div')[i].classList.contains('on'), sq, { timeout: 180000 }); await B.waitForFunction((i) => document.querySelectorAll('#bingo > div')[i].querySelectorAll('u i').length === 1, sq, { timeout: 180000 }); assert.ok((await k(A, () => window.__said)).some((t) => /^(Marked: |[2-9] squares marked$)/.test(t)), 'said, one square or (a nose manual is a manual too) more');
   if (process.env.BINGO_SHOT) await B.screenshot({ path: process.env.BINGO_SHOT });
-  await k(B, (D) => window.__kickline.crew.bank({ value: 9000, count: 17, label: 'x', names: Object.values(D) }), DO); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('bingo').classList.contains('hide'), null, { timeout: 60000 });
+  await k(B, (D) => window.__kickline.crew.bank({ value: 9000, count: 17, label: 'x', names: Object.values(D) }), DO); for (const p of [A, B]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && document.getElementById('bingo').classList.contains('hide'), null, { timeout: 180000 });
   const tab = await Promise.all([A, B].map((p) => k(p, () => window.__kickline.crew.party.results('bingo').map((r) => [r.id, r.value])))); assert.deepEqual(tab[0], tab[1]); assert.ok(tab[0][0][1] > 1e7); assert.ok((await k(B, () => window.__said)).some((t) => /^You won Bingo · three in a row at \d+:\d\d$/.test(t))); assert.match(await crewText(A), /three in a row at \d+:\d\d/);
   await k(B, () => document.getElementById('crew').classList.add('hide')); await k(A, () => window.__kickline.crew.open()); await A.selectOption('#ptyLen', '1');
 
@@ -283,12 +284,12 @@ try {
   assert.equal(await k(A, () => window.__kickline.g.view), 'globe', 'Move the party opens the globe');
   assert.equal(await k(A, () => location.hash), `#party/${code}`);
   await k(A, () => window.__kickline.openCity('mini-ramp'));
-  await B.waitForFunction((c) => { const k2 = window.__kickline; return k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2 && k2.crew.session && k2.crew.session.room === `pt-${c}-2`; }, code, { timeout: 60000 });
+  await B.waitForFunction((c) => { const k2 = window.__kickline; return k2.level.spot.id === 'mini-ramp' && k2.crew.party.at === 2 && k2.crew.session && k2.crew.session.room === `pt-${c}-2`; }, code, { timeout: 180000 });
 
   // hand over the lead
   await k(A, () => window.__kickline.crew.open());
   await A.click('[data-lead]');
-  await B.waitForFunction(() => window.__kickline.crew.party.isLeader, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.isLeader, null, { timeout: 180000 });
   assert.equal(await k(A, () => window.__kickline.crew.party.isLeader), false);
   assert.equal(await k(A, () => !!document.getElementById('ptyMode')), false, 'the pickers moved to the new leader');
 
@@ -344,7 +345,7 @@ try {
   // (an in-page tap: Playwright's click waits on the starved tab's frames, which CI ran out of; the
   // check below still proves every party control is visible and tappable at phone size)
   await k(C, () => document.getElementById('tCrew').click());
-  await C.waitForFunction(() => !document.getElementById('crew').classList.contains('hide'), null, { timeout: 60000 });
+  await C.waitForFunction(() => !document.getElementById('crew').classList.contains('hide'), null, { timeout: 180000 });
   const bad = await k(C, () => {
     const out = [];
     for (const el of document.querySelectorAll('#crewBody button, #crewBody input, #crewBody select')) {
@@ -358,8 +359,8 @@ try {
   });
   assert.deepEqual(bad, [], 'every party control is visible and tappable on the phone');
   // presence from the two background tabs can lag on a starved runner (CI saw 2 for a moment): wait for it
-  await C.waitForFunction(() => window.__kickline.crew.party.count === 3, null, { timeout: 60000 });
-  await B.waitForFunction(() => /3 of 8/.test(document.getElementById('crewBody').textContent), null, { timeout: 60000 });
+  await C.waitForFunction(() => window.__kickline.crew.party.count === 3, null, { timeout: 180000 });
+  await B.waitForFunction(() => /3 of 8/.test(document.getElementById('crewBody').textContent), null, { timeout: 180000 });
   assert.deepEqual(await k(B, () => { const c = document.getElementById('chatIn'); return { same: window.__held.map((e) => !!e && e.isConnected && e === document.getElementById(e.id)), typed: c.value, focus: document.activeElement === c }; }),
     { same: [true, true, true, true], typed: 'meet at the', focus: true }, 'someone joining leaves what you were doing alone');
   await k(B, () => { document.getElementById('chatIn').value = ''; document.getElementById('crew').classList.add('hide'); });
@@ -367,7 +368,7 @@ try {
   // Game of S.K.A.T.E. with all three: Bo starts it, the first setter lands a kickflip, and everyone's
   // HUD shows the same trick, clock and letters; the phone's fits under the other pieces of the HUD
   await k(C, () => document.getElementById('crew').classList.add('hide'));
-  await B.waitForFunction(() => window.__kickline.crew.party.members().filter((m) => m.at === 2).length === 3, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.members().filter((m) => m.at === 2).length === 3, null, { timeout: 180000 });
   // (whoever leads: a leader whose tab stalls passes the lead on, by design, so ask each until one does it)
   const leader = async (what, f) => { for (const t0 = Date.now(); Date.now() - t0 < 60000; await A.waitForTimeout(300)) for (const p of [B, A, C]) if (await k(p, f)) return p; assert.fail(`no leader could ${what}`); };
   await leader('choose the game', () => window.__kickline.crew.party.setOpts({ mode: 'skate' }));
@@ -378,7 +379,7 @@ try {
   });
   await k(C, () => document.getElementById('crew').classList.add('hide'));
   const pages = { Ana: A, Bo: B, Cy: C };
-  for (const p of [A, B, C]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.phase === 'live' && r.game && document.getElementById('skBar').textContent; }, null, { timeout: 60000 });
+  for (const p of [A, B, C]) await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.phase === 'live' && r.game && document.getElementById('skBar').textContent; }, null, { timeout: 180000 });
   // (every tab here shares one guest profile, so find the riders by id, not by name)
   const ids = {}; for (const [n, p] of Object.entries(pages)) ids[await k(p, () => window.__kickline.crew.party.me.id)] = n;
   const game = (p) => k(p, () => window.__kickline.crew.party.game);
@@ -404,7 +405,7 @@ try {
   for (const p of [A, B, C]) await k(p, () => { const c = window.__kickline.crew, real = c.partyChanged.bind(c); c.partyChanged = (q, w) => { const g2 = q.game; if (g2 && g2.msg && g2.msg.kind === 'match' && !window.__verdict) window.__verdict = JSON.parse(JSON.stringify(g2)); return real(q, w); }; });
   await answer(rest[0], 'land', 'Switch Kickflip'); await answer(rest[1], 'miss');
   assert.equal(await k(setP, () => window.__kickline.crew.skate('land', 'Kickflip')), true);
-  for (const p of rest) await p.waitForFunction(() => window.__went, null, { timeout: 60000 }).catch(async () => assert.fail(`nobody asked for this rider's go: ${(await Promise.all([setP, ...rest].map(state))).join('\n')}`));
+  for (const p of rest) await p.waitForFunction(() => window.__went, null, { timeout: 180000 }).catch(async () => assert.fail(`nobody asked for this rider's go: ${(await Promise.all([setP, ...rest].map(state))).join('\n')}`));
   await C.bringToFront();
   const fit = () => k(C, () => {
     const box = (q) => { const e = document.querySelector(q); const r = e && e.getBoundingClientRect(); return r && r.width && getComputedStyle(e).visibility !== 'hidden' ? r : null; };
@@ -416,15 +417,15 @@ try {
     return out;
   });
   for (const p of rest) assert.equal(await k(p, () => !!window.__went.ok && !window.__went.early), true, `a go counts, a slam as the set lands doesn't: ${await state(p)}`);
-  for (const p of [A, B, C]) await p.waitForFunction(() => window.__verdict, null, { timeout: 60000 }).catch(async () => assert.fail(`nobody told this rider who missed: ${(await Promise.all([A, B, C].map(state))).join('\n')}`));
+  for (const p of [A, B, C]) await p.waitForFunction(() => window.__verdict, null, { timeout: 180000 }).catch(async () => assert.fail(`nobody told this rider who missed: ${(await Promise.all([A, B, C].map(state))).join('\n')}`));
   const said = await Promise.all([A, B, C].map((p) => k(p, () => window.__verdict))), missed = await k(rest[1], () => window.__kickline.crew.party.me.id);
   for (const v of said) assert.deepEqual([v.msg.by, v.msg.miss, v.players.filter((q) => q.l === 1).map((q) => q.id)], [first, [missed], [missed]]);
   const ls = said.map((v) => v.players.map((q) => [q.id, q.l]));
   assert.deepEqual(ls[1], ls[0]); assert.deepEqual(ls[2], ls[0], 'everyone has the same letters');
   // the next set, with nobody racing its clock while the phone tries every screen size (a slow machine used
   // up the whole go on that when it came first)
-  await setP.waitForFunction(() => /Your set/.test(document.getElementById('skBar').textContent) && window.__kickline.crew.skate('land', 'Heelflip'), null, { timeout: 60000 });
-  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 60000 });
+  await setP.waitForFunction(() => /Your set/.test(document.getElementById('skBar').textContent) && window.__kickline.crew.skate('land', 'Heelflip'), null, { timeout: 180000 });
+  await C.waitForFunction(() => /Heelflip/.test(document.getElementById('skBar').textContent), null, { timeout: 180000 });
   for (const [w, h] of [[360, 740], [412, 923], [915, 412], [740, 360]]) {
     await C.setViewportSize({ width: w, height: h }); await C.waitForTimeout(700);
     if (process.env.SHOT) await C.screenshot({ path: `${process.env.SHOT}-${w}.png` });
@@ -432,12 +433,12 @@ try {
   }
   await C.setViewportSize({ width: 412, height: 923 });
   await leader('end the round', () => window.__kickline.crew.party.endRound());
-  for (const p of [A, B, C]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && !document.getElementById('hCenter').classList.contains('skgame'), null, { timeout: 60000 });
+  for (const p of [A, B, C]) await p.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'over' && !document.getElementById('hCenter').classList.contains('skgame'), null, { timeout: 180000 });
   await k(C, () => document.getElementById('crew').classList.add('hide'));
 
   // leaving: the others carry on
   await k(A, () => window.__kickline.crew.leaveParty());
-  await B.waitForFunction(() => window.__kickline.crew.party.count === 2, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline.crew.party.count === 2, null, { timeout: 180000 });
   assert.equal(await k(A, () => location.hash.startsWith('#party/')), false, 'out of the party: the link is the park again');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('party smoke ok', JSON.stringify({ code, members: 3 }));
