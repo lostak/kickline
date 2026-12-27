@@ -176,7 +176,7 @@ export function paintFar(far, canvas, R = TOWN.far, n = 1024) {
 /** The whole place, in the shape loadPlace gives a real one. canvas(w, h): makes a drawing surface (null: no pictures). far: how far out */
 export function buildTown({ canvas = null, far = TOWN.far, pixels = 2048 } = {}) {
   const T = TOWN, plan = townPlan(), frame = makeFrame(T.lat, T.lon, 0), geo = (p) => frame.toGeo(p.x, p.z), { x, z } = T.park;
-  const lvl = assembleLevel({ id: T.id, name: T.name, lat: T.lat, lon: T.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: T.name, lit: 'yes' }, around: townElements(plan, frame), terrain: { sample: landAt }, lidar: null, radius: T.radius });
+  const lvl = assembleLevel({ id: T.id, name: T.name, lat: T.lat, lon: T.lon, ring: rect(-x, x, -z, z).map(geo), parkTags: { leisure: 'pitch', sport: 'skateboard', name: T.name, lit: 'yes' }, around: townElements(plan, frame), terrain: { sample: landAt, cut: true }, lidar: null, radius: T.radius });
   const { world, spot } = lvl, level = landAt(0, 0);
   const water = waterField(bayShape(), { half: far, N: far > 1000 ? 1024 : 640, base: world.base, roam: T.radius, dry: { polys: lvl.buildings.filter((b) => b.pts[2].z > 150).map((b) => b.pts) } });
   if (water) floodWorld(world, water);

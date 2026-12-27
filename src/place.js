@@ -16,10 +16,11 @@ import { loadBaked, within } from './baked.js';
 import { housesMissing, roomFor } from './footprints.js';
 import { MORE, isMore, moreHouses } from './morehouses.js';
 import { backHere } from './backstreets.js';
+import { GRADE, levelStreets } from './streetgrade.js';
 import { buildStreets, realHalfWidth, roadHalfWidth, SIDEWALK_W } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { buildBridges, bridgeKind } from './bridges.js';
-import { railLines } from './rails.js';
+import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
 import { footpaths } from './paths.js';
@@ -96,6 +97,16 @@ export function overAny(polys, cell = 16) {
 
 const BLEND = 12;                     // m: over this much ground the flat park runs into the real slope around it
 
+// The streets and railways that lie on the land itself, not on a bridge or in a tunnel, as streetgrade.js asks for them
+function waysOnLand(around, local, region) {
+  const out = [];
+  for (const el of around) {
+    const t = el.type === 'way' && el.tags; if (!t || !(t.highway || t.railway) || (t.bridge || 'no') !== 'no' || (t.tunnel || 'no') !== 'no' || t.area === 'yes' || (t.layer && t.layer !== '0')) continue;
+    const rail = railKind(t) === 'rail', hw = rail ? GRADE.track + ((trackCount(t) - 1) * TRACK_GAP) / 2 : realHalfWidth(t, region), pts = hw ? local(el) : []; if (pts.length > 1) out.push(rail ? { hw, pts, ease: GRADE.train, bed: GRADE.bed } : { hw, pts });
+  }
+  return out;
+}
+
 // Pure assembly step (no network), so it can be tested with fixture data.
 // carve: concrete rivers (world.js wash) dug into it, which its bridges go over
 export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
@@ -134,12 +145,15 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     }
     return Math.sqrt(d);
   };
+  // (streets and railways on a hillside lie level from side to side: streetgrade.js. A hill we made has its streets cut already: terrain.cut)
+  const land = terrain ? (x, z) => terrain.sample(x, z) - level : null, grade = land && !terrain.cut && levelStreets(waysOnLand(around, (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), regionOf(lat, lon)), land, RAD + 20);
+  const lie = grade ? (x, z) => land(x, z) + grade(x, z) : land;
   const base = terrain ? (x, z) => {
-    if (clear(x, z, BLEND)) return terrain.sample(x, z) - level;
+    if (clear(x, z, BLEND)) return lie(x, z);
     if (inPark(x, z)) return 0;
     const t = Math.min(1, edgeDist(x, z) / BLEND);
     const k = t * t * (3 - 2 * t);
-    return (terrain.sample(x, z) - level) * k;
+    return lie(x, z) * k;
   } : null;
 
   // LiDAR: does it show real shapes (bowls, banks, quarters) inside the footprint?
