@@ -19,7 +19,7 @@ const awayFromLine = (a, b, p) => { const dx = b.x - a.x, dz = b.z - a.z, t = Ma
 
 test('the streets of the city are dressed, with some of everything', () => {
   assert.ok(D.length > 250 && D.length <= 420 + 80, `${D.length} things`);
-  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !BACK.includes(k))) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
+  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !BACK.includes(k) && k !== 'vend')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
 });
 
 test('nothing stands on a road, in a wall, on a park or a street spot, in a crossing or through another thing', () => {
@@ -124,4 +124,17 @@ test('a board fence: each board has an edge in the shade and a dark foot, so it 
   for (let i = 0; i < P.count; i++) if (N.getZ(i) > 0.9 && Math.abs(P.getZ(i) - 0.04) < 1e-4) at.set(`${P.getX(i).toFixed(3)} ${P.getY(i) < 0.01 ? 0 : 2}`, C.getY(i));
   const X = [...new Set([...at.keys()].map((k) => +k.split(' ')[0]))].sort((a, b) => a - b); assert.equal(X.length, 24, 'twelve boards');
   for (let i = 0; i < 24; i += 2) { assert.ok(X[i + 1] - X[i] > 0.25); for (const y of [0, 2]) assert.ok(at.get(`${X[i + 1].toFixed(3)} ${y}`) > 1.3 * at.get(`${X[i].toFixed(3)} ${y}`)); assert.ok(at.get(`${X[i].toFixed(3)} 2`) > 2 * at.get(`${X[i].toFixed(3)} 0`)); }
+});
+
+test('Tokyo: drinks machines by the street, their backs to a wall, at most a few a block; none anywhere else', async () => {
+  const { dressStreets } = await import('../src/dressing.js'), { dressTiles, LIT } = await import('../src/dressview.js'), js = [], b = [], roads = [-60, 0, 60].map((x, i) => ({ id: i + 1, hw: 4, walk: { left: true, right: true }, tags: { highway: 'residential' }, pts: [{ x, z: -180 }, { x, z: 180 }] }));
+  for (const x of [-60, 0, 60]) for (let z = -170; z < 170; z += 14) for (const s of [-1, 1]) b.push({ id: 5000 + b.length * 37, h: 11, kind: 'apartments', pts: [{ x: x + s * 13 - 6, z }, { x: x + s * 13 + 6, z }, { x: x + s * 13 + 6, z: z + 12 }, { x: x + s * 13 - 6, z: z + 12 }] });
+  const of = (climate) => dressStreets({ buildings: b, roads, js, climate, region: 'world', reach: 200 }).filter((q) => q.t === 'vend'), V = of('asia');
+  assert.ok(V.length > 8 && V.length < b.length * 0.5, `${V.length} at ${b.length} houses`); for (const k of ['euro', 'med', 'brick', 'city', 'dry', 'tropic', 'oldbrick']) assert.equal(of(k).length, 0, k);
+  const near = streetNear(roads); for (const q of V) {
+    const e = near(q.x, q.z); assert.ok(e && e.d - e.r.hw < 5.01 && e.d > e.r.hw, 'by the street, not on it');
+    const at = (o) => b.some((h) => inRing({ x: q.x + Math.sin(q.yaw) * o, z: q.z + Math.cos(q.yaw) * o }, h.pts)); assert.ok(at(-0.7), 'a wall behind it'); assert.ok(!at(0) && !at(1.5), 'room before it');
+  }
+  // what shines is marked by its color: the pane and the cans, on the front only
+  const [{ T }] = dressTiles([{ t: 'vend', x: 3, z: 3, yaw: 0, k: 0.3 }]); let lamps = 0; for (let i = 0; i < T.col.length; i += 3) { const on = T.col[i] > 1.5; assert.ok(on ? T.col.slice(i, i + 3).every((v) => v >= LIT && v <= LIT + 1) : T.col.slice(i, i + 3).every((v) => v <= 1)); if (on) { lamps++; assert.ok(T.nor[i + 2] > 0.9); } } assert.ok(lamps > 100); assert.ok(T.idx.length / 3 < 160, `${T.idx.length / 3} triangles`);
 });

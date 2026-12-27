@@ -5,10 +5,10 @@ import * as THREE from '../vendor/three.module.min.js';
 import { quad } from './trim.js';
 import { POLE, WIRES, sagOf, hang } from './powerlines.js';
 
-const WOOD = [0.115, 0.082, 0.055], PALE = [0.16, 0.125, 0.09], CAN = [0.27, 0.29, 0.29], POT = [0.30, 0.13, 0.07];
+const TIMBER = [0.115, 0.082, 0.055], BEAM = [0.16, 0.125, 0.09], STONE = [0.33, 0.325, 0.31], STEEL = [0.27, 0.275, 0.28], CAN = [0.27, 0.29, 0.29], POT = [0.30, 0.13, 0.07];
 /** One pole's shapes into T (trim.js), its foot at height y; turned so that its lamp arm points along (ax, az); arm: { h, out } of the lamp on it; low: fewer sides, no braces */
 export function poleShape(T, p, y, arm = null, low = false) {
-  const { ax, az } = p, at = (u, v, h) => [p.x + ax * u - az * v, y + h, p.z + az * u + ax * v], dir = (u, v, h) => [ax * u - az * v, h, az * u + ax * v];
+  const WOOD = p.stone ? STONE : TIMBER, PALE = p.stone ? STEEL : BEAM, { ax, az } = p, at = (u, v, h) => [p.x + ax * u - az * v, y + h, p.z + az * u + ax * v], dir = (u, v, h) => [ax * u - az * v, h, az * u + ax * v];
   const round = (u0, v0, y0, y1, r0, r1, n, col, lid) => {
     for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832, m = (a + b) / 2, P = (q, r, h) => at(u0 + Math.cos(q) * r, v0 + Math.sin(q) * r, h); quad(T, [P(a, r0, y0), P(a, r1, y1), P(b, r1, y1), P(b, r0, y0)], dir(Math.cos(m), Math.sin(m), 0), col); if (lid && i % 2 === 0) quad(T, [at(u0, v0, y1), P(b + 6.2832 / n, r1, y1), P(b, r1, y1), P(a, r1, y1)], [0, 1, 0], col); }
   };

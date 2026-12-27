@@ -25,6 +25,11 @@ test('every pole is a lamp that stands there anyway, on a side street with house
   for (const o of [{ ...T, region: 'world' }, { ...T, climate: 'euro' }, town({ major: true }), town({ h: 24 }), { ...T, buildings: [] }, { ...T, lamps: [] }]) assert.equal(powerLines(o).poles.length, 0);
 });
 
+test('Japan and Korea hang them along any side street, between blocks of flats too, on concrete poles; not on the main road', () => {
+  const jp = (o) => powerLines({ ...town(o), climate: 'asia', region: 'world' }), A = jp(), B = jp({ h: 20 }); assert.ok(A.poles.length > T.lamps.length * 0.8 && A.poles.every((p) => p.stone)); assert.equal(B.poles.length, A.poles.length); assert.ok(A.spans.length > 20);
+  assert.equal(jp({ major: true }).poles.length, 0); assert.equal(jp({ h: 40 }).poles.length, 0); assert.ok(W.poles.every((p) => !p.stone));
+});
+
 test('wires go from pole to pole along a street, over crossings to the next one, never through a house', () => {
   assert.ok(W.spans.length > W.poles.length * 0.6, `${W.spans.length} spans, ${W.poles.length} poles`); assert.ok(W.spans.some(([a, b]) => at(a).line !== at(b).line), 'streets are tied together');
   assert.equal(new Set(W.spans.map(([a, b]) => `${Math.min(a, b)} ${Math.max(a, b)}`)).size, W.spans.length, 'none twice');
