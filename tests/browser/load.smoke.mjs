@@ -247,11 +247,11 @@ try {
   for (const mode of ['baked', 'cold']) {
     let res = await run(browser, mode);
     // a shared CI runner's CPU drifts between the calibration loop and the load (seen: the same build
-    // at 5.4 and 10.2 units): over budget once, measure again; a real slowdown fails both times
+    // at 5.4 and 10.2 units): over budget, measure again; a real slowdown fails every time
     const over = (x) => Object.keys(BUDGET[mode]).some((k) => x[k] / x.unit > BUDGET[mode][k]);
-    if (over(res)) {
-      console.log(`${mode}: over budget once, measuring again`);
-      // (only the timings are taken from the second run: every other check stays on the first)
+    // (twice more at most: a crowded runner stays slow for a minute. Only the timings are taken from those: every other check stays on the first)
+    for (let more = 0; more < 2 && over(res); more++) {
+      console.log(`${mode}: over budget, measuring again`);
       const again = await run(browser, mode), best = { ...res };
       for (const k of Object.keys(BUDGET[mode])) best[k] = Math.min(res[k] / res.unit, again[k] / again.unit) * res.unit;
       res = best;

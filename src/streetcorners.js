@@ -65,7 +65,7 @@ export function streetCorners(roads, js, ok = () => true) {
         let at0 = round(j, A, B, ca.t, cb.t, turn, pa, pb); if (!at0) { const S = straightened(A, B, ca.t, cb.t, pa, pb); if (S) { at0 = round(S.j, S.A, S.B, S.ta, S.tb, ((Math.atan2(S.B.dz, S.B.dx) - Math.atan2(S.A.dz, S.A.dx)) % TAU + TAU) % TAU, pa, pb, 0.35); if (at0) { at0.a += ca.t - S.ta; at0.b += cb.t - S.tb; } } }
         if (!at0) return; front.push(...at0.front); back.push(...at0.back); point = at0.point; extend(A, A.dir, ca.k, at0.a); extend(B, -B.dir, cb.k, at0.b);
       }
-      let v = 0; front.forEach((p, k) => { if (k) v += Math.hypot(p.x - front[k - 1].x, p.z - front[k - 1].z); p.v = v; }); corners.push({ front, back, point });
+      let v = 0; front.forEach((p, k) => { if (k) v += Math.hypot(p.x - front[k - 1].x, p.z - front[k - 1].z); p.v = v; }); corners.push({ front, back, point, of: [A.ri, B.ri] });
     });
   }
   return { corners, gutters };

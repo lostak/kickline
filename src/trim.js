@@ -62,6 +62,8 @@ export function parapetInside(b, c) { const t = pick(b.id, 6); return t < 0.4 ? 
 
 /** Which walls have the cornice: all of a building that stands free, those on a street of one in a row */
 export const dressed = ({ edges: E }) => (E && E.some((e) => e.blank) && E.some((e) => e.street && !e.blank) ? (i) => E[i].street : () => true);
+/** The molding between a white ground floor and the brick over it (look.white), along the street */
+export function whiteBand(T, plan, look, ground) { const y = ground + plan.floor, { r, g, b } = look.white.col; sweepAlong(T, plan.ring, [[0, y - 0.13], [0.07, y - 0.09], [0.1, y + 0.06], [0, y + 0.09]], [r * 0.94, g * 0.94, b * 0.94], (i) => plan.edges[i].street && !plan.edges[i].blank && plan.edges[i].l >= 1.8); }
 const COPING = (top, th) => [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top], [-th, top]];
 // The top of the building: a cornice under old roof lines, a plain metal coping on new ones; the parapet's inside down to the roof
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {

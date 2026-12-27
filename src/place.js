@@ -62,6 +62,15 @@ export function buildingKind(t) {
   return 'yes';
 }
 
+// A building the map gives no kind and no height, no bigger than a shed, that stands on its own or among others like it, is one: with the
+// height of a house it was a tower three stories high and three meters wide. Part of a bigger one (they share a corner), it goes on as that does.
+// (in Japan whole houses are that small)
+export const SHED = { most: 30, asia: 18, big: 40 };
+export function shedAlone(t, pts, area, climate, corners) {
+  return (t.building || 'yes') === 'yes' && !t.height && !t['building:levels'] && !t.shop && !t.amenity && !t.office && area < (climate === 'asia' ? SHED.asia : SHED.most) && !pts.some((p) => corners.has(cornerKey(p)));
+}
+export const cornerKey = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`;
+
 function buildingHeight(t, area, id, climate) {
   if (t.height && parseFloat(t.height)) return Math.min(200, parseFloat(t.height));
   if (t['building:levels']) return Math.min(200, parseFloat(t['building:levels']) * 3.2 + 1);
@@ -165,6 +174,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   if (surf) extra.push(surf);
   extra.push(...carve);
   const dug = (x, z) => { let h = 0; for (const f of carve) h = Math.min(h, featureHeight(f, x, z) ?? 0); return h + (base ? base(x, z) : 0); };
+  const corners = new Set(); for (const el of around) if (el.tags && el.tags.building && el.tags.building !== 'no') { const pts = ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)); if (pts.length > 2 && polyArea(pts) >= SHED.big) for (const p of pts) corners.add(cornerKey(p)); }
   for (const el of around) {
     const t = el.tags || {};
     if (t.building && t.building !== 'no') {
@@ -174,9 +184,9 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD) continue;
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
-      const h = buildingHeight(t, polyArea(pts), el.id, climate);
+      const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed ? { building: 'shed' } : t, area, el.id, climate);
       const f = polyFeature(pts, h);
-      extra.push(f); buildings.push({ pts, h, id: el.id, kind: buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
+      extra.push(f); buildings.push({ pts, h, id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });

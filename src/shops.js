@@ -26,12 +26,16 @@ export function shopKind(cls, sub) {
 
 // what stands in its window and who is inside (facade.js fStock draws them by this number): by the map's own word for the
 // place first, then by what its name says, then by its kind
-export const STOCK = { boxes: 0, clothes: 1, bakery: 2, tables: 3, books: 4, flowers: 5, fruit: 6, bikes: 7, chairs: 8, decks: 9, fish: 10, washers: 11, meat: 12, weights: 13, sofas: 14 };
+export const STOCK = { boxes: 0, clothes: 1, bakery: 2, tables: 3, books: 4, flowers: 5, fruit: 6, bikes: 7, chairs: 8, decks: 9, fish: 10, washers: 11, meat: 12, weights: 13, sofas: 14, toys: 15, glasses: 16, jewels: 17, pets: 18, screens: 19, pharmacy: 20, wine: 21, tools: 22 };
 const SELLS = [
   ['decks', /skate|\bwax\b|\bdecks?\b/i],
   ['tables', /pizz|ramen|noodle|taco|diner|restaurant|ristorante|osteria|trattoria|bistro|brasserie|grill|sushi|burger|kebab|\bpub\b|\bbar\b|tavern|steak|bbq|fast_food|beer|thai|curry|dumpling|pho\b|fish.{1,5}chips/i],
   ['fish', /\bfish(?!ing)|seafood|poisson|pescad|fischh/i], ['meat', /butcher|boucher|metzger|fleischer|carnic|macell|slager/i], ['washers', /laundr|lavander|laverie|waschsalon|dry.?clean/i],
   ['weights', /\bgym\b|fitness|crossfit/i], ['sofas', /furnitur|antique|\bsofas?\b|meuble|m[oö]bel|mueble/i],
+  ['toys', /\btoys?\b|spiel(zeug|war)|jouet|juguet|giocattol|speelgoed|\bgifts?\b/i], ['glasses', /optic|optik|[oó]ptic|eyewear|eyeglass|spectacles|brillen|lunett/i], ['jewels', /jewel|juwel|bijou|joyer|gioiell|gold(smith|schmied)|\bwatch(es|maker)/i],
+  ['pets', /\bpets?\b|animalerie|aquarium|tierbedarf|zoohandl|dierenwinkel/i], ['screens', /electronic|[eé]lectronique|elektronik|phone|computer|\bcamera|\bphoto|\btv\b|hi.?fi\b/i],
+  ['pharmacy', /pharma|farm[aáà]ci|apothe|apotek|chemist|drug.?store|drogerie|cosmetic|parfum|perfum/i], ['wine', /alcohol|liquor|\bwines?\b|\bvins?\b|\bvin(o|os|hos?|oteca|oteka|othek|oth[eè]que)\b|\bwein|bottle.?shop|off.?licen[cs]e/i],
+  ['tools', /hardware|\bdiy\b|doityourself|ironmonger|quincaill|ferreter|ferramenta|baumarkt|eisenwaren|locksmith|\block\b|\bpaints?\b|\btools?\b/i],
   ['bakery', /baker|bagel|boulanger|p[aâ]tisserie|b[aä]cker|konditor|pastel|panader|caf[eé]|coffee|\btea\b|donut|cake|ice.?cream|gelat|juice|espresso/i],
   ['clothes', /cloth|tailor|thrift|boutique|fashion|shoes|sneaker|apparel|vintage|jeans|\bdress/i], ['bikes', /\bbi(ke|cycle)|cycles|velo|fahrrad/i],
   ['books', /book|record|librair|libro|buch|music|vinyl|comic|print|stationer|art_gallery|gallery|newsagent/i], ['flowers', /flower|floris|fleur|blumen|flor(es|al)\b|garden|plant/i],

@@ -268,7 +268,7 @@ function importGraph(dir, entry) {
   while (todo.length) {
     const f = todo.pop(); if (seen.has(f)) continue; seen.add(f);
     const src = readFileSync(join(dir, f), 'utf8');
-    for (const m of src.matchAll(/(?:^|\n)\s*(?:import|export)\s[^'"\n]*?from\s*['"](\.[^'"]+)['"]|(?:^|\n)\s*import\s*['"](\.[^'"]+)['"]/g)) {
+    for (const m of src.matchAll(/(?:^|\n)\s*(?:import|export)\b\s*[{*\w][^'"\n]*?from\s*['"](\.[^'"]+)['"]|(?:^|\n)\s*import\s*['"](\.[^'"]+)['"]/g)) {
       const rel = m[1] || m[2]; todo.push(normalize(join(dirname(f), rel)).split('\\').join('/'));
     }
   }
@@ -282,13 +282,14 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   assert.ok(total <= 250 * 1048576, `${(total / 1048576).toFixed(1)} MB`);
   const has = new Set(files.map((f) => f.path));
   // the code goes without its comments, and with everything else: each file still reads as JavaScript, and nothing but comments is gone from it
-  assert.equal(bare('a(); // goes\n  // goes\n/** goes\n * too */\nconst u = "https://x"; \n    b(6 / 2, /[/*]"\\/\\//g, 1 / 3);      // it\'s going\nc(`x;  // ${"stays" + { k: `\n    ${1} // too` }.k}`); /* goes */ d();\n'), 'a();\nconst u = "https://x"; \nb(6 / 2, /[/*]"\\/\\//g, 1 / 3);\nc(`x;  // ${"stays" + { k: `\n    ${1} // too` }.k}`);  d();\n');
+  assert.equal(bare('a(); // goes\n  // goes\n/** goes\n * too */\nconst u = "https://x"; \n    b(6 / 2, /[/*]"\\/\\//g, 1 / 3);      // it\'s going\nc(`x;  // ${"stays" + { k: `\n    ${1} // too` }.k}`); /* goes */ d();\n'), 'a();\nconst u="https://x";\nb(6/2,/[/*]"\\/\\//g,1/3);\nc(`x;  // ${"stays"+{k:`\n    ${1} // too`}.k}`);d();\n');
+  assert.equal(bare('let a = b - -c + +d / 2 ;\nreturn  /x y/ .test( s ) in  t ? "a  b" : `c  ${ e  +  1 }  d`\n'), 'let a=b- -c+ +d/2;\nreturn/x y/.test(s)in t?"a  b":`c  ${e+1}  d`\n', 'a blank stays where two signs or two words would become one, and in texts');
   const code = files.filter((f) => /^src\/.*\.js$/.test(f.path)).map((f) => f.path); assert.ok(code.length > 150);
   // both versions of every file, read by the JavaScript reader that is in node itself: the same program, to the last letter of its texts
   const check = `const { parse } = require('internal/deps/acorn/acorn/dist/acorn'), fs = require('fs'), read = (f) => JSON.stringify(parse(fs.readFileSync(f, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' }), (k, v) => (k === 'start' || k === 'end' ? undefined : typeof v === 'bigint' ? String(v) : v));
     for (const [a, b] of JSON.parse(fs.readFileSync(0, 'utf8'))) { try { if (read(a) !== read(b)) console.log(b, 'is another program now'); } catch (e) { console.log(b, e.message); } }`;
   assert.equal(execFileSync(process.execPath, ['--no-warnings', '--expose-internals', '-e', check], { input: JSON.stringify(code.map((f) => [fileURLToPath(new URL('../' + f, import.meta.url)), join(out, f)])), encoding: 'utf8' }), '');
-  const bytes = (dir) => code.reduce((n, f) => n + statSync(join(dir, f)).size, 0), mine = bytes(fileURLToPath(new URL('..', import.meta.url))), theirs = bytes(out); assert.ok(theirs < mine * 0.84, `${(theirs / mine).toFixed(2)} of the code goes out`);
+  const bytes = (dir) => code.reduce((n, f) => n + statSync(join(dir, f)).size, 0), mine = bytes(fileURLToPath(new URL('..', import.meta.url))), theirs = bytes(out); assert.ok(theirs < mine * 0.74, `${(theirs / mine).toFixed(2)} of the code goes out`);
   for (const f of ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/supabase.js', 'vendor/fonts/fonts.css', 'build.json', 'data/parks.json']) assert.ok(has.has(f), f);
   for (const f of ['vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/maplibre-LICENSE.txt']) assert.ok(has.has(f), 'the globe: ' + f);
   assert.ok(!has.has('sw.js'), 'no service worker');
@@ -300,6 +301,7 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   // the first download up to skating: the page, every module main.js pulls in, three, supabase, fonts,
   // and the biggest park's bake (+ its photo when baked) = what CrazyGames measures to gameplayStart
   const graph = importGraph(out, 'src/main.js');
+  assert.deepEqual([...graph].sort(), importGraph(fileURLToPath(new URL('..', import.meta.url)), 'src/main.js').sort(), 'the same modules as in the code');
   for (const f of graph) assert.ok(existsSync(join(out, f)), 'import resolves in the build: ' + f);
   assert.ok(graph.length > 30, 'walked the real graph');
   const size = (p) => statSync(join(out, p)).size;
