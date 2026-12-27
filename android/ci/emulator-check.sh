@@ -80,6 +80,7 @@ grep -qE '_display_name=kickline-selftest[^,]*, relative_path=Pictures/Kickline/
 if [ "$NAME" = tutorial ]; then
   for n in 1 2 3; do
     for i in $(seq 1 40); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLREAD {.*}' > /tmp/read.txt; [ "$(wc -l < /tmp/read.txt)" -ge $n ] && break; sleep 3; done
+    sleep 6   # (a slow emulator shows the new sheet some seconds after the page has it)
     timeout 20 adb exec-out screencap -p > "$S/$NAME-read$n.png" || true
   done
   cat /tmp/read.txt
