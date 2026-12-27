@@ -91,8 +91,8 @@ test('walls are made of what their colour and place say: red walls brick, stucco
 
 test('the wall texture averages to the wall\'s own colour, so distant walls keep it', () => {
   const px = F.wallTexels(), N = 256 * 256;
-  assert.equal(px.length, N * 4 * F.MATS.length);
-  F.MATS.forEach((m, L) => { let s = 0; for (let o = 0; o < N; o++) s += px[(L * N + o) * 4]; assert.ok(Math.abs(s / N - 128) < 3, `${m} ${s / N}`); });
+  assert.equal(px.length, N * 4 * F.WALL_LAYERS);
+  F.MATS.slice(0, F.WALL_LAYERS).forEach((m, L) => { let s = 0; for (let o = 0; o < N; o++) s += px[(L * N + o) * 4]; assert.ok(Math.abs(s / N - 128) < 3, `${m} ${s / N}`); });
 });
 
 test('wall bytes: bay, floor and counts survive the trip to the graphics chip', () => {
