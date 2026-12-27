@@ -23,6 +23,7 @@ const PALETTES = {
 };
 export const LOBBY_H = 5.2;                               // the ground floor of a tall building: a glass hall as high as a floor and a half
 export const BAY = 3.2, SHOP_H = 4.2, SHOP_BAY = 5.2;
+export const LOFT = 2.1, TRANSOM = 4.9;                  // m: no storey is lower; a shop with a ceiling this high has small windows over its sign, not a blank wall
 export const HEAD = 0.45;                                 // wall kept clear of windows under the roof line
 const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn less than this read as one front
 
@@ -135,7 +136,7 @@ export function facadeRhythm(id) {
 // whole floors between `base` and the roof line
 export function fitFloors(h, base, floor) {
   const room = h - base - HEAD;
-  if (room < 2.1) return { n: 0, floor };
+  if (room < LOFT) return { n: 0, floor };
   const n = Math.max(1, Math.round(room / floor));
   return { n, floor: room / n };
 }
@@ -200,7 +201,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     const i = (first + k) % n, e = E[i], p = E[(i + n - 1) % n];
     if (k && p.tx * e.tx + p.tz * e.tz > CORNER) chains[chains.length - 1].push(e); else chains.push([e]);
   }
-  const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + 1.5, lobby = !shop && !b.far && look.style === 'tower' && look.kind !== 'garage', base = split ? SHOP_H : lobby ? LOBBY_H : 0;
+  const shop = look.shopfront && h >= 3.8, split = shop && h > SHOP_H + HEAD + LOFT, lobby = !shop && !b.far && look.style === 'tower' && look.kind !== 'garage', base = split ? SHOP_H : lobby ? LOBBY_H : 0;
   const up = shop && !split ? { n: 1, floor: Math.max(SHOP_H, h - HEAD) } : fitFloors(h, base, rh.floor);
   // the shops the map says are here (shops.js), each to the free bay nearest its dot, on the front nearest to it
   const named = b.shops && b.shops.length ? new Map() : null;
@@ -241,19 +242,22 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
       const put = (y0, y1, zero, row, by, fl, nb, nf, flags, dr = 255) => quads.push({ a: e.a, c: e.c, y0, y1, u0: at / by, u1: (at + e.l) / by, v0: (y0 - zero) / fl, v1: (y1 - zero) / fl, nx: e.nx, nz: e.nz, row, bay: by, floor: fl, bays: Math.min(254, nb), floors: Math.min(255, nf), flags, door: dr, ...(e.paint ? { paint: true } : null) });
       const no = narrow || e.blank ? FLAG.blank : 0, front = shop && e.street && !no && (trade || !!row);
       if (front) {
-        const g0 = up_ > 0.4 && roof - ground - up_ > SHOP_H + (split ? 0.3 : -0.4) ? ground + up_ : ground, y1 = split ? g0 + SHOP_H : top;
+        const g0 = up_ > 0.4 && roof - ground - up_ > SHOP_H + (split ? 0.3 : -0.4) ? ground + up_ : ground, two = split && roof - g0 > SHOP_H + HEAD + LOFT, y1 = two ? g0 + SHOP_H : top;      // (two: there is room for a floor over this shop, as high as the street is here)
         if (g0 > ground) put(ground - foot, g0, ground, look.row, bay, SHOP_H, bays, 1, FLAG.blank);
-        const f0 = g0 > ground ? 0 : foot;
+        const f0 = g0 > ground ? 0 : foot, high = two ? SHOP_H : Math.max(SHOP_H, roof - g0 - HEAD);
         // a wall quad a bay: `door` says which name (a shop's own door is drawn by the shader)
         for (let i = Math.floor(at / sbay + 1e-6); i < sbays && i * sbay < at + e.l - 0.01; i++) {
           const s0 = Math.max(0, i * sbay - at), s1 = Math.min(e.l, (i + 1) * sbay - at), p = (s) => ({ x: e.a.x + e.tx * s, z: e.a.z + e.tz * s });
-          quads.push({ a: s0 < 1e-6 ? e.a : p(s0), c: s1 > e.l - 1e-6 ? e.c : p(s1), y0: g0 - f0, y1, u0: (at + s0) / sbay, u1: (at + s1) / sbay, v0: -f0 / SHOP_H, v1: (y1 - g0) / SHOP_H, nx: e.nx, nz: e.nz, row: ROW.shop, bay: sbay, floor: SHOP_H, bays: Math.min(254, sbays), floors: 1, flags: FLAG.ground, door: row && row[i] ? row[i].slot : b.shops ? BLANK : 255 });
+          quads.push({ a: s0 < 1e-6 ? e.a : p(s0), c: s1 > e.l - 1e-6 ? e.c : p(s1), y0: g0 - f0, y1, u0: (at + s0) / sbay, u1: (at + s1) / sbay, v0: -f0 / high, v1: (y1 - g0) / high, nx: e.nx, nz: e.nz, row: ROW.shop, bay: sbay, floor: high, bays: Math.min(254, sbays), floors: 1, flags: FLAG.ground, door: row && row[i] ? row[i].slot : b.shops ? BLANK : 255 });
         }
         units.push({ e, at, bay: sbay, bays: sbays, shops: row || [], y: g0 });
-        // the floors above keep step with the other walls: the first whole one over the shop, and plain wall up to it
+        // the floors above keep step with the other walls: the first one whose windows are clear of the shop, and plain wall up to it.
+        // Is that far up, or is there none, they are fitted into what is left: a row of shops on a slope had a blank wall over it
+        if (split && !two) { at += e.l; continue; }
         if (split && g0 > ground) {
-          const z = ground + SHOP_H, k = Math.min(up.n, Math.ceil((g0 - ground) / up.floor - 1e-6)), y = k < up.n ? z + k * up.floor : top;
-          put(g0 + SHOP_H, y, z, look.row, bay, up.floor, bays, up.n, FLAG.blank); if (k < up.n) put(y, top, z, look.row, bay, up.floor, bays, up.n, no);
+          const z = ground + SHOP_H, y0 = g0 + SHOP_H, k = Math.max(0, Math.ceil((g0 - ground + 0.12 - up.floor / 2 + opening(look.row, bay, up.floor).hh) / up.floor)), y = Math.max(y0, z + k * up.floor);
+          if (k < up.n && y - y0 < 0.9) { if (y > y0) put(y0, y, z, look.row, bay, up.floor, bays, up.n, FLAG.blank); put(y, top, z, look.row, bay, up.floor, bays, up.n, no); }
+          else { const own = fitFloors(roof - g0, SHOP_H, rh.floor); put(y0, top, y0, look.row, bay, own.floor, bays, own.n, no); }
           at += e.l; continue;
         }
       } else if (split) put(ground - foot, ground + SHOP_H, ground, look.row, bay, SHOP_H, bays, 1, no | FLAG.ground | rear, exit);
@@ -680,7 +684,7 @@ const FRAG_COLOR = `
     if (vFw.w > 0.9) kTrim = vec3(0.80, 0.79, 0.75);
     float kShop = 0.0, kRoll = 0.0, kSells = 0.0;
     if (kKind == 2.0) {                                                   // a shop front: pillars, stall riser, glass, door, sign
-      kShop = 1.0; kCy = -0.45; kO.y = 1.2;
+      kShop = 1.0; kCy = 1.65 - kSz.y * 0.5; kO.y = 1.2;
       float cl = step(vFa.w > 254.5 ? 0.93 : vFa.w > 253.5 ? 0.74 : 2.0, kR1); kRoll = cl;      // shut: some of them, more of those with no name, none we know by name
       vec3 paint = kR2 < 0.2 ? vec3(0.02, 0.05, 0.035) : kR2 < 0.4 ? vec3(0.02, 0.03, 0.07) : kR2 < 0.55 ? vec3(0.11, 0.015, 0.015) : kR2 < 0.75 ? vec3(0.03) : kR2 < 0.88 ? vec3(0.62, 0.58, 0.48) : vec3(0.16, 0.08, 0.035);
       float id = vFa.w > 254.5 ? floor(fH(kCell + kSeed * 177.0) * ${f2(SIGNS.length - 0.01)}) : vFa.w; kSells = texelFetch(uStock, ivec2(int(id + 0.5), 0), 0).r * 255.0;
@@ -698,6 +702,7 @@ const FRAG_COLOR = `
         kCol = mix(kCol, mix(bg, ink, tx), sg); kGlow += sg * (lightSign ? bg * 0.35 * (1.0 - tx) : ink * tx) * uGlow * 0.7;
         kCol *= 1.0 - 0.45 * in_ * smoothstep(0.35, 0.0, abs(y - 2.85)) * step(y, 2.98);     // under its ledge
       }
+      if (kSz.y > ${f2(TRANSOM)} && y > 4.02) { kShop = 0.0; kRoll = 0.0; kO.y = (kSz.y - 4.3) * 0.5; kCy = 4.2 + kO.y - kSz.y * 0.5; kNxy = vec2(6.0, 1.0); kBar = 0.03; kSet = 0.12; }      // a strip of small windows over the sign
       float side = kR3 < 0.5 ? -1.0 : 1.0, dx = kP.x - side * (kO.x - 0.7);
       kDoor = step(abs(dx), 0.56) * step(y, 2.35) * (1.0 - cl);
       if (kDoor > 0.5) { kP.x = dx; kO = vec2(0.5, 1.12); kCy = 1.17 - kSz.y * 0.5; kNxy = vec2(1.0); kSet = 0.55; }
