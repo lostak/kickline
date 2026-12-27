@@ -110,7 +110,7 @@ import { netMesh } from './netting.js';
 import { SKIN_GLSL, skinTexture } from './leafskin.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
 import { bladeGeometry, bladeMaterial } from './bladeview.js';
-import { belts, headsOf, trimOf } from './stonefronts.js';
+import { belts, gables, headsOf, trimOf } from './stonefronts.js';
 import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
 import { PADS } from './region.js';
 import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, nearest, acShape } from './trim.js';
@@ -1602,7 +1602,7 @@ export class Scene3D {
       pushPlan(W, unsunk(low.length || bare.length ? plan.quads.filter((q) => !q.white && !q.paint) : plan.quads, land), look, b.id);
       if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...foot }, b.id); if (look.white) whiteBand(T, plan, look, gy); }
       if (b.mural) { pushPlan(W, bare, { ...look, cut: 0, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
-      if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); }      // (before its cornice: they are nearer, and there is a limit)
+      if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); gables(T, look, heads, trimOf(look, b.id)); }      // (before its cornice: they are nearer, and there is a limit)
       const steps = slope && stair >= 0 ? slope.gables.find((g) => Math.hypot(g.a.x - ring[stair].x, g.a.z - ring[stair].z) < 0.01) : null; if (steps) { drawBack(slope.tris, steps); pushPlan(W, stepWalls(steps, b.id).map((q) => ({ ...q, row: look.row })), look, b.id); stepTrim(T, steps, [look.col.r, look.col.g, look.col.b], b.id); }
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: steps ? (p, q) => (p === steps.a && q === steps.c) || (alone && wall(p, q)) : alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
