@@ -96,7 +96,7 @@ export function pocketSpots() {
   p.planter(2, 4.4, -8, -5.6, 0.48, true).planter(2, 4.4, 5.6, 8, 0.48, true).block(5, 11, -0.35, 0.35, 0.4, 'stone', 'u');
 
   // trees in square planters round a dry fountain
-  p = add({ type: 'edges', n: 4, label: 'Grind four different ledges in one visit' }, 'elm-square', 'Elm Square', 'Four planters and a dry fountain: ledges whichever way you come.', -123, 139, 0, [-14, 14, -11, 11]);
+  p = add({ type: 'edges', n: 4, label: 'Grind four different ledges in one visit' }, 'elm-square', 'Elm Square', 'Four planters and a dry fountain: ledges whichever way you come.', -122.6, 139, 0, [-14, 14, -11, 11]);
   p.pad(-14, 14, -11, 11, 'paver');
   for (const a of [-1, 1]) for (const b of [-1, 1]) p.planter(a * 9 - 1.5, a * 9 + 1.5, b * 6.5 - 1.5, b * 6.5 + 1.5, 0.5, true);
   for (const [a, b, c, d] of [[-3, 3, -3, -2.4], [-3, 3, 2.4, 3], [-3, -2.4, -2.4, 2.4], [2.4, 3, -2.4, 2.4]]) p.block(a, b, c, d, 0.42, 'stone', 'all');

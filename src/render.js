@@ -1,5 +1,6 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
+import { BUSLANE, busPaint, busWords } from './buslanes.js';
 import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
@@ -524,7 +525,7 @@ function mergeColoured(parts) {
 }
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
-const ROAD_LIFT = 0.06, BIKE_DYE = { red: 0xff8a78, green: 0x7ff0a0, blue: 0x7fb4ff };
+const ROAD_LIFT = 0.06, BIKE_DYE = { red: 0xff8a78, green: 0x7ff0a0, blue: 0x7fb4ff, bus: 0xff9a86 };
 // the corners of a place's crossings, worked out once for its sidewalks and its asphalt
 const CORNERS = new WeakMap(), NO_CORNERS = { corners: [], gutters: new Map() };
 function cornersOf(geo, roads, js, size) {
@@ -573,6 +574,22 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
 }
 
 // Bike lanes (bikelanes.js): their line, their color, the bicycles on the ground
+// The bus lanes (buslanes.js): a solid line beside them, the asphalt red where a country does that, and what is written there
+function paintBuses(geo, line, nrm, { bus }, { js, clear, yb, mk }) {
+  if (!bus.length) return; const { words, red } = geo.busPaint || busPaint(99, 0, geo.region === 'na'), strokes = busWords(words), near = js.filter((j) => line.some((p) => Math.hypot(p.x - j.x, p.z - j.z) < j.hw + 30));
+  for (const q of bus) {
+    for (const x of q.lines) ribbonLine(mk.white, line, nrm, x, BUSLANE.line, 0, yb, clear); if (red) ribbonLine(mk.bus, line, nrm, (q.a + q.b) / 2, q.b - q.a - 0.1, 0, yb, clear);
+    alongLine(line, BUSLANE.first, BUSLANE.every, (q.a + q.b) / 2, (x, z, dx, dz) => { if (near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + BUSLANE.near)) return false; for (const [u, v] of signTriangles(strokes, { x, z }, dx * q.dir, dz * q.dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.015, v); return true; });
+  }
+}
+// Something every so many meters along a line, `off` to its right; put(x, z, dx, dz) says whether there was room, or it tries a meter on
+function alongLine(line, first, every, off, put) {
+  let along = 0, next = first; for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+    for (; next <= along + l; next += 1) if (put(a.x + dx * (next - along) - dz * off, a.z + dz * (next - along) + dx * off, dx, dz)) next += every - 1;
+    along += l;
+  }
+}
 function paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }) {
   const { left, right, shared } = side.lanes, t = rd.tags || {}, ow = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0, drv = geo.left ? -1 : 1; if (!left && !right && !shared) return;
   const near = js.filter((j) => line.some((p) => Math.hypot(p.x - j.x, p.z - j.z) < j.hw + STRIP.near + 2)), close = (x, z, m) => near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + m), signs = [];
@@ -583,11 +600,7 @@ function paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }) {
   }
   if (shared && !signs.length) { const W = 2 * rd.hw - side.left - side.right; if (ow) signs.push([(side.left - side.right) / 2, ow, SHARROW]); else if (W >= 4) for (const k of [-1, 1]) signs.push([(side.left - side.right) / 2 + k * Math.min(3, W / 4), k * drv, SHARROW]); }
   for (const [off, dir, sign] of signs) {
-    let along = 0, next = STRIP.first; for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
-      for (; next <= along + l; next += 1) { const x = a.x + dx * (next - along) - dz * off, z = a.z + dz * (next - along) + dx * off; if (close(x, z, 7)) continue; for (const [u, v] of signTriangles(sign, { x, z }, dx * dir, dz * dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.013, v); next += STRIP.every - 1; }
-      along += l;
-    }
+    alongLine(line, STRIP.first, STRIP.every, off, (x, z, dx, dz) => { if (close(x, z, 7)) return false; for (const [u, v] of signTriangles(sign, { x, z }, dx * dir, dz * dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.013, v); return true; });
   }
 }
 
@@ -2226,7 +2239,7 @@ export class Scene3D {
     if (!roads.length) return;
     const w = this.world, yb = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 20;
-    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [] };
+    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [], bus: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
@@ -2265,14 +2278,16 @@ export class Scene3D {
       // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
       const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2, side = kerbs(t, rd.hw, geo.left), bikes = side.lanes;
-      if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk });
+      if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }); if (painted(kind)) paintBuses(geo, line, nrm, side, { js, clear, yb, mk });
       if (!major || rd.hw < 3 || !painted(kind)) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';
         if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb, clear); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb, clear); }
         else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb, clear);
       } else if (lanes >= 2) {
-        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, bikes.left || bikes.right ? -rd.hw + side.left + ((2 * rd.hw - side.left - side.right) * k) / lanes : -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
+        // (the lanes that are left beside a bus lane)
+        const own = side.bus.filter((q) => q.edge), n = Math.max(1, lanes - own.length), beside = bikes.left || bikes.right || own.length, x0 = beside ? -rd.hw + side.carsLeft : -rd.hw, x1 = beside ? rd.hw - side.carsRight : rd.hw;
+        for (let k = 1; k < n; k++) { const x = x0 + ((x1 - x0) * k) / n; if (!side.bus.some((q) => x > q.a - 1 && x < q.b + 1)) ribbonLine(mk.white, line, nrm, x, 0.12, 3, yb, clear); }
       }
     }
     // asphalt out to the rounded corners, with the gutter going round (streetcorners.js; how far from the curb: hw - |across|)

@@ -22,9 +22,9 @@ import { localTrees } from './habits.js';
 import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
-// [axis it runs along, where it sits across, from, to, class, a bike lane down each side instead of parked cars]: threaded between the spots by hand
+// [axis it runs along, where it sits across, from, to, class, a bike lane or a bus lane down each side instead of parked cars, m wide]: threaded between the spots by hand
 const LINES = [
-  ['z', -160, -OUT, OUT, 'secondary'],
+  ['z', -160, -OUT, OUT, 'secondary', 'bus', 10.7],
   ['z', -83, -OUT, OUT, 'secondary', 'lane'],
   ['z', -20, -OUT, -40, 'residential'],
   ['z', 42, -OUT, OUT, 'residential'],
@@ -48,7 +48,7 @@ export function cityWays() {
   return LINES.map((l, i) => {
     const cuts = LINES.filter((o) => o[0] !== l[0] && o[1] >= l[2] && o[1] <= l[3] && l[1] >= o[2] && l[1] <= o[3]).map((o) => o[1]);
     const at = [...new Set([l[2], ...cuts, l[3]])].sort((a, b) => a - b);
-    return { type: 'way', id: 900 + i, tags: { highway: l[4], lanes: '2', ...(l[5] ? { cycleway: l[5] } : {}) }, geometry: at.map((s) => { const p = pt(l, s); return { lat: p.z, lon: p.x }; }) };
+    return { type: 'way', id: 900 + i, tags: { highway: l[4], lanes: l[5] === 'bus' ? '4' : '2', ...(l[5] === 'bus' ? { busway: 'lane', width: String(l[6]) } : l[5] ? { cycleway: l[5] } : {}) }, geometry: at.map((s) => { const p = pt(l, s); return { lat: p.z, lon: p.x }; }) };
   });
 }
 
