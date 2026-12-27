@@ -18,21 +18,50 @@ export function classify(r, g, b) {
   return 2;
 }
 
+// Dark grass and treetops are the same green; what tells them apart is how rough they look. A mown lawn is even over any
+// 7.5 m of it, crowns are light on one side and dark on the other. And a photo taken in winter shows bare branches over their
+// own shadows: brown, and rougher still. Those count as trees only where the map has a park or a wood (woods), since a
+// building site or a yard full of cars is rough and brown too.
+export const ROUGH = { win: 2, lawn: 4, bare: 9, light: [28, 112], most: 125, warm: 6 };      // cells to each side; how far the brightness strays (0..255) on a lawn at most, under bare trees at least; how light those are, and how much more red than blue
+/** How rough the brightness is round each of n x n cells (less than 0: no photo): the spread within ROUGH.win cells, and its mean there. -> { rough, mean } */
+export function roughness(L, n, k = ROUGH.win) {
+  // (sums over the rows of a window, slid along each row: one cell comes in, one goes out)
+  const a = new Float64Array(n), b = new Float64Array(n), c = new Int32Array(n), rough = new Float32Array(n * n), mean = new Float32Array(n * n);
+  const row = (j, s) => { if (j >= 0 && j < n) for (let i = 0, o = j * n; i < n; i++, o++) { const v = L[o]; if (v >= 0) { a[i] += s * v; b[i] += s * v * v; c[i] += s; } } };
+  for (let j = 0; j < k; j++) row(j, 1);
+  for (let j = 0; j < n; j++) {
+    row(j + k, 1); row(j - k - 1, -1); let p = 0, q = 0, m = 0; for (let i = 0; i < k; i++) { p += a[i]; q += b[i]; m += c[i]; }
+    for (let i = 0, o = j * n; i < n; i++, o++) {
+      if (i + k < n) { p += a[i + k]; q += b[i + k]; m += c[i + k]; } if (i > k) { p -= a[i - k - 1]; q -= b[i - k - 1]; m -= c[i - k - 1]; }
+      const u = m ? p / m : 0; mean[o] = u; rough[o] = m ? Math.sqrt(Math.max(0, q / m - u * u)) : 0;
+    }
+  }
+  return { rough, mean };
+}
+
 /**
  * Find tree spots.
  *  pixel(x, z) -> [r, g, b] mean colour of the photo around local point (x, z), or null off the photo
  *  R: half-size of the square to search (metres); blocked(x, z): true where no tree may stand
- *  (park, buildings, roads); max: cap on trees (biggest crowns are kept).
+ *  (park, buildings, roads); max: cap on trees (the nearest are kept).
+ *  woods(x, z): the map has a park or a wood there, where bare trees count too.
  * Returns [{ x, z, r }] with r the crown radius in metres.
  */
-export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = STEP }) {
+export function findTrees({ pixel, R, blocked = () => false, woods = null, max = 2000, step = STEP }) {
   const N = Math.floor((2 * R) / step), x0 = -R + step / 2;
   const at = (i, j) => [x0 + i * step, x0 + j * step];
-  const raw = new Uint8Array(N * N);
+  const raw = new Uint8Array(N * N), kind = new Uint8Array(N * N), light = new Float32Array(N * N).fill(-1);      // kind: 2 green like a treetop, 3 warm like a branch
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = x0 + i * step, z = x0 + j * step, c = pixel(x, z);
-    if (!c) continue;
-    if (classify(c[0], c[1], c[2]) === 2 && !blocked(x, z)) raw[j * N + i] = 1;
+    const c = pixel(x0 + i * step, x0 + j * step), k = j * N + i; if (!c) continue;
+    light[k] = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; const v = classify(c[0], c[1], c[2]); kind[k] = v || (c[0] - c[2] > ROUGH.warm && light[k] < ROUGH.most ? 3 : 0);
+  }
+  const { rough, mean } = roughness(light, N), W = ROUGH.win, row = new Uint8Array(N * N), even = new Uint8Array(N * N);      // even: a smooth patch here or a window's half away
+  for (let j = 0; j < N; j++) for (let i = 0, k = j * N; i < N; i++, k++) row[k] = rough[k] < ROUGH.lawn || (i >= W && rough[k - W] < ROUGH.lawn) || (i + W < N && rough[k + W] < ROUGH.lawn) ? 1 : 0;
+  for (let j = 0; j < N; j++) for (let i = 0, k = j * N; i < N; i++, k++) even[k] = row[k] || (j >= W && row[k - W * N]) || (j + W < N && row[k + W * N]) ? 1 : 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i; if (kind[k] < 2 || even[k] || (kind[k] === 3 && (!woods || rough[k] <= ROUGH.bare || mean[k] <= ROUGH.light[0] || mean[k] >= ROUGH.light[1]))) continue;
+    // (an even patch next to it is enough for a lawn, or for earth: along its edge the path or the trees beside it are in the window)
+    const x = x0 + i * step, z = x0 + j * step; if ((kind[k] === 2 || woods(x, z)) && !blocked(x, z)) raw[k] = 1;
   }
   // keep canopy cells with at least 5 of their 9-cell neighbourhood canopy: drops specks and the
   // ragged fringe (never adds a cell, so blocked ground stays blocked)
@@ -74,7 +103,7 @@ export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = 
     }
     return false;
   };
-  for (let n = much - 1; n >= 0 && trees.length < max; n--) {
+  for (let n = much - 1; n >= 0; n--) {
     const k = last - cells[n] % (last + 1);
     const i = k % N, j = (k - i) / N;
     const [x, z] = at(i, j);
@@ -86,7 +115,8 @@ export function findTrees({ pixel, R, blocked = () => false, max = 2000, step = 
     if (!hash.has(hk)) hash.set(hk, []);
     hash.get(hk).push(t);
   }
-  return trees;
+  // (more than there is room for: the woods nearest to you, not the first ones found)
+  return trees.length > max ? trees.sort((a, b) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z).slice(0, max) : trees;
 }
 
 // Mean colour around (x, z) from RGBA pixels of a photo, given uv(x, z) -> [u, v] (v up). The answer is one

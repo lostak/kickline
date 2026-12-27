@@ -2,7 +2,7 @@
 // you stand; a near tree is the same tree; the hand-over doesn't show; the paint stays as full when it shrinks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPRAY_CLEAR, SPRAY_RISE, SPRAYS, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
+import { SPRAY_CLEAR, SPRAY_RISE, SPRAYS, FORM, FORM_GLSL, formSeed, formed, LEAF_PX, LEAF_LEVELS, NEAR_MAX, CROWD, NEAR_U, REPICK, SWAP, BUSH, BUSH_MAX, BUSH_U, broadHull, broadShape, bushShape, formedSkin, RIM_OUT, PUFF, cover, leafLevels, nearest, paintLeaves, pineShape, plain } from '../src/leaves.js';
 import { Scene3D, crownGeometry, foliageMaterial } from '../src/render.js';
 import { Cells } from '../src/cells.js';
 import { pineGeometry } from '../src/species.js';
@@ -169,4 +169,12 @@ test('a spruce shows no bare core near its top: from the side, a bough stands be
   for (let i = 0; i < P.count; i += 3) if (F.getZ(i) === 1) cards.push([at(i), at(i + 1), at(i + 2)]); assert.ok(cards.length > 80);
   const bare = (y0, y1) => { let n = 0, open = 0; for (let a = 0; a < 24; a++) for (let y = y0; y <= y1; y += 0.02) { const t = a / 24 * Math.PI * 2; ray.origin.set(Math.cos(t) * 3, y, Math.sin(t) * 3); ray.direction.set(-Math.cos(t), 0, -Math.sin(t)); n++; if (!cards.some(([p, q, r]) => ray.intersectTriangle(p, q, r, false, hit) && hit.distanceTo(ray.origin) < 2.98)) open++; } return open / n; };
   assert.equal(bare(0.4, 0.85), 0, 'near the top (three dark holes there before)'); assert.equal(bare(-0.6, 0.4), 0, 'below');
+});
+
+test('in a wood the leaves begin nearer, never nearer than a set share of the way; along a street they begin where they did', () => {
+  const run = (n, half) => { const c = build(forest(n, half).map((t) => ({ ...t, sp: 'broad' }))), at = cam(0, 0); c.leaves.update(at); return { c, begin: NEAR_U.value.x, full: NEAR_U.value.y, near: c.leaves.near.flat() }; };
+  const street = run(110, 100); assert.ok(street.near.length <= CROWD.trees, `${street.near.length}`); assert.equal(street.begin, SWAP.high);
+  const wood = run(420, 100); assert.ok(wood.begin < SWAP.high && wood.begin >= SWAP.high * CROWD.least - 1e-9, `${wood.begin}`); assert.ok(Math.abs(wood.full - wood.begin * 0.6) < 1e-9); assert.ok(wood.near.every((t) => t.d < wood.begin + REPICK), 'none handed over that is not drawn');
+  // every tree that near has its leaves
+  const all = nearest(wood.c.leaves.crowns('broad'), 0, 0, wood.begin + REPICK, 1e4); assert.equal(wood.near.length, all.length); assert.ok(all.length >= CROWD.trees);
 });

@@ -81,8 +81,9 @@ import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL, curbGLSL } from './curbstone.js';
 import { grain } from './localpave.js';
 import { yardGLSL } from './yard.js';
-import { DAYLIT_GLSL } from './daylit.js';
+import { DAYLIT_GLSL, SUMMER_GLSL, greensMask } from './daylit.js';
 import { InView } from './inview.js';
+import { weld } from './weld.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
@@ -96,7 +97,7 @@ import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, leavesFirst, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
@@ -578,8 +579,8 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
     prev(sh, r);
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
-      { vec3 c0 = kDaylit(diffuseColor.rgb);
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 laid = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).rg; vec3 c0 = kDaylit(diffuseColor.rgb); if (laid.y > 0.004) c0 = kSummer(c0, laid.y);
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
         // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
@@ -601,7 +602,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
           kRelief *= max(0.0, near * 3.0 - 2.0); diffuseColor.rgb = mix(c0, c, near);
         }
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
-        float pv = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).r, pw = max(fwidth(pv), 0.02);
+        float pv = laid.x, pw = max(fwidth(pv), 0.02);
         pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - vConc);
         if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, ${own ? 'kFront(vWp.xz)' : 'kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn)'}, pv); kRelief *= 1.0 - pv; }`);
   };
@@ -816,9 +817,10 @@ const NIGHT_SKY_GLSL = `
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 // the green of a tree, by its kind and its number
 const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
-const farCrown = (kind) => madeOnce(kind, () => plain(kind === 'pine' ? pineGeometry(true) : broadHull(crownGeometry(0, 3))));
+const crownSkin = (kind) => madeOnce('skin ' + kind, () => { if (kind === 'pine') return plain(pineGeometry(true)); const g = plain(broadHull(crownGeometry(0, 3))); g.userData.far = plain(smallHull(g, broadHull(crownGeometry(0, 3), 0))); return g; });      // (far: the one of 20 triangles for treetops a few points wide, inview.js)
+const farCrown = (kind) => madeOnce(kind, () => weld(crownSkin(kind)));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
-const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
+const nearCrown = (kind) => madeOnce('near ' + kind, () => leavesFirst(weld(kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(crownSkin(kind)) : broadShape(crownGeometry(0, 3), crownSkin(kind)))));
 const wearLeaves = (S) => {
   const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
   const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[tier(S.settings, 'trees')], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[tier(S.settings, 'trees')], list: () => L.userData.bushes || [] }));
@@ -1230,9 +1232,10 @@ export class Scene3D {
     return t;
   }
 
-  // Paved ground between the sidewalks and the walls (paving.js), as a mask for groundDetail: empty at first, filled in by layPaving
+  // Paved ground between the sidewalks and the walls (paving.js), as a mask for groundDetail: empty at first, filled in by layPaving. Beside it, in
+  // green, the parks and woods of the map (daylit.js)
   pavingTex(geo) {
-    const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n), n, n, THREE.RedFormat);
+    const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n * 2), n, n, THREE.RGFormat);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
     return { tex, R: this.world.size, n, geo };
   }
@@ -1244,7 +1247,8 @@ export class Scene3D {
     const buildings = geo.buildings.map((b) => { const look = buildingLook(b, geo.climate); return look.style === 'house' ? { ...b, house: true } : look.shopfront ? { ...b, shop: true } : b; });
     const quads = pavingPlan({ roads: geo.roads, buildings, poly: geo.poly, paths: paths || (geo.surround && geo.surround.paths) || [], R: P.R });
     let px; for (let i = 0; i < quads.length; i += 1500) { await turn(); if (off()) return; px = pavingMask(quads.slice(i, i + 1500), P.R, P.n, px); }
-    if (px) { P.tex.image.data.set(px); P.tex.needsUpdate = true; } P.laid = quads.length; this.grassSteps = null; this.grassDue = true;
+    const greens = geo.greens && geo.greens.length ? P.greens || greensMask(geo.greens, P.R, P.n) : null, to = P.tex.image.data; P.px = px || null; P.greens = greens;
+    if (px || greens) { for (let k = 0; k < P.n * P.n; k++) { to[k * 2] = px ? px[k] : 0; to[k * 2 + 1] = greens ? greens[k] : 0; } P.tex.needsUpdate = true; } P.laid = quads.length; this.grassSteps = null; this.grassDue = true;
   }
 
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
@@ -1758,7 +1762,7 @@ export class Scene3D {
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
-      () => { const pave = this.pave && this.pave.n === n ? this.pave.tex.image.data : null, ok = new Uint8Array(n * n), s = n / H; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; ok[k] = keep[k * 4] > 200 && !(pave && pave[k] > 60) && rough[Math.floor(j / s) * H + Math.floor(i / s)] ? 1 : 0; } mask = lawnMask(photo, ok, n); return true; },
+      () => { const pave = this.pave && this.pave.n === n ? this.pave.px : null, ok = new Uint8Array(n * n), s = n / H; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; ok[k] = keep[k * 4] > 200 && !(pave && pave[k] > 60) && rough[Math.floor(j / s) * H + Math.floor(i / s)] ? 1 : 0; } mask = lawnMask(photo, ok, n, this.pave && this.pave.n === n ? this.pave.greens : null); return true; },
       () => { const at = (x, z) => { const i = Math.floor(((x + half) / (2 * half)) * n), j = Math.floor(((z + half) / (2 * half)) * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : mask[j * n + i] / 255; }; show({ mask: { tex: maskTexture(mask), half, own: true }, at, half, height: heightTexture(high), photo: { tex: this.imageryTex(geo.imagery.canvas), uv: geo.imagery.uv } }); return true; },
     ];
   }
@@ -2838,7 +2842,7 @@ export class Scene3D {
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     this.camera.updateMatrixWorld();      // (what is in the picture is worked out from here on)
     if (this.traffic) this.traffic.lightUp(this.camera.position, this.camera.getWorldDirection(this.lookWay || (this.lookWay = new THREE.Vector3()))); else HEADS.box.value.w = 0;
-    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
+    if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }

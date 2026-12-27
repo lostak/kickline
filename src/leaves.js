@@ -11,6 +11,7 @@ import { rng } from './daily.js';
 export const LEAF_PX = 256, LEAF_LEVELS = 9;          // the texture is two squares side by side: a leafy spray, a bough of needles
 export const SWAP = { low: 0, medium: 45, high: 58 };   // m: where the leaves begin
 export const NEAR_MAX = 220, REPICK = 5;                // trees with leaves at once; m the camera moves before they are chosen again
+export const CROWD = { trees: 60, least: 0.72 };             // with more trees than that about you the leaves begin nearer, down to this share of the way: in a wood those behind are half hidden, and each costs as much as one on a street
 export const GROW_MS = 900;
 // the bushes in planters and tubs (dressview.js draws the plain ones, and lists them): leaves grow over those close to you
 export const BUSH = { low: 0, medium: 18, high: 28 }, BUSH_MAX = 96, BUSH_CARDS = 22, BUSH_U = { value: new THREE.Vector2(0, 0) };
@@ -135,6 +136,15 @@ export function broadHull(lumps, detail = 1) {
   g.computeVertexNormals(); const A = g.attributes.normal; for (let i = 0; i < P.count; i++) { if (!sum.has(keys[i])) sum.set(keys[i], new THREE.Vector3()); sum.get(keys[i]).add(N.fromBufferAttribute(A, i)); }
   for (let i = 0; i < P.count; i++) { v.copy(sum.get(keys[i])).normalize(); A.setXYZ(i, v.x, v.y, v.z); } g.deleteAttribute('uv'); return g;
 }
+/** The same tree (its corners shared: weld.js) with its leaves drawn first, then boughs, then the crown behind them: what the leaves hide is not worked out */
+export function leavesFirst(g) {
+  const F = g.attributes.aFol, I = g.index.array, of = [[], [], []]; for (let i = 0; i < I.length; i += 3) { const z = F.getZ(I[i]); of[z > 0.5 ? 0 : z < -0.5 ? 1 : 2].push(I[i], I[i + 1], I[i + 2]); }
+  I.set(of.flat()); return g;
+}
+// how much room a closed shape takes up
+const room = (g) => { const P = g.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let v = 0; for (let i = 0; i < P.count; i += 3) v += a.fromBufferAttribute(P, i).dot(b.fromBufferAttribute(P, i + 1).cross(c.fromBufferAttribute(P, i + 2))) / 6; return v; };
+/** few: a hull of fewer triangles, made as large as `full`: flat faces between the same corners cut the crown smaller */
+export function smallHull(full, few) { const k = Math.cbrt(room(full) / room(few)); few.scale(k, k, k); return few; }
 export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   const s = new Shape(), r = rng(9), { ways, tied, near } = sprays(lumps, cards, r);
   // the crown behind them keeps under the sprays about each of its corners
@@ -277,7 +287,8 @@ export class Leaves {
     this.at = { x: p.x, z: p.z }; let begin = this.swap; const got = this.sets.map((s) => nearest(this.crowns(s.kind), p.x, p.z, this.swap + REPICK));
     // a wood: more trees than that near you. The leaves begin nearer, where the last one still fits
     for (const g of got) if (g.length > NEAR_MAX) begin = Math.min(begin, g[NEAR_MAX].d - REPICK);
-    this.reach = [begin, Math.max(0, begin * 0.6)];
+    const all = got.flat(); if (all.length > CROWD.trees) { const d = Float64Array.from(all, (t) => t.d).sort(); begin = Math.min(begin, Math.max(this.swap * CROWD.least, d[CROWD.trees] - REPICK)); }
+    this.reach = [begin, Math.max(0, begin * 0.6)]; if (begin < this.swap) for (const g of got) { let n = g.length; while (n && g[n - 1].d >= begin + REPICK) n--; g.length = n; }      // (none that is not drawn)
     this.near = got.map((g) => g.slice(0, NEAR_MAX));
     if (this.bushes) this.pickBushes(this.bushes, p);
     this.fill(p); return true;

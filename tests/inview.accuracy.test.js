@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { ASIDE_LAYER } from '../src/shadowcache.js';
-import { InView, PAD, sides } from '../src/inview.js';
+import { InView, PAD, SMALL, BACK, sides } from '../src/inview.js';
+import { broadHull, smallHull } from '../src/leaves.js';
+import { crownGeometry } from '../src/render.js';
 import { Unseen } from '../src/unseen.js';
 import { cuttable } from '../src/cells.js';
 
@@ -61,4 +63,27 @@ test('parked cars go the same way: paint in its color, trim without one of its o
   }
   for (const quality of ['low', 'high']) { const Q = new THREE.Group(), many = Array.from({ length: 200 }, (_, i) => ({ ...cars[i % 90], x: 5 + i % 9 * 9, z: 5 + i })); Scene3D.prototype.buildCars.call({ settings: { quality }, L: Q, world: S.world }, { cars: many }); for (const o of Q.children) assert.ok(!cuttable(o), `${quality}: cut into tiles as well, they would be drawn twice`); }
   for (const o of whole) assert.ok(o.layers.isEnabled(ASIDE_LAYER) && !o.layers.isEnabled(0), 'the whole lists stay for the shadows');
+});
+
+test('treetops a few points wide have the coarse shape, larger ones never; each tree is there once, walking up and away', () => {
+  const L = forest(1200, 300), H = 412, coarse = new THREE.IcosahedronGeometry(1, 0); for (const o of lists(L)) if (o.name === 'crowns') o.geometry.userData.far = coarse;
+  const V = new InView(L, lists); let few = 0, full = 0, written = 0; const seen = new Set();
+  for (let k = 0; k < 160; k++) {
+    const cam = camAt(0, k < 80 ? -200 + k * 3 : 40 - (k - 80) * 3, 0.1, 0, 65, 915 / H), px = H / 2 / Math.tan(65 * Math.PI / 360); written += V.update(cam, null, H); const at = new Set();
+    for (const o of views(L)) for (let i = 0; i < o.count; i++) {
+      const A = o.instanceMatrix.array, e = i * 16, id = [0, 1, 2].map((q) => A[e + 12 + q].toFixed(3)).join(), size = Math.max(Math.hypot(A[e], A[e + 1], A[e + 2]), A[e + 5]) * px / Math.hypot(A[e + 12], A[e + 13] - 2, A[e + 14] - cam.position.z); assert.ok(!at.has(id), 'twice'); at.add(id);
+      if (o.geometry === coarse) { few++; assert.ok(size < SMALL * BACK * 1.05, `${size.toFixed(1)} points wide and coarse`); } else if (o.geometry.attributes.position.count === 240) { full++; if (k === 0) assert.ok(size > SMALL * 0.8, `${size.toFixed(1)} points wide and fine`); }
+      seen.add(id);
+    }
+    const plain = new InView(L, lists); L.remove(...views(L).filter((o) => !V.sets.some((s) => s.o === o || s.small === o))); plain.update(cam); assert.equal(plain.sets.reduce((a, s) => a + s.o.count, 0) >= at.size * 0.98 && at.size > 0, true); for (const s of plain.sets) for (const o of [s.o, s.small]) if (o) L.remove(o);
+  }
+  assert.ok(few > full * 0.8, `${few} coarse, ${full} fine`); assert.ok(written > 20);
+  V.update(camAt(0, 0, 0.1), null, 0); assert.ok(V.sets.every((s) => !s.small || s.small.count === 0), 'no height given: all fine');
+});
+
+test('the coarse treetop is as large as the fine one from every side, with a quarter of the triangles', () => {
+  const fine = broadHull(crownGeometry(0, 3)), few = smallHull(fine, broadHull(crownGeometry(0, 3), 0)), n = (g) => g.attributes.position.count / 3; assert.equal(n(fine), 80); assert.equal(n(few), 20);
+  // area of the outline seen along d: half of what all its faces cover, for a hull as round as this
+  const area = (g, d) => { const P = g.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let s = 0; for (let i = 0; i < P.count; i += 3) { a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1).sub(a); c.fromBufferAttribute(P, i + 2).sub(a); s += Math.abs(b.cross(c).dot(d)) / 4; } return s; };
+  let sum = 0; for (let k = 0; k < 60; k++) { const y = 1 - 2 * (k + 0.5) / 60, r = Math.sqrt(1 - y * y), d = new THREE.Vector3(Math.cos(k * 2.4) * r, y, Math.sin(k * 2.4) * r), q = area(few, d) / area(fine, d); sum += q / 60; assert.ok(q > 0.85 && q < 1.17, `${q.toFixed(2)} from ${d.toArray().map((v) => v.toFixed(1))}`); } assert.ok(Math.abs(sum - 1) < 0.05, `${sum}`);
 });
