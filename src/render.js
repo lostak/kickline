@@ -1362,7 +1362,7 @@ export class Scene3D {
     const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
-    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed((geo.roads || []).concat((!geo.steps && geo.stairs || []).map((f) => ({ pts: f.pts, hw: f.width / 2 }))), w.base);
+    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed((geo.roads || []).concat((!geo.steps && geo.stairs || []).map((f) => ({ pts: f.pts, hw: f.width / 2, bare: true }))), w.base);
     // (a concrete river is drawn along its own shape, washmesh.js, and the land cut off along the top of it)
     const pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl'), washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
     // how finely each tile is cut, and why (null: none there, the skirt covers beyond the edge)
@@ -2683,7 +2683,7 @@ export class Scene3D {
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!(geo.streets && geo.streets.length) && !(geo.stairs && geo.stairs.length)) return;
-    const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
+    const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(), climb = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
@@ -2710,7 +2710,8 @@ export class Scene3D {
       const sx = Math.sin(yaw), cx = Math.cos(yaw), P = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([i, j]) => [x + (cx * i * f.width + sx * j * d) / 2, z + (cx * j * d - sx * i * f.width) / 2]), land = P.map((p) => w.natural(p[0], p[1]));
       // level, as high as the land at its highest corner, or the grass would show through. Where the land hardly falls it is a path, and lies on it
       const level = Math.max(y, ...land) + 0.015, up = P.map((p, i) => [p[0], d > STAIR_PATH ? land[i] + 0.05 : level, p[1]]), low = up.map((p) => [p[0], p[1] - 0.45, p[2]]), cl = shade.step, dark = cl.map((v) => v * 0.8);
-      to = flat; cc = 0; lie = null; tri(up[0], up[1], up[2], cl); tri(up[0], up[2], up[3], cl); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; tri(low[i], low[j], up[j], dark); tri(low[i], up[j], up[i], dark); }
+      to = climb; cc = 0; lie = null; tri(up[0], up[1], up[2], cl); tri(up[0], up[2], up[3], cl); const back = land[0] + land[3] > land[1] + land[2] ? 3 : 1;      // (the face toward the next step up is buried in it)
+      for (let i = 0; i < 4; i++) { if (i === back) continue; const j = (i + 1) % 4; tri(low[i], low[j], up[j], dark); tri(low[i], up[j], up[i], dark); }
     }
     // the blocks beyond the edge: sidewalks along their streets (outskirts.js; what lies inside: buildOuterGround)
     for (const { x0, x1, z0, z1 } of geo.out && geo.out.pads ? outerWalks(geo.out, geo.roads) : []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
@@ -2724,13 +2725,13 @@ export class Scene3D {
       }
     }
     const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
-    for (const q of [flat, tall]) {
+    for (const q of [flat, tall, climb]) {
       if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(q.col, 3));
       g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1)); g.setAttribute('walk', new THREE.Float32BufferAttribute(q.walk, 3));
       g.computeVertexNormals();
-      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
+      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
     }
   }
 
