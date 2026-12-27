@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene3D } from '../src/render.js';
-import { ROWS, ROW, SCOOTER, RIDDEN, SHARES, SEAT, PAINTS, rowAt, mopedLook, astride } from '../src/scooters.js';
+import { ROWS, ROW, SCOOTER, RIDDEN, SHARES, SEAT, PAINTS, rowAt } from '../src/scooters.js';
+import { mopedLook, astride } from '../src/moped.js';
 import { AXLES, LAMPS, scooterShape, scooterAt, rideAt, ScooterView } from '../src/scooterview.js';
 import { TrafficView } from '../src/trafficview.js';
 import { tipped } from '../src/peopleview.js';

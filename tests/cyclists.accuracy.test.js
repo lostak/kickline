@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
+import { SEAT } from '../src/scooters.js';
 import { roadNet, Traffic, carLook, hitCar, bumper, loudness, drivesLeft } from '../src/drive.js';
 import { signalPhase } from '../src/streetscape.js';
 import { bikeLanes } from '../src/bikelanes.js';
@@ -129,8 +130,8 @@ test('the shader does the same sums as cyclists.js', () => {
   const bend = new Function('M', 'v', 't', 'a', 'b', 'knee', js(HEAD.match(/vec2 bend\([^)]*\) \{([\s\S]*?)\n\}/)[1]));
   for (const [z, y] of [[0.1, -0.7], [0.3, -0.5], [-0.2, -0.75], [0.35, -0.36], [0.6, -0.9]]) for (const k of [1, -1]) { const g = bend(M, v, { x: y, y: z }, 0.43, 0.4, k), w = reach(z, y, 0.43, 0.4, k); near(g.x, w[0], 1e-6); near(g.y, w[1], 1e-6); }
   // a foot, by the lines of rides() itself against pedalAt()
-  const F = HEAD.match(/vec2 foot = mix\(vec2\(([\d.-]+), ([\d.-]+)\) \+ ([\d.]+) \* vec2\(cos\(a\), sin\(a\)\) \+ vec2\(([\d.-]+), ([\d.-]+)\), vec2\(([\d.-]+), ([\d.-]+)\), down\)/).slice(1).map(Number);
-  for (const ph of [0, 1, 2.5, 4]) { const P = seat(ph, 1, 0, 0).ankle; near(F[1] + F[2] * Math.sin(ph) + F[4], P[0], 1e-3); near(F[0] + F[2] * Math.cos(ph) + F[3], P[1], 1e-3); } assert.deepEqual([F[6], F[5]], FIT.down.foot);
+  const F = HEAD.match(/vec2 foot = mix\(mix\(vec2\(([\d.-]+), ([\d.-]+)\) \+ ([\d.]+) \* vec2\(cos\(a\), sin\(a\)\) \+ vec2\(([\d.-]+), ([\d.-]+)\), vec2\(([\d.-]+), ([\d.-]+)\), motor\), mix\(vec2\(([\d.-]+), ([\d.-]+)\), vec2\(([\d.-]+), ([\d.-]+)\), motor\), down\)/).slice(1).map(Number);
+  for (const ph of [0, 1, 2.5, 4]) { const P = seat(ph, 1, 0, 0).ankle; near(F[1] + F[2] * Math.sin(ph) + F[4], P[0], 1e-3); near(F[0] + F[2] * Math.cos(ph) + F[3], P[1], 1e-3); } assert.deepEqual([F[8], F[7]], FIT.down.foot); assert.deepEqual([[F[6], F[5]], [F[10], F[9]]], [SEAT.foot, SEAT.down.foot], 'and on a scooter');
   assert.ok(!/%|undefined|NaN/.test(HEAD)); assert.match(HEAD, /if \(has\(256\.0\)\) \{ rides\(q, m\); return; \}/);
   assert.equal(kindOf({ cut: 1, helmet: true }), 513);
   // the crank turns the way the pedals of the pose go

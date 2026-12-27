@@ -10,7 +10,7 @@
 import { CAR, MAJOR, signalPhase } from './streetscape.js';
 import { kerbs } from './bikelanes.js';
 import { mixOf, mopedsOf, pick } from './carkinds.js';
-import { mopedLook } from './scooters.js';
+import { mopedLook } from './moped.js';
 import { BUS, isBus, busLook, busLines } from './bus.js';
 import { RIDES, bikeLook, bikeWays, isBike, numberOf } from './cyclists.js';
 
