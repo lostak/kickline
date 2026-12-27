@@ -22,6 +22,15 @@ test('Paris has a balcony right across the second floor and the top one, without
   assert.ok(houses > 100, `${houses} of 200`); for (let id = 1; id < 80; id++) for (const c of ['city', 'euro', 'med']) assert.equal(hung(id, c).H.runs.length, 0);
 });
 
+test('a point in the middle of a straight front does not cut the balcony in two', () => {
+  let seen = 0; for (let id = 1; id < 60; id++) {
+    const b = { id: id * 104729, h: 20, pts: [{ x: -8, z: -5 }, { x: -1, z: -5 }, { x: 2.5, z: -5 }, { x: 8, z: -5 }, { x: 8, z: 5 }, { x: -8, z: 5 }], kind: 'apartments' }, look = F.buildingLook(b, 'paris'), H = T.hangings(F.planWalls(b, look, { ground: 0 }), look, b, { ground: 0, climate: 'paris' }); if (!H.runs.length) continue; seen++;
+    const y = H.runs[0].y, front = H.runs.filter((q) => q.y === y && Math.abs(q.z + 5) < 0.01 && Math.abs(Math.cos(q.yaw) + 1) < 1e-6).sort((p, q) => p.x - q.x); let x = -8 + T.RUN.short;
+    for (const q of front) { assert.ok(Math.abs(q.x - q.w / 2 - x) < 1e-6, `a gap at ${x}`); x += q.w; } assert.ok(Math.abs(x - 8 + T.RUN.short) < 1e-6, `it ends at ${x}`); assert.equal(H.runs.filter((q) => q.y === y && q.z < -5.01 && Math.abs(Math.sin(q.yaw)) > 0.9 && q.w === T.RUN.deep && Math.abs(q.z + 5 + T.RUN.deep / 2) < 1e-6).length, 2, 'one end piece at either end');
+  }
+  assert.ok(seen > 20);
+});
+
 test('where there are too many to draw, the far ones are left out whole', () => {
   const list = []; for (let k = 0; k < 10; k++) { const of = { x: 100 - k * 10, z: 0 }; for (let i = 0; i < 7; i++) list.push({ x: of.x + i, z: 0, of }); }
   const near = T.nearest(list, 25); assert.equal(near.length, 21); assert.ok(near.every((q) => q.of.x <= 30)); assert.equal(T.nearest(list, 1000).length, 70);

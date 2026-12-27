@@ -351,11 +351,11 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
     if (esc && spots.length >= 2 && l >= 7 && !seenEsc.size) { stair = Math.floor(spots.length / 2); seenEsc.add(q); for (let f = low; f < plan.floors; f++) out.escapes.push(at(spots[stair][1], f, F / 2 - o.hh - 0.12)); }
-    if (balc && B.runs && rows >= 4 && spots.length >= 2) {      // along the whole front, in pieces a window wide, with one across at either end
-      const s0 = RUN.short, s1 = l - RUN.short, n = Math.max(1, Math.round((s1 - s0) / q.bay)), w = (s1 - s0) / n;
+    if (balc && B.runs && rows >= 4 && l >= RUN.least) {      // along the whole front, in pieces a window wide, with one across at either end, or on into the next wall where the outline has a point in the middle of a straight front
+      const E = plan.edges, j = E.findIndex((e) => e.a.x === a.x && e.a.z === a.z), on = (e) => !!e && !e.blank && e.l >= RUN.least && e.tx * tx + e.tz * tz > 0.995, m = E.length, more = [j >= 0 && on(E[(j + m - 1) % m]), j >= 0 && on(E[(j + 1) % m])], s0 = more[0] ? 0 : RUN.short, s1 = more[1] ? l : l - RUN.short, n = Math.max(1, Math.round((s1 - s0) / q.bay)), w = (s1 - s0) / n;
       for (const f of new Set([low + 1, plan.floors - 1])) if (f < plan.floors && (f === low + 1 || rows > 4)) {
         const y = F / 2 - o.hh - 0.1, of = at(l / 2, f, y); for (let i = 0; i < n; i++) out.runs.push({ ...at(s0 + w * (i + 0.5), f, y), w, of });
-        for (const e of [-1, 1]) { const p = at(e < 0 ? s0 + RUN.deep : s1 - RUN.deep, f, y); out.runs.push({ x: p.x + (q.nx * RUN.deep) / 2, y: p.y, z: p.z + (q.nz * RUN.deep) / 2, yaw: Math.atan2(tx * e, tz * e), w: RUN.deep, of }); }
+        for (const e of [-1, 1]) { if (more[e < 0 ? 0 : 1]) continue; const p = at(e < 0 ? s0 + RUN.deep : s1 - RUN.deep, f, y); out.runs.push({ x: p.x + (q.nx * RUN.deep) / 2, y: p.y, z: p.z + (q.nz * RUN.deep) / 2, yaw: Math.atan2(tx * e, tz * e), w: RUN.deep, of }); }
       }
     } else if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if (paris || (i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) if (!paris || rows < 4 || f === low + 1 || f === plan.floors - 1) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });
     if (B.ac === 'wall' && !banded) spots.forEach(([k, s], i) => {                                                // the outdoor half, on the wall below the window
@@ -369,9 +369,9 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
 }
 
 // Boxes [cx, cy, cz, sx, sy, sz, colour, faces] as one coloured shape. faces: 'post' two crossed strips for a thin
-// upright bar, 'top' just its upper side (a tread), 'front' just the side facing out; hundreds of these are drawn.
+// upright bar, 'top' just its upper side (a tread), 'front' just the side facing out, 'strip' that with the top and the underside; hundreds of these are drawn.
 function boxes(list) {
-  const T = newTrim(), ALL = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], SOME = { post: [[1, 0, 0], [0, 0, 1]], top: [[0, 1, 0]], front: [[0, 0, 1]] };
+  const T = newTrim(), ALL = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], SOME = { post: [[1, 0, 0], [0, 0, 1]], top: [[0, 1, 0]], front: [[0, 0, 1]], strip: [[0, 1, 0], [0, -1, 0], [0, 0, 1]] };
   for (const [cx, cy, cz, sx, sy, sz, c, faces] of list) for (const n of SOME[faces] || ALL) {
     const u = n[0] ? [0, 0, -n[0]] : n[1] ? [1, 0, 0] : [n[2], 0, 0], v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]], k = faces === 'post' ? 0 : 1;
     const p = (a, b) => [cx + ((n[0] * k + u[0] * a + v[0] * b) * sx) / 2, cy + ((n[1] * k + u[1] * a + v[1] * b) * sy) / 2, cz + ((n[2] * k + u[2] * a + v[2] * b) * sz) / 2];
@@ -389,11 +389,11 @@ export function escapeShape(floor = 3.3) {
   return boxes(L);
 }
 // A balcony right across a front, as Paris has on its second floor and under the roof: this deep, ending so far from the building's edge
-export const RUN = { deep: 0.75, short: 0.3 };
-/** A piece of it one meter wide, to be stretched: the slab, the iron rail along its edge */
+export const RUN = { deep: 0.75, short: 0.3, least: 2 };      // (least: no shorter wall has one)
+/** A piece of it one meter wide, to be stretched: the slab, the iron rail along its edge. As seen from the street: its neighbors hide its sides */
 export function runShape() {
-  const slab = [0.62, 0.6, 0.55], iron = [0.05, 0.05, 0.055], D = RUN.deep, L = [[0, 0, D / 2, 1, 0.13, D, slab], [0, -0.11, D / 2 - 0.08, 1, 0.09, D - 0.16, slab, 'front'], [0, 1.0, D - 0.04, 1, 0.05, 0.05, iron], [0, 0.2, D - 0.04, 1, 0.025, 0.02, iron, 'front'], [0, 0.84, D - 0.04, 1, 0.025, 0.02, iron, 'front']];
-  for (let i = 0; i < 8; i++) L.push([-0.5 + (i + 0.5) / 8, 0.53, D - 0.04, 0.013, 0.92, 0.024, iron, 'post']);
+  const slab = [0.62, 0.6, 0.55], iron = [0.05, 0.05, 0.055], D = RUN.deep, L = [[0, 0, D / 2, 1, 0.13, D, slab, 'strip'], [0, -0.11, D / 2 - 0.08, 1, 0.09, D - 0.16, slab, 'front'], [0, 1.0, D - 0.04, 1, 0.05, 0.05, iron, 'strip'], [0, 0.2, D - 0.04, 1, 0.025, 0.02, iron, 'front'], [0, 0.84, D - 0.04, 1, 0.025, 0.02, iron, 'front']];
+  for (let i = 0; i < 8; i++) L.push([-0.5 + (i + 0.5) / 8, 0.53, D - 0.04, 0.014, 0.92, 0.024, iron, 'front']);
   return boxes(L);
 }
 /** Those nearest to the middle, at most so many: a running balcony whole or not at all */
