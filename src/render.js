@@ -722,7 +722,7 @@ export const FOLIAGE_TIME = { value: 0 };
 // Sky light on leaves: with reflections of the sky on, everything else gets part of its light from those instead
 export const SKY_K = { value: 1 };
 // (and the sun behind a crown comes through it, green and gold: most at its rim, sss.js)
-const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.95)', tint: 'vec3(1.35, 1.35, 0.45)', dense: '0.75', radius: '1.5' }), THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'));
+const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.95)', tint: 'vec3(1.35, 1.35, 0.45)', dense: '(uNear.x > 0.0 ? 0.75 : mix(0.3, 0.75, smoothstep(40.0, 90.0, kDist)))', radius: '1.5' }), THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'));
 // Bark (vLeaf: where on the trunk, m). Rough kinds have ridges that run up the trunk, part and join again, with dark furrows between them, `deep` m; pale smooth
 // ones (birch, plane, gum) flake in patches, and a birch has short dark lines round it. Far off, where a furrow is less than a pixel, it is as dark as all of them together.
 export const BARK = { deep: 0.012, even: 0.62, pale: [0.17, 0.25], birch: 1.09 };
@@ -793,7 +793,7 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
         #endif
         vRim = dot(normalize(normalMatrix * kSkin), normalize(-mvPosition.xyz));`);
     sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying vec3 vCrown;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
-      .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3 + SKIN_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uSkyK; uniform vec2 uNear;\n' + NOISE3 + SKIN_GLSL)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped

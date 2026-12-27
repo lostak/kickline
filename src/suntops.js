@@ -26,16 +26,17 @@ export function sunAt(tops, { n, cell, half }, p, nor, sun) {
   const l = Math.hypot(...sun), d = sun.map((v) => v / l), o = OUT * cell / Math.max(0.35, Math.hypot(d[0], d[2])), q = p.map((v, i) => v + d[i] * o + nor[i] * cell), i = Math.floor((q[0] + half) / cell), j = Math.floor((q[2] + half) / cell);
   if (i < 0 || j < 0 || i >= n || j >= n) return 1; const t = Math.max(0, Math.min(1, (q[1] - tops[j * n + i] + SOFT) / (2 * SOFT))); return t * t * (3 - 2 * t);
 }
-const SUN = 'getDirectionalLightInfo( directionalLight, directLight );', PART = `
+const THROUGH = 'vec3 kSun = directionalLight.color;', SUN = 'getDirectionalLightInfo( directionalLight, directLight );', PART = (always) => `
     #if !defined( USE_SHADOWMAP ) && UNROLLED_LOOP_INDEX == 0
-      if (uTopsK > 0.0 && dot(geometryNormal, directLight.direction) > 0.0) {
+      float kTopsSun = 1.0;
+      if (uTopsK > 0.0${always ? '' : ' && dot(geometryNormal, directLight.direction) > 0.0'}) {
         vec3 kQ = cameraPosition + (uTopsAt.w * nonPerturbedNormal - vViewPosition) * mat3(viewMatrix) + uTopsTo;
-        directLight.color *= 1.0 - uTopsK * (1.0 - smoothstep(-${SOFT}, ${SOFT}, kQ.y - textureLod(uTops, (kQ.xz + uTopsAt.x) * uTopsAt.y, 0.0).r));
+        kTopsSun = 1.0 - uTopsK * (1.0 - smoothstep(-${SOFT}, ${SOFT}, kQ.y - textureLod(uTops, (kQ.xz + uTopsAt.x) * uTopsAt.y, 0.0).r)); directLight.color *= kTopsSun;
       }
     #endif
     `;
-/** Puts it into a lit material as it compiles, unless its shade is painted on (render.js withAO: uKAO) */
+/** Puts it into a lit material as it compiles, unless its shade is painted on (render.js withAO: uKAO). What the sun shines through (leaves, sss.js) needs it on the side away from the sun as well */
 export function withTops(sh) {
   let f = sh.fragmentShader; if (f.includes('uKAO')) return; if (!f.includes(SUN)) f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin); if (!f.includes(SUN)) return;
-  Object.assign(sh.uniforms, { uTops: TOPS.tex, uTopsAt: TOPS.at, uTopsTo: TOPS.to, uTopsK: TOPS.k }); sh.fragmentShader = 'uniform highp sampler2D uTops; uniform vec4 uTopsAt; uniform vec3 uTopsTo; uniform float uTopsK;\n' + f.replace(SUN, SUN + PART);
+  Object.assign(sh.uniforms, { uTops: TOPS.tex, uTopsAt: TOPS.at, uTopsTo: TOPS.to, uTopsK: TOPS.k }); sh.fragmentShader = 'uniform highp sampler2D uTops; uniform vec4 uTopsAt; uniform vec3 uTopsTo; uniform float uTopsK;\n' + f.replace(SUN, SUN + PART(f.includes(THROUGH))).replace(THROUGH, THROUGH + '\n#ifndef USE_SHADOWMAP\n    kSun *= kTopsSun;\n#endif');
 }

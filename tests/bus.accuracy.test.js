@@ -77,7 +77,7 @@ test('the shape: inside its own size, every face outward, the number the right w
 });
 
 test('a bus shines like the cars, its roof is round, and its windows show the street by day only over their glass', () => {
-  const { paint, pane } = busMaterials(), a = { fragmentShader: THREE.ShaderLib.standard.fragmentShader }, b = { vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader }; paint.onBeforeCompile(a); pane.onBeforeCompile(b);
+  const { paint, pane } = busMaterials(), a = { uniforms: {}, fragmentShader: THREE.ShaderLib.standard.fragmentShader }, b = { vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader }; paint.onBeforeCompile(a); pane.onBeforeCompile(b);
   assert.ok(a.fragmentShader.includes('radiance *= kShine')); assert.ok(b.vertexShader.includes('vBusR = reflect(') && b.fragmentShader.includes('normalize(vBusR)') && /step\(vColor\.r, 1\.5\)/.test(b.fragmentShader), 'not over the lit number');
   const { body } = busShape(), at = new Map(); for (let i = 0; i < body.pos.length; i += 3) { const [x, y, z] = body.pos.slice(i, i + 3), n = body.nor.slice(i, i + 3); assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6); if (y > BUS.h - 0.45 && y < BUS.h && Math.abs(Math.abs(z) - BUS.len / 2) < 1e-6 && Math.abs(n[2]) < 0.5) { const k = [x.toFixed(3), y.toFixed(3), z.toFixed(1)].join(); (at.get(k) || at.set(k, []).get(k)).push(n); } }
   assert.ok(at.size >= 12, `${at.size} corners`); for (const [k, N] of at) for (const n of N) assert.ok(Math.hypot(...n.map((v, i) => v - N[0][i])) < 1e-6, `one way at ${k}`);

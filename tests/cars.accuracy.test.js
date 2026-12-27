@@ -3,7 +3,7 @@
 // everyone; and which kinds stand where (src/carkinds.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, FEW, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER, LAMP, FACE, slice } from '../src/carview.js';
+import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, FEW, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER, LAMP, FACE, slice , paneOn } from '../src/carview.js';
 import { carGeometry, Scene3D } from '../src/render.js';
 import { CAR, parkedCars } from '../src/streetscape.js';
 import { KINDS as LOOKS, FROM, MIX, CAR_WID, kindOf, mixAt, mixOf, pick, seedFor } from '../src/carkinds.js';
@@ -277,4 +277,10 @@ test('the face of a car: each lamp, the grille and both plates know in metres wh
     const g = carGeometry(low).dark, Q = g.attributes.aPane, X = g.attributes.position, n = {}; for (const i of g.index.array) { const z = Q.getZ(i); if (z >= 0) continue; n[z] = (n[z] || 0) + 1; assert.ok(Q.getY(i) >= 0 && Q.getY(i) <= 1); assert.ok(X.getZ(i) > 0 === (z !== LAMP.tail), 'at its own end'); assert.ok(Math.abs(Q.getX(i)) <= 0.45, `${Q.getX(i)} m`); }
     assert.ok(n[LAMP.head] >= 12 && n[LAMP.tail] >= 12 && n[LAMP.grille] >= 6, JSON.stringify(n));
   }
+});
+test('on Low the paint shows the sky\'s own colors, by how high up it sees: a dark hood is no black hole, and with the picture of the sky on nothing is added', async () => {
+  const { shineOn, LOW_SHINE } = await import('../src/carview.js'), sh = { uniforms: {}, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; shineOn(sh); const f = sh.fragmentShader, low = f.slice(f.indexOf('#elif defined( USE_FOG )'), f.indexOf('totalEmissiveRadiance += kUpon'));
+  assert.ok(sh.uniforms.uSkyTop && sh.uniforms.uSkySunDir, 'it is given the sky'); assert.ok(low.length > 100 && f.indexOf('vec3 kSkyAt(') < f.indexOf('#elif defined( USE_FOG )')); assert.equal(f.lastIndexOf('#if defined(USE_ENVMAP)', f.indexOf('#elif defined( USE_FOG )')) > 0, true);
+  const [, flat, edge] = low.match(/\(([\d.]+) \+ ([\d.]+) \* kEdge\)/).map(Number), give = (c) => (flat + edge * (1 - c) ** 5) * LOW_SHINE; assert.ok(give(1) > 0.04 && give(1) < 0.07, `straight on, as lacquer does: ${give(1)}`); assert.ok(give(0.1) > 5 * give(1) && give(0) < 0.5, 'more along the paint, never a mirror');
+  assert.ok(low.includes('if (kUp > 0.0) kUpon = kSkyAt('), 'looked up only where it sees the sky'); const pane = { uniforms: {}, vertexShader: '', fragmentShader: f }; paneOn(pane); assert.ok(pane.fragmentShader.includes('kMuch = 1.0 - 0.3 * kGl;'), 'glass knows it is glass');
 });
