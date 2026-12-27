@@ -39,6 +39,7 @@ test('nobody parks, plants a tree or puts a lamp in one', () => {
 test('its shape: floors, netting, fence and core, every face turned outward, all of it within its walls, and not too much of it', () => {
   for (const b of [...SITES.map((q) => q.b), { id: 77, h: 24, pts: L_SHAPE }]) {
     const T = newTrim(), hill = (x, z) => 0.03 * x + 0.02 * z, y0 = Math.min(...b.pts.map((p) => hill(p.x, p.z))), S = drawSite(T, b, { y0, ground: hill }), n = T.pos.length / 3; assert.equal(T.nor.length, T.pos.length); assert.equal(T.col.length, T.pos.length); assert.ok(T.pos.every(Number.isFinite)); assert.ok(T.idx.every((i) => i < n));
+    assert.ok(S.hides < y0 + SITE.fence && S.hides > y0 + 2, 'what stands behind it is drawn: it is seen between the floors');
     assert.equal(S.slabs.length, floorsOf(b.h).floors); S.slabs.forEach((y, i) => assert.ok(Math.abs(y - S.under[i] - SITE.slab) < 1e-9));
     let wrong = 0; for (let i = 0; i < T.idx.length; i += 3) { if (T.col[T.idx[i] * 3] === 0.23) continue; /* (the steel rods: strips seen from both sides) */ const [a, c, d] = [0, 1, 2].map((k) => T.pos.slice(T.idx[i + k] * 3, T.idx[i + k] * 3 + 3)), m = T.nor.slice(T.idx[i] * 3, T.idx[i] * 3 + 3), u = c.map((v, k) => v - a[k]), v = d.map((w, k) => w - a[k]), x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (Math.hypot(...x) > 1e-4 && x[0] * m[0] + x[1] * m[1] + x[2] * m[2] <= 0) wrong++; }
     assert.equal(wrong, 0, `${b.id}: ${wrong} of ${T.idx.length / 3} turned the wrong way`);

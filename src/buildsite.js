@@ -24,7 +24,7 @@ export function seatOf(b) {
   return null;
 }
 
-/** Into the trim T. y0: what its height is measured from; ground(x, z): how high the ground is. Returns { slabs: [y], under: [y], ring, seat, top } for the floors */
+/** Into the trim T. y0: what its height is measured from; ground(x, z): how high the ground is. Returns { slabs: [y], under: [y], ring, seat, top, hides (up to here nothing behind it is seen) } */
 export function drawSite(T, b, { y0 = 0, ground = () => y0 } = {}) {
   const wall = wallRing(b.pts), ring = offsetRing(wall, -0.25), n = ring.length, { floors, storey } = floorsOf(b.h), S = SITE, slabs = [], under = [], block = BLOCK[pick(b.id, 141) < 0.6 ? 0 : 1], id = b.id;
   for (let f = 0; f < floors; f++) {
@@ -62,5 +62,5 @@ export function drawSite(T, b, { y0 = 0, ground = () => y0 } = {}) {
     rows.sort((p, q) => p[0] - q[0]); for (const [, x, z] of rows.slice(0, S.inside)) for (const [u, v] of [[c, -s], [s, c], [-c, s], [-s, -c]]) quad(T, [[-1, y0 - 0.2], [1, y0 - 0.2], [1, top - S.slab], [-1, top - S.slab]].map(([k, y]) => [x + (u + v * k) * S.half, y, z + (v - u * k) * S.half]), [u, 0, v], INNER);
   }
   if (seat) { coreInto(T, seat, y0 - 0.2, top + 2.6); deck(T, seat, ring, top); }
-  return { slabs, under, ring, seat, top, colors: { top: TOP, inner: INNER, under: UNDER } };
+  return { slabs, under, ring, seat, top, hides: y0 + S.fence - 0.05, colors: { top: TOP, inner: INNER, under: UNDER } };
 }
