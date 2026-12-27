@@ -6,6 +6,7 @@ import { rimSquare } from './poolrim.js';
 import { rng } from './daily.js';
 import { glassTower, pick } from './facade.js';
 import { peakOn } from './skyline.js';
+import { shapeOf, shapeRing, slopeOn } from './towershape.js';
 import { SIDEWALK_W } from './streets.js';
 import { outskirts, outerBlocks } from './outskirts.js';
 
@@ -27,13 +28,13 @@ export function cityBlocks(world, roads = []) {
     if (!onRoad(b)) near.push(b);
   }
   if (roads.length) near.push(...frontage(w, roads, near, onRoad));
-  if (roads.length) { const out = outskirts(roads, w.size); for (const { x, z, sx, sz, h } of outerBlocks(out.cells)) ring.push({ ...block(id++, x, z, sx, sz, h), far: true }); return { near, ring, out }; }
+  if (roads.length) { const out = outskirts(roads, w.size); for (const { x, z, sx, sz, h } of outerBlocks(out.cells)) ring.push(shaped({ ...block(id++, x, z, sx, sz, h), far: true })); return { near, ring, out }; }
   for (let i = 0; i < 70; i++) {                                                     // skyline ring
     const a = (i / 70) * Math.PI * 2, far = w.size + 30 + r() * 120, sx = 20 + r() * 25, sz = 20 + r() * 25, h = 30 + Math.pow(r(), 1.5) * 140;
     // the city is a square: on the diagonals a circle comes inside it (a tower once stood on Titan Mega's start)
     const d = Math.max(far, (w.size + 8 + Math.max(sx, sz) / 2) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))));
     const b = block(id++, Math.cos(a) * d, Math.sin(a) * d, sx, sz, h);
-    b.far = true; ring.push(b);
+    b.far = true; ring.push(shaped(b));
   }
   return { near, ring };
 }
@@ -59,6 +60,8 @@ function frontage(w, roads, near, onRoad) {
   return out;
 }
 
+// a tall one of glass isn't always a box (towershape.js); its box stays what everything else goes by
+function shaped(b) { const how = glassTower(b.id, 'tower', b.kind, 'city') ? shapeOf(b) : null; if (how) { b.pts = shapeRing(b.pts, how, b.id % 2 === 1); b.shaped = how.kind; } return b; }
 function block(id, x, z, sx, sz, h) {
   const hx = sx / 2, hz = sz / 2;
   // counter-clockwise seen from above (+y), the way the wall builder wants it
@@ -81,9 +84,9 @@ const RIDDEN_ID = 7001;
 
 // Things on a flat roof: AC units on everything, a setback crown on tall towers (water tanks: tanks.js).
 // Deterministic per building. Returned in world space: { ac: [[x,y,z,sx,sy,sz]], crowns: [[x,y,z,sx,h,sz,building]], masts: [[x,y,z,h]],
-// peaks: pyramids on stone towers (skyline.js), tips: [{ b, y }] the highest point of every building with a crown }
+// peaks: pyramids on stone towers (skyline.js), slopes: the slanting tops of some of glass (towershape.js), tips: [{ b, y }] the highest point of every building with a crown }
 export function rooftops(blocks) {
-  const ac = [], crowns = [], masts = [], peaks = [], tips = [];
+  const ac = [], crowns = [], masts = [], peaks = [], slopes = [], tips = [];
   for (const b of blocks) {
     const r = rng(b.id * 97 + 13);
     const top = b.h;
@@ -93,6 +96,7 @@ export function rooftops(blocks) {
       for (let i = 0; i < (shape === 1 ? 2 : shape === 2 ? 3 : 1); i++) { const hh = shape ? ch * (1.5 - i * 0.3) : ch; crowns.push([b.x, y + hh / 2, b.z, b.sx * w, hh, b.sz * w, b]); y += hh; w *= 0.72; }
       const last = crowns[crowns.length - 1]; last.last = true;
       const peak = shape && pick(b.id, 1) < 0.7 && !glassTower(b.id, 'tower', b.kind, 'city') ? peakOn(last, [136, 137, 138].map((n) => pick(b.id, n))) : null; if (peak) { peaks.push(peak); y += peak.h - 0.6; }
+      const slope = !shape && b.far && glassTower(b.id, 'tower', b.kind, 'city') ? slopeOn(last, b) : null; if (slope) { slopes.push(slope); y = slope.y + slope.h; }
       if (shape > 1) { masts.push([b.x, y, b.z, 10 + r() * 16]); y += masts[masts.length - 1][3]; }
       tips.push({ b, y });
     }
@@ -103,7 +107,7 @@ export function rooftops(blocks) {
       ac.push([px, top + sy / 2, pz, sx, sy, sz]);
     }
   }
-  return { ac, crowns, masts, peaks, tips };
+  return { ac, crowns, masts, peaks, slopes, tips };
 }
 
 // height of the ground or the building over (x, z): what the light bake marches over. Buckets keep it

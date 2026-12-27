@@ -51,8 +51,9 @@ export function lampAt(flash, t) {
 /** Lines of light round the roof of new towers: color, and how often */
 export const RIM = { share: 0.34, from: 80, h: 0.9, out: 0.12, cols: [[1, 0.93, 0.8], [0.45, 0.75, 1], [1, 0.8, 0.5], [0.5, 0.95, 0.9]] };
 export const FLOOD = { share: 0.75, out: 0.25, foot: [0.62, 0.43, 0.23], head: [0.1, 0.065, 0.032] };      // floodlight on the steps of old ones: at the foot of a wall and at its head
-/** Quads of light, [{ p: four points, c: [color of each] }], for crown = [x, y, z, sx, h, sz] */
-export function rimQuads(crown, col) { const [x, y, z, sx, h, sz] = crown, top = y + h / 2 + 0.8; return band(x, z, sx + RIM.out * 2, sz + RIM.out * 2, top - RIM.h, top, col, col); }
+/** Quads of light, [{ p: four points, c: [color of each] }], for crown = [x, y, z, sx, h, sz]; ring: its outline, if it is no box */
+export function rimQuads(crown, col, ring = null) { const [x, y, z, sx, h, sz] = crown, top = y + h / 2 + 0.8; if (ring) { const P = ring.map((p) => { const l = Math.hypot(p.x - x, p.z - z) || 1, k = 1 + (RIM.out * 1.5) / l; return [x + (p.x - x) * k, z + (p.z - z) * k]; }); return P.map(([u, v], i) => { const [s, t] = P[(i + 1) % P.length]; return { p: [[u, top - RIM.h, v], [s, top - RIM.h, t], [s, top, t], [u, top, v]], c: [col, col, col, col] }; }); }
+  return band(x, z, sx + RIM.out * 2, sz + RIM.out * 2, top - RIM.h, top, col, col); }
 export function floodQuads(crown) { const [x, y, z, sx, h, sz] = crown; return band(x, z, sx + FLOOD.out * 2, sz + FLOOD.out * 2, y - h / 2, y + h / 2 + 0.8, FLOOD.foot, FLOOD.head); }
 function band(x, z, sx, sz, lo, hi, a, b) {
   const X = sx / 2, Z = sz / 2, c = [[-X, -Z], [-X, Z], [X, Z], [X, -Z]];

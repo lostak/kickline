@@ -39,6 +39,7 @@ import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } 
 import { moveRim, rimPoints } from './poolrim.js';
 import { isRamp, layRamps } from './rampshape.js';
 import { pipe } from './pipes.js';
+import { crownRing, slopeFaces } from './towershape.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -1595,11 +1596,12 @@ export class Scene3D {
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
-      const look = buildingLook(b, geo.climate), c = { pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => ({ x: x + (i * sx) / 2, z: z + (k * sz) / 2 })), h, id: b.id, far: true }, y0 = y - h / 2;
+      const look = buildingLook(b, geo.climate), c = { pts: crownRing([x, y, z, sx, h, sz, b]), h, id: b.id, far: true }, y0 = y - h / 2;
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
       pushPlan(W, aloft(plan.quads, y0 - (w.base ? w.base(x, z) : 0)), look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
     for (const q of geo.peaks || []) for (const { p, n } of peakSides(q)) tri(T, p, n, q.col);
+    for (const q of geo.slopes || []) for (const { p, n, col } of slopeFaces(q)) for (let i = 2; i < p.length; i++) tri(T, [p[0], p[i - 1], p[i]], n, col);
     // roofs on posts, and the ceilings of archways: a mesh of their own, for the lamps in some of them
     for (const o of geo.open || []) drawOpenRoof(O, o, { flat: (r, y, c) => pushFlat(flats, r, y, uvOf, c), sloped: (t, c, r) => pushRoofTris(roofs, t, uvOf, c, layOf(r)), soffit: (r, y, c) => pushSlab(O, r, y, c, true) });
     if (O.pos.length) { const m = new THREE.Mesh(trimGeometry(O), litTrim()); m.name = 'openRoofs'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
@@ -1620,7 +1622,7 @@ export class Scene3D {
   buildSkyLights(geo) {
     const w = this.world, tips = new Map((geo.tips || []).map((t) => [t.b, t.y])), quads = [], tops = [];
     for (const b of geo.buildings) { if (b.h < AIR.from || b.ridden) continue; const n = b.pts.length, x = b.pts.reduce((s, p) => s + p.x, 0) / n, z = b.pts.reduce((s, p) => s + p.z, 0) / n, y0 = w.base ? w.base(x, z) : 0; tops.push({ x, z, h: b.h, roof: y0 + b.h, tip: tips.get(b) ?? y0 + b.h + 1.5, ring: b.pts }); }
-    for (const q of geo.crowns || []) { const b = q[6], glass = glassTower(b.id, 'tower', b.kind, geo.climate); if (!glass && pick(b.id, 133) < FLOOD.share) quads.push(...floodQuads(q)); else if (glass && q.last && b.h >= LINE.from && pick(b.id, 134) < LINE.share) quads.push(...rimQuads(q, LINE.cols[Math.floor(pick(b.id, 135) * LINE.cols.length)])); }
+    for (const q of geo.crowns || []) { const b = q[6], glass = glassTower(b.id, 'tower', b.kind, geo.climate); if (!glass && pick(b.id, 133) < FLOOD.share) quads.push(...floodQuads(q)); else if (glass && q.last && b.h >= LINE.from && pick(b.id, 134) < LINE.share) quads.push(...rimQuads(q, LINE.cols[Math.floor(pick(b.id, 135) * LINE.cols.length)], b.shaped && crownRing(q))); }
     const lamps = airLamps(tops); this.skyLit = lamps.length || quads.length ? skyLights(lamps, quads) : null; if (this.skyLit) this.L.add(...this.skyLit.all);
   }
   // The paintings on bare side walls (murals.js, muralart.js), once everything else stands: one of them a frame onto one
@@ -2754,7 +2756,7 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
-    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
