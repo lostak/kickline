@@ -8,7 +8,7 @@ import { pick } from './facade.js';
 
 export const POLE = { h: 10.4, r: [0.17, 0.11], arm: 9.75, wide: 1.05, cable: 7.7 };      // m: how high; foot and top radius; the crossarm's height and half its length; the thick telephone cable's height
 export const WIRES = [{ u: -0.95, y: 9.98, r: 0.011 }, { u: 0.25, y: 9.98, r: 0.011 }, { u: 0.95, y: 9.98, r: 0.011 }, { u: 0.14, y: 8.75, r: 0.014 }, { u: 0.16, y: 7.7, r: 0.03 }];      // u: m along the crossarm, y above the ground, r: half as thick
-const SPAN = 74, LINK = 46, DROP = 24, HOUSE = 10.5, STREETS = 0.8, REGIONS = /^(mixed|brick|city|dry)$/, BLOCK = 26;      // (BLOCK: Japan and Korea hang them along any side street whose houses are lower)
+const SPAN = 74, LINK = 46, DROP = 24, HOUSE = 10.5, STREETS = 0.8, REGIONS = /^(mixed|brick|city|dry|bayarea)$/, BLOCK = 26;      // (BLOCK: Japan and Korea hang them along any side street whose houses are lower)
 export const sagOf = (l) => 0.55 * (l / 34) ** 2;      // m a wire hangs through between two poles l apart
 const middle = (b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x; z += p.z; } return { x: x / b.pts.length, z: z / b.pts.length }; };
 // the nearest spot on a building's outline

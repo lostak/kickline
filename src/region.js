@@ -10,11 +10,12 @@
 //   brick    US Northeast and Midwest: red and brown brick, fire escapes, air conditioners in the windows
 //   asia     Japan, Korea, China: pale tile and concrete, sliding windows, a balcony along every floor
 //   tropic   Latin America, Africa, South Asia: plaster in strong and faded colors, balconies
+//   bayarea  San Francisco and its bay: painted wood and stucco in light colors, bay windows
 //   mixed    anywhere else; city: the app's own town
 const BOXES = [
   ['paris', 48.7, 49.05, 2.1, 2.65], ['paris', 44.7, 45, -0.75, -0.45], ['paris', 45.65, 45.85, 4.7, 5],
   ['luso', 36.9, 42.2, -9.6, -6.6],
-  ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
+  ['bayarea', 37.4, 38.05, -122.6, -122.0], ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
   ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
   ['brick', 38, 48, -95, -66],
   ['euro', 52.2, 52.8, 12.8, 14], ['oldbrick', 50, 59.5, -11, 2], ['oldbrick', 51, 57.5, 2, 15], ['euro', 42, 71.5, -5, 32],
@@ -89,20 +90,21 @@ export const CLIMATE_PALETTES = {
 //   rows:  { house, mid }: the kinds of window (facade.js ROWS) to pick from
 //   escapes: fire escapes on brick blocks; hung: single balconies under tall windows; bands: a balcony along every floor
 //   ac: 'window' in the opening, 'wall' the outdoor half of one under it, or null; mansard: steep zinc roofs with dormers
+//   oriels: bay windows upstairs, on houses and blocks (oriels.js)
 //   gabled: pitched roofs on blocks of up to four storeys (houses have them everywhere); chimneys: on pitched roofs
 const NORTH_AMERICA = { shed: 0.75, red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
 export const BUILT = {
-  mixed: { ...NORTH_AMERICA, chimneys: 0.35 },
-  brick: { ...NORTH_AMERICA, chimneys: 0.5 },
-  city: { ...NORTH_AMERICA, chimneys: 0.5 },
+  mixed: { ...NORTH_AMERICA, chimneys: 0.35, oriels: 0.18 },
+  brick: { ...NORTH_AMERICA, chimneys: 0.5, oriels: 0.35 },
+  city: { ...NORTH_AMERICA, chimneys: 0.5, oriels: 0.35 },
   dry: { ...NORTH_AMERICA, red: false, escapes: 0, hung: 0.75, chimneys: 0, walls: { house: [['stucco', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
   med: { shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['stucco', 1]] },
     rows: { house: ['shutters', 'shutters', 'pair'], mid: ['shutters', 'french', 'shutters', 'french', 'shutters'] } },
-  euro: { shed: 0.15, red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6,
+  euro: { shed: 0.15, red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6, oriels: 0.18,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.6], ['stone', 1]], work: [['stone', 0.7], ['concrete', 1]] },
     rows: { house: ['casement', 'shutters', 'casement'], mid: ['casement', 'french', 'casement', 'shutters'] } },
-  oldbrick: { shed: 0.35, red: true, escapes: 0, hung: 0, bands: 0.12, ac: null, mansard: 0, gabled: 0.85, chimneys: 0.9,
+  oldbrick: { shed: 0.35, red: true, escapes: 0, hung: 0, bands: 0.12, ac: null, mansard: 0, gabled: 0.85, chimneys: 0.9, oriels: 0.35,
     walls: { house: [['brick', 0.5], ['stucco', 1]], mid: [['brick', 0.6], ['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['concrete', 1]] },
     rows: { house: ['small-panes', 'casement'], mid: ['small-panes', 'small-panes', 'casement', 'pair'] } },
   asia: { shed: 0.3, red: true, escapes: 0, hung: 0, bands: 0.8, ac: 'wall', mansard: 0, gabled: 0.1, chimneys: 0,
@@ -115,18 +117,22 @@ export const BUILT = {
 // The limestone cities of France: one stone, one height, and iron
 const cream = ['#e6dcc4', '#ded2b6', '#ebe3cf', '#d8cbac', '#e2d8c2', '#d3c6a8'];
 CLIMATE_PALETTES.paris = { ...CLIMATE_PALETTES.euro, house: [...cream, '#efe8d6', '#d9d6cc'], apartments: cream, shop: cream.slice(0, 4), civic: cream.slice(1) };
-BUILT.paris = { ...BUILT.euro, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
+BUILT.paris = { ...BUILT.euro, oriels: 0, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
   rows: { house: ['shutters', 'casement'], mid: ['french', 'french', 'french', 'french', 'casement'] } };
 // Portugal builds as its neighbours do, but tiles its fronts
 CLIMATE_PALETTES.luso = CLIMATE_PALETTES.med;
 BUILT.luso = { ...BUILT.med, ac: 'wall', walls: { house: [['tile', 0.3], ['stucco', 0.94], ['stone', 1]], mid: [['tile', 0.5], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.7], ['stucco', 1]] } };
+// San Francisco paints its wood
+CLIMATE_PALETTES.bayarea = { ...CLIMATE_PALETTES.dry, house: ['#ece6d8', '#f2eee4', '#cfd8d6', '#b9cbd0', '#e8d9b0', '#d9c0b0', '#c4d0ba', '#e3d6bd', '#a9bac0', '#dcc5a0', '#c9b6c4', '#8fa39c'], apartments: ['#e9e3d4', '#d6c8ac', '#c2cdca', '#e3d2b0', '#cdbfae', '#b4c0b6', '#dcc3b0', '#efe9dc', '#a8b4ba'] };
+BUILT.bayarea = { ...NORTH_AMERICA, chimneys: 0.2, oriels: 0.62, walls: { house: [['boards', 0.6], ['stucco', 1]], mid: [['stucco', 0.55], ['boards', 1]], work: [['stucco', 0.5], ['concrete', 1]] },
+  rows: { house: ['house-sash', 'house-wide', 'house-sash', 'pair'], mid: ['pair', 'tall', 'house-sash', 'pair', 'ribbon'] } };      // (no shutters: hardly a house there has them)
 export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
 
 // How tall a building is when the map only gives its outline: storeys by the region and the size of its footprint
 // (fewer than 140 m2, fewer than 700, more), so a street in Bali isn't as tall as one in Barcelona and no street is all one height.
 const STOREYS = {
   dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], luso: [[2, 4], [3, 5], [4, 6]], euro: [[2, 3], [4, 6], [4, 6]], paris: [[3, 5], [5, 6], [5, 6]], oldbrick: [[2, 3], [2, 4], [3, 5]],
-  brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
+  brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], bayarea: [[2, 3], [3, 4], [3, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
 };
 export function guessHeight(building, area, id, climate = 'mixed') {
   let q = Math.imul((Number(id) || 0) ^ 0x5bd1e995, 0x27d4eb2d) >>> 0; q = ((q ^ (q >>> 15)) >>> 0) / 4294967296;
