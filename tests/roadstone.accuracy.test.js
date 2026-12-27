@@ -52,6 +52,13 @@ test('streets that only go on, one piece after another, or end at a corner, keep
   assert.deepEqual(yields([road({ highway: 'primary' }, 6, [[-9, 0], [9, 0]]), road({ highway: 'service' }, 2, [[0, -9], [0, 9]])], [0, 0]), [null, null]);
 });
 
+test('two streets that meet at a bend leave a gap in the shape of a wedge, and the one that lies under it stays there', () => {
+  for (const bend of [15, 30, 45, 60]) { const a = bend * Math.PI / 180, T = (s) => ({ highway: 'secondary', surface: s }), roads = [road(T('sett'), 5, [[-40, 0], [0, 0]]), road(T('sett'), 5, [[0, 0], [40 * Math.cos(a), 40 * Math.sin(a)]]), road({ highway: 'residential', surface: 'sett' }, 3.5, [[0, 0], [0, -40]]), road({ highway: 'residential', surface: 'asphalt' }, 3.5, [[-20, -30], [-3, 6], [2, 30]])];
+    const all = build(roads)[0], plain = build(roads.map((r) => ({ ...r, tags: { ...r.tags, surface: 'asphalt' } })))[0]; let n = 0;
+    for (let x = -9; x < 9; x += 0.21) for (let z = -9; z < 9; z += 0.23) if (topAt(plain, x, z) !== null) { n++; assert.notEqual(topAt(all, x, z), null, `${bend} degrees: a hole at ${x.toFixed(2)},${z.toFixed(2)}`); } assert.ok(n > 2000);
+  }
+});
+
 test('the line keeps its way and its length, with a point at each stop', () => {
   const line = [[0, 0], [10, 0], [10, 8], [30, 8]].map(([x, z]) => ({ x, z })), { pts, skip } = cutLine(line, [[4, 12.5], [30, 38]]), len = (p) => p.slice(1).reduce((n, b, i) => n + Math.hypot(b.x - p[i].x, b.z - p[i].z), 0);
   assert.equal(skip.length, pts.length - 1); assert.ok(Math.abs(len(pts) - len(line)) < 1e-9); let out = 0; skip.forEach((s, i) => { if (s) out += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z); }); assert.ok(Math.abs(out - 16.5) < 1e-9); for (const p of line) assert.ok(pts.some((q) => q.x === p.x && q.z === p.z));
@@ -62,7 +69,7 @@ test('no paint on stone; and a place of asphalt only gets the plain shader', () 
   const paint = (s) => build([road({ highway: 'tertiary', surface: s }, 4.5, [[-60, 0], [60, 0]])]).length - 1; assert.equal(paint('asphalt'), 1); assert.equal(paint('concrete'), 1); assert.equal(paint('sett'), 0); assert.equal(paint('paving_stones'), 0);
   const text = (roads, pave) => { const mat = build(roads, pave)[0].material, sh = { vertexShader: '#include <begin_vertex>', fragmentShader: '#include <common>\n#include <map_fragment>', uniforms: {} }; mat.onBeforeCompile(sh); return { f: sh.fragmentShader, key: mat.customProgramCacheKey() }; };
   const plain = text([road({ highway: 'tertiary' }, 4.5, [[-60, 0], [60, 0]])]), stone = text([road({ highway: 'tertiary', surface: 'sett' }, 4.5, [[-60, 0], [60, 0]])], 'prague'), other = text([road({ highway: 'tertiary', surface: 'sett' }, 4.5, [[-60, 0], [60, 0]])], 'calcada');
-  assert.doesNotMatch(plain.f, /kRoadway/); assert.match(stone.f, /c = kRoadway\(c, kind, vRd, p\)/); assert.equal(new Set([plain.key, stone.key, other.key]).size, 3); assert.notEqual(stone.f, other.f);
+  assert.doesNotMatch(plain.f, /kRoadway/); assert.match(stone.f, /c = kRoadway\(kind, vRd, p\)/); assert.equal(new Set([plain.key, stone.key, other.key]).size, 3); assert.notEqual(stone.f, other.f);
   for (const k of [null, ...PAVES]) { const g = roadGLSL(k); assert.doesNotMatch(g, /undefined|NaN/); assert.equal((g.match(/[({[]/g) || []).length, (g.match(/[)}\]]/g) || []).length); }
 });
 

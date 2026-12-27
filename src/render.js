@@ -1,5 +1,5 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
-import { laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
+import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { HEADS } from './headlights.js';
@@ -635,11 +635,14 @@ function asphaltMaterial(mat, stone = false, pave = null) {
     withNoise(sh);
     sh.vertexShader = 'attribute vec3 gutter;\nvarying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGut = gutter;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
     sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n' + (stone ? roadGLSL(pave) : '')).replace('#include <map_fragment>', `#include <map_fragment>
-      { vec2 p = vWp.xz; float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
-        vec3 c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
-        vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * kFew(70.0, kWide(p));
-        float lat = abs(vRd.x); float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
-        float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);${stone ? '\n        float kind = floor(vGut.x * 0.01 + 0.0005), hw = vGut.x - kind * 100.0; c = kRoadway(c, kind, vRd, p);' : ''}
+      { vec2 p = vWp.xz; float lat = abs(vRd.x); vec3 c;
+        ${stone ? 'float kind = floor(vGut.x * 0.01 + 0.0005), hw = vGut.x - kind * 100.0; if (kind > 0.5) c = kRoadway(kind, vRd, p); else {' : '{'}
+          float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
+          c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
+          vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * kFew(70.0, kWide(p));
+          float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
+          float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
+        }
         if ((vRd.x < 0.0 ? vGut.y : vGut.z) > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y);
         diffuseColor.rgb = c; }`);
   };
@@ -2201,7 +2204,7 @@ export class Scene3D {
     const clear = junctionClear(js, roads);
     const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds);
     for (const [ri, rd] of roads.entries()) {
-      const { pts: line, skip } = cutLine(densify(rd.pts, 2.5), under[ri]), kind = kinds[ri], lift = ROAD_LIFT - (skip ? 0.004 : 0), gutter = round.gutters.get(ri) || rd.gutter;
+      const { pts: line, skip } = cutLine(densify(rd.pts, 2.5), under[ri]), kind = kinds[ri], lift = ROAD_LIFT - (skip ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
       const nrm = line.map((p, i) => {
         const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
