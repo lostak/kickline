@@ -22,6 +22,8 @@ export function hasBank(depth, lap, T, x0, z0) {
   return hi > -lap - res / 2 && lo < res / 2;
 }
 
+const area = (pos, a, b, c) => (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);      // (seen from above)
+
 /**
  * The banks as triangles. tiles: a map from `i,j` to { bank, kept, res } (bank: cut here; kept: a finely cut one that stays as it
  * is), height(x, z) the ground there with the water in it, edge(x, z) its height on the line between two tiles, as both draw it.
@@ -40,8 +42,9 @@ export function bankMesh({ tiles, T, depth, lap, height, edge }) {
       at.push(x, z);
     }
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
-      const p = base + a * m + b, y = (q) => pos[q * 3 + 1], across = Math.abs(y(p) - y(p + m + 1)) < Math.abs(y(p + 1) - y(p + m));      // (cut along the bank, not over it)
-      if (across) idx.push(p, p + 1, p + m + 1, p, p + m + 1, p + m); else idx.push(p, p + 1, p + m, p + 1, p + m + 1, p + m);
+      const p = base + a * m + b, y = (q) => pos[q * 3 + 1], cuts = [[p, p + 1, p + m, p + 1, p + m + 1, p + m], [p, p + 1, p + m + 1, p, p + m + 1, p + m]];
+      const flat = (c) => Math.min(area(pos, c[0], c[1], c[2]), area(pos, c[3], c[4], c[5])), one = Math.abs(y(p) - y(p + m + 1)) < Math.abs(y(p + 1) - y(p + m)) ? 1 : 0;      // (cut along the bank, not over it, unless that turns a triangle over)
+      idx.push(...cuts[flat(cuts[one]) < 0 && flat(cuts[1 - one]) > flat(cuts[one]) ? 1 - one : one]);
     }
   }
   return { pos, idx, at };
