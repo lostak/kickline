@@ -333,9 +333,9 @@ export function block(T, x, z, tx, tz, w, d, y0, y1, c) {
 }
 
 // Things that hang on windows. Every spot is a real opening of the plan: middle of a bay, on a floor.
-// Returns { ac, escapes, balconies }: each { x, y, z, yaw } (yaw turns +z to face out of the wall), y as given below.
+// Returns { ac, escapes, balconies, runs }: each { x, y, z, yaw }, a piece of a running balcony with its width w and the middle of the whole (of) too (yaw turns +z to face out of the wall), y as given below.
 export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) {
-  const out = { ac: [], escapes: [], balconies: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
+  const out = { ac: [], escapes: [], balconies: [], runs: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
   const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);
@@ -351,7 +351,13 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
     if (esc && spots.length >= 2 && l >= 7 && !seenEsc.size) { stair = Math.floor(spots.length / 2); seenEsc.add(q); for (let f = low; f < plan.floors; f++) out.escapes.push(at(spots[stair][1], f, F / 2 - o.hh - 0.12)); }
-    if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if (paris || (i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) if (!paris || rows < 4 || f === low + 1 || f === plan.floors - 1) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });
+    if (balc && B.runs && rows >= 4 && spots.length >= 2) {      // along the whole front, in pieces a window wide, with one across at either end
+      const s0 = RUN.short, s1 = l - RUN.short, n = Math.max(1, Math.round((s1 - s0) / q.bay)), w = (s1 - s0) / n;
+      for (const f of new Set([low + 1, plan.floors - 1])) if (f < plan.floors && (f === low + 1 || rows > 4)) {
+        const y = F / 2 - o.hh - 0.1, of = at(l / 2, f, y); for (let i = 0; i < n; i++) out.runs.push({ ...at(s0 + w * (i + 0.5), f, y), w, of });
+        for (const e of [-1, 1]) { const p = at(e < 0 ? s0 + RUN.deep : s1 - RUN.deep, f, y); out.runs.push({ x: p.x + (q.nx * RUN.deep) / 2, y: p.y, z: p.z + (q.nz * RUN.deep) / 2, yaw: Math.atan2(tx * e, tz * e), w: RUN.deep, of }); }
+      }
+    } else if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if (paris || (i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) if (!paris || rows < 4 || f === low + 1 || f === plan.floors - 1) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });
     if (B.ac === 'wall' && !banded) spots.forEach(([k, s], i) => {                                                // the outdoor half, on the wall below the window
       for (let f = low; f < plan.floors; f++) if ((!balc || (i + (b.id % 2)) % 2) && pick(b.id * 13 + k * 101 + f, 11) < 0.12) out.ac.push(at(s, f, Math.max(0.05, F / 2 - o.hh - 0.3)));
     });
@@ -381,6 +387,19 @@ export function escapeShape(floor = 3.3) {
   for (let i = 0; i <= 8; i++) L.push([-W / 2 + (W * i) / 8, 0.48, D + 0.03, 0.03, 0.95, 0.03, iron, 'post']);
   for (let i = 1; i < 11; i++) L.push([-W / 2 + 0.35 + (i / 11) * (W - 0.9), (i / 11) * floor, D * 0.62, 0.3, 0.035, 0.6, iron, 'top']);     // treads
   return boxes(L);
+}
+// A balcony right across a front, as Paris has on its second floor and under the roof: this deep, ending so far from the building's edge
+export const RUN = { deep: 0.75, short: 0.3 };
+/** A piece of it one meter wide, to be stretched: the slab, the iron rail along its edge */
+export function runShape() {
+  const slab = [0.62, 0.6, 0.55], iron = [0.05, 0.05, 0.055], D = RUN.deep, L = [[0, 0, D / 2, 1, 0.13, D, slab], [0, -0.11, D / 2 - 0.08, 1, 0.09, D - 0.16, slab, 'front'], [0, 1.0, D - 0.04, 1, 0.05, 0.05, iron], [0, 0.2, D - 0.04, 1, 0.025, 0.02, iron, 'front'], [0, 0.84, D - 0.04, 1, 0.025, 0.02, iron, 'front']];
+  for (let i = 0; i < 8; i++) L.push([-0.5 + (i + 0.5) / 8, 0.53, D - 0.04, 0.013, 0.92, 0.024, iron, 'post']);
+  return boxes(L);
+}
+/** Those nearest to the middle, at most so many: a running balcony whole or not at all */
+export function nearest(list, max) {
+  if (list.length < 2) return list; const far = (a) => { const p = a.of || a; return p.x * p.x + p.z * p.z; }, all = list.slice().sort((c, d) => far(c) - far(d)); if (all.length <= max) return all;
+  let n = max; const cut = all[n].of; while (cut && n && all[n - 1].of === cut) n--; return all.slice(0, n);
 }
 export function balconyShape() {
   const slab = [0.52, 0.5, 0.46], rail = [0.06, 0.06, 0.065], L = [[0, 0, 0.55, 2.3, 0.14, 1.1, slab], [0, 1.02, 1.05, 2.3, 0.05, 0.05, rail]];

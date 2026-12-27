@@ -36,7 +36,7 @@ const across = (s, wide) => (wide - 0.1) / (nameShare(s.name) * ASPECT) + 0.14, 
 /** The signs of one building: [{ x, z, tx, tz, nx, nz, kind: 'arm' | 'wall' | 'tower' | 'cross' | 'pole', panels, y0, y1, e, s }], (x, z) on the wall */
 export function bladesOf(plan, look, b, { climate = 'mixed', roof = Infinity, hung = null, lowest = null } = {}) {
   const out = [], how = waysOf(climate); if (b.far || b.h0 > 0 || b.ridden) return out;
-  const busy = hung ? [...(hung.escapes || []).map((q) => [q, 2.3]), ...(hung.balconies || []).map((q) => [q, 1.4])] : [], bands = hasBands(plan, look, b, climate), n = plan.edges ? plan.edges.length : 0;
+  const busy = hung ? [...(hung.escapes || []).map((q) => [q, 2.3]), ...(hung.balconies || []).map((q) => [q, 1.4]), ...(hung.runs || []).map((q) => [q, 1.2])] : [], bands = hasBands(plan, look, b, climate), n = plan.edges ? plan.edges.length : 0;
   for (const u of plan.units) {
     const { e, bay } = u; if (behindWorks(b, e)) continue; const from = Math.max(0, Math.ceil(u.at / bay - 1e-6)), room = roof - HEAD - (u.y + BLADE.up); let tower = false;
     for (let i = from; i < u.bays; i++) {

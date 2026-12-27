@@ -113,7 +113,7 @@ import { bladeGeometry, bladeMaterial } from './bladeview.js';
 import { belts, headsOf, trimOf } from './stonefronts.js';
 import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
 import { PADS } from './region.js';
-import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, nearest, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -1571,7 +1571,7 @@ export class Scene3D {
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
@@ -1706,12 +1706,11 @@ export class Scene3D {
   // (a material of their own: one shared by repeated and plain meshes is looked up again at every switch)
   buildHung(hung, gear) {
     const mat = trimMaterial();
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), low = this.settings && tier(this.settings, 'houses') === 'low';
-    const near = (a) => (a.length > 0 ? a.slice().sort((c, d) => c.x * c.x + c.z * c.z - d.x * d.x - d.z * d.z) : a);
-    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
-      const all = near(list).slice(0, max); if (!all.length) continue;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), wide = new THREE.Vector3(), low = this.settings && tier(this.settings, 'houses') === 'low';
+    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['runs', hung.runs, runShape, low ? 260 : 700, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
+      const all = nearest(list, max); if (!all.length) continue;
       const M = new THREE.InstancedMesh(trimGeometry(shape()), mat, all.length); M.name = name;
-      all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), one)));
+      all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), o.w ? wide.set(o.w, 1, 1) : one)));
       M.castShadow = shade; M.receiveShadow = true; this.L.add(M);
     }
     const water = gear.filter((o) => o.kind === 'tank'); gear = gear.filter((o) => o.kind !== 'tank');

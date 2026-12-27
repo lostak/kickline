@@ -94,7 +94,7 @@ export const CLIMATE_PALETTES = {
 //   walls: { house, mid, work }: what pale walls are made of, as [material, share] (work: offices and public buildings)
 //   red:   red-brown walls are brick; without it they are painted plaster
 //   rows:  { house, mid }: the kinds of window (facade.js ROWS) to pick from
-//   escapes: fire escapes on brick blocks; hung: single balconies under tall windows; bands: a balcony along every floor
+//   escapes: fire escapes on brick blocks; hung: single balconies under tall windows; bands: a balcony along every floor; runs: a balcony right across the second floor and the top one
 //   ac: 'window' in the opening, 'wall' the outdoor half of one under it, or null; mansard: steep zinc roofs with dormers
 //   oriels: bay windows upstairs, on houses and blocks (oriels.js)
 //   prewar: blocks of brick on a ground floor of limestone, with moldings (stonefronts.js)
@@ -130,7 +130,7 @@ export const BUILT = {
 // The limestone cities of France: one stone, one height, and iron
 const cream = ['#e6dcc4', '#ded2b6', '#ebe3cf', '#d8cbac', '#e2d8c2', '#d3c6a8'];
 CLIMATE_PALETTES.paris = { ...CLIMATE_PALETTES.euro, house: [...cream, '#efe8d6', '#d9d6cc'], apartments: cream, shop: cream.slice(0, 4), civic: cream.slice(1) };
-BUILT.paris = { ...BUILT.euro, fronts: 0.92, oriels: 0, blocks: 0.12, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
+BUILT.paris = { ...BUILT.euro, runs: true, fronts: 0.92, oriels: 0, blocks: 0.12, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
   rows: { house: ['shutters', 'casement'], mid: ['french', 'french', 'french', 'french', 'casement'] } };
 // Portugal builds as its neighbours do, but tiles its fronts
 CLIMATE_PALETTES.luso = CLIMATE_PALETTES.med;

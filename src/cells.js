@@ -13,7 +13,7 @@ import { aside, back } from './shadowcache.js';
 export const PIECE = 5000;            // triangles in a piece, at most (unless they all stand in one spot)
 export const WORTH = 5000;             // a mesh smaller than this stays whole: one more draw costs more
 export const BIN = 16;                // m: pieces are made of whole squares this big
-export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, roofGear: 300, waterTanks: 260, railSteel: 170, furniture: 140, dressing: 95, signArms: 130, blades: 300, stairs: 170 };   // m
+export const REACH = { windowUnits: 170, escapes: 230, balconies: 260, runs: 300, roofGear: 300, waterTanks: 260, railSteel: 170, furniture: 140, dressing: 95, signArms: 130, blades: 300, stairs: 170 };   // m
 export const SMALL = { signArms: 1200, blades: 1200, stairs: 1200 };      // triangles in a piece of these, which stand all over town: most are too far off to be drawn
 
 // Group items (triangles or instances) by square, then halve the squares until each group is small enough.
