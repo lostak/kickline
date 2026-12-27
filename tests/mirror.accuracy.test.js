@@ -33,6 +33,12 @@ test('a building is as high and as wide in the ring as from the shore, and marke
   assert.equal(skylineAt(r, at, 200, -5, 0, 0, 1).up, 0); assert.ok(skylineAt(r, at, 15, -5, 0, 0, 1).up > 0.3);
 });
 
+test('water on the far side of a building does not mirror it, and the shader does the same', async () => {
+  const r = new Float32Array(MIRROR.N * 4), at = { x: 0, y: 0, z: 0 }; for (const step of ringOf(at, () => null, [{ h: 30, pts: [{ x: -60, z: 50 }, { x: 60, z: 50 }, { x: 60, z: 70 }, { x: -60, z: 70 }] }], (b) => b.h, r)) void step;
+  const up = (z) => skylineAt(r, at, 0, 0, z, 0, 1).up; assert.ok(up(0) > 0.45 && up(30) > up(0), `${up(0)}, nearer ${up(30)}`); for (const z of [75, 90, 300]) assert.equal(up(z), 0, `${z} m on`); assert.ok(up(-60) > 0.2, 'and from the other shore as before');
+  const { MIRROR_GLSL } = await import('../src/mirror.js'); assert.ok(MIRROR_GLSL.includes(`(1.0 - smoothstep(${MIRROR.PAST[0].toFixed(2)}, ${MIRROR.PAST[1].toFixed(2)}, on))`));
+});
+
 test('no hard edge in the ring, nothing lost or made up, no seam where it closes', () => {
   const r = new Float32Array(MIRROR.N * 4); r[0] = 1; soften(r); let sum = 0; for (let i = 0; i < MIRROR.N; i++) sum += r[i * 4]; near(sum, 1, 1e-6); near(r[4], r[(MIRROR.N - 1) * 4], 1e-9); assert.ok(r[0] < 0.5 && r[8] > 0);
   const q = run({ x: 0, y: 0, z: 0 }, () => 10), a = skylineAt(q, { x: 0, y: 0, z: 0 }, 0, 0, 0, 1, 1e-6).up, b = skylineAt(q, { x: 0, y: 0, z: 0 }, 0, 0, 0, 1, -1e-6).up; near(a, b, 1e-5);

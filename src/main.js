@@ -81,6 +81,7 @@ import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
+import { CARD, CardTurns } from './cardturns.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -575,7 +576,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, open: lv.open, trees: lv.trees, greens: lv.greens, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
@@ -1202,7 +1203,7 @@ function birdTick(dt) {
   const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads) && (g.sessionT > 3 || !!birds);
   if (birds && (birds.level !== L || !want)) { birds = null; scene.setBirds(0); } if (!want) return;
   if (!birds) {
-    const near = { polys: (geo.buildings || []).map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.4 }))) }, solid = makeBlocker(near), wet = L.world.water;
+    const near = { polys: (geo.buildings || []).concat(geo.sites || []).map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.4 }))) }, solid = makeBlocker(near), wet = L.world.water;
     birds = new Birds(L.world, { blocked: (x, z) => solid(x, z) || (wet ? wet(x, z) > -1 : false), count: BIRDS.flocks[tier(settings, 'life')] || 2, seed: Math.floor(Math.random() * 1e6) + 1, focus: s.pos }); birds.level = L; scene.setBirds(birdMax(tier(settings, 'life'))); return;
   }
   const who = [{ x: s.pos.x, z: s.pos.z, v: Math.hypot(s.vel.x, s.vel.z) }]; for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) who.push({ x: o.s.pos.x, z: o.s.pos.z, v: o.s.vel ? Math.hypot(o.s.vel.x, o.s.vel.z) : 0 }); for (const c of streetCars() || []) who.push({ x: c.x, z: c.z, v: c.v, car: true });
@@ -1210,7 +1211,7 @@ function birdTick(dt) {
 }
 function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high + HANG.most.high); return; }
-  const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
+  const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).concat(geo.sites || []).map((b) => b.pts)] });
   const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
   folk = new People(net, { count: FOLK[tier(settings, 'life')] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos, ...waiting(geo) });
   scene.setPeople(FOLK.high + HANG.most.high);
@@ -1586,7 +1587,7 @@ $('hTut').onclick = startTutorial;
 
 // ---------------- progress: achievements, levels, gear ----------------
 let progT = 0, saveT = 0, syncT = 0;
-const unlockQ = [];
+const cards = new CardTurns(); let cardClock = 0;
 // ---------------- park leaderboards: your best single line per park ----------------
 const lineQ = new LineQueue(APP || PORTAL ? null : (() => { try { return localStorage; } catch { return null; } })());   // waiting to post (the server takes one a minute)
 const lineUser = () => (crew.b && crew.b.user ? crew.b.user.id : null);
@@ -1621,7 +1622,7 @@ $('tBoard').onclick = openBoard;
 function progTick(dt) {
   progT += dt; saveT += dt; syncT += dt; lineT += dt;
   if (lineT > 65 && lineQ.list.length) { lineT = 0; flushLines(); }
-  if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); parkGoal(null); }
+  if (progT > 0.5) { progT = 0; prog.check(); cards.push(...prog.take()); showUnlock(); parkGoal(null); }
   if (saveT > 5 && prog.dirty) { saveT = 0; saveProgress(); }
   if (syncT > 45) { syncT = 0; syncProgress(); }
 }
@@ -1635,20 +1636,25 @@ async function syncProgress(first) {
     saveProgress();
   } catch (e) { console.warn('progress sync', e); }
 }
-let unlockBusy = false;
 function showUnlock() {
-  if (unlockBusy || !unlockQ.length) return;
-  const n = unlockQ.shift();
+  if (cardClock || !cards.busy) return;
+  const look = () => {
+    const seen = cards.tick(CARD.tick, innerWidth <= CARD.narrow && !$('bal').classList.contains('hide'));
+    if (seen && seen.up) drawUnlock(seen.card, seen.fresh); else if (seen) $('unlock').className = seen.card.kind;
+    if (!cards.busy) { clearInterval(cardClock); cardClock = 0; }
+  };
+  cardClock = setInterval(look, CARD.tick * 1000); look();
+}
+function drawUnlock(n, fresh) {
   const el = $('unlock');
   const [tag, title, sub] = n.kind === 'level' ? ['Level up', `Level ${n.level}`, 'New gear may be waiting in your Locker']
     : n.kind === 'ach' ? ['Achievement', n.ach.name, `${n.ach.desc} · +${n.ach.xp} XP`]
     : ['Gear unlocked', n.gear.name, msg('gearEquip', CTL, n.gear.slot)];
   el.innerHTML = `<small>${esc(tag)}</small><b>${esc(title)}</b><span>${esc(sub)}</span>`;
   el.className = 'show ' + n.kind;
+  if (!fresh) return;
   if (n.kind !== 'gear') sound.goal();
   if (n.kind === 'level') cg.happytime();
-  unlockBusy = true;
-  setTimeout(() => { el.className = n.kind; setTimeout(() => { unlockBusy = false; showUnlock(); }, 350); }, 2600);
   renderLevelChip();
 }
 function renderLevelChip() {

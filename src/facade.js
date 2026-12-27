@@ -118,7 +118,7 @@ export function wallMat(id, style, kind, col, climate = 'mixed') {
   if (style === 'industrial') return q < 0.65 ? MAT.metal : q < 0.85 ? MAT.concrete : MAT.stucco;
   if (style === 'tower') return glassTower(id, style, kind, climate) ? MAT.concrete : c.s > 0.17 && c.l < 0.62 ? MAT.brick : q < 0.7 ? MAT.stone : MAT.concrete;
   if (B.red && (c.h < 0.09 || c.h > 0.96) && c.s > 0.17 && c.l < 0.62) return MAT.brick;
-  if (B.walls) { const w = B.walls[kind === 'office' || kind === 'civic' ? 'work' : style === 'house' ? 'house' : 'mid']; return MAT[w.find(([, to]) => q < to)[0]]; }
+  if (B.walls) { const w = B.walls[kind === 'office' || kind === 'civic' ? 'work' : style === 'house' ? 'house' : 'mid']; const m = MAT[w.find(([, to]) => q < to)[0]]; return m === MAT.stone && c.s > 0.25 && c.l < 0.55 ? MAT.brick : m === MAT.stone && c.s > 0.45 && c.l < 0.68 ? MAT.stucco : m; }   // (nobody cuts stone blocks that are red or bright yellow)
   const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
   if (style === 'house') return kind === 'shop' || kind === 'office' ? (q < 0.45 ? MAT.stucco : MAT.brick) : q < 0.6 ? MAT.boards : q < 0.85 ? MAT.stucco : MAT.brick;
   if (kind === 'office' || kind === 'civic') return q < 0.5 ? MAT.stone : MAT.concrete;

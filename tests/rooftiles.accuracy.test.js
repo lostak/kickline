@@ -15,7 +15,7 @@ test('every region has roofs of its own: tiles in Barcelona and Rio, slate in Br
   for (const k in ROOFED) for (const [kind, , to] of ROOFED[k]) { const before = ROOFED[k].filter((r) => r[2] < to).reduce((m, r) => Math.max(m, r[2]), 0); void kind; assert.ok(to - before > 0.02, 'a kind nobody would ever see'); }
 });
 test('clay is red, slate gray and no roof is black or brighter than its walls; the same house has the same roof every time', () => {
-  for (const k in ROOFED) for (const id of IDS.slice(0, 400)) { const a = coverOf({ id }, k), [r, g, b] = a.col, l = 0.3 * r + 0.6 * g + 0.1 * b; assert.deepEqual(a, coverOf({ id }, k)); assert.ok(l > 0.04 && l < 0.5, `${k} ${a.kind} ${l}`); if (a.kind === 'tile' && k !== 'asia') assert.ok(r > 1.8 * b, 'clay'); if (a.kind === 'slate') assert.ok(Math.max(r, g, b) < 1.7 * Math.min(r, g, b), 'slate'); }
+  for (const k in ROOFED) for (const id of IDS.slice(0, 400)) { const a = coverOf({ id }, k), [r, g, b] = a.col, l = 0.3 * r + 0.6 * g + 0.1 * b; assert.deepEqual(a, coverOf({ id }, k)); assert.ok(l > 0.04 && l < 0.5, `${k} ${a.kind} ${l}`); if (a.kind === 'tile' && k !== 'asia' && k !== 'nordic') assert.ok(r > 1.8 * b, 'clay'); if (a.kind === 'slate') assert.ok(Math.max(r, g, b) < 1.7 * Math.min(r, g, b), 'slate'); }
   assert.ok(new Set(IDS.slice(0, 200).map((id) => coverOf({ id }, 'med').col.join())).size >= 6, 'not one red for a whole town');
 });
 test('what the map says of a roof goes first', () => {

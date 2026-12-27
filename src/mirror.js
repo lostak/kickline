@@ -12,6 +12,7 @@ export const MIRROR = {
   TOWN: 900, LOW: 2.5,                    // m: buildings count this far, and from this height
   NIGH: 0.85,                             // (the nearer you are to a hill the higher it stands: up to here)
   SIDE: [0.35, 1.1],                      // seen from this far aside, in distances to it, it is no longer in that direction
+  PAST: [1, 1.3],                         // water on the far side of a building or a hill, in distances to it: it isn't in front of that any more
   BUDGET: 0.4,                            // ms a frame
 };
 const TURN = Math.PI * 2;
@@ -49,14 +50,14 @@ export function soften(r) { const n = r.length / 4, was = Float32Array.from(r); 
 /** What the shader does: { up: how high (sine) the skyline stands from (x, y, z) on the water, looking to (dx, dz); near: 1 / m to it; town: 0..1 } */
 export function skylineAt(ring, at, x, y, z, dx, dz) {
   const { N } = MIRROR, l = Math.hypot(dx, dz) || 1, u = (((Math.atan2(dz, dx) / TURN) % 1) + 1) % 1 * N, i = Math.floor(u) % N, j = (i + 1) % N, k = u - Math.floor(u), m = (o) => ring[i * 4 + o] * (1 - k) + ring[j * 4 + o] * k;
-  const near = m(1), ox = x - at.x, oz = z - at.z, d = Math.max(-4 / near, (ox * dx + oz * dz) / l), side = Math.abs(ox * dz - oz * dx) / l * near, q = Math.max(0, Math.min(1, (side - MIRROR.SIDE[0]) / (MIRROR.SIDE[1] - MIRROR.SIDE[0])));
-  const t = (Math.max(0, m(0) - (y - at.y) * near) / (1 - Math.min(MIRROR.NIGH, d * near))) * (1 - q * q * (3 - 2 * q)); return { up: t / Math.sqrt(1 + t * t), near, town: m(2) };
+  const near = m(1), ox = x - at.x, oz = z - at.z, d = Math.max(-4 / near, (ox * dx + oz * dz) / l), side = Math.abs(ox * dz - oz * dx) / l * near, gone = ([a, b], v) => { const w = Math.max(0, Math.min(1, (v - a) / (b - a))); return 1 - w * w * (3 - 2 * w); };
+  const t = (Math.max(0, m(0) - (y - at.y) * near) / (1 - Math.min(MIRROR.NIGH, d * near))) * gone(MIRROR.SIDE, side) * gone(MIRROR.PAST, d * near); return { up: t / Math.sqrt(1 + t * t), near, town: m(2) };
 }
 export const MIRROR_GLSL = `uniform sampler2D uRing; uniform vec4 uRingAt; uniform vec3 uRingLand, uRingTown;
 vec3 kSkyline(vec3 p, vec2 d) {
   d = normalize(d + vec2(1e-5, 0.0)); vec4 r = texture2D(uRing, vec2(atan(d.y, d.x) * 0.15915494 + ${(0.5 / MIRROR.N).toFixed(6)}, 0.5)); r.y *= 0.001;      // (kept as 1 / km)
-  vec2 o = p.xz - uRingAt.xz; float side = abs(o.x * d.y - o.y * d.x) * r.y;
-  float t = max(0.0, r.x - (p.y - uRingAt.y) * r.y) / (1.0 - clamp(dot(o, d) * r.y, -4.0, ${MIRROR.NIGH.toFixed(2)})) * (1.0 - smoothstep(${MIRROR.SIDE[0].toFixed(2)}, ${MIRROR.SIDE[1].toFixed(2)}, side)) * uRingAt.w;
+  vec2 o = p.xz - uRingAt.xz; float side = abs(o.x * d.y - o.y * d.x) * r.y, on = dot(o, d) * r.y;
+  float t = max(0.0, r.x - (p.y - uRingAt.y) * r.y) / (1.0 - clamp(on, -4.0, ${MIRROR.NIGH.toFixed(2)})) * (1.0 - smoothstep(${MIRROR.SIDE[0].toFixed(2)}, ${MIRROR.SIDE[1].toFixed(2)}, side)) * (1.0 - smoothstep(${MIRROR.PAST[0].toFixed(2)}, ${MIRROR.PAST[1].toFixed(2)}, on)) * uRingAt.w;
   return vec3(t / sqrt(1.0 + t * t), r.y, r.z);
 }`;
 

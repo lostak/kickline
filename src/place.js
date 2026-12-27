@@ -1,5 +1,6 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
 import { ARCH, cutArchways, goesThrough, raisedCeiling, restRaised } from './archways.js';
+import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
@@ -176,7 +177,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const park = buildPark({ seed, rect, mapped, equipment, blocked, lidarRelief, style: styleAt(lat, lon) });
 
   // buildings become solid walls, trees are scenery
-  const buildings = [], open = [], trees = [], extra = [], climate = climateOf(lat, lon);
+  const buildings = [], sites = [], open = [], trees = [], extra = [], climate = climateOf(lat, lon);
   if (surf) extra.push(surf);
   extra.push(...carve);
   const dug = (x, z) => { let h = 0; for (const f of carve) h = Math.min(h, featureHeight(f, x, z) ?? 0); return h + (base ? base(x, z) : 0); };
@@ -192,6 +193,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed ? { building: 'shed' } : t, area, el.id, climate);
+      if (isSite(t) && area >= SITE.least) { sites.push({ pts, h, id: el.id }); extra.push(polyFeature(pts, h)); continue; }      // (still going up: solid, but nobody's house yet)
       const h0 = raisedBy(t, h);
       buildings.push({ pts, h, ...(h0 && { h0 }), id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
@@ -228,7 +230,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 
   // street lamps along the sidewalks (the map rarely has them; real streets always do). Each pole is solid.
   const js = junctions(streets.roads);
-  const roadHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts), ...open.map((o) => o.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
+  const roadHit0 = makeBlocker({ polys: [poly, ...buildings.concat(sites, open).map((b) => b.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
   const roadHit = (x, z) => roadHit0(x, z) || underBridge(x, z);
   const lamps = streetLamps(streets.roads, js, {
     max: RAD < RADIUS ? 250 : 600,
@@ -246,7 +248,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   stands(traffic.signals); stands(traffic.signs);
   for (const q of traffic.signals) post(q.x, q.z, 6);
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
-  const bHit0 = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts), ...open.map((o) => o.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
+  const bHit0 = makeBlocker({ polys: [poly, ...buildings.concat(sites, open).map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
   const byLamp = new Map(); for (const q of lamps) for (const i of new Set([Math.floor((q.x - 0.7) / 8), Math.floor((q.x + 0.7) / 8)])) for (const j of new Set([Math.floor((q.z - 0.7) / 8), Math.floor((q.z + 0.7) / 8)])) { const k = i * 65536 + j; if (byLamp.has(k)) byLamp.get(k).push(q); else byLamp.set(k, [q]); }
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
@@ -303,7 +305,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, spot, frame, verge, poly, buildings, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

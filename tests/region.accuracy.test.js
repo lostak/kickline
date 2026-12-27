@@ -21,9 +21,9 @@ const facesOut = (M, what) => {
 };
 
 test('every featured city is in the part of the world it should be', () => {
-  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
+  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [50.09, 14.44], [52.49, 13.4]],
     london: [[51.51, -0.12], [51.38, -0.1], [51.6, 0.05]], oldbrick: [[53.48, -2.24], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [51.92, 4.47], [52.4, 4.89], [55.6, 13]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
-    bayarea: [[37.8, -122.4], [37.87, -122.27]], dry: [[34.0, -118.5], [36.74, -119.78], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [-8.65, 115.1], [9.0, 38.75], [-33.9, 18.42], [19.3, -81.3]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
+    bayarea: [[37.8, -122.4], [37.87, -122.27]], dry: [[34.0, -118.5], [36.74, -119.78], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [6.24, -75.6], [28.6, 77.2], [13.75, 100.5], [19.3, -81.3]], africa: [[9.0, 38.75], [-33.9, 18.42], [0.32, 32.58], [6.5, 3.4]], isles: [[-8.65, 115.1], [-6.2, 106.8], [3.14, 101.7]], nordic: [[59.91, 10.76], [60.19, 24.97], [59.33, 18.07], [57.7, 11.97], [64.15, -21.94], [69.65, 18.96]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
   for (const [k, list] of Object.entries(at)) for (const [la, lo] of list) assert.equal(climateOf(la, lo), k, `${la}, ${lo}`);
 });
 
@@ -47,12 +47,12 @@ test('fire escapes and window air conditioners are a North American thing', () =
       if (s.bands && T.hasBands(p, look, b, climate)) assert.equal(H.balconies.length, 0, 'one kind of balcony at a time');
     }
   }
-  for (const k of ['med', 'euro', 'oldbrick', 'asia', 'tropic', 'dry']) assert.equal(n[k].esc, 0, k); assert.ok(n.brick.esc > 80 && n.city.esc > 60);
+  for (const k of ['med', 'euro', 'oldbrick', 'asia', 'tropic', 'dry', 'nordic', 'africa', 'isles']) assert.equal(n[k].esc, 0, k); assert.ok(n.brick.esc > 80 && n.city.esc > 60);
   assert.equal(n.euro.ac, 0); assert.equal(n.oldbrick.ac, 0); assert.ok(n.asia.ac > 30 && n.med.ac > 60 && n.brick.ac > 60);
   assert.ok(n.asia.bands > 170, `Tokyo's blocks have a balcony on every floor: ${n.asia.bands}`); assert.equal(n.brick.bands, 0); assert.equal(n.city.bands, 0);
   assert.ok(n.med.shut > 110, `shutters round the Mediterranean: ${n.med.shut}`); for (const k of ['brick', 'city', 'mixed', 'dry', 'asia', 'oldbrick']) assert.equal(n[k].shut, 0, k);
   assert.ok(n.oldbrick.brick > 90, `Bristol is brick: ${n.oldbrick.brick}`); assert.ok(n.london.brick > 25 && n.london.brick < 90, `some of London is red: ${n.london.brick}`); for (const k of ['asia', 'med', 'euro', 'tropic', 'dry']) assert.equal(n[k].brick, 0, `red brick in ${k}`);
-  assert.ok(n.euro.mansard > 110); assert.ok(n.paris.mansard > 190 && n.paris.shut === 0 && n.paris.ac === 0 && n.paris.brick === 0, JSON.stringify(n.paris)); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && k !== 'paris' && v.mansard).length, 0);
+  assert.ok(n.euro.mansard > 110); assert.ok(n.paris.mansard > 190 && n.paris.shut === 0 && n.paris.ac === 0 && n.paris.brick === 0, JSON.stringify(n.paris)); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && k !== 'paris' && k !== 'nordic' && v.mansard).length, 0);
 });
 
 test('America keeps its own windows and walls; its houses of boards and brick may have shutters for show', () => {
@@ -137,7 +137,7 @@ test('an L-shaped house: a roof over the house, a lower one over its wing runnin
 test('a height nobody mapped is guessed for the place and the size, whole storeys, always the same for a building', () => {
   const list = (kind, area, c) => many(400, (id) => guessHeight(kind, area, id, c)), avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   assert.ok(avg(list('yes', 300, 'med')) > avg(list('yes', 300, 'tropic')) + 6, 'Barcelona stands taller than Bali');
-  const bali = list('yes', 90, 'tropic'); assert.ok(bali.every((h) => h > 3.8 && h < 8), 'one or two storeys'); assert.ok(new Set(bali.map((h) => h > 6)).size === 2);
+  const bali = list('yes', 90, 'isles'); assert.ok(bali.every((h) => h > 3.8 && h < 8), 'one or two storeys'); assert.ok(new Set(bali.map((h) => h > 6)).size === 2);
   assert.ok(list('apartments', 100, 'mixed').every((h) => h > 10)); assert.ok(list('garage', 20, 'brick').every((h) => h < 4)); assert.ok(list('house', 500, 'med').every((h) => h < 8)); assert.ok(list('warehouse', 2000, 'asia').every((h) => h < 8));
   for (const c of Object.keys(BUILT)) for (const area of [50, 300, 3000]) { const a = list('yes', area, c); assert.deepEqual(a, list('yes', area, c)); assert.ok(Math.min(...a) > 3.8 && Math.max(...a) < 28, `${c} ${area}`); const shares = a.filter((h) => h < avg(a)).length / a.length; assert.ok(shares > 0.2 && shares < 0.8, `${c} ${area}: a street is not all one height`); }
 });
@@ -203,4 +203,13 @@ test('a shed the map only calls a building is a shed, not a tower; part of a hou
   assert.ok(nl[12].h > 6 && nl[12].kind === 'yes', 'part of the house beside it'); assert.equal(nl[15].h, 9); assert.equal(nl[16].kind, 'shop'); assert.ok(nl[11].h > 6);
   const jp = at(35.66, 139.7); assert.equal(jp[17].kind, 'yes'); assert.equal(jp[13].kind, 'garage'); assert.ok(SHED.asia < 25 && SHED.most <= 30);
   assert.equal(shedAlone({ building: 'yes' }, rect(0, 0, 4, 4), 16, 'med', new Set([cornerKey({ x: 2, z: 2 })])), false); assert.equal(shedAlone({ building: 'house' }, rect(0, 0, 4, 4), 16, 'med', new Set()), false);
+});
+
+test('the north paints its boards, Indonesia lives under clay, Africa under iron, and no wall is of red or bright yellow stone', async () => {
+  const { coverOf } = await import('../src/rooftiles.js'), ids = many(400, (i) => i), hsl = (c) => c.getHSL({}, THREE.SRGBColorSpace);
+  const homes = (k) => ids.map((id) => F.buildingLook({ id, h: 6, pts: rect(0, 0, 10, 8), kind: 'house' }, k)), north = homes('nordic'), boards = north.filter((l) => l.mat === F.MAT.boards);
+  assert.ok(boards.length > 320, `${boards.length} of 400 of wood`); const red = boards.filter((l) => { const c = hsl(l.col); return c.h < 0.05 && c.s > 0.35 && c.l < 0.45; }); assert.ok(red.length / boards.length > 0.15 && red.length / boards.length < 0.45, `${red.length} red ones`);
+  for (const k of ['nordic', 'africa', 'isles']) { const rows = new Set(ids.map((id) => F.ROWS[F.buildingLook({ id, h: 14, pts: rect(0, 0, 18, 11), kind: 'apartments' }, k).row].name)); assert.ok(!rows.has('shutters') && !rows.has('dressed') && rows.size >= 2, `${k}: ${[...rows]}`); }
+  const share = (k, kind) => ids.filter((id) => coverOf({ id }, k).kind === kind).length / 400; assert.ok(share('isles', 'tile') > 0.85); assert.ok(share('africa', 'metal') > 0.8); assert.ok(share('nordic', 'metal') > 0.25 && share('nordic', 'tile') > 0.45);
+  for (const k of Object.keys(BUILT)) for (const kind of ['house', 'apartments', 'retail', 'office', 'civic']) for (const id of ids) { const l = F.buildingLook({ id, h: kind === 'house' ? 6 : 14, pts: rect(0, 0, 18, 11), kind }, k), c = hsl(l.col); if (BUILT[k].walls && l.mat === F.MAT.stone && l.style !== 'tower') assert.ok(!(c.s > 0.27 && c.l < 0.53), `${k} ${kind} ${id}: ${l.col.getHexString()}`); }
 });
