@@ -15,11 +15,15 @@ const made = (id, climate, more = {}) => { const b = { id, h: 17, pts: rect(0, 0
 
 test('old fronts stand where towns are built of stone and plaster, on buildings of a few floors, and nowhere else', () => {
   for (const [climate, B] of Object.entries(BUILT)) {
-    let old = 0, can = 0; for (const id of ids) { const { look } = made(id, climate); const ok = look.mat === F.MAT.stone || look.mat === F.MAT.stucco; if (ok) can++; if (look.front) { old++; assert.ok(ok, `${climate}: of stone or plaster`); } }
-    if (!B.fronts) { assert.equal(old, 0, climate); continue; } assert.ok(can > 20 && Math.abs(old / can - B.fronts) < 0.12, `${climate}: ${old} of ${can}, meant ${B.fronts}`);
+    let old = 0, can = 0, lime = 0, brick = 0; for (const id of ids) {
+      const { look } = made(id, climate), pale = look.mat === F.MAT.stone || look.mat === F.MAT.stucco; if (pale) can++; if (look.mat === F.MAT.brick && !look.white) brick++; if (!look.front) continue; assert.ok(!look.white);
+      if (pale) old++; else { lime++; assert.equal(look.mat, F.MAT.brick, `${climate}: of stone, plaster or brick`); const { mat, cut, col } = look.front.base; assert.equal(mat, F.MAT.stone); assert.ok(cut === F.CUT.fine || cut === F.CUT.grooved); assert.ok(Math.min(col.r, col.g, col.b) > 0.35 && col.r >= col.b, 'pale limestone'); assert.equal(look.cut, 0, 'the brick over it is brick'); }
+    }
+    if (!B.fronts) assert.equal(old, 0, climate); else assert.ok(can > 20 && Math.abs(old / can - B.fronts) < 0.12, `${climate}: ${old} of ${can}, meant ${B.fronts}`);
+    if (!B.prewar) assert.equal(lime, 0, climate); else assert.ok(brick > 20 && Math.abs(lime / brick - B.prewar) < 0.12, `${climate}: ${lime} of ${brick} brick ones, meant ${B.prewar}`);
     for (const id of ids.slice(0, 60)) for (const more of [{ h: 5 }, { h: 80 }, { kind: 'garage', h: 9 }, { kind: 'industrial', h: 12 }]) assert.equal(made(id, climate, more).look.front, null, `${climate} ${JSON.stringify(more)}`);
   }
-  for (const c of ['paris', 'euro', 'med', 'luso', 'nordic', 'london']) assert.ok(BUILT[c].fronts > 0.3, c); for (const c of ['city', 'brick', 'mixed', 'dry', 'asia', 'africa', 'isles', 'tropic']) assert.ok(!BUILT[c].fronts, c);
+  for (const c of ['paris', 'euro', 'med', 'luso', 'nordic', 'london']) assert.ok(BUILT[c].fronts > 0.3, c); for (const c of ['city', 'brick', 'mixed', 'dry', 'asia', 'africa', 'isles', 'tropic']) assert.ok(!BUILT[c].fronts, c); for (const c of ['brick', 'city']) assert.ok(BUILT[c].prewar > 0.3, c); for (const c of ['med', 'dry', 'asia', 'tropic', 'bayarea']) assert.ok(!BUILT[c].prewar, c);
 });
 
 test('the grooved ground floor is the same wall in two pieces, on the street only, with the door in it', () => {

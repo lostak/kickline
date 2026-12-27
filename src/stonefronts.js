@@ -1,6 +1,7 @@
 // Old fronts of stone or plaster, as the towns of Europe have them: over the grooved ground floor (facade.js CUT, drawn by the wall itself)
 // a molding, another under the top floor, and a small ledge of stone over each window of the best floor, the one above the shops.
 // buildingLook says which buildings are one (look.front); what stands out from the wall is here.
+import * as THREE from '../vendor/three.module.min.js';
 import { sweepAlong } from './trim.js';
 import { FLAG, opening, pick } from './facade.js';
 
@@ -9,7 +10,7 @@ import { FLAG, opening, pick } from './facade.js';
 export const FRONT = { out: 0.13, over: 0.1, under: 0.16, top: { out: 0.09, over: 0.07, under: 0.1 }, head: { up: 0.09, h: 0.2, out: 0.24, wide: 0.17, free: 0.36 }, end: 1.8, tall: 4 };
 
 /** The color of its moldings: the wall's own stone, or what plaster is trimmed with */
-export function trimOf(look, id) { const { r, g, b } = (look.front.base || look).col, t = pick(id, 249); return (t < 0.5 ? [0.60, 0.565, 0.49] : [r, g, b].map((v) => Math.min(0.74, v * 1.06))); }
+export function trimOf(look, id) { if (look.front.trim) { const c = new THREE.Color(look.front.trim); return [c.r, c.g, c.b]; } const { r, g, b } = (look.front.base || look).col, t = pick(id, 249); return (t < 0.5 ? [0.60, 0.565, 0.49] : [r, g, b].map((v) => Math.min(0.74, v * 1.06))); }
 
 /** At which heights a molding runs round it, and which kind: [{ y, top }] (none where bays or balconies stand out from the wall) */
 export function beltsOf(plan, look, b, ground = 0) {

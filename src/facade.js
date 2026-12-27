@@ -70,7 +70,7 @@ export const CUT = { fine: 1, grooved: 2, quoins: 3, bit: 64, course: 0.36, bloc
 // low: never less than this (over a stoop its key goes behind the molding)
 export const GATE = { half: 1.2, tall: 1.42, rise: 0.5, band: 0.24, set: 0.42, fan: 0.78, side: 0.42, over: 0.46, low: 1 };
 export const gateSize = (bay, floor, step = 0) => ({ hw: Math.min(GATE.half, bay / 2 - GATE.side), hh: Math.max(GATE.low, Math.min(GATE.tall, (floor - step - GATE.over) / 2)) });
-const FOOT_STONE = ['#cfc6b2', '#c4bba8', '#bdb7aa', '#d6cfbf'];
+const LIME = ['#cdc5b3', '#c6beab', '#d5cebd', '#bcb5a4'], FOOT_STONE = ['#cfc6b2', '#c4bba8', '#bdb7aa', '#d6cfbf'];
 export const STOOP_H = 0.51;                             // a door with steps up to it (gardens.js) is drawn this much higher
 
 const scramble = (id) => { let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
@@ -122,7 +122,10 @@ function lookOf(b, climate) {
   const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 248) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
   // An old front of dressed stone or plaster, as in the towns of Europe: a grooved ground floor, moldings, heads over the windows (stonefronts.js)
   const grand = !white && style === 'mid' && h >= 7.5 && h < 34 && kind !== 'garage' && (mat === MAT.stone || mat === MAT.stucco) && pick(b.id, 240) < (builtIn(climate).fronts || 0);
-  const front = grand ? { base: !shopfront && pick(b.id, 241) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 243) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 244) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 242) < 0.7, both: pick(b.id, 245) < 0.4 } : null;
+  const old = grand ? { base: !shopfront && pick(b.id, 241) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 243) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 244) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 242) < 0.7, both: pick(b.id, 245) < 0.4 } : null;
+  // An apartment house of before the war, as in New York: brick, on a ground floor of pale limestone, with a molding of the same over it
+  const prewar = !white && style === 'mid' && mat === MAT.brick && h >= 11 && h < 45 && /^(apartments|yes|shop)$/.test(kind) && pick(b.id, 240) < (builtIn(climate).prewar || 0);
+  const front = grand ? old : prewar ? { base: shopfront ? null : { mat: MAT.stone, cut: pick(b.id, 241) < 0.5 ? CUT.grooved : CUT.fine, col: new THREE.Color(LIME[Math.floor(pick(b.id, 244) * LIME.length)]) }, trim: LIME[1], heads: pick(b.id, 242) < 0.55, both: false } : null;
   const cut = mat === MAT.stone ? (style !== 'house' && (grand || pick(b.id, 246) < 0.7) ? CUT.fine : 0) : grand && pick(b.id, 247) < 0.45 ? CUT.quoins : 0;
   return { style, white, front, cut, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
