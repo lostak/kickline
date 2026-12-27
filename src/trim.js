@@ -1,7 +1,7 @@
 // What stands out from a building's walls: cornices and parapets, awnings, fire escapes, balconies, window air
 // conditioners, rooftop gear, eaves and chimneys. Worked out as plain numbers from the wall plan (facade.js),
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
-import { MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening } from './facade.js';
+import { clearFloor, MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening } from './facade.js';
 import { builtIn } from './region.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
@@ -165,14 +165,14 @@ export function doorHood(T, plan, look, b) {
 // leaves, with blossoms in the one or two colors that house likes. Returns how many.
 export const SILLBOX = { share: 0.22, high: 0.17, out: 0.22, under: 0.02, step: 0.1, bloom: 0.55 };
 const BLOOMS = [[0.52, 0.03, 0.04], [0.62, 0.17, 0.28], [0.72, 0.42, 0.04], [0.72, 0.7, 0.64], [0.24, 0.1, 0.46], [0.66, 0.17, 0.03]], LEAF = [[0.05, 0.11, 0.03], [0.075, 0.15, 0.04]];
-export function flowerBoxes(T, plan, look, b) {
+export function flowerBoxes(T, plan, look, b, ground = null) {
   if (look.style !== 'house' || look.kind === 'garage' || b.works || b.porch || pick(b.id, 100) > SILLBOX.share) return 0;
   const q = plan.quads.find((v) => v.flags & FLAG.door && v.flags & FLAG.ground && !(v.flags & (FLAG.blank | FLAG.back))); if (!q) return 0;
   const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, g = q.y0 - q.v0 * q.floor, o = opening(q.row, q.bay, q.floor), y = g + q.floor / 2 - o.hh - SILLBOX.under - 0.08, { high, out, step } = SILLBOX;
   if (y - high - g < 0.35) return 0;                                                   // (a window down to the floor)
   const wood = JOINERY[Math.floor(pick(b.id, 99) * 3)], like = Math.floor(pick(b.id, 101) * BLOOMS.length), also = Math.floor(pick(b.id, 102) * BLOOMS.length); let count = 0;
   for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) {
-    const m = (k + 0.5 - q.u0) * q.bay, w = Math.min(o.hw + 0.04, 0.8); if (k === q.door || m < w + 0.05 || m > l - w - 0.05) continue;
+    const m = (k + 0.5 - q.u0) * q.bay, w = Math.min(o.hw + 0.04, 0.8); if (k === q.door || m < w + 0.05 || m > l - w - 0.05 || (ground && clearFloor(q, k, ground) > 0)) continue;
     const at = (s, d, v) => [q.a.x + tx * (m + s) + q.nx * d, y + v, q.a.z + tz * (m + s) + q.nz * d], N = [q.nx, 0, q.nz];
     quad(T, [at(-w, out, -high), at(w, out, -high), at(w, out, 0), at(-w, out, 0)], N, wood); quad(T, [at(-w, 0, -high), at(w, 0, -high), at(w, out, -high), at(-w, out, -high)], [0, -1, 0], wood.map((v) => v * 0.5));
     quad(T, [at(-w, 0, -high), at(-w, out, -high), at(-w, out, 0), at(-w, 0, 0)], [-tx, 0, -tz], wood); quad(T, [at(w, out, -high), at(w, 0, -high), at(w, 0, 0), at(w, out, 0)], [tx, 0, tz], wood);

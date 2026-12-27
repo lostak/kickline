@@ -325,6 +325,37 @@ export function streetSide(roads, reach = 9) {
   return on;
 }
 
+// ---- on a slope the ground climbs along a wall. A window it would run into is not built: plain wall there, as on any hill ----
+export const SUNK = { clear: 0.06, off: 0.5 };      // m: a sill at least this far above the ground; how far out from the wall the ground is looked at
+// The first floor of bay i (counted from the foot of q's own grid) whose window is clear of the ground. ground(x, z): its height there
+export function clearFloor(q, i, ground) {
+  const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, o = opening(q.row, q.bay, q.floor), zero = q.y0 - q.v0 * q.floor;
+  let y = -Infinity; for (const k of [-1, 0, 1]) { const s = Math.max(0, Math.min(l, (i + 0.5 - q.u0) * q.bay + k * o.hw)); y = Math.max(y, ground(q.a.x + tx * s + q.nx * SUNK.off, q.a.z + tz * s + q.nz * SUNK.off)); }
+  return Math.max(0, Math.ceil((y + SUNK.clear - zero + o.hh) / q.floor - 0.5));
+}
+// The quads as they are drawn: cut where windows go, everything else as it was (the plan itself stays whole, for what is hung on it)
+export function unsunk(quads, ground) {
+  if (!ground) return quads;
+  const out = [];
+  for (const q of quads) {
+    const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), zero = q.y0 - q.v0 * q.floor;
+    if (q.flags & FLAG.blank || q.row === ROW.shop || q.row === ROW.lobby || q.row === ROW.industrial || q.paint || l < 0.5) { out.push(q); continue; }
+    const from = Math.floor(q.u0 + 1e-6), to = Math.max(from, Math.ceil(q.u1 - 1e-6) - 1), low = Math.max(0, Math.round(q.v0)), K = [];
+    // (a bay with a door in it stays: the floor was put level with that)
+    for (let i = from; i <= to; i++) K.push(q.flags & (FLAG.door | FLAG.back) && i === q.door ? 0 : clearFloor(q, i, ground));
+    if (K.every((k) => k <= low)) { out.push(q); continue; }
+    const at = (u) => (u <= q.u0 + 1e-6 ? q.a : u >= q.u1 - 1e-6 ? q.c : { x: q.a.x + (q.c.x - q.a.x) * (u - q.u0) / (q.u1 - q.u0), z: q.a.z + (q.c.z - q.a.z) * (u - q.u0) / (q.u1 - q.u0) });
+    for (let i = from; i <= to;) {
+      let j = i; while (j < to && K[j + 1 - from] === K[i - from]) j++;
+      const u0 = Math.max(q.u0, i), u1 = j === to ? q.u1 : j + 1, a = at(u0), c = at(u1), k = K[i - from], y = Math.min(q.y1, zero + k * q.floor), part = { ...q, a, c, u0, u1 };
+      if (k <= low) out.push(part);
+      else { out.push({ ...part, y1: y, v1: (y - zero) / q.floor, flags: FLAG.blank, door: 255 }); if (y < q.y1 - 1e-6) out.push({ ...part, y0: y, v0: k }); }
+      i = j + 1;
+    }
+  }
+  return out;
+}
+
 // ---- wall quads as buffers: four corners a quad, everything but the position in bytes ----
 export const newWalls = () => ({ pos: [], uv: [], nor: [], a: [], b: [], c: [], idx: [] });
 export function pushPlan(W, quads, look, id) {

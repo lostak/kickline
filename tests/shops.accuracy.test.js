@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shopKind, signName, shopsFromTiles, giveShops, madeUp, stockOf, STOCK, SHOPS, OWN, BLANK } from '../src/shops.js';
-import { planWalls, buildingLook, signRows, stockRow, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG, opening, TRANSOM } from '../src/facade.js';
+import { planWalls, buildingLook, signRows, stockRow, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG, opening, TRANSOM, unsunk, clearFloor, SUNK } from '../src/facade.js';
 import { dressStreets } from '../src/dressing.js';
 import { makeFrame } from '../src/geo.js';
 import { tilesFor } from '../src/surround.js';
@@ -166,4 +166,20 @@ test('over a shop there are windows, however high the building and the street: n
     for (const q of Q.filter((q) => q.row !== ROW.shop && !(q.flags & FLAG.blank) && q.y0 > shops[0].y0 + 1).sort((m, n) => m.y0 - n.y0)) { const zero = q.y0 - q.v0 * q.floor, o = opening(q.row, q.bay, q.floor); for (let f = Math.ceil(q.v0 - 0.5); f < q.floors; f++) { const c = zero + (f + 0.5) * q.floor; gap = Math.max(gap, c - o.hh - top); top = c + o.hh; } }
     gap = Math.max(gap, h - top); assert.ok(gap < 2.2, `${h.toFixed(2)} m high, street up ${rise}: ${gap.toFixed(2)} m of nothing`);
   }
+});
+
+test('no window runs into the ground on a slope: plain wall there, every other window stays, and the wall is whole', () => {
+  let cut = 0, kept = 0;
+  for (const h of [6, 9.5, 14, 27]) for (const kind of ['apartments', 'house']) for (const id of [31, 77, 1204, 5]) for (const rise of [0, 0.04, 0.12, 0.3]) {
+    const b = { ...house(id, 0, 26), h, kind }, look = buildingLook(b), land = (x) => rise * x, plan = planWalls(b, look, { street: toStreet, foot: 1 }), cutQ = unsunk(plan.quads, land), size = (Q) => Q.reduce((s, q) => s + Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) * (q.y1 - q.y0), 0);
+    assert.ok(Math.abs(size(cutQ) - size(plan.quads)) < 1e-6, 'the same wall'); assert.equal(unsunk(plan.quads, null), plan.quads);
+    if (!rise) { assert.deepEqual(cutQ, plan.quads, 'flat: nothing changes'); continue; }
+    // each window by where it is: [quad, bay, floor] -> its middle and its foot
+    const windows = (Q) => { const out = new Map(); for (const q of Q) { if (q.flags & FLAG.blank || q.row === ROW.shop || q.row === ROW.lobby || q.row === ROW.industrial) continue; const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), o = opening(q.row, q.bay, q.floor), zero = q.y0 - q.v0 * q.floor;
+      for (let i = Math.ceil(q.u0 - 0.5); i + 0.5 < q.u1; i++) for (let f = Math.max(0, Math.ceil(q.v0 - 0.5)); f < q.floors && (f + 0.5) * q.floor + zero < q.y1; f++) { const s = (i + 0.5 - q.u0) * q.bay / l, x = q.a.x + (q.c.x - q.a.x) * s, z = q.a.z + (q.c.z - q.a.z) * s, y = zero + (f + 0.5) * q.floor; out.set([x, z, y].map((v) => v.toFixed(3)).join(), { x, foot: y - o.hh, half: q.nz ? o.hw : 0, door: !!(q.flags & (FLAG.door | FLAG.back)) && i === q.door }); } } return out; };
+    const was = windows(plan.quads), now = windows(cutQ);
+    for (const key of now.keys()) assert.ok(was.has(key), 'no window that was not there');
+    for (const [key, w] of was) { const free = w.foot - land(Math.min(26, w.x + w.half)); if (w.door) assert.ok(now.has(key), 'the door stays'); else if (now.has(key)) { kept++; assert.ok(free > 0, `a window ${(-free).toFixed(2)} m in the ground`); } else { cut++; assert.ok(free < SUNK.clear + SUNK.off * rise + 1e-6, `gone, though ${free.toFixed(2)} m clear`); } }
+  }
+  assert.ok(cut > 60 && kept > 1000, `${cut} gone, ${kept} left`);
 });
