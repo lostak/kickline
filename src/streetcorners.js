@@ -5,7 +5,7 @@
 import { SIDEWALK_W } from './streets.js';
 
 // tight, wide: the angle between the streets there, radians; round: the most its radius may be, m; far: the longest way from corner to slab; steps: pieces of an arc
-export const CORNER = { tight: 0.85, wide: 2.65, straight: 0.35, round: 3, far: 8, steps: 8 };
+export const CORNER = { tight: 0.45, wide: 2.65, straight: 0.35, round: 3, far: 8, steps: 8 };
 const TAU = Math.PI * 2, OFF = 0.25;      // m: a street that bends before its first slab, or another one in the way: no corner there
 // how far p is out of the roadway of the pieces of street in segs (below 0: in it)
 const clearOf = (segs, p) => { let d = Infinity; for (const { a, b, hw } of segs) { const x = b.x - a.x, z = b.z - a.z, t = Math.min(1, Math.max(0, ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1))); d = Math.min(d, Math.hypot(p.x - a.x - x * t, p.z - a.z - z * t) - hw); } return d; };
