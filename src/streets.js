@@ -44,6 +44,9 @@ export function realHalfWidth(t, region) {
   return Math.max(hw, (n * (n === 1 ? REAL.one : /^(residential|unclassified)$/.test(t.highway) ? REAL.quiet : REAL.lane) + (row('left') + row('right')) * REAL.car + stripsAt(t) * REAL.bike) / 2);
 }
 
+/** Are these stairs out in the open, on the land itself? Not down to a station, up to a footbridge, or inside a building: their handrails would stand in the street above or below */
+export const openStairs = (t) => (t.tunnel || 'no') === 'no' && (t.bridge || 'no') === 'no' && (t.indoor || 'no') === 'no' && t.location !== 'underground' && !(parseFloat(t.layer) || 0) && (!t.level || /^\s*0\s*$/.test(t.level));
+
 // Which sides of a road have a sidewalk. OSM: sidewalk=both|left|right|no|separate (left/right
 // relative to the way's direction). Untagged roads get both, footways mapped apart (separate) too.
 export function sidewalkSides(t) {
@@ -445,7 +448,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     // Stairs: handrails down both sides.
     if (t.highway === 'steps' && el.type === 'way') {
       const pts = local(el);
-      if (pts.length < 2 || !pts.every(inside) || pts.some((p) => inPark(p.x, p.z))) continue;
+      if (!openStairs(t) || pts.length < 2 || pts.slice(1).some((p, i) => roadAt({ x: (p.x + pts[i].x) / 2, z: (p.z + pts[i].z) / 2 }, -1, -0.3) >= 0) || !pts.every(inside) || pts.some((p) => inPark(p.x, p.z))) continue;
       const hw = Math.min(4, (parseFloat(t.width) || 2.4) / 2) + 0.1;
       for (const side of [-1, 1]) {
         if (count.rail >= LIMITS.rail) break;
