@@ -9,6 +9,7 @@ import { SIDEWALK_W } from './streets.js';
 export const PAVE = {
   piece: 3,          // a street is gone along in steps of this many metres
   reach: 9,          // how far from the curb a wall may stand for the ground up to it to be paved
+  shop: 16,          // ... and how far a shop: nobody walks to one over bare earth
   yard: 4.7,         // a house further back than this has a front yard (gardens.js)
   under: 0.7,        // the paving goes in under the wall this far: no seam at its foot
   gap: 4,            // an alley of this many steps between two paved fronts is paved as well
@@ -19,19 +20,20 @@ export const PAVE = {
 const under = 0.4;   // and in under the street's edge
 
 /**
- * roads: [{ pts, hw }], buildings: [{ pts, h0?, house? }] (house: it may have a yard), poly: the park, paths: footpaths (paths.js),
+ * roads: [{ pts, hw }], buildings: [{ pts, h0?, house?, shop? }] (house: it may have a yard; shop: it has a shop front), poly: the park, paths: footpaths (paths.js),
  * R: how far out. Returns convex quads, each four { x, z }.
  */
 export function pavingPlan({ roads = [], buildings = [], poly = null, paths = [], R = 400 } = {}) {
   const near = buildings.filter((b) => !b.far && !(b.h0 > 0) && b.pts.length > 2);
-  const wall = makeBlocker({ polys: near.filter((b) => !b.house).map((b) => b.pts) }), home = makeBlocker({ polys: near.filter((b) => b.house).map((b) => b.pts) });
+  const wall = makeBlocker({ polys: near.filter((b) => !b.house).map((b) => b.pts) }), home = makeBlocker({ polys: near.filter((b) => b.house).map((b) => b.pts) }), shop = makeBlocker({ polys: near.filter((b) => b.shop && !b.house).map((b) => b.pts) });
   const segs = (list, pad) => list.flatMap((r, ri) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: pad(r), ri })));
   const street = makeBlocker({ segs: segs(roads, (r) => r.hw) }), park = makeBlocker({ polys: [poly] }), path = makeBlocker({ segs: segs(paths.filter((p) => !p.soft), (p) => p.hw) });
   // what a look from the curb meets first: how far off, and what
   const look = (x, z, nx, nz) => {
     let seen = 0, first = 0;
-    for (let d = 0.5; d <= PAVE.reach; d += 0.5) {
+    for (let d = 0.5; d <= PAVE.shop; d += 0.5) {
       const px = x + nx * d, pz = z + nz * d;
+      if (d > PAVE.reach) { if (shop(px, pz)) return { d, wall: true, far: true }; if (wall(px, pz)) return { d: seen, first, back: d }; if (home(px, pz) || park(px, pz) || street(px, pz)) break; continue; }
       if (wall(px, pz)) return { d, wall: true };
       if (home(px, pz)) return d <= PAVE.yard ? { d, wall: true } : { d: seen, first };
       if (park(px, pz) || street(px, pz)) return { d: seen, first };
@@ -52,6 +54,7 @@ export function pavingPlan({ roads = [], buildings = [], poly = null, paths = []
         P.push({ a, dx, dz, nx, nz, s0, s1, ...look(x, z, nx, nz) });
       }
     }
+    if (P.some((p) => p && p.far)) for (const p of P) if (p && p.back && !p.first) { p.wall = true; p.d = p.back; }      // (and the houses in one row with those shops)
     const open = P.filter(Boolean), built = open.filter((p) => p.wall).length; if (!built && !open.some((p) => p.first)) continue;
     const town = built > 0 && built >= open.length * PAVE.urban;
     let last = -1;

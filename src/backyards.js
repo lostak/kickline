@@ -10,7 +10,7 @@ import { makeBlocker } from './canopy.js';
 // share: of the houses with room; deep: how far back, the first that fits; gate: the way in; piece: the longest run of
 // fence in one; slope: how much the ground may rise along a piece; side: from the back wall's corner in to the fence
 export const BACK = { share: 0.62, deep: [10.5, 8, 6], wall: 5, wide: 13, gate: 1.4, piece: 3.6, slope: 0.3, side: 0.12, near: 0.55 };
-export const FENCED = { brick: 1, mixed: 1, city: 0.8, oldbrick: 0.8, euro: 0.5, dry: 0.9, tropic: 0.6, med: 0.4, asia: 0.4 };   // by kind of place, of BACK.share
+export const FENCED = { brick: 1, mixed: 1, city: 0.8, oldbrick: 0.8, euro: 0.5, paris: 0.3, dry: 0.9, tropic: 0.6, med: 0.4, luso: 0.4, asia: 0.4 };   // by kind of place, of BACK.share
 
 /** As gardens.js frontYards; taken: everything standing or lying there already, front yards and flower beds too. */
 export function backYards({ buildings = [], roads = [], ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 36 } = {}) {

@@ -20,7 +20,7 @@ const facesOut = (M, what) => {
 };
 
 test('every featured city is in the part of the world it should be', () => {
-  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], med: [[41.38, 2.17], [38.75, -9.1], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], euro: [[48.84, 2.38], [44.86, -0.55], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
+  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
     oldbrick: [[51.51, -0.12], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [51.92, 4.47], [52.4, 4.89], [55.6, 13]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
     dry: [[34.0, -118.5], [37.8, -122.4], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [-8.65, 115.1], [9.0, 38.75], [-33.9, 18.42], [19.3, -81.3]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
   for (const [k, list] of Object.entries(at)) for (const [la, lo] of list) assert.equal(climateOf(la, lo), k, `${la}, ${lo}`);
@@ -51,7 +51,7 @@ test('fire escapes and window air conditioners are a North American thing', () =
   assert.ok(n.asia.bands > 170, `Tokyo's blocks have a balcony on every floor: ${n.asia.bands}`); assert.equal(n.brick.bands, 0); assert.equal(n.city.bands, 0);
   assert.ok(n.med.shut > 110, `shutters round the Mediterranean: ${n.med.shut}`); for (const k of ['brick', 'city', 'mixed', 'dry', 'asia', 'oldbrick']) assert.equal(n[k].shut, 0, k);
   assert.ok(n.oldbrick.brick > 90, `London is brick: ${n.oldbrick.brick}`); for (const k of ['asia', 'med', 'euro', 'tropic', 'dry']) assert.equal(n[k].brick, 0, `red brick in ${k}`);
-  assert.ok(n.euro.mansard > 110); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && v.mansard).length, 0);
+  assert.ok(n.euro.mansard > 110); assert.ok(n.paris.mansard > 190 && n.paris.shut === 0 && n.paris.ac === 0 && n.paris.brick === 0, JSON.stringify(n.paris)); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && k !== 'paris' && v.mansard).length, 0);
 });
 
 test('America keeps its own windows and walls; its houses of boards and brick may have shutters for show', () => {
@@ -148,4 +148,23 @@ test('far off: a building nobody measured (5 m in the tiles) gets a guess, a mea
   const f = (i, props) => ({ type: 3, props, rings: sq(i) }), out = surroundFromTiles([{ x, y, z, layers: { building: { extent: E, features: [...Array(20)].map((_, i) => f(i, i % 2 ? { render_height: 5 } : { render_height: 23, colour: '#aa3311' })) } } }], frame, { R: 3000 });
   assert.ok(out.length > 8); const known = out.filter((b) => b.own), rest = out.filter((b) => !b.own); assert.ok(known.length && rest.length); assert.ok(known.every((b) => b.h === 23 && b.colour === '#aa3311')); assert.ok(rest.every((b) => b.h !== 5 && b.h > 6)); assert.ok(new Set(rest.map((b) => b.h)).size > 1);
   assert.ok(CLIMATE_PALETTES.asia.apartments.includes(F.wallColor(rest[0].id, 14, 'asia')));
+});
+
+test('half of Portugal\'s town houses are tiled, none elsewhere; a color the map gives stays; the pattern keeps the wall\'s mean color', () => {
+  const at = (climate, over = {}) => many(600, (id) => F.buildingLook({ id, h: 14, pts: rect(0, 0, 14, 12), ...over }, climate)), tiled = (L) => L.filter((l) => l.mat === F.MAT.tile).length / L.length;
+  assert.ok(Math.abs(tiled(at('luso')) - 0.5) < 0.07, `${tiled(at('luso'))}`); assert.ok(Math.abs(tiled(at('luso', { h: 7 })) - 0.3) < 0.07); assert.equal(tiled(at('luso', { kind: 'office' })), 0); assert.equal(tiled(at('luso', { h: 60 })), 0);
+  for (const k of Object.keys(BUILT)) if (k !== 'luso') assert.equal(tiled(at(k)), 0, k);
+  const red = at('luso', { colour: '#aa3311' }).filter((l) => l.mat === F.MAT.tile); assert.ok(red.length > 100 && red.every((l) => l.col.getHexString() === 'aa3311'));
+  assert.ok(new Set(at('luso').filter((l) => l.mat === F.MAT.tile).map((l) => l.col.getHexString())).size === F.TILE.colors.length);
+  // the ink's share of each pattern, counted point by point from the shader's own shapes: what a front seen from afar goes by
+  const N = 400, L = Math.hypot, on = (d) => d < 0, n = [0, 0, 0];
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = (i + 0.5) / N, y = (j + 0.5) / N, r = L(x, y), o = L(1 - x, 1 - y), m = Math.max(x, y), k = Math.min(x, y);
+    if (on(Math.abs(r - 0.66) - 0.07) || on(Math.max(k - 0.13 * (1 - m), m - 0.55)) || on(o - 0.2) || on(Math.max(Math.abs(x - y) - 0.06, r - 0.5))) n[0]++;
+    if (on(Math.abs(x + y - 0.78) - 0.09) || (on(o - 0.3) && !on(o - 0.16)) || on(Math.max(r - 0.3, 0.1 - r))) n[1]++;
+    if (on(Math.abs(L(x - 0.5, y - 0.5) - 0.36) - 0.07) || on(o - 0.26) || on(r - 0.26)) n[2]++;
+  }
+  n.forEach((v, i) => assert.ok(Math.abs((v / N / N) * 0.95 - F.TILE.ink[i]) < 0.015, `pattern ${i}: ${v / N / N}`));
+  // the walls' texture stays six layers: a tile costs no memory
+  assert.equal(F.wallTexels().length, 256 * 256 * 4 * F.WALL_LAYERS); assert.equal(F.WALL_LAYERS, 6);
 });

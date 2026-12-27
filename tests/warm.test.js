@@ -116,7 +116,7 @@ test('real sky: applying the same sky again (settings re-applied on entering a p
   const ctx = {
     sky: { material: { uniforms } }, scene: { fog: new THREE.Fog(0, 1, 2) },
     hemi: new THREE.HemisphereLight(), sun: new THREE.DirectionalLight(), rim: new THREE.DirectionalLight(),
-    renderer: { toneMappingExposure: 1 }, bakeEnvironment() { bakes++; }, shadowCache: { invalidate() { invalid++; } },
+    renderer: { toneMappingExposure: 1 }, expose: Scene3D.prototype.expose, bakeEnvironment() { bakes++; }, shadowCache: { invalidate() { invalid++; } },
     lampGlass: { emissiveIntensity: 0 },
   };
   const noon = realSky(new Date(Date.parse('2026-06-21T19:55:00Z')), 34.04, -118.45, 0);

@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WORKS, chooseWorks, worksPosts, worksAt, worksDeep, worksCeiling, drawWorks } from '../src/works.js';
-import { CRANE, chooseCranes, swing, armAt, armShape, unfinished, mastInto, mastTop } from '../src/crane.js';
-import { newTrim, hangings, awnings, behindWorks } from '../src/trim.js';
+import { CRANE, chooseCranes, swing, armAt, armShape, unfinished, mastInto, mastTop, deck, DECK } from '../src/crane.js';
+import { newTrim, offsetRing, hangings, awnings, behindWorks } from '../src/trim.js';
 import { buildingLook, planWalls, wallRing } from '../src/facade.js';
 import { clear } from '../src/tanks.js';
 import { BUILT, climateOf } from '../src/region.js';
@@ -106,4 +106,27 @@ test('a crane stands over a tall building in a city, never in a village, with ro
   assert.ok(armAt() + hung > CRANE.floors * CRANE.storey + 3.2, `${armAt() + hung}`);
   // it swings slowly: a full arm's end at walking pace or so, never a jump
   for (let t = 0; t < CRANE.turn * 4; t += 1) { const v = Math.abs(swing(0.3, t + 1) - swing(0.3, t)) * CRANE.arm; assert.ok(v < 2.3, `${v} m/s`); } assert.ok(Math.abs(swing(0.3, 0) - swing(0.3, CRANE.turn * 4)) < 1e-6);
+});
+
+test('a bare floor faces up, whichever way round the building is drawn: it was lit as if it faced down, and black', async () => {
+  const { pushSlab } = await import('../src/render.js'), ring = [[0, 0], [20, 0], [20, 12], [9, 12], [9, 6], [0, 6]].map(([x, z]) => ({ x, z }));
+  for (const r of [ring, [...ring].reverse()]) {
+    const T = { pos: [], nor: [], col: [], idx: [] }; pushSlab(T, r, 7); assert.equal(T.idx.length, 12); let area = 0;
+    for (let k = 0; k < T.idx.length; k += 3) { const [a, b, c] = [0, 1, 2].map((q) => T.idx[k + q] * 3), y = (T.pos[b + 2] - T.pos[a + 2]) * (T.pos[c] - T.pos[a]) - (T.pos[b] - T.pos[a]) * (T.pos[c + 2] - T.pos[a + 2]); assert.ok(y > 0, 'faces up'); area += y / 2; }
+    assert.equal(area, 20 * 12 - 9 * 6); assert.ok(T.pos.every((v, i) => i % 3 !== 1 || v === 7));
+  }
+});
+
+test('on the top floor: columns in rows, boards where the next part is poured, material; nothing in the core or through the floor', () => {
+  let n = 0;
+  for (const [id, L] of PLACES) for (const q of chooseCranes(L.buildings, { max: 2 })) {
+    const T = newTrim(), ring = offsetRing(wallRing(q.b.pts), -0.25), y = q.b.h + 7, D = deck(T, q, ring, y), again = newTrim(); deck(again, q, ring, y); n++;
+    assert.deepEqual(T.pos, again.pos, 'the same every time'); assert.ok(D.piles <= DECK.stack && D.columns + D.boards > 0, id); assert.ok(T.idx.length / 3 < 12000, `${id}: ${T.idx.length / 3} triangles`);
+    const c = Math.cos(q.yaw), s = Math.sin(q.yaw);
+    for (let i = 0; i < T.pos.length; i += 3) {
+      const [x, h, z] = [T.pos[i], T.pos[i + 1] - y, T.pos[i + 2]], a = (x - q.x) * c - (z - q.z) * s, d = (x - q.x) * s + (z - q.z) * c;
+      assert.ok(inRing({ x, z }, ring), `${id}: over the edge`); assert.ok(h >= -1e-6 && h < 4, `${id}: ${h} m`); assert.ok(!(Math.abs(a) < 2.4 && d > -4.6 && d < 2.6), `${id}: in the core or the mast`);
+    }
+  }
+  assert.ok(n > 1, `${n}`);
 });

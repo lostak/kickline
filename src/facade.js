@@ -53,7 +53,9 @@ export const ROWS = [
 ];
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
-export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal'];
+export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal', 'tile'], WALL_LAYERS = 6;      // tile: glazed squares with a painted pattern, drawn by the shader alone
+// A tiled front: the side of a tile (m; the pattern repeats every two), the glazes, and how much of each of the four patterns is ink
+export const TILE = { side: 0.14, colors: ['#8fa6bd', '#a9bccb', '#c3cdd0', '#8fae9b', '#afc2aa', '#d8c795', '#d3cfb8', '#b98d72', '#9fb5b8'], ink: [0.28, 0.24, 0.40, 0] };
 export const MAT = Object.fromEntries(MATS.map((m, i) => [m, i]));
 export const FLAG = { blank: 1, ground: 2, door: 4, stoop: 8, back: 16 };      // back: the wall with the way out at the back, `door` says in which bay (nobody plants or paves in front of that one)
 export const STOOP_H = 0.51;                             // a door with steps up to it (gardens.js) is drawn this much higher
@@ -94,9 +96,10 @@ function lookOf(b, climate) {
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
   const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office'));
   const mat = wallMat(b.id, style, kind, paint, climate);
+  if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
-  return { style, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate) };
+  return { style, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
 // brick is a colour before it is anything else: red-brown walls are brick, pale ones what the region builds with
 export function wallMat(id, style, kind, col, climate = 'mixed') {
@@ -361,7 +364,7 @@ export function wallGeometry(W) {
 const WT = 256;
 export function wallTexels() { const g = wallLayers(); for (;;) { const r = g.next(); if (r.done) return r.value; } }
 function* wallLayers() {                                 // (a layer at a time, so loading can do it in the gaps)
-  const N = WT, px = new Uint8Array(N * N * 4 * MATS.length), H = new Float32Array(N * N), A = new Float32Array(N * N), R = new Float32Array(N * N);
+  const N = WT, px = new Uint8Array(N * N * 4 * WALL_LAYERS), H = new Float32Array(N * N), A = new Float32Array(N * N), R = new Float32Array(N * N);
   let s = 7; const grain = new Float32Array(4096); for (let i = 0; i < 4096; i++) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; grain[i] = (s >>> 8) / 16777216; }
   const g = (i, j) => grain[(i * 61 + j * 127) & 4095];
   // soft noise that repeats with the tile
@@ -407,7 +410,7 @@ export function warmFacade(later = (f) => setTimeout(f, 0)) {
 export function wallTexture(texels = null) {
   if (wallTex) return wallTex;
   for (let r; !texels; ) { making = making || wallLayers(); r = making.next(); if (r.done) texels = r.value; }
-  const t = new THREE.DataArrayTexture(texels, WT, WT, MATS.length);
+  const t = new THREE.DataArrayTexture(texels, WT, WT, WALL_LAYERS);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   return (wallTex = t);
 }
@@ -479,6 +482,7 @@ export const GLASS_GIVES = 2.4;                     // the sky's own light is tu
 export const PORCH = { up: 2.0, off: 0.3, on: 0.72, reach: 3.4 };      // the lamp by a front door: m over its step, m beside the door, how many leave it on after dark, m of wall it lights
 export const ARCH = { share: 0.55, rise: 0.17 };       // brick buildings whose windows have an arch over them; m from its springing to its crown
 export const BASE = { house: 0.3, other: 0.38 };        // m: the foundation a house shows, and the stone foot of anything bigger
+export const GUARD = { h: 0.95, gap: 0.11 };              // m: the iron rail before a window that goes down to the floor, and from one bar to the next (no child's head fits)
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
@@ -632,7 +636,7 @@ const FRAG_COLOR = `
   vec2 kSz = vFb.xy, kM = vFuv * kSz, kFw = max(fwidth(kM), vec2(1e-4)), kCell = floor(vFuv), kP = (vFuv - kCell - 0.5) * kSz;
   float kSeed = vFc.a, kKind = floor(vFa.x), kLedge = fract(vFa.x) * 2.0, kFlags = vFa.z + 0.5;
   bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = kFlags >= 16.0; float kStep = kFlags >= 8.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
-  vec4 kT = texture(uWallTex, vec3(kM * 0.5, vFa.y));
+  vec4 kT = texture(uWallTex, vec3(kM * 0.5, min(vFa.y, 5.0))); if (vFa.y > 5.5) kT = vec4(0.502, 0.502, 0.502, 0.3);
   // the wall: its material, uneven weathering, rain streaks, splash and grime at the foot
   #ifdef FACADE_LITE
   float kWea = 0.5, kStr = fN(vec2(kM.x * 1.9, kM.y * 0.14) + kSeed * 57.0);
@@ -643,6 +647,21 @@ const FRAG_COLOR = `
   if (vFa.y < 0.5) {                                                       // mortar is grey whatever the brick, and no two bricks quite match
     float mort = clamp((kT.a - 0.905) * 11.0, 0.0, 1.0);
     kWall = mix(kWall * vec3(1.0, 0.97 + 0.10 * kStr, 0.95 + 0.14 * kStr), vec3(dot(vFc.rgb, vec3(0.3, 0.5, 0.2))) * 0.75 + vec3(0.13, 0.12, 0.105), mort * 0.8);
+  }
+  if (vFa.y > 5.5) {                                                       // glazed tiles: four of them make a figure; too small to see, its mean
+    vec2 u = kM / ${f2(TILE.side)}, g = abs(fract(u * 0.5) * 2.0 - 1.0), w2 = kFw / ${f2(TILE.side)}; float w = max(w2.x, w2.y), h = fract(kSeed * 9.17), see = 1.0 - smoothstep(0.35, 1.0, w), ink = 0.0, mean = 0.0;
+    #define fIn(d) clamp(0.5 - (d) / w, 0.0, 1.0)
+    if (see > 0.0) {
+      float r = length(g), o = length(1.0 - g), m = max(g.x, g.y), n = min(g.x, g.y);
+      if (h < 0.34) ink = max(max(fIn(abs(r - 0.66) - 0.07), fIn(max(n - 0.13 * (1.0 - m), m - 0.55))), max(fIn(o - 0.2), fIn(max(abs(g.x - g.y) - 0.06, r - 0.5))));      // a star in a ring
+      else if (h < 0.62) ink = max(fIn(abs(g.x + g.y - 0.78) - 0.09), max(fIn(o - 0.3) - fIn(o - 0.16), fIn(max(r - 0.3, 0.1 - r))));                                           // diamonds and quarter rings
+      else if (h < 0.8) ink = max(fIn(abs(length(g - vec2(0.5)) - 0.36) - 0.07), max(fIn(o - 0.26), fIn(r - 0.26)));                                                               // rings that touch
+      vec2 t = fract(u); float gr = fIn(min(min(t.x, 1.0 - t.x), min(t.y, 1.0 - t.y)) - 0.018); ink *= 1.0 - gr;
+      kWall *= 1.0 - 0.22 * gr * see; kWall *= 1.0 + (0.14 * fH(floor(u) + kSeed * 7.0) - 0.07) * see;      // (no two out of the kiln alike)
+      kT.gb = vec2(0.502) + (step(0.5, t) - 0.5) * 0.16 * see * smoothstep(0.34, 0.5, abs(t - 0.5));       // each a little pillowed
+    }
+    mean = h < 0.34 ? ${f2(TILE.ink[0])} : h < 0.62 ? ${f2(TILE.ink[1])} : h < 0.8 ? ${f2(TILE.ink[2])} : 0.0; ink = mix(mean, ink, see);
+    if (h < 0.8) { vec3 pale = mix(kWall, vec3(0.66, 0.66, 0.62) * (0.84 + 0.26 * kWea), 0.48), dark = max(kWall - (1.0 - mean) * (pale - kWall) / max(mean, 0.05), kWall * 0.12); kWall = mix(pale, dark, ink); }
   }
   // what it stands on: a house on its foundation, a bigger building on a foot of stone with a lip along the top
   if (kGround && kM.y < 0.9 && (kKind == 0.0 || kKind == 3.0)) {
@@ -730,6 +749,7 @@ const FRAG_COLOR = `
         kC = mix(kC, stone * (0.92 + 0.12 * kWea), max(sill, lint)); kBump = mix(kBump, vec2(0.0, 0.25 * sill), max(sill, lint)); kRough = mix(kRough, 0.8, max(sill, lint));
         if (vFw.w > 0.9) kC = mix(kC, kTrim, fBox(kQ, kO + 0.09, kFw) * (1.0 - sill));       // a painted surround
       }
+      if (vFa.y > 5.5 && kShop < 0.5 && kRoll < 0.5 && kEdge.x < 0.2 && kEdge.y < 0.25) { float fr = fBox(kQ, kO + 0.15, kFw); kC = mix(kC, vec3(0.60, 0.57, 0.50) * (0.88 + 0.16 * kStr), fr); kRough = mix(kRough, 0.8, fr); kBump *= 1.0 - fr; }      // tiles stop at a frame of limestone
       float open_ = fBox(kQ, kO, kFw);
       if (kShutR > 0.5 && kEdge.x < kO.x + 0.15 && abs(kQ.y) < kO.y + 0.12 + 0.5 * kFw.y) {
         float lw = kO.x * 0.48, x = kClosed > 0.5 ? abs(kQ.x) - kO.x * 0.5 : abs(kQ.x) - kO.x - lw - 0.03; lw = kClosed > 0.5 ? kO.x * 0.49 : lw;
@@ -782,6 +802,11 @@ const FRAG_COLOR = `
           in3 += kTint * (kKind == 1.0 ? 0.55 : 0.12);
           in3 *= 1.0 - 0.55 * smoothstep(0.35, 0.0, kO.y - kQ.y) * step(kKind, 0.5);         // shade under the lintel
           in3 = mix(in3, frame, bars); em *= 1.0 - bars; gl *= 1.0 - bars;
+          if (vFx.y > 2.5 && kLedge < 0.5 && kDoor < 0.5 && kKind == 0.0 && (kCell.y > 0.5 || !kGround)) {      // a window down to the floor has an iron rail before it: bars, a hand rail, a foot rail
+            float y = kQ.y + kO.y, gx = abs(fract(kQ.x / ${f2(GUARD.gap)}) - 0.5) * ${f2(GUARD.gap)}, up = clamp((${f2(GUARD.h)} - y) / kFw.y + 0.5, 0.0, 1.0);
+            float iron = up * max(clamp((0.008 - gx) / kFw.x + 0.5, 0.0, 1.0) * min(1.0, 0.016 / kFw.x), max(clamp((0.02 - abs(y - ${f2(GUARD.h - 0.02)})) / kFw.y + 0.5, 0.0, 1.0), clamp((0.014 - min(abs(y - 0.1), abs(y - ${f2(GUARD.h - 0.2)}))) / kFw.y + 0.5, 0.0, 1.0)) * min(1.0, 0.03 / kFw.y));
+            in3 = mix(in3, vec3(0.022, 0.024, 0.026), iron); em *= 1.0 - iron; gl *= 1.0 - iron;
+          }
         }
         kC = mix(kC, mix(rev, in3, seen), open_); kG = mix(kG, em * seen, open_); kGl = gl * seen * open_; kBump *= 1.0 - open_; kRough = mix(kRough, 0.6, open_ * (1.0 - step(0.5, kRoll)));
       }

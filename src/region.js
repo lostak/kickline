@@ -3,13 +3,17 @@
 // map data says its color keeps it. Used by facade.js (walls), trim.js (what hangs on them) and render.js.
 //   dry      stucco in light colors: US Southwest, Mexico, the Middle East, North Africa, Australia
 //   med      Mediterranean Europe: painted plaster, tall windows with shutters, iron balconies, tiled roofs
+//   luso     Portugal: as med, and half the fronts are covered in glazed tiles with a pattern
 //   euro     the rest of mainland Europe: cream stone and plaster, casement windows, zinc roofs with dormers
+//   paris    Paris, Bordeaux, Lyon: cut limestone, tall windows behind iron rails, running balconies, zinc roofs
 //   oldbrick Britain, Ireland, the Low Countries, north Germany, Denmark: brick, small-paned white windows, chimneys
 //   brick    US Northeast and Midwest: red and brown brick, fire escapes, air conditioners in the windows
 //   asia     Japan, Korea, China: pale tile and concrete, sliding windows, a balcony along every floor
 //   tropic   Latin America, Africa, South Asia: plaster in strong and faded colors, balconies
 //   mixed    anywhere else; city: the app's own town
 const BOXES = [
+  ['paris', 48.7, 49.05, 2.1, 2.65], ['paris', 44.7, 45, -0.75, -0.45], ['paris', 45.65, 45.85, 4.7, 5],
+  ['luso', 36.9, 42.2, -9.6, -6.6],
   ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
   ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
   ['brick', 38, 48, -95, -66],
@@ -108,12 +112,20 @@ export const BUILT = {
     walls: { house: [['stucco', 0.92], ['brick', 1]], mid: [['stucco', 0.75], ['concrete', 1]], work: [['concrete', 0.6], ['stucco', 1]] },
     rows: { house: ['pair', 'shutters', 'sliding'], mid: ['sliding', 'pair', 'sliding', 'shutters'] } },
 };
+// The limestone cities of France: one stone, one height, and iron
+const cream = ['#e6dcc4', '#ded2b6', '#ebe3cf', '#d8cbac', '#e2d8c2', '#d3c6a8'];
+CLIMATE_PALETTES.paris = { ...CLIMATE_PALETTES.euro, house: [...cream, '#efe8d6', '#d9d6cc'], apartments: cream, shop: cream.slice(0, 4), civic: cream.slice(1) };
+BUILT.paris = { ...BUILT.euro, hung: 0.85, mansard: 0.85, gabled: 0.15, chimneys: 0.8, walls: { house: [['stucco', 0.6], ['stone', 1]], mid: [['stone', 0.82], ['stucco', 1]], work: [['stone', 0.8], ['concrete', 1]] },
+  rows: { house: ['shutters', 'casement'], mid: ['french', 'french', 'french', 'french', 'casement'] } };
+// Portugal builds as its neighbours do, but tiles its fronts
+CLIMATE_PALETTES.luso = CLIMATE_PALETTES.med;
+BUILT.luso = { ...BUILT.med, ac: 'wall', walls: { house: [['tile', 0.3], ['stucco', 0.94], ['stone', 1]], mid: [['tile', 0.5], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.7], ['stucco', 1]] } };
 export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
 
 // How tall a building is when the map only gives its outline: storeys by the region and the size of its footprint
 // (fewer than 140 m2, fewer than 700, more), so a street in Bali isn't as tall as one in Barcelona and no street is all one height.
 const STOREYS = {
-  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], euro: [[2, 3], [4, 6], [4, 6]], oldbrick: [[2, 3], [2, 4], [3, 5]],
+  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], luso: [[2, 4], [3, 5], [4, 6]], euro: [[2, 3], [4, 6], [4, 6]], paris: [[3, 5], [5, 6], [5, 6]], oldbrick: [[2, 3], [2, 4], [3, 5]],
   brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
 };
 export function guessHeight(building, area, id, climate = 'mixed') {

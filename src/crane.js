@@ -49,8 +49,38 @@ export function unfinished(T, q, roof) {
     }
     sweep(T, ring, [[0, top - 0.3], [0, top]], CONCRETE); sweep(T, ring, [[0.06, top + 0.05], [0.06, top + 1.15]], ORANGE);
   }
+  deck(T, q, ring, ys[ys.length - 1]);
   const y1 = roof + CRANE.floors * S + 3.2, c = Math.cos(q.yaw), s = Math.sin(q.yaw), C = newTrim(); box(C, -2.4, 2.4, roof, y1, -4.6, -0.2, RAW); put(T, C, q.x, 0, q.z, c, s);
   return ys;
+}
+// What stands on the top floor: columns begun, their steel sticking out, boards laid over the part that is poured next, and
+// what the crane has brought up. In rows along the building; nothing over the edge, in the core or under the mast
+const BOARD = [0.5, 0.36, 0.19], RUST = [0.23, 0.12, 0.07], BLUE = [0.05, 0.13, 0.27], GREEN = [0.05, 0.2, 0.12];
+export const DECK = { grid: 7.5, board: 2.44, poured: 0.6, stack: 9 };                                                // m between columns, a board's side; the part already poured; how many piles
+export function deck(T, q, ring, y) {
+  const C = newTrim(), c = Math.cos(q.yaw), s = Math.sin(q.yaw), id = q.b.id, G = DECK.grid, B = DECK.board;
+  const at = (a, d) => [q.x + a * c + d * s, q.z - a * s + d * c], free = (a, d, r) => clear(ring, ...at(a, d), r), core = (a, d, r) => Math.abs(a) < 3 + r && d > -5.2 - r && d < 3.4 + r;
+  let a0 = Infinity, a1 = -Infinity, d0 = Infinity, d1 = -Infinity; for (const p of ring) { const x = p.x - q.x, z = p.z - q.z, a = x * c - z * s, d = x * s + z * c; a0 = Math.min(a0, a); a1 = Math.max(a1, a); d0 = Math.min(d0, d); d1 = Math.max(d1, d); }
+  const line = d0 + (d1 - d0) * DECK.poured, out = { columns: 0, boards: 0, piles: 0 };
+  for (let a = (Math.ceil(a0 / G) + 0.5) * G - G; a < a1; a += G) for (let d = (Math.ceil(d0 / G) + 0.5) * G - G; d < line - 0.5; d += G) {
+    if (core(a, d, 0.5) || !free(a, d, 0.9)) continue; const h = pick(id + Math.round(a) * 31 + Math.round(d), 96) < 0.4 ? 2.6 : 0.25;    // (some have their forms on already)
+    if (h > 1) box(C, a - 0.34, a + 0.34, y, y + h, d - 0.34, d + 0.34, BOARD); else box(C, a - 0.24, a + 0.24, y, y + h, d - 0.24, d + 0.24, CONCRETE);
+    for (const [i, k] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) bar(C, [a + i * 0.17, y + h, d + k * 0.17], [a + i * 0.17, y + h + 1.1, d + k * 0.17], 0.022, RUST); out.columns++;
+  }
+  for (let a = Math.floor(a0 / B) * B; a < a1; a += B) for (let d = line; d < d1; d += B) {
+    const [e, f] = [a + B / 2, d + B / 2]; if (core(e, f, B / 2) || !free(e, f, B * 0.71)) continue; const k = 0.88 + 0.2 * pick(id + Math.round(a * 13) + Math.round(d * 7), 97);
+    quad(C, [[a, y + 0.06, d + B], [a + B, y + 0.06, d + B], [a + B, y + 0.06, d], [a, y + 0.06, d]], [0, 1, 0], BOARD.map((v) => v * k)); out.boards++;
+  }
+  const taken = []; for (let k = 0; k < 40 && taken.length < DECK.stack; k++) {
+    const a = a0 + (a1 - a0) * pick(id * 3 + k, 98), d = d0 + (line - d0) * pick(id * 3 + k, 99), what = taken.length % 5, r = what === 0 ? 3.4 : what === 1 ? 3.1 : 1.2, near = (v) => Math.abs(v - (Math.floor(v / G) + 0.5) * G);
+    if (core(a, d, r) || d + r > line || !free(a, d, r + 0.6) || taken.some((o) => Math.hypot(o[0] - a, o[1] - d) < o[2] + r + 0.8) || (what < 2 ? near(d) < 1.8 : near(a) < 1.7 && near(d) < 1.7)) continue; taken.push([a, d, r]);
+    if (what === 0) box(C, a - 3.03, a + 3.03, y + 0.1, y + 2.7, d - 1.22, d + 1.22, taken.length > 5 ? GREEN : BLUE);                                      // the site's container
+    else if (what === 1) for (let j = 0; j < 4; j++) box(C, a - 3, a + 3, y + 0.1, y + 0.32 + 0.1 * (j % 2), d - 0.8 + j * 0.42, d - 0.5 + j * 0.42, RUST);        // steel in bundles
+    else if (what === 2) for (let j = 0; j < 3; j++) box(C, a - 1.1 + 0.04 * j, a + 1.1 - 0.05 * j, y + 0.1 + j * 0.42, y + 0.46 + j * 0.42, d - 0.6, d + 0.6 - 0.05 * j, BOARD.map((v) => v * (1 - 0.12 * j)));
+    else if (what === 3) { box(C, a - 0.6, a + 0.6, y + 0.12, y + 1.1, d - 0.5, d + 0.5, GREY); box(C, a + 0.7, a + 1.1, y + 0.12, y + 0.7, d - 0.5, d + 0.5, GREY); }  // blocks
+    else { box(C, a - 0.55, a + 0.55, y + 0.05, y + 2.2, d - 0.55, d + 0.55, ORANGE); box(C, a - 0.6, a + 0.6, y + 2.2, y + 2.32, d - 0.6, d + 0.6, WHITE); }          // the workers' toilet
+  }
+  out.piles = taken.length; put(T, C, q.x, 0, q.z, c, s); return out;
 }
 const put = (T, C, x, y, z, c, s) => { const o = T.pos.length / 3; for (let i = 0; i < C.pos.length; i += 3) { const [a, b, d] = [C.pos[i], C.pos[i + 1], C.pos[i + 2]], [e, f, g] = [C.nor[i], C.nor[i + 1], C.nor[i + 2]]; T.pos.push(x + a * c + d * s, y + b, z - a * s + d * c); T.nor.push(e * c + g * s, f, -e * s + g * c); } T.col.push(...C.col); for (const k of C.idx) T.idx.push(o + k); };
 

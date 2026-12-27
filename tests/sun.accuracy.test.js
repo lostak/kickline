@@ -88,13 +88,14 @@ test('renderer: updateSky lights a real place for the time there, once a minute,
     hemi: new THREE.HemisphereLight(), sun: new THREE.DirectionalLight(), rim: new THREE.DirectionalLight(),
     renderer: { toneMappingExposure: 1 }, bakeEnvironment() {}, shadowCache: { invalidate() { invalid++; } },
     setMood(m) { moods.push(m); }, settings: { realSun: true }, realPlace: { lat: LA[0], lon: LA[1], rot: 0 },
-    lampGlass: { emissiveIntensity: 0 }, applySky: Scene3D.prototype.applySky,
+    lampGlass: { emissiveIntensity: 0 }, applySky: Scene3D.prototype.applySky, expose: Scene3D.prototype.expose,
   };
   const noon = Date.parse('2026-06-21T19:55:00Z');
   const k = Scene3D.prototype.updateSky.call(ctx, true, noon);
   assert.equal(ctx.mood, 'day');
   assert.ok(ctx.sunOffset.y / ctx.sunOffset.length() > 0.97, 'sun overhead at noon');
   assert.equal(ctx.renderer.toneMappingExposure, k.exposure);
+  ctx.picture = { bright: 1.28 }; ctx.expose(k.exposure); assert.equal(ctx.renderer.toneMappingExposure, k.exposure * 1.28, 'brighter, if you ask for it (graphics.js)'); assert.equal(ctx.light, k.exposure); ctx.picture = null;
   assert.ok(ctx.lampGlass.emissiveIntensity < 0.1, 'lamps off by day');
   assert.ok(WINDOW_GLOW.value < 0.05, 'windows dark by day');
   assert.equal(invalid, 1, 'cached shadows redrawn for the new sun');
