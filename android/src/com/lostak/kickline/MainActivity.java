@@ -334,6 +334,12 @@ public class MainActivity extends Activity {
             + "if(to){var h=[].filter.call(g.querySelectorAll('h3'),function(e){return e.textContent==to})[0];if(h)g.scrollTop+=h.getBoundingClientRect().top-B.top-20}"
             + "setTimeout(function(){console.log('KLREAD '+JSON.stringify({id:id,at:to||'top',texts:n,top:top,side:g.scrollWidth-g.clientWidth,cut:cut}))},3000)};"
             + "setTimeout(function(){read('tMoves','moves')},150000);setTimeout(function(){read('tMoves','moves','Stance')},165000);setTimeout(function(){read('tHelp','help')},180000);"
+            // the desert, begun on Low: Medium is chosen in Settings while you ride. How many graphics programs that made between two frames, and the longest
+            // wait (KLGFX): all at once it stood still for seconds (Bradley, Dec 27 2026: "changing the settings ... freezes the whole site")
+            + "if(k&&k.level&&k.level.spot&&k.level.spot.id=='dryfork')setTimeout(function(){var P=WebGL2RenderingContext.prototype,L=P.linkProgram,n=0,most=0,all=0,slow=0,fr=0,t=performance.now(),b=t,on=1;"
+            + "P.linkProgram=function(p){n++;all++;most=Math.max(most,n);return L.call(this,p)};(function f(){var w=performance.now();slow=Math.max(slow,w-t);t=w;n=0;fr++;if(on)requestAnimationFrame(f)})();"
+            + "var q=document.getElementById('sQuality'),was=k.scene.renderer.shadowMap.enabled;q.value='medium';q.dispatchEvent(new Event('input',{bubbles:true}));var held=!!k.scene.swap;"
+            + "var i=setInterval(function(){if(k.scene.swap)return;clearInterval(i);on=0;P.linkProgram=L;console.log('KLGFX '+JSON.stringify({was:was,held:held,now:k.scene.renderer.shadowMap.enabled,all:all,most:most,frames:fr,longest:Math.round(slow),ms:Math.round(performance.now()-b),lost:k.scene.renderer.getContext().isContextLost()}))},500)},130000);"
             + "rep();setInterval(rep,10000)})()", null), 4000);
     }
 

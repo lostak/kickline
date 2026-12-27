@@ -21,11 +21,16 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
   await ctx.route('**/*', (rt) => { const u = rt.request().url(); if (u.endsWith('/src/net/config.js')) return rt.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;" }); return u.startsWith(origin) ? rt.continue() : rt.abort(); });
   await ctx.addInitScript(() => { if (!localStorage.getItem('kickline.settings')) localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', highV: 1, coached: true, traffic: false, units: 'kmh', steer: 1, fov: 72, beacons: true, sound: false, cityMood: 'day' })); });
+  // how many graphics programs are made between two frames: each is a wait of 20 to 200 ms on a phone, and all of them at once stopped the game for seconds
+  await ctx.addInitScript(() => { const L = window.__links = { now: 0, most: 0, all: 0, frames: 0 }, link = WebGL2RenderingContext.prototype.linkProgram; WebGL2RenderingContext.prototype.linkProgram = function (p) { L.now++; L.all++; L.most = Math.max(L.most, L.now); return link.call(this, p); }; const go = () => { L.now = 0; L.frames++; requestAnimationFrame(go); }; requestAnimationFrame(go); });
   const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load/.test(m.text())) errors.push(m.text().slice(0, 500)); });
   const open = async () => { await p.waitForFunction(() => window.__kickline && __kickline.g.view === 'play' && __kickline.scene.builtWith && !(__kickline.scene.townSteps || []).length, null, { timeout: 120000 }); }, settings = () => p.evaluate(() => { document.getElementById('mSet').click(); });
   await p.goto(origin + '/index.html#harbor-plaza'); await open();
   const now = () => p.evaluate(() => { const c = __kickline.scene, P = c.picture; return { P, ratio: +c.renderer.getPixelRatio().toFixed(3), shadows: c.renderer.shadowMap.enabled, map: c.sun.shadow.mapSize.x, soft: c.sun.shadow.radius < 0, sky: !!c.scene.environment, post: c.post ? { glow: c.post.bloom, color: c.post.grade, rays: c.post.rays, samples: c.post.main.samples } : null, light: +(c.renderer.toneMappingExposure / c.light).toFixed(3) }; });
-  const set = (k, v) => p.tap(`#gfx [data-gfx="${k}"] [data-v="${v}"]`), waits = () => p.evaluate(() => !document.getElementById('gfxApply').classList.contains('hide') && !document.querySelector('.gfxbar').classList.contains('hide'));
+  const AT_ONCE = 12, spread = [];
+  const settled = () => p.waitForFunction(() => !__kickline.scene.swap, null, { timeout: 120000 }), fresh = () => p.evaluate(() => { Object.assign(__links, { now: 0, most: 0, all: 0, frames: 0 }); });
+  const change = async (name, f) => { await fresh(); await f(); await settled(); const L = await p.evaluate(() => ({ ...__links })); spread.push([name, L.all, L.most]); assert.ok(L.most <= AT_ONCE, `${name}: ${L.most} programs between two frames`); return L; };
+  const set = (k, v) => change(`${k} ${v}`, () => p.tap(`#gfx [data-gfx="${k}"] [data-v="${v}"]`)), waits = () => p.evaluate(() => !document.getElementById('gfxApply').classList.contains('hide') && !document.querySelector('.gfxbar').classList.contains('hide'));
   await settings(); assert.equal(await p.isVisible('#gfx'), false, 'a ready mix needs no list'); await p.selectOption('#sQuality', 'custom'); assert.ok(await p.isVisible('#gfx'));
 
   // every row on the screen of a phone: nothing cut off at the side, every button big enough for a thumb
@@ -34,7 +39,12 @@ try {
 
   // the picture and the light change at once
   let a = await now(); assert.equal(a.shadows, false); assert.equal(a.sky, false);
-  await set('shadows', 'soft'); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 1024, false]); await set('shadows', 'full'); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 2048, true]);
+  
+  // shadows want nearly every program anew. Until they are there the picture stays as it was and goes on, Settings says so, and thinking better of it is free
+  await p.tap('#gfx [data-gfx="shadows"] [data-v="soft"]'); await p.waitForFunction(() => __kickline.scene.swap && __kickline.scene.swap.started > 2);
+  assert.equal((await now()).shadows, false, 'still the picture there was'); assert.ok(await p.isVisible('#sMaking')); await p.tap('#gfx [data-gfx="shadows"] [data-v="off"]');
+  assert.equal(await p.evaluate(() => __kickline.scene.swap), null); assert.equal(await p.isVisible('#sMaking'), false); assert.equal((await now()).shadows, false);
+  const many = await set('shadows', 'soft'); assert.ok(many.all > AT_ONCE && many.frames > many.all / 4, JSON.stringify(many)); assert.equal(await p.isVisible('#sMaking'), false); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 1024, false]); await set('shadows', 'full'); a = await now(); assert.deepEqual([a.shadows, a.map, a.soft], [true, 2048, true]);
   const sky = (on) => p.waitForFunction((on) => !!__kickline.scene.scene.environment === on, on, { timeout: 20000 }); await set('reflect', '1'); await sky(true); await set('reflect', '0'); await sky(false);
   await set('glow', '1'); a = await now(); assert.equal(a.post.glow, true); assert.equal(a.post.color, false); assert.equal(a.post.rays, true); await set('beams', '0'); assert.equal((await now()).post.rays, false); await set('smooth', '2'); assert.equal((await now()).post.samples, 2); await set('smooth', '0'); assert.equal((await now()).post.samples, 0);
   await set('bright', 'bright'); assert.equal((await now()).light, 1.28); await set('bright', 'normal'); await set('res', '50'); const half = (await now()).P.cap; await set('res', '100'); assert.equal((await now()).P.cap, half * 2); await set('res', '50');
@@ -50,7 +60,11 @@ try {
 
   // it is still there after a reload, and after a visit to High
   await p.reload(); await open(); await settings(); assert.equal(await p.inputValue('#sQuality'), 'custom'); assert.equal(await p.getAttribute('#gfx [data-gfx="plants"] [data-v="high"]', 'aria-pressed'), 'true'); assert.equal(await waits(), false);
-  await p.selectOption('#sQuality', 'high'); await sky(true); a = await now(); assert.deepEqual([a.post.glow, a.post.color, a.shadows, a.map, a.sky], [true, true, true, 2048, true]); assert.equal(await p.isVisible('#gfx .set'), false); assert.ok(await waits(), 'High has more to build');
-  await p.selectOption('#sQuality', 'custom'); assert.equal(await p.getAttribute('#gfx [data-gfx="shadows"] [data-v="full"]', 'aria-pressed'), 'true'); await p.tap('#gfx [data-from] [data-v="medium"]'); a = await now(); assert.deepEqual([a.P.shadows, a.P.reflect, a.P.glow, a.P.samples], [true, true, false, 4]);
-  assert.deepEqual(errors, []); console.log('graphics smoke ok', rows.length - 1, 'settings');
+  await change('High', () => p.selectOption('#sQuality', 'high')); await sky(true); a = await now(); assert.deepEqual([a.post.glow, a.post.color, a.shadows, a.map, a.sky], [true, true, true, 2048, true]); assert.equal(await p.isVisible('#gfx .set'), false); assert.ok(await waits(), 'High has more to build');
+  await change('Low', () => p.selectOption('#sQuality', 'low')); a = await now(); assert.deepEqual([a.shadows, a.sky], [false, false]); const back = await change('High again', () => p.selectOption('#sQuality', 'high')); assert.ok(back.all <= AT_ONCE, `${back.all}: the programs of a picture you had before are kept`);
+  await change('Custom', () => p.selectOption('#sQuality', 'custom')); assert.equal(await p.getAttribute('#gfx [data-gfx="shadows"] [data-v="full"]', 'aria-pressed'), 'true'); await change('from Medium', () => p.tap('#gfx [data-from] [data-v="medium"]')); a = await now(); assert.deepEqual([a.P.shadows, a.P.reflect, a.P.glow, a.P.samples], [true, true, false, 4]);
+  // and what has nothing to do with the programs makes none at all
+  const fov = await change('field of view', () => p.evaluate(() => { const e = document.getElementById('sFov'); e.value = '84'; e.dispatchEvent(new Event('input', { bubbles: true })); })); assert.ok(fov.all <= 2, `${fov.all}`);
+  assert.equal(await p.evaluate(() => __kickline.scene.renderer.getContext().getError()), 0);
+  assert.deepEqual(errors, []); console.log('graphics smoke ok', rows.length - 1, 'settings; most programs between two frames', Math.max(...spread.map((q) => q[2])), spread.filter((q) => q[1] > 9).map((q) => q.join(' ')).join(', '));
 } finally { if (errors.length) console.log(errors.slice(0, 5)); await browser.close(); srv.close(); }

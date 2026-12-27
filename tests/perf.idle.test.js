@@ -34,14 +34,14 @@ test('the first frame behind a menu is drawn at once, so it never shows a stale 
 
 test('the loop wires it: menus are idle only when no other skater is moving, and never feed Fit', () => {
   const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(src, /const idle = modal && alone;/);
+  assert.match(src, /const idle = modal && alone && !scene\.swap;/);
   assert.match(src, /if \(idle \? shouldDraw\(now, lastDraw, true\) : cap\.ok\(now, capFps\)\) \{/);
   assert.match(src, /const capFps = auto \? autoFps : Number\(settings\.fpsCap\) \|\| 0;/);
   // the adaptive cap learns only from drawn, non-menu play frames (misses) and light frames (refresh)
   assert.match(src, /if \(measured && auto\) autoFps = autoCap\.sample\(now - lastDraw, now, !!strained\);/);
   assert.match(src, /const alone = !\(crew\.session && crew\.session\.peers && crew\.session\.peers\.size\);/);
   // Fit only reads gaps between two drawn, non-menu play frames
-  assert.match(src, /const measured = steady && !modal && !document\.hidden;/);
+  assert.match(src, /const measured = steady && !modal && !document\.hidden && !scene\.swap;/);
   assert.match(src, /if \(!measured\) fit\.rest\(\);\s+else if \(settings\.autoRes !== false && !scene\.picture\.fixed\) \{ const r = fit\.sample\(capOf\(now - lastDraw, capFps\), beatOf\(autoCap\.refresh\)\)/);
   assert.match(src, /scene\.render\(\); lastDraw = now; steady = !modal;/);
   assert.equal((src.match(/fit\.sample\(/g) || []).length, 1, 'no other sample');

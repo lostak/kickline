@@ -1500,6 +1500,7 @@ const gfx = new GraphicsPanel($('gfx'), {
   waits: () => !!scene.builtWith && !sameWorld(scene.builtWith, mixNow(settings)), canApply: () => !!opened && !(story && story.on) && !(maker && maker.on) && g.mode !== 'daily',
   apply: () => { closeAll(); reopen(); }, fps: () => (g.view === 'play' ? rate.fps : 0),
 });
+scene.onSwap = (on) => $('sMaking').classList.toggle('hide', !on);
 /** The same place once more, built with the graphics you have now, and you where you were */
 async function reopen() {
   if (!opened || !s) return; const at = { x: s.pos.x, y: s.pos.y, z: s.pos.z, yaw: s.yaw }, key = level.key; await opened.again();
@@ -2088,13 +2089,13 @@ function frame(now) {
     raceTick(); tagTick(); keepTick(); bingoTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
-    const idle = modal && alone;
+    const idle = modal && alone && !scene.swap;                                 // (another picture is being made ready: a few programs a frame)
     const auto = settings.fpsCap === 'auto';
     const capFps = auto ? autoFps : Number(settings.fpsCap) || 0;
     if (idle ? shouldDraw(now, lastDraw, true) : cap.ok(now, capFps)) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
-      const measured = steady && !modal && !document.hidden;
+      const measured = steady && !modal && !document.hidden && !scene.swap;
       if (measured) { const ms = Math.min(500, now - lastDraw); rate.ms = rate.ms ? rate.ms * 0.96 + ms * 0.04 : ms; rate.fps = 1000 / rate.ms; }
       if (!measured) fit.rest();
       else if (settings.autoRes !== false && !scene.picture.fixed) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }

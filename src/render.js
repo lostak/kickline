@@ -131,6 +131,7 @@ import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
+import { Swap, sameKind } from './swap.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -966,24 +967,51 @@ export class Scene3D {
 
   // how light the picture is at this hour, and how much brighter or darker you want it
   expose(k) { this.light = k; this.renderer.toneMappingExposure = k * (this.picture ? this.picture.bright : 1); }
-  applySettings(st) {
+  // What nearly every graphics program depends on: a shadow map, the sky in it, the last pass, plainer fronts. this.pic: as it is drawn now.
+  // (noShadows, noEnv, prMax: the Android app's checks of what a graphics card can take)
+  kindFor(st, P) { return { shadows: P.shadows && !st.noShadows, env: P.reflect && !st.noEnv, post: this.wantsPost(st, P), lite: tier(st, 'houses') === 'low' }; }
+  wantsPost(st, P) { return P.pass || !this.canvasAA || (!!st.mix && P.samples !== 4); }
+  dress(k) {
+    this.renderer.shadowMap.enabled = this.sun.castShadow = k.shadows; FACADE_LITE.value = k.lite; if (!this.sky) return;
+    this.scene.environment = k.env && this.envRT ? this.envRT.texture : null; this.hemi.visible = this.rim.visible = k.env;
+  }
+  // Whatever can be changed at once is. Another kind of picture is made ready beside this one while you skate (swap.js). fresh: the place is new
+  applySettings(st, fresh = false) {
     const light = this.heldMood || st.cityMood; if (this.byHand && light && this.mood !== light) { this.settings = st; this.setMood(light); }
-    const P = pictureOf(st, window.devicePixelRatio || 1); this.picture = P; FACADE_LITE.value = tier(st, 'houses') === 'low';
-    const pr = Math.min(P.cap, st.prMax || 9);
-    const shadows = P.shadows && !st.noShadows, envOff = !P.reflect || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
-    this.prCap = pr;
-    this.renderer.shadowMap.enabled = shadows;
-    this.paintShade();
-    if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
-    this.fitPost(); this.expose(this.light || 1.05);
-    this.sun.castShadow = shadows;
-    if (this.sky && this.realPlace !== undefined) this.updateSky(true);
+    const P = pictureOf(st, window.devicePixelRatio || 1), to = this.kindFor(st, P); this.picture = P; this.settings = st; this.prCap = Math.min(P.cap, st.prMax || 9);
     const ms = P.shadowMap;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
-    this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    if (!this.pic || fresh || !this.L || this.opening) this.wear(to, true);
+    else if (!(this.swap && sameKind(this.swap.to, to))) { this.dropSwap(); if (!sameKind(this.pic, to)) this.startSwap(to); }
+    this.paintShade(); this.fitPost(); this.expose(this.light || 1.05);
+    if (this.sky && this.realPlace !== undefined) this.updateSky(true);
     this.camera.fov = st.fov; this.camera.updateProjectionMatrix();
-    this.settings = st; this.softEdges();
+    this.softEdges();
     if (this.gateGroup) this.gateGroup.visible = st.beacons;
+  }
+  startSwap(to) {
+    let post = this.post; if (to.post && !post) { try { post = new Post(this.renderer); this.tunePost(post); } catch (e) { post = null; } }
+    const as = (f) => { this.dress(to); try { f(); } finally { this.dress(this.pic); } }, mine = to.post && post;
+    this.swap = new Swap(this.renderer, { as, scene: this.scene, camera: this.camera, target: mine ? post.main : null, sun: to.shadows && !this.pic.shadows ? this.sun : null, more: mine && post !== this.post ? post.makers() : [] });
+    this.swap.to = to; this.swap.post = mine && post !== this.post ? post : null; if (this.onSwap) this.onSwap(true);
+  }
+  dropSwap() {
+    const S = this.swap; if (!S) return; this.swap = null; if (S.post) S.post.dispose(); if (!this.pic.shadows && this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } if (this.onSwap) this.onSwap(false);
+  }
+  // once a frame, before it is drawn
+  tendSwap() {
+    const S = this.swap; if (S.to.env && !(this.envRT && this.envGood) && S.sky !== 'done') {        // the picture of the sky it reflects, first: its largest program on the side too, then all of it in a frame of its own
+      try { if (!S.sky) { S.sky = this.skyProgram(); return; } if (!S.sky.isReady()) return; this.paintEnvironment(); } catch (e) { /* (then without) */ } S.sky = 'done'; return;
+    }
+    if (!S.step()) return; const post = S.post; S.post = null; this.dropSwap();
+    if (post) { this.post = post; } this.wear(S.to); this.paintShade(); this.fitPost(); this.expose(this.light || 1.05); this.softEdges();
+  }
+  // from now on the picture is of this kind. all: look at every program again, whatever has changed
+  wear(k, all = false) {
+    const was = this.pic; if (this.swap) this.dropSwap(); this.pic = k; const bake = this.sky && k.env !== !!this.scene.environment; this.dress(k); if (bake) this.envDue = true;      // (if it has been painted since the sky last changed, it is as good as new)
+   
+    if (k.shadows && !(was && was.shadows) && this.shadowCache) this.shadowCache.invalidate();
+    if (all || !sameKind(was, k)) this.scene.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.needsUpdate = true; });
   }
 
   resize(w, h) {
@@ -1050,7 +1078,7 @@ export class Scene3D {
     if (level.geo || level.town) lampAll(this.L);
     // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
     this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
-    this.applySettings(this.settings);
+    this.applySettings(this.settings, true);
     this.opening = false;
   }
 
@@ -1229,7 +1257,7 @@ export class Scene3D {
   // Asking only marks it due: the bake itself runs in the next render(), so the start-up mood, the
   // settings and the real sky of a park link (all before the first frame) cost one bake, not three,
   // and none at all while the game is still starting (the scene isn't drawn until you skate).
-  bakeEnvironment() { this.envDue = true; }
+  bakeEnvironment() { this.envDue = true; this.envGood = false; }
   // Compile the level's shaders before its first frame. With KHR_parallel_shader_compile (most phone
   // browsers) the driver compiles them on its own threads while the loading screen stays live, instead
   // of the first frame stalling on ~25 programs one after another. Capped, so a slow driver never holds
@@ -1264,26 +1292,34 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase; softHue(this.sky.material.uniforms.mid.value, this.rim.color);
-    const bare = !!this.settings && (!pictureOf(this.settings).reflect || !!this.settings.noEnv); if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.pic && !this.pic.env; if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
-      if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
-      const es = new THREE.Scene();
-      const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
-      es.add(sky);
-      // a dim ground half, so reflections below the horizon aren't sky-blue
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: { day: 0x6f6a60, golden: 0x6a5140 }[this.mood] ?? 0x2a2230 }));
-      ground.position.y = -40; es.add(ground);
-      const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = cloud > 1 ? cloud : 0; su.stars.value = 0;
-      const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
-      su.cloud.value = cloud; su.stars.value = stars;
-      ground.geometry.dispose(); ground.material.dispose();
-      if (this.envRT) this.envRT.dispose();
-      this.envRT = rt;
-      this.scene.environment = rt.texture;
+      if (!(this.envRT && this.envGood)) this.paintEnvironment();
+      this.scene.environment = this.envRT.texture;
       this.nineDue = true;
       this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
       if (this.hemiBase) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     } catch (e) { this.scene.environment = null; }
+  }
+  // the sky's own program for that picture, started beside the game
+  skyProgram() {
+    const R = this.renderer, was = R.getRenderTarget(), t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }), es = new THREE.Scene(); es.add(new THREE.Mesh(this.sky.geometry, this.sky.material)); R.setRenderTarget(t);
+    try { R.compile(es, this.camera); return R.properties.get(this.sky.material).currentProgram; } finally { R.setRenderTarget(was); t.dispose(); }
+  }
+  paintEnvironment() {
+    if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    const es = new THREE.Scene();
+    const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
+    es.add(sky);
+    // a dim ground half, so reflections below the horizon aren't sky-blue
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: { day: 0x6f6a60, golden: 0x6a5140 }[this.mood] ?? 0x2a2230 }));
+    ground.position.y = -40; es.add(ground);
+    const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = cloud > 1 ? cloud : 0; su.stars.value = 0;
+    const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
+    su.cloud.value = cloud; su.stars.value = stars;
+    ground.geometry.dispose(); ground.material.dispose();
+    if (this.envRT) this.envRT.dispose();
+    this.envRT = rt; this.envGood = true;
   }
 
   // The sharp photo arrived after the quick one (place.js loadImageryQuick): same extent and uv, so only
@@ -1462,7 +1498,7 @@ export class Scene3D {
     this.buildSurround(S);
     if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths, this.paveKind); this.parkTrees(S.paths); }
     lampAll(this.L);
-    this.applySettings(this.settings);
+    this.applySettings(this.settings, true);
   }
 
   // The real land round a real place (hills.js), as high as the ground at the rim
@@ -2984,6 +3020,7 @@ export class Scene3D {
   }
 
   render() {
+    if (this.swap) this.tendSwap();
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
@@ -3089,19 +3126,21 @@ export class Scene3D {
     this.envRT = null; this.pmrem = null; if (this.skyNine) { this.skyNine.turn++; this.skyNine = null; } if (!this.bareLight) this.probe.sh.zero();
     const sh = this.sun.shadow; if (sh.map) { sh.map.dispose(); sh.map = null; }
     this.shadowCache.dispose(); this.shadowCache.checks = 4;
-    this.bakeEnvironment(); this.applySettings(this.settings);
+    this.bakeEnvironment(); this.applySettings(this.settings, true);
   }
   // the last pass: High's glow and colours, and what brings a scene drawn at fewer pixels up to the canvas crisply
   fitPost() {
-    const r = this.rung, P = this.picture || pictureOf(this.settings), own = !!this.settings.mix, want = P.pass || !this.canvasAA || (own && P.samples !== 4), cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
-    if (want && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
+    const r = this.rung, P = this.picture || pictureOf(this.settings), want = this.pic ? this.pic.post : this.wantsPost(this.settings, P), cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
+    if (want && !this.post) { try { this.post = new Post(this.renderer); } catch (e) { this.post = null; } }
     else if (!want && this.post) { this.post.dispose(); this.post = null; }
     const pr = this.post ? (this.settings.steadyGL ? cap : Math.min(cap, draw * UPSCALE.MOST)) : draw;
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
-    if (this.post) {
-      this.post.setSamples(Math.min(P.samples, r && r.msaa ? r.msaa : 4), !!r && r.msaa === 2);
-      this.post.use({ scale: draw / this.renderer.getPixelRatio(), bloom: P.glow && !(r && !r.bloom), grade: P.color, rays: P.pass && P.beams && !(r && !r.bloom) });
-    }
+    if (this.post) this.tunePost(this.post, draw); if (this.swap && this.swap.post) this.tunePost(this.swap.post, draw);
+  }
+  tunePost(post, draw = this.renderer.getPixelRatio()) {
+    const r = this.rung, P = this.picture || pictureOf(this.settings); if (this.mood && post.mood !== this.mood) post.setMood(this.mood);
+    post.setSamples(Math.min(P.samples, r && r.msaa ? r.msaa : 4), !!r && r.msaa === 2);
+    post.use({ scale: draw / this.renderer.getPixelRatio(), bloom: P.glow && !(r && !r.bloom), grade: P.color, rays: P.pass && P.beams && !(r && !r.bloom) });
   }
 
   // ground point under a screen position (for the map)
