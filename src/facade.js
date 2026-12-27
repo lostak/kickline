@@ -103,7 +103,7 @@ function lookOf(b, climate) {
   col = tintFor(style, col, { id: b.id, kind }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
-  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office'));
+  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
   const mat = wallMat(b.id, style, kind, paint, climate);
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);

@@ -36,6 +36,7 @@ import { outerLots, outerParked, outerWalks } from './outskirts.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
 import { coverOf, covered } from './rooftiles.js';
+import { waterTank, waterTankShape } from './watertanks.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { moveRim, rimPoints } from './poolrim.js';
 import { isRamp, layRamps } from './rampshape.js';
@@ -1612,7 +1613,8 @@ export class Scene3D {
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
-        const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
+        const taken = tank ? [tank] : [], water = b.works || up || b.ridden || b.far ? null : waterTank(b, plan, roof, geo.climate, taken); if (water) { gear.push({ ...water, kind: 'tank' }); taken.push(water); }
+        for (const q of water && look.style === 'house' ? [] : roofGear(b, plan, roof)) if ((!water || Math.hypot(q.x - water.x, q.z - water.z) > water.r + Math.hypot(q.w, q.d) / 2) && (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2)) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
         if (!steep && !b.works && !(b.h0 > 0)) late.push([b, look, plan, taken, roof]);
       }
     }
@@ -1688,6 +1690,11 @@ export class Scene3D {
       const M = new THREE.InstancedMesh(trimGeometry(shape()), mat, all.length); M.name = name;
       all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), one)));
       M.castShadow = shade; M.receiveShadow = true; this.L.add(M);
+    }
+    const water = gear.filter((o) => o.kind === 'tank'); gear = gear.filter((o) => o.kind !== 'tank');
+    if (water.length) {
+      const c = new THREE.Color(), s = new THREE.Vector3(), M = new THREE.InstancedMesh(waterTankShape(), new THREE.MeshStandardMaterial({ roughness: 0.55 }), water.length); M.name = 'waterTanks';
+      water.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.r * 2, o.h, o.r * 2))); M.setColorAt(i, c.setRGB(...o.col)); }); M.castShadow = M.receiveShadow = true; this.L.add(M);
     }
     if (gear.length) {
       const c = new THREE.Color(), M = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.7 }), gear.length), s = new THREE.Vector3(); M.name = 'roofGear';
