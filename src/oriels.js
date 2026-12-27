@@ -27,7 +27,7 @@ export function orielsOf(plan, look, b, { climate = 'mixed', roof = Infinity, ea
   const O = ORIEL, out = []; if (steep || b.far || b.mural || look.style !== 'house' && look.style !== 'mid' || !HOMES.has(look.kind) || plan.floors < 1 || plan.floors > O.floors || plan.ring.length > 16) return out;
   if (pick(b.id, 120) >= (builtIn(climate).oriels || 0) || hasBands(plan, look, b, climate)) return out;
   for (const q of plan.quads) {
-    if (q.flags & (FLAG.blank | FLAG.back) || PLAIN.has(q.row) || behindWorks(b, q)) continue; const e = plan.edges.find((v) => v.nx === q.nx && v.nz === q.nz && Math.abs((q.a.x - v.a.x) * v.nx + (q.a.z - v.a.z) * v.nz) < 0.05 && Math.abs((q.a.x - v.a.x) * v.tx + (q.a.z - v.a.z) * v.tz) < v.l); if (!e || !e.street) continue;
+    if (q.white || q.flags & (FLAG.blank | FLAG.back) || PLAIN.has(q.row) || behindWorks(b, q)) continue; const e = plan.edges.find((v) => v.nx === q.nx && v.nz === q.nz && Math.abs((q.a.x - v.a.x) * v.nx + (q.a.z - v.a.z) * v.nz) < 0.05 && Math.abs((q.a.x - v.a.x) * v.tx + (q.a.z - v.a.z) * v.tz) < v.l); if (!e || !e.street) continue;
     const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), F = q.floor, o = opening(q.row, q.bay, F), zero = q.y0 - q.v0 * F, front = Math.max(O.front[0], Math.min(O.front[1], q.bay / 2 - O.run - O.room / 2)), half = front + O.run;
     const base = plan.base ? Math.max(0, Math.round(q.v0)) : 1, count = Math.round((roof - zero) / F), top = zero + count * F, y1 = Math.min(top, roof) - Math.max(eave, O.clear) - O.roof - O.head;
     if (half < o.hw * (SHUT.has(q.row) ? 2 : 1) + O.trim || y1 < top - F / 2 + o.hh + 0.06) continue;        // (it hides the window behind it, and has room for its own)

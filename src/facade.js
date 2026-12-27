@@ -65,6 +65,10 @@ export const STOOP_H = 0.51;                             // a door with steps up
 const scramble = (id) => { let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
 export const pick = (id, n) => scramble((Number(id) || 0) + n * 7919) / 4294967296;      // the n-th fixed random number of a building
 
+// which color of its list a building has. (Math.imul: a plain product of a real map's number, a billion or so, has no room for its last
+// digits, and of eight colors every house got the first)
+export const colorHash = (id) => Math.imul(id || 0, 0x9e3779b1) >>> 0;
+
 // How a building looks: wall style, colour, shop front, pitched roof. Stable per building id.
 export const styleOf = (h) => (h <= 9 ? 'house' : h >= 45 ? 'tower' : 'mid');
 const GLASS = new THREE.Color('#c4d2df');
@@ -78,7 +82,7 @@ export function tintFor(style, hex, b = null, climate = 'mixed', own = false) {
 }
 const paletteOf = (kind, h, climate) => { const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind; return (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE; };
 // the color of a building the map says nothing about, here
-export const wallColor = (id, h, climate) => { const pal = paletteOf('yes', h, climate); return pal[(((id || 0) * 2654435761) >>> 0) % pal.length]; };
+export const wallColor = (id, h, climate) => { const pal = paletteOf('yes', h, climate); return pal[colorHash(id) % pal.length]; };
 // (asked for by everyone who puts something on or round a building: worked out once, until what it goes by changes. Not to be written to.)
 const looks = new WeakMap();
 export function buildingLook(b, climate = 'mixed') {
@@ -87,7 +91,7 @@ export function buildingLook(b, climate = 'mixed') {
   const look = lookOf(b, climate); looks.set(b, { climate, h: b.h, id: b.id, kind: b.kind, colour: b.colour, roof: b.roof, shops, look }); return look;
 }
 function lookOf(b, climate) {
-  const kind = b.kind || 'yes', h = b.h, hash = ((b.id || 0) * 2654435761) >>> 0;
+  const kind = b.kind || 'yes', h = b.h, hash = colorHash(b.id);
   let style = styleOf(h);
   if (kind === 'industrial' && h < 45) style = 'industrial';
   else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
@@ -104,8 +108,10 @@ function lookOf(b, climate) {
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
-  return { style, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
+  const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
+  return { style, white, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
+const CREAM = ['#efebe0', '#e8e2d2', '#f2efe7', '#e3dac4', '#dedbd2'];
 // brick is a colour before it is anything else: red-brown walls are brick, pale ones what the region builds with
 export function wallMat(id, style, kind, col, climate = 'mixed') {
   const q = pick(id, 1), c = {}, B = builtIn(climate); col.getHSL(c, THREE.SRGBColorSpace);
@@ -273,7 +279,9 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
       else if (!front) {
         // (on a slope the floors start at the front door, gradeOf: under them is plain wall)
         const low = foot > 1.2 ? 0 : foot; if (!low) put(ground - foot, ground, ground, look.row, bay, up.floor, bays, 1, FLAG.blank);
-        put(ground - low, top, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 && look.row !== ROW.industrial ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0) | rear, back ? exit : door);
+        // (a white ground floor: the same wall in two pieces, told apart by `white`)
+        const over = look.white && e.street && !no && up.n > 1 ? ground + up.floor : top; if (over < top) put(over, top, ground, look.row, bay, up.floor, bays, up.n, 0);
+        put(ground - low, over, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 && look.row !== ROW.industrial ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0) | rear, back ? exit : door); if (over < top) quads[quads.length - 1].white = true;
       }
       at += e.l;
     }

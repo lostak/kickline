@@ -2,6 +2,7 @@
 // windows, balconies, roofs and heights are that place's own, not New York's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
 import * as F from '../src/facade.js';
 import * as T from '../src/trim.js';
 import { climateOf, guessHeight, BUILT, CLIMATE_PALETTES } from '../src/region.js';
@@ -21,7 +22,7 @@ const facesOut = (M, what) => {
 
 test('every featured city is in the part of the world it should be', () => {
   const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
-    oldbrick: [[51.51, -0.12], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [51.92, 4.47], [52.4, 4.89], [55.6, 13]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
+    london: [[51.51, -0.12], [51.38, -0.1], [51.6, 0.05]], oldbrick: [[53.48, -2.24], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [51.92, 4.47], [52.4, 4.89], [55.6, 13]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
     bayarea: [[37.8, -122.4], [37.87, -122.27]], dry: [[34.0, -118.5], [36.74, -119.78], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [-8.65, 115.1], [9.0, 38.75], [-33.9, 18.42], [19.3, -81.3]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
   for (const [k, list] of Object.entries(at)) for (const [la, lo] of list) assert.equal(climateOf(la, lo), k, `${la}, ${lo}`);
 });
@@ -50,7 +51,7 @@ test('fire escapes and window air conditioners are a North American thing', () =
   assert.equal(n.euro.ac, 0); assert.equal(n.oldbrick.ac, 0); assert.ok(n.asia.ac > 30 && n.med.ac > 60 && n.brick.ac > 60);
   assert.ok(n.asia.bands > 170, `Tokyo's blocks have a balcony on every floor: ${n.asia.bands}`); assert.equal(n.brick.bands, 0); assert.equal(n.city.bands, 0);
   assert.ok(n.med.shut > 110, `shutters round the Mediterranean: ${n.med.shut}`); for (const k of ['brick', 'city', 'mixed', 'dry', 'asia', 'oldbrick']) assert.equal(n[k].shut, 0, k);
-  assert.ok(n.oldbrick.brick > 90, `London is brick: ${n.oldbrick.brick}`); for (const k of ['asia', 'med', 'euro', 'tropic', 'dry']) assert.equal(n[k].brick, 0, `red brick in ${k}`);
+  assert.ok(n.oldbrick.brick > 90, `Bristol is brick: ${n.oldbrick.brick}`); assert.ok(n.london.brick > 25 && n.london.brick < 90, `some of London is red: ${n.london.brick}`); for (const k of ['asia', 'med', 'euro', 'tropic', 'dry']) assert.equal(n[k].brick, 0, `red brick in ${k}`);
   assert.ok(n.euro.mansard > 110); assert.ok(n.paris.mansard > 190 && n.paris.shut === 0 && n.paris.ac === 0 && n.paris.brick === 0, JSON.stringify(n.paris)); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && k !== 'paris' && v.mansard).length, 0);
 });
 
@@ -167,4 +168,28 @@ test('half of Portugal\'s town houses are tiled, none elsewhere; a color the map
   n.forEach((v, i) => assert.ok(Math.abs((v / N / N) * 0.95 - F.TILE.ink[i]) < 0.015, `pattern ${i}: ${v / N / N}`));
   // the walls' texture stays six layers: a tile costs no memory
   assert.equal(F.wallTexels().length, 256 * 256 * 4 * F.WALL_LAYERS); assert.equal(F.WALL_LAYERS, 6);
+});
+
+test('London: yellow brick, and about half the homes have a white ground floor; the wall in two pieces is the same wall', () => {
+  let white = 0, brick = 0, stone = 0, all = 0; const yellow = (c) => { const h = {}; c.getHSL(h, THREE.SRGBColorSpace); return h.h > 0.09 && h.h < 0.14 && h.s > 0.15 && h.s < 0.45; };
+  for (const id of many(300, (i) => i)) for (const [kind, h] of [['house', 8], ['apartments', 13]]) {
+    const b = { id, h, pts: rect(0, 0, 14, 9), kind }, look = F.buildingLook(b, 'london'), street = (m, e) => e.nz < -0.5; all++; if (look.mat === F.MAT.brick) { brick++; if (yellow(look.col)) stone++; }
+    if (!look.white) continue; white++; assert.equal(look.mat, F.MAT.brick); const c = look.white.col; assert.ok(Math.min(c.r, c.g, c.b) > 0.5, 'white, or nearly');
+    const p = F.planWalls(b, look, { street }), q = F.planWalls(b, { ...look, white: null }, { street }), low = p.quads.filter((w) => w.white); assert.equal(low.length, 1, 'on the street only'); assert.equal(p.floors, q.floors);
+    const [g] = low, up = p.quads.find((w) => !w.white && w.nz < -0.5 && w.y0 >= g.y1 - 1e-9), one = q.quads.find((w) => w.nz < -0.5 && w.y1 > 1); assert.ok(up); assert.equal(g.y0, one.y0); assert.equal(g.y1, up.y0); assert.equal(up.y1, one.y1); assert.equal(g.v0, one.v0); assert.ok(Math.abs(g.v1 - 1) < 1e-9 && Math.abs(up.v0 - 1) < 1e-9); assert.equal(up.v1, one.v1);
+    for (const k of ['row', 'bay', 'floor', 'floors', 'u0', 'u1', 'bays']) { assert.equal(g[k], one[k], k); assert.equal(up[k], one[k], k); } assert.equal(g.flags, one.flags); assert.equal(g.door, one.door, 'the door is in the lower piece'); assert.equal(up.door, 255); assert.equal(up.flags & F.FLAG.door, 0);
+    assert.deepEqual(p.quads.filter((w) => w.nz > -0.5), q.quads.filter((w) => w.nz > -0.5), 'the other walls stay whole');
+    const M = T.newTrim(); T.whiteBand(M, p, look, 0); facesOut(M, 'molding'); const ys = M.pos.filter((_, i) => i % 3 === 1), zs = M.pos.filter((_, i) => i % 3 === 2); assert.ok(Math.min(...ys) > p.floor - 0.2 && Math.max(...ys) < p.floor + 0.15 && Math.min(...zs) > -4.61 && Math.max(...zs) < -4.49 && M.idx.length <= 30, 'a thin line over the ground floor, on the street');
+  }
+  assert.ok(brick > all * 0.6, `${brick} of ${all} brick`); assert.ok(stone > brick * 0.7, `${stone} of ${brick} yellow`); assert.ok(white > brick * 0.4 && white < brick * 0.7, `${white} of ${brick} with a white ground floor`);
+  for (const climate of Object.keys(BUILT)) if (climate !== 'london') for (const id of many(60, (i) => i)) assert.equal(F.buildingLook({ id, h: 8, pts: rect(0, 0, 14, 9), kind: 'house' }, climate).white, null, climate);
+});
+
+test('every color of a palette is used about as often as the others, with the numbers real maps give their buildings', () => {
+  for (const [climate, P] of Object.entries(CLIMATE_PALETTES)) for (const [kind, list] of Object.entries(P)) {
+    if (new Set(list).size < 2 || !/^(house|apartments)$/.test(kind)) continue; const n = new Map(); for (let i = 0; i < 1200; i++) { const c = F.wallColor(512345678 + i * 37 + (i % 7) * 1311, kind === 'house' ? 7 : 14, climate); n.set(c, (n.get(c) || 0) + 1); }
+    assert.equal(n.size, new Set(list).size, `${climate} ${kind}: ${n.size} of ${new Set(list).size} colors`); for (const [c, k] of n) assert.ok(k > 1200 / list.length * 0.5 && k < 1200 / list.length * 2.4, `${climate} ${kind} ${c}: ${k}`);
+  }
+  // the numbers of the app's own city are small, and give what they always gave
+  for (let id = 0; id < 4000; id++) assert.equal(F.colorHash(id), (id * 2654435761) >>> 0);
 });
