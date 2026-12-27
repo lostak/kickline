@@ -1000,7 +1000,7 @@ export class Scene3D {
     } else {
       this.blocks = level.blocks || cityBlocks(level.world);
       this.ao = this.cityAO(level.world);
-      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null;
+      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null;
       this.buildGround();
       this.buildCity();
       if (level.town) this.buildTown(level.town);
@@ -2750,7 +2750,7 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
-    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));

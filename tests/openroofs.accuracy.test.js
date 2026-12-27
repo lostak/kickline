@@ -65,4 +65,14 @@ test('in real places: no roof is a wall any more, no post in a road, and Rotterd
   assert.ok(n >= 60 && fuel >= 2, `${n} ${fuel}`);
 });
 
+test('the app\'s own city has a gas station you can ride through', async () => {
+  const { createCity, STATION } = await import('../src/citystreets.js'), { world, town } = createCity(), [o] = town.open, [x0, x1, z0, z1] = STATION.pad; assert.equal(o.kind, 'fuel'); assert.ok(o.pumps.length >= 4);
+  for (const p of o.pts) assert.ok(p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !town.buildings.some((b) => inside(p.x, p.z, b.pts)));
+  for (const t of town.trees) assert.ok(!(t.x > x0 && t.x < x1 && t.z > z0 && t.z < z1), 'no tree on the forecourt'); for (const l of town.lamps) assert.ok(!inside(l.x, l.z, o.pts));
+  // from the street over the drive, past the pumps and out on the other side: nothing in the way, and a roof over your head
+  let most = 0; for (const { pts: [a, b] } of STATION.drives) for (let k = 0; k <= 40; k++) most = Math.max(most, world.height(a.x + ((b.x - a.x) * k) / 40, a.z + ((b.z - a.z) * k) / 40)); assert.ok(most < 0.2, `${most}`);
+  for (let x = x0 + 1; x < x1 - 1; x += 0.5) assert.equal(world.height(x, -57.6), 0); assert.ok(Math.abs(world.ceiling(-140, -57.6, 0) - o.y) < 0.01 && o.y > 4);
+  assert.ok(town.streets.filter((q) => q.kind === 'driveway').length >= 2);
+});
+
 test('every baked place still builds', () => { assert.ok(readdirSync(new URL('../data/places/', import.meta.url)).length >= 50); });
