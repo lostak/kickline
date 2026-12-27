@@ -58,4 +58,7 @@ test('a street that bends on its way to the first slab still gets its corners, o
     const [a, b] = Math.abs(q.front[0].z - 4) < 1e-6 ? [q.front[0], q.front.at(-1)] : [q.front.at(-1), q.front[0]]; assert.ok(Math.abs(a.z - 4) < 1e-6 && Math.abs(toRoad(roads[1], b)) < 1e-6); assert.ok(Math.abs(b.nx * s + b.nz * c) < 1e-6, 'its curb looks square off the street as it runs there');
   }
 });
-test('Venice: hardly a corner between two sidewalks is left open', () => { const L = load('venice'), { corners } = streetCorners(L.roads, L.junctions); assert.ok(corners.length >= 78, `${corners.length}`); });
+test('Venice: hardly a corner between two sidewalks is left open', () => { const L = load('venice'), { corners } = streetCorners(L.roads, L.junctions); const round = corners.filter((q) => q.point).length; assert.ok(round >= 72, `${round} rounded`);
+  // four gaps opposite a side street that were patched here: the sidewalk itself runs through there now (streets.js, jointsOf)
+  for (const [x, z] of [[145, 134], [179, 370], [67, 409], [9, 412]]) assert.ok(corners.some((q) => q.front.some((p) => Math.hypot(p.x - x, p.z - z) < 4)) || L.streets.some((q) => /sidewalk|ramp|slope|flare/.test(q.kind) && q.h > 0.1 && q.pts.some((p, i) => { const b = q.pts[(i + 1) % q.pts.length], l = Math.hypot(b.x - p.x, b.z - p.z) || 1, t = Math.max(0, Math.min(1, ((x - p.x) * (b.x - p.x) + (z - p.z) * (b.z - p.z)) / (l * l))); return Math.hypot(p.x + (b.x - p.x) * t - x, p.z + (b.z - p.z) * t - z) < 1.2; })), `open at ${x}, ${z}`);
+});
