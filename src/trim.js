@@ -12,6 +12,9 @@ export function quad(T, p, n, c) {
   for (const q of p) { T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); }
   T.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
 }
+export function tri(T, p, n, c) {
+  const o = T.pos.length / 3; for (const q of p) { T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); } T.idx.push(o, o + 1, o + 2);
+}
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
 // Is this wall the one with the scaffolding on (works.js)? Nothing else hangs on it then

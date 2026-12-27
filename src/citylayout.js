@@ -4,6 +4,8 @@
 // parks with the buildings' own shadows.
 import { rimSquare } from './poolrim.js';
 import { rng } from './daily.js';
+import { glassTower, pick } from './facade.js';
+import { peakOn } from './skyline.js';
 import { SIDEWALK_W } from './streets.js';
 import { outskirts, outerBlocks } from './outskirts.js';
 
@@ -78,9 +80,10 @@ export function ridden(world) {
 const RIDDEN_ID = 7001;
 
 // Things on a flat roof: AC units on everything, a setback crown on tall towers (water tanks: tanks.js).
-// Deterministic per building. Returned in world space: { ac: [[x,y,z,sx,sy,sz]], crowns: [[x,y,z,sx,h,sz,building]], masts: [[x,y,z,h]] }
+// Deterministic per building. Returned in world space: { ac: [[x,y,z,sx,sy,sz]], crowns: [[x,y,z,sx,h,sz,building]], masts: [[x,y,z,h]],
+// peaks: pyramids on stone towers (skyline.js), tips: [{ b, y }] the highest point of every building with a crown }
 export function rooftops(blocks) {
-  const ac = [], crowns = [], masts = [];
+  const ac = [], crowns = [], masts = [], peaks = [], tips = [];
   for (const b of blocks) {
     const r = rng(b.id * 97 + 13);
     const top = b.h;
@@ -88,7 +91,10 @@ export function rooftops(blocks) {
       const k = 0.55 + r() * 0.2, ch = 6 + r() * 10, shape = b.id % 4;            // one block, two or three set back like steps, or a mast on top
       let y = top, w = shape === 1 ? 0.84 : shape === 2 ? 0.88 : k;
       for (let i = 0; i < (shape === 1 ? 2 : shape === 2 ? 3 : 1); i++) { const hh = shape ? ch * (1.5 - i * 0.3) : ch; crowns.push([b.x, y + hh / 2, b.z, b.sx * w, hh, b.sz * w, b]); y += hh; w *= 0.72; }
-      if (shape > 1) masts.push([b.x, y, b.z, 10 + r() * 16]);
+      const last = crowns[crowns.length - 1]; last.last = true;
+      const peak = shape && pick(b.id, 1) < 0.7 && !glassTower(b.id, 'tower', b.kind, 'city') ? peakOn(last, [136, 137, 138].map((n) => pick(b.id, n))) : null; if (peak) { peaks.push(peak); y += peak.h - 0.6; }
+      if (shape > 1) { masts.push([b.x, y, b.z, 10 + r() * 16]); y += masts[masts.length - 1][3]; }
+      tips.push({ b, y });
     }
     const n = b.far ? 0 : 1 + Math.floor(r() * 3);
     for (let i = 0; i < n; i++) {
@@ -97,7 +103,7 @@ export function rooftops(blocks) {
       ac.push([px, top + sy / 2, pz, sx, sy, sz]);
     }
   }
-  return { ac, crowns, masts };
+  return { ac, crowns, masts, peaks, tips };
 }
 
 // height of the ground or the building over (x, z): what the light bake marches over. Buckets keep it

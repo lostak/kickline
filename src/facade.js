@@ -9,6 +9,7 @@ import { skyFog } from './skyfog.js';
 import { LAMPS } from './nightlight.js';
 import { BLANK, SHOPS, madeUp, stockOf } from './shops.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
+import { glassOdds, MASONRY } from './skyline.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -67,9 +68,13 @@ export const pick = (id, n) => scramble((Number(id) || 0) + n * 7919) / 42949672
 // How a building looks: wall style, colour, shop front, pitched roof. Stable per building id.
 export const styleOf = (h) => (h <= 9 ? 'house' : h >= 45 ? 'tower' : 'mid');
 const GLASS = new THREE.Color('#c4d2df');
-export function tintFor(style, hex) {
-  const c = hex && hex.isColor ? hex.clone() : new THREE.Color(hex);
-  return style === 'tower' ? c.lerp(GLASS, 0.45) : c;
+/** Is this tower one of glass? Else it is stone, brick or concrete (skyline.js) */
+export const glassTower = (id, style, kind, climate) => style === 'tower' && pick(id, 129) < glassOdds(kind, climate);
+// own: the color is the map's, not our pick
+export function tintFor(style, hex, b = null, climate = 'mixed', own = false) {
+  const c = hex && hex.isColor ? hex.clone() : new THREE.Color(hex); if (style !== 'tower') return c;
+  if (b && !glassTower(b.id, style, b.kind || 'yes', climate)) return own ? c : new THREE.Color(MASONRY[Math.floor(pick(b.id, 131) * MASONRY.length)]);
+  return c.lerp(GLASS, 0.45);
 }
 const paletteOf = (kind, h, climate) => { const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind; return (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE; };
 // the color of a building the map says nothing about, here
@@ -90,9 +95,8 @@ function lookOf(b, climate) {
   let col = null;
   const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);
-  if (!col) col = new THREE.Color(pal[hash % pal.length]);
-  const paint = col.clone();
-  col = tintFor(style, col);
+  const own = !!col; if (!col) col = new THREE.Color(pal[hash % pal.length]);
+  col = tintFor(style, col, { id: b.id, kind }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
   const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office'));
@@ -106,7 +110,7 @@ function lookOf(b, climate) {
 export function wallMat(id, style, kind, col, climate = 'mixed') {
   const q = pick(id, 1), c = {}, B = builtIn(climate); col.getHSL(c, THREE.SRGBColorSpace);
   if (style === 'industrial') return q < 0.65 ? MAT.metal : q < 0.85 ? MAT.concrete : MAT.stucco;
-  if (style === 'tower') return MAT.concrete;
+  if (style === 'tower') return glassTower(id, style, kind, climate) ? MAT.concrete : c.s > 0.17 && c.l < 0.62 ? MAT.brick : q < 0.7 ? MAT.stone : MAT.concrete;
   if (B.red && (c.h < 0.09 || c.h > 0.96) && c.s > 0.17 && c.l < 0.62) return MAT.brick;
   if (B.walls) { const w = B.walls[kind === 'office' || kind === 'civic' ? 'work' : style === 'house' ? 'house' : 'mid']; return MAT[w.find(([, to]) => q < to)[0]]; }
   const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
@@ -118,7 +122,7 @@ export function rowOf(id, style, kind, mat, climate = 'mixed') {
   const q = pick(id, 2), from = (...rows) => ROW[rows[Math.floor(q * rows.length)]];
   if (kind === 'garage') return ROW.garage;
   if (style === 'industrial') return ROW.industrial;
-  if (style === 'tower') return from('curtain', 'curtain', 'bands', 'fins');
+  if (style === 'tower') return glassTower(id, style, kind, climate) ? from('curtain', 'curtain', 'bands', 'fins') : mat === MAT.concrete ? from('ribbon', 'pair') : from('pair', 'house-wide', 'pair');      // (wide ones: a window half a meter across is gone at 300 m, and the wall with it looks bare)
   const local = builtIn(climate).rows; if (local && kind !== 'office') return from(...local[style === 'house' ? 'house' : 'mid']);
   if (style === 'house') return kind === 'shop' || kind === 'office' ? from('pair', 'tall') : from('house-sash', mat === MAT.boards || mat === MAT.brick || climate === 'brick' ? 'dressed' : 'house-sash', 'house-wide');
   if (kind === 'office') return mat === MAT.concrete ? ROW.ribbon : from('tall', 'pair', 'ribbon');
@@ -358,6 +362,10 @@ export function unsunk(quads, ground) {
 
 // ---- wall quads as buffers: four corners a quad, everything but the position in bytes ----
 export const newWalls = () => ({ pos: [], uv: [], nor: [], a: [], b: [], c: [], idx: [] });
+/** Walls that begin m above the street: their floors are counted from down there. Counted from their own foot, the glass of a tower's top steps gave back the walls across the street, a hundred meters up */
+export function aloft(quads, m) {
+  for (const q of quads) { const k = Math.round(m / q.floor); q.v0 += k; q.v1 += k; q.floors = Math.min(255, q.floors + k); q.flags &= ~FLAG.ground; } return quads;
+}
 export function pushPlan(W, quads, look, id) {
   const seed = scramble(id) & 255, c8 = (v) => Math.max(0, Math.min(255, Math.round(Math.sqrt(Math.max(0, v)) * 255)));
   const r = c8(look.col.r), g = c8(look.col.g), b = c8(look.col.b), i8 = (v) => Math.max(0, Math.min(255, Math.round(v)));
