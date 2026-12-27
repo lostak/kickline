@@ -110,6 +110,8 @@ import { SKIN_GLSL, skinTexture } from './leafskin.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
 import { bladeGeometry, bladeMaterial } from './bladeview.js';
 import { belts, headsOf, trimOf } from './stonefronts.js';
+import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
+import { PADS } from './region.js';
 import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
@@ -1586,7 +1588,8 @@ export class Scene3D {
         for (const q of b.lamps || []) pushSlab(O, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, d]) => ({ x: q.x + q.tx * s * 0.6 - q.tz * d * 0.13, z: q.z + q.tz * s * 0.6 + q.tx * d * 0.13 })), low - 0.03, [2.95, 2.88, 2.7], true); continue;
       }
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
-      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
+      const stair = up || b.far ? -1 : stepWall(b, look, ring, geo.climate, { street, blank: wall });      // (its gable is on the street, whatever its neighbors)
+      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, stair >= 0 ? ring.map((_, i) => i === stair) : alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
       const bows = up ? [] : orielsOf(plan, look, b, { climate: geo.climate, roof, eave: slope ? ORIEL.under : 0, steep, ground: land }); b.oriels = bows.length ? bows : null;
@@ -1598,12 +1601,13 @@ export class Scene3D {
       else if (look.white || (look.front && look.front.base)) { const low = plan.quads.filter((q) => q.white); pushPlan(W, unsunk(plan.quads.filter((q) => !q.white), land), look, b.id); if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...(look.white || look.front.base) }, b.id); if (look.white) whiteBand(T, plan, look, gy); } }
       else pushPlan(W, unsunk(plan.quads, land), look, b.id);
       if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); }      // (before its cornice: they are nearer, and there is a limit)
-      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      const steps = slope && stair >= 0 ? slope.gables.find((g) => Math.hypot(g.a.x - ring[stair].x, g.a.z - ring[stair].z) < 0.01) : null; if (steps) { drawBack(slope.tris, steps); pushPlan(W, stepWalls(steps, b.id).map((q) => ({ ...q, row: look.row })), look, b.id); stepTrim(T, steps, [look.col.r, look.col.g, look.col.b], b.id); }
+      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: steps ? (p, q) => (p === steps.a && q === steps.c) || (alone && wall(p, q)) : alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
       const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col, covered(layOf(ring), steep ? 'slate' : cover.kind));
-        for (const g of slope.gables) pushGable(W, g, look, b.id);
+        for (const g of slope.gables) if (g !== steps) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else if (!b.ridden) {
         // (in under the parapet, not out to the face of the wall: there its rim shaded the wall in a dotted line)
@@ -2678,7 +2682,7 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
     const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
-    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {

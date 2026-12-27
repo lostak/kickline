@@ -12,7 +12,7 @@ export const HOUSE = {
   attic: { window: 0.42, vent: 0.78, clear: 0.16 },   // of the gables with room for it, how many have a little window up there, and with those a louvered vent; the rest a round window. m of wall left under the boards
   dormer: { half: 0.72, wall: 1.2, peak: 0.5, back: 0.5, out: 0.12, every: 5.2, share: 0.42, both: 0.25, least: 6.2 },       // m: half as wide, its wall and its gable, how far behind the wall under it, its own eaves; one for so many m; of the houses that could, how many do, and on both sides; m of roof, at least
 };
-const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick', 'london', 'nordic']), NO_GUTTER = new Set(['dry', 'med', 'luso', 'bayarea', 'africa', 'isles']);
+const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick', 'dutch', 'london', 'nordic']), NO_GUTTER = new Set(['dry', 'med', 'luso', 'bayarea', 'africa', 'isles']);
 const inRing = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const arr = (p) => [p.x, p.y, p.z];
 

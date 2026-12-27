@@ -7,6 +7,7 @@
 //   euro     the rest of mainland Europe: cream stone and plaster, casement windows, zinc roofs with dormers
 //   paris    Paris, Bordeaux, Lyon: cut limestone, tall windows behind iron rails, running balconies, zinc roofs
 //   oldbrick Britain, Ireland, the Low Countries, north Germany, Denmark: brick, small-paned white windows, chimneys
+//   dutch    the Netherlands: as oldbrick, with stepped gables on the narrow houses
 //   london   London: yellow stock brick gone gray, white ground floors, public buildings of pale Portland stone
 //   brick    US Northeast and Midwest: red and brown brick, fire escapes, air conditioners in the windows
 //   asia     Japan, Korea, China: pale tile and concrete, sliding windows, a balcony along every floor
@@ -23,7 +24,7 @@ const BOXES = [
   ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
   ['brick', 38, 48, -95, -66],
   ['nordic', 58.6, 71.5, 4, 32], ['nordic', 57.5, 58.6, 5, 24], ['nordic', 63, 67, -25, -13],
-  ['euro', 52.2, 52.8, 12.8, 14], ['oldbrick', 50, 59.5, -11, 2], ['oldbrick', 51, 57.5, 2, 15], ['euro', 42, 71.5, -5, 32],
+  ['euro', 52.2, 52.8, 12.8, 14], ['oldbrick', 50, 59.5, -11, 2], ['dutch', 51, 53.7, 3.2, 7.1], ['oldbrick', 51, 57.5, 2, 15], ['euro', 42, 71.5, -5, 32],
   ['asia', 18, 46, 105, 146],
   ['tropic', -35, 23, -118, -34], ['africa', -36, 14, -18, 52], ['isles', -11, 7.6, 95, 128], ['tropic', -11, 30, 60, 128],
 ];
@@ -96,6 +97,7 @@ export const CLIMATE_PALETTES = {
 //   escapes: fire escapes on brick blocks; hung: single balconies under tall windows; bands: a balcony along every floor
 //   ac: 'window' in the opening, 'wall' the outdoor half of one under it, or null; mansard: steep zinc roofs with dormers
 //   oriels: bay windows upstairs, on houses and blocks (oriels.js)
+//   steps: narrow brick houses with a stepped gable on the street (stepgables.js)
 //   blocks: long blocks of flats with sections that stand out, in colors of their own (blockfronts.js)
 //   white: homes of brick whose ground floor is painted white or cream on the street side, with a molding over it
 //   bars: houses with iron bars before the windows of the ground floor
@@ -136,6 +138,7 @@ BUILT.luso = { ...BUILT.med, ac: 'wall', walls: { house: [['tile', 0.3], ['stucc
 CLIMATE_PALETTES.london = { ...CLIMATE_PALETTES.oldbrick, house: ['#c2ae8a', '#cbb993', '#b3a180', '#bba98a', '#a89a80', '#d0c09c', '#9a5f4a', '#e9e4d6', '#efeadf', '#beac8e'], apartments: ['#c0ac88', '#c9b791', '#b0a082', '#9c5c47', '#bca98a', '#a69a82', '#e6e0d1', '#a4654e', '#cebd98', '#b4a282'],
   shop: ['#c0ad8a', '#b0a184', '#ddd4c2', '#9c6450', '#cbb994', '#a89a80'], office: ['#d6d2c5', '#c9c4b5', '#b8b6ae', '#dcd8cc', '#bfae8c', '#c2beb2'], civic: ['#d4cfc0', '#cbc5b4', '#dcd8cb', '#c3bca9'] };
 BUILT.london = { ...BUILT.oldbrick, fronts: 0.6, gabled: 0.4, chimneys: 0.95, oriels: 0.3, white: 0.55, walls: { house: [['brick', 0.72], ['stucco', 1]], mid: [['brick', 0.82], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.75], ['concrete', 1]] } };
+CLIMATE_PALETTES.dutch = CLIMATE_PALETTES.oldbrick; BUILT.dutch = { ...BUILT.oldbrick, steps: 0.65 };
 // The north of Europe builds with wood and paints it: the deep red of the copper mines, ocher, white. Its towns are plaster in warm colors
 CLIMATE_PALETTES.nordic = {
   house: ['#8a3a2c', '#7e3428', '#93432f', '#e9e6dc', '#f0eee6', '#d9b466', '#cfa65a', '#b9c2c4', '#8d9ca3', '#dcd3b8', '#6f7f78', '#e6dcc0'],
@@ -169,7 +172,7 @@ export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
 // How tall a building is when the map only gives its outline: storeys by the region and the size of its footprint
 // (fewer than 140 m2, fewer than 700, more), so a street in Bali isn't as tall as one in Barcelona and no street is all one height.
 const STOREYS = {
-  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], luso: [[2, 4], [3, 5], [4, 6]], euro: [[2, 3], [4, 6], [4, 6]], paris: [[3, 5], [5, 6], [5, 6]], london: [[2, 4], [3, 5], [4, 7]], oldbrick: [[2, 3], [2, 4], [3, 5]],
+  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], luso: [[2, 4], [3, 5], [4, 6]], euro: [[2, 3], [4, 6], [4, 6]], paris: [[3, 5], [5, 6], [5, 6]], london: [[2, 4], [3, 5], [4, 7]], oldbrick: [[2, 3], [2, 4], [3, 5]], dutch: [[2, 3], [2, 4], [3, 5]],
   brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], africa: [[1, 1], [1, 3], [2, 6]], isles: [[1, 2], [1, 2], [2, 4]], nordic: [[1, 2], [3, 5], [4, 6]], bayarea: [[2, 3], [3, 4], [3, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
 };
 export function guessHeight(building, area, id, climate = 'mixed') {
@@ -183,3 +186,7 @@ export function guessHeight(building, area, id, climate = 'mixed') {
   else if (/^(retail|supermarket|commercial|industrial|warehouse|service|kindergarten|pavilion)$/.test(building)) { lo = 1; hi = 2; }
   return +(Math.min(hi, lo + Math.floor(q * (hi - lo + 1))) * 3.2 + 0.7 + 0.8 * ((q * 97) % 1)).toFixed(2);
 }
+
+// The bumpy slabs before a crossing: yellow in America and Asia, pale in most of Europe, buff in Britain ([r, g, b], linear)
+const PALE = [0.7, 0.69, 0.65], BUFF = [0.62, 0.5, 0.33];
+export const PADS = { dutch: PALE, euro: PALE, paris: PALE, med: PALE, luso: PALE, nordic: [0.42, 0.42, 0.41], oldbrick: BUFF, london: BUFF };
