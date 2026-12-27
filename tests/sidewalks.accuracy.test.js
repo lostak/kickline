@@ -222,3 +222,20 @@ test('a tree the map puts on a sidewalk or right behind it counts as a street tr
   const roads = [{ pts: [{ x: -50, z: 0 }, { x: 50, z: 0 }], hw: 5 }], T = [{ x: 0, z: 6 }, { x: 9, z: -7.1, sp: 'pine' }, { x: 0, z: 9.4 }, { x: 20, z: 40 }], out = atCurb(T, roads);
   assert.deepEqual(out.map((t) => !!t.row), [true, true, false, false]); assert.deepEqual(out.map((t) => [t.x, t.z, t.sp]), T.map((t) => [t.x, t.z, t.sp])); assert.deepEqual(atCurb(T, undefined), T);
 });
+
+test('at the corner between two streets a ramp comes down to the pavement in its whole width: no step up out of the crossing, and rolled over as drawn', () => {
+  const around = [
+    way(1, { highway: 'tertiary' }, [[-150, 0], [0, 0]]), way(2, { highway: 'tertiary' }, [[0, 0], [150, 0]]),
+    way(3, { highway: 'residential' }, [[0, -150], [0, 0]]), way(4, { highway: 'residential' }, [[0, 0], [0, 150]]),
+  ];
+  const st = buildStreets({ around, frame, radius: 200 }), w = new World([], { extra: st.features, size: 200, round: true }), drops = st.solids.filter((s) => s.kind === 'drop'), ramps = st.solids.filter((s) => s.kind === 'ramp');
+  assert.ok(ramps.length >= 4 && drops.length >= 4, `${drops.length} of ${ramps.length}`);
+  for (const { pts: [front, back, inner], hs } of drops) {
+    assert.deepEqual(hs, [RAMP_LIP, RAMP_LIP, CURB_H]); const long = Math.hypot(inner.x - back.x, inner.z - back.z), ux = (inner.x - back.x) / long, uz = (inner.z - back.z) / long; assert.ok(long > 0.3 && long <= FLARE + 1e-6);
+    for (const [a, b, c] of [[0.3, 0.3, 0.4], [0.1, 0.6, 0.3], [0.05, 0.15, 0.8], [0.6, 0.2, 0.2]]) { const x = front.x * a + back.x * b + inner.x * c, z = front.z * a + back.z * b + inner.z * c; assert.ok(Math.abs(w.height(x, z) - (RAMP_LIP * (a + b) + CURB_H * c)) < 1e-3, `${w.height(x, z)}`); }
+    // from the corner onto it, at the front, in the middle and at the back
+    for (const t of [0.05, 0.5, 0.95]) { const x = front.x * (1 - t) + back.x * t, z = front.z * (1 - t) + back.z * t; assert.ok(w.height(x + ux * 0.02, z + uz * 0.02) - w.height(x - ux * 0.02, z - uz * 0.02) < RAMP_LIP + 0.01, 'a step at the corner'); }
+    // the ramp beside it is drawn up to its edge and no further, and goes on at the same height there
+    const r = ramps.find((s) => s.pts.some((p) => Math.hypot(p.x - inner.x, p.z - inner.z) < 1e-9)); assert.ok(r, 'the ramp it belongs to'); assert.equal(r.hs[r.pts.findIndex((p) => Math.hypot(p.x - inner.x, p.z - inner.z) < 1e-9)], CURB_H); assert.ok(r.pts.some((p) => Math.hypot(p.x - front.x, p.z - front.z) < 1e-9));
+  }
+});
