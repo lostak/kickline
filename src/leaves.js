@@ -135,6 +135,10 @@ export function broadHull(lumps, detail = 1) {
   g.computeVertexNormals(); const A = g.attributes.normal; for (let i = 0; i < P.count; i++) { if (!sum.has(keys[i])) sum.set(keys[i], new THREE.Vector3()); sum.get(keys[i]).add(N.fromBufferAttribute(A, i)); }
   for (let i = 0; i < P.count; i++) { v.copy(sum.get(keys[i])).normalize(); A.setXYZ(i, v.x, v.y, v.z); } g.deleteAttribute('uv'); return g;
 }
+// how much room a closed shape takes up
+const room = (g) => { const P = g.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let v = 0; for (let i = 0; i < P.count; i += 3) v += a.fromBufferAttribute(P, i).dot(b.fromBufferAttribute(P, i + 1).cross(c.fromBufferAttribute(P, i + 2))) / 6; return v; };
+/** few: a hull of fewer triangles, made as large as `full`: flat faces between the same corners cut the crown smaller */
+export function smallHull(full, few) { const k = Math.cbrt(room(full) / room(few)); few.scale(k, k, k); return few; }
 export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   const s = new Shape(), r = rng(9), { ways, tied, near } = sprays(lumps, cards, r);
   // the crown behind them keeps under the sprays about each of its corners
