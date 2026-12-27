@@ -3,6 +3,7 @@
 // window heads sit where a mason would put them: on the street, between the floors, over a window and clear of the next one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as F from '../src/facade.js';
 import { newTrim } from '../src/trim.js';
 import { BUILT } from '../src/region.js';
@@ -67,4 +68,14 @@ test('a head sits over the middle of its window, wider than it, under the next f
     assert.ok(floors.size <= (look.front.both ? 2 : 1) && floors.has(1));
   }
   assert.ok(n > 200 && two > 40 && none > 100, `${n} ${two} ${none}`);
+});
+
+test('a street door is wide and tall, has wall beside it and under the next floor, and the planters stand clear of it', () => {
+  let n = 0, wide = 0; for (const climate of ['paris', 'med', 'london', 'nordic']) for (const id of ids.slice(0, 200)) {
+    const { look, plan } = made(id, climate), q = plan.quads.find((w) => w.white && w.flags & F.FLAG.door); if (!q) continue; if ((look.white || look.front.base).cut !== F.CUT.grooved) continue; n++;
+    for (const step of [0, F.STOOP_H]) { const { hw, hh } = F.gateSize(q.bay, q.floor, step); assert.ok(hw >= 0.7 && hw <= F.GATE.half, `half ${hw} m wide`); assert.ok(2 * hh >= 2 - 1e-9 && 2 * hh <= 2.9, `${2 * hh} m high`); assert.ok(hw + F.GATE.band < q.bay / 2, 'its band stays in its bay'); assert.ok(step + 2 * hh + (step ? 0 : 0.34) < q.floor - FRONT.under + 0.05, 'and its key under the molding (over a stoop the arch alone)'); assert.ok(2 * hh - F.GATE.fan > 1.2 && F.GATE.rise < F.GATE.fan, 'the arch is over the leaves'); if (hw > 1) wide++; }
+  }
+  assert.ok(n > 80 && wide > n, `${n} ${wide}`);
+  // the lamp beside it, the band and the planters are placed from the same numbers as the door
+  const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), dress = readFileSync(new URL('../src/dressing.js', import.meta.url), 'utf8'); assert.equal(src.split('min(${f2(GATE.half)}').length, 2); assert.match(dress, /gateSize\(w\.bay, w\.floor\)\.hw \+ GATE\.band/);
 });

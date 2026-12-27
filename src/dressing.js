@@ -3,7 +3,7 @@
 // Planned from the map alone (streets, buildings), so everyone on a street sees and hits the same things. Nothing
 // stands in the strip people walk along, in front of a shop's door, on a driveway or by a crossing. Benches and
 // planters have edges that grind. Pure (tests/dressing.accuracy.test.js); dressview.js draws it.
-import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
+import { GATE, gateSize, buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
 import { BLANK } from './shops.js';
 import { BACK } from './backstreets.js';
 import { LANE } from './people.js';
@@ -130,8 +130,8 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     }
     // planters either side of a big building's front door
     for (const w of plan.quads) if (w.flags & FLAG.door && look.kind !== 'house' && b.h > 9 && pick(b.id, 47) < 0.3) {
-      const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z) || 1, tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay; if (m < 1.8 || m > l - 1.8) continue;
-      for (const k of [-1, 1]) { const s = m + k * 1.35, D = KIT.tub.d / 2 + WALL_GAP; put('tub', w.a.x + tx * s + w.nx * D, w.a.z + tz * s + w.nz * D, Math.atan2(w.nx, w.nz), pick(b.id, 48)); }
+      const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z) || 1, tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay; const half = w.white ? gateSize(w.bay, w.floor).hw + GATE.band + 0.36 : 1.35; if (m < half + 0.45 || m > l - half - 0.45) continue;
+      for (const k of [-1, 1]) { const s = m + k * half, D = KIT.tub.d / 2 + WALL_GAP; put('tub', w.a.x + tx * s + w.nx * D, w.a.z + tz * s + w.nz * D, Math.atan2(w.nx, w.nz), pick(b.id, 48)); }
     }
   }
   // the bus stops the map knows: a pole at the curb, up to a bus's length from the dot, and a shelter where the sidewalk has room behind it

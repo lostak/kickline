@@ -64,6 +64,12 @@ export const FLAG = { blank: 1, ground: 2, door: 4, stoop: 8, back: 16, low: 32 
 // grooves right across; quoins: plaster, with dressed stone up the corners. (0: the big blocks of the wall texture.) Sizes in m: a course, a
 // block, half a joint, and for the corners how far a long and a short stone reach
 export const CUT = { fine: 1, grooved: 2, quoins: 3, bit: 64, course: 0.36, block: 0.82, joint: 0.0035, deep: 0.42, groove: 0.02, reach: [0.62, 0.38] };
+// The way in through a grooved ground floor: two tall leaves of wood under an arch with a fanlight, wide enough for a carriage once, and a band of
+// smooth stone round it with a key at the top. Sizes in m: half as wide, half as high, how far the arch bends down to its sides, the band, how
+// deep it sits, how high the fanlight is; side, over: wall that is left beside it in its bay, and over it under the next floor;
+// low: never less than this (over a stoop its key goes behind the molding)
+export const GATE = { half: 1.2, tall: 1.42, rise: 0.5, band: 0.24, set: 0.42, fan: 0.78, side: 0.42, over: 0.46, low: 1 };
+export const gateSize = (bay, floor, step = 0) => ({ hw: Math.min(GATE.half, bay / 2 - GATE.side), hh: Math.max(GATE.low, Math.min(GATE.tall, (floor - step - GATE.over) / 2)) });
 const FOOT_STONE = ['#cfc6b2', '#c4bba8', '#bdb7aa', '#d6cfbf'];
 export const STOOP_H = 0.51;                             // a door with steps up to it (gardens.js) is drawn this much higher
 
@@ -893,7 +899,7 @@ const FRAG_COLOR = `
   vec2 kS = clamp(kDir / max(kInto, 1e-3), -5.0, 5.0);                    // sideways and up per metre into the wall
   bool kShort = kLow && vFa.w < 250.0 && abs(kCell.y - vFb.w + 1.0) < 0.5;      // (a window cut short by the ground, lowWindow)
   if (!kBlank && kCell.y >= 0.0 && kCell.y < vFb.w || kShort) {
-    vec2 kO = vFw.xy; float kCy = 0.0, kSet = vFw.z, kDoor = 0.0; vec2 kNxy = vFx.xy; float kBar = vFx.z;
+    vec2 kO = vFw.xy; float kCy = 0.0, kSet = vFw.z, kDoor = 0.0; vec2 kNxy = vFx.xy; float kBar = vFx.z; bool kGate = false;
     float kR1 = fH(kCell + kSeed * 255.0), kR2 = fH(kCell * 1.7 + kSeed * 311.0 + 9.0), kR3 = fH(kCell + kSeed * 71.0 + 40.0);
     vec3 kTrim = mix(vec3(0.045, 0.05, 0.055), vec3(0.72, 0.70, 0.65), step(1.0 - vFw.w, fract(kSeed * 7.31)));
     if (vFw.w > 0.9) kTrim = vec3(0.80, 0.79, 0.75);
@@ -928,11 +934,13 @@ const FRAG_COLOR = `
       else kCy = kSz.y * 0.22;
     } else if (kKind == 4.0) { kCy = kO.y - kSz.y * 0.5; kRoll = 2.0; if (kCell.y > 0.5) kO = vec2(0.0); }
     else if (kLobby) { kO.y = 2.44; kCy = -0.12; }
-    else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kBack || kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, kBack ? ${f2(BACK.h / 2)} : 1.18); kCy = kO.y + kStep - kSz.y * 0.5; kNxy = vec2(1.0); kSet = kBack ? 0.14 : 0.35; }
+    else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kBack || kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, kBack ? ${f2(BACK.h / 2)} : 1.18); kCy = kO.y + kStep - kSz.y * 0.5; kNxy = vec2(1.0); kSet = kBack ? 0.14 : 0.35;
+      if (kCut > 1.5 && kCut < 2.5 && !kBack) { kGate = true; kO = min(vec2(${f2(GATE.half)}, ${f2(GATE.tall)}), vec2(kSz.x * 0.5 - ${f2(GATE.side)}, (kSz.y - kStep - ${f2(GATE.over)}) * 0.5)); kO.y = max(kO.y, ${f2(GATE.low)}); kCy = kO.y + kStep - kSz.y * 0.5; kSet = ${f2(GATE.set)}; } }
     vec2 kQ = kP - vec2(0.0, kCy);
     // brick likes an arch: the upper half of the opening, and what is over it, bends down to the sides
     float kArch = kKind == 0.0 && vFa.y < 0.5 && kLedge > 0.5 && vFw.w < 0.9 && kDoor < 0.5 && fract(kSeed * 5.3) < ${f2(ARCH.share)} ? ${f2(ARCH.rise)} : 0.0;
     if (kArch > 0.0) { float x = kQ.x / max(kO.x, 0.1); kQ.y += kArch * min(x * x, 1.7) * smoothstep(-0.3, 0.3, kQ.y); }
+    if (kGate) { float x = min(abs(kQ.x) / kO.x, 1.0); kQ.y += ${f2(GATE.rise)} * (1.0 - sqrt(1.0 - x * x * 0.96)) * smoothstep(-0.2, 0.4, kQ.y); }
     float kPx = 2.0 * min(kO.x / kFw.x, kO.y / kFw.y);                     // the window's size on screen, pixels
     float kNear = kO.x < 0.01 ? 0.0 : smoothstep(${f2(FACADE_FAR_PX)}, ${f2(FACADE_FAR_PX * 2.5)}, kPx * (kKind == 1.0 ? 0.6 : 1.0));
     float kShare = min(1.0, 2.0 * kO.x / kSz.x) * min(1.0, 2.0 * kO.y / kSz.y) * step(kRoll, 0.5);
@@ -971,6 +979,10 @@ const FRAG_COLOR = `
         if (vFw.w > 0.9) kC = mix(kC, kTrim, fBox(kQ, kO + 0.09, kFw) * (1.0 - sill));       // a painted surround
       }
       if (vFa.y > 5.5 && kShop < 0.5 && kRoll < 0.5 && kEdge.x < 0.2 && kEdge.y < 0.25) { float fr = fBox(kQ, kO + 0.15, kFw); kC = mix(kC, vec3(0.60, 0.57, 0.50) * (0.88 + 0.16 * kStr), fr); kRough = mix(kRough, 0.8, fr); kBump *= 1.0 - fr; }      // tiles stop at a frame of limestone
+      if (kGate && kEdge.x < ${f2(GATE.band)} && kEdge.y < 0.34) {               // the band of stone round a street door, and its key
+        float band = fBox(kQ + vec2(0.0, 0.5), kO + vec2(${f2(GATE.band)}, 0.5 + ${f2(GATE.band)}), kFw), rim = fBox(kQ + vec2(0.0, 0.5), kO + vec2(${f2(GATE.band - 0.05)}, ${f2(0.5 + GATE.band - 0.05)}), kFw), key = fBox(vec2(kQ.x * (1.0 - 0.5 * (kQ.y - kO.y)), kQ.y - kO.y - 0.16), vec2(0.15, 0.18), kFw), kr = fBox(vec2(kQ.x * (1.0 - 0.5 * (kQ.y - kO.y)), kQ.y - kO.y - 0.16), vec2(0.185, 0.21), kFw);
+        vec3 stone = mix(vFc.rgb, vec3(0.62, 0.58, 0.50), 0.7) * (0.9 + 0.14 * kWea); kC = mix(kC, stone * (0.8 + 0.2 * rim), band); kC = mix(kC, stone * mix(0.6, 1.06, key), kr); kBump *= 1.0 - max(band, kr); kRough = mix(kRough, 0.8, max(band, kr));
+      }
       float open_ = fBox(kQ, kO, kFw);
       if (kShutR > 0.5 && kEdge.x < kO.x + 0.15 && abs(kQ.y) < kO.y + 0.12 + 0.5 * kFw.y) {
         float lw = kO.x * 0.48, x = kClosed > 0.5 ? abs(kQ.x) - kO.x * 0.5 : abs(kQ.x) - kO.x - lw - 0.03; lw = kClosed > 0.5 ? kO.x * 0.49 : lw;
@@ -999,6 +1011,16 @@ const FRAG_COLOR = `
             frame = kR2 < 0.25 ? vec3(0.16, 0.02, 0.02) : kR2 < 0.5 ? vec3(0.02, 0.05, 0.09) : kR2 < 0.75 ? vec3(0.02, 0.07, 0.045) : vec3(0.13, 0.065, 0.03);
             vec2 pn = vec2(kO.x > 0.7 ? abs(q.x) - 0.42 : q.x, q.y - 0.25); bars = 1.0 - fBox(pn, vec2(kO.x > 0.7 ? 0.26 : 0.28, 0.62), kFw);
             frame *= 1.0 - 0.5 * (fBox(vec2(pn.x, q.y + 0.78), vec2(0.28, 0.24), kFw) - fBox(vec2(pn.x, q.y + 0.78), vec2(0.25, 0.21), kFw));
+            if (kGate) {                                                   // two leaves with three panels each, glass with bars like a fan over them
+              float leafy = kO.y * 2.0 - ${f2(GATE.fan)}, up = q.y + kO.y, w = kO.x * 0.5, x = abs(q.x) - w, a = atan(q.x, max(up - leafy, 0.01)); vec2 pw = vec2(w - 0.13, 0.0);
+              frame = kR2 < 0.3 ? vec3(0.10, 0.045, 0.018) : kR2 < 0.5 ? vec3(0.018, 0.05, 0.032) : kR2 < 0.68 ? vec3(0.02, 0.045, 0.085) : kR2 < 0.85 ? vec3(0.17, 0.085, 0.035) : vec3(0.13, 0.016, 0.016);
+              if (up > leafy) { vec2 f = vec2(q.x, up - leafy); float r = length(f * vec2(0.62, 1.0)); bars = max(clamp(0.5 - (f.y - 0.06) / kFw.y, 0.0, 1.0), max(1.0 - fBox(q, kO - 0.06, kFw), max(clamp(0.5 - (abs(fract(a / 0.52 + 0.5) - 0.5) * 0.52 * length(f) - 0.013) / kFw.x, 0.0, 1.0) * step(0.2, r), clamp(0.5 - (abs(r - 0.2) - 0.014) / kFw.x, 0.0, 1.0)))); }
+              else {
+                bars = 1.0; vec2 lo = vec2(x, up - 0.42), mi = vec2(x, up - 0.5 * (0.78 + leafy) + 0.06), z = up < 0.75 ? lo : mi, h = vec2(w - 0.13, up < 0.75 ? 0.24 : 0.5 * (leafy - 0.78) - 0.12); float pan = fBox(z, h, kFw), in2 = fBox(z, h - 0.035, kFw), mid = fBox(z, h - 0.1, kFw);
+                frame *= (1.0 - 0.5 * (pan - in2)) * (1.0 + 0.3 * (in2 - mid)) * (0.9 + 0.2 * kWea); frame *= 1.0 - 0.75 * clamp(0.5 - (abs(q.x) - 0.008) / kFw.x, 0.0, 1.0) * min(1.0, 0.016 / kFw.x);
+                frame = mix(frame, vec3(0.62, 0.45, 0.16), fBox(vec2(abs(q.x) - 0.1, up - 1.08), vec2(0.028, 0.075), kFw));
+              }
+            }
             if (kBack && vFw.w <= 0.9) {                                   // the back of anything but a home: sheet steel, now and then a pane with wire in it, a kick plate, a lever
               float s = kSeed < 0.5 ? -1.0 : 1.0; bars = kR1 < 0.4 ? 1.0 - fBox(q - vec2(-0.12 * s, 0.5), vec2(0.11, 0.24), kFw) : 1.0;
               frame = (kR2 < 0.35 ? vec3(0.17, 0.18, 0.185) : kR2 < 0.55 ? vec3(0.075, 0.115, 0.10) : kR2 < 0.75 ? vec3(0.17, 0.055, 0.04) : kR2 < 0.9 ? vec3(0.07, 0.10, 0.15) : vec3(0.36, 0.34, 0.29)) * (0.88 + 0.24 * kWea);
@@ -1043,7 +1065,7 @@ const FRAG_COLOR = `
     } else { kCol = mix(kCol, vec3(0.05), kShare); kGlow = kFarGlow; kGlass = kShare; }
     // the lamp beside a front door, and after dark its light on the wall round it
     if (kGround && kKind == 0.0 && vFa.w < 252.5 && kM.y < 5.4) {
-      vec2 q = vec2(kM.x - (vFa.w + 0.5) * kSz.x, kM.y - ${f2(PORCH.up)} - kStep); q.x -= (kSeed < 0.5 ? -1.0 : 1.0) * ((kBack || kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85) + ${f2(PORCH.off)});
+      vec2 q = vec2(kM.x - (vFa.w + 0.5) * kSz.x, kM.y - ${f2(PORCH.up)} - kStep); q.x -= (kSeed < 0.5 ? -1.0 : 1.0) * (kCut > 1.5 && kCut < 2.5 && !kBack ? min(${f2(GATE.half)}, kSz.x * 0.5 - ${f2(GATE.side)}) + ${f2(GATE.band + 0.16)} : (kBack || kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85) + ${f2(PORCH.off)});
       float d = dot(q, q);
       if (d < (uGlow > 0.01 ? ${f2(PORCH.reach * PORCH.reach)} : 0.05)) {        // (by day only the lamp itself)
         d = sqrt(d);
