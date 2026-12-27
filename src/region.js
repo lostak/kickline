@@ -3,6 +3,7 @@
 // map data says its color keeps it. Used by facade.js (walls), trim.js (what hangs on them) and render.js.
 //   dry      stucco in light colors: US Southwest, Mexico, the Middle East, North Africa, Australia
 //   med      Mediterranean Europe: painted plaster, tall windows with shutters, iron balconies, tiled roofs
+//   luso     Portugal: as med, and half the fronts are covered in glazed tiles with a pattern
 //   euro     the rest of mainland Europe: cream stone and plaster, casement windows, zinc roofs with dormers
 //   oldbrick Britain, Ireland, the Low Countries, north Germany, Denmark: brick, small-paned white windows, chimneys
 //   brick    US Northeast and Midwest: red and brown brick, fire escapes, air conditioners in the windows
@@ -10,6 +11,7 @@
 //   tropic   Latin America, Africa, South Asia: plaster in strong and faded colors, balconies
 //   mixed    anywhere else; city: the app's own town
 const BOXES = [
+  ['luso', 36.9, 42.2, -9.6, -6.6],
   ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
   ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
   ['brick', 38, 48, -95, -66],
@@ -108,12 +110,15 @@ export const BUILT = {
     walls: { house: [['stucco', 0.92], ['brick', 1]], mid: [['stucco', 0.75], ['concrete', 1]], work: [['concrete', 0.6], ['stucco', 1]] },
     rows: { house: ['pair', 'shutters', 'sliding'], mid: ['sliding', 'pair', 'sliding', 'shutters'] } },
 };
+// Portugal builds as its neighbours do, but tiles its fronts
+CLIMATE_PALETTES.luso = CLIMATE_PALETTES.med;
+BUILT.luso = { ...BUILT.med, ac: 'wall', walls: { house: [['tile', 0.3], ['stucco', 0.94], ['stone', 1]], mid: [['tile', 0.5], ['stucco', 0.94], ['stone', 1]], work: [['stone', 0.7], ['stucco', 1]] } };
 export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
 
 // How tall a building is when the map only gives its outline: storeys by the region and the size of its footprint
 // (fewer than 140 m2, fewer than 700, more), so a street in Bali isn't as tall as one in Barcelona and no street is all one height.
 const STOREYS = {
-  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], euro: [[2, 3], [4, 6], [4, 6]], oldbrick: [[2, 3], [2, 4], [3, 5]],
+  dry: [[1, 2], [1, 3], [2, 4]], med: [[3, 5], [4, 6], [4, 7]], luso: [[2, 4], [3, 5], [4, 6]], euro: [[2, 3], [4, 6], [4, 6]], oldbrick: [[2, 3], [2, 4], [3, 5]],
   brick: [[2, 3], [3, 5], [3, 6]], asia: [[2, 3], [3, 6], [3, 8]], tropic: [[1, 2], [1, 3], [2, 5]], mixed: [[1, 2], [2, 4], [2, 4]],
 };
 export function guessHeight(building, area, id, climate = 'mixed') {
