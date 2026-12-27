@@ -238,3 +238,11 @@ test('Low\'s windows give back the sky: a tenth of it seen straight on, no wall 
   assert.ok(0.10 + 0.9 * flat < 0.4, 'most of a pane is behind its reveal there'); [0.72, 0.86, 1.05].forEach((c, i) => assert.ok(Math.abs(tower[i] - c * 0.3) < 1e-9));
   assert.match(s, /kHang \*= kSheer \? 0\.0 : 1\.0 - smoothstep\(0\.10, 0\.30, max\(kFw\.x, kFw\.y\)\)/);
 });
+
+test('Low has goods and people in its shops too, from a few steps away; what draws them is there for both', async () => {
+  const s = (await import('node:fs')).readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), a = s.indexOf('vec3 fRoom('), end = s.indexOf('#endif', a), stock = s.indexOf('vec4 fStock(');
+  assert.ok(end > a && stock > end && !/#if|#else|#endif/.test(s.slice(stock, s.indexOf('const FRAG_COLOR'))), 'left out of one of them');
+  const [low, high] = [...s.matchAll(/const float kFrom = ([\d.]+);/g)].map((m) => +m[1]); assert.ok(low > high && low >= 40 && low <= 60);
+  // (points to a meter: at 48, on a phone 900 points high with the usual lens, that is 13 m and nearer)
+  const far = 900 / 2 / Math.tan(36 * Math.PI / 180) / low; assert.ok(far > 10 && far < 16, `${far}`);
+});

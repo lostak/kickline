@@ -637,6 +637,7 @@ vec3 fRoom(vec2 q, vec2 s, vec2 room, float deep, float seed, float shop) {
   }
   return c * (1.0 - 0.5 * d / deep);
 }
+#endif
 // What a shop has in its window and who is in it, over the room c: flat shapes standing at their own depths, so they move
 // against each other as you go by. p: metres across the bay and up from the floor there; w: a pixel. sells: shops.js STOCK
 float fDisc(vec2 p, vec2 r, vec2 w) { float l = length(p / r); return clamp(0.5 - (l - 1.0) * min(r.x, r.y) / w.x, 0.0, 1.0); }
@@ -788,7 +789,6 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
   }
   return vec4(c, min(1.0, 12.0 * dot(abs(c - was), vec3(1.0))));     // a: standing in the window, in the daylight
 }
-#endif
 `;
 const FRAG_COLOR = `
   vec2 kSz = vFb.xy, kM = vFuv * kSz, kFw = max(fwidth(kM), vec2(1e-4)), kCell = floor(vFuv), kP = (vFuv - kCell - 0.5) * kSz;
@@ -956,10 +956,13 @@ const FRAG_COLOR = `
           vec2 rq = q + vec2(kP.x - kQ.x, kCy); if (kDoor > 0.5) rq.x = q.x;
           vec3 room = vec3(0.46, 0.42, 0.36); float kIndoors = kShop > 0.5 || kLobby ? 1.0 : smoothstep(16.0, 24.0, kPx); if (kIndoors * seen * (1.0 - bars) > 0.0) room = mix(room, fRoom(clamp(rq, -kSz * 0.5, kSz * 0.5) + vec2(kLobby ? (kCell.x - vFa.w) * kSz.x : 0.0, 0.0), kS, vec2(kLobby ? 1e4 : kSz.x * 0.5, kSz.y * 0.5), kShop > 0.5 ? 5.0 : kLobby ? 7.0 : 3.6, kLobby ? kSeed : kR1, kLobby ? 3.0 : kShop * (kSells > 0.5 && kSells < 3.5 || kSells > 7.5 ? 2.0 : 1.0)), kIndoors);
           float kDay = 0.17;
-          #ifndef FACADE_LITE
-          // (near enough to make them out)
-          if (kShop > 0.5 && kPx > 26.0 && seen * (1.0 - bars) > 0.0) { vec4 st = fStock(room, rq + vec2(0.0, kSz.y * 0.5), kS, kSz.x * 0.5, kR1, kSells, kFw); float k = smoothstep(26.0, 60.0, kPx); room = mix(room, st.rgb, k); kDay = 0.17 + 0.34 * st.a * k; }
+          #ifdef FACADE_LITE
+          const float kFrom = 48.0;
+          #else
+          const float kFrom = 26.0;
           #endif
+          // (near enough to make them out; on Low that is a few steps away)
+          if (kShop > 0.5 && kPx > kFrom && seen * (1.0 - bars) > 0.0) { vec4 st = fStock(room, rq + vec2(0.0, kSz.y * 0.5), kS, kSz.x * 0.5, kR1, kSells, kFw); float k = smoothstep(kFrom, kFrom * 2.3, kPx); room = mix(room, st.rgb, k); kDay = 0.17 + 0.34 * st.a * k; }
           in3 = room * (kShop > 0.5 ? kDay : kLobby ? 0.3 : 0.075); em = room * kWarm * kLit * uGlow * (kShop > 0.5 ? 0.85 : 1.15) + kShop * room * 0.045; gl = 1.0;
           if (kShop < 0.5 && kDoor < 0.5 && !kLobby) {                     // blinds part way down, or curtains drawn back
             vec2 b = q + kS * 0.07; float cover = 0.0; vec3 cl = mix(vec3(0.78, 0.74, 0.65), vec3(0.62, 0.64, 0.66), step(0.5, kR1));
