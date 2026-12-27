@@ -820,14 +820,29 @@ const FRAG_COLOR = `
   float kSeed = vFc.a, kKind = floor(vFa.x), kLedge = fract(vFa.x) * 2.0, kFlags = vFa.z + 0.5;
   bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = mod(floor(kFlags / 16.0), 2.0) >= 1.0, kLow = mod(floor(kFlags / 32.0), 2.0) >= 1.0; float kStep = mod(floor(kFlags / 8.0), 2.0) >= 1.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
   float kCut = floor(kFlags / ${f2(CUT.bit)}), kQuoin = 0.0;
+  #ifdef FACADE_LITE
+  vec4 kT = vec4(0.502, 0.502, 0.502, vFa.y > 5.5 ? 0.3 : 0.95); float kPt = max(kFw.x, kFw.y);
+  if (kCut > 0.5 || vFa.y > 0.5 && vFa.y < 1.5) { if (kPt < 0.12) kT = textureLod(uWallTex, vec3(kM * 0.5, 1.0), log2(max(kPt * 128.0, 1.0))); }      // (plaster and smooth stone have no lines a slanted look could blur: one plain read does, from far off none)
+  else if (vFa.y < 5.5) kT = texture(uWallTex, vec3(kM * 0.5, vFa.y));
+  if (kCut > 0.5) {                                                        // cut stone, its joints alone
+    bool deep = kCut > 1.5 && kCut < 2.5; float h = deep ? ${f2(CUT.deep)} : ${f2(CUT.course)}, g = deep ? ${f2(CUT.groove)} : ${CUT.joint.toFixed(4)};
+    if (kFw.y < h * 0.7) {
+      float v = kM.y / h, r = floor(v), d = (0.5 - abs(v - r - 0.5)) * h, on = 1.0, ln = min(1.0, 2.0 * g / kFw.y) * clamp(1.0 + (g - d) / kFw.y, 0.0, 1.0);
+      if (!deep && kFw.x < 0.3) {
+        float odd = mod(r, 2.0), x = kM.x / ${f2(CUT.block)} + 0.5 * odd, e = (0.5 - abs(fract(x) - 0.5)) * ${f2(CUT.block)};
+        if (kCut > 2.5) { float w = mix(${f2(CUT.reach[0])}, ${f2(CUT.reach[1])}, odd), m = min(kM.x, vFb.z * kSz.x - kM.x); on = kQuoin = clamp((w - m) / kFw.x + 0.5, 0.0, 1.0); e = abs(m - w); }
+        ln = max(ln, min(1.0, 2.0 * g / kFw.x) * clamp(1.0 + (g - e) / kFw.x, 0.0, 1.0));
+      }
+      kT.r *= 1.0 - (deep ? 0.6 : 0.42 * on) * ln;
+    } else if (deep) kT.r *= ${f2(1 - 0.6 * 2 * 0.02 / 0.42)};
+  }
+  #else
   vec4 kT = texture(uWallTex, vec3(kM * 0.5, kCut > 0.5 ? 1.0 : min(vFa.y, 5.0))); if (vFa.y > 5.5) kT = vec4(0.502, 0.502, 0.502, 0.3);
-  #ifndef FACADE_LITE
   { float px = max(kFw.x, kFw.y), k = 1.0 - smoothstep(${GRAIN.seen[0]}, ${GRAIN.seen[1]}, px);
     if (k > 0.0 && (vFa.y < 1.5 || (vFa.y > 2.5 && vFa.y < 4.5))) {
       vec4 g = textureLod(uWallTex, vec3(kM.yx * vec2(${f2(GRAIN.at)}, -${f2(GRAIN.at)}), 1.0), log2(max(px * ${f2(GRAIN.at * 256)}, 1.0))); k *= vFa.y > 0.5 && vFa.y < 1.5 ? 1.0 : 0.6;
       kT.r *= 1.0 + (g.r * 1.992 - 1.0) * ${f2(GRAIN.tone)} * k; kT.gb += (g.gb - 0.502) * ${f2(GRAIN.deep)} * k;
     } }
-  #endif
   if (kCut > 0.5) {                                                        // cut stone (CUT): its courses, and the joints between them
     bool deep = kCut > 1.5 && kCut < 2.5; float h = deep ? kSz.y / floor(kSz.y / ${f2(CUT.deep)} + 0.5) : ${f2(CUT.course)}, r = floor(kM.y / h), y = kM.y - (r + 0.5) * h, d = 0.5 * h - abs(y), g = deep ? ${f2(CUT.groove)} : ${CUT.joint.toFixed(4)}, on = 1.0, odd = mod(r, 2.0);
     float ln = mix(clamp((g - d) / kFw.y + 0.5, 0.0, 1.0) + clamp((g + d) / kFw.y + 0.5, 0.0, 1.0) - 1.0, 2.0 * g / h, smoothstep(0.35, 0.7, kFw.y / h));
@@ -839,6 +854,7 @@ const FRAG_COLOR = `
       kT.r *= 1.0 + on * (0.09 * t * see - 0.42 * ln);
     }
   }
+  #endif
   // the wall: its material, uneven weathering, rain streaks, splash and grime at the foot
   #ifdef FACADE_LITE
   float kWea = 0.5, kStr = fN(vec2(kM.x * 1.9, kM.y * 0.14) + kSeed * 57.0);
