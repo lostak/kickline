@@ -71,11 +71,13 @@ export function pathPieces(paths) {
   return out;
 }
 
+// a bike path's own color, by localpave.js paveOf: red asphalt in Holland, red pavers in Berlin
+export const BIKEWAY = { tegels: [0.27, 0.115, 0.095], berlin: [0.30, 0.17, 0.14], '': [0.25, 0.25, 0.26] };
 // Ribbons following the ground: { pos, col, idx }, three points across so they bend with a side slope.
-export function pathMesh(paths, y) {
+export function pathMesh(paths, y, pave = null) {
   const pos = [], col = [], idx = [];
   for (const w of paths) {
-    const n = w.pts.length, base = pos.length / 3, c = w.soft ? [0.43, 0.36, 0.265] : w.bike ? [0.25, 0.25, 0.26] : [0.47, 0.455, 0.43], lift = PATH_LIFT + (w.soft ? 0 : w.bike ? 0.004 : 0.008);
+    const n = w.pts.length, base = pos.length / 3, c = w.soft ? [0.43, 0.36, 0.265] : w.bike ? BIKEWAY[pave] || BIKEWAY[''] : [0.47, 0.455, 0.43], lift = PATH_LIFT + (w.soft ? 0 : w.bike ? 0.004 : 0.008);
     w.pts.forEach((p, i) => {
       const a = w.pts[Math.max(0, i - 1)], b = w.pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, e0 = Math.hypot(p.x - a.x, p.z - a.z) || 1;
       const cos = i && i < n - 1 ? Math.max(0.5, Math.abs(((p.x - a.x) * dx + (p.z - a.z) * dz) / (e0 * l))) : 1, k = w.hw / cos;

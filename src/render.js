@@ -949,7 +949,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -973,7 +973,7 @@ export class Scene3D {
       // the small things on the sidewalks go up a share a frame once you are in (raiseTown): no wait for them
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
       this.buildStreetBits(level.geo);
-      if (level.geo.surround) this.buildPaths(level.geo.surround.paths);
+      if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) this.lieOfLand(level.geo.surround); if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
       this.buildEdge();
@@ -1399,7 +1399,7 @@ export class Scene3D {
     }
     this.lieOfLand(S);
     this.buildSurround(S);
-    if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths); this.parkTrees(S.paths); }
+    if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths, this.paveKind); this.parkTrees(S.paths); }
     lampAll(this.L);
     this.applySettings(this.settings);
   }
@@ -2335,9 +2335,9 @@ export class Scene3D {
   }
 
   // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
-  buildPaths(paths) {
+  buildPaths(paths, pave = null) {
     if (!paths || !paths.length) return;
-    const w = this.world, { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (w.base ? w.base(x, z) : 0));
+    const w = this.world, { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (w.base ? w.base(x, z) : 0), pave);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     mat.onBeforeCompile = (sh) => {

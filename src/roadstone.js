@@ -87,7 +87,7 @@ vec3 kRoadway(float kind, vec2 q, vec2 p) {
     return c * (1.0 - 0.62 * j);
   }
   if (kind < 2.5) {
-    vec2 s = vec2(${f(STONE.sett[0])}, ${f(STONE.sett[1])}); float see = 1.0 - smoothstep(0.3, 0.85, px / s.y); vec3 all = mix(vec3(${G[0]}), vec3(${G[1]}), 0.26) * (0.70 + 0.20 * kN(p * 1.3)) * wear * (1.0 + 0.10 * track); if (see <= 0.0) return all;      // (far off, no stone is wider than a pixel)
+    vec2 s = vec2(${f(STONE.sett[0])}, ${f(STONE.sett[1])}); float see = 1.0 - smoothstep(0.3, 0.85, px / s.y); vec3 all = mix(vec3(${G[0]}), vec3(${G[1]}), 0.26) * (0.79 + 0.20 * kN(p * 1.3)) * wear * (1.0 + 0.10 * track); if (see <= 0.0) return all;      // (far off, no stone is wider than a pixel)
     vec2 g = q / s; float r = floor(g.y); g.x += 0.5 * mod(r, 2.0) + 0.22 * kH(vec2(r, 4.0)); vec2 i = vec2(floor(g.x), r), e = fract(g) - 0.5; float n = kH(i + 5.0), m = kH(i + 9.0);
     // a worn top, lighter where it stands highest, round toward the sand between
     vec2 d = (0.5 - abs(e)) * s; float edge = min(d.x, d.y), top = smoothstep(0.004, 0.042, edge) * (1.0 - 0.10 * dot(e, e) * 4.0), joint = (1.0 - smoothstep(0.003 - px * 0.5, 0.010 + px * 0.5, edge)) * 0.8;
@@ -95,12 +95,12 @@ vec3 kRoadway(float kind, vec2 q, vec2 p) {
     return mix(all, mix(a, sand, joint) * wear * (1.0 + 0.10 * track), see);
   }
   // a herringbone of blocks, two to one, laid askew to the street
-  float b = ${f(STONE.brick)}, see = 1.0 - smoothstep(0.3, 0.85, px / b); vec3 all = (kind < 3.5 ? vec3(0.205, 0.121, 0.098) : vec3(0.335, 0.328, 0.312)) * wear * (1.0 - 0.06 * track); if (see <= 0.0) return all * (1.0 - 0.0033 / px);
+  float b = ${f(STONE.brick)}, see = 1.0 - smoothstep(0.3, 0.85, px / b); vec3 mean = kind < 3.5 ? vec3(0.97, 1.06, 1.10) : vec3(0.94, 0.95, 0.96), all = (kind < 3.5 ? vec3(0.205, 0.121, 0.098) : vec3(0.335, 0.328, 0.312)) * wear * (1.0 - 0.06 * track); if (see <= 0.0) return all * mean * 0.96;      // (far off: the mean of all bricks)
   vec2 g = vec2(q.x + q.y, q.y - q.x) * 0.70711 / b, i = floor(g), e = fract(g); float m = mod(i.x - i.y, 4.0), edge;
   if (m < 0.5) edge = min(e.x, min(e.y, 1.0 - e.y)); else if (m < 1.5) { edge = min(1.0 - e.x, min(e.y, 1.0 - e.y)); i.x -= 1.0; }
   else if (m < 2.5) { edge = min(1.0 - e.y, min(e.x, 1.0 - e.x)); i.y -= 1.0; } else edge = min(e.y, min(e.x, 1.0 - e.x));
   float n = kH(i + 5.0), k = kH(i + 13.0), joint = clamp((0.003 - edge * b) / px + 0.5, 0.0, 1.0) * min(1.0, 0.006 / px);
   vec3 a = kind < 3.5 ? (k < 0.35 ? vec3(0.71, 0.81, 0.94) : k > 0.7 ? vec3(1.24, 1.42, 1.39) : vec3(1.0)) : k > 0.6 ? vec3(0.85, 0.87, 0.90) : vec3(1.0);
-  return all * mix(vec3(1.0), a * (0.86 + 0.28 * n), see) * (1.0 - 0.55 * joint);
+  return all * mix(mean, a * (0.86 + 0.28 * n), see) * (1.0 - 0.55 * joint);
 }
 `; };
