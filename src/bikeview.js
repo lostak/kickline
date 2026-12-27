@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { FIT, RIDES } from './cyclists.js';
 import { soft } from './trafficview.js';
+import { CLEAR } from './peopleview.js';
 
 export const BIKE_LAMP = { front: [0.47, 0.8], rear: [-0.5, 0.72], size: [0.34, 0.26] };      // [ahead of its middle, up]; how big their glow is after dark, m
 
@@ -70,7 +71,7 @@ void turning(inout vec3 q, inout vec3 m) {
 `;
 export class BikeView {
   constructor({ fine = true, max = RIDES.most } = {}) {
-    const g = bikeGeometry(fine); this.max = max; this.turn = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2); this.turn.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aTurn', this.turn);
+    this.max = max;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.1 });
     mat.onBeforeCompile = (sh) => {
       // (three gives an instance's color to `vColor`; here only the painted parts take it)
@@ -79,21 +80,22 @@ export class BikeView {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBike;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vBike;');
     };
     mat.customProgramCacheKey = () => 'bikes';
-    this.mesh = new THREE.InstancedMesh(g, mat, max); this.mesh.name = 'bikes'; this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.count = 0; this.mesh.visible = false; this.ready = false;
+    // the ones near you (`near`, not on Low) and the others, which have fewer faces
+    const make = (g) => { const turn = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2), mesh = new THREE.InstancedMesh(g, mat, max); turn.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aTurn', turn); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.name = 'bikes'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.count = 0; mesh.visible = false; for (let i = 0; i < max; i++) mesh.setColorAt(i, new THREE.Color()); return { mesh, turn, names: [], n: 0 }; };
+    this.sets = fine ? [make(bikeGeometry(true)), make(bikeGeometry(false))] : [make(bikeGeometry(false))]; this.ready = false; this.m = new THREE.Matrix4(); this.c = new THREE.Color();
     const L = this.lamps = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: soft((x, y) => Math.max(0, 1 - Math.hypot(x, y)) ** 2 * 1.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false }), max * 2);
-    L.frustumCulled = false; L.visible = false; L.renderOrder = 6; L.name = 'bikeLamps'; L.count = 0; L.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < max * 2; i++) L.setColorAt(i, new THREE.Color()); this.meshes = [this.mesh, L];
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.names = []; for (let i = 0; i < max; i++) this.mesh.setColorAt(i, this.c);
+    L.frustumCulled = false; L.visible = false; L.renderOrder = 6; L.name = 'bikeLamps'; L.count = 0; L.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < max * 2; i++) L.setColorAt(i, new THREE.Color()); this.meshes = [...this.sets.map((o) => o.mesh), L];
   }
-  /** riding: from cyclists.js mounted(); night: 0 by day .. 1 after dark */
-  update(riding, night = 0) {
-    const n = Math.min(this.max, riding.length), { m, mesh, lamps } = this, lit = night > 0.02 ? n : 0;
+  /** riding: from cyclists.js mounted(); night: 0 by day .. 1 after dark; eye: where it is seen from */
+  update(riding, night = 0, eye = null) {
+    const n = Math.min(this.max, riding.length), { m, lamps, sets } = this, near = sets[0], rest = sets[sets.length - 1], lit = night > 0.02 ? n : 0; for (const o of sets) o.n = 0;
     for (let i = 0; i < n; i++) {
       const w = riding[i], s = w.scale * w.grow, u = w.rise, h = Math.sqrt(1 - u * u);
-      m.set(w.dz * s, -w.dx * u * s, w.dx * h * s, w.x, 0, h * s, u * s, w.y, -w.dx * s, -w.dz * u * s, w.dz * h * s, w.z, 0, 0, 0, 1); mesh.setMatrixAt(i, m); this.turn.setXY(i, w.phase, w.wheel);
+      m.set(w.dz * s, -w.dx * u * s, w.dx * h * s, w.x, 0, h * s, u * s, w.y, -w.dx * s, -w.dz * u * s, w.dz * h * s, w.z, 0, 0, 0, 1); const o = eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 > CLEAR * CLEAR ? rest : near, j = o.n++; o.mesh.setMatrixAt(j, m); o.turn.setXY(j, w.phase, w.wheel);
+      if (o.names[j] !== w.colour) { o.names[j] = w.colour; o.mesh.setColorAt(j, this.c.setStyle(w.colour)); o.mesh.instanceColor.needsUpdate = true; }
       if (lit) for (const [k, [z, y], g] of [[0, BIKE_LAMP.front, 0.025], [1, BIKE_LAMP.rear, -0.045]]) { const e = m.elements, q = BIKE_LAMP.size[k] * w.grow, zz = z + g, o = (i * 2 + k) * 16, A = lamps.instanceMatrix.array; A.fill(0, o, o + 16); A[o] = w.dz * q; A[o + 2] = -w.dx * q; A[o + 5] = q; A[o + 8] = w.dx; A[o + 10] = w.dz; A[o + 15] = 1; for (let j = 0; j < 3; j++) A[o + 12 + j] = e[4 + j] * y + e[8 + j] * zz + e[12 + j]; lamps.setColorAt(i * 2 + k, k ? this.c.setRGB(0.85 * night, 0.06 * night, 0.03 * night) : this.c.setRGB(0.95 * night, 0.93 * night, 0.85 * night)); }
-      if (this.names[i] !== w.colour) { this.names[i] = w.colour; mesh.setColorAt(i, this.c.setStyle(w.colour)); mesh.instanceColor.needsUpdate = true; }
     }
     lamps.count = lit * 2; lamps.visible = this.ready && lit > 0; if (lit) lamps.instanceMatrix.needsUpdate = lamps.instanceColor.needsUpdate = true;
-    mesh.count = n; mesh.visible = this.ready && n > 0; if (n) mesh.instanceMatrix.needsUpdate = this.turn.needsUpdate = true;
+    for (const o of sets) { o.mesh.count = o.n; o.mesh.visible = this.ready && o.n > 0; if (o.n) o.mesh.instanceMatrix.needsUpdate = o.turn.needsUpdate = true; }
   }
 }

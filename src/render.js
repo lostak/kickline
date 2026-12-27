@@ -1976,7 +1976,7 @@ export class Scene3D {
   drawTraffic(cars, dt = 0) {
     const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
     if (!this.bikes) { if (!cars.length || !cars[cars.length - 1].bike) return; const v = this.bikes = new BikeView({ fine: tier(this.settings, 'street') !== 'low' }); lampAll(v.mesh); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); }
-    const P = this.realPlace, on = mounted(cars, dt, !!P && drivesLeft(P.lat, P.lon)); this.riding = this.bikes.ready ? on : []; this.bikes.update(on, night);
+    const P = this.realPlace, on = mounted(cars, dt, !!P && drivesLeft(P.lat, P.lon)); this.riding = this.bikes.ready ? on : []; this.bikes.update(on, night, this.camera.position);
   }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
