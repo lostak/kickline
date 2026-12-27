@@ -10,6 +10,7 @@ import { mixNow, pictureOf, tier } from './graphics.js';
 import { SQUARES, bankMesh, hasBank } from './shorebank.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
+import { BACK } from './backstreets.js';
 import { BikeView } from './bikeview.js';
 import { SCOOTER, MOPED } from './scooters.js';
 import { astride } from './moped.js';
@@ -2341,8 +2342,8 @@ export class Scene3D {
         const gl = gutter ? inCurb(gutter.left, along) : -99, gr = gutter ? inCurb(gutter.right, along) : -99;
         for (const sd of ACROSS) {
           gut.push(rd.hw + 100 * kind, gl, gr);
-          const x = p.x + nrm[i][0] * rd.hw * sd, z = p.z + nrm[i][1] * rd.hw * sd;
-          pos.push(x, yb(x, z) + lift, z); uv.push(sd * rd.hw, along);
+          const o = (rd.back ? rd.hw + BACK.strip : rd.hw) * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
+          pos.push(x, yb(x, z) + lift, z); uv.push(o, along);
         }
       });
       const corner = (k) => [pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], uv[k * 2], uv[k * 2 + 1], gut[k * 3], gut[k * 3 + 1], gut[k * 3 + 2]];
@@ -2360,6 +2361,7 @@ export class Scene3D {
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
       const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2, side = kerbs(t, rd.hw, geo.left), bikes = side.lanes;
       if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }); if (painted(kind)) paintBuses(geo, line, nrm, side, { js, clear, yb, mk });
+      if (rd.back && rd.back.lined && painted(kind)) for (const s of [-1, 1]) ribbonLine(mk.white, line, nrm, s * (rd.hw - BACK.line[0]), BACK.line[1], 0, yb, clear);
       if (!major || rd.hw < 3 || !painted(kind)) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';

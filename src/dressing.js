@@ -5,6 +5,7 @@
 // planters have edges that grind. Pure (tests/dressing.accuracy.test.js); dressview.js draws it.
 import { buildingLook, planWalls, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
 import { BLANK } from './shops.js';
+import { BACK } from './backstreets.js';
 import { LANE } from './people.js';
 import { polyFeature, turned, wedge } from './world.js';
 
@@ -97,7 +98,7 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     if (out.length >= max + (t === 'busstop' || t === 'shelter' ? 60 : 0) || clash(x, z, r + 0.25)) return false;
     // clear of walls, roads and the walking line at its corners and along its long sides
     const P = [...C, { x, z }, ...[[0, 1], [2, 3]].map(([a, b]) => ({ x: (C[a].x + C[b].x) / 2, z: (C[a].z + C[b].z) / 2 }))];
-    for (const p of P) { if (!ok(p.x, p.z)) return false; const e = near(p.x, p.z); if (e) { const c = e.d - e.r.hw; if (c < 0.1 || Math.abs(c - LANE) < CLEAR) return false; } }
+    for (const p of P) { if (!ok(p.x, p.z)) return false; const e = near(p.x, p.z); if (e) { const c = e.d - e.r.hw; if (c < 0.1 || Math.abs(c - (e.r.back ? BACK.foot : LANE)) < CLEAR) return false; } }
     for (const j of js) if (Math.hypot(j.x - x, j.z - z) < JUNCTION) return false;
     note(x, z, r); out.push(q); return true;
   };

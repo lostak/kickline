@@ -9,6 +9,7 @@
 import { makeBlocker } from './canopy.js';
 import { offset, track, at } from './drive.js';
 import { SIDEWALK_W } from './streets.js';
+import { BACK } from './backstreets.js';
 import { LAWN } from './treelawn.js';
 import { pathPieces } from './paths.js';
 import { THIGH, SHIN } from './body.js';
@@ -26,12 +27,12 @@ export function footNet(roads, { R = 200, blocked = () => false, paved = () => t
   const street = makeBlocker({ segs: (roads || []).flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.35 }))) });
   const paths = [];
   for (const r of roads || []) {
-    if (!r.walk) continue;
+    if (!r.walk && !r.back) continue;
     for (const side of [-1, 1]) {
-      if (!(side > 0 ? r.walk.right : r.walk.left)) continue;
-      const tr = track(offset(r.pts, side * (r.hw + LANE + (r.lawn && (side > 0 ? r.lawn.right : r.lawn.left) ? LAWN.walk : 0)))); let run = [], bare = 0, good = 0;
+      if (!r.back && !(side > 0 ? r.walk.right : r.walk.left)) continue;
+      const tr = track(offset(r.pts, side * (r.hw + (r.back ? BACK.foot : LANE) + (r.lawn && (side > 0 ? r.lawn.right : r.lawn.left) ? LAWN.walk : 0)))); let run = [], bare = 0, good = 0; const wide = r.back ? 0.28 : 0.55;
       const flush = () => { while (bare-- > 0) run.pop(); bare = 0; if (run.length * STEP >= MIN && good > run.length * 0.75) { const p = track(run); paths.push({ tr: p, hw: r.hw, ends: [[], []] }); } run = []; good = 0; };
-      for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && ![0, 0.55, -0.55].some((o) => blocked(p.x - p.dz * o, p.z + p.dx * o))) { if (paved(p.x, p.z)) { bare = 0; good++; } else if (!run.length) continue; else bare++; run.push({ x: p.x, z: p.z }); if (bare > 2) flush(); } else flush(); }
+      for (let s = 0; s <= tr.len; s += STEP) { const p = at(tr, s); if (Math.hypot(p.x, p.z) < R && !street(p.x, p.z) && ![0, wide, -wide].some((o) => blocked(p.x - p.dz * o, p.z + p.dx * o))) { if (r.back || paved(p.x, p.z)) { bare = 0; good++; } else if (!run.length) continue; else bare++; run.push({ x: p.x, z: p.z }); if (bare > 2) flush(); } else flush(); }
       flush();
     }
   }

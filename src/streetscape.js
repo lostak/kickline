@@ -1,6 +1,7 @@
 // Street furniture that the map rarely records but every real street has: junctions found from the
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
+import { BACK } from './backstreets.js';
 import { rowAt, scooterRow } from './scooters.js';
 import { STRIP, roomFor, stripOn, stripsAt } from './bikelanes.js';
 import { BUSLANE, busAt } from './buslanes.js';
@@ -286,7 +287,7 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } 
     const sides = major ? [-1, 1] : [one];
     for (const side of sides) {
       const walk = side < 0 ? r.walk && r.walk.left : r.walk && r.walk.right;
-      const off = r.hw + (walk ? SIDEWALK_W - 0.35 : 0.7);
+      const off = r.hw + (r.back ? BACK.pole : walk ? SIDEWALK_W - 0.35 : 0.7);
       const start = (side > 0 && major ? spacing / 2 : 0) + 6 + (hash((r.id || ri) + 7) % 10);
       for (let s = start; s < total - 3; s += spacing) {
         if (lamps.length >= max) return lamps;
