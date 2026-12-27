@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         smokes:
-          - boot load city sw shadows rows speck graphics locker realism facade
+          - boot load city sw shadows rows readable speck graphics locker realism facade
           - traffic street phone regrind tricks teleport build behind corners highwater lights
           - story globe
           - party mesh lobby portal clip appstart hilltown lines river birds

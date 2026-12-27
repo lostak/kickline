@@ -75,4 +75,19 @@ grep -o 'KLMEDIA.*' "$L" | sed 's/ @https.*//' | head -2
 grep -q 'KLMEDIA {"id":[1-9][0-9]*,"chunk":true,"end":true' "$L" || { echo "FAIL: saving to the gallery"; ok=0; }
 timeout 15 adb shell content query --uri content://media/external/images/media --projection _display_name:relative_path:_size:is_pending 2>/dev/null | tee /tmp/gallery.txt | grep selftest | head -2
 grep -qE '_display_name=kickline-selftest[^,]*, relative_path=Pictures/Kickline/, _size=[1-9][0-9]*, is_pending=0' /tmp/gallery.txt || { echo "FAIL: the picture is not in the gallery"; ok=0; }
+# the trick list and the controls, as the app shows them: every word whole (Bradley, Dec 27 2026: "Can't actually read
+# the tricks instructions"). The page opens them by itself 150, 165 and 180 s in; a picture of each is kept
+if [ "$NAME" = tutorial ]; then
+  for n in 1 2 3; do
+    for i in $(seq 1 40); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLREAD {.*}' > /tmp/read.txt; [ "$(wc -l < /tmp/read.txt)" -ge $n ] && break; sleep 3; done
+    timeout 20 adb exec-out screencap -p > "$S/$NAME-read$n.png" || true
+  done
+  cat /tmp/read.txt
+  python3 - /tmp/read.txt <<'PY' || { echo "FAIL: words cut in the trick list or the controls"; ok=0; }
+import json, sys
+R = [json.loads(l.split(' ', 1)[1]) for l in open(sys.argv[1])]
+good = len(R) >= 3 and all(r['texts'] > 40 and not r['cut'] and r['side'] <= 1 and r['top'] == 0 for r in R)
+sys.exit(0 if good else 1)
+PY
+fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

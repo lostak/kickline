@@ -173,8 +173,11 @@ body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 .modal{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.55);z-index:20;padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal))}
 .modal .glass{width:min(560px,100%);max-height:calc(90vh - var(--sat) - var(--sab));overflow:auto;padding:22px}
 .modal h2{font-size:28px;margin-bottom:10px}
-.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
-.keys kbd{font:700 13px "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.keys{font-size:15px}.keys>div{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}.keys>div>*{overflow-wrap:break-word;min-width:0}
+.keys kbd{justify-self:start;font:700 13px/1.35 "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+@media(max-width:560px){.keys>div{grid-template-columns:minmax(0,1fr)}}
+#help .glass>.row:last-child,#moves .glass>.row:last-child{position:sticky;bottom:-22px;margin:16px -22px -22px;padding:12px 22px 16px;background:#12152b;border-top:1px solid var(--line);z-index:1}
+@media(max-height:500px){#help .glass>.row:last-child,#moves .glass>.row:last-child{padding:6px 22px}}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .set{display:grid;grid-template-columns:1fr auto;gap:12px 16px;align-items:center}
 .set label{font-weight:600}.set small{display:block;color:var(--dim);font-weight:400;font-size:13px}
@@ -212,10 +215,13 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.6);z-index:15}
 #loading .glass{padding:24px;width:min(420px,92vw)}#loading h2{font-size:26px}#lStep{color:var(--dim);margin:8px 0 0;min-height:3em}
 #loading .bar{width:100%}
-#moveList h3{font-size:16px;margin:16px 0 6px;color:var(--lime)}#moveList table{width:100%;border-collapse:collapse;font-size:14px}
-#moveList td{padding:5px 4px;border-bottom:1px solid var(--line)}#moveList td.pts{text-align:right;color:var(--dim);white-space:nowrap}
-#moveList tr.got td:first-child{color:var(--lime)}#moveList tr.got td:first-child::before{content:'\2713\00a0'}#moveCount{margin:8px 0 0;color:var(--lime);font-weight:700}
-#moveList kbd{font:700 12px "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
+/* the trick list: the words wrap, never cut; rows of a group are all as tall as its tallest (src/moveview.js) */
+#moveList h3{font-size:16px;margin:18px 0 4px;color:var(--lime)}#moveCount{margin:8px 0 0;color:var(--lime);font-weight:700}
+.mvs{list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:1fr}.mvs li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-content:center;padding:8px 4px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.35}
+.mvs .nm b{font-weight:600;font-size:15px}.mvs .nm small{display:block;color:var(--dim);font-size:13px}.mvs .pts{grid-column:2;grid-row:1;text-align:right;color:var(--dim);white-space:nowrap}
+.mvs .how{grid-column:1/-1;grid-row:2;line-height:1.8;overflow-wrap:break-word}.mvs kbd{font:700 13px "Chakra Petch";background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.mvs li.got .nm b{color:var(--lime)}.mvs li.got .nm b::before{content:'\2713\00a0'}
+@media(min-width:561px){.mvs li{grid-template-columns:minmax(0,10fr) minmax(0,14fr) 48px;align-items:center}.mvs .how{grid-column:2;grid-row:1}.mvs .pts{grid-column:3}}
 @media(max-width:760px){
   #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:96vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #hNotes{display:none}
@@ -280,12 +286,13 @@ body.touch #tbtns [data-k=special],body.touch #tbtns [data-k=shove]{font-size:10
   body.touch #unlock.show{transform:none}
   body.touch #attrib{bottom:auto;top:calc(1px + var(--sat));left:50%;transform:translateX(-50%);font-size:9px;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
-/* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
+/* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): a name too long for its row is cut;
+   anything you have to READ (how to do a trick, goals, what a map is) wraps, and the rows beside it grow with it (Dec 27 2026) */
 #spotList .spot,#specialList .spot{min-height:58px;overflow:hidden;align-content:center}#spotList .spot h3,#spotList .spot p,#specialList .spot h3,#specialList .spot p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crew-list>div{height:44px;box-sizing:border-box;white-space:nowrap;overflow:hidden;flex:none}.crew-list>div .btn{min-height:0;height:30px;padding-top:0;padding-bottom:0}
 #boardBody li{height:40px;box-sizing:border-box;white-space:nowrap;overflow:hidden}
-#moveList table{table-layout:fixed}#moveList td{height:32px;padding-top:0;padding-bottom:0;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#moveList td:nth-child(2){width:128px}#moveList td.pts{width:64px}
-.goals li{height:1.5em;white-space:nowrap;overflow:hidden}.goals li>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.goals{grid-auto-rows:1fr}.goals li{min-height:1.5em}.goals li>span{overflow-wrap:break-word;min-width:0}
+.cts{display:grid;gap:8px;grid-auto-rows:1fr}#specialList .cts .spot p{white-space:normal}
 /* ---- The Locker (src/garage.js): full-bleed 3D room, HUD inside the safe area ---- */
 #locker{padding:0;display:block;background:#0b0d18;z-index:25}
 #gCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
@@ -496,7 +503,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 
 <div class="modal hide" id="moves"><div class="glass">
   <h2>Trick list</h2>
-  <p style="color:var(--dim);font-size:14px;margin:0">Hold the direction, then press the key. Points are the base value before spins, height, hold time and the combo multiplier.</p>
+  <p data-say="moves" style="color:var(--dim);font-size:14px;margin:0"></p>
   <p id="moveCount"></p>
   <div id="moveList"></div>
   <div class="row"><button class="btn go" data-close>Close</button></div>

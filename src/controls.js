@@ -18,6 +18,17 @@ export function touchInput(input) {
   return String(input).replace(TOKENS, (t) => DIAG[t] || TOUCH_NAME[t] || t);
 }
 
+// The same input in pieces, so the controls in it can be drawn as key caps: "S + J" is [S] " + " [J]
+export function inputParts(input, touch = false) {
+  const out = []; let at = 0; const text = String(input);
+  for (const m of text.matchAll(TOKENS)) {
+    if (m.index > at) out.push({ cap: false, text: text.slice(at, m.index) });
+    out.push({ cap: true, text: touch ? touchInput(m[0]) : m[0] }); at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ cap: false, text: text.slice(at) });
+  return out;
+}
+
 // The help dialog's control list on a keyboard...
 export const KEY_ROWS = [['W / ↑', 'Push'], ['S / ↓', 'Brake'], ['A D / ← →', 'Steer on the ground, spin in the air, balance on rails'], ['Space', 'Hold to crouch, release to ollie'], ['Space on a rail', 'Hop: you come down back on it. To get off, lean hard to one side (A or D) as you let go'],
     ['J', 'Flip trick (direction picks which)'], ['L', 'Shove-it or Tre flip family (A + L is the Tre Flip)'], ['Two directions + J / L / I', 'Big flips: hold W+A, W+D, S+A or S+D (stick to a corner on a phone)'], ['I', 'Special flip, or a lip trick at the coping'], ['K', 'Hold: grab in the air, manual on the ground. Press it just before you land and keep holding to land straight into a manual'],
@@ -50,6 +61,7 @@ const M = {
   replay: (c) => c.touch ? 'More, then Replay to skip or Cam to change the shot' : 'Z or Esc to skip · C to change the shot',
   help: (c) => c.touch ? 'Every trick is a trick button plus the way you hold the stick as you tap it: FLIP alone is a kickflip, stick down + FLIP a hardflip, stick left + SHOVE a 360 flip. Tap the same trick again mid-air for a double. Hold the stick a way as you land on a rail to pick the grind, and tap GRAB or SPECIAL with the stick any way while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Tap SLIDE to powerslide. Tap WALK to step off your board and walk (RUN to run, HOP to hop; you can climb out of pools and up ledges), RIDE to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.'
     : 'Every trick is a trick key plus the direction you hold as you press it: J alone is a kickflip, S + J a hardflip, A + L a 360 flip. Press the same input again mid-air for a double. Hold a direction as you land on a rail to pick the grind, and press K or I with a direction while grinding to switch. Land roughly lined up with your roll, forwards or fakie; a crooked landing skids into a slide save, and only a fully sideways one bails. Hold Shift to powerslide. Press E to step off your board and walk (W walk, Shift run, Space hop; you can climb out of pools and up ledges), E again to ride from there. Keep tricking within 1.6 s of landing (manuals pause the clock) to grow the multiplier.',
+  moves: (c) => `Hold the ${c.touch ? 'stick that way, then tap the button' : 'direction, then press the key'}. Points are the base value before spins, height, hold time and the combo multiplier.`,
   locker: (c) => c.touch ? 'Flick for the next wall · drag to spin your skater · tap gear to try it on' : 'WASD walk · drag to look · click gear to wear it · PgUp/PgDn next wall',
   photo: (c) => c.touch ? 'Drag to orbit · pinch to zoom' : 'Drag to orbit · scroll to zoom',
   parksHere: (c, n) => `${n} skatepark${n > 1 ? 's' : ''} in view. ${c.touch ? 'Tap' : 'Click'} one to skate it.`,
