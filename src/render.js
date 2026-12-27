@@ -83,6 +83,7 @@ import { grain } from './localpave.js';
 import { yardGLSL } from './yard.js';
 import { DAYLIT_GLSL, SUMMER_GLSL, greensMask } from './daylit.js';
 import { InView } from './inview.js';
+import { weld } from './weld.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
@@ -96,7 +97,7 @@ import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
-import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
+import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smallHull, leavesFirst, broadShape, pineShape, bushShape, plain, leafTexture, warmLeaves } from './leaves.js';
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
@@ -816,9 +817,10 @@ const NIGHT_SKY_GLSL = `
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 // the green of a tree, by its kind and its number
 const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
-const farCrown = (kind) => madeOnce(kind, () => { if (kind === 'pine') return plain(pineGeometry(true)); const g = plain(broadHull(crownGeometry(0, 3))); g.userData.far = plain(smallHull(g, broadHull(crownGeometry(0, 3), 0))); return g; });      // (far: the one of 20 triangles for treetops a few points wide, inview.js)
+const crownSkin = (kind) => madeOnce('skin ' + kind, () => { if (kind === 'pine') return plain(pineGeometry(true)); const g = plain(broadHull(crownGeometry(0, 3))); g.userData.far = plain(smallHull(g, broadHull(crownGeometry(0, 3), 0))); return g; });      // (far: the one of 20 triangles for treetops a few points wide, inview.js)
+const farCrown = (kind) => madeOnce(kind, () => weld(crownSkin(kind)));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
-const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(farCrown(kind)) : broadShape(crownGeometry(0, 3), farCrown(kind))));
+const nearCrown = (kind) => madeOnce('near ' + kind, () => leavesFirst(weld(kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(crownSkin(kind)) : broadShape(crownGeometry(0, 3), crownSkin(kind)))));
 const wearLeaves = (S) => {
   const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
   const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[tier(S.settings, 'trees')], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[tier(S.settings, 'trees')], list: () => L.userData.bushes || [] }));
