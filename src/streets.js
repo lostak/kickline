@@ -14,6 +14,8 @@ export const SLOPE = 1.3;          // m: a sidewalk that ends at a corner withou
 export const RAMP_LIP = 0.02;      // a curb ramp's lip above the street
 export const FLARE = 0.9;          // its sides come down over this much, where the sidewalk goes on beside it
 const STEP = 1;                     // m: where the next piece is so much wider or narrower to a side, the sidewalk of one doesn't meet the other's
+const TEE = 0.94;                  // and past a side street: 20 degrees
+const TAPER = [2.2, 4];             // m: a sidewalk goes on over a step as wide as this, the wider one running in behind the narrower over so many m
 const JOIN = 0.7;                  // the cosine of the sharpest bend at which one piece of a street goes on as the next
 const LONE = 6;                    // m: less sidewalk than this between two stretches of bare curb is left out
 const BEND_MOST = 9;               // m: the longest stretch of short bits a sidewalk is carried across
@@ -98,14 +100,17 @@ export function widen(roads, want, taken) {
  * have the width of the widest of them (none more than MOST wider than its own lanes say, and only going on more or less straight). -> half widths, by road
  */
 // Where two ways join end to end with nothing else coming in: [{ a: [road, 0 its start / 1 its end], b, turn: the cosine of the bend, 1 straight on }]
-export function jointsOf(roads) {
+// tees: and where a side street meets one that goes straight on: the two pieces of that one, for the curb opposite the side street (its own roadway lies over the near side)
+export function jointsOf(roads, tees = false) {
   const at = new Map(), key = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`, out = [];
   roads.forEach((r, ri) => { for (let i = 0; i < r.pts.length; i++) { const k = key(r.pts[i]); if (!at.has(k)) at.set(k, []); at.get(k).push([ri, i]); } });
   // the way along road ri away from its end i
   const from = ([ri, i]) => { const P = roads[ri].pts, p = P[i], q = P[i ? i - 1 : 1], l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return [(q.x - p.x) / l, (q.z - p.z) / l]; };
   for (const v of at.values()) {
-    if (v.length !== 2 || v[0][0] === v[1][0] || v.some(([ri, i]) => i && i !== roads[ri].pts.length - 1)) continue;
-    const [d, e] = v.map(from), [a, b] = v.map(([ri, i]) => [ri, i ? 1 : 0]); out.push({ a, b, turn: -(d[0] * e[0] + d[1] * e[1]) });
+    if (v.length < 2 || v.length > (tees ? 3 : 2) || new Set(v.map((q) => q[0])).size < v.length || v.some(([ri, i]) => i && i !== roads[ri].pts.length - 1)) continue;
+    const way = v.map(from), ends = v.map(([ri, i]) => [ri, i ? 1 : 0]), turn = (i, j) => -(way[i][0] * way[j][0] + way[i][1] * way[j][1]);
+    if (v.length === 2) { out.push({ a: ends[0], b: ends[1], turn: turn(0, 1) }); continue; }
+    const [i, j] = [[0, 1], [0, 2], [1, 2]].sort((p, q) => turn(...q) - turn(...p))[0]; if (turn(i, j) >= TEE) out.push({ a: ends[i], b: ends[j], turn: turn(i, j), tee: ends[3 - i - j] });
   }
   return out;
 }
@@ -180,16 +185,19 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   });
   // Pieces of one street, end to end: neither is a street the other one crosses, so curbs and sidewalks run on from one to the next. joined: by road, [what goes on at its start, at its end]: { rj, e (its start 0 or end 1), flip }
   const joined = roads.map(() => [null, null]);
-  for (const { a, b, turn } of jointsOf(roads)) if (turn >= JOIN) { const flip = a[1] === b[1]; joined[a[0]][a[1]] = { rj: b[0], e: b[1], flip }; joined[b[0]][b[1]] = { rj: a[0], e: a[1], flip }; }
+  for (const { a, b, turn, tee } of jointsOf(roads, true)) if (turn >= JOIN) { const flip = a[1] === b[1]; joined[a[0]][a[1]] = { rj: b[0], e: b[1], flip, tee }; joined[b[0]][b[1]] = { rj: a[0], e: a[1], flip, tee }; }
   const onOtherRoad = (p, ri) => {
     const J = joined[ri];
     for (const [rj, i] of grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL)) || []) {
       if (rj === ri) continue;
       const r = roads[rj];
       if ((J[0] && J[0].rj === rj) || (J[1] && J[1].rj === rj)) {      // (only on its roadway, and not what lies back past its end)
-        const a = r.pts[i], b = r.pts[i + 1], x = b.x - a.x, z = b.z - a.z, t = ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1); if ((t <= 0 && i === 0) || (t >= 1 && i === r.pts.length - 2)) continue;
+        const a = r.pts[i], b = r.pts[i + 1], x = b.x - a.x, z = b.z - a.z, t = ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1), by = 1.5 / (Math.hypot(x, z) || 1); if ((t <= by && i === 0) || (t >= 1 - by && i === r.pts.length - 2)) continue;
         if (segDist(p, a, b) < r.hw - 0.05) return true; continue;
       }
+      // (a side street ends in the middle of this one: what lies past its end is the far side)
+      const T = J[0] && J[0].tee && J[0].tee[0] === rj ? J[0].tee : J[1] && J[1].tee && J[1].tee[0] === rj ? J[1].tee : null;
+      if (T && i === (T[1] ? r.pts.length - 2 : 0)) { const a = r.pts[T[1] ? i + 1 : i], b = r.pts[T[1] ? i : i + 1]; if ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z) <= 0) continue; }
       if (segDist(p, r.pts[i], r.pts[i + 1]) < r.hw + 1.2) return true;
     }
     return false;
@@ -239,9 +247,9 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     return all;
   };
   // what the next piece of the street has on this side where the two join, at the end e of road ri: the kind of its first piece there, 0 if nothing
-const onAt = (ri, side, e) => {
-    const J = joined[ri][e]; if (!J || Math.abs(roads[J.rj].hw - roads[ri].hw) > STEP) return 0; const q = longEnd(J.rj, J.e); if (!q) return 0;
-    const got = pieces(roads[J.rj], J.rj).get(`${q.i}:${J.flip ? -side : side}`); return got ? got.sts[J.e ? got.sts.length - 1 : 0] : 0;
+  const onAt = (ri, side, e) => {
+    const J = joined[ri][e], step = J ? Math.abs(roads[J.rj].hw - roads[ri].hw) : 9; if (step > TAPER[0]) return 0; const q = longEnd(J.rj, J.e); if (!q) return 0;
+    const got = pieces(roads[J.rj], J.rj).get(`${q.i}:${J.flip ? -side : side}`), st = got ? got.sts[J.e ? got.sts.length - 1 : 0] : 0; return step > STEP && st < 2 ? 0 : st;
   };
   // the last straight of road ri before its end e that is long enough for slabs, and the corners between: { i, at: [vertices, from that straight out to the end] }
   const longEnd = (ri, e) => {
@@ -365,17 +373,25 @@ const onAt = (ri, side, e) => {
 
   // and where one piece of a street goes on as the next: over the short bits at their ends, and round the outside of the bend
   roads.forEach((r, ri) => { for (const e of [0, 1]) {
-    const J = joined[ri][e]; if (!J || J.rj < ri || Math.abs(roads[J.rj].hw - r.hw) > STEP) continue; const q = roads[J.rj], one = longEnd(ri, e), two = longEnd(J.rj, J.e); if (!one || !two) continue;
+    const J = joined[ri][e]; if (!J || J.rj < ri || Math.abs(roads[J.rj].hw - r.hw) > TAPER[0]) continue; const q = roads[J.rj], one = longEnd(ri, e), two = longEnd(J.rj, J.e); if (!one || !two) continue;
     // corners on the way from this road's last straight to the next one's first, each with the way on from there
     const way = (a, b) => { const l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { dx: (b.x - a.x) / l, dz: (b.z - a.z) / l }; }, row = [], A = one.at.map((v) => r.pts[v]), B = [...two.at].reverse().map((v) => q.pts[v]);
     row.push([A[0], way(r.pts[e ? one.i : one.i + 1], r.pts[e ? one.i + 1 : one.i]), r.hw]); for (let k = 1; k < A.length; k++) { const d = way(A[k - 1], A[k]); row.push([A[k - 1], d, r.hw], [A[k], d, r.hw]); } for (let k = 1; k < B.length; k++) { const d = way(B[k - 1], B[k]); row.push([B[k - 1], d, q.hw], [B[k], d, q.hw]); }
     row.push([B[B.length - 1], way(q.pts[J.e ? two.i + 1 : two.i], q.pts[J.e ? two.i : two.i + 1]), q.hw]);
     for (const out of [-1, 1]) {                                          // which side of that way
       const m = endsOf[ri].get(`${one.i}:${e ? out : -out}:${e}`), n = endsOf[J.rj].get(`${two.i}:${J.e ? -out : out}:${J.e}`); if (!m || !n || Math.abs(m) !== Math.abs(n) || (m < 0 && n < 0)) continue;
-      const w = Math.abs(m), P = ([p, d, hw], o) => ({ x: p.x - d.dz * out * (hw + o), z: p.z + d.dx * out * (hw + o) });
+      const w = Math.abs(m), step = q.hw - r.hw; if (Math.abs(step) > STEP && w !== SIDEWALK_W) continue; const P = ([p, d, hw], o) => ({ x: p.x - d.dz * out * (hw + o), z: p.z + d.dx * out * (hw + o) });
       const over = (row) => { const list = []; for (let k = 1; k < row.length; k++) { const u = row[k - 1], v = row[k], Q = [P(u, 0), P(v, 0), P(v, w), P(u, w)], f = (a, b) => Math.min((b.x - a.x) * u[1].dx + (b.z - a.z) * u[1].dz, (b.x - a.x) * v[1].dx + (b.z - a.z) * v[1].dz); if (f(Q[0], Q[1]) < -0.02 || f(Q[3], Q[2]) < -0.02) return []; if (f(Q[3], Q[2]) > 0.03) list.push([Q, u[1]]); } return list; };
       let laid = over(row); if (!laid.length && row.length > 2) laid = over([row[0], row[row.length - 1]]);
       if (laid.some(([[a, b]]) => { const c = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }; return !inside(c) || inPark(c.x, c.z) || onOtherRoad(c, ri); })) continue;
+      // a street that gets wider: its curb runs out over the first few meters of the wider piece, and the back of the wider sidewalk in behind the narrower one
+      if (Math.abs(step) > 0.3 && w === SIDEWALK_W) for (const front of [true, false]) {
+        if (count.curb >= LIMITS.curb) break; const mine = (step > 0) !== front, R = mine ? r : q, i = mine ? one.i : two.i, [p, d] = mine ? row[0] : row[row.length - 1], k = mine ? -1 : 1, len = Math.min(TAPER[1], Math.hypot(R.pts[i + 1].x - R.pts[i].x, R.pts[i + 1].z - R.pts[i].z)), far = { x: p.x + d.dx * k * len, z: p.z + d.dz * k * len };
+        const o = Math.min(r.hw, q.hw) + (front ? 0 : w), T = [P([p, d, 0], o), P([p, d, 0], o + Math.abs(step)), P([far, d, 0], front ? o + Math.abs(step) : o)], area = (T[1].x - T[0].x) * (T[2].z - T[0].z) - (T[2].x - T[0].x) * (T[1].z - T[0].z), m = { x: (T[0].x + T[2].x) / 2, z: (T[0].z + T[2].z) / 2 };
+        if (T.some((c) => !inside(c) || inPark(c.x, c.z)) || onOtherRoad(m, mine ? ri : J.rj)) continue;
+        const [u, v] = k < 0 ? [T[2], T[0]] : [T[0], T[2]], l = Math.hypot(v.x - u.x, v.z - u.z) || 1, c = { dx: (v.x - u.x) / l, dz: (v.z - u.z) / l };
+        solid(area > 0 ? T : [T[0], T[2], T[1]], CURB_H, 'sidewalk', front && l > 0.4 ? { kind: 'curb', hidden: true, pts: [u, v].map((g) => [g.x - c.dz * out * 0.05, yAt(g, CURB_H), g.z + c.dx * out * 0.05]) } : null, { x: u.x, z: u.z, dx: c.dx, dz: c.dz, nx: -c.dz * out, nz: c.dx * out, s: 0 }); count.bend++;
+      }
       for (const [[a, b, b2, a2], d0] of laid) {
         if (count.curb >= LIMITS.curb) break; const l = Math.hypot(b.x - a.x, b.z - a.z), d = l > 0.05 ? { dx: (b.x - a.x) / l, dz: (b.z - a.z) / l } : d0;
         solid(out > 0 ? [a, b, b2, a2] : [a2, b2, b, a], CURB_H, w === SIDEWALK_W ? 'sidewalk' : 'curb', l > 0.4 ? { kind: 'curb', hidden: true, pts: [a, b].map((p) => [p.x - d.dz * out * 0.05, yAt(p, CURB_H), p.z + d.dx * out * 0.05]) } : null, { x: a.x, z: a.z, dx: d.dx, dz: d.dz, nx: -d.dz * out, nz: d.dx * out, s: 0 }); count.bend++;
