@@ -2,7 +2,7 @@
 // buildRoads, the lamp meshes, and lamps as solid poles in a real assembled level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carStand, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, cornerFurniture, crossingAt } from '../src/streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, streetLamps, CROSSWALK_W, BAR_W, parkingSides, parkedCars, carStand, carFootprint, trafficControl, CAR, signalPhase, SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, cornerFurniture, crossingAt, junctionClear, tidyEnds, HOOK } from '../src/streetscape.js';
 import { SIDEWALK_W, sidewalkSides } from '../src/streets.js';
 import { Scene3D, LAMP_H, carGeometry, hydrantGeometry } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
@@ -398,4 +398,12 @@ test('where streets of two halves cross, the crosswalks go round the crossing an
   for (const c of cars) assert.ok(Math.min(Math.abs(c.x), Math.abs(c.z)) > o, `parked at the strip: ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`);
   // a one-way street alone has cars on both sides
   const one = parkedCars([R[0]], [], { hash: () => 0 }); assert.ok(one.some((c) => c.z > -o) && one.some((c) => c.z < -o));
+});
+
+test('where a street jogs into a crossing its paint stops before the jog; a real bend and a street that runs straight keep theirs', () => {
+  const P = (l) => l.map(([x, z]) => ({ x, z })), clear = (x) => x < 6, jog = P([[0, 1.6], [6, 1.6], [7.5, 0.6], [8.5, 0], [11, 0], [13.5, 0], [16, 0]]), t = tidyEnds(jog, clear);
+  assert.equal(t(3, 1.6), true, 'in the crossing'); for (const [x, z] of [[6.75, 1.1], [8, 0.3]]) assert.equal(t(x, z), true, `the hook at ${x}`); for (const x of [8.6, 9.7, 12, 15]) assert.equal(t(x, 0), false, `the street at ${x}`);
+  // from the other end, the same
+  const back = tidyEnds([...jog].reverse(), clear); for (const [x, z] of [[6.75, 1.1], [8, 0.3], [9.7, 0], [15, 0]]) assert.equal(back(x, z), t(x, z));
+  assert.equal(tidyEnds(P([[0, 0], [5, 0], [7.5, 0], [10, 0]]), clear), clear, 'straight'); assert.equal(tidyEnds(P([[0, 0], [6, 0], [8.5, 0], [11, 0], [12, 2.3], [13, 4.6]]), clear), clear, 'a bend further on'); assert.equal(tidyEnds(P([[0, 0], [6, 0], [8, 0.2], [10, 0.6]]), clear), clear, 'hardly a bend');
 });

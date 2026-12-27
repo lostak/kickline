@@ -241,6 +241,24 @@ export function junctionClear(js, roads) {
   };
 }
 
+// m: a painted line that turns this close to where it stops (sine: that much of a turn) would end in a hook
+export const HOOK = { within: 3.2, turn: 0.2 };
+/**
+ * Where a street jogs into a crossing its paint stops before the jog. line: the street's points; clear(x, z): where nothing is painted anyway.
+ * -> such a function for this street
+ */
+export function tidyEnds(line, clear) {
+  const n = line.length - 1, len = [], way = [], on = [], hide = [];
+  for (let i = 0; i < n; i++) { const a = line[i], b = line[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z); len.push(l); way.push([(b.x - a.x) / (l || 1), (b.z - a.z) / (l || 1)]); on.push(!clear((a.x + b.x) / 2, (a.z + b.z) / 2)); }
+  for (let i = 0; i < n; i++) for (const step of [1, -1]) {
+    if (!on[i] || on[i - step]) continue;      // (a piece at which the paint begins, seen that way)
+    let far = 0, cut = -1; for (let k = i; on[k] && far + len[k] <= HOOK.within; k += step) { far += len[k]; const m = k + step; if (on[m] && len[k] > 1e-6 && Math.abs(way[k][0] * way[m][1] - way[k][1] * way[m][0]) + (way[k][0] * way[m][0] + way[k][1] * way[m][1] < 0 ? 1 : 0) > HOOK.turn) cut = k; }
+    if (cut >= 0) for (let k = i; ; k += step) { hide.push([line[k], line[k + 1], len[k]]); if (k === cut) break; }
+  }
+  if (!hide.length) return clear;
+  return (x, z) => clear(x, z) || hide.some(([a, b, l]) => { const u = ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / (l || 1); return u > 0 && u < l && Math.abs((x - a.x) * (b.z - a.z) - (z - a.z) * (b.x - a.x)) / (l || 1) < 0.01; });
+}
+
 /**
  * Street lamps along the roads: both sides (staggered) on major roads every 30 m, one side on side
  * streets every 34 m, at the back of the sidewalk (or just off the curb), never in a junction, a building,

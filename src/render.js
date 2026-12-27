@@ -101,7 +101,7 @@ import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
-import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase, carStand } from './streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
 import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
@@ -2266,12 +2266,12 @@ export class Scene3D {
     const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [], bus: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
-    const clear = junctionClear(js, roads);
+    const inJunction = junctionClear(js, roads);
     const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds), lines = roads.map((rd, ri) => cutLine(densify(rd.pts, 2.5), under[ri])), covers = coversOf(roads, kinds, lines);
     for (const [ri, rd] of roads.entries()) {
       const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const nrm = sideways(line);
+      const nrm = sideways(line), clear = tidyEnds(line, inJunction);
       // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
       const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
@@ -2328,7 +2328,7 @@ export class Scene3D {
     }
     // the line between two halves that touch, where neither has a curb: like any other wide street's
     for (const [a, b] of geo.middles || []) {
-      if (clear((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
+      if (inJunction((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
       for (const off of US ? [-0.18, 0.18] : [0]) ribbonLine(mk[US ? 'yellow' : 'white'], [a, b], [n, n], off, 0.12, 0, yb);
     }
     // the streets beyond the edge (outskirts.js): only to look at
