@@ -193,3 +193,14 @@ test('every color of a palette is used about as often as the others, with the nu
   // the numbers of the app's own city are small, and give what they always gave
   for (let id = 0; id < 4000; id++) assert.equal(F.colorHash(id), (id * 2654435761) >>> 0);
 });
+
+test('a shed the map only calls a building is a shed, not a tower; part of a house, or a small house in Japan, it is not', async () => {
+  const { assembleLevel, shedAlone, cornerKey, SHED } = await import('../src/place.js');
+  const at = (la, lo) => { const kx = 111320 * Math.cos(la * Math.PI / 180), P = (x, z) => ({ lat: la - z / 111320, lon: lo + x / kx }), box = (id, x, z, w, d, tags) => ({ type: 'way', id, tags: { building: 'yes', ...tags }, geometry: [P(x, z), P(x + w, z), P(x + w, z + d), P(x, z + d), P(x, z)] });
+    const around = [box(11, 50, 50, 12, 10), box(12, 62, 50, 4, 5), box(13, 90, 50, 3.4, 4), box(14, 93.4, 50, 3.4, 4), box(15, 120, 50, 4, 4, { height: '9' }), box(16, 50, 90, 4, 5, { amenity: 'cafe' }), box(17, 90, 90, 5, 5)];
+    const L = assembleLevel({ id: 'way/1', name: 'x', lat: la, lon: lo, ring: [P(-15, -15), P(15, -15), P(15, 15), P(-15, 15)], parkTags: {}, around, terrain: null, lidar: null, radius: 400 }), B = (L.geo || L).buildings; return Object.fromEntries(B.map((b) => [b.id, b])); };
+  const nl = at(52.4, 4.89); for (const id of [13, 14, 17]) { assert.ok(nl[id].h < 3.9, `${id}: ${nl[id].h}`); assert.equal(nl[id].kind, 'garage'); assert.equal(F.buildingLook(nl[id], 'oldbrick').pitched, false); }
+  assert.ok(nl[12].h > 6 && nl[12].kind === 'yes', 'part of the house beside it'); assert.equal(nl[15].h, 9); assert.equal(nl[16].kind, 'shop'); assert.ok(nl[11].h > 6);
+  const jp = at(35.66, 139.7); assert.equal(jp[17].kind, 'yes'); assert.equal(jp[13].kind, 'garage'); assert.ok(SHED.asia < 25 && SHED.most <= 30);
+  assert.equal(shedAlone({ building: 'yes' }, rect(0, 0, 4, 4), 16, 'med', new Set([cornerKey({ x: 2, z: 2 })])), false); assert.equal(shedAlone({ building: 'house' }, rect(0, 0, 4, 4), 16, 'med', new Set()), false);
+});
