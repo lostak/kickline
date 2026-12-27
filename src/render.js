@@ -1596,7 +1596,7 @@ export class Scene3D {
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
-      const look = buildingLook(b, geo.climate), c = { pts: crownRing([x, y, z, sx, h, sz, b]), h, id: b.id, far: true }, y0 = y - h / 2;
+      const look = buildingLook(b, geo.climate), c = { pts: crownRing([x, y, z, sx, h, sz, b]), h, id: b.id, far: true, crown: true }, y0 = y - h / 2;
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
       pushPlan(W, aloft(plan.quads, y0 - (w.base ? w.base(x, z) : 0)), look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }

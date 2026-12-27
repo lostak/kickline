@@ -4,7 +4,7 @@
 import { pick } from './facade.js';
 
 // shares of the towers of glass from `from` m up; by: how much of the shorter side a corner takes away; arc: pieces of a rounded one
-export const SHAPE = { from: 60, cut: 0.25, round: 0.27, prow: 0.22, by: { cut: [0.14, 0.24], round: [0.26, 0.42], prow: [0.42, 0.62] }, arc: 4 };
+export const SHAPE = { from: 60, cut: 0.25, round: 0.27, prow: 0.22, by: { cut: [0.14, 0.24], round: [0.26, 0.42], prow: [0.42, 0.62] }, arc: 3 };
 export const SLOPE = { share: 0.6, rise: [0.35, 0.75], glass: [0.17, 0.24, 0.32], top: [0.12, 0.135, 0.15] };      // of the towers that end in one block, how many end in a slope; how steep; its colors (linear)
 
 /** What shape tower b (its box b.x, b.z, b.sx, b.sz) has: { kind, by m } or null: a box */
