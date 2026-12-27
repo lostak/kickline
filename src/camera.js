@@ -15,6 +15,8 @@ export const AIM_RATE = 3.2, AIM_RATE_AIR = 1.6, AIM_ACC = 9, AIM_K = 4.5;
 // place round the rider (metres, in the rider's frame), height (absolute) and look point
 export const OFF_K = 8, OFF_ACC = 40, OFF_V = 30;
 export const Y_K = 5, Y_ACC = 30, Y_V = 14;
+// m: where the middle of a fallen rider lies, seen from where they stood, and how high: a phone held upright shows less than two meters to each side
+export const LAID = { out: 0.8, y: 0.45 };
 export const LOOK_K = 10, LOOK_ACC = 40, LOOK_V = 20;
 export const AT_K = 14, AT_ACC = 70;    // the rider point the camera frames
 export const CAM_R = 0.5;            // m of room the camera keeps round itself
@@ -60,7 +62,7 @@ export class ChaseCam {
   reset(yaw = this.aim ? this.aim.x : 0) {
     this.aim = { x: yaw, v: 0 };
     this.off = null; this.y = null; this.look = null; this.fov = null;
-    this.thump = { y: 0, v: 0 }; this.pend = 0; this.vertW = { x: 0, v: 0 }; this.at = null; this.hold = null; this.prev = null;
+    this.thump = { y: 0, v: 0 }; this.pend = 0; this.vertW = { x: 0, v: 0 }; this.at = null; this.hold = null; this.prev = null; this.fell = 0;
   }
   get dir() { return { x: Math.sin(this.aim.x), z: Math.cos(this.aim.x) }; }
   // a landing or a slam: the camera dips and springs back
@@ -177,6 +179,8 @@ export class ChaseCam {
     const lookRel = mode === 3
       ? { x: f.x * 6, y: 1.1, z: f.z * 6 }
       : { x: f.x * 1.5 * (1 - vw), y: 0.9 - 0.1 * vw, z: f.z * 1.5 * (1 - vw) };
+    // down on the ground the rider lies to one side of where the board was: that is where to look
+    if (!(s.bail > 0)) this.fell = 0; else { if (!this.fell) this.fell = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z < -0.2 ? -1 : 1; if (mode !== 3) Object.assign(lookRel, { x: Math.sin(s.yaw) * this.fell * LAID.out, y: LAID.y, z: Math.cos(s.yaw) * this.fell * LAID.out }); }
     if (first) Object.assign(this.look, { x: lookRel.x, y: lookRel.y, z: lookRel.z });
     followVec(this.look, lookRel, dt, LOOK_K * rk, LOOK_ACC * rk * rk, LOOK_V * rk);
     // the rider point it frames: follows you with your own velocity fed forward, so it never lags a

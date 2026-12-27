@@ -70,6 +70,7 @@ const COPING = (top, th) => [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top],
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   if (para <= 0 || plan.ring.length > 40) return null;
   const top = roof + para, c = look.col, t = pick(b.id, 4), th = 0.28;
+  if (simple && b.far && b.h0 === undefined && (b.crown || b.h >= 45)) { sweep(T, plan.ring, [[0.06, top - 0.4], [0.06, top], [-th, top]], [0.42, 0.43, 0.44]); return null; }      // (a tower far off, higher than anybody gets: only what shows from below)
   const old = simple || b.sections ? null : corniceOf(look, b, roof, para);
   const pale = look.pressed === false ? (t < 0.6 ? [0.60, 0.56, 0.47] : [Math.min(0.7, c.r * 1.05), Math.min(0.68, c.g * 1.04), Math.min(0.64, c.b * 1.02)]) : t < 0.45 ? [0.60, 0.56, 0.47] : t < 0.7 ? [c.r * 0.55, c.g * 0.5, c.b * 0.48] : t < 0.85 ? [0.06, 0.10, 0.085] : [0.30, 0.30, 0.30];
   if (old) {

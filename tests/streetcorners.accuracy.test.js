@@ -33,6 +33,15 @@ test('a made-up crossing: four corners, each a quarter circle from curb to curb'
   roads[0].gutter = g([[0, 40], [60, 100]]); const far = streetCorners(roads, js); assert.deepEqual(far.gutters.get(0).right.map((q) => q.map((v) => +v.toFixed(6))), [[0, 42], [58, 100]], 'slabs 2 m further back: the gutter bridges that');
 });
 
+test('two streets that meet at a narrow angle: the tip between them is paved, its curb rounded, off both streets', () => {
+  for (const deg of [28, 35, 45]) {
+    const a = deg * Math.PI / 180, all = 60, roads = [0, a].map((w) => ({ hw: 4, pts: [{ x: 0, z: 0 }, { x: Math.cos(w) * all, z: Math.sin(w) * all }] })), tip = 4 / Math.tan(a / 2), from = tip + 5; for (const r of roads) r.gutter = { left: [[from, all]], right: [[from, all]] };
+    const js = [{ x: 0, z: 0, hw: 4, arms: [0, a].map((w, ri) => ({ ri, dir: 1, s: 0, total: all, dx: Math.cos(w), dz: Math.sin(w) })) }], { corners } = streetCorners(roads, js), c = corners.find((q) => q.point); assert.ok(c, `${deg}`);
+    assert.ok(Math.abs(Math.hypot(c.point.x, c.point.z) - 4 / Math.sin(a / 2)) < 1e-6, 'where the two curbs would meet'); for (const p of c.front) for (const r of roads) assert.ok(toRoad(r, p) > -1e-6, `${deg}: ${toRoad(r, p)}`);
+    const L = c.front.map((p, i) => (i ? Math.hypot(p.x - c.front[i - 1].x, p.z - c.front[i - 1].z) : 0)); assert.ok(Math.max(...L.slice(2, -2)) < 0.8, 'round, not a corner'); for (const p of c.back) for (const r of roads) assert.ok(toRoad(r, p) > SIDEWALK_W - 1e-6);
+  }
+});
+
 for (const [id, L] of PLACES) test(`${id}: from slab to slab, off every road, out of every house`, () => {
   const { corners, gutters } = streetCorners(L.roads, L.junctions), slabs = L.streets.filter((q) => q.curb), ends = slabs.flatMap((q) => q.pts); if (id === 'city') assert.ok(corners.length > 60, `${corners.length}`);
   let gaps = 0; for (const c of corners) {

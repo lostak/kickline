@@ -39,6 +39,7 @@ import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } 
 import { moveRim, rimPoints } from './poolrim.js';
 import { isRamp, layRamps } from './rampshape.js';
 import { pipe } from './pipes.js';
+import { crownRing, slopeFaces } from './towershape.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
@@ -101,7 +102,7 @@ import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
-import { junctions, crosswalks, crosswalkQuads, junctionClear, signalPhase, carStand } from './streetscape.js';
+import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
 import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
@@ -110,7 +111,7 @@ import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smal
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -973,7 +974,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear(); this.builtWith = mixNow(this.settings);      // (what of the graphics waits for the next place)
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
@@ -1595,11 +1596,12 @@ export class Scene3D {
     }
     // the upper storeys of the tall towers, set back from the ones below
     for (const [x, y, z, sx, h, sz, b] of geo.crowns || []) {
-      const look = buildingLook(b, geo.climate), c = { pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => ({ x: x + (i * sx) / 2, z: z + (k * sz) / 2 })), h, id: b.id, far: true }, y0 = y - h / 2;
+      const look = buildingLook(b, geo.climate), c = { pts: crownRing([x, y, z, sx, h, sz, b]), h, id: b.id, far: true, crown: true }, y0 = y - h / 2;
       const plan = planWalls(c, look, { ground: y0, roof: y0 + h, para: 0.8, foot: 0, street: () => false });
       pushPlan(W, aloft(plan.quads, y0 - (w.base ? w.base(x, z) : 0)), look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
     for (const q of geo.peaks || []) for (const { p, n } of peakSides(q)) tri(T, p, n, q.col);
+    for (const q of geo.slopes || []) for (const { p, n, col } of slopeFaces(q)) for (let i = 2; i < p.length; i++) tri(T, [p[0], p[i - 1], p[i]], n, col);
     // roofs on posts, and the ceilings of archways: a mesh of their own, for the lamps in some of them
     for (const o of geo.open || []) drawOpenRoof(O, o, { flat: (r, y, c) => pushFlat(flats, r, y, uvOf, c), sloped: (t, c, r) => pushRoofTris(roofs, t, uvOf, c, layOf(r)), soffit: (r, y, c) => pushSlab(O, r, y, c, true) });
     if (O.pos.length) { const m = new THREE.Mesh(trimGeometry(O), litTrim()); m.name = 'openRoofs'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
@@ -1620,7 +1622,7 @@ export class Scene3D {
   buildSkyLights(geo) {
     const w = this.world, tips = new Map((geo.tips || []).map((t) => [t.b, t.y])), quads = [], tops = [];
     for (const b of geo.buildings) { if (b.h < AIR.from || b.ridden) continue; const n = b.pts.length, x = b.pts.reduce((s, p) => s + p.x, 0) / n, z = b.pts.reduce((s, p) => s + p.z, 0) / n, y0 = w.base ? w.base(x, z) : 0; tops.push({ x, z, h: b.h, roof: y0 + b.h, tip: tips.get(b) ?? y0 + b.h + 1.5, ring: b.pts }); }
-    for (const q of geo.crowns || []) { const b = q[6], glass = glassTower(b.id, 'tower', b.kind, geo.climate); if (!glass && pick(b.id, 133) < FLOOD.share) quads.push(...floodQuads(q)); else if (glass && q.last && b.h >= LINE.from && pick(b.id, 134) < LINE.share) quads.push(...rimQuads(q, LINE.cols[Math.floor(pick(b.id, 135) * LINE.cols.length)])); }
+    for (const q of geo.crowns || []) { const b = q[6], glass = glassTower(b.id, 'tower', b.kind, geo.climate); if (!glass && pick(b.id, 133) < FLOOD.share) quads.push(...floodQuads(q)); else if (glass && q.last && b.h >= LINE.from && pick(b.id, 134) < LINE.share) quads.push(...rimQuads(q, LINE.cols[Math.floor(pick(b.id, 135) * LINE.cols.length)], b.shaped && crownRing(q))); }
     const lamps = airLamps(tops); this.skyLit = lamps.length || quads.length ? skyLights(lamps, quads) : null; if (this.skyLit) this.L.add(...this.skyLit.all);
   }
   // The paintings on bare side walls (murals.js, muralart.js), once everything else stands: one of them a frame onto one
@@ -2266,12 +2268,12 @@ export class Scene3D {
     const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [], bus: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
-    const clear = junctionClear(js, roads);
+    const inJunction = junctionClear(js, roads);
     const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds), lines = roads.map((rd, ri) => cutLine(densify(rd.pts, 2.5), under[ri])), covers = coversOf(roads, kinds, lines);
     for (const [ri, rd] of roads.entries()) {
       const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const nrm = sideways(line);
+      const nrm = sideways(line), clear = tidyEnds(line, inJunction);
       // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
       const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
@@ -2328,7 +2330,7 @@ export class Scene3D {
     }
     // the line between two halves that touch, where neither has a curb: like any other wide street's
     for (const [a, b] of geo.middles || []) {
-      if (clear((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
+      if (inJunction((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
       for (const off of US ? [-0.18, 0.18] : [0]) ribbonLine(mk[US ? 'yellow' : 'white'], [a, b], [n, n], off, 0.12, 0, yb);
     }
     // the streets beyond the edge (outskirts.js): only to look at
@@ -2754,7 +2756,7 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
-    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
