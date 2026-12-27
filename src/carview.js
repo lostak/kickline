@@ -14,6 +14,9 @@ export const LEN = 4.6, WID = 1.82, HIGH = 1.5, WHEEL = { z: 1.426, r: 0.315 }; 
 // which distances each of the two draws: of the parked cars, and of the ones that move
 export const RANGE = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } }, MOVING = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } };
 export const handOver = (R, at) => { R.near.value.set(0, at); R.far.value.set(at, 1e6); };
+// On Low the parked cars keep their proper body for longer, as long as they are few: on a street that costs nothing, in a packed parking lot
+// 2 %. So up to FEW.reach metres, or as far as the FEW.cars nearest ones go; within the reach every setting has, all of them.
+export const FEW = { reach: 13, cars: 4 };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const along = (T, z) => { if (z >= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (z >= T[i][0]) { const [a, p] = T[i - 1], [b, q] = T[i]; return p + (q - p) * (a - z) / (a - b); } return T[T.length - 1][1]; };
@@ -313,13 +316,14 @@ export function carMaterial(mat, range, trim = false) {
 export const nearCars = (cars, x, z, reach, max = MAX) => { const out = []; for (const o of cars) { const d = Math.hypot(o.x - x, o.z - z); if (d < reach) out.push({ o, d }); } return out.sort((a, b) => a.d - b.d).slice(0, max + 1); };
 export class NearCars {
   // cars: [{ x, z, m: its matrix, colour }]; paint, trim: carMaterial's, for the near range
-  constructor(level, { body, dark, paint, trim }, cars, reach) {
-    this.cars = cars; this.reach = reach; this.at = null; const set = (g, mat) => { const o = new THREE.InstancedMesh(g, mat, MAX); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'nearCars'; o.userData.live = true; level.add(o); return o; };
+  constructor(level, { body, dark, paint, trim }, cars, reach, few = null) {
+    this.cars = cars; this.reach = reach; this.few = few; this.at = null; const set = (g, mat) => { const o = new THREE.InstancedMesh(g, mat, MAX); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'nearCars'; o.userData.live = true; level.add(o); return o; };
     this.body = set(body, paint); this.dark = set(dark, trim); this.body.setColorAt(0, new THREE.Color()); this.c = new THREE.Color();
   }
   update(cam) {
     const p = cam.position; if (this.at && Math.hypot(p.x - this.at.x, p.z - this.at.z) < REPICK) return false; this.at = { x: p.x, z: p.z };
-    const got = nearCars(this.cars, p.x, p.z, this.reach + REPICK), list = got.slice(0, MAX), at = got.length > MAX ? Math.min(this.reach, got[MAX].d - REPICK) : this.reach;
+    const F = this.few, wide = F ? Math.max(F.reach, this.reach) : this.reach, got = nearCars(this.cars, p.x, p.z, wide + REPICK), reach = F && got.length > F.cars ? Math.min(wide, Math.max(this.reach, got[F.cars].d - REPICK)) : wide;
+    const list = got.filter((o, i) => i < MAX && o.d < reach + REPICK), at = got.length > MAX ? Math.min(reach, got[MAX].d - REPICK) : reach;
     handOver(RANGE, at);
     list.forEach(({ o }, i) => { this.body.setMatrixAt(i, o.m); this.dark.setMatrixAt(i, o.m); this.body.setColorAt(i, this.c.setStyle(o.colour)); });
     for (const o of [this.body, this.dark]) { o.count = list.length; o.visible = !!list.length; o.instanceMatrix.needsUpdate = true; } this.body.instanceColor.needsUpdate = true; return true;
