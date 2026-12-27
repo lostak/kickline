@@ -1,11 +1,12 @@
 // What a roof is made of. A flat one used to be the aerial photo stretched over it, a green and brown smear from any height
 // you can skate to. Now the photo only says what color it is, from a patch big enough to be sure of, and the rest is drawn:
 // rolls of felt or a pale membrane laid along the building's longest side with their seams, or gravel; patches, and dark
-// rings where the rain stands. A sloped roof has rows of shingles. All of it fades out before it is too small to see.
+// rings where the rain stands. A sloped roof has rows of shingles, clay tiles or slates, or iron
+// sheets (rooftiles.js says which: the whole part of vLay.z). All of it fades out before it is too small to see.
 // render.js puts roofingOn() on both roof materials; tests/roofing.accuracy.test.js checks the choice and the splices.
 import { NOISE2, GRIT, withNoise } from './noise.js';
 
-export const ROOFS = { roll: 1.05, sheet: 2.1, long: 11, row: 0.24, tab: 0.31, far: [70, 150], shingle: [28, 70], photo: 0.5, blur: 5.5 };   // m; m; m; m; m; where drawn detail begins and ends to fade, flat and sloped; how much the photo has to say; mip levels it is read down
+export const ROOFS = { roll: 1.05, sheet: 2.1, long: 11, row: 0.24, tab: 0.31, tile: [0.36, 0.22], slate: [0.22, 0.27], sheet2: [2.6, 0.9, 0.18], far: [70, 150], shingle: [28, 70], photo: 0.5, blur: 5.5 };   // m; m; m; m; m; where drawn detail begins and ends to fade, flat and sloped; how much the photo has to say; mip levels it is read down
 const frac = (v) => v - Math.floor(v);
 /** Which way the rolls run (along the longest side) and a number of its own, 0..1: [cos, sin, seed]. Two thirds of it: gravel, felt, membrane */
 export function layOf(ring) {
@@ -43,9 +44,19 @@ const GLSL = `
         } else if (abs(kNr.y) > 0.1) {
           float kF = 1.0 - smoothstep(${f(ROOFS.shingle[0])}, ${f(ROOFS.shingle[1])}, kD);
           if (kF > 0.0) {
-            float kUp = vRp.y / sqrt(max(0.02, 1.0 - kNr.y * kNr.y)) / ${f(ROOFS.row)}, kRow = floor(kUp), kIn = fract(kUp), kSide = dot(vRp.xz, normalize(vec2(kNr.z, -kNr.x) + 1e-5)) / ${f(ROOFS.tab)} + 0.5 * mod(kRow, 2.0) + 0.3 * kH(vec2(kRow, 7.0));
-            float kPx = max(fwidth(kUp), 0.01), kTab = kH(vec2(floor(kSide), kRow)), kGap = abs(fract(kSide) - 0.5) * 2.0, kSoft = clamp(0.35 / kPx, 0.0, 1.0);
-            float kC = 1.0 + kSoft * (0.34 * (kTab - 0.5) - 0.4 * (1.0 - smoothstep(0.05, 0.05 + kPx * 1.5, kIn)) - 0.22 * smoothstep(0.9, 0.97, kGap)) + (kN(vRp.xz * 0.35) - 0.5) * 0.16;
+            float kKind = floor(vLay.z), kRun = vRp.y / sqrt(max(0.02, 1.0 - kNr.y * kNr.y)), kAcross = dot(vRp.xz, normalize(vec2(kNr.z, -kNr.x) + 1e-5)), kC, kOld = kN(vRp.xz * 0.35) - 0.5; vec2 kPw = max(vec2(fwidth(kRun), fwidth(kAcross)), 0.002);
+            if (kKind > 2.5) {                                              // sheets of iron or cement: ribs up the slope, laps, and rust running down from the nails
+              float kRib = kAcross / ${f(ROOFS.sheet2[2])}, kSheet = floor(kAcross / ${f(ROOFS.sheet2[1])}), kLap = kRun / ${f(ROOFS.sheet2[0])} + 0.37 * kH(vec2(kSheet, 3.0)), kRust = smoothstep(0.52, 0.8, kN(vec2(kAcross * 1.7, kRun * 0.35)));
+              kC = 1.0 + 0.24 * sin(kRib * 6.2832) * clamp(${f(ROOFS.sheet2[2] * 0.3)} / kPw.y, 0.0, 1.0) + 0.16 * (kH(vec2(kSheet, floor(kLap))) - 0.5) - 0.3 * (1.0 - smoothstep(0.012, 0.012 + kPw.x, fract(kLap) * ${f(ROOFS.sheet2[0])})) * clamp(0.03 / kPw.x, 0.0, 1.0);
+              kBase = mix(kBase, kBase * vec3(0.92, 0.62, 0.46), 0.55 * kRust * kF);
+            } else {
+              vec2 kTile = kKind > 1.5 ? vec2(${ROOFS.slate.map(f)}) : kKind > 0.5 ? vec2(${ROOFS.tile.map(f)}) : vec2(${f(ROOFS.row)}, ${f(ROOFS.tab)}); float kClay = step(0.5, kKind) * step(kKind, 1.5);
+              float kUp = kRun / kTile.x, kRow = floor(kUp), kIn = fract(kUp), kSide = kAcross / kTile.y + (1.0 - kClay) * (0.5 * mod(kRow, 2.0) + 0.3 * kH(vec2(kRow, 7.0)));
+              float kPx = max(kPw.x / kTile.x, 0.01), kTab = kH(vec2(floor(kSide), kRow)), kGap = abs(fract(kSide) - 0.5) * 2.0, kSoft = clamp(0.35 / kPx, 0.0, 1.0);
+              float kEdge = kClay > 0.5 ? 0.3 - 0.62 * kGap * kGap : -0.22 * smoothstep(0.9, 0.97, kGap);                      // (a clay tile is round: light on its back, dark in the channel beside it)
+              kC = 1.0 + kSoft * (0.34 * (kTab - 0.5) - 0.4 * (1.0 - smoothstep(0.05, 0.05 + kPx * 1.5, kIn)) + kEdge * clamp(0.3 * kTile.y / kPw.y, 0.0, 1.0));
+            }
+            kC += kOld * (kKind > 0.5 ? 0.34 : 0.16);
             kBase *= mix(1.0, kC, kF);
           }
         }

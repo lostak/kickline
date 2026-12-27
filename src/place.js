@@ -193,7 +193,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed ? { building: 'shed' } : t, area, el.id, climate);
       const h0 = raisedBy(t, h);
-      buildings.push({ pts, h, ...(h0 && { h0 }), id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
+      buildings.push({ pts, h, ...(h0 && { h0 }), id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });

@@ -35,6 +35,7 @@ import { shedTrim } from './shedtrim.js';
 import { outerLots, outerParked, outerWalks } from './outskirts.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
+import { coverOf, covered } from './rooftiles.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { moveRim, rimPoints } from './poolrim.js';
 import { isRamp, layRamps } from './rampshape.js';
@@ -1589,9 +1590,9 @@ export class Scene3D {
       else pushPlan(W, unsunk(plan.quads, land), look, b.id);
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
-      const col = slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
+      const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
-        pushRoofTris(roofs, slope.tris, uvOf, col, layOf(ring));
+        pushRoofTris(roofs, slope.tris, uvOf, col, covered(layOf(ring), steep ? 'slate' : cover.kind));
         for (const g of slope.gables) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else if (!b.ridden) {
@@ -1729,7 +1730,7 @@ export class Scene3D {
       const col = b.own && st === 'house' ? [0.5, 0.46, 0.43] : [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];      // (in a made town a house has a roof of shingles, whatever its walls are)
       try {
         const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
-        if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col, layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
+        if (slope) { const cover = b.own ? null : coverOf(b, this.climate); pushRoofTris(P.roofs, slope.tris, uvOf, cover ? cover.col : col, cover ? covered(layOf(ring), cover.kind) : layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
           pushFlat(P.roofs, ring, top, uvOf, col); const t = this.tankTown && Math.hypot(ring[0].x, ring[0].z) < TANK.reach ? tankOn(b, ring, top) : null; if (t) tanks.push(t);
         }
       } catch (e) { /* bad footprint */ }

@@ -40,7 +40,7 @@ test('tiles are numbered along the curve of the format, and a tile comes back ou
   const tiles = []; for (let i = 0; i < 9; i++) tiles.push({ z: 14, x: 6200 + (i % 3), y: 9270 + Math.floor(i / 3), data: Uint8Array.from([i, i * 2, 7]) }); const f = archive(tiles), asked = [];
   const F = new TileFile('u', async (u, a, n) => { asked.push([a, n]); return new Uint8Array(f.subarray(a, Math.min(f.length, a + n))); });
   for (const t of tiles) assert.deepEqual([...await F.tile(t.z, t.x, t.y)], [...t.data]); assert.equal(await F.tile(14, 1, 1), null); assert.equal(await F.tile(15, 6200, 9270), null);
-  assert.equal(asked.length, 1 + 1 + tiles.length, 'the front once, the further directory once, each tile once'); assert.throws(() => readHead(new Uint8Array(200)));
+  assert.equal(asked.length, 1 + 1 + tiles.length, 'the front once, the further directory once, each tile once'); asked.length = 0; const G = new TileFile('u', async (u, a, n) => { asked.push([a, n]); return new Uint8Array(f.subarray(a, Math.min(f.length, a + n))); }); assert.deepEqual((await Promise.all(tiles.map((t) => G.tile(t.z, t.x, t.y)))).map((b) => b[0]), tiles.map((t) => t.data[0])); assert.equal(asked.length, 2 + tiles.length, 'and as few when all are asked for at once'); assert.throws(() => readHead(new Uint8Array(200)));
   assert.equal(findEntry([{ id: 5, run: 3 }, { id: 9, run: 1 }], 7).id, 5); assert.equal(findEntry([{ id: 5, run: 3 }, { id: 9, run: 1 }], 8), null); assert.equal(findEntry([{ id: 5, run: 1 }], 2), null); assert.equal(readDirectory([0]).length, 0);
 });
 
@@ -95,5 +95,5 @@ test('Rio, Addis Ababa and Grand Cayman have their houses, clear of the skatepar
     const o = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${p}.json`, import.meta.url)))), more = o.around.filter(isMore), { ring, center } = parkPlace(o.park, o.lat, o.lon); assert.ok(more.length >= least, `${p} ${more.length}`); assert.equal(new Set(o.around.map((e) => e.type + e.id)).size, o.around.length, 'none twice');
     const again = roomFor(more.map((e) => ({ ...e, height: 0 })), o.around.filter((e) => !isMore(e)), ring, center).length; assert.ok(again >= more.length * 0.985, `${p}: each has its room (${again} of ${more.length}; the last digits are rounded off in the file)`);
   }
-  assert.match(attributionHTML(), /Overture Maps<\/a> \(Microsoft, Google\)/); assert.equal(PORTAL_POLICY.houses, false); assert.equal(WEB_POLICY.houses, true); assert.ok(MORE.wait <= 5000 && CLEAR.park >= 3);
+  assert.match(attributionHTML(), /docs\.overturemaps\.org\/attribution\/"[^>]*>Overture Maps<\/a>/); assert.equal(PORTAL_POLICY.houses, false); assert.equal(WEB_POLICY.houses, true); assert.ok(MORE.wait <= 5000 && CLEAR.park >= 3);
 });

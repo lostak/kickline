@@ -13,7 +13,7 @@ const OVERPASS = [
 export const IMAGERY_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const LIDAR_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
-export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors (ODbL) and Overture Maps (Microsoft, Google), tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP';
+export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP';
 // OSM's licence asks that the credit make clear the data is under the Open Database License, normally by
 // linking openstreetmap.org/copyright (legal review crew, oss.osm_license_link). Same words, with links.
 export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
@@ -30,7 +30,7 @@ export class OffInThisBuild extends Error { constructor(what) { super(what + ' i
 export const imageryUrl = () => (NET.esri ? IMAGERY_URL : null);
 // the credit line for what this build shows (no Esri credit without Esri imagery)
 export function attributionHTML(net = NET) {
-  return (net.esri ? 'Imagery © Esri, Maxar, Earthstar Geographics · ' : '') + `Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>) and <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps</a> (Microsoft, Google), tiles OpenFreeMap · Terrain: Mapzen/AWS` + (net.lidar ? ', USGS 3DEP' : '');
+  return (net.esri ? 'Imagery © Esri, Maxar, Earthstar Geographics · ' : '') + `Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>), <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps</a>, tiles OpenFreeMap · Terrain: Mapzen/AWS` + (net.lidar ? ', USGS 3DEP' : '');
 }
 
 const cache = new Map();

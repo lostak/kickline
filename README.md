@@ -32,6 +32,7 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 
 - Imagery: Esri World Imagery (attribution shown; free for non-commercial use, swap `IMAGERY_URL` in `src/geodata.js` for a keyed provider if this ever goes commercial)
 - Map data: © OpenStreetMap contributors (ODbL), via the Overpass API and Nominatim (search runs only on submit)
+- Houses the map lacks: Overture Maps buildings (ODbL; outlines by Microsoft and Google), stored in `data/places` for the featured parks (`scripts/bake-places.mjs houses`), fetched for other parks whose streets have none (`src/morehouses.js`)
 - Terrain: Terrarium tiles from the AWS Open Data terrain set (Mapzen)
 - LiDAR: USGS 3DEP (public domain)
 - three.js and MapLibre GL JS are vendored in `vendor/` (MIT / BSD-3)

@@ -31,7 +31,8 @@ export async function gunzip(bytes) { return new Uint8Array(await new Response(n
 /** One file. get(url, from, length) → its bytes; what was read of the directories is kept for the next tile */
 export class TileFile {
   constructor(url, get) { this.url = url; this.get = get; this.head = null; this.dirs = new Map(); }
-  async open() {
+  open() { return this.opening || (this.opening = this.begin().catch((e) => { this.opening = null; throw e; })); }          // (several tiles asked for at once read it once)
+  async begin() {
     if (this.head) return this.head; const b = await this.get(this.url, 0, FIRST), h = readHead(b), [at, len] = h.root;
     this.dirs.set('root', readDirectory(await this.unpack(at + len <= b.length ? b.subarray(at, at + len) : await this.get(this.url, at, len), h.packed))); return (this.head = h);
   }
@@ -41,7 +42,7 @@ export class TileFile {
     const h = await this.open(), id = tileNumber(z, x, y); let dir = this.dirs.get('root'); if (z < h.min || z > h.max) return null;
     for (let deep = 0; deep < 4; deep++) {
       const e = findEntry(dir, id); if (!e) return null; if (e.run) return this.unpack(await this.get(this.url, h.tiles + e.at, e.len), h.tilePacked);
-      const key = e.at; if (!this.dirs.has(key)) this.dirs.set(key, readDirectory(await this.unpack(await this.get(this.url, h.leaves + e.at, e.len), h.packed))); dir = this.dirs.get(key);
+      const key = e.at; if (!this.dirs.has(key)) this.dirs.set(key, this.get(this.url, h.leaves + e.at, e.len).then((b) => this.unpack(b, h.packed)).then(readDirectory, (x) => { this.dirs.delete(key); throw x; })); dir = await this.dirs.get(key);
     }
     return null;
   }
