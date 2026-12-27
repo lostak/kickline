@@ -132,7 +132,7 @@ import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
-import { BARE, NONE, EDGE_GLSL } from './roadedge.js';
+import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -712,7 +712,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
           float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
           float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         }
-        float side = vRd.x < 0.0 ? vGut.y : vGut.z; if (side > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y); else if (side > -20.0) c = kBareEdge(c, p, ${stone ? 'hw' : 'vGut.x'} - lat);
+        float side = vRd.x < 0.0 ? vGut.y : vGut.z; if (side > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y); else if (kIsBare(side)) c = kBareEdge(c, p, ${stone ? 'hw' : 'vGut.x'} - lat);
         diffuseColor.rgb = c; }`);
   };
   return mat;
@@ -2374,6 +2374,7 @@ export class Scene3D {
     const js = geo.junctions || junctions(roads);
     const inJunction = junctionClear(js, roads);
     const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds), lines = roads.map((rd, ri) => cutLine(densify(rd.pts, 2.5), under[ri])), covers = coversOf(roads, kinds, lines);
+    const others = onOthers(roads);
     for (const [ri, rd] of roads.entries()) {
       const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
@@ -2383,7 +2384,7 @@ export class Scene3D {
       let along = 0;
       line.forEach((p, i) => {
         if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
-        const none = curbed || inJunction(p.x, p.z) ? NONE : BARE, gl = curbed ? inCurb(gutter && gutter.left, along) : none, gr = curbed ? inCurb(gutter && gutter.right, along) : none;      // (no curb: roadedge.js)
+        const meets = curbed || inJunction(p.x, p.z), bare = (sd) => meets || others(ri, p.x + nrm[i][0] * rd.hw * sd, p.z + nrm[i][1] * rd.hw * sd) ? NONE : BARE, gl = curbed ? curbAt(inCurb(gutter && gutter.left, along)) : bare(-1), gr = curbed ? curbAt(inCurb(gutter && gutter.right, along)) : bare(1);      // (no curb: roadedge.js)
         for (const sd of ACROSS) {
           const half = rd.back ? rd.hw + BACK.strip : rd.hw, o = half * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
           pos.push(x, yb(x, z) + lift, z); uv.push(o, along); gut.push(half + 100 * kind, gl, gr);

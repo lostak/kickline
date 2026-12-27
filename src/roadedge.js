@@ -3,12 +3,25 @@
 // render.js asphaltMaterial draws it; which ends of the ribbon are so is told in the attribute `gutter` (BARE), and it is left out where streets meet.
 const f = (v) => v.toFixed(4);
 export const EDGE_OF = { BROKEN: 0.5, FILM: 1.3, THICK: 0.55, LIP: 0.04, EARTH: [0.265, 0.22, 0.162] };   // m the asphalt is gone at most; m the film reaches; how much of it at the edge; m the lip is wide; its color
-export const BARE = -1, NONE = -99;                       // in place of how much of a gutter there is (0..1): a bare edge, and no edge at all
+// What the attribute says at an end of the ribbon: over 0 so many meters inside a length of curb, under 0 so many from the next one (streets.js inCurb: a
+// gap in it, a driveway or a crossing, never below NONE); BARE far below any distance, or every gap in a curb would be a broken edge too.
+export const BARE = -1000, NONE = -99, EDGED = -800;
+export const isBare = (v) => v < EDGED, curbAt = (d) => Math.max(NONE, d);
+/** Tells whether (x, z), at the edge of road ri, lies on another road: there is no edge there. roads: [{ pts, hw }] */
+export function onOthers(roads) {
+  const all = roads.flatMap((r, ri) => r.pts.slice(1).map((b, i) => { const a = r.pts[i], h = r.hw - 0.2; return { ri, a, b, h, x0: Math.min(a.x, b.x) - h, x1: Math.max(a.x, b.x) + h, z0: Math.min(a.z, b.z) - h, z1: Math.max(a.z, b.z) + h }; }));
+  return (ri, x, z) => all.some((q) => {
+    if (q.ri === ri || x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) return false;
+    const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, t = Math.max(0, Math.min(1, ((x - q.a.x) * dx + (z - q.a.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(x - q.a.x - dx * t, z - q.a.z - dz * t) < q.h;
+  });
+}
 /** how far in (m) the asphalt is gone where the noise says n (0..1) */
 export const brokenAt = (n) => EDGE_OF.BROKEN * Math.max(0, (n - 0.3) / 0.7);
 /** how much of the film lies d m from the edge, where the noise says n */
 export const filmAt = (d, n) => { const k = Math.min(1, Math.max(0, 1 - d / EDGE_OF.FILM)); return EDGE_OF.THICK * k * k * (0.4 + 1.2 * n); };
 export const EDGE_GLSL = `
+#define kIsBare(v) ((v) < ${f(EDGED)})
 vec3 kBareEdge(vec3 c, vec2 p, float d) {
   if (d > ${f(EDGE_OF.FILM)}) return c;
   float fine = kN(p * 9.0), n = kN(p * 1.7) * 0.68 + fine * 0.32, k = max(0.0, 1.0 - d / ${f(EDGE_OF.FILM)}), e = d - ${f(EDGE_OF.BROKEN)} * max(0.0, (n - 0.3) / 0.7), px = max(fwidth(d), 0.004);
