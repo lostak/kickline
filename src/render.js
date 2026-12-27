@@ -77,6 +77,7 @@ import { lampsOfArches } from './archways.js';
 import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
 import { shareSky, filmed, HAZE } from './skyfog.js';
+import { CloudMarch, VOLUME_GLSL } from './cloudmarch.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { TOPS, layTops } from './suntops.js';
@@ -1035,7 +1036,7 @@ export class Scene3D {
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.signsLate = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
-    if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
+    if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1184,7 +1185,7 @@ export class Scene3D {
   setMood(m) {
     this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
-    if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);
+    if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);      // (as light: by night they are little brighter than the sky, like those of the real one in sun.js)
     if (m === 'day') {
       u.top.value.set(0x2f6fd6); u.mid.value.set(0x7fb0ec); u.hor.value.set(0xd9e6f2);
       u.sunDir.value.set(0.35, 0.75, -0.45).normalize(); u.cloud.value = 0.9;
@@ -1209,7 +1210,7 @@ export class Scene3D {
       // the power is off (blackout.js): a big moon and all the stars, since nothing in the city drowns them
       u.top.value.set(0x02040c); u.mid.value.set(0x060d22); u.hor.value.set(0x101a38);
       u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.16;
-      if (u.cloudLit) u.cloudLit.value.setRGB(0.3, 0.36, 0.5);
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.05, 0.062, 0.11);
       this.scene.fog.color.set(0x0c1428); this.scene.fog.near = 80; this.scene.fog.far = 520;
       this.hemi.color.set(0x52699f); this.hemi.groundColor.set(0x14141c); this.hemi.intensity = 0.72;
       this.sun.color.set(0xb4c8ff); this.sun.intensity = 1.0;
@@ -1220,7 +1221,7 @@ export class Scene3D {
       // moonlit city: cool dim key, lamps and windows doing the work
       u.top.value.set(0x03050f); u.mid.value.set(0x0b1430); u.hor.value.set(0x24305a);
       u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.25;
-      if (u.cloudLit) u.cloudLit.value.setRGB(0.35, 0.4, 0.55);
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.055, 0.065, 0.115);
       this.scene.fog.color.set(0x141c36); this.scene.fog.near = 70; this.scene.fog.far = 420;
       this.hemi.color.set(0x6b7aa6); this.hemi.groundColor.set(0x2a241f); this.hemi.intensity = 0.9;
       this.sun.color.set(0xb8c8ff); this.sun.intensity = 1.1;
@@ -1230,6 +1231,7 @@ export class Scene3D {
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.5, 0.27, 0.28);
       this.scene.fog.color.set(COLORS.fog); this.scene.fog.near = 90; this.scene.fog.far = 520;
       this.hemi.color.set(0xa7a9d2); this.hemi.groundColor.set(0x4c3a30); this.hemi.intensity = 1.15;
       this.sun.color.set(0xffc08a); this.sun.intensity = 2.6;
@@ -1955,8 +1957,13 @@ export class Scene3D {
   // the shapes of the clouds, painted once you are in, anew in every place: a phone may have lost the picture in between (clouds.js)
   tendClouds() {
     const u = this.sky.material.uniforms, size = CLOUDS[tier(this.settings, 'clouds')] || CLOUDS.low; if (!(u.cloud.value > 0) || this.opening || (this.townSteps && this.townSteps.length)) return;
-    if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; u.uCloudsAt.value.z = 0; }
-    if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u);
+    if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; this.flatClouds(); }
+    if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u); if (!u.uCloudsAt.value.z) return;
+    // and then with a body, a few tiles a frame (not under full cloud, which has none to see)
+    if (u.cloud.value >= 2) return; const q = tier(this.settings, 'clouds'), now = performance.now(), dt = Math.min(0.1, (now - (this.marchedAt || now)) / 1000); this.marchedAt = now;
+    if (this.march && this.march.tier !== q) this.flatClouds(); (this.march || (this.march = new CloudMarch(q))).tend(this.renderer, u, dt);
+  }
+  flatClouds() { const u = this.sky.material.uniforms; u.uCloudsAt.value.z = 0; u.uVolK.value.set(0, 0); if (this.march) { this.march.dispose(); this.march = null; }
   }
   // the even part of the sky's light as nine numbers, each time its picture has been painted (skynine.js)
   tendSky() {
@@ -2513,12 +2520,13 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, air: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, airK: { value: 0 }, sunHue: { value: new THREE.Color(1, 0.75, 0.45) }, uClouds: { value: null }, uCloudsAt: { value: new THREE.Vector3() }, uKNoise: { value: noiseTexture() } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, air: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, airK: { value: 0 }, sunHue: { value: new THREE.Color(1, 0.75, 0.45) }, uClouds: { value: null }, uCloudsAt: { value: new THREE.Vector3() }, uVolA: { value: null }, uVolB: { value: null }, uVolAtA: { value: new THREE.Vector2() }, uVolAtB: { value: new THREE.Vector2() }, uVolK: { value: new THREE.Vector2() }, uKNoise: { value: noiseTexture() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z = gl_Position.w; }',
       fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; uniform vec3 haze; uniform float stars; uniform vec3 glow; uniform vec3 moon; uniform vec3 moonPh; uniform vec3 air[9]; uniform float airK; uniform vec3 sunHue; varying vec3 vP;
         ${SCATTER}
         ${NOISE2}
         ${CLOUD_GLSL}
+        ${VOLUME_GLSL}
         ${NIGHT_SKY_GLSL}
         void main(){
           float h = clamp(vP.y, 0., 1.);
@@ -2532,10 +2540,17 @@ export class Scene3D {
           if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + time * vec2(${DRIFT.join()});
-            float from = 0.55 - min(cloud, 1.0) * 0.18, d = kClouds(uv), k = mix(smoothstep(from, 0.85, d), 0.35 + 0.65 * d, over) * smoothstep(0.0, 0.12, vP.y);
-            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), sd * sd * sd) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
-            vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
-            c = mix(c, shade, k * 0.85);
+            vec4 seen = vec4(0.0); float body = uVolK.x * (1.0 - over), low = smoothstep(0.0, 0.12, vP.y);
+            if (body < 1.0) {                                                                      // flat ones: until those with a body are there, and under full cloud
+              float from = 0.55 - min(cloud, 1.0) * 0.18, d = kClouds(uv), k = mix(smoothstep(from, 0.85, d), 0.35 + 0.65 * d, over);
+              vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), sd * sd * sd) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
+              seen = vec4(mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d)), 1.0) * k * 0.85;
+            }
+            if (body > 0.0) {                                                                      // ray marched (cloudmarch.js): the sun's light in them, most of it onward, and the sky's
+              vec4 v = kVolume(uv); float on = 0.9 + 0.5 * pow(sd, 6.0) + 1.3 * pow(sd, 60.0);
+              seen = mix(seen, vec4(v.r * on * vec3(1.16, 1.08, 1.0) * cloudLit + v.g * (dot(cloudLit, vec3(0.33)) * vec3(0.3, 0.37, 0.5) + 0.22 * c), v.a), body);
+            }
+            c = c * (1.0 - seen.a * low) + seen.rgb * low;
           }
           // a lit city glows on the haze above it; and the sky meets the ground in the ground's own haze
           c += glow * exp(-h * 7.0);
