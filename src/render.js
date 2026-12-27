@@ -111,7 +111,7 @@ import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smal
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -974,7 +974,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear(); this.builtWith = mixNow(this.settings);      // (what of the graphics waits for the next place)
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;

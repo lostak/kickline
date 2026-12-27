@@ -5,6 +5,7 @@
 // A car's height for its width says what kind it is (carkinds.js), the same for everyone: an SUV, a pickup and a van are
 // the same corners in other places, and a taxi has a sign on its roof. The shader works that out, so all of them together
 // are one draw. Unit size like the plain car: 1 wide, 1 high, 1 long, facing +z.
+import { PLATE_SIZE } from './plates.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { FROM } from './carkinds.js';
 
@@ -239,7 +240,8 @@ const PANES = `#include <color_fragment>
 // All of it is as soft as a pixel is wide, so it melts into one color as you walk away
 export const FACE = `
 const int PLATE_ABC[8] = int[8](23469, 31015, 18727, 11245, 29842, 23533, 23213, 31140), PLATE_123[10] = int[10](31599, 11415, 29671, 29647, 23497, 31183, 31215, 29330, 31727, 31695);
-flat varying float vFront; flat varying float vPlate;
+flat varying float vFront; flat varying float vPlate; uniform float uPlates;
+const vec3 PLATE_SIZE[${PLATE_SIZE.length}] = vec3[${PLATE_SIZE.length}](${PLATE_SIZE.map((v) => `vec3(${v.map((x) => x.toFixed(3)).join(', ')})`).join(', ')});
 float kIn(float d, float w) { return clamp(0.5 - d / w, 0.0, 1.0); }
 vec3 kFace(vec3 c, vec3 q) {
   vec2 w = max(fwidth(q.xy), vec2(1e-4)); float e = min(q.y, 1.0 - q.y);
@@ -264,15 +266,22 @@ vec3 kFace(vec3 c, vec3 q) {
     vec3 o = c * (0.5 + 1.3 * kIn(abs(fract(q.y * 4.0) - 0.5) - 0.12, w.y * 4.0)); float d = length(vec2(q.x - 0.525, (q.y - 0.5) * 0.14)), px = max(w.x, w.y * 0.14);
     o = mix(o, vec3(0.016), kIn(0.455 - q.x, w.x)); o = mix(o, vec3(0.30, 0.31, 0.33), kIn(d - 0.044, px)); return mix(o, vec3(0.66, 0.70, 0.72), kIn(d - 0.034, px));
   }
-  // a plate: a colored strip along the top, and under it seven letters and numbers, three dots by five each
-  vec2 g = vec2(vFront * q.x / 0.062 + 3.5, (q.y - 0.14) / 0.56), f = fract(g), k = floor(vec2(f.x * 4.0, 5.0 - g.y * 5.0)); int n = int(floor(g.x)); float in_ = step(0.0, g.x) * step(g.x, 7.0) * step(0.0, g.y) * step(g.y, 1.0);
-  int row = n < 0 || n > 6 ? 0 : n < 3 ? PLATE_ABC[int(mod(vPlate * float(1 + n * 2) + float(n), 8.0))] : n == 3 ? 448 : PLATE_123[int(mod(floor(vPlate * 0.37) * float(n) + vPlate + float(n), 10.0))];
+  // a plate (plates.js): seven letters and numbers, three dots by five each, on the colors of the country; a short one sits in the middle of a dark frame
+  int kind = int(uPlates + 0.5); vec3 size = PLATE_SIZE[kind]; float x = vFront * q.x, low = kind == 0 || kind == 5 ? 0.12 : 0.2;
+  vec2 g = vec2((x - size.z) / size.y + 3.5, (q.y - low) / 0.6), f = fract(g), k = floor(vec2(f.x * 4.0, 5.0 - g.y * 5.0)); int n = int(floor(g.x)); float in_ = step(0.0, g.x) * step(g.x, 7.0) * step(0.0, g.y) * step(g.y, 1.0);
+  int row = n < 0 || n > 6 ? 0 : n < 3 ? PLATE_ABC[int(mod(vPlate * float(1 + n * 2) + float(n), 8.0))] : n == 3 ? (kind == 1 || kind == 2 ? 0 : 448) : PLATE_123[int(mod(floor(vPlate * 0.37) * float(n) + vPlate + float(n), 10.0))];
   float ink = k.x < 2.5 && k.y >= 0.0 && k.y < 5.0 ? float((row >> (14 - int(k.y) * 3 - int(k.x))) & 1) : 0.0;
-  vec3 o = mix(c, vec3(0.03, 0.05, 0.13), mix(ink * 0.92, 0.36, smoothstep(0.006, 0.016, w.x)) * in_);
-  return mix(o, vec3(0.10, 0.17, 0.42), kIn(abs(q.y - 0.86) - 0.055, w.y) * kIn(abs(q.x) - 0.17, w.x));
+  vec3 blue = vec3(0.02, 0.07, 0.42), o = kind == 3 || (kind == 2 && vFront < 0.0) ? vec3(0.78, 0.50, 0.03) : c;
+  o = mix(o, kind == 0 ? vec3(0.03, 0.05, 0.13) : kind == 4 ? vec3(0.01, 0.16, 0.06) : vec3(0.02), mix(ink * 0.92, 0.36, smoothstep(0.006, 0.016, w.x)) * in_);
+  if (kind == 0) o = mix(o, vec3(0.10, 0.17, 0.42), kIn(abs(q.y - 0.86) - 0.055, w.y) * kIn(abs(q.x) - 0.1, w.x));
+  if (kind == 1 || kind == 3) o = mix(o, blue, kIn(x + size.x - 0.042, w.x));
+  if (kind == 5) o = mix(o, blue, kIn(0.8 - q.y, w.y));
+  return mix(vec3(0.025), o, kIn(abs(q.x) - size.x, w.x));
 }
 `;
+export const platesHere = { value: 0 };      // which kind, for every car there is
 export function paneOn(sh) {
+  sh.uniforms.uPlates = platesHere;
   sh.vertexShader = 'attribute vec3 aPane;\nvarying vec3 vPane;\nflat varying float vFront; flat varying float vPlate;\n' + sh.vertexShader.replace('vec3 transformed = position + aPos', `vPane = aPane; vFront = position.z > 0.0 ? 1.0 : -1.0; vPlate = 0.0;
 #ifdef USE_INSTANCING
 vPlate = floor(length(instanceMatrix[0].xyz) * 400.0 + 0.5) + floor(length(instanceMatrix[2].xyz) * 200.0 + 0.5);
