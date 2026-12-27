@@ -256,7 +256,7 @@ test('Low has goods and people in its shops too, from a few steps away: clothes,
 
 test('ground floors have iron bars before their windows where people put them up, and nowhere else', async () => {
   const { BUILT, builtIn, climateOf } = await import('../src/region.js'), fs = await import('node:fs'), s = fs.readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), r = fs.readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
-  assert.ok(builtIn(climateOf(-22.86, -43.34)).bars > 0.5, 'Rio'); assert.ok(builtIn(climateOf(41.38, 2.17)).bars > 0.2, 'Barcelona'); for (const k of ['city', 'mixed', 'brick', 'london', 'oldbrick', 'euro', 'paris', 'asia', 'bayarea']) assert.ok(!builtIn(k).bars, k); assert.ok(Object.values(BUILT).every((q) => !(q.bars > 1)));
+  assert.ok(builtIn(climateOf(-22.86, -43.34)).bars > 0.5, 'Rio'); assert.ok(builtIn(climateOf(41.38, 2.17)).bars > 0.2, 'Barcelona'); for (const k of ['city', 'mixed', 'brick', 'london', 'oldbrick', 'euro', 'paris', 'nordic', 'asia', 'bayarea']) assert.ok(!builtIn(k).bars, k); assert.ok(Object.values(BUILT).every((q) => !(q.bars > 1)));
   assert.match(r, /WINDOW_BARS\.value = builtIn\(geo\.climate\)\.bars \|\| 0;/); assert.equal(F.WINDOW_BARS.value, 0);
   const m = F.facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh); assert.equal(sh.uniforms.uBars, F.WINDOW_BARS);
   const g = s.match(/bool kGrille = ([^;]+);/)[1]; for (const need of ['kGround', 'kCell.y < 0.5', 'kKind == 0.0', 'kShop < 0.5', '!kLobby', 'uBars']) assert.ok(g.includes(need), need);
