@@ -1,0 +1,83 @@
+// Nothing you have to read is cut: how to do each trick, the controls, the settings, the daily goals and what each map is.
+// Bradley, Dec 27 2026, with a picture of the app's trick list full of "…": "Can't actually read the tricks
+// instructions in Kickline offline, I imagine it's the same online". (It was, on a desktop too.)
+// The real page is opened as the app and as the website, on a Pixel 10 upright and sideways, on a small phone and on a
+// desktop, and every piece of text is measured: whole, inside its box, inside the sheet, and the sheet opens at its top.
+// Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { moveBook } from '../../src/tricks.js';
+import { TOUCH_ROWS, KEY_ROWS, touchInput } from '../../src/controls.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+const UA = 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+const phone = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, userAgent: UA });
+const VIEWS = [
+  ['app, Pixel 10', '?app=android', phone(412, 923), [48, 24, 0, 0]], ['app, sideways', '?app=android', phone(923, 412), [0, 24, 48, 48]], ['app, small phone', '?app=android', phone(320, 640), [24, 24, 0, 0]],
+  ['web, Pixel 10', '', phone(412, 923), [48, 24, 0, 0]], ['web, desktop', '', { viewport: { width: 1280, height: 800 } }, [0, 0, 0, 0]],
+];
+
+// every element with words of its own under `root` that hides some of them, or whose words leave `root`
+function cutText(root) {
+  const g = document.querySelector(root), out = [], box = g.getBoundingClientRect();
+  if (g.scrollWidth > g.clientWidth + 1) out.push(`${root} runs off its side by ${g.scrollWidth - g.clientWidth} px`);
+  for (const e of g.querySelectorAll('*')) {
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || e.closest('select,.hide') || !e.getClientRects().length) continue;
+    const say = e.textContent.trim().slice(0, 60), range = document.createRange(); range.selectNodeContents(e); const w = range.getBoundingClientRect();
+    if (w.left < box.left - 1 || w.right > box.right + 1) out.push(`leaves ${root}: ${say}`);
+    for (let p = e; p && p !== g; p = p.parentElement) {
+      const s = getComputedStyle(p), r = p.getBoundingClientRect();
+      if (s.overflowX !== 'visible' && (p.scrollWidth > p.clientWidth + 1 || w.right > r.right + 1)) { out.push(`cut at the side: ${say}`); break; }
+      if (/hidden|clip/.test(s.overflowY) && (p.scrollHeight > p.clientHeight + 1 || w.bottom > r.bottom + 1)) { out.push(`cut below: ${say}`); break; }
+    }
+  }
+  return out;
+}
+
+const browser = await chromium.launch();
+try {
+  for (const [view, query, ctxOpts, ins] of VIEWS) {
+    const ctx = await browser.newContext(ctxOpts), page = await ctx.newPage(), errors = [], touch = !!ctxOpts.hasTouch;
+    page.on('pageerror', (e) => errors.push(e.stack || e.message));
+    await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+    await page.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 200); });
+    await page.goto(`${origin}/${query}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 60000 }); await page.evaluate(() => document.fonts.ready);
+    await page.evaluate((v) => ['--sat', '--sab', '--sal', '--sar'].forEach((k, i) => document.documentElement.style.setProperty(k, v[i] + 'px')), ins);
+    for (const [btn, id] of [['mMoves', 'moves'], ['mHelp', 'help'], ['mSet', 'settings']]) {
+      await page.evaluate((b) => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById(b).click(); }, btn);
+      assert.deepEqual(await page.evaluate(cutText, `#${id} .glass`), [], `${view}: ${id}`);
+      const at = await page.evaluate((id) => { const g = document.querySelector(`#${id} .glass`), c = g.querySelector('[data-close]').getBoundingClientRect(), b = g.getBoundingClientRect(); return { top: g.scrollTop, close: c.top >= b.top && c.bottom <= b.bottom, focus: document.activeElement && g.contains(document.activeElement) }; }, id);
+      assert.equal(at.top, 0, `${view}: ${id} opens at its top`); assert.ok(at.focus, `${view}: ${id} has the focus`);
+      if (id !== 'settings') assert.ok(at.close, `${view}: ${id}'s close button is in sight without scrolling`);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${view.replace(/\W+/g, '-')}-${id}.png` });
+    }
+    // what is on the page is what the book says, letter for letter, and big enough to read; rows of a group are even
+    const seen = await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('moves').classList.remove('hide');
+      return { how: [...document.querySelectorAll('#moveList .how')].map((e) => e.textContent), px: Math.min(...[...document.querySelectorAll('#moveList .how, #moveList kbd, #moveList small')].map((e) => parseFloat(getComputedStyle(e).fontSize))),
+        uneven: [...document.querySelectorAll('.mvs')].filter((u) => { const h = [...u.children].map((l) => l.getBoundingClientRect().height); return Math.max(...h) - Math.min(...h) > 0.6; }).length, keys: document.querySelectorAll('#keyList>div').length }; });
+    assert.deepEqual(seen.how, moveBook().map((r) => (touch ? touchInput(r.input) : r.input)), view); assert.ok(seen.px >= 13, `${view}: ${seen.px} px`); assert.equal(seen.uneven, 0, `${view}: even rows`);
+    assert.equal(seen.keys, (touch ? TOUCH_ROWS : KEY_ROWS).length);
+    // the menu: what each map is, and the daily's goals (the website has a daily)
+    const menu = await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide'));
+      const blurbs = [...document.querySelectorAll('#specialList [data-city] p')], goals = [...document.querySelectorAll('#dailyCard .goals li>span')], cut = [...blurbs, ...goals].filter((e) => { const b = (e.closest('.spot') || e.closest('li')).getBoundingClientRect(), r = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth + 1 || r.bottom > b.bottom + 1 || getComputedStyle(e).whiteSpace === 'nowrap'; }).map((e) => e.textContent);
+      return { n: blurbs.length, cut, uneven: [...document.querySelectorAll('.cts')].filter((u) => { const h = [...u.children].map((l) => l.getBoundingClientRect().height); return Math.max(...h) - Math.min(...h) > 0.6; }).length }; });
+    assert.ok(menu.n >= 8, `${view}: ${menu.n} maps`); assert.deepEqual(menu.cut, [], `${view}: menu`); assert.equal(menu.uneven, 0, `${view}: even map rows`);
+    assert.deepEqual(errors, [], view); console.log(`readable ok: ${view}, ${seen.how.length} tricks, ${seen.keys} controls, ${menu.n} maps`); await ctx.close();
+  }
+} finally { await browser.close(); srv.close(); }

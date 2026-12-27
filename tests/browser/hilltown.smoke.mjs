@@ -31,7 +31,7 @@ const inTown = (page, id = 'fogline') => page.waitForFunction((id) => { const k 
 try {
   {
     const { ctx, page } = await open('?app=android', '', { settings: { quality: 'medium', appQ: 4, autoRes: false, cityMood: 'golden' } }, { width: 412, height: 915 });
-    const first = page.locator('#specialList .sec', { hasText: 'Fun maps' }).locator('xpath=following-sibling::*[1]'); assert.match(await first.textContent(), /Town of the Day.*New every day/); await first.click();
+    const first = page.locator('#specialList .sec', { hasText: 'Fun maps' }).locator('xpath=following-sibling::*[1]/button[1]'); assert.match(await first.textContent(), /Town of the Day.*New every day/); await first.click();
     // the town of the day, from the menu: today's, with a name of its own, plazas you can skate and ditches, and nothing of another place's view
     const today = await page.evaluate(async () => { const n = await import('./src/newtown.js'); return n.townId(n.townOfDay()); }); await inTown(page, today);
     const t = await page.evaluate(async () => { const k = window.__kickline, S = k.scene, n = await import('./src/newtown.js'), p = n.townPlan(n.townOfDay()); return { hash: location.hash, hud: document.getElementById('hSpot').textContent, name: p.name, b: k.level.geo.buildings.length, view: !!S.view, tris: S.groundMesh.geometry.index.count / 3, y: k.s.pos.y, ditch: p.ditches.map((d) => k.level.world.height(d.line[1].x, d.line[1].z)) }; });

@@ -23,7 +23,8 @@ import { inWater, floodWorld } from './water.js';
 import { bridgeRoads } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
-import { msg, dress as sayPage, blurbFor, touchInput, TOUCH_ROWS, KEY_ROWS } from './controls.js';
+import { msg, dress as sayPage, blurbFor } from './controls.js';
+import { moveListHTML, keyListHTML } from './moveview.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
 import { Flight } from './over.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
@@ -475,8 +476,8 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList);
-    $('specialList').innerHTML = `<div id="stMenu"></div><div class="sec">Skateparks</div>${gr.parks.map(cityBtn).join('')}<div class="sec">Fun maps</div>${gr.fun.map(cityBtn).join('')}`;
-  } else $('specialList').innerHTML = cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('');
+    $('specialList').innerHTML = `<div id="stMenu"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
+  } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
   storyCard(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
@@ -1473,7 +1474,8 @@ $('rAgain').onclick = () => { closeAll(); startSpot(level.spot, 'daily'); };
 $('rMap').onclick = () => { closeAll(); showGlobe(); };
 
 // ---------------- modals ----------------
-function open(id) { $(id).classList.remove('hide'); const b = $(id).querySelector('button'); if (b) b.focus(); }
+// (a sheet opens at its top: focusing the button at the end of a long one used to scroll it there)
+function open(id) { const m = $(id); m.classList.remove('hide'); const b = m.querySelector('button'), g = m.querySelector('.glass'); if (b) b.focus({ preventScroll: true }); if (g) g.scrollTop = 0; }
 function closeAll() { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); }
 function toggle(id) { $(id).classList.contains('hide') ? (closeAll(), open(id)) : closeAll(); }
 // A menu, a map or a card is open: you hang where you are, and carry on at the same speed when it closes
@@ -1482,12 +1484,9 @@ function anyModal() { return [...document.querySelectorAll('.modal')].some((m) =
 document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.hasAttribute('data-close')) { m.classList.add('hide'); if (m.id === 'result') showGlobe(); } }));
 
 function renderKeys() {
-  const rows = KEY_ROWS;
-  $('keyList').innerHTML = (isTouch ? TOUCH_ROWS : rows).map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
-  const book = moveBook(), all = bookNames().length;
-  $('moveCount').textContent = `${prog.stat('book')} of ${all} landed`;
-  const groups = [...new Set(book.map((r) => r.group))];
-  $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(isTouch ? touchInput(gr) : gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr${r.key && prog.d.book[r.key] ? ' class="got"' : ''}><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
+  $('keyList').innerHTML = keyListHTML(isTouch);
+  $('moveCount').textContent = `${prog.stat('book')} of ${bookNames().length} landed`;
+  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: isTouch, landed: prog.d.book });
 }
 
 // Graphics: one of the three ready mixes, or your own (graphics.js). It is kept when you go back to a ready one

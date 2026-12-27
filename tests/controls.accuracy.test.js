@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { msg, MESSAGES, titled, touchInput, TOUCH_ROWS, TOUCH_NAME, blurbFor } from '../src/controls.js';
 import { moveBook } from '../src/tricks.js';
+import { moveListHTML } from '../src/moveview.js';
 import { createWorld } from '../src/world.js';
 import { STEPS } from '../src/tutorial.js';
 import { offPhone, literals } from './devicewords.mjs';
@@ -29,7 +30,9 @@ test('every message, in phone mode, names buttons (app and web); on a keyboard i
 test('the trick list and the controls list on a phone: stick and buttons only', () => {
   for (const r of moveBook()) keyFree(touchInput(r.input), `move "${r.name}" (${r.input})`);
   for (const g of new Set(moveBook().map((r) => r.group))) keyFree(touchInput(g), `move book heading "${g}"`);   // "Rail specials (press I while grinding)" was missed (Bradley Dec 20)
-  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /<h3>\$\{esc\(isTouch \? touchInput\(gr\) : gr\)\}<\/h3>/, 'move book headings are said for the phone too');
+  // the list itself, as a phone draws it (Space Walk is a trick, not a key: names are left out)
+  for (const line of moveListHTML(moveBook(), { touch: true }).replace(/<b>.*?<\/b>|<[^>]+>/g, '\n').split('\n').filter(Boolean)) keyFree(line, 'trick list line');
+  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /moveListHTML\(moveBook\(\), \{ touch: isTouch,.*\}\)/, 'the game draws it for the device');
   assert.equal(touchInput('S + J'), 'stick down + FLIP');
   assert.equal(touchInput('W+A + L'), 'stick up-left + SHOVE');
   assert.equal(touchInput('hold K'), 'hold GRAB');
@@ -72,7 +75,7 @@ test('every string in the sources and the page: keys and the mouse are named onl
   });
   assert.deepEqual(bad, []);
   for (const m of html.matchAll(/data-say="(\w+)"/g)) assert.ok(MESSAGES.includes(m[1]), `data-say="${m[1]}" has words`);
-  assert.equal([...html.matchAll(/data-say="/g)].length, 4);
+  assert.equal([...html.matchAll(/data-say="/g)].length, 5);
   assert.match(html, /body\.touch #tools kbd\{display:none\}/);
 });
 
