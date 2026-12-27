@@ -2,7 +2,7 @@
 import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
 import { BUSLANE, busPaint, busWords } from './buslanes.js';
 import { lawnGLSL } from './treelawn.js';
-import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
+import { YIELD, laidAs, painted, yields, cutLine, sideways, coversOf, without, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { HEADS } from './headlights.js';
@@ -2267,21 +2267,11 @@ export class Scene3D {
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
-    const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds);
+    const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds), lines = roads.map((rd, ri) => cutLine(densify(rd.pts, 2.5), under[ri])), covers = coversOf(roads, kinds, lines);
     for (const [ri, rd] of roads.entries()) {
-      const { pts: line, skip } = cutLine(densify(rd.pts, 2.5), under[ri]), kind = kinds[ri], lift = ROAD_LIFT - (skip ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
+      const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const nrm = line.map((p, i) => {
-        const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
-        const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
-        let nx = -dz / l, nz = dx / l, k = 1;
-        if (i > 0 && i < line.length - 1) {     // miter at a bend, capped so sharp corners don't spike
-          const d0x = p.x - a.x, d0z = p.z - a.z, l0 = Math.hypot(d0x, d0z) || 1;
-          const c = Math.abs((-d0z / l0) * nx + (d0x / l0) * nz);
-          k = Math.min(1.6, 1 / Math.max(0.3, c));
-        }
-        return [nx * k, nz * k];
-      });
+      const nrm = sideways(line);
       // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
       const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
@@ -2294,8 +2284,14 @@ export class Scene3D {
           pos.push(x, yb(x, z) + lift, z); uv.push(sd * rd.hw, along);
         }
       });
+      const corner = (k) => [pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], uv[k * 2], uv[k * 2 + 1], gut[k * 3], gut[k * 3 + 1], gut[k * 3 + 2]];
       for (let i = 0; i < line.length - 1; i++) if (!skip || !skip[i]) for (let c = 0; c < C - 1; c++) {
         const a = base + i * C + c, b2 = a + C;
+        if (cover) {      // (a bigger street, laid with something else, lies over part of it: only what is beside that one)
+          const T = [corner(a), corner(a + 1), corner(b2 + 1), corner(b2)], X = T.map((p) => p[0]), Z = T.map((p) => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), near = cover.filter((e) => e.x0 < x1 && e.x1 > x0 && e.z0 < z1 && e.z1 > z0);
+          let left = [[T[0], T[1], T[3]], [T[1], T[2], T[3]]]; for (const e of near) left = left.flatMap((p) => without(p, e.q));
+          if (near.length && (left.length !== 2 || left[0][0] !== T[0] || left[1][0] !== T[1])) { for (const P of left) { const at = pos.length / 3; for (const p of P) { pos.push(p[0], p[2], p[1]); uv.push(p[3], p[4]); gut.push(p[5], p[6], p[7]); } for (let k = 2; k < P.length; k++) idx.push(at, at + k - 1, at + k); } continue; }
+        }
         idx.push(a, a + 1, b2, a + 1, b2 + 1, b2);       // counter-clockwise seen from above
       }
       // markings: two-way roads get a centre line (yellow in North America, white elsewhere),

@@ -1,14 +1,14 @@
 // Streets of setts, brick, blocks and concrete (roadstone.js): laid with what the map says, one street running on where two cross, and no hole in the road.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LAID_AS as A, YIELD, STONE, laidAs, painted, yields, cutLine, roadGLSL } from '../src/roadstone.js';
+import { LAID_AS as A, YIELD, STONE, laidAs, painted, yields, cutLine, coversOf, without, roadGLSL } from '../src/roadstone.js';
 import { PAVES, paveOf } from '../src/localpave.js';
 import { Scene3D } from '../src/render.js';
 
 const road = (tags, hw, pts) => ({ tags, hw, pts: pts.map(([x, z]) => ({ x, z })) });
-function build(roads, pave = null) {
+function build(roads, pave = null, base = () => 0) {
   const L = { kids: [], add(...o) { this.kids.push(...o); } };
-  Scene3D.prototype.buildRoads.call({ world: { size: 200, base: () => 0 }, L }, { roads, region: 'world', pave }); return L.kids;
+  Scene3D.prototype.buildRoads.call({ world: { size: 200, base }, L }, { roads, region: 'world', pave }); return L.kids;
 }
 // what a street is made of at a point, seen from above: the topmost triangle's kind (null: a hole)
 function topAt(mesh, x, z) {
@@ -80,4 +80,25 @@ test('the herringbone: every brick is two cells of one number, one beside or abo
   let across = 0, up = 0; for (const [k, c] of n) { const [x, y] = k.split(',').map(Number); if (Math.max(Math.abs(x), Math.abs(y)) > 17) continue; assert.equal(c.length, 2, k); const [p, q] = c; if (p[1] === q[1]) across++; else up++; assert.equal(Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]), 1); }
   assert.ok(Math.abs(across - up) < 0.1 * (across + up)); assert.ok(STONE.brick === 0.1 && STONE.sett[0] < 0.25 && STONE.slab[1] > 3);
   assert.match(roadGLSL(), /i\.x -= 1\.0/); assert.match(roadGLSL(), /i\.y -= 1\.0/);
+});
+
+test('on rough ground too the smaller street stays under the bigger one: one straight edge between the two, and no hole', () => {
+  const hills = (x, z) => 0.5 * Math.sin(x * 0.7 + z * 0.3) + 0.4 * Math.sin(z * 0.9 - x * 0.2);      // (far rougher than the ground of any place: the two surfaces part by a hand's breadth)
+  for (const deg of [0, 25, 50, 90]) for (const [s, t] of [['asphalt', 'sett'], ['sett', 'asphalt']]) {
+    const a = deg * Math.PI / 180, main = road({ highway: 'secondary', surface: t }, 4, [[-50, -2], [0, 0], [50, 3]]), side = road({ highway: 'residential', surface: s }, 4.5, deg ? [[-40 * Math.cos(a), -40 * Math.sin(a)], [0, 0], [40 * Math.cos(a), 40 * Math.sin(a)]] : [[-30, 5], [30, 4]]), roads = [side, main], kinds = roads.map((r) => laidAs(r.tags));
+    const m = build(roads, null, hills)[0], alone = build([main], null, hills)[0], both = build(roads.map((r) => ({ ...r, tags: { ...r.tags, surface: 'asphalt' } })), null, hills)[0]; let on = 0, off = 0;
+    for (let x = -12; x < 12; x += 0.37) for (let z = -12; z < 12; z += 0.41) {
+      const top = topAt(m, x, z), was = topAt(both, x, z) !== null; assert.equal(top !== null, was, `${deg}: ${x.toFixed(2)},${z.toFixed(2)}`); if (!was) continue;
+      if ([[0, 0], [0, 0.2], [0, -0.2]].every(([i, k]) => topAt(alone, x + i, z + k) !== null)) { on++; assert.equal(top, kinds[1], `${deg}: the smaller one shows through at ${x.toFixed(2)},${z.toFixed(2)}`); } else off++;
+    }
+    assert.ok(on > 500 && off > 100, `${on} ${off}`);
+  }
+});
+
+test('a piece with a shape cut out of it: what is left is what lay beside it, with everything its corners carry', () => {
+  const area = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2, T = [[0, 0, 5], [4, 0, 9], [0, 4, 13]], sum = (l) => l.reduce((s, p) => s + area(p), 0), q = [[1, -1], [2, -1], [2, 9], [1, 9]].map(([x, z]) => ({ x, z }));
+  for (const Q of [q, [...q].reverse()]) { const left = without(T, Q); assert.ok(Math.abs(sum(left) - (8 - 2.5)) < 1e-9, `${sum(left)}`); for (const P of left) for (const p of P) { assert.ok(Math.abs(p[2] - (5 + p[0] + 2 * p[1])) < 1e-9); assert.ok(p[0] <= 1 + 1e-9 || p[0] >= 2 - 1e-9); } }
+  assert.deepEqual(without(T, q.map((p) => ({ x: p.x + 9, z: p.z }))), [T], 'beside it: untouched'); assert.deepEqual(without(T, [[-9, -9], [9, -9], [9, 9], [-9, 9]].map(([x, z]) => ({ x, z }))), [], 'all of it');
+  // two streets laid with the same are left as they are
+  const roads = [road({ highway: 'primary' }, 6, [[-9, 0], [9, 0]]), road({ highway: 'service' }, 2, [[0, -9], [0, 9]])], lines = roads.map((r) => cutLine(r.pts, null)); assert.deepEqual(coversOf(roads, [0, 0], lines), [null, null]); assert.deepEqual(coversOf(roads, [2, 2], lines), [null, null]); const c = coversOf(roads, [0, 2], lines); assert.equal(c[0], null); assert.equal(c[1].length, 1);
 });

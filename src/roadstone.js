@@ -20,6 +20,16 @@ const rank = (r) => { const h = String((r.tags && r.tags.highway) || '').replace
 // m: how finely the edge is looked for, along and across; how far the smaller street reaches in under the bigger one's; how much less than its
 // length a street counts for where it ends, unless another goes on from there within `straight` (sine): at a bend the two leave a wedge open
 export const YIELD = { step: 0.25, across: 0.1, seam: 0.12, end: 0.06, straight: 0.004, lower: 0.008 };
+// The streets in the order in which one goes on over the other (place[i]: 0 is the biggest), and whether, where street j ends (p, coming from q), another
+// bigger than i goes straight on
+function rankOf(roads) {
+  const order = roads.map((r, i) => i).sort((a, b) => rank(roads[a]) - rank(roads[b]) || roads[b].hw - roads[a].hw || a - b), place = []; order.forEach((i, k) => { place[i] = k; });
+  // the ends of the streets, and which way each leaves its end
+  const ends = new Map(), key = (p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`, way = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return [(q.x - p.x) / l, (q.z - p.z) / l]; };
+  roads.forEach((r, i) => { if (r.pts.length < 2) return; for (const [p, q] of [[r.pts[0], r.pts[1]], [r.pts.at(-1), r.pts.at(-2)]]) { const k = key(p); if (!ends.has(k)) ends.set(k, []); ends.get(k).push({ i, d: way(p, q) }); } });
+  const goesOn = (j, p, q, i) => { const d = way(p, q); return (ends.get(key(p)) || []).some((e) => e.i !== j && e.i !== i && place[e.i] < place[i] && roads[e.i].hw > roads[j].hw - 0.05 && e.d[0] * d[0] + e.d[1] * d[1] < 0 && Math.abs(e.d[0] * d[1] - e.d[1] * d[0]) < YIELD.straight); };
+  return { place, goesOn, way };
+}
 /**
  * For every street the stretches [from, to] (m along it) where it is not drawn, because a bigger one covers all of its width; null: none.
  * kinds: laidAs of each. Two streets of asphalt just lie over each other, as ever: nobody sees which is on top.
@@ -27,11 +37,7 @@ export const YIELD = { step: 0.25, across: 0.1, seam: 0.12, end: 0.06, straight:
 export function yields(roads, kinds) {
   if (!kinds.some(Boolean)) return roads.map(() => null);
   const box = roads.map((r) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of r.pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); } return [x0 - r.hw, x1 + r.hw, z0 - r.hw, z1 + r.hw]; });
-  const order = roads.map((r, i) => i).sort((a, b) => rank(roads[a]) - rank(roads[b]) || roads[b].hw - roads[a].hw || a - b), place = []; order.forEach((i, k) => { place[i] = k; });
-  // the ends of the streets, and which way each leaves its end
-  const ends = new Map(), key = (p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`, way = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return [(q.x - p.x) / l, (q.z - p.z) / l]; };
-  roads.forEach((r, i) => { if (r.pts.length < 2) return; for (const [p, q] of [[r.pts[0], r.pts[1]], [r.pts.at(-1), r.pts.at(-2)]]) { const k = key(p); if (!ends.has(k)) ends.set(k, []); ends.get(k).push({ i, d: way(p, q) }); } });
-  const goesOn = (j, p, q, i) => { const d = way(p, q); return (ends.get(key(p)) || []).some((e) => e.i !== j && e.i !== i && place[e.i] < place[i] && roads[e.i].hw > roads[j].hw - 0.05 && e.d[0] * d[0] + e.d[1] * d[1] < 0 && Math.abs(e.d[0] * d[1] - e.d[1] * d[0]) < YIELD.straight); };
+  const { place, goesOn, way } = rankOf(roads);
   return roads.map((r, i) => {
     const B = box[i], over = []; let stone = !!kinds[i];
     roads.forEach((q, j) => { if (place[j] >= place[i]) return; const D = box[j]; if (D[0] > B[1] || D[1] < B[0] || D[2] > B[3] || D[3] < B[2]) return; over.push(j); if (kinds[j]) stone = true; });
@@ -68,6 +74,45 @@ export function cutLine(line, spans) {
     s += l;
   }
   return { pts, skip };
+}
+
+// How far each point of a street's line has its edges to the side, for a street 1 m wide each way: mitred at a bend, held back where it is sharp
+export const sideways = (line) => line.map((p, i) => {
+  const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l; let k = 1;
+  if (i > 0 && i < line.length - 1) { const x = p.x - a.x, z = p.z - a.z, m = Math.hypot(x, z) || 1; k = Math.min(1.6, 1 / Math.max(0.3, Math.abs((-z / m) * nx + (x / m) * nz))); }
+  return [nx * k, nz * k];
+});
+/**
+ * What of the bigger streets lies over each one where the two are not laid with the same: { q: four corners, x0, x1, z0, z1 }[], or null. lines:
+ * { pts, skip } (cutLine) as they are drawn. A little less than the street itself, so the smaller one reaches in under its edge.
+ */
+export function coversOf(roads, kinds, lines) {
+  if (!kinds.some(Boolean)) return roads.map(() => null);
+  const { place, goesOn } = rankOf(roads), box = (P) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); } return { x0, x1, z0, z1 }; };
+  const all = lines.map(({ pts }, j) => { const b = box(pts), w = roads[j].hw * 1.6; return { x0: b.x0 - w, x1: b.x1 + w, z0: b.z0 - w, z1: b.z1 + w }; }), side = new Map(), meet = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
+  return roads.map((r, i) => {
+    const out = [];
+    for (let j = 0; j < roads.length; j++) {
+      if (place[j] >= place[i] || kinds[j] === kinds[i] || !meet(all[i], all[j])) continue;
+      const { pts, skip } = lines[j], n = pts.length, w = roads[j].hw - YIELD.seam; if (n < 2) continue; if (!side.has(j)) side.set(j, sideways(pts)); const N = side.get(j);
+      const back = (p, q, on) => { if (on) return p; const l = Math.hypot(q.x - p.x, q.z - p.z) || 1, t = Math.min(0.5, YIELD.end / l); return { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }; };
+      for (let k = 1; k < n; k++) {
+        if (skip && skip[k - 1]) continue; const a = back(pts[k - 1], pts[k], k > 1 || goesOn(j, pts[0], pts[1], i)), b = back(pts[k], pts[k - 1], k < n - 1 || goesOn(j, pts[n - 1], pts[n - 2], i)), [ax, az] = N[k - 1], [bx, bz] = N[k];
+        const q = [{ x: a.x - ax * w, z: a.z - az * w }, { x: a.x + ax * w, z: a.z + az * w }, { x: b.x + bx * w, z: b.z + bz * w }, { x: b.x - bx * w, z: b.z - bz * w }], e = { q, ...box(q) }; if (meet(e, all[i])) out.push(e);
+      }
+    }
+    return out.length ? out : null;
+  });
+}
+/** A flat piece (corners [x, z, ...whatever goes with them]) without what lies in the convex shape q: the pieces that are left, each convex */
+export function without(piece, q) {
+  let sum = 0; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; sum += a.x * b.z - b.x * a.z; } const turn = Math.sign(sum), out = []; let left = piece; if (!turn) return [piece];
+  for (let i = 0; i < q.length && left.length > 2; i++) {
+    const a = q[i], b = q[(i + 1) % q.length], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const D = left.map((p) => turn * ((b.x - a.x) * (p[1] - a.z) - (b.z - a.z) * (p[0] - a.x)) / l), into = [], off = [];
+    left.forEach((p, k) => { const m = (k + 1) % left.length, c = left[m], d = D[k], e = D[m]; if (d >= 0) into.push(p); if (d <= 0) off.push(p); if ((d > 0 && e < 0) || (d < 0 && e > 0)) { const t = d / (d - e), x = p.map((v, n) => v + (c[n] - v) * t); into.push(x); off.push(x); } });
+    if (off.length > 2 && D.some((d) => d < -1e-6)) out.push(off); left = D.some((d) => d > 1e-6) ? into : [];
+  }
+  return left.length > 2 ? out : [piece];
 }
 
 // Stones, m: across the street, along it. Setts lie in rows across; a brick is laid at 45 degrees to the street
