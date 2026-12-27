@@ -229,7 +229,8 @@ try {
   // (ten minutes of it: one ran out before a slow machine was through)
   await A.selectOption('#ptyLen', '10'); await A.selectOption('#ptyMode', 'tag'); await B.waitForFunction(() => { const o = window.__kickline.crew.party.opts; return o.mode === 'tag' && o.minutes === 10; }, null, { timeout: 60000 }); assert.match(await crewText(A), /Longest free wins/); for (const p of [A, B]) await k(p, () => { window.__said.length = 0; });
   // (stood where a test wants them: U in the open, I beside them)
-  const stand = (p, off) => p.evaluate((off) => { const K = window.__kickline, st = K.level.spot.start, x = st.x + off, z = st.z; clearInterval(window.__stand); window.__stand = setInterval(() => { Object.assign(K.s.pos, { x, y: K.level.world.height(x, z), z }); Object.assign(K.s.vel, { x: 0, y: 0, z: 0 }); }, 8); }, off);
+  // (both step 2 m aside and back every 5 s, together: whoever is it and does not move for 20 s has put the phone down, and the game hands the tag on. On a slow machine that came first)
+  const stand = (p, off) => p.evaluate((off) => { const K = window.__kickline, st = K.level.spot.start, x = st.x + off, z = st.z; clearInterval(window.__stand); window.__stand = setInterval(() => { const zz = z + 2 * (Math.floor(Date.now() / 5000) % 2); Object.assign(K.s.pos, { x, y: K.level.world.height(x, zz), z: zz }); Object.assign(K.s.vel, { x: 0, y: 0, z: 0 }); }, 8); }, off);
   await stand(A, 0); await stand(B, 14);
   await A.click('#ptyStart'); for (const p of [A, B]) { await p.waitForFunction(() => { const r = window.__kickline.crew.party.roundState(); return r && r.mode === 'tag' && r.phase === 'live' && !document.getElementById('raceHud').classList.contains('hide'); }, null, { timeout: 60000 }); await k(p, () => document.getElementById('crew').classList.add('hide')); }
   const itOf = (p) => k(p, () => { const P = window.__kickline.crew.party; return { it: P.round.tag.it, me: P.me.id, pace: window.__kickline.s.pace || 1 }; });
