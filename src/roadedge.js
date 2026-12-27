@@ -11,8 +11,8 @@ export const filmAt = (d, n) => { const k = Math.min(1, Math.max(0, 1 - d / EDGE
 export const EDGE_GLSL = `
 vec3 kBareEdge(vec3 c, vec2 p, float d) {
   if (d > ${f(EDGE_OF.FILM)}) return c;
-  float n = kN(p * 0.9) * 0.45 + kN(p * 3.3 + 5.0) * 0.35 + kN(p * 11.0) * 0.2, k = max(0.0, 1.0 - d / ${f(EDGE_OF.FILM)}), e = d - ${f(EDGE_OF.BROKEN)} * max(0.0, (n - 0.3) / 0.7), px = max(fwidth(d), 0.004);
-  vec3 earth = vec3(${EDGE_OF.EARTH.map(f).join(', ')}) * (0.72 + 0.56 * kN(p * 17.0));
+  float fine = kN(p * 9.0), n = kN(p * 1.7) * 0.68 + fine * 0.32, k = max(0.0, 1.0 - d / ${f(EDGE_OF.FILM)}), e = d - ${f(EDGE_OF.BROKEN)} * max(0.0, (n - 0.3) / 0.7), px = max(fwidth(d), 0.004);
+  vec3 earth = vec3(${EDGE_OF.EARTH.map(f).join(', ')}) * (0.72 + 0.56 * fine);
   c = mix(c, earth, ${f(EDGE_OF.THICK)} * k * k * (0.4 + 1.2 * n));
   c *= 1.0 - 0.4 * smoothstep(${f(EDGE_OF.LIP)} + px, 0.0, abs(e)) * min(1.0, ${f(EDGE_OF.LIP)} / px);
   return mix(earth, c, smoothstep(-px, px, e));
