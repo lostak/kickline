@@ -71,7 +71,7 @@ import { drawWorks } from './works.js';
 import { shareSky } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
-import { skyProbe, withPlain } from './skyprobe.js';
+import { skyProbe, withPlain, paintedShade } from './skyprobe.js';
 import { SkyNine } from './skynine.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
@@ -253,7 +253,7 @@ export function lieUnder(at, x, z, e = 0.35) {
 }
 
 // 1 while real shadow maps are off (Low): the baked sun shadows stand in for them
-const BAKED_SUN = { value: 0 };
+const BAKED_SUN = { value: new THREE.Vector3(1, 1, 1) }, UP_LIGHT = [0, 0, 0], SUN_LIGHT = [0, 0, 0], SHADED = [1, 1, 1];      // what a painted shadow leaves of each color (skyprobe.js paintedShade); 1: there are real ones
 const aoUniforms = (ao) => ao.u || (ao.u = { uKAO: { value: ao.tex }, uKAOr: { value: new THREE.Vector3(ao.half, 1 / (ao.half * 2), 1) } });
 let noShade = null;      // (nothing in the way of the light, anywhere)
 const openGround = (half) => { if (!noShade) { noShade = new THREE.DataTexture(new Uint8Array([255, 255]), 1, 1, THREE.RGFormat); noShade.needsUpdate = true; } return { u: { uKAO: { value: noShade }, uKAOr: { value: new THREE.Vector3(half, 1 / (half * 2), 0) } } }; };
@@ -270,11 +270,11 @@ function withAO(mat, ao, flat = false) {
       sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader;
     }
-    sh.fragmentShader = 'uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform float uKSun;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform vec3 uKSun;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 kl = texture2D(uKAO, (vWp.xz + uKAOr.x) * uKAOr.y).rg;
   float up = uKAOr.z${flat ? '' : ' * smoothstep(0.15, 0.6, abs(vWn.y))'};
   diffuseColor.rgb *= mix(1.0, kl.r, up);
-  diffuseColor.rgb *= mix(1.0, mix(0.55, 1.0, kl.g), uKSun * up); }`);
+  diffuseColor.rgb *= mix(vec3(1.0), uKSun, (1.0 - kl.g) * up); }`);
   };
   const key = mat.customProgramCacheKey.bind(mat), tag = (flat ? 'kaof|' : 'kao|') + (prev ? prev.toString() : '') + '|' + JSON.stringify(mat.userData.kBase || null);
   mat.customProgramCacheKey = () => key() + tag;
@@ -957,7 +957,7 @@ export class Scene3D {
     const shadows = P.shadows && !st.noShadows, envOff = !P.reflect || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
     this.renderer.shadowMap.enabled = shadows;
-    BAKED_SUN.value = shadows ? 0 : 1;
+    this.paintShade();
     if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
     this.fitPost(); this.expose(this.light || 1.05);
     this.sun.castShadow = shadows;
@@ -1233,6 +1233,11 @@ export class Scene3D {
       this.prepared = { ok, ms: performance.now() - t0, programs: (this.renderer.info.programs || []).length };
       return ok;
     });
+  }
+  // the color of Low's painted shadows, by the light there is now
+  paintShade() {
+    if (this.renderer.shadowMap.enabled || !this.hemi || !this.sun || !this.sunOffset) { BAKED_SUN.value.set(1, 1, 1); return; } const h = this.hemi, s = this.sun, high = Math.max(0, this.sunOffset.y / this.sunOffset.length());
+    h.color.toArray(UP_LIGHT); s.color.toArray(SUN_LIGHT); for (let k = 0; k < 3; k++) { UP_LIGHT[k] *= h.intensity; SUN_LIGHT[k] *= s.intensity * high; } BAKED_SUN.value.fromArray(paintedShade(UP_LIGHT, SUN_LIGHT, SHADED));
   }
   bakeDue() { if (this.envDue) { this.envDue = false; this.bakeEnvironmentNow(); } }
   // what Low has in place of that picture and of the soft lights: a few numbers a color (skyprobe.js)
@@ -2938,6 +2943,7 @@ export class Scene3D {
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    this.paintShade();
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
