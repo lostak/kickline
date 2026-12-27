@@ -2,6 +2,7 @@
 // sidewalk, slabs with joints that follow the street, no two poured alike, and on the road side a concrete gutter with
 // dirt in the corner. Lines thinner than a pixel fade to how much they cover, so nothing crawls. No geometry, no texture.
 // u: m from the curb line (into the sidewalk, or into the road), v: m along the street.
+import { paveGLSL } from './localpave.js';
 export const CURBSTONE = { stone: 0.16, slab: 1.5, stoneLong: 3, gutter: 0.42, line: 0.012, seam: 0.022 };
 const f = (v) => v.toFixed(4), C = CURBSTONE;
 export const CURB_GLSL = `
@@ -16,6 +17,7 @@ vec3 kPoured(vec3 base, vec2 p) {
 vec3 kSidewalk(vec3 base, vec3 wp, vec2 q) {
   vec3 c = kPoured(base, wp.xz); float u = q.x, v = q.y, pu = kCurbPx(u), pv = kCurbPx(v);
   float stone = 1.0 - smoothstep(-pu, pu, u - ${f(C.stone)}), n = floor(v / ${f(C.slab)}), k = kH(vec2(n, floor(wp.x * 0.004) + floor(wp.z * 0.004) * 7.0));
+  //LOCAL
   // slabs: each its own pour, now and then a new one
   c *= mix(0.94 + 0.12 * k + 0.07 * step(0.94, k), 1.04, stone);
   float st = smoothstep(0.55, 0.85, kN(wp.xz * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
@@ -37,3 +39,7 @@ vec3 kGutter(vec3 c, vec2 p, float d, float v) {
   return c * (1.0 - 0.55 * kLine(d - ${f(C.gutter)}, ${f(C.seam)}, pd));
 }
 `;
+// The same for a place whose sidewalks are laid its own way (localpave.js): the stone along the curb stays
+export const curbGLSL = (kind = null, turned = 0) => {
+  const own = paveGLSL(kind, turned); return own ? CURB_GLSL.replace('vec3 kSidewalk(', own + 'vec3 kSidewalk(').replace('  //LOCAL\n', `  if (stone < 1.0) { vec3 l = kLocal(wp.xz, vec2(u - ${f(C.stone)}, v), kWide(wp.xz)) * kWorn(wp.xz); c = mix(l, c * (1.0 - 0.22 * kLine(u, 0.07, pu)), stone); return c * (1.0 - 0.5 * max(kLine(u - ${f(C.stone)}, ${f(C.line)}, pu), kLine(kEvery(v - 0.4, ${f(C.stoneLong)}), ${f(C.line)}, pv) * stone)); }\n`) : CURB_GLSL;
+};

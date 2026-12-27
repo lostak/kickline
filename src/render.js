@@ -75,7 +75,8 @@ import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } f
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
 import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
-import { CURB_GLSL } from './curbstone.js';
+import { CURB_GLSL, curbGLSL } from './curbstone.js';
+import { grain } from './localpave.js';
 import { InView } from './inview.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
@@ -205,15 +206,15 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
   return c;
 }
 `;
-function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false) {
+function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null) {      // (pave: how the sidewalks are laid here, localpave.js)
   mat.userData.kBase = base;
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
-  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (walk ? 'walk' : '');
+  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (walk ? 'walk' + (pave || '') : '');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? 'if (vConc > 0.001) ' : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
-    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', 'if (vWalk.z > 0.5) diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy); else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(').replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', CURB_GLSL + '\nvoid main() {'); }
+    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', 'if (vWalk.z > 0.5) diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy); else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(').replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + '\nvoid main() {'); }
   };
   return mat;
 }
@@ -565,14 +566,14 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
 // it, by what the photo shows there: grass blades and clumps where it is green, grit and cracks where it is
 // paved. Fades out with distance, so far ground keeps the photo as is. Shader only: no extra geometry.
 // pave: where the town is paved from the curb to the walls (paving.js): a mask over the ground, { tex, R }.
-function groundDetail(mat, pave, relief = true) {
+function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      // (own: how it is paved here, laid along `turned`)
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
-  mat.customProgramCacheKey = () => 'ground' + relief + key();
+  mat.customProgramCacheKey = () => 'ground' + relief + (own ? own + turned : '') + key();
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL)).replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL)).replace('#include <map_fragment>', `#include <map_fragment>
       { vec3 c0 = diffuseColor.rgb;
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
@@ -597,7 +598,7 @@ function groundDetail(mat, pave, relief = true) {
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
         float pv = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).r, pw = max(fwidth(pv), 0.02);
         pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - vConc);
-        if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn), pv); kRelief *= 1.0 - pv; }`);
+        if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, ${own ? 'kFront(vWp.xz)' : 'kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn)'}, pv); kRelief *= 1.0 - pv; }`);
   };
   return mat;
 }
@@ -1261,7 +1262,7 @@ export class Scene3D {
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
     concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc');
-    if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low'); mat.addEventListener('dispose', () => P.tex.dispose()); }
+    if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, geo.pave ? grain(geo.roads) : 0); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
     const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null, box = poly && polyFeature(poly, 0), inPark = (x, z) => poly && x >= box.bx0 && x <= box.bx1 && z >= box.bz0 && z <= box.bz1 && pointInPoly(x, z, poly);
     const hb = (x, z) => w.under(x, z);
@@ -2547,7 +2548,7 @@ export class Scene3D {
         if (far(p, q) < 1e-4) put(A, B, [y(p), far(a, p), (a.v + b.v) / 2]); else { put(A, B, [y(q), far(b, q), b.v]); put(A, [y(q), far(b, q), b.v], [y(p), far(a, p), a.v]); }
       }
     }
-    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true), this.ao);
+    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave), this.ao);
     for (const q of [flat, tall]) {
       if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
