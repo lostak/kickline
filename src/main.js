@@ -81,6 +81,7 @@ import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
+import { CARD, CardTurns } from './cardturns.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1586,7 +1587,7 @@ $('hTut').onclick = startTutorial;
 
 // ---------------- progress: achievements, levels, gear ----------------
 let progT = 0, saveT = 0, syncT = 0;
-const unlockQ = [];
+const cards = new CardTurns(); let cardClock = 0;
 // ---------------- park leaderboards: your best single line per park ----------------
 const lineQ = new LineQueue(APP || PORTAL ? null : (() => { try { return localStorage; } catch { return null; } })());   // waiting to post (the server takes one a minute)
 const lineUser = () => (crew.b && crew.b.user ? crew.b.user.id : null);
@@ -1621,7 +1622,7 @@ $('tBoard').onclick = openBoard;
 function progTick(dt) {
   progT += dt; saveT += dt; syncT += dt; lineT += dt;
   if (lineT > 65 && lineQ.list.length) { lineT = 0; flushLines(); }
-  if (progT > 0.5) { progT = 0; prog.check(); for (const n of prog.take()) unlockQ.push(n); showUnlock(); parkGoal(null); }
+  if (progT > 0.5) { progT = 0; prog.check(); cards.push(...prog.take()); showUnlock(); parkGoal(null); }
   if (saveT > 5 && prog.dirty) { saveT = 0; saveProgress(); }
   if (syncT > 45) { syncT = 0; syncProgress(); }
 }
@@ -1635,20 +1636,25 @@ async function syncProgress(first) {
     saveProgress();
   } catch (e) { console.warn('progress sync', e); }
 }
-let unlockBusy = false;
 function showUnlock() {
-  if (unlockBusy || !unlockQ.length) return;
-  const n = unlockQ.shift();
+  if (cardClock || !cards.busy) return;
+  const look = () => {
+    const seen = cards.tick(CARD.tick, innerWidth <= CARD.narrow && !$('bal').classList.contains('hide'));
+    if (seen && seen.up) drawUnlock(seen.card, seen.fresh); else if (seen) $('unlock').className = seen.card.kind;
+    if (!cards.busy) { clearInterval(cardClock); cardClock = 0; }
+  };
+  cardClock = setInterval(look, CARD.tick * 1000); look();
+}
+function drawUnlock(n, fresh) {
   const el = $('unlock');
   const [tag, title, sub] = n.kind === 'level' ? ['Level up', `Level ${n.level}`, 'New gear may be waiting in your Locker']
     : n.kind === 'ach' ? ['Achievement', n.ach.name, `${n.ach.desc} · +${n.ach.xp} XP`]
     : ['Gear unlocked', n.gear.name, msg('gearEquip', CTL, n.gear.slot)];
   el.innerHTML = `<small>${esc(tag)}</small><b>${esc(title)}</b><span>${esc(sub)}</span>`;
   el.className = 'show ' + n.kind;
+  if (!fresh) return;
   if (n.kind !== 'gear') sound.goal();
   if (n.kind === 'level') cg.happytime();
-  unlockBusy = true;
-  setTimeout(() => { el.className = n.kind; setTimeout(() => { unlockBusy = false; showUnlock(); }, 350); }, 2600);
   renderLevelChip();
 }
 function renderLevelChip() {
