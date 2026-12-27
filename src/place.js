@@ -17,7 +17,7 @@ import { housesMissing, roomFor } from './footprints.js';
 import { MORE, isMore, moreHouses } from './morehouses.js';
 import { backHere } from './backstreets.js';
 import { GRADE, levelStreets } from './streetgrade.js';
-import { buildStreets, realHalfWidth, roadHalfWidth, SIDEWALK_W } from './streets.js';
+import { buildStreets, openStairs, realHalfWidth, roadHalfWidth, SIDEWALK_W, stairWidth } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
@@ -97,11 +97,12 @@ export function overAny(polys, cell = 16) {
 
 const BLEND = 12;                     // m: over this much ground the flat park runs into the real slope around it
 
-// The streets and railways that lie on the land itself, not on a bridge or in a tunnel, as streetgrade.js asks for them
+// The streets, stairs and railways that lie on the land itself, not on a bridge or in a tunnel, as streetgrade.js asks for them
 function waysOnLand(around, local, region) {
   const out = [];
   for (const el of around) {
     const t = el.type === 'way' && el.tags; if (!t || !(t.highway || t.railway) || (t.bridge || 'no') !== 'no' || (t.tunnel || 'no') !== 'no' || t.area === 'yes' || (t.layer && t.layer !== '0')) continue;
+    if (t.highway === 'steps') { const pts = openStairs(t) ? local(el) : []; if (pts.length > 1) out.push({ hw: stairWidth(t) / 2, walk: 1.2, bank: 5, pts }); continue; }
     const rail = railKind(t) === 'rail', hw = rail ? GRADE.track + ((trackCount(t) - 1) * TRACK_GAP) / 2 : realHalfWidth(t, region), pts = hw ? local(el) : []; if (pts.length > 1) out.push(rail ? { hw, pts, ease: GRADE.train, bed: GRADE.bed } : { hw, pts });
   }
   return out;
@@ -266,7 +267,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const bHit0 = makeBlocker({ polys: [poly, ...buildings.concat(sites, open).map((b) => b.pts)] }), bHit = (x, z) => bHit0(x, z) || underBridge(x, z);
   const byLamp = new Map(); for (const q of lamps) for (const i of new Set([Math.floor((q.x - 0.7) / 8), Math.floor((q.x + 0.7) / 8)])) for (const j of new Set([Math.floor((q.z - 0.7) / 8), Math.floor((q.z + 0.7) / 8)])) { const k = i * 65536 + j; if (byLamp.has(k)) byLamp.get(k).push(q); else byLamp.set(k, [q]); }
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
-  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
+  const onStairs = makeBlocker({ segs: streets.stairs.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.width / 2 + 0.6 }))) });
+  trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z) || onStairs(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon), climate,
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
@@ -320,7 +322,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

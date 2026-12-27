@@ -40,15 +40,15 @@ function soften(v, n) {
 
 /**
  * How much the ground is raised (or, below 0, lowered) at any point so the streets lie level across.
- * roads: [{ pts, hw, ease, bed }] (ease: over how many steps it is evened; bed: m, how far off it still counts beside others), ground(x, z): the land as it is, R: m from the middle that are looked after.
+ * roads: [{ pts, hw, walk, bank, ease, bed }] (walk, bank: if not as GRADE has them; ease: over how many steps it is evened; bed: m, how far off it still counts beside others), ground(x, z): the land as it is, R: m from the middle that are looked after.
  * null where no street needs it.
  */
 export function levelStreets(roads, ground, R) {
-  const { cell, walk, bank, piece } = GRADE, n = Math.ceil((2 * R) / cell) + 1, sum = new Float32Array(n * n), wide = new Float32Array(n * n), most = new Float32Array(n * n);
+  const { cell, piece } = GRADE, n = Math.ceil((2 * R) / cell) + 1, sum = new Float32Array(n * n), wide = new Float32Array(n * n), most = new Float32Array(n * n);
   const near = new Float32Array(n * n).fill(Infinity), high = new Float32Array(n * n);      // (of the street in hand: how far off its middle is, squared, and how high that lies)
   const lo = (v) => Math.max(0, Math.ceil((v + R) / cell)), hi = (v) => Math.min(n - 1, Math.floor((v + R) / cell));
   for (const r of roads) {
-    const flat = r.hw + walk, far = flat + bank, { at, step, y } = profile(r.pts, ground, r.ease), mine = [];
+    const flat = r.hw + (r.walk ?? GRADE.walk), bank = r.bank ?? GRADE.bank, far = flat + bank, { at, step, y } = profile(r.pts, ground, r.ease), mine = [];
     for (let i = 1; i < r.pts.length; i++) {
       const p = r.pts[i - 1], q = r.pts[i], len = at[i] - at[i - 1], m = Math.ceil(len / piece); if (!(len > 0)) continue;
       const ux = (q.x - p.x) / len, uz = (q.z - p.z) / len, l = len / m;
