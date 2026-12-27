@@ -1,7 +1,7 @@
 // Lawns that lay in the shade when the picture was taken get the color grass has in the sun (daylit.js); everything else stays
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DAYLIT, DAYLIT_GLSL, daylit } from '../src/daylit.js';
+import { DAYLIT, DAYLIT_GLSL, RAMPS, daylit } from '../src/daylit.js';
 
 const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }, of = (r, g, b) => daylit(lin(r), lin(g), lin(b)), light = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
 test('a courtyard lawn in Barcelona: more red than blue again, and as light as grass in the sun', () => {
@@ -16,4 +16,4 @@ test('lawns in the sun, streets, roofs, courts and sand keep their color', () =>
     const was = c.map(lin), now = of(...c); was.forEach((v, i) => assert.ok(Math.abs(now[i] - v) < 0.012, `${name}: ${was.map((q) => q.toFixed(3))} to ${now.map((q) => q.toFixed(3))}`));
   }
 });
-test('the shader has the same numbers', () => { for (const v of Object.values(DAYLIT).flat()) assert.ok(DAYLIT_GLSL.includes(v.toFixed(4)), `${v}`); });
+test('the shader has the same numbers', () => { for (const v of [...DAYLIT.tint, DAYLIT.least, DAYLIT.more, DAYLIT.most, ...RAMPS.flat()]) assert.ok(DAYLIT_GLSL.includes(v.toFixed(4)), `${v}`); });
