@@ -29,6 +29,8 @@ export const SPAN = { road: 30, rail: 24, foot: 18 };
 export const PIER_R = { road: 0.7, rail: 0.6, foot: 0.3 };
 export const PARA_W = 0.35;        // parapet thickness
 export const REACH = 0.6;          // m under a deck's top that still counts as being on it, not beneath it
+export const FLIGHT = 0.5;            // ... and of the stairs a footbridge ends in where that slope has no room
+export const RISER = 0.16;           // m, one step of them
 const STEP = 4;                      // deck vertices every 4 m
 const SNAP = 1.5;                    // way ends closer than this are the same node
 
@@ -144,6 +146,16 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     }
   }
   const blds = (buildings || []).map((b) => b.pts).filter((p) => p && p.length > 2);
+  // how much of the first L m of a path, hw m to either side, lies in a house or on a street (m, by the meter)
+  const inTheWay = (path, L, hw) => {
+    let n = 0, s = 0;
+    const pts = densify(path, 1);
+    for (let i = 1; i < pts.length && s < L; i++) {
+      const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / d, nz = (b.x - a.x) / d; s += d;
+      if ([-hw, 0, hw].some((o) => { const q = { x: b.x + nx * o, z: b.z + nz * o }; return blds.some((p) => inPoly(q.x, q.z, p)) || (roads || []).some((r) => r.pts.some((e, k) => k && segDist(q, r.pts[k - 1], e) < r.hw)); })) n += d;
+    }
+    return n;
+  };
   const decks = [], piers = [], solids = [];
   for (const net of nets.values()) {
     const nn = [...new Set(net.flatMap((w) => [w.a, w.b]))];
@@ -241,16 +253,27 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
       const w = f.ways[0], atA = w.a === f, top = atA ? w.top[0] : w.top[w.top.length - 1];
       const rise = top - base(f.x, f.z);
       if (rise < 0.06) continue;
-      const L = Math.max(1.5, rise / EMB_GRADE);
-      const path = embPath(f, L);
-      const line = [{ x: f.x, z: f.z }], tp = [top];
+      // a long gentle slope is a guess. Where a footbridge's would run into a house or over a street, it ends in stairs, as such a bridge does
+      const long = Math.max(1.5, rise / EMB_GRADE), short = Math.max(1.5, rise / FLIGHT), far = embPath(f, long);
+      let steps = w.kind === 'foot' && rise > 0.8 && inTheWay(far, long, w.hw) > 0, path = far, from = f;
+      if (steps) {
+        // straight on, or from a landing to the one side or the other
+        const ahead = embPath(f, short), l = Math.hypot(ahead[1].x - f.x, ahead[1].z - f.z) || 1, ux = (ahead[1].x - f.x) / l, uz = (ahead[1].z - f.z) / l, hw = w.hw, mid = { x: f.x + ux * hw, z: f.z + uz * hw }, end = { x: f.x + ux * hw * 2, z: f.z + uz * hw * 2 };
+        if (inTheWay(ahead, short, hw) === 0) path = ahead;
+        else {
+          const side = inTheWay([{ x: f.x, z: f.z }, end], hw * 2, hw) > 0 ? undefined : [1, -1].find((sd) => { const a = { x: mid.x - uz * sd * hw, z: mid.z + ux * sd * hw }; path = [a, { x: a.x - uz * sd * (short + 1), z: a.z + ux * sd * (short + 1) }]; return inTheWay(path, short, hw) === 0; });
+          if (side) { from = path[0]; decks.push(deckOf({ id: `${w.id}l${f.id}`, kind: w.kind, hw, line: [{ x: f.x, z: f.z }, end], top: [top, top], ramp: true, over, landing: side }, floor)); } else { steps = false; path = far; }
+        }
+      }
+      const L = steps ? short : long;
+      const line = [{ x: from.x, z: from.z }], tp = [top];
       let s = 0;
       for (const p of densify(path, STEP).slice(1)) {
         const q = line[line.length - 1], d = Math.hypot(p.x - q.x, p.z - q.z);
         if (s + d >= L) { const k = (L - s) / (d || 1); line.push({ x: q.x + (p.x - q.x) * k, z: q.z + (p.z - q.z) * k }); tp.push(base(line[line.length - 1].x, line[line.length - 1].z)); break; }
         s += d; line.push(p); tp.push(Math.max(base(p.x, p.z), top - rise * (s / L)));
       }
-      if (line.length > 1) decks.push(deckOf({ id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over }, floor));
+      if (line.length > 1) decks.push(deckOf({ id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over, steps }, floor));
     }
     for (const w of net) decks.push(deckOf({ id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over, tags: w.tags, raw: w.raw }, floor));
   }
@@ -464,6 +487,12 @@ export function bridgeDeckGeometry(d, ground) {
     const j = i + 1, seg = Math.hypot(L[j].x - L[i].x, L[j].z - L[i].z);
     const ti = d.top[i], tj = d.top[j];
     const low = d.ramp || d.under[i] < room(d) || d.under[j] < room(d);
+    // a flight of stairs: level treads, half a riser above and below the slope they are ridden as, and the risers between them
+    if (d.steps) {
+      const n = Math.max(1, Math.round(Math.abs(ti - tj) / RISER)), y = (k) => ti + ((tj - ti) * (k + 0.5)) / n, p = (k, o, h) => { const a = at(i, o, h), b = at(j, o, h), t = k / n; return [a[0] + (b[0] - a[0]) * t, h, a[2] + (b[2] - a[2]) * t]; };
+      const lay = (vs) => { for (const k of [0, 1, 2, 0, 2, 3]) { top.pos.push(...vs[k]); top.uv.push(k === 1 || k === 2 ? hi : -hi, along + seg * (k > 1 ? 1 : 0)); } };
+      for (let k = 0; k < n; k++) { lay([p(k, -hi, y(k)), p(k, hi, y(k)), p(k + 1, hi, y(k)), p(k + 1, -hi, y(k))]); if (k < n - 1 || i < n - 1) lay([p(k + 1, -hi, y(k)), p(k + 1, hi, y(k)), p(k + 1, hi, y(k + 1)), p(k + 1, -hi, y(k + 1))]); }
+    } else
     // road surface: two strips (left half, right half), uv across in metres like the street ribbons
     for (const [o0, o1] of [[-hi, 0], [0, hi]]) {
       const a = at(i, o0, ti), b = at(i, o1, ti), c = at(j, o1, tj), e = at(j, o0, tj);
@@ -472,8 +501,15 @@ export function bridgeDeckGeometry(d, ground) {
       const order = fl ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3], vs = [a, b, c, e];
       for (const k of order) { top.pos.push(...vs[k]); top.uv.push(ux[k], us[k]); }
     }
+    if (d.landing) {      // (closed at its far end, open to the side its stairs leave by)
+      const u = [(L[j].x - L[i].x) / seg, 0, (L[j].z - L[i].z) / seg], e = (o, y, b = 0) => { const p = at(j, o, y); return [p[0] - u[0] * b, y, p[2] - u[2] * b]; }, foot = Math.min(gAt(j, -d.hw), gAt(j, d.hw)) - 0.3;
+      quad(shell, e(-hi, tj, PARA_W), e(hi, tj, PARA_W), e(hi, tj + P, PARA_W), e(-hi, tj + P, PARA_W), [-u[0], 0, -u[2]]);
+      quad(shell, e(-d.hw, tj + P, PARA_W), e(d.hw, tj + P, PARA_W), e(d.hw, tj + P), e(-d.hw, tj + P), [0, 1, 0]);
+      quad(shell, e(-d.hw, foot), e(d.hw, foot), e(d.hw, tj + P), e(-d.hw, tj + P), [u[0], 0, u[2]]);
+    }
     for (const sd of [1, -1]) {
       const nx = nrm[i][0] * sd, nz = nrm[i][1] * sd;
+      if (d.landing === sd) continue;
       // parapet: inner face, cap, outer face (down to the soffit, or into the ground where it's low)
       quad(shell, at(i, sd * hi, ti), at(j, sd * hi, tj), at(j, sd * hi, tj + P), at(i, sd * hi, ti + P), [-nx, 0, -nz]);
       quad(shell, at(i, sd * hi, ti + P), at(j, sd * hi, tj + P), at(j, sd * d.hw, tj + P), at(i, sd * d.hw, ti + P), [0, 1, 0]);
