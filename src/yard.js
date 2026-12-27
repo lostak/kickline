@@ -15,7 +15,7 @@ export function slabShare(r, g, b) {
 export const yardGLSL = (full = true) => `
 uniform vec2 uYard;
 float kYard(vec2 p, vec3 c, float l, float px) {
-  float seen = 1.0 - smoothstep(0.03, 0.05, px); if (seen < 0.01) return 1.0;
+  float seen = 1.0 - smoothstep(${full ? '0.08, 0.15' : '0.045, 0.08'}, px); if (seen < 0.01) return 1.0;
   float share = (1.0 - smoothstep(${f(YARD.warm[0])}, ${f(YARD.warm[1])}, (c.r - c.b) / (l + 0.02))) * smoothstep(${f(YARD.light[0])}, ${f(YARD.light[1])}, l) * (1.0 - smoothstep(${f(YARD.light[2])}, ${f(YARD.light[3])}, l)) * (1.0 - smoothstep(${f(YARD.green[0])}, ${f(YARD.green[1])}, c.g - max(c.r, c.b) * 0.92 - 0.08 * l));
   if (share < 0.01) return 1.0;
   vec2 q = vec2(dot(p, uYard), dot(p, vec2(-uYard.y, uYard.x))) / vec2(${f(YARD.slab[0])}, ${f(YARD.slab[1])}), i = floor(q), e = q - i, d = min(e, 1.0 - e) * vec2(${f(YARD.slab[0])}, ${f(YARD.slab[1])});
