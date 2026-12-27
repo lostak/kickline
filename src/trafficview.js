@@ -75,12 +75,12 @@ export class TrafficView {
       const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w, q), b = height(q.x - q.dx * w, q.z - q.dz * w, q), g = Math.max(0.001, q.grow);
       q.y = (f + b) / 2 + LIFT;
       Z.set(q.dx * 2 * w, f - b, q.dz * 2 * w).normalize(); X.set(q.dz, 0, -q.dx); Y.crossVectors(Z, X);
-      const own = q.bus && this.bus && B < BUS.most, k = own ? 0 : g;                 // (a bus leaves its place among the cars empty)
+      const own = q.bus && this.bus && B < BUS.most, k = own || q.moped ? 0 : g; if (q.moped) q.rise = Z.y;                // (a bus leaves its place among the cars empty, and so does a scooter: scooterview.js)
       this.put(this.body, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); this.put(this.dark, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); if (own) { this.put(this.bus.body, B, q, 0, 0, g, g, g); this.put(this.bus.glass, B++, q, 0, 0, g, g, g); }
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
       this.put(this.shade, i, q, UNDER.up, 0, q.wid * UNDER.wid * g, 1, q.len * UNDER.len * g);
-      if (night > 0.02) { this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, q.parked ? 0 : 4.4, 1, q.parked ? 0 : 9.4); if (!q.parked) heads.push({ x: q.x + Z.x * q.len / 2, y: q.y + Z.y * q.len / 2, z: q.z + Z.z * q.len / 2, dx: q.dx, dz: q.dz, k: g, i }); }
-      const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
+      if (night > 0.02) { this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, q.parked ? 0 : q.moped ? 2.6 : 4.4, 1, q.parked ? 0 : 9.4); if (!q.parked) heads.push({ x: q.x + Z.x * q.len / 2, y: q.y + Z.y * q.len / 2, z: q.z + Z.z * q.len / 2, dx: q.dx, dz: q.dz, k: g, i }); }
+      if (q.moped) continue; const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
       if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
       if (red > 0.02) { this.put(this.lamps, L, q, lamp[1], -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
     }

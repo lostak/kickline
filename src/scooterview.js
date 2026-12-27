@@ -1,12 +1,15 @@
 // The shape of a motor scooter (scooters.js), and what it is painted with: one mesh, its own paint where a part has none of its own.
 // Two of them: near you, and one with a sixth of the faces for farther off (inview.js takes that where the scooter is small; Low always).
 import * as THREE from '../vendor/three.module.min.js';
+import { MOPED } from './scooters.js';
+import { soft } from './trafficview.js';
+import { CLEAR } from './peopleview.js';
 
 export const AXLES = { rear: -0.6, front: 0.62, wheel: 0.235 };      // m ahead of its middle; how big a wheel is, tire and all
 export const LAMPS = { front: [0.49, 0.92], rear: [-0.86, 0.6] };    // [ahead of its middle, up], m
 const PAINT = null, DARK = [0.018, 0.018, 0.02], PLASTIC = [0.05, 0.05, 0.054], STEEL = [0.42, 0.43, 0.45], GLASS = [0.8, 0.8, 0.76], RED = [0.42, 0.012, 0.012], AMBER = [0.6, 0.2, 0.015], PLATE = [0.6, 0.6, 0.56], SEAT = [0.035, 0.03, 0.03];
-/** As plain numbers, z ahead, y up from the street, x to its left: { pos, nor, col, own (1: the scooter's own paint), idx }. fine: all of it; box: a case behind the seat */
-export function scooterShape(fine = true, box = false) {
+/** As plain numbers, z ahead, y up from the street, x to its left: { pos, nor, col, own (1: the scooter's own paint), idx }. fine: all of it; box: a case behind the seat; stand: it is parked, on its stand */
+export function scooterShape(fine = true, box = false, stand = true) {
   const G = { pos: [], nor: [], col: [], own: [], idx: [] };
   // faces between points; every corner looks the way its faces do, put together
   const part = (P, F, c) => {
@@ -60,13 +63,13 @@ export function scooterShape(fine = true, box = false) {
   if (fine) { block(0, 0.52, -0.845, 0.09, 0.2, 0.012, PLASTIC, 0.35); for (const s of [1, -1]) { block(0.095 * s, 0.655, -0.8, 0.035, 0.035, 0.04, AMBER); tube([[0.125 * s, 0.77, -0.55], [0.14 * s, 0.815, -0.74], [0.05 * s, 0.84, -0.87], [0, 0.84, -0.88]], 0.011, STEEL, 5); } }
   tube(fine ? [[-0.12, 0.24, -0.25], [-0.135, 0.27, -0.5], [-0.14, 0.31, -0.62], [-0.14, 0.33, -0.86]] : [[-0.12, 0.24, -0.25], [-0.14, 0.33, -0.86]], fine ? [0.02, 0.045, 0.05, 0.042] : 0.045, PLASTIC); if (fine) block(-0.187, 0.31, -0.66, 0.006, 0.06, 0.26, STEEL);
   // the stand it rests on
-  if (fine) for (const s of [1, -1]) tube([[0.08 * s, 0.24, -0.2], [0.15 * s, 0.012, -0.29]], 0.011, STEEL, 4);
+  if (fine && stand) for (const s of [1, -1]) tube([[0.08 * s, 0.24, -0.2], [0.15 * s, 0.012, -0.29]], 0.011, STEEL, 4);
   if (box) { block(0, 0.835, -0.84, 0.12, 0.07, 0.3, PLASTIC); body(!fine ? [[-0.72, 1.0, 0.19, 0.145], [-1.08, 1.0, 0.19, 0.145]] : [[-0.72, 1.0, 0.17, 0.13], [-0.78, 1.0, 0.2, 0.15], [-1.02, 1.0, 0.2, 0.15], [-1.08, 1.0, 0.17, 0.13]], PLASTIC); if (fine) block(0, 0.96, -1.083, 0.2, 0.03, 0.006, RED); }
   return G;
 }
 /** The shape for three; fine false: only the simple one */
-export function scooterGeometry(fine = true, box = false) {
-  const S = scooterShape(fine, box), g = new THREE.BufferGeometry(); g.setIndex(S.idx); for (const [k, a, n] of [['position', S.pos, 3], ['normal', S.nor, 3], ['aCol', S.col, 3], ['aPaint', S.own, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
+export function scooterGeometry(fine = true, box = false, stand = true) {
+  const S = scooterShape(fine, box, stand), g = new THREE.BufferGeometry(); g.setIndex(S.idx); for (const [k, a, n] of [['position', S.pos, 3], ['normal', S.nor, 3], ['aCol', S.col, 3], ['aPaint', S.own, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
   if (fine) { g.userData.far = scooterGeometry(false, box); g.userData.points = 60; } return g;
 }
 export function scooterMaterial() {
@@ -83,4 +86,34 @@ export function scooterAt(m, q, y, up = [0, 1, 0]) {
   const s = Math.sin(q.lean || 0), c = Math.cos(q.lean || 0), F = [q.dx, 0, q.dz], d = F[0] * up[0] + F[2] * up[2]; let f = [F[0] - up[0] * d, -up[1] * d, F[2] - up[2] * d]; const l = Math.hypot(...f); f = f.map((v) => v / l);
   const X = [up[1] * f[2] - up[2] * f[1], up[2] * f[0] - up[0] * f[2], up[0] * f[1] - up[1] * f[0]], x = X.map((v, k) => v * c - up[k] * s), u = up.map((v, k) => v * c + X[k] * s);
   return m.set(x[0], u[0], f[0], q.x, x[1], u[1], f[1], y, x[2], u[2], f[2], q.z, 0, 0, 0, 1);
+}
+
+/** As w of astride() (scooters.js) stands, k times as big: climbing its hill, leaning into its bend. For the scooter and for whoever sits on it */
+export function rideAt(m, w, k, up = 0) {
+  const u = w.rise, h = Math.sqrt(1 - u * u), s = w.tilt || 0, c = Math.sqrt(1 - s * s), X = [w.dz, 0, -w.dx], U = [-w.dx * u, h, -w.dz * u], x = X.map((v, i) => (v * c - U[i] * s) * k), y = U.map((v, i) => (v * c + X[i] * s) * k);
+  return m.set(x[0], y[0], w.dx * h * k, w.x, x[1], y[1], u * k, w.y + up, x[2], y[2], w.dz * h * k, w.z, 0, 0, 0, 1);
+}
+/** The ones that are ridden: near you, farther off, each with a case or without; and their lamps */
+export class ScooterView {
+  constructor({ fine = true, max = MOPED.most } = {}) {
+    this.max = max; const mat = scooterMaterial();
+    const make = (f, box) => { const mesh = new THREE.InstancedMesh(scooterGeometry(f, box, false), mat, max); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.name = 'scooters'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.count = 0; mesh.visible = false; for (let i = 0; i < max; i++) mesh.setColorAt(i, new THREE.Color()); return { mesh, names: [], n: 0 }; };
+    this.sets = (fine ? [true, false] : [false]).map((f) => [make(f, false), make(f, true)]); this.ready = false; this.m = new THREE.Matrix4(); this.c = new THREE.Color();
+    const L = this.lamps = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: soft((x, y) => Math.max(0, 1 - Math.hypot(x, y)) ** 2 * 1.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false }), max * 2);
+    L.frustumCulled = false; L.visible = false; L.renderOrder = 6; L.name = 'scooterLamps'; L.count = 0; L.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < max * 2; i++) L.setColorAt(i, new THREE.Color()); this.meshes = [...this.sets.flat().map((o) => o.mesh), L];
+  }
+  /** riding: from astride(); night: 0 by day .. 1 after dark; eye: where it is seen from. They ride with the lamp on by day too, and the brake light shows then as well */
+  update(riding, night = 0, eye = null) {
+    const { m, c, sets, lamps } = this, n = Math.min(this.max, riding.length), A = lamps.instanceMatrix.array; let L = 0; for (const o of sets.flat()) o.n = 0;
+    for (let i = 0; i < n; i++) {
+      const w = riding[i], far = eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 > CLEAR * CLEAR, o = sets[far ? sets.length - 1 : 0][w.box ? 1 : 0], j = o.n++; o.mesh.setMatrixAt(j, rideAt(m, w, w.scale * w.grow));
+      if (o.names[j] !== w.colour) { o.names[j] = w.colour; o.mesh.setColorAt(j, c.setStyle(w.colour)); o.mesh.instanceColor.needsUpdate = true; }
+      const white = 0.25 + 0.7 * night, red = Math.max(w.brake ? 1 : 0, 0.4 * night); for (const [[z, y], size, g, r] of [[LAMPS.front, 0.42, 0.03, white], [LAMPS.rear, 0.34, -0.05, red]]) {
+        if (r < 0.02) continue; const e = m.elements, q = size * w.grow, zz = z + g, o = L * 16; A.fill(0, o, o + 16); A[o] = w.dz * q; A[o + 2] = -w.dx * q; A[o + 5] = q; A[o + 8] = w.dx; A[o + 10] = w.dz; A[o + 15] = 1; for (let k = 0; k < 3; k++) A[o + 12 + k] = e[4 + k] * y + e[8 + k] * zz + e[12 + k];
+        lamps.setColorAt(L++, g > 0 ? c.setRGB(r, r * 0.95, r * 0.82) : c.setRGB(r, r * 0.09, r * 0.05));
+      }
+    }
+    lamps.count = L; lamps.visible = this.ready && L > 0; if (L) lamps.instanceMatrix.needsUpdate = lamps.instanceColor.needsUpdate = true;
+    for (const o of sets.flat()) { o.mesh.count = o.n; o.mesh.visible = this.ready && o.n > 0; if (o.n) o.mesh.instanceMatrix.needsUpdate = true; }
+  }
 }

@@ -11,8 +11,8 @@ import { SQUARES, bankMesh, hasBank } from './shorebank.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { BikeView } from './bikeview.js';
-import { SCOOTER } from './scooters.js';
-import { scooterGeometry, scooterMaterial, scooterAt } from './scooterview.js';
+import { SCOOTER, MOPED, astride } from './scooters.js';
+import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -2019,7 +2019,7 @@ export class Scene3D {
   // Moving traffic (drive.js, trafficview.js), added once the park is up. null takes it away.
   setTraffic(max) {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
-    this.bikes = null; this.riding = [];
+    this.bikes = this.scooters = null; this.riding = [];
     if (!max) return;
     this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); lampAll(this.traffic.root);
     this.L.add(this.traffic.root); this.carsDue = true;
@@ -2049,7 +2049,7 @@ export class Scene3D {
   setPeople(max) {
     if (this.people) { this.L.remove(this.people.root); this.people = null; }
     if (!max) return;
-    this.people = new PeopleView({ max: max + RIDES.most, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
+    this.people = new PeopleView({ max: max + RIDES.most + MOPED.most, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
@@ -2063,8 +2063,10 @@ export class Scene3D {
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
     const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
-    if (!this.bikes) { if (!cars.length || !cars[cars.length - 1].bike) return; const v = this.bikes = new BikeView({ fine: tier(this.settings, 'street') !== 'low' }); lampAll(v.mesh); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); }
-    const P = this.realPlace, on = mounted(cars, dt, !!P && drivesLeft(P.lat, P.lon)); this.riding = this.bikes.ready ? on : []; this.bikes.update(on, night, this.camera.position);
+    // (each kind is made when the first of them drives here)
+    const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
+    if (this.bikes || (cars.length && cars[cars.length - 1].bike)) { if (!this.bikes) this.bikes = made(new BikeView({ fine })); const on = mounted(cars, dt, left); this.bikes.update(on, night, this.camera.position); if (this.bikes.ready) this.riding = on; }
+    if (this.scooters || cars.some((c) => c.moped)) { if (!this.scooters) this.scooters = made(new ScooterView({ fine })); const on = astride(cars, dt, left); this.scooters.update(on, night, this.camera.position); if (this.scooters.ready) this.riding = this.riding.concat(on); }
   }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a

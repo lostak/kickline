@@ -1133,7 +1133,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
@@ -1191,7 +1191,7 @@ function meetStreet(dt, inp, C, F) {
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
-  handle(knock(s, c.v > 2 ? `Hit by a ${c.bike ? 'bike' : c.bus ? 'bus' : 'car'}` : `Ran into a ${c.bike ? 'bike' : c.bus ? 'bus' : 'car'}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+  const what = c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {
