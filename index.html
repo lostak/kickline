@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#0f1433">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
+<script>performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(4000);   /* the browser lists only the first 250 files otherwise, and swclient.js keeps for offline what is listed */</script>
 <script>if (!location.hash.slice(1) && !/[?&]app=android\b/.test(location.search) && !/KicklineAndroid/.test(navigator.userAgent)) { const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'vendor/maplibre-gl.js'; document.head.appendChild(l); }</script>
 <link href="vendor/fonts/fonts.css" rel="stylesheet">
 <script>try { if (window.KicklineApp && KicklineApp.insets) { const i = JSON.parse(KicklineApp.insets()), st = document.documentElement.style; window.__klInsets = i; for (const k of ["t", "r", "b", "l"]) st.setProperty("--nat-" + k, i[k] + "px"); } } catch (e) { /* not the app */ }</script>
