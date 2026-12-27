@@ -27,6 +27,17 @@ export function roadHalfWidth(t) {
   return base / 2;
 }
 
+// How wide a real street is from curb to curb: its lanes, and the cars parked beside them, which the map's lanes leave out. Measured (Dec 27 2026) on 590 streets of 19 cities
+// that have their sidewalks mapped: a two-way residential street in North America is 10 m, not the 7 its lanes make. Elsewhere only parking the map tells of counts.
+// region: 'na', 'world', or null for a made town, which is as wide as its plan says
+export const REAL = { lane: 3.2, quiet: 2.8, one: 4.2, car: 2.2, turn: 4 };      // m: a lane, one of a quiet street, a lone one, a row of parked cars; from so many lanes on, only one row untold
+export function realHalfWidth(t, region) {
+  const hw = roadHalfWidth(t); if (!hw || !region || parseFloat(t.width) > 2 || !/^(residential|unclassified|tertiary|secondary|primary)$/.test(t.highway)) return hw;
+  const n = Math.min(9, parseInt(t.lanes, 10)) || (/^(yes|1|-1)$/.test(t.oneway || '') ? 1 : 2), untold = region !== 'na' || n > REAL.turn ? 0 : n === REAL.turn ? 0.5 : 1;
+  const row = (side) => { const v = [`parking:${side}`, 'parking:both', `parking:lane:${side}`, 'parking:lane:both'].map((k) => t[k]).find(Boolean); return !v ? untold : /^(lane|parallel|diagonal|perpendicular|marked|on_street)$/.test(v) ? 1 : v === 'half_on_kerb' ? 0.5 : 0; };
+  return Math.max(hw, (n * (n === 1 ? REAL.one : /^(residential|unclassified)$/.test(t.highway) ? REAL.quiet : REAL.lane) + (row('left') + row('right')) * REAL.car) / 2);
+}
+
 // Which sides of a road have a sidewalk. OSM: sidewalk=both|left|right|no|separate (left/right
 // relative to the way's direction). Untagged roads get both, footways mapped apart (separate) too.
 export function sidewalkSides(t) {
@@ -45,21 +56,58 @@ export function sidewalkSides(t) {
  */
 export const LANE_FIT = { STEP: 4, SLACK: 0.08, LEAST: 1.6, MAIN: 0.7, CURB: 0.35 };
 export function fitWidth(pts, hw, indoors, main = false) {
-  const most = hw + LANE_FIT.CURB, free = [];
+  const free = freeWidth(pts, hw + LANE_FIT.CURB, indoors); return free === null ? hw : Math.min(hw, Math.max(main ? hw * LANE_FIT.MAIN : LANE_FIT.LEAST, free - LANE_FIT.CURB));
+}
+// how far to either side of the way it is free of what taken(x, z) says, `most` at the most: where it is tightest, all but SLACK of it (null: nowhere to look)
+export function freeWidth(pts, most, taken) {
+  const free = [];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], x = b.x - a.x, z = b.z - a.z, l = Math.sqrt(x * x + z * z); if (l < 0.5) continue;
     const n = Math.max(1, Math.round(l / LANE_FIT.STEP)), nx = -z / l, nz = x / l;
     for (let k = 0; k < n; k++) {
-      const t = (k + 0.5) / n, px = a.x + x * t, pz = a.z + z * t; if (indoors(px, pz)) continue; let room = most;
+      const t = (k + 0.5) / n, px = a.x + x * t, pz = a.z + z * t; if (taken(px, pz)) continue; let room = most;
       for (const s of [-1, 1]) {
-        let lo = 0, hi = 0; for (const o of [0.35, 0.7, 1]) { if (indoors(px + nx * s * most * o, pz + nz * s * most * o)) { hi = most * o; break; } lo = most * o; }
-        if (hi) { for (let q = 0; q < 4; q++) { const m = (lo + hi) / 2; if (indoors(px + nx * s * m, pz + nz * s * m)) hi = m; else lo = m; } room = Math.min(room, lo); }
+        let lo = 0, hi = 0; for (const o of [0.35, 0.7, 1]) { if (taken(px + nx * s * most * o, pz + nz * s * most * o)) { hi = most * o; break; } lo = most * o; }
+        if (hi) { for (let q = 0; q < 4; q++) { const m = (lo + hi) / 2; if (taken(px + nx * s * m, pz + nz * s * m)) hi = m; else lo = m; } room = Math.min(room, lo); }
       }
       free.push(room);
     }
   }
-  if (!free.length) return hw; free.sort((p, q) => p - q);
-  return Math.min(hw, Math.max(main ? hw * LANE_FIT.MAIN : LANE_FIT.LEAST, free[Math.floor(free.length * LANE_FIT.SLACK)] - LANE_FIT.CURB));
+  if (!free.length) return null; free.sort((p, q) => p - q); return free[Math.floor(free.length * LANE_FIT.SLACK)];
+}
+// Streets as wide as they really are (want: half widths, realHalfWidth), where there is room for that and for the sidewalks: not into a house or a park, nor over the median to the
+// other half of the street, or another street that runs beside it. Never narrower than they were
+export function widen(roads, want, taken) {
+  const S = roads.flatMap((r, ri) => r.pts.slice(1).map((b, i) => { const a = r.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { ri, a, l, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l }; })), was = roads.map((r) => r.hw);
+  roads.forEach((r, ri) => {
+    const w = want[ri]; if (!(w > was[ri] + 0.05)) return; let room = Infinity;
+    for (const q of S) if (q.ri === ri) for (let s = Math.min(3, q.l / 2); s < q.l; s += 8) {
+      const x = q.a.x + q.tx * s, z = q.a.z + q.tz * s;
+      for (const o of S) { if (o.ri === ri || Math.abs(o.tx * q.tx + o.tz * q.tz) < 0.94) continue; const u = (x - o.a.x) * o.tx + (z - o.a.z) * o.tz, d = Math.abs((z - o.a.z) * o.tx - (x - o.a.x) * o.tz); if (u > 1 && u < o.l - 1 && d > 2 && d < w + was[o.ri] + SIDEWALK_W * 2) room = Math.min(room, (d - Math.max(0, want[o.ri] - was[o.ri]) - was[o.ri] - 1.5)); }
+    }
+    const free = freeWidth(r.pts, w + SIDEWALK_W + 0.2, taken); if (free !== null) room = Math.min(room, free - SIDEWALK_W - 0.2);
+    r.hw = Math.max(was[ri], Math.min(w, room));
+  });
+}
+
+/**
+ * The map cuts a street in pieces wherever anything about it changes, and gives each its lanes: five before the lights, four behind. The curbs of a real street
+ * don't jump there: the paint changes, or parked cars make room for a lane to turn. So the pieces of one street that join end to end, with nothing else coming in there,
+ * have the width of the widest of them (none more than MOST wider than its own lanes say, and only going on more or less straight). -> half widths, by road
+ */
+export const EVEN = { MOST: 2.1, BEND: 0.8 };       // m to a side; the cosine of the sharpest bend that is still the same street going on
+export function evenWidths(roads) {
+  const at = new Map(), key = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`, up = roads.map((_, i) => i), top = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  roads.forEach((r, ri) => { for (let i = 0; i < r.pts.length; i++) { const k = key(r.pts[i]); if (!at.has(k)) at.set(k, []); at.get(k).push([ri, i]); } });
+  // the way along road ri away from its end i
+  const from = ([ri, i]) => { const P = roads[ri].pts, p = P[i], q = P[i ? i - 1 : 1], l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return [(q.x - p.x) / l, (q.z - p.z) / l]; };
+  for (const v of at.values()) {
+    if (v.length !== 2 || v[0][0] === v[1][0] || v.some(([ri, i]) => i && i !== roads[ri].pts.length - 1)) continue;
+    const [a, b] = v.map(([ri]) => roads[ri].tags || {}), [d, e] = v.map(from); if ((a.name || '') !== (b.name || '') || (a.oneway === 'yes') !== (b.oneway === 'yes') || -(d[0] * e[0] + d[1] * e[1]) < EVEN.BEND) continue;
+    up[top(v[0][0])] = top(v[1][0]);
+  }
+  const most = new Map(); roads.forEach((r, i) => { const k = top(i); most.set(k, Math.max(most.get(k) || 0, r.hw)); });
+  return roads.map((r, i) => Math.min(most.get(top(i)), r.hw + EVEN.MOST));
 }
 
 // A thin quad strip either side of a segment, offset sideways by `off`.
@@ -86,7 +134,7 @@ function segDist(p, a, b) {
  * inPark(x,z): true inside the park footprint; radius: half-size of the playable area.
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
-export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [] }) {
+export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [], region = null }) {
   const features = [], rails = [], solids = [];
   const count = { nose: 0, bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
@@ -106,8 +154,11 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     const hw = roadHalfWidth(t);
     if (!hw || t.tunnel === 'yes' || t.bridge === 'yes' || t.area === 'yes' || t.layer && t.layer !== '0') continue;
     const pts = local(el);
-    if (pts.length > 1) roads.push({ pts, hw: fitWidth(pts, hw, indoors, /^(trunk|primary|secondary|tertiary)$/.test(t.highway)), id: el.id, tags: t, walk: sidewalkSides(t) });
+    if (pts.length > 1) roads.push({ pts, hw, id: el.id, tags: t, walk: sidewalkSides(t) });
   }
+  const real = evenWidths(roads.map((r) => ({ ...r, hw: realHalfWidth(r.tags, region) }))), even = evenWidths(roads);
+  roads.forEach((r, i) => { r.hw = fitWidth(r.pts, even[i], indoors, /^(trunk|primary|secondary|tertiary)$/.test(r.tags.highway)); });
+  if (region) widen(roads, real, (x, z) => indoors(x, z) || inPark(x, z));
   const CELL = 24, grid = new Map();
   roads.forEach((r, ri) => {
     for (let i = 0; i < r.pts.length - 1; i++) {

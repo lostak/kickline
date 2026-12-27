@@ -2,7 +2,7 @@
 // turns a corner in a made town turns it in a round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStreets, SIDEWALK_W, CURB_H, roadHalfWidth } from '../src/streets.js';
+import { buildStreets, SIDEWALK_W, CURB_H, roadHalfWidth, evenWidths, EVEN } from '../src/streets.js';
 import { bendStreets, BEND, townPlan, buildNew } from '../src/newtown.js';
 import { makeFrame } from '../src/geo.js';
 import { World } from '../src/world.js';
@@ -38,4 +38,17 @@ test('made towns: no street turns sharply, none is lost, and no house stands in 
     for (const q of p.streets) for (const v of q.pts) for (const h of p.buildings) { const X = h.pts.map((e) => e.x), Z = h.pts.map((e) => e.z); assert.ok(Math.hypot(Math.max(Math.min(...X) - v.x, 0, v.x - Math.max(...X)), Math.max(Math.min(...Z) - v.z, 0, v.z - Math.max(...Z))) > q.width / 2 + SIDEWALK_W, `town ${n}: a house in the way`); }
     assert.ok(buildNew(n)({}).streetCount.bend > 10);
   }
+});
+
+test('a street keeps its curbs where the map cuts it: one width from crossing to crossing, and every other width as the map says', () => {
+  const way = (name, pts, hw, more = {}) => ({ pts: pts.map(([x, z]) => ({ x, z })), hw, tags: { highway: 'secondary', name, ...more } });
+  // Main St: 4 lanes, 5 before the lights, then across Oak St with 3; Oak St; a lane that turns off sharply
+  const R = [way('Main', [[0, 0], [60, 0]], 6.4), way('Main', [[60, 0], [100, 3]], 8), way('Main', [[100, 3], [200, 3]], 5), way('Oak', [[100, -50], [100, 3], [100, 60]], 3.5), way('Oak', [[100, 60], [100, 140]], 3.5)];
+  assert.deepEqual(evenWidths(R), [8, 8, 5, 3.5, 3.5], 'as wide as its widest piece, as far as the crossing');
+  assert.deepEqual(evenWidths([...R].reverse().map((r) => ({ ...r, pts: [...r.pts].reverse() }))), [3.5, 3.5, 5, 8, 8], 'whichever way it is mapped');
+  // never far beyond what its lanes say, and not round a corner, into another street, or from one way to two
+  assert.deepEqual(evenWidths([way('A', [[0, 0], [50, 0]], 3), way('A', [[50, 0], [90, 0]], 9)]), [3 + EVEN.MOST, 9]);
+  for (const b of [way('A', [[50, 0], [50, 60]], 6), way('B', [[50, 0], [90, 0]], 6), way('A', [[50, 0], [90, 0]], 6, { oneway: 'yes' })]) assert.deepEqual(evenWidths([way('A', [[0, 0], [50, 0]], 4), b]), [4, 6]);
+  // another street ending there makes it a crossing
+  assert.deepEqual(evenWidths([way('A', [[0, 0], [50, 0]], 4), way('A', [[50, 0], [90, 0]], 6), way('C', [[50, 0], [50, 40]], 3)]), [4, 6, 3]);
 });

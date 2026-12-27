@@ -186,7 +186,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
-  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways });
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon) });
   extra.push(...streets.features);
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
