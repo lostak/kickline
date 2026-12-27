@@ -17,6 +17,7 @@ export const YARDS = {
   oldbrick: { stoop: 0.5, line: [['gwall', 0.5], ['hedge', 0.85]] },
   euro: { stoop: 0.3, line: [['hedge', 0.4], ['gwall', 0.6], ['picket', 0.7]] }, paris: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] },
   med: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] }, luso: { stoop: 0.2, line: [['gwall', 0.6], ['hedge', 0.75]] },
+  bayarea: { stoop: 0.75, porch: 0.15, line: [['gwall', 0.3], ['hedge', 0.55]] },
   dry: { stoop: 0.3, porch: 0.4, line: [['gwall', 0.4], ['hedge', 0.6]] },
   tropic: { stoop: 0.3, porch: 0.55, line: [['gwall', 0.6], ['hedge', 0.75]] },
   asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] },

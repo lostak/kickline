@@ -14,8 +14,8 @@ export const BLANK = 254;   // a board with nothing on it
 // what kind of place it is (which decides what stands outside, dressing.js), or null: not a shop with a front
 const KIND = [
   ['food', /^(restaurant|fast_food|cafe|bar|beer|pub|biergarten|ice_cream|bakery|food_court|nightclub|coffee|tea)$/], ['bike', /^bicycle/],
-  ['grocer', /^(grocery|supermarket|convenience|greengrocer|deli|butcher|seafood|marketplace|farm|florist|garden_centre|general)$/],
-  ['shop', /^(shop|clothing_store|alcohol_shop|bank|hairdresser|laundry|pharmacy|music|art_gallery|post|office|books|clothes|shoes|hardware|optician|beauty|jewelry|electronics|gift|toys|tattoo|dentist|doctors|veterinary|theatre|cinema|lodging|gym|dry_cleaning)$/],
+  ['grocer', /^(grocery|supermarket|convenience|greengrocer|deli|marketplace|farm|florist|garden_centre|general)$/],
+  ['shop', /^(shop|butcher|seafood|clothing_store|alcohol_shop|bank|hairdresser|laundry|pharmacy|music|art_gallery|post|office|books|clothes|shoes|hardware|optician|beauty|jewelry|electronics|gift|toys|tattoo|dentist|doctors|veterinary|theatre|cinema|lodging|gym|dry_cleaning)$/],
 ];
 const NOT = /^(bicycle_parking|bicycle_rental|camp_site|caravan_site|shelter|artwork|ticket|vending_machine|charging_station|post_box|parking|atm|telephone|playground|pitch|vacant|no)$/;
 export function shopKind(cls, sub) {
@@ -26,14 +26,16 @@ export function shopKind(cls, sub) {
 
 // what stands in its window and who is inside (facade.js fStock draws them by this number): by the map's own word for the
 // place first, then by what its name says, then by its kind
-export const STOCK = { boxes: 0, clothes: 1, bakery: 2, tables: 3, books: 4, flowers: 5, fruit: 6, bikes: 7, chairs: 8, decks: 9 };
+export const STOCK = { boxes: 0, clothes: 1, bakery: 2, tables: 3, books: 4, flowers: 5, fruit: 6, bikes: 7, chairs: 8, decks: 9, fish: 10, washers: 11, meat: 12, weights: 13, sofas: 14 };
 const SELLS = [
   ['decks', /skate|\bwax\b|\bdecks?\b/i],
-  ['tables', /pizz|ramen|noodle|taco|diner|restaurant|ristorante|osteria|trattoria|bistro|brasserie|grill|sushi|burger|kebab|\bpub\b|\bbar\b|tavern|steak|bbq|fast_food|beer|thai|curry|dumpling|pho\b/i],
+  ['tables', /pizz|ramen|noodle|taco|diner|restaurant|ristorante|osteria|trattoria|bistro|brasserie|grill|sushi|burger|kebab|\bpub\b|\bbar\b|tavern|steak|bbq|fast_food|beer|thai|curry|dumpling|pho\b|fish.{1,5}chips/i],
+  ['fish', /\bfish(?!ing)|seafood|poisson|pescad|fischh/i], ['meat', /butcher|boucher|metzger|fleischer|carnic|macell|slager/i], ['washers', /laundr|lavander|laverie|waschsalon|dry.?clean/i],
+  ['weights', /\bgym\b|fitness|crossfit/i], ['sofas', /furnitur|antique|\bsofas?\b|meuble|m[oö]bel|mueble/i],
   ['bakery', /baker|bagel|boulanger|p[aâ]tisserie|b[aä]cker|konditor|pastel|panader|caf[eé]|coffee|\btea\b|donut|cake|ice.?cream|gelat|juice|espresso/i],
   ['clothes', /cloth|tailor|thrift|boutique|fashion|shoes|sneaker|apparel|vintage|jeans|\bdress/i], ['bikes', /\bbi(ke|cycle)|cycles|velo|fahrrad/i],
   ['books', /book|record|librair|libro|buch|music|vinyl|comic|print|stationer|art_gallery|gallery|newsagent/i], ['flowers', /flower|floris|fleur|blumen|flor(es|al)\b|garden|plant/i],
-  ['fruit', /deli\b|grocer|market|supermarket|convenience|fruit|butcher|seafood|farm|bodega|mart\b/i], ['chairs', /barber|hair|salon|nail|beauty|tattoo|\bspa\b|dentist|coiff|fris[eö]|peluquer/i],
+  ['fruit', /deli\b|grocer|market|supermarket|convenience|fruit|farm|bodega|mart\b/i], ['chairs', /barber|hair|salon|nail|beauty|tattoo|\bspa\b|dentist|coiff|fris[eö]|peluquer/i],
 ];
 export function stockOf(name, kind = null, sub = null) {
   for (const v of [sub, name]) { const k = v && SELLS.find((q) => q[1].test(v)); if (k) return STOCK[k[0]]; }

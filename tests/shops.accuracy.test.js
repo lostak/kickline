@@ -2,6 +2,7 @@
 // with its own name on the sheet the walls read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { shopKind, signName, shopsFromTiles, giveShops, madeUp, stockOf, STOCK, SHOPS, OWN, BLANK } from '../src/shops.js';
 import { planWalls, buildingLook, signRows, stockRow, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG, opening, TRANSOM, unsunk, clearFloor, SUNK } from '../src/facade.js';
 import { dressStreets } from '../src/dressing.js';
@@ -120,10 +121,18 @@ test('a front the map draws in pieces still has one doorstep and one line of sig
 test('what is in the window goes with the shop: the map\'s word first, then the name, then the kind', () => {
   const S = (...a) => Object.keys(STOCK).find((k) => STOCK[k] === stockOf(...a));
   for (const [want, ...a] of [['bakery', 'Mill', 'food', 'bakery'], ['tables', 'Mill', 'food', 'restaurant'], ['tables', 'Mill', 'food'], ['fruit', 'Mill', 'grocer', 'supermarket'], ['flowers', 'Mill', 'shop', 'florist'], ['books', 'Mill', 'shop', 'books'], ['bikes', 'Mill', 'bike', 'bicycle'], ['clothes', 'Mill', 'shop', 'clothes'], ['chairs', 'Mill', 'shop', 'hairdresser'], ['boxes', 'Mill', 'shop', 'hardware'],
+    ['fish', 'Mill', 'shop', 'seafood'], ['fish', 'Fish Market'], ['fish', 'Poissonnerie du Port'], ['tables', 'Fish & Chips'], ['boxes', 'Fishing Tackle'], ['meat', 'Mill', 'shop', 'butcher'], ['meat', 'Boucherie Sanzot'], ['washers', 'Laundromat'], ['washers', 'Mill', 'shop', 'laundry'], ['weights', 'Gym'], ['sofas', 'Furniture'], ['sofas', 'Antiques'],
     ['bakery', 'Boulangerie Petit'], ['bakery', 'Konditorei Wolf'], ['tables', 'Pizzeria Roma'], ['tables', 'Osteria Nove'], ['fruit', 'Corner Deli'], ['clothes', 'Tailor & Son'], ['books', 'Nine Lives Records'], ['decks', 'Wax & Wheels'], ['decks', 'Beacon Skate Co'], ['flowers', 'Flowers'], ['chairs', 'Barber'], ['boxes', 'Ajax'], ['boxes', '寿司']]) assert.equal(S(...a), want, a.join());
   const row = stockRow(['Mill', 'Ajax'], [STOCK.fruit]); assert.equal(row.length, 256); assert.equal(row[OWN], STOCK.fruit); assert.equal(row[OWN + 1], STOCK.boxes); SIGNS.forEach((n, i) => assert.equal(row[i], stockOf(n))); assert.ok(new Set(row.slice(0, OWN)).size >= 9, 'something of everything among the game\'s own');
   // the names a map gives keep their own beside them
   const names = giveShops([house(70, 0, 20)], [{ x: 4, z: 9, kind: 'food', name: 'Sol', sub: 'bakery' }, { x: 14, z: 9, kind: 'shop', name: 'Luna', sub: 'florist' }]); assert.deepEqual([...names], ['Sol', 'Luna']); assert.deepEqual(names.stock, [STOCK.bakery, STOCK.flowers]);
+});
+
+test('every kind of window has goods of its own in the shader, and only a greengrocer puts fruit outside', () => {
+  const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'); for (const [name, k] of Object.entries(STOCK)) if (k) assert.match(src, new RegExp(`else if \\(k == ${k}\\) \\{|\\n  if \\(k == ${k}\\) \\{`), name);
+  assert.equal(new Set(Object.values(STOCK)).size, Object.keys(STOCK).length);
+  assert.equal(shopKind('shop', 'butcher'), 'shop'); assert.equal(shopKind('shop', 'seafood'), 'shop'); assert.equal(shopKind('grocery', 'supermarket'), 'grocer');
+  for (let id = 0; id < 400; id++) for (const q of madeUp(id, 4, SIGNS)) if (q && q.kind === 'grocer') assert.equal(stockOf(q.name), STOCK.fruit, q.name);
 });
 
 test('made-up shops: a name for each bay, never two alike side by side, the same every time, and a kind that fits', () => {

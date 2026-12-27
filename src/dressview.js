@@ -52,6 +52,11 @@ function pen(T, q, ground) {
     for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n; F.push([a, a + n, b], [b, a + n, b + n]); }
     const o = (rows.length - 1) * n, top = V.length; V.push([[x, y + h, z], [0, 1, 0], shade(col, 1.2)]); for (let i = 0; i < n; i++) F.push([o + i, top, o + (i + 1) % n]); skin(V, F);
   };
+  // an apple or an orange in a crate: the upper half of a ball in 13 triangles, shaded round (what is under it nobody sees)
+  const fruit = (x, y, z, r, col) => {
+    const V = [], F = [], n = 5; for (const [k, up] of [[1, 0.05], [0.66, 0.76]]) for (let i = 0; i < n; i++) { const a = (i + up * 0.66) / n * 6.2832 + x * 9; V.push([[x + Math.cos(a) * r * k, y + r * up, z + Math.sin(a) * r * k], [Math.cos(a) * k, up + 0.1, Math.sin(a) * k].map((v) => v / Math.hypot(k, up + 0.1)), shade(col, up < 0.5 ? 0.5 : 1.12)]); }
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; F.push([i, n + i, j], [j, n + i, n + j]); } for (let i = 2; i < n; i++) F.push([n, n + i, n + i - 1]); skin(V, F);
+  };
   // blooms: flowers on top, of one colour, each five petals
   const shrub = (x, y, z, r, k, bloom = null) => {
     const wx = q.x + x * c + z * s, wz = q.z - x * s + z * c; T.bushes.push([wx, ground(wx, wz) + (q.up || 0) + y, wz, r, ...shade(LEAF, 1 + 0.6 * k)]);
@@ -73,7 +78,7 @@ function pen(T, q, ground) {
     const U = unit(cross(Math.abs(D[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], D)), W = cross(D, U), P = (o, i, k, h) => o.map((v, c) => v + (U[c] * i + W[c] * k) * h / 2);
     for (const [i, k, j, m, n] of [[1, -1, 1, 1, U], [1, 1, -1, 1, W], [-1, 1, -1, -1, U.map((v) => -v)], [-1, -1, 1, -1, W.map((v) => -v)]]) face([P(a, i, k, w), P(a, j, m, w), P(b, j, m, w2), P(b, i, k, w2)], n, shade(col, 0.86 + 0.14 * Math.abs(n[1])));
   };
-  return { box, drum, ring, bar, shrub, tuft, face, leaf, skin, strut };
+  return { box, drum, ring, bar, fruit, shrub, tuft, face, leaf, skin, strut };
 }
 
 const PALE = [0.62, 0.61, 0.57];
@@ -191,7 +196,7 @@ const DRAW = {
   },
   stand(P, k) {
     for (const [x, z] of [[-0.88, -0.28], [0.88, -0.28], [-0.88, 0.28], [0.88, 0.28]]) P.box(x, 0, z, 0.05, z < 0 ? 0.72 : 0.5, 0.05, WOOD);
-    for (let i = 0; i < 4; i++) { const x = -0.7 + i * 0.467, c = pick(FRUIT, k * 11 + i * 0.37); P.box(x, 0.56, 0, 0.44, 0.13, 0.68, WOOD, { tilt: -0.34, under: true }); for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) { const u = x + (a - 1) * 0.13, v = -0.24 + b * 0.16; P.drum(u, 0.67 - v * 0.34, v, 0.07, 0.075, c.map((q) => q * (0.8 + 0.4 * ((k * 97 * (a * 4 + b + 1)) % 1))), 5, 0); } }
+    for (let i = 0; i < 4; i++) { const x = -0.7 + i * 0.467, c = pick(FRUIT, k * 11 + i * 0.37); P.box(x, 0.56, 0, 0.44, 0.13, 0.68, WOOD, { tilt: -0.34, under: true }); for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const u = x + (a - 1 + (b % 2 ? 0.14 : -0.14)) * 0.138, v = -0.215 + b * 0.205; P.fruit(u, 0.69 - v * 0.34, v, 0.082, c.map((q) => q * (0.8 + 0.4 * ((k * 97 * (a * 4 + b + 1)) % 1)))); } }
   },
   rack(P, k) {
     for (const x of [-0.7, 0, 0.7]) { P.bar([x - 0.22, 0], [x - 0.22, 0.72], 0.05, STEEL, -0.1); P.bar([x + 0.22, 0], [x + 0.22, 0.72], 0.05, STEEL, -0.1); P.bar([x - 0.245, 0.72], [x + 0.245, 0.72], 0.05, STEEL, -0.1); }

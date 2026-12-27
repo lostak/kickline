@@ -43,12 +43,26 @@ export function sweep(T, ring, profile, col) {
   }
 }
 
+// The same along some of the walls only. on(i): it runs along the wall from corner i on; where the next wall has none it ends flush with the corner, closed by a flat cut
+export function sweepAlong(T, ring, profile, col, on) {
+  const n = ring.length, R = profile.map(([d]) => offsetRing(ring, d));
+  for (let i = 0; i < n; i++) {
+    if (!on(i)) continue; const j = (i + 1) % n, a = ring[i], c = ring[j], l = Math.hypot(c.x - a.x, c.z - a.z) || 1, tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, ox = -tz, oz = tx, cut = [!on((i + n - 1) % n), !on(j)];
+    const A = profile.map(([d, y], k) => (cut[0] ? [a.x + ox * d, y, a.z + oz * d] : [R[k][i].x, y, R[k][i].z])), C = profile.map(([d, y], k) => (cut[1] ? [c.x + ox * d, y, c.z + oz * d] : [R[k][j].x, y, R[k][j].z]));
+    for (let k = 1; k < profile.length; k++) { const dd = profile[k][0] - profile[k - 1][0], dy = profile[k][1] - profile[k - 1][1]; quad(T, [A[k - 1], C[k - 1], C[k], A[k]], unit([ox * dy, -dd, oz * dy]), col); }
+    for (let k = 2; k < profile.length; k++) { if (cut[0]) tri(T, [A[0], A[k - 1], A[k]], [-tx, 0, -tz], col); if (cut[1]) tri(T, [C[0], C[k], C[k - 1]], [tx, 0, tz], col); }
+  }
+}
+
 // how far the walls run on above a flat roof
 export const parapetOf = (b, look) => (look.pitched ? 0 : b.h >= 45 ? 1.4 : b.h < 4 ? 0.25 : 0.65 + 0.5 * pick(b.id, 3));
 
 // The inside of a parapet, seen from the roof: the roofing runs up it, pale or gray, or it is the bare masonry; never the near black that a dark brick in its own shade was
 export function parapetInside(b, c) { const t = pick(b.id, 6); return t < 0.4 ? [0.46, 0.455, 0.44] : t < 0.75 ? [0.30, 0.295, 0.285] : [c.r, c.g, c.b].map((v) => Math.max(0.14, v * 0.85)); }
 
+/** Which walls have the cornice: all of a building that stands free, those on a street of one in a row */
+export const dressed = ({ edges: E }) => (E && E.some((e) => e.blank) && E.some((e) => e.street && !e.blank) ? (i) => E[i].street : () => true);
+const COPING = (top, th) => [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top], [-th, top]];
 // The top of the building: a cornice under old roof lines, a plain metal coping on new ones; the parapet's inside down to the roof
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   if (para <= 0 || plan.ring.length > 40) return null;
@@ -57,8 +71,10 @@ export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   const pale = look.pressed === false ? (t < 0.6 ? [0.60, 0.56, 0.47] : [Math.min(0.7, c.r * 1.05), Math.min(0.68, c.g * 1.04), Math.min(0.64, c.b * 1.02)]) : t < 0.45 ? [0.60, 0.56, 0.47] : t < 0.7 ? [c.r * 0.55, c.g * 0.5, c.b * 0.48] : t < 0.85 ? [0.06, 0.10, 0.085] : [0.30, 0.30, 0.30];
   if (old) {
     const { o, y } = old;
-    sweep(T, plan.ring, [[0.0, y], [0.07, y], [0.09, top - 0.42], [o * 0.6, top - 0.34], [o, top - 0.2], [o, top - 0.03], [o - 0.03, top], [-th, top]], pale);
-  } else sweep(T, plan.ring, [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top], [-th, top]], simple ? [0.42, 0.43, 0.44] : [0.36, 0.37, 0.38]);
+    // (a house in a row has it along the street; its walls to the yard and to the neighbors got a plain coping. One that stands free has it all round)
+    const front = dressed(plan), rich = [[0.0, y], [0.07, y], [0.09, top - 0.42], [o * 0.6, top - 0.34], [o, top - 0.2], [o, top - 0.03], [o - 0.03, top], [-th, top]];
+    if (plan.ring.every((_, i) => front(i))) sweep(T, plan.ring, rich, pale); else { sweepAlong(T, plan.ring, rich, pale, front); sweepAlong(T, plan.ring, COPING(top, th), [0.36, 0.37, 0.38], (i) => !front(i)); }
+  } else sweep(T, plan.ring, COPING(top, th), simple ? [0.42, 0.43, 0.44] : [0.36, 0.37, 0.38]);
   sweep(T, plan.ring, [[-th, top], [-th, roof]], parapetInside(b, c));
   return old && plan.edges ? { col: pale, list: corniceDress(plan, b, old) } : null;
 }
@@ -68,17 +84,17 @@ export function corniceOf(look, b, roof, para) {
   if (look.mat !== MAT.brick && look.mat !== MAT.stone && look.mat !== MAT.boards && !(look.mat === MAT.stucco && pick(b.id, 4) < 0.5)) return null;
   return { o: 0.28 + 0.22 * pick(b.id, 5), y: top - Math.min(1.25, para + HEAD * 0.8), top };
 }
-// What a cornice rests on, along every wall that stands free: scroll brackets (single, or in pairs), or a row of dentils.
+// What a cornice rests on, along every wall that has one and is not a neighbor's: scroll brackets (single, or in pairs), or a row of dentils.
 // gap: m from one to the next, w: half as wide, h: high. Too many to draw for a whole town, so they are a list
 // ({ x, y, z: middle of the lower edge on the wall, nx, nz, w, h, out }) and brackets.js draws the ones near you.
 export const BRACKET = { single: { gap: 1.15, w: 0.085, h: 0.5 }, pair: { gap: 1.9, w: 0.075, h: 0.5, twin: 0.17 }, dentil: { gap: 0.46, w: 0.1, h: 0.17 } };
 export const bracketKind = (b) => { const t = pick(b.id, 51); return t < 0.36 ? 'single' : t < 0.6 ? 'pair' : t < 0.86 ? 'dentil' : null; };
 function corniceDress(plan, b, { o, y, top }) {
   const kind = bracketKind(b), K = BRACKET[kind], list = []; if (!K || b.works) return list; const y1 = top - 0.345, y0 = Math.max(y + 0.04, y1 - K.h), out = kind === 'dentil' ? 0.17 : o * 0.62;
-  for (const e of plan.edges) {
-    if (e.blank || e.l < 2.5) continue; const m = Math.max(1, Math.round((e.l - 0.6) / K.gap)), step = (e.l - 0.6) / m;
-    for (let i = 0; i <= m; i++) for (const k of K.twin ? [-K.twin, K.twin] : [0]) {
-      const s = 0.3 + step * i + k; if (s - K.w < 0.06 || s + K.w > e.l - 0.06) continue;
+  const on = dressed(plan); for (const [i, e] of plan.edges.entries()) {
+    if (e.blank || !on(i) || e.l < 2.5) continue; const m = Math.max(1, Math.round((e.l - 0.6) / K.gap)), step = (e.l - 0.6) / m;
+    for (let j = 0; j <= m; j++) for (const k of K.twin ? [-K.twin, K.twin] : [0]) {
+      const s = 0.3 + step * j + k; if (s - K.w < 0.06 || s + K.w > e.l - 0.06) continue;
       list.push({ x: e.a.x + e.tx * s + e.nx * 0.05, y: y0, z: e.a.z + e.tz * s + e.nz * 0.05, nx: e.nx, nz: e.nz, w: K.w, h: y1 - y0, out: out - 0.05 });
     }
   }
@@ -318,13 +334,13 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
   const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);
-  const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes;
-  const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && tall && pick(b.id, 10) < B.hung;
+  const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes && !b.oriels;
+  const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && !b.oriels && tall && pick(b.id, 10) < B.hung;
   const rows = plan.floors - low0(plan), paris = B.mansard > 0;                                                  // (Paris: a balcony right across the second floor and the top one)
   for (const q of plan.quads) {
     if (q.flags & FLAG.blank || q.row !== look.row || behindWorks(b, q) || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, yaw = Math.atan2(q.nx, q.nz), o = opening(q.row, q.bay, F);
-    const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw) spots.push([k, s]); }
+    const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw && !(b.oriels && b.oriels.some((w) => w.q === q && Math.abs(w.m - s) < w.half + 0.4))) spots.push([k, s]); }
     const at = (s, f, y) => ({ x: a.x + tx * s, y: y0 + f * F + y, z: a.z + tz * s, yaw });
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
