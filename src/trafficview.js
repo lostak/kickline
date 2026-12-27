@@ -4,9 +4,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { KINDS, kindOf } from './carkinds.js';
 import { BUS } from './bus.js';
+import { RIDES } from './cyclists.js';
 import { lightHeads, middle, shown } from './headlights.js';
 
-const soft = (f, N = 32) => {
+export const soft = (f, N = 32) => {
   const px = new Uint8Array(N * N * 4);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = (j * N + i) * 4, v = Math.round(255 * Math.max(0, Math.min(1, f((i + 0.5) / N * 2 - 1, (j + 0.5) / N * 2 - 1)))); px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
   const t = new THREE.DataTexture(px, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
@@ -68,7 +69,8 @@ export class TrafficView {
   }
   // height(x, z): the street there. night: 0 by day .. 1 after dark
   update(cars, height, night = 0) {
-    const n = Math.min(this.max, cars.length), { X, Y, Z, c, heads } = this; let L = 0, B = 0; this.night = night; heads.length = 0;
+    // (bikes come after the cars, and have a body of their own: bikeview.js; here only how high they are)
+    let n = 0; while (n < this.max && n < cars.length && !cars[n].bike) n++; const { X, Y, Z, c, heads } = this; let L = 0, B = 0; this.night = night; heads.length = 0;
     for (let i = 0; i < n; i++) {
       const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w, q), b = height(q.x - q.dx * w, q.z - q.dz * w, q), g = Math.max(0.001, q.grow);
       q.y = (f + b) / 2 + LIFT;
@@ -81,6 +83,10 @@ export class TrafficView {
       const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
       if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
       if (red > 0.02) { this.put(this.lamps, L, q, lamp[1], -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
+    }
+    for (let i = n, end = Math.min(cars.length, n + RIDES.most); i < end; i++) {
+      const q = cars[i]; if (!q.bike) continue; const w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w, q), b = height(q.x - q.dx * w, q.z - q.dz * w, q); q.y = (f + b) / 2 + LIFT;
+      q.rise = (f - b) / Math.hypot(2 * w, f - b);
     }
     this.body.count = this.dark.count = this.shade.count = n; this.lamps.count = L; this.beam.count = n; this.beam.visible = night > 0.02; this.lamps.visible = L > 0;
     if (this.bus) { for (const m of [this.bus.body, this.bus.glass]) { m.count = B; m.visible = B > 0; m.instanceMatrix.needsUpdate = true; } this.bus.glass.material.color.setRGB(0.13 + 0.72 * night, 0.18 + 0.52 * night, 0.24 + 0.22 * night); }

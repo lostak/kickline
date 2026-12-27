@@ -1111,7 +1111,7 @@ function tickWeather(dt) {
 // ---------------- traffic (drive.js) ----------------
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
 let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
-const CARS = { low: 12, medium: 18, high: 28 }, FOLK = { low: 12, medium: 22, high: 36 };
+const CARS = { low: 12, medium: 18, high: 28 }, BIKES = { low: 4, medium: 6, high: 8 }, FOLK = { low: 12, medium: 22, high: 36 };
 // The story's own bus (story/storybus.js) is one of the cars while it is there. Under way it has the street to itself; parked,
 // or with street life off, it is one more car, or the only one.
 let coach = null, clear = false, hang = null;
@@ -1129,7 +1129,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
@@ -1163,11 +1163,10 @@ function meetStreet(dt, inp, C, F) {
     const L = level, geo = L.geo || L.town; if (!hang || hang.level !== L || hang.items !== geo.dressing) { hang = new Hangout(geo.dressing, { ground: L.world.base ? (x, z) => L.world.base(x, z) : undefined, quality: tier(settings, 'life') }); hang.level = L; hang.items = geo.dressing; }
     hang.step(dt, { t: Date.now() / 1000, at: scene.camera.position, riders: [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z }], rain: scene.weather ? scene.weather.rain : 0 }); F = F.concat(hang.list);
   }
-  scene.drawPeople(F, hang ? hang.balls : []);
-  scene.drawTraffic(C); street.push(g.time, Date.now(), C, F, hang ? hang.balls : []);
+  scene.drawTraffic(C, dt); scene.drawPeople(F, hang ? hang.balls : []); street.push(g.time, Date.now(), C, F, hang ? hang.balls : []);
   sound.cars(loudness(C, s.pos));
   horn -= dt;
-  if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { sound.horn(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
+  if (horn <= 0 && C.some((c) => c.blocked === 'rider' && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) { if (cars.wait > 0.9) { if (C.some((c) => c.blocked === 'rider' && !c.bike && (c.x - s.pos.x) ** 2 + (c.z - s.pos.z) ** 2 < 150)) sound.horn(); else sound.bell(); horn = 5; cars.wait = 0; } else cars.wait = (cars.wait || 0) + dt; } else if (horn > 0) cars.wait = 0;
   if (s.bail > 0 || g.view !== 'play' || (story && story.frozen)) return;
   bumpFolk(dt, F);
   if (!tow) {
@@ -1188,7 +1187,7 @@ function meetStreet(dt, inp, C, F) {
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
-  handle(knock(s, c.v > 2 ? `Hit by a ${c.bus ? 'bus' : 'car'}` : `Ran into a ${c.bus ? 'bus' : 'car'}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+  handle(knock(s, c.v > 2 ? `Hit by a ${c.bike ? 'bike' : c.bus ? 'bus' : 'car'}` : `Ran into a ${c.bike ? 'bike' : c.bus ? 'bus' : 'car'}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {
@@ -1390,7 +1389,7 @@ function replayFrame(dt) {
   scene.setHeading && scene.setHeading(0);
   scene.followShadow(frame.pos);
   // the cars and the people, and what the signals showed, as they were then
-  const st = street.at(r.t); if (st) { scene.drawPeople(st.folk, st.balls); scene.drawTraffic(st.cars); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
+  const st = street.at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
   const hv = Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
   sound.wind(!frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);

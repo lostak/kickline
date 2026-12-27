@@ -47,5 +47,5 @@ test('the tape is as long as a replay can be, no longer, and light', () => {
 
 test('the game records the street it draws and plays it back with you', () => {
   const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), fn = (n) => src.slice(src.indexOf(`function ${n}(`)).split('\n}\n')[0];
-  assert.match(fn('meetStreet'), /street\.push\(g\.time, Date\.now\(\), C, F/); assert.match(fn('replayFrame'), /street\.at\(r\.t\)[^]*drawTraffic\(st\.cars\)/); assert.match(fn('stopReplay'), /scene\.ago = 0/); assert.equal(src.split('replays.clear();').length, src.split('replays.clear(); street.clear();').length, 'a new place starts a new tape');
+  assert.match(fn('meetStreet'), /street\.push\(g\.time, Date\.now\(\), C, F/); assert.match(fn('replayFrame'), /street\.at\(r\.t\)[^]*drawTraffic\(st\.cars, dt\)/); assert.match(fn('stopReplay'), /scene\.ago = 0/); assert.equal(src.split('replays.clear();').length, src.split('replays.clear(); street.clear();').length, 'a new place starts a new tape');
 });

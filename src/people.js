@@ -10,6 +10,7 @@ import { makeBlocker } from './canopy.js';
 import { offset, track, at } from './drive.js';
 import { SIDEWALK_W } from './streets.js';
 import { pathPieces } from './paths.js';
+import { THIGH, SHIN } from './body.js';
 import { signalPhase } from './streetscape.js';
 import { makeStops, fillStops, maybeWait, seat, aboard, stepTrip, endTrip, TRIP } from './riders.js';
 
@@ -181,7 +182,8 @@ export const bump = (folk, p, r = 0.42) => folk.find((w) => (w.x - p.x) ** 2 + (
 
 // The walk itself (the view's shader does the same sums): where a foot is, ahead of the hip and off the
 // ground, for a leg at `phase` (0..2π) with swing `amp` (1 = a normal stroll). Leg lengths in metres.
-export const THIGH = 0.43, SHIN = 0.42, SWING = 0.44, KNEE = 0.95, EVEN = 0.96, CARRY = 0.3;   // EVEN: how steadily the leg swings (1 = a zigzag), so the planted foot keeps up with the ground; CARRY: the thigh leads the bent knee through, or the foot kicks up behind
+export { THIGH, SHIN };
+export const SWING = 0.44, KNEE = 0.95, EVEN = 0.96, CARRY = 0.3;   // EVEN: how steadily the leg swings (1 = a zigzag), so the planted foot keeps up with the ground; CARRY: the thigh leads the bent knee through, or the foot kicks up behind
 // The shoe's own tip (rad, + = toe up): heel first, flat while you stand on it, toes last
 export const HEEL_IN = 0.24, TOE_OFF = 0.34;
 export const shoeTip = (phase, amp) => { const s = Math.sin(phase), k = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); }; return amp * (HEEL_IN * k((s - 0.7) / 0.3) - TOE_OFF * k((-s - 0.6) / 0.4)); };
