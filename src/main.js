@@ -2,6 +2,8 @@
 import { Fives, FIVE } from './highfive.js';
 import { HILL } from './hill.js';
 import { Dynamo } from './dynamo.js';
+import { cleanMix, markOf, mixNow, mixOf, pictureOf, sameWorld, tier } from './graphics.js';
+import { GraphicsPanel } from './graphicspanel.js';
 import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
@@ -169,13 +171,14 @@ if (APP) {
   let exit = ''; try { exit = window.KicklineApp?.lastExit?.() || ''; } catch { /* an older app */ }
   // (no settings saved yet and a crash all the same: it came before the phone had written them down)
   const crash = crashStep({ exit, drawing: wasDrawing, recovered, url: urlQuality(), quality: settings.quality });
-  if (crash) { settings.quality = crash.to; delete settings.offer; store.set('gpuLost', { at: Date.now(), ...crash }); console.error(`Kickline: graphics crash (${crash.why}) at ${crash.from}, starting at ${crash.to}`); }
+  if (crash) { settings.quality = crash.to; settings.mix = null; delete settings.offer; store.set('gpuLost', { at: Date.now(), ...crash }); console.error(`Kickline: graphics crash (${crash.why}) at ${crash.from}, starting at ${crash.to}`); }
   // where the app starts (appmode.appStartQuality), once
   let lostQ = null; try { lostQ = JSON.parse(localStorage.getItem('kickline.gpuLost') || 'null'); } catch { /* none */ }
   if ((settings.appQ || 0) < APP_Q) Object.assign(settings, appStartQuality(settings, lostQ, { fresh, gpu: gpuName() }));
   store.set('settings', settings);
-  if (urlQuality() && !recovered) settings.quality = urlQuality();       // (the emulator check asks for one)
+  if (urlQuality() && !recovered) { settings.quality = urlQuality(); settings.mix = null; }       // (the emulator check asks for one)
 }
+if (settings.mix) settings.mix = cleanMix(settings.mix, settings.quality);       // (your own graphics: graphics.js)
 if (settings.realSun === undefined) settings.realSun = true;
 if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
@@ -198,7 +201,7 @@ $('loadbar').style.width = '35%';
 
 // a link straight into a featured park: start its downloads (bake, photo, terrain) now, before the
 // scene, shaders and menus are built (~1 s on a phone); skatePlace's load then finds them in the caches
-const placeOpts = () => { const lite = coarse || settings.quality === 'low'; return { imageryZoom: settings.quality === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
+const placeOpts = () => { const lite = coarse || tier(settings, 'ground') === 'low'; return { imageryZoom: tier(settings, 'ground') === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
 // where a portal player starts, unless a link says otherwise; the web game starts on the globe
 const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
 { const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
@@ -208,7 +211,7 @@ const scene = new Scene3D($('c'), settings);
 if (APP) $('c').addEventListener('webglcontextlost', (e) => {
   e.preventDefault(); stillDrawing(false);
   const from = settings.quality, to = stepDown(from);
-  settings.quality = to; store.set('settings', settings);
+  settings.quality = to; settings.mix = null; store.set('settings', settings);
   let prev = []; try { prev = JSON.parse(localStorage.getItem('kickline.gpuLosses') || '[]'); } catch { /* fresh */ }
   const L = lossLog(prev);
   try {
@@ -224,7 +227,7 @@ if (APP) $('c').addEventListener('webglcontextlost', (e) => {
 // a browser gives the graphics back by itself after such a loss: draw what was only kept on the card again,
 // and on a phone go on one step lower, as the app does
 if (!APP) $('c').addEventListener('webglcontextrestored', () => {
-  if (coarse && settings.quality !== 'low') { settings.quality = stepDown(settings.quality); store.set('settings', settings); $('sQuality').value = settings.quality; }
+  if (coarse && settings.quality !== 'low') { settings.quality = stepDown(settings.quality); settings.mix = null; store.set('settings', settings); $('sQuality').value = settings.quality; gfx.draw(); }
   scene.regained(); refit();
 });
 
@@ -409,6 +412,7 @@ const CTL = { touch: isTouch, app: APP };            // how hints name controls 
 sayPage(document, CTL);
 $('attrib').innerHTML = attributionHTML(); // constant markup (credit links), no user text
 
+let opened = null;              // how to open the place you are in again: { again() }
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
 let city = null;                // the fictional city, built on demand
 const combo = new ComboTracker(), sheet = new CallSheet(); sheet.follow(combo, () => g.time);     // (what a video of a replay says and when: clip.js)
@@ -539,6 +543,7 @@ $('search').addEventListener('submit', (e) => {
 // A featured park, pointed at its OpenStreetMap park once the index has snapped it.
 const trip = (f) => (f.osmId ? { ...f, id: f.osmId, osm: true, featuredId: f.id, featured: true } : { ...f, featuredId: f.id, featured: true });
 async function skatePlace(p, mode) {
+  opened = { again: () => skatePlace(p, mode) };
   if (g.loadCtrl) g.loadCtrl.abort();
   const ctrl = new AbortController(); g.loadCtrl = ctrl;
   globe.quiet();                                     // no fly-in drawing tiles behind the loading screen
@@ -555,7 +560,7 @@ async function skatePlace(p, mode) {
     $('lBar').style.width = (8 + (k / steps.length) * 80 + (m ? Number(m[1]) * 0.16 : 0)) + '%';
   };
   try {
-    const lite = coarse || settings.quality === 'low';
+    const lite = coarse || tier(settings, 'ground') === 'low';
     let drawn; const firstFrame = new Promise((r) => { drawn = r; });
     scene.warm();
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
@@ -632,6 +637,7 @@ function afterwards(first) {
 function openCity(spotId = 'harbor-plaza', mode = 'free') {
   const town = madePlace(spotId); if (town) return openMade(town, mode);
   if (g.loadCtrl) g.loadCtrl.abort();
+  opened = { again: () => openCity(level.spot.id, mode) };
   sw.check(6000);
   if (!city) city = { ...createCity(), quality: 'generated', notes: ['Hand-built fictional spots'], name: 'Kickline City', key: 'city' };
   level = city;
@@ -643,6 +649,7 @@ function openCity(spotId = 'harbor-plaza', mode = 'free') {
 }
 const byHand = () => level.key === 'city' || !!level.made;       // (not a real place: a name to go by, no spot on the globe)
 async function openMade(town, mode) {
+  opened = { again: () => openMade(town, mode) };
   if (g.loadCtrl) g.loadCtrl.abort();
   const ctrl = new AbortController(), off = () => ctrl.signal.aborted, turn = (ms = 30) => new Promise((r) => setTimeout(r, ms)); g.loadCtrl = ctrl;
   globe.quiet();
@@ -650,7 +657,7 @@ async function openMade(town, mode) {
   $('loading').classList.remove('hide'); $('lTitle').textContent = town.name; say('Laying out the streets…', 12);
   try {
     const build = await town.load(); await turn(); if (off()) return;
-    const lite = coarse || settings.quality === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
+    const lite = coarse || tier(settings, 'ground') === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
     const key = 'city:' + town.id, { world, spot, frame, lat, lon, ...geo } = lv; prog.visit(key);
     const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
     say('Pouring concrete…', 70); await turn();
@@ -1121,7 +1128,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[settings.quality] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
@@ -1152,7 +1159,7 @@ function meetStreet(dt, inp, C, F) {
   if (coach && !C.includes(coach)) C = [coach, ...C];
   // and those who sit, or shoot hoops (hangout.js); by the clock, so it is the same in everybody's game
   if (folk && !folk.early && settings.traffic !== false) {
-    const L = level, geo = L.geo || L.town; if (!hang || hang.level !== L || hang.items !== geo.dressing) { hang = new Hangout(geo.dressing, { ground: L.world.base ? (x, z) => L.world.base(x, z) : undefined, quality: settings.quality }); hang.level = L; hang.items = geo.dressing; }
+    const L = level, geo = L.geo || L.town; if (!hang || hang.level !== L || hang.items !== geo.dressing) { hang = new Hangout(geo.dressing, { ground: L.world.base ? (x, z) => L.world.base(x, z) : undefined, quality: tier(settings, 'life') }); hang.level = L; hang.items = geo.dressing; }
     hang.step(dt, { t: Date.now() / 1000, at: scene.camera.position, riders: [{ x: s.pos.x, z: s.pos.z, vx: s.vel.x, vz: s.vel.z }], rain: scene.weather ? scene.weather.rain : 0 }); F = F.concat(hang.list);
   }
   scene.drawPeople(F, hang ? hang.balls : []);
@@ -1194,7 +1201,7 @@ function birdTick(dt) {
   if (birds && (birds.level !== L || !want)) { birds = null; scene.setBirds(0); } if (!want) return;
   if (!birds) {
     const near = { polys: (geo.buildings || []).map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.4 }))) }, solid = makeBlocker(near), wet = L.world.water;
-    birds = new Birds(L.world, { blocked: (x, z) => solid(x, z) || (wet ? wet(x, z) > -1 : false), count: BIRDS.flocks[settings.quality] || 2, seed: Math.floor(Math.random() * 1e6) + 1, focus: s.pos }); birds.level = L; scene.setBirds(birdMax(settings.quality)); return;
+    birds = new Birds(L.world, { blocked: (x, z) => solid(x, z) || (wet ? wet(x, z) > -1 : false), count: BIRDS.flocks[tier(settings, 'life')] || 2, seed: Math.floor(Math.random() * 1e6) + 1, focus: s.pos }); birds.level = L; scene.setBirds(birdMax(tier(settings, 'life'))); return;
   }
   const who = [{ x: s.pos.x, z: s.pos.z, v: Math.hypot(s.vel.x, s.vel.z) }]; for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) who.push({ x: o.s.pos.x, z: o.s.pos.z, v: o.s.vel ? Math.hypot(o.s.vel.x, o.s.vel.z) : 0 }); for (const c of streetCars() || []) who.push({ x: c.x, z: c.z, v: c.v, car: true });
   for (const F of birds.step(dt, s.pos, who)) { const d = Math.hypot(F.x - s.pos.x, F.z - s.pos.z); if (d < 26) sound.flutter(1 - d / 26); }
@@ -1203,7 +1210,7 @@ function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high + HANG.most.high); return; }
   const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
   const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
-  folk = new People(net, { count: FOLK[settings.quality] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos, ...waiting(geo) });
+  folk = new People(net, { count: FOLK[tier(settings, 'life')] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos, ...waiting(geo) });
   scene.setPeople(FOLK.high + HANG.most.high);
 }
 // Into somebody on foot: they jump back, you lose your line (never a slam: they're quicker than cars)
@@ -1455,7 +1462,7 @@ $('tCrew').onclick = () => crew.open(); $('tRiver').onclick = () => { toolSheet(
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
 $('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; const url = placeLink(); copy(url, b, { title: 'Kickline', text: `Skate ${level.spot.name || 'this spot'} with me on Kickline`, url }); };
-$('mHelp').onclick = () => open('help'); $('mSet').onclick = () => open('settings'); $('mMoves').onclick = () => open('moves');
+$('mHelp').onclick = () => open('help'); $('mSet').onclick = () => { open('settings'); gfx.draw(); }; $('mMoves').onclick = () => open('moves');
 const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
 $('rCopy').textContent = RLABEL;
 $('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
@@ -1480,17 +1487,33 @@ function renderKeys() {
   $('moveList').innerHTML = groups.map((gr) => `<h3>${esc(isTouch ? touchInput(gr) : gr)}</h3><table><tbody>${book.filter((r) => r.group === gr).map((r) => `<tr${r.key && prog.d.book[r.key] ? ' class="got"' : ''}><td>${esc(r.name)}</td><td><kbd>${esc(isTouch ? touchInput(r.input) : r.input)}</kbd></td><td class="pts">${r.pts ? fmt(r.pts) : ''}</td></tr>`).join('')}</tbody></table>`).join('');
 }
 
+// Graphics: one of the three ready mixes, or your own (graphics.js). It is kept when you go back to a ready one
+function pickGraphics(mix, quality) {
+  settings.mix = mix; settings.quality = mix ? mix.base : quality; if (mix) settings.ownMix = mix; settings.picked = true; delete settings.offer; drawOffer();
+  store.set('settings', settings); scene.applySettings(settings); refit(); $('sQuality').value = mix ? 'custom' : quality; gfx.draw();
+}
+const gfx = new GraphicsPanel($('gfx'), {
+  mix: () => mixNow(settings), custom: () => !!settings.mix, set: (m) => pickGraphics(cleanMix(m), m.base),
+  // (a story in progress is not begun again for this: the next place you open shows it)
+  waits: () => !!scene.builtWith && !sameWorld(scene.builtWith, mixNow(settings)), canApply: () => !!opened && !(story && story.on) && !(maker && maker.on) && g.mode !== 'daily',
+  apply: () => { closeAll(); reopen(); }, fps: () => (g.view === 'play' ? rate.fps : 0),
+});
+/** The same place once more, built with the graphics you have now, and you where you were */
+async function reopen() {
+  if (!opened || !s) return; const at = { x: s.pos.x, y: s.pos.y, z: s.pos.z, yaw: s.yaw }, key = level.key; await opened.again();
+  if (level.key === key && g.view === 'play') { placeSkater(level.world, s, at); chase.reset(at.yaw); }
+}
 function bindSettings() {
   const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun', sWeather: 'weather', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
-    if (el.type === 'checkbox') el.checked = settings[key]; else el.value = settings[key];
+    if (el.type === 'checkbox') el.checked = settings[key]; else el.value = key === 'quality' && settings.mix ? 'custom' : settings[key];
     el.addEventListener('input', () => {
+      if (key === 'quality') { pickGraphics(el.value === 'custom' ? cleanMix(settings.ownMix || mixNow(settings), settings.quality) : null, el.value); return; }
       settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
-      if (key === 'quality') { settings.picked = true; delete settings.offer; drawOffer(); }
       store.set('settings', settings);
       scene.applySettings(settings);
-      if (key === 'autoRes' || key === 'quality') refit();
+      if (key === 'autoRes') refit();
       sound.enabled(settings.sound);
     });
   }
@@ -1956,9 +1979,9 @@ function storyCard() {
 const dayNo = () => Math.floor(Date.now() / 86400000);
 const fit = new Fit();
 function refit() {
-  if (settings.autoRes === false) { scene.setRung(null); return; }
-  const w = innerWidth || 1280, h = innerHeight || 720, q = settings.quality;
-  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: q === 'high' ? 2 : q === 'medium' ? 1.5 : 1, post: q === 'high', steady: !!settings.steadyGL });
+  const P = pictureOf(settings, devicePixelRatio || 1); if (settings.autoRes === false || P.fixed) { scene.setRung(null); return; }
+  const w = innerWidth || 1280, h = innerHeight || 720, q = markOf(settings);
+  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: P.cap, post: P.pass, steady: !!settings.steadyGL });
   // (turning the phone or resizing the window keeps the sharpness it had)
   const note = store.get('fit', { rung: null }), same = fit.q === q && list.findIndex((r) => sameRung(r, fit.rung));
   fit.set(list, same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q }));
@@ -1966,7 +1989,7 @@ function refit() {
 }
 function fitted(rung) {
   scene.setRung(rung);
-  store.set('fit', { q: settings.quality, day: dayNo(), rung });
+  store.set('fit', { q: markOf(settings), day: dayNo(), rung });
 }
 function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
 addEventListener('resize', resize);
@@ -1976,6 +1999,7 @@ const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
 let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false;
 const cap = new FrameCap(), autoCap = new AutoCap();
+const rate = { ms: 0, fps: 0 };         // how fast it has been going while you skate, for the settings
 let autoFps = 0, strained = false;
 // low battery (not charging, 20% or less) or a hot, throttling device: hold 60 on fast screens
 if (navigator.getBattery) navigator.getBattery().then((b) => { const f = () => { strained = strained === 'heat' ? strained : !b.charging && b.level <= 0.2; }; f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
@@ -2064,8 +2088,9 @@ function frame(now) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
       const measured = steady && !modal && !document.hidden;
+      if (measured) { const ms = Math.min(500, now - lastDraw); rate.ms = rate.ms ? rate.ms * 0.96 + ms * 0.04 : ms; rate.fps = 1000 / rate.ms; }
       if (!measured) fit.rest();
-      else if (settings.autoRes !== false) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
+      else if (settings.autoRes !== false && !scene.picture.fixed) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
       tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal;
