@@ -8,6 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { skyFog } from './skyfog.js';
 import { LAMPS } from './nightlight.js';
 import { BLANK, SHOPS, madeUp, stockOf } from './shops.js';
+import { CITY_SIGNS } from './citynames.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 import { glassOdds, MASONRY } from './skyline.js';
 
@@ -577,43 +578,46 @@ export const SIGNS = ['CORNER DELI', 'PRESS FLIP CAFE', 'TAILOR & SON', 'NINE LI
   'ART GALLERY', 'GOLDEN CRUST BAKERY', 'FURNITURE', 'MIDTOWN BODEGA', 'JEWELER', 'SECOND ACT VINTAGE', 'CURB DECKS'];
 const SIGN_FACES = ['900 46px "Arial Black", Impact, sans-serif', '700 46px Georgia, serif', '700 44px "Trebuchet MS", sans-serif', 'italic 700 48px Georgia, serif', '600 42px "Courier New", monospace'];
 const NONE = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat); NONE.needsUpdate = true;       // boards with nothing on them yet
-export const SIGN_SHEET = { value: NONE }, OWN_SHEET = [4, 16], SIGN_GRID = { value: new THREE.Vector2(...OWN_SHEET) };       // the sheet every wall reads, and how many names across and down
+export const SIGN_SHEET = { value: NONE }, OWN_SHEET = [4, 20], SIGN_GRID = { value: new THREE.Vector2(...OWN_SHEET) };       // the sheet every wall reads, and how many names across and down
 let signTex = null;
 // what each name on the sheet sells (shops.js STOCK), a texel a name: 256 of them, since a wall has a byte for its name
 export const SIGN_STOCK = { value: null };
 export const stockRow = (names, stock = []) => { const px = new Uint8Array(256); [...SIGNS, ...names].forEach((n, i) => { px[i] = i < SIGNS.length ? stockOf(n) : stock[i - SIGNS.length] ?? stockOf(n); }); return px; };
 function setStock(names) { const t = SIGN_STOCK.value || (SIGN_STOCK.value = new THREE.DataTexture(new Uint8Array(256), 256, 1, THREE.RedFormat)); t.image.data.set(stockRow(names, names.stock)); t.needsUpdate = true; }
 const signData = (px, w, h) => { const t = new THREE.DataTexture(px, w, h, THREE.RedFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
-// names -> the sheet's pixels, a row of names a step (each yield is a place to let a frame through). null: an empty place
-export function* signRows(names, cols, rows, cw = 512, ch = 64) {
+// names -> the sheet's pixels, a row of names a step (each yield is a place to let a frame through). null: an empty place; plain: from
+// there on they are the names of streets (streetsigns.js), all in one plain face
+const STREET_FACE = '700 46px "Arial Narrow", "Roboto Condensed", Arial, Roboto, sans-serif';
+export function* signRows(names, cols, rows, cw = 512, ch = 64, plain = Infinity) {
   const W = cols * cw, H = rows * ch, px = new Uint8Array(W * H), c = document.createElement('canvas'); c.width = W; c.height = ch;
   const x = c.getContext('2d', { willReadFrequently: true }); x.textAlign = 'center'; x.textBaseline = 'middle';
   for (let r = 0; r * cols < names.length; r++) {
     if (!names.slice(r * cols, (r + 1) * cols).some(Boolean)) continue;
     x.fillStyle = '#000'; x.fillRect(0, 0, W, ch); x.fillStyle = '#fff';
-    for (let i = 0; i < cols && r * cols + i < names.length; i++) { const k = r * cols + i; if (!names[k]) continue; x.font = SIGN_FACES[(k * 3) % SIGN_FACES.length].replace(/\d+px/, (v) => Math.round(parseInt(v, 10) * ch / 64) + 'px'); x.fillText(names[k], (i + 0.5) * cw, ch * 0.53, cw * 0.918); }
+    for (let i = 0; i < cols && r * cols + i < names.length; i++) { const k = r * cols + i; if (!names[k]) continue; x.font = (k >= plain ? STREET_FACE : SIGN_FACES[(k * 3) % SIGN_FACES.length]).replace(/\d+px/, (v) => Math.round(parseInt(v, 10) * ch / 64) + 'px'); x.fillText(names[k], (i + 0.5) * cw, ch * 0.53, cw * 0.918); }
     const d = x.getImageData(0, 0, W, ch); if (d && d.data) for (let j = 0, q = 0, from = d.data; j < ch; j++) for (let o = (H - 1 - r * ch - j) * W, end = o + W; o < end; o++, q += 4) px[o] = from[q];
     yield r;
   }
   return px;
 }
+const ownRows = () => signRows([...SIGNS, ...CITY_SIGNS], ...OWN_SHEET, 512, 64, SIGNS.length);
 export function signTexture(px = null) {
   if (signTex) return signTex;
-  for (let r, g = signRows(SIGNS, ...OWN_SHEET); !px; ) { r = g.next(); if (r.done) px = r.value; }
+  for (let r, g = ownRows(); !px; ) { r = g.next(); if (r.done) px = r.value; }
   return (signTex = signData(px, OWN_SHEET[0] * 512, OWN_SHEET[1] * 64));
 }
 // A map's own shop names (shops.js giveShops), after the game's: the sheet for that map. The boards are blank until it is
 // painted (the windows know at once what they sell); `later` says when the next row may be, from the first one on, so that
-// nobody waits for names: main.js paints them once you are in. No names: the game's own sheet.
+// nobody waits for names: main.js paints them once you are in. No names: the game's own sheet. streets: those of the streets, after the shops'.
 export const SHEET = [5, 42, 400, 48];          // names across and down, and the pixels of each
-export async function useSigns(names, later = () => new Promise((ok) => setTimeout(ok, 0))) {
-  const own = !(names && names.length); if (own && signTex) return ownSigns();
-  hangSigns(NONE, OWN_SHEET, names || []); const mine = hung;
+export async function useSigns(names, later = () => new Promise((ok) => setTimeout(ok, 0)), streets = []) {
+  const own = !(names && names.length) && !streets.length; names = names || []; if (own && signTex) return ownSigns();
+  hangSigns(NONE, OWN_SHEET, names); const mine = hung, all = own ? [] : [...(names.length >= SHOPS.KNOWN ? SIGNS.map(() => null) : SIGNS), ...names, ...streets], sheet = [SHEET[0], Math.max(SHEET[1], Math.ceil(all.length / SHEET[0])), SHEET[2], SHEET[3]];
   // (where the map knows its shops, giveShops leaves none of the game's own on a front: nobody waits for those)
-  const g = own ? signRows(SIGNS, ...OWN_SHEET) : signRows([...(names.length >= SHOPS.KNOWN ? SIGNS.map(() => null) : SIGNS), ...names], ...SHEET); let r;
+  const g = own ? ownRows() : signRows(all, ...sheet, SIGNS.length + names.length); let r;
   for (;;) { await later(); if (mine !== hung) return; r = g.next(); if (r.done) break; }      // (another place has opened)
   if (own) { signTexture(r.value); return ownSigns(); }
-  hangSigns(signData(r.value, SHEET[0] * SHEET[2], SHEET[1] * SHEET[3]), SHEET, names);
+  hangSigns(signData(r.value, sheet[0] * sheet[2], sheet[1] * sheet[3]), sheet, names);
 }
 let hung = 0;
 function hangSigns(next, grid, names) { const old = SIGN_SHEET.value; hung++; setStock(names); SIGN_SHEET.value = next; SIGN_GRID.value.set(grid[0], grid[1]); if (old !== next && old !== signTex && old !== NONE) old.dispose(); }

@@ -109,6 +109,8 @@ import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
 import { SKIN_GLSL, skinTexture } from './leafskin.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
+import { drawStreetSigns, plaqueHeight } from './streetsigns.js';
+import { OWN } from './shops.js';
 import { bladeGeometry, bladeMaterial } from './bladeview.js';
 import { belts, gables, headsOf, trimOf } from './stonefronts.js';
 import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
@@ -1035,7 +1037,7 @@ export class Scene3D {
     } else {
       this.blocks = level.blocks || cityBlocks(level.world); this.crowned = [];
       this.ao = this.cityAO(level.world);
-      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null;
+      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null; this.townNames = level.town ? level.town.nameplates : null;
       this.buildGround();
       this.buildCity();
       if (level.town) this.buildTown(level.town);
@@ -1574,6 +1576,7 @@ export class Scene3D {
     const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
+    const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
     for (const b of geo.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
@@ -1593,6 +1596,7 @@ export class Scene3D {
       let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, stair >= 0 ? ring.map((_, i) => i === stair) : alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
+      if (plans.has(b)) plans.set(b, plan);
       const bows = up ? [] : orielsOf(plan, look, b, { climate: geo.climate, roof, eave: slope ? ORIEL.under : 0, steep, ground: land }); b.oriels = bows.length ? bows : null;
       const parts = up || bows.length ? [] : sectionsOf(plan, look, b, { climate: geo.climate, roof, para, flat: !slope && !steep, ground: land }); b.sections = parts.length ? parts : null;
       if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink, cut: CUT.fine * (ink.mat === MAT.stone) }, b.id); sectionTrim(T, parts, ink, roof); }
@@ -1650,7 +1654,9 @@ export class Scene3D {
     if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
-    if (this.signs.length) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; this.L.add(m); } }
+    // the names of the streets, with the small signs: no draw of their own. (not over a shop's sign that is there already)
+    const S = geo.nameplates; this.streetSigns = !(S && S.boards.length) ? 0 : drawStreetSigns(signs.signArms, S, OWN + (S.after || 0), (x, z) => w.height(x, z, true), (q) => (plans.get(q.house) ? plaqueHeight(plans.get(q.house), q) : null), (q, y) => q.wall && this.signs.some((v) => v.nx * q.nx + v.nz * q.nz > 0.7 && Math.hypot(v.x - q.x, v.z - q.z) < q.w / 2 + 0.3 && v.y1 > y - 0.3 && v.y0 < y + 0.3));
+    if (this.signs.length || this.streetSigns) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; this.L.add(m); } }
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
@@ -2225,13 +2231,14 @@ export class Scene3D {
   buildTraffic(geo) {
     this.signalTick = null;
     const T = geo.traffic;
-    if (!T || !(T.signals.length + T.signs.length)) return;
+    const own = geo.nameplates && geo.buildings && geo.buildings.length ? geo.nameplates.posts.filter((q) => q.own) : [];
+    if (!T || !(T.signals.length + T.signs.length + own.length)) return;
     const w = this.world;
-    const metal = new THREE.MeshStandardMaterial({ color: 0x5d6166, metalness: 0.55, roughness: 0.5 });
-    const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.map((q) => ({ ...q, h: 2.5 })));
+    const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f93, metalness: 0.3, roughness: 0.55 });      // (galvanized)
+    const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.concat(own).map((q) => ({ ...q, h: q.top || 2.5 })));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     const P = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.08, 1, 8, 1, true).translate(0, 0.5, 0), metal, posts.length);
-    posts.forEach((p, i) => { m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true) - 0.05, p.z), q.identity(), new THREE.Vector3(1, p.h + 0.05, 1)); P.setMatrixAt(i, m); });
+    posts.forEach((p, i) => { m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true) - 0.05, p.z), q.identity(), new THREE.Vector3(p.h > 3 ? 1 : 0.55, p.h + 0.05, p.h > 3 ? 1 : 0.55)); P.setMatrixAt(i, m); });
     P.computeBoundingSphere(); P.castShadow = true; this.L.add(P);
     if (T.signals.length) {
       const N = T.signals.length;
@@ -2268,14 +2275,6 @@ export class Scene3D {
       };
       this.signalTick(Date.now());
       this.signalLens = lens; lens.userData.live = true;
-    }
-    if (T.signs.length) {
-      const plate = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8), new THREE.MeshStandardMaterial({ color: 0xb3121a, roughness: 0.5 }), T.signs.length);
-      T.signs.forEach((s, i) => {
-        q.setFromAxisAngle(up, Math.atan2(s.fx, s.fz));
-        m.compose(new THREE.Vector3(s.x + s.fx * 0.07, w.height(s.x, s.z, true) + 2.2, s.z + s.fz * 0.07), q, one); plate.setMatrixAt(i, m);
-      });
-      plate.computeBoundingSphere(); plate.castShadow = true; this.L.add(plate);
     }
   }
 
@@ -2834,7 +2833,7 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
-    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, nameplates: this.townNames, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));

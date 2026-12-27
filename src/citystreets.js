@@ -5,6 +5,8 @@
 import { World, buildSpots, polyFeature } from './world.js';
 import { cityBlocks } from './citylayout.js';
 import { outerLife } from './outskirts.js';
+import { STREETS, CITY_SIGNS } from './citynames.js';
+import { streetSigns } from './streetsigns.js';
 import { buildStreets, SIDEWALK_W } from './streets.js';
 import { rng } from './daily.js';
 import { CAR, junctions, streetLamps, trafficControl, parkedCars, carFootprint, cornerFurniture } from './streetscape.js';
@@ -54,7 +56,7 @@ export function cityWays() {
   return LINES.map((l, i) => {
     const cuts = LINES.filter((o) => o[0] !== l[0] && o[1] >= l[2] && o[1] <= l[3] && l[1] >= o[2] && l[1] <= o[3]).map((o) => o[1]);
     const at = [...new Set([l[2], ...cuts, l[3]])].sort((a, b) => a - b);
-    return { type: 'way', id: 900 + i, tags: { highway: l[4], lanes: l[5] === 'bus' ? '4' : '2', ...(l[5] === 'bus' ? { busway: 'lane', width: String(l[6]) } : l[5] ? { cycleway: l[5] } : {}) }, geometry: at.map((s) => { const p = pt(l, s); return { lat: p.z, lon: p.x }; }) };
+    return { type: 'way', id: 900 + i, tags: { highway: l[4], name: STREETS[i], lanes: l[5] === 'bus' ? '4' : '2', ...(l[5] === 'bus' ? { busway: 'lane', width: String(l[6]) } : l[5] ? { cycleway: l[5] } : {}) }, geometry: at.map((s) => { const p = pt(l, s); return { lat: p.z, lon: p.x }; }) };
   });
 }
 
@@ -84,6 +86,10 @@ export function createCity() {
   const traffic = trafficControl(roads, js, 'na', free);
   for (const q of traffic.signals) square(q.x, q.z, 0.14, 6, 'pole');
   for (const q of traffic.signs) square(q.x, q.z, 0.14, 2.5, 'pole');
+  // the names of the streets, on the posts and lights that are there (another post would stand in the way of the story's lines), each where
+  // the city's own sheet of signs has it (facade.js)
+  const nameplates = streetSigns({ roads, js, traffic, buildings: blocks.near, climate: 'city', region: 'na', reach: SIZE - 6, ok: () => false });
+  for (const b of nameplates.boards) b.name = CITY_SIGNS.indexOf(nameplates.names[b.name]); nameplates.names = CITY_SIGNS;
   const furniture = cornerFurniture(roads, js, { region: 'na', cuts: streets.cuts, ok: (x, z) => curbside(x, z) && free(x, z) });
   for (const q of furniture.hydrants) square(q.x, q.z, 0.16, 0.8, 'furniture');
   for (const q of furniture.bins) square(q.x, q.z, 0.3, 0.95, 'furniture');
@@ -138,7 +144,7 @@ export function createCity() {
   trees.push(...avenueTrees({ solids: streets.solids, ok, wall, taken: [...keep, ...stand(stops, 3), ...dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 }))] }));
   // (the quiet streets have their strip of grass)
   const verge = layLawns(streets.solids, roads.filter((r) => r.tags.highway === 'residential'), blocks.near, dressing) ? 0 : null;
-  const town = { roads, trees, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, open, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
+  const town = { roads, trees, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, nameplates, cars, furniture, dressing, buildings: blocks.near, open, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

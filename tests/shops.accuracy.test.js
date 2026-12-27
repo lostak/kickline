@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { shopKind, signName, shopsFromTiles, giveShops, madeUp, stockOf, STOCK, SHOPS, OWN, BLANK } from '../src/shops.js';
+import { CITY_SIGNS } from '../src/citynames.js';
 import { planWalls, buildingLook, signRows, stockRow, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG, opening, TRANSOM, unsunk, clearFloor, SUNK } from '../src/facade.js';
 import { dressStreets } from '../src/dressing.js';
 import { makeFrame } from '../src/geo.js';
@@ -159,7 +160,7 @@ test('only the names that show are painted: none of the game\'s own where the ma
     const few = Array.from({ length: SHOPS.KNOWN - 1 }, (_, i) => `Few ${i}`), many = Array.from({ length: 12 }, (_, i) => `Real ${i}`), now = () => Promise.resolve();
     await useSigns(many, now); assert.deepEqual(said, many); assert.deepEqual(SIGN_GRID.value.toArray(), SHEET.slice(0, 2)); const real = SIGN_SHEET.value; let gone = 0; real.addEventListener('dispose', () => gone++);
     const [C, R, cw, ch] = SHEET, line = (slot) => real.image.data[((R - 1 - Math.floor(slot / C)) * ch + 5) * C * cw + (slot % C) * cw + 5]; assert.equal(line(0), 0); assert.equal(line(OWN + 3), 9);
-    said = []; ownSigns(); assert.deepEqual(said, SIGNS); assert.deepEqual(SIGN_GRID.value.toArray(), OWN_SHEET); assert.equal(gone, 1, 'the other sheet is let go'); const own = SIGN_SHEET.value;
+    said = []; ownSigns(); assert.deepEqual(said, [...SIGNS, ...CITY_SIGNS]); assert.deepEqual(SIGN_GRID.value.toArray(), OWN_SHEET); assert.equal(gone, 1, 'the other sheet is let go'); const own = SIGN_SHEET.value;
     said = []; await useSigns(few, now); assert.deepEqual(said, [...SIGNS, ...few], 'a map with hardly any shops keeps the game\'s own beside them');
     // nobody waits: blank boards at once, the names later, and never those of a place you have left
     const waits = [], slow = () => new Promise((r) => waits.push(r)), first = useSigns(many, slow), blank = SIGN_SHEET.value; assert.equal(blank.image.width, 1); assert.equal(blank.image.data[0], 0); assert.equal(SIGN_STOCK.value.image.data[OWN], stockOf(many[0]));

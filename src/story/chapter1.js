@@ -180,5 +180,4 @@ export const STORY_GEAR = [
   { id: 'shoes-courier', slot: 'shoes', name: 'Courier', color: '#ffd84d', how: 'Finish every side job in Chapter One' },
 ];
 
-// what the streets are called, by citystreets.js LINES order
-export const STREETS = ['Foundry Way', 'Pulley Street', 'Pigeon Row', 'Harbor Street', 'Lantern Avenue', 'Lantern Avenue', 'Sluice Lane', 'Tin Street', 'Tin Street', 'Skyway Road', 'Gull Street', 'Noodle Street', 'Dockside', 'Long Haul Road', 'Last Street', 'Last Street'];
+export { STREETS } from '../citynames.js';

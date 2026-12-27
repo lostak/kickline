@@ -31,6 +31,7 @@ import { backYards } from './backyards.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
 import { giveShops, shopsFromTiles } from './shops.js';
+import { streetSigns } from './streetsigns.js';
 import { stopsFromTiles, inBay } from './bus.js';
 import { findTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
@@ -277,10 +278,14 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   cars.push(...parked.map((c) => carHere(c.x, c.z, c.dx, c.dz, c.roll, mixAt(lat, lon))));      // (in the lots of a made town)
   const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, c.row ? 'scooters' : 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
+  // the names of the streets at their corners
+  const nameplates = streetSigns({ roads: streets.roads, js, traffic, buildings, climate, region, reach: RAD - 10, town: Math.abs(Math.round(lat * 4) * 31 + Math.round(lon * 4) * 17),
+    ok: (x, z) => { const p = { x, z }; return Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) && aside(p) === p && ![...lamps, ...traffic.signals, ...traffic.signs].some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7); } });
+  const nameposts = nameplates.posts.filter((q) => q.own); for (const q of nameposts) post(q.x, q.z, 2.6);
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));
   stands(furniture.hydrants); stands(furniture.bins);
   // (nor a bin round a lamp post)
-  const posts = [...lamps, ...traffic.signals, ...traffic.signs, ...furniture.hydrants], atPost = (x, z, r) => posts.some((q) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r);
+  const posts = [...lamps, ...traffic.signals, ...traffic.signs, ...nameposts, ...furniture.hydrants], atPost = (x, z, r) => posts.some((q) => Math.abs(q.x - x) < r && Math.abs(q.z - z) < r);
   furniture.bins.forEach((q, i) => { if (!atPost(q.x, q.z, 0.6)) return; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = { ...q, x: q.x + x, z: q.z + z }; if (!roadHit(p.x, p.z) && !inPark(p.x, p.z) && !atPost(p.x, p.z, 0.6) && aside(p) === p) { furniture.bins[i] = p; return; } } });
   for (const q of furniture.hydrants) box(q.x, q.z, 0.16, 0.8);
   for (const q of furniture.bins) box(q.x, q.z, 0.3, 0.95);
@@ -301,7 +306,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the end. Solid like the rest. Returns the list, for the drawing
   const dress = (stops = [], paths = [], open = [], more = null) => {        // open: squares nobody fences in, { x, z, r }; more(items): what else to put out
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
-    const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
+    const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(nameposts, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
     chooseMurals(buildings, { roads: streets.roads, climate, max: 7, reach: RAD - 6, shy: 0.6 });
     // work on the buildings (works.js): posts on the sidewalk, and decks over it
     const lift = (x, z) => world.height(x, z), works = chooseWorks(buildings, { roads: streets.roads, cuts: streets.cuts, keep: [...keep, ...stops.map((q) => ({ x: q.x, z: q.z, r: 5 }))], climate, ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), ground: lift, reach: RAD - 20, max: RAD < RADIUS ? 3 : 6 });
@@ -322,7 +327,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
