@@ -107,3 +107,12 @@ test('a crane stands over a tall building in a city, never in a village, with ro
   // it swings slowly: a full arm's end at walking pace or so, never a jump
   for (let t = 0; t < CRANE.turn * 4; t += 1) { const v = Math.abs(swing(0.3, t + 1) - swing(0.3, t)) * CRANE.arm; assert.ok(v < 2.3, `${v} m/s`); } assert.ok(Math.abs(swing(0.3, 0) - swing(0.3, CRANE.turn * 4)) < 1e-6);
 });
+
+test('a bare floor faces up, whichever way round the building is drawn: it was lit as if it faced down, and black', async () => {
+  const { pushSlab } = await import('../src/render.js'), ring = [[0, 0], [20, 0], [20, 12], [9, 12], [9, 6], [0, 6]].map(([x, z]) => ({ x, z }));
+  for (const r of [ring, [...ring].reverse()]) {
+    const T = { pos: [], nor: [], col: [], idx: [] }; pushSlab(T, r, 7); assert.equal(T.idx.length, 12); let area = 0;
+    for (let k = 0; k < T.idx.length; k += 3) { const [a, b, c] = [0, 1, 2].map((q) => T.idx[k + q] * 3), y = (T.pos[b + 2] - T.pos[a + 2]) * (T.pos[c] - T.pos[a]) - (T.pos[b] - T.pos[a]) * (T.pos[c + 2] - T.pos[a + 2]); assert.ok(y > 0, 'faces up'); area += y / 2; }
+    assert.equal(area, 20 * 12 - 9 * 6); assert.ok(T.pos.every((v, i) => i % 3 !== 1 || v === 7));
+  }
+});

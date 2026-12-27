@@ -3742,9 +3742,10 @@ function trimGeometry(T) {
 const trimMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
 // a flat roof's own colour where there is no photo of it: tar, gravel, pale membrane, old red
 // a bare concrete floor, into the trim (seen from below too)
-function pushSlab(T, ring, y, c = [0.36, 0.35, 0.33]) {
+export function pushSlab(T, ring, y, c = [0.36, 0.35, 0.33]) {
   const o = T.pos.length / 3; for (const p of ring) { T.pos.push(p.x, y, p.z); T.nor.push(0, 1, 0); T.col.push(...c); }
-  for (const t of THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p.x, p.z)), [])) T.idx.push(...t.map((k) => o + k));
+  // (each triangle the way round that faces up: the other way it is lit as the side that faces down, and the floor is black)
+  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p.x, p.z)), [])) { const [a, b, d] = [ring[i], ring[j], ring[k]], up = (b.z - a.z) * (d.x - a.x) - (b.x - a.x) * (d.z - a.z) >= 0; T.idx.push(o + i, o + (up ? j : k), o + (up ? k : j)); }
 }
 const ROOF_COLS = [[0.10, 0.10, 0.105], [0.22, 0.21, 0.19], [0.42, 0.41, 0.38], [0.16, 0.155, 0.15], [0.30, 0.27, 0.23], [0.52, 0.52, 0.50], [0.20, 0.10, 0.08]];
 const newRoofs = () => ({ pos: [], uv: [], col: [], lay: [] });
