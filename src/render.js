@@ -179,9 +179,9 @@ vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
   float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
   vec2 px = fwidth(p) + 0.0005;
-  float sp = kH(floor(p * 55.0));
+  vec2 sp = kGrain(p * 55.0);
   vec3 c = base * (0.86 + 0.22 * m);
-  c += (step(sp, 0.015) * 0.06 - step(0.965, sp) * 0.10) * kFew(55.0, sqrt(px.x * px.y));
+  c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * kFew(55.0, sqrt(px.x * px.y));
   float st = smoothstep(0.55, 0.85, kN(p * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
   vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
   float j = abs(wn.y) > 0.6 ? max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03)) : 0.0;
@@ -628,7 +628,7 @@ function asphaltMaterial(mat) {
     sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 p = vWp.xz; float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
         vec3 c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
-        float gr = kH(floor(p * 70.0)); c += (step(0.93, gr) * 0.05 - step(gr, 0.03) * 0.04) * kFew(70.0, kWide(p));
+        vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * kFew(70.0, kWide(p));
         float lat = abs(vRd.x); float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
         float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         if ((vRd.x < 0.0 ? vGut.y : vGut.z) > 0.0) c = kGutter(c, p, vGut.x - lat, vRd.y);
