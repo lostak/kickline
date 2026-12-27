@@ -1,5 +1,7 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
+import { BUSLANE, busPaint, busWords } from './buslanes.js';
+import { lawnGLSL } from './treelawn.js';
 import { YIELD, laidAs, painted, yields, cutLine, roadGLSL } from './roadstone.js';
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
@@ -216,15 +218,15 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
   return c;
 }
 `;
-function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null) {      // (pave: how the sidewalks are laid here, localpave.js)
+function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null) {      // (pave: how the sidewalks are laid here, localpave.js)
   mat.userData.kBase = base;
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
-  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (walk ? 'walk' + (pave || '') : '');
+  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (walk ? 'walk' + (pave || '') + (verge === null ? '' : 'verge' + verge.toFixed(2)) : '');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? 'if (vConc > 0.001) ' : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
-    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', 'if (vWalk.z > 0.5) diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy); else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(').replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + '\nvoid main() {'); }
+    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) diffuseColor.rgb = kVerge(diffuseColor.rgb, vWp.xz, vWalk.xy);'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : lawnGLSL(verge)) + '\nvoid main() {'); }
   };
   return mat;
 }
@@ -524,7 +526,7 @@ function mergeColoured(parts) {
 }
 
 // Roads sit this far above the ground mesh (which is coarser), so the ground never shows through.
-const ROAD_LIFT = 0.06, BIKE_DYE = { red: 0xff8a78, green: 0x7ff0a0, blue: 0x7fb4ff };
+const ROAD_LIFT = 0.06, BIKE_DYE = { red: 0xff8a78, green: 0x7ff0a0, blue: 0x7fb4ff, bus: 0xff9a86 };
 // the corners of a place's crossings, worked out once for its sidewalks and its asphalt
 const CORNERS = new WeakMap(), NO_CORNERS = { corners: [], gutters: new Map() };
 function cornersOf(geo, roads, js, size) {
@@ -573,6 +575,22 @@ function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
 }
 
 // Bike lanes (bikelanes.js): their line, their color, the bicycles on the ground
+// The bus lanes (buslanes.js): a solid line beside them, the asphalt red where a country does that, and what is written there
+function paintBuses(geo, line, nrm, { bus }, { js, clear, yb, mk }) {
+  if (!bus.length) return; const { words, red } = geo.busPaint || busPaint(99, 0, geo.region === 'na'), strokes = busWords(words), near = js.filter((j) => line.some((p) => Math.hypot(p.x - j.x, p.z - j.z) < j.hw + 30));
+  for (const q of bus) {
+    for (const x of q.lines) ribbonLine(mk.white, line, nrm, x, BUSLANE.line, 0, yb, clear); if (red) ribbonLine(mk.bus, line, nrm, (q.a + q.b) / 2, q.b - q.a - 0.1, 0, yb, clear);
+    alongLine(line, BUSLANE.first, BUSLANE.every, (q.a + q.b) / 2, (x, z, dx, dz) => { if (near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + BUSLANE.near)) return false; for (const [u, v] of signTriangles(strokes, { x, z }, dx * q.dir, dz * q.dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.015, v); return true; });
+  }
+}
+// Something every so many meters along a line, `off` to its right; put(x, z, dx, dz) says whether there was room, or it tries a meter on
+function alongLine(line, first, every, off, put) {
+  let along = 0, next = first; for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+    for (; next <= along + l; next += 1) if (put(a.x + dx * (next - along) - dz * off, a.z + dz * (next - along) + dx * off, dx, dz)) next += every - 1;
+    along += l;
+  }
+}
 function paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }) {
   const { left, right, shared } = side.lanes, t = rd.tags || {}, ow = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0, drv = geo.left ? -1 : 1; if (!left && !right && !shared) return;
   const near = js.filter((j) => line.some((p) => Math.hypot(p.x - j.x, p.z - j.z) < j.hw + STRIP.near + 2)), close = (x, z, m) => near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + m), signs = [];
@@ -583,11 +601,7 @@ function paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }) {
   }
   if (shared && !signs.length) { const W = 2 * rd.hw - side.left - side.right; if (ow) signs.push([(side.left - side.right) / 2, ow, SHARROW]); else if (W >= 4) for (const k of [-1, 1]) signs.push([(side.left - side.right) / 2 + k * Math.min(3, W / 4), k * drv, SHARROW]); }
   for (const [off, dir, sign] of signs) {
-    let along = 0, next = STRIP.first; for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1], b = line[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1e-6) continue; const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
-      for (; next <= along + l; next += 1) { const x = a.x + dx * (next - along) - dz * off, z = a.z + dz * (next - along) + dx * off; if (close(x, z, 7)) continue; for (const [u, v] of signTriangles(sign, { x, z }, dx * dir, dz * dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.013, v); next += STRIP.every - 1; }
-      along += l;
-    }
+    alongLine(line, STRIP.first, STRIP.every, off, (x, z, dx, dz) => { if (close(x, z, 7)) return false; for (const [u, v] of signTriangles(sign, { x, z }, dx * dir, dz * dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.013, v); return true; });
   }
 }
 
@@ -2226,7 +2240,7 @@ export class Scene3D {
     if (!roads.length) return;
     const w = this.world, yb = (x, z) => (w.base ? w.base(x, z) : 0);
     const R = w.size + 20;
-    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [] };
+    const pos = [], uv = [], gut = [], idx = [], mk = { yellow: [], white: [], red: [], green: [], blue: [], bus: [] };
     const US = geo.region === 'na';
     const js = geo.junctions || junctions(roads);
     const clear = junctionClear(js, roads);
@@ -2265,14 +2279,16 @@ export class Scene3D {
       // solid double on wide ones; one-way roads with 2+ lanes get dashed lane lines
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
       const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2, side = kerbs(t, rd.hw, geo.left), bikes = side.lanes;
-      if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk });
+      if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }); if (painted(kind)) paintBuses(geo, line, nrm, side, { js, clear, yb, mk });
       if (!major || rd.hw < 3 || !painted(kind)) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';
         if (US && rd.hw >= 6) { ribbonLine(mk[c], line, nrm, -0.18, 0.11, 0, yb, clear); ribbonLine(mk[c], line, nrm, 0.18, 0.11, 0, yb, clear); }
         else ribbonLine(mk[c], line, nrm, 0, 0.12, US ? 0 : 3, yb, clear);
       } else if (lanes >= 2) {
-        for (let k = 1; k < lanes; k++) ribbonLine(mk.white, line, nrm, bikes.left || bikes.right ? -rd.hw + side.left + ((2 * rd.hw - side.left - side.right) * k) / lanes : -rd.hw + (2 * rd.hw * k) / lanes, 0.12, 3, yb, clear);
+        // (the lanes that are left beside a bus lane)
+        const own = side.bus.filter((q) => q.edge), n = Math.max(1, lanes - own.length), beside = bikes.left || bikes.right || own.length, x0 = beside ? -rd.hw + side.carsLeft : -rd.hw, x1 = beside ? rd.hw - side.carsRight : rd.hw;
+        for (let k = 1; k < n; k++) { const x = x0 + ((x1 - x0) * k) / n; if (!side.bus.some((q) => x > q.a - 1 && x < q.b + 1)) ribbonLine(mk.white, line, nrm, x, 0.12, 3, yb, clear); }
       }
     }
     // asphalt out to the rounded corners, with the gutter going round (streetcorners.js; how far from the curb: hw - |across|)
@@ -2578,7 +2594,7 @@ export class Scene3D {
     const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
-    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, 1); else to.walk.push(0, 0, 0); } };
+    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'slope' ? 1 : 0;      // poured concrete, with joints
@@ -2608,7 +2624,7 @@ export class Scene3D {
         if (far(p, q) < 1e-4) put(A, B, [y(p), far(a, p), (a.v + b.v) / 2]); else { put(A, B, [y(q), far(b, q), b.v]); put(A, [y(q), far(b, q), b.v], [y(p), far(a, p), a.v]); }
       }
     }
-    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave), this.ao);
+    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
     for (const q of [flat, tall]) {
       if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));

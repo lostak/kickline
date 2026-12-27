@@ -2,6 +2,7 @@
 // parked cars, with a white line, a bicycle on the ground now and then, and the color such lanes have there. Streets that cars and
 // bikes share get the bicycle under two chevrons. Moving cars keep out of the strip (drive.js). No DOM, no three.
 import { parkingSides } from './streetscape.js';
+import { busLanes } from './buslanes.js';
 export const STRIP = { wide: 1.5, least: 1.15, most: 2.4, parked: 2.15, gutter: 0.42, half: 2.5, one: 2.7, every: 55, first: 9, near: 14 };
 const PAINTED = /^(lane|opposite_lane|exclusive_lane|soft_lane|advisory_lane)$/, SHARED = /^(shared_lane|shared|opposite)$/;
 const way = (t) => (t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout' ? 1 : t.oneway === '-1' ? -1 : 0);
@@ -34,9 +35,10 @@ export function bikeLanes(t, hw, left = false) {
   for (const s of ['left', 'right']) if (own[s]) { const b = hw - edge[s], { w, ...o } = own[s]; out[s] = { a: b - Math.max(STRIP.least * 0.95, w * k), b, car: park[s], ...o }; }
   return out;
 }
-/** How much of each side of a street is not for moving cars: parked ones and the strip */
+/** How much of each side of a street is not for moving cars: { left, right: parked ones and the strip; lanes: the strips; bus: the bus lanes; carsLeft, carsRight: with the bus lane at the curb too } */
 export function kerbs(t, hw, left = false) {
-  const p = parkingSides(t, hw), L = bikeLanes(t, hw, left); return { left: L.left ? hw - L.left.a : p.left ? 2.15 : 0.35, right: L.right ? hw - L.right.a : p.right ? 2.15 : 0.35, lanes: L };
+  const p = parkingSides(t, hw), L = bikeLanes(t, hw, left), out = { left: L.left ? hw - L.left.a : p.left ? 2.15 : 0.35, right: L.right ? hw - L.right.a : p.right ? 2.15 : 0.35, lanes: L }, bus = busLanes(t, hw, out, left), at = (s) => bus.find((q) => q.edge === s);
+  return { ...out, bus, carsLeft: at(-1) ? hw + at(-1).b : out.left, carsRight: at(1) ? hw - at(1).a : out.right };
 }
 // The color of the whole strip where a country paints it all; North America paints it only where cars cross it, before a junction
 export const tintOf = (lane, { pave = null, region = 'world' } = {}) => (lane.color ? { color: lane.color, all: true } : lane.plain ? null : pave === 'tegels' ? { color: 'red', all: true } : region === 'na' ? { color: 'green', all: false } : null);

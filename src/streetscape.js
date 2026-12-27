@@ -2,6 +2,7 @@
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
 import { STRIP, roomFor, stripOn, stripsAt } from './bikelanes.js';
+import { BUSLANE, busAt } from './buslanes.js';
 import { SIDEWALK_W } from './streets.js';
 import { KINDS, CAR_WID, pick } from './carkinds.js';
 import { hashStr, pointInPoly } from './geo.js';
@@ -308,6 +309,11 @@ export function parkingSides(t, hw) {
   const strips = [stripOn(t, -1), stripOn(t, 1)]; if (strips[0] || strips[1]) {
     const told = (k) => !!(both || v(k)), free = () => 2 * hw - (left ? 2.15 : 0.42) - (right ? 2.15 : 0.42) - STRIP.wide * stripsAt(t) >= roomFor(t);
     if (!free() && strips[0] && !told('left')) left = false; if (!free() && strips[1] && !told('right')) right = false; if (!free() && !told('left')) left = false; if (!free() && !told('right')) right = false;
+  }
+  // and so does a bus lane at the curb
+  const bus = [busAt(t, -1), busAt(t, 1)]; if (bus[0] || bus[1]) {
+    const told = (k) => !!(both || v(k)), n = Math.max(oneWay(t) ? 2 : 3, parseInt(t.lanes, 10) || (t['bus:lanes'] || t['psv:lanes'] || '').split('|').length), free = () => 2 * hw - (left ? 2.15 : 0.42) - (right ? 2.15 : 0.42) >= n * BUSLANE.wide - 0.6;
+    if (!free() && bus[0] && !told('left')) left = false; if (!free() && bus[1] && !told('right')) right = false; if (!free() && !told('left')) left = false; if (!free() && !told('right')) right = false;
   }
   return { left, right };
 }

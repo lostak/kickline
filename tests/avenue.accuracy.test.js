@@ -11,7 +11,7 @@ const { town: T, world } = createCity(), rows = T.trees.filter((t) => t.street),
 
 test('hundreds of them, on many streets but not on all, the same every time, each in its square of soil', () => {
   assert.ok(rows.length > 200 && rows.length < 320, `${rows.length}`); assert.deepEqual(createCity().town.trees, T.trees);
-  assert.equal(treePits(rows, T.streets).length, rows.length, 'every one stands in a sidewalk');
+  const paved = T.streets.map((s) => (s.curb && s.curb.lawn ? { ...s, curb: { ...s.curb, lawn: false } } : s)); assert.equal(treePits(rows, paved).length, rows.length, 'every one stands in a sidewalk'); assert.ok(treePits(rows, T.streets).length < rows.length - 30, 'some of them in its strip of grass');
   const walks = T.streets.filter((s) => s.kind === 'sidewalk' && s.curb), bare = walks.filter((s) => !rows.some((t) => { const x = t.x - s.curb.x, z = t.z - s.curb.z, off = x * s.curb.nx + z * s.curb.nz, a = x * s.curb.dx + z * s.curb.dz; return off > 0 && off < 2.2 && a > -1 && a < 60; })); assert.ok(bare.length > walks.length * 0.1 && bare.length < walks.length * 0.6, `${bare.length} of ${walks.length} without`);
 });
 test('clear of lamps, signals, signs, hydrants, bins and what the shops put out, and apart from each other', () => {
