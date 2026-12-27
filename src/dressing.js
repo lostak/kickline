@@ -19,6 +19,7 @@ export const KIT = {
   rack: { w: 2.5, d: 0.4, h: 0.85 },
   news: { w: 1.25, d: 0.38, h: 1.1 },
   mail: { w: 0.55, d: 0.42, h: 1.25 },
+  vend: { w: 1.02, d: 0.72, h: 1.83 },           // a drinks machine, lit after dark (dressview.js)
   busstop: { w: 0.16, d: 0.12, h: 2.75 },       // the pole with the sign
   shelter: { w: 3.4, d: 0.8, h: 2.4 },
   // front doors and yards (gardens.js). An item may bring its own w or d. flat: nothing to bump into
@@ -50,6 +51,8 @@ export const CLEAR = 0.56;                // metres kept free each side of where
 const FRONT = ['cafe', 'cafe', 'cafe', 'bench', 'planter', 'board', 'stand'], CURB = ['rack', 'rack', 'news', 'planter', 'mail'];
 // what a shop we know puts out: tables outside a café, crates outside a grocer's
 const OF = { food: ['cafe', 'cafe', 'cafe', 'cafe', 'board', 'planter'], grocer: ['stand', 'stand', 'stand', 'planter', 'board'], bike: ['board', 'bench'], shop: ['bench', 'planter', 'board'] };
+// in Japan's streets a drinks machine is never far; hardly anybody sits outside
+const ASIA = { front: ['vend', 'planter', 'board', 'vend', 'board'], food: ['board', 'board', 'vend', 'planter'], shop: ['vend', 'planter', 'board'], door: 0.3, near: 5 };      // (door: share of the houses with one by the front door; near: m from the curb, no further back)
 const CURB_GAP = 0.14, WALL_GAP = 0.14, JUNCTION = 11;
 const NARROW = 4;                         // half a street's width: narrower ones keep their curbs free, to skate past the parked cars
 
@@ -98,7 +101,7 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     for (const j of js) if (Math.hypot(j.x - x, j.z - z) < JUNCTION) return false;
     note(x, z, r); out.push(q); return true;
   };
-  const street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far));
+  const asia = climate === 'asia', street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far));
   const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d);
   for (const { b } of list) {
     if (out.length >= max) break;
@@ -106,7 +109,7 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     const plan = planWalls(b, look, { blank: against(b), street });
     for (const u of plan.units) for (let i = 0; i < u.bays; i++) {
       const { e } = u, s = (i + 0.5) * u.bay - u.at, n = b.id * 31 + i; if (s < 1.1 || s > e.l - 1.1) continue;
-      const x = e.a.x + e.tx * s, z = e.a.z + e.tz * s, yaw = Math.atan2(e.nx, e.nz), own = u.shops && u.shops[i] && u.shops[i].slot !== BLANK && u.shops[i].kind, q = pick(n, 41), L = OF[own] || FRONT;
+      const x = e.a.x + e.tx * s, z = e.a.z + e.tz * s, yaw = Math.atan2(e.nx, e.nz), own = u.shops && u.shops[i] && u.shops[i].slot !== BLANK && u.shops[i].kind, q = pick(n, 41), L = asia ? ASIA[own] || (own ? OF[own] : ASIA.front) || ASIA.front : OF[own] || FRONT;
       if (u.shops && !own ? q < 0.12 : q < (own === 'food' || own === 'grocer' ? 0.85 : 0.62)) {                                        // out from the wall, in the middle of the shop
         const t = L[Math.floor(pick(n, 42) * L.length)], side = t === 'board', D = KIT[t][side ? 'w' : 'd'] / 2 + WALL_GAP, awning = pick(n, 6) <= 0.42;      // (trim.js: no parasol under one)
         put(t, x + e.nx * D, z + e.nz * D, yaw + (side ? Math.PI / 2 : 0), pick(n, 43) * (t === 'cafe' && awning ? 0.55 : 1));
@@ -118,6 +121,11 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
         const ox = -r.dz * r.side, oz = r.dx * r.side, D = r.r.hw + CURB_GAP + KIT[t].d / 2;
         put(t, r.x + ox * D, r.z + oz * D, Math.atan2(ox, oz), pick(n, 46));
       }
+    }
+    // a drinks machine or two beside the front door
+    if (asia && b.h > 5 && pick(b.id, 49) < ASIA.door) for (const w of plan.quads) if (w.flags & FLAG.door) {
+      const l = Math.hypot(w.c.x - w.a.x, w.c.z - w.a.z) || 1, tx = (w.c.x - w.a.x) / l, tz = (w.c.z - w.a.z) / l, m = (w.door + 0.5 - w.u0) * w.bay, side = pick(b.id, 50) < 0.5 ? -1 : 1, D = KIT.vend.d / 2 + WALL_GAP;
+      for (let j = 0; j < (pick(b.id, 51) < 0.5 ? 1 : 2); j++) { const s = m + side * (1.6 + j * 1.55); const x = w.a.x + tx * s + w.nx * D, z = w.a.z + tz * s + w.nz * D, r = s > 0.8 && s < l - 0.8 && near(x, z); if (r && r.d - r.r.hw < ASIA.near) put('vend', x, z, Math.atan2(w.nx, w.nz), pick(b.id * 3 + j, 52)); }
     }
     // planters either side of a big building's front door
     for (const w of plan.quads) if (w.flags & FLAG.door && look.kind !== 'house' && b.h > 9 && pick(b.id, 47) < 0.3) {

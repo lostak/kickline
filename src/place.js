@@ -16,7 +16,7 @@ import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
 import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
-import { dressStreets, dressSolids } from './dressing.js';
+import { dressStreets, dressSolids, streetNear } from './dressing.js';
 import { frontYards } from './gardens.js';
 import { backYards } from './backyards.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
@@ -29,7 +29,7 @@ import { findStart } from './startspot.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
-import { settleTrees } from './treeroom.js';
+import { settleTrees, CURB_OFF } from './treeroom.js';
 import { besideCuts } from './curbroom.js';
 import { junctions, streetLamps, parkedCars, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
@@ -186,7 +186,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
-  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways });
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon) });
   extra.push(...streets.features);
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
@@ -418,7 +418,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); }
   }
   const dressing = lvl.dress(stops, walks);
-  const mapped = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed }));
+  const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), lvl.roads);
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
   // first frame drawn) they're read after it instead of before you can skate, and arrive in `later`
@@ -451,6 +451,22 @@ export function placePaths(lvl, tiles, { radius, water = null }) {
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
 // Never inside the park, a building, a road or its sidewalks, on a ramp, or on top of a mapped tree.
+const OVERHANG = 2.6, ROW = 4.5;      // m: how far the crown of a street tree hangs out over the street; how near to each other two of them stand at the curb
+// The map's trees on a sidewalk, or so near behind it that their branches hang over it (row, species.js); they stay where they are
+export function atCurb(trees, roads) { const at = streetNear(roads || [], SIDEWALK_W + 2); return trees.map((t) => { const e = at(t.x, t.z); return e ? { ...t, row: true } : t; }); }
+// The trees of a street stand in one line behind its curb, not about the sidewalk; and of those pushed into one line, the ones stay that have room beside the one before
+function inRow(list, others, roads) {
+  const near = new Map(), key = (x, z) => Math.floor(x / 8) * 65536 + Math.floor(z / 8), put = (t) => { const k = key(t.x, t.z); if (!near.has(k)) near.set(k, []); near.get(k).push(t); }, at = streetNear(roads, SIDEWALK_W + 2), out = []; for (const t of others || []) put(t);
+  for (let t of list) {
+    const e = at(t.x, t.z), off = e ? e.d - e.r.hw : 99;
+    if (off < SIDEWALK_W + 0.4) {
+      const by = CURB_OFF - off; t = { ...t, x: t.x - e.dz * e.side * by, z: t.z + e.dx * e.side * by, row: true }; const b = at(t.x, t.z); if (!b || b.d < b.r.hw + CURB_OFF - 0.05) continue;      // (into another street, at a corner)
+      if ([-8, 0, 8].some((x) => [-8, 0, 8].some((z) => (near.get(key(t.x + x, t.z + z)) || []).some((q) => Math.hypot(q.x - t.x, q.z - t.z) < ROW)))) continue;
+    }
+    if (e && !t.row) t = { ...t, row: true }; put(t); out.push(t);
+  }
+  return out;
+}
 export function canopyTrees(lvl, imagery, radius, pixels = null) {
   try {
     let data = pixels;
@@ -460,13 +476,16 @@ export function canopyTrees(lvl, imagery, radius, pixels = null) {
     }
     const W = imagery.canvas.width, H = imagery.canvas.height;
     const segs = [];
-    for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) segs.push({ a: r.pts[i], b: r.pts[i + 1], pad: r.hw + SIDEWALK_W + 0.4 });
+    // (a street tree's crown hangs out over the street, and only the middle of it is no tree: its trunk is put behind the curb below)
+    const beside = [];
+    for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; segs.push({ a, b, pad: Math.max(1.5, r.hw - OVERHANG) }); beside.push({ a, b, pad: r.hw + SIDEWALK_W + 0.4 }); }
     for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 });
     const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
-    const w = lvl.world;
-    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04;
+    const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
+    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
-    return findTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max });
+    const found = findTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max });
+    return inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
   } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
 }
 

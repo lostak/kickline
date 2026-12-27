@@ -94,6 +94,9 @@ function poster(P, q) {
   }
 }
 
+// What shines after dark: its color, and 2 more to say so (litTrim in render.js takes that off again)
+export const LIT = 2, lit = (c) => [c[0] + LIT, c[1] + LIT, c[2] + LIT];
+const VEND = [[0.62, 0.62, 0.6], [0.45, 0.03, 0.03], [0.02, 0.09, 0.32], [0.62, 0.62, 0.6], [0.03, 0.03, 0.035]], CANS = [[0.6, 0.04, 0.04], [0.75, 0.72, 0.66], [0.05, 0.2, 0.5], [0.1, 0.35, 0.12], [0.7, 0.4, 0.05], [0.12, 0.07, 0.04], [0.75, 0.6, 0.1]];
 const DRAW = {
   // front doors and yards (gardens.js)
   stoop(P, k, q) {
@@ -286,6 +289,13 @@ const DRAW = {
     for (const s of [-1, 1]) for (let i = 0; i < 9; i++) for (const [y, h] of [[1.02, 0.1], [1.16, 0.035]]) { const x = s * (0.12 + i * 0.165), z = B + 0.006; for (const o of [1, -1]) P.face(o > 0 ? [[x - 0.055, y, z], [x + 0.055, y, z], [x + 0.055, y + h, z], [x - 0.055, y + h, z]] : [[x + 0.055, y, z - 0.012], [x - 0.055, y, z - 0.012], [x - 0.055, y + h, z - 0.012], [x + 0.055, y + h, z - 0.012]], [0, 0, o], frost); }
     P.box(-1.62, 0.28, 0, 0.06, 1.86, 0.6, M, { under: true }); poster(P, q);
     P.box(0.3, 0.42, -0.14, 2.0, 0.05, 0.34, WOOD, { under: true }); for (const x of [-0.5, 1.1]) P.box(x, 0, -0.14, 0.06, 0.42, 0.28, M);
+  },
+  // a drinks machine: rows of cans behind a lit pane, buttons under each, the slot, the flap they fall into
+  vend(P, k) {
+    const { w, d, h } = KIT.vend, W = w / 2, z = d / 2, c = VEND[Math.floor(k * VEND.length) % VEND.length], R = (x0, y0, x1, y1, o, col) => P.face([[x0, y0, z + o], [x1, y0, z + o], [x1, y1, z + o], [x0, y1, z + o]], [0, 0, 1], col);
+    P.box(0, 0.05, -0.02, w, h - 0.05, d - 0.04, c); P.box(0, 0, -0.04, w - 0.08, 0.05, d - 0.12, IRON); R(-W + 0.05, 0.78, W - 0.05, h - 0.2, -0.012, lit([0.86, 0.9, 0.92]));
+    for (let r = 0; r < 3; r++) { const y = 0.86 + r * 0.27; R(-W + 0.05, y - 0.05, W - 0.05, y - 0.015, -0.008, [0.3, 0.31, 0.32]); for (let i = 0; i < 8; i++) { const x = (i - 3.5) * 0.112, n = (k * 97 + r * 5.3 + i * 1.7) % 1, tall = r === 2 ? 0.2 : 0.15, can = CANS[Math.floor(n * CANS.length)]; R(x - 0.034, y, x + 0.034, y + tall, -0.006, lit(can)); R(x - 0.022, y - 0.044, x + 0.022, y - 0.022, -0.004, lit([0.25, 0.75, 0.4])); } }
+    R(-W + 0.05, h - 0.17, W - 0.05, h - 0.04, -0.012, lit(c.map((v) => 0.25 + v * 0.75))); R(-0.3, 0.2, 0.3, 0.42, -0.012, [0.03, 0.03, 0.035]); R(0.26, 0.5, 0.4, 0.68, -0.012, [0.5, 0.51, 0.52]); R(0.31, 0.56, 0.35, 0.62, -0.008, IRON);
   },
   mail(P) { const c = [0.012, 0.045, 0.16]; for (const x of [-0.22, 0.22]) for (const z of [-0.16, 0.16]) P.box(x, 0, z, 0.06, 0.16, 0.06, c); P.box(0, 0.14, 0, 0.55, 0.88, 0.42, c); for (let i = 0; i < 5; i++) { const a = Math.PI * i / 5, b = Math.PI * (i + 1) / 5, p = (t, x) => [x, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; P.face([p(a, -0.275), p(a, 0.275), p(b, 0.275), p(b, -0.275)], [0, Math.sin((a + b) / 2), Math.cos((a + b) / 2)], c.map((v) => v * 1.15)); }
     for (const s of [-1, 1]) P.face(Array.from({ length: 6 }, (_, i) => { const t = Math.PI * (s > 0 ? 5 - i : i) / 5; return [s * 0.275, 1.02 + Math.sin(t) * 0.21, Math.cos(t) * 0.21]; }), [s, 0, 0], c); P.face([[-0.19, 0.98, 0.216], [0.19, 0.98, 0.216], [0.19, 1.05, 0.216], [-0.19, 1.05, 0.216]], [0, 0, 1], [0.4, 0.41, 0.42]); },
