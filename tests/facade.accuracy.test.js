@@ -230,12 +230,14 @@ test('plaster is sandy: its lumps are a centimeter wide, lean less than brick ed
   assert.ok(F.GRAIN.seen[0] < F.GRAIN.seen[1] && 1 / (F.GRAIN.at * W) < 0.002, 'the close-up grain is under 2 mm a pixel');
 });
 
-test('Low\'s windows give back the sky: a tenth of it seen straight on, no wall that shines edge-on, towers as they were', async () => {
+test('Low\'s windows give back the sky: a tenth of it seen straight on, no wall that shines edge-on; glass towers the real sky', async () => {
   const s = (await import('node:fs')).readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), lite = s.slice(s.indexOf("// (a window's sky is pale"), s.indexOf('totalEmissiveRadiance += fogColor * vec3(0.72, 0.86, 1.05)'));
-  const v = [...lite.matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number)), [tower, low, high] = v, flat = +lite.match(/kFr \* ([\d.]+)\)/)[1];
+  const v = [...lite.matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number)), [low, high] = v, flat = +lite.match(/kFr \* ([\d.]+)\)/)[1];
   // (a pane's own share, kF0, is 0.10)
   for (const c of low) assert.ok(0.10 * c > 0.085 && 0.10 * c < 0.10); assert.ok(high[2] > high[1] && high[1] > high[0] && high[2] > low[2] && high[0] < low[0] * 0.6, 'bluer higher up');
-  assert.ok(0.10 + 0.9 * flat < 0.4, 'most of a pane is behind its reveal there'); [0.72, 0.86, 1.05].forEach((c, i) => assert.ok(Math.abs(tower[i] - c * 0.3) < 1e-9));
+  assert.ok(0.10 + 0.9 * flat < 0.4, 'most of a pane is behind its reveal there');
+  // a tower: the sky the dome has at that height, weaker the lower it looks, so it is never brighter than the sky itself (F0 of clear glass 0.34, of the bluest 0.34 + 1.6 x tint)
+  const [, lo, up] = lite.match(/kSkyAt\(max\(kR\.y, 0\.0\), dot\(kR, uSkySunDir\)\) \* \(kF0 \/ kSky \+ \(1\.0 - kF0\) \* kFr\) \* \(([\d.]+) \+ ([\d.]+) \* kSky\)/).map(Number); assert.ok(lo + up < 0.5 && lo + 0.22 * up > 0.5 * (lo + up), 'dark at its foot, or a mirror');
   assert.match(s, /kHang \*= kSheer \? 0\.0 : 1\.0 - smoothstep\(0\.10, 0\.30, max\(kFw\.x, kFw\.y\)\)/);
 });
 

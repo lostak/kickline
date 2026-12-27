@@ -1060,8 +1060,10 @@ const FRAG_SPEC = `#include <lights_physical_fragment>
     #ifndef USE_ENVMAP
       #ifdef USE_FOG
         #ifdef FACADE_LITE
-          // (a window's sky is pale over the roofs and blue higher up. A glass tower is all sky already. Flat along the wall the reveal hides most of a pane)
-          totalEmissiveRadiance += fogColor * (kSheer ? vec3(0.216, 0.258, 0.315) * (kF0 + (1.0 - kF0) * kFr) : mix(vec3(0.90, 0.92, 0.95), vec3(0.48, 0.68, 1.06), smoothstep(0.05, 0.7, kR.y)) * (kF0 + (1.0 - kF0) * kFr * 0.3)) * kGlass * kSky;
+          // (a window's sky is pale over the roofs and blue higher up; flat along the wall the reveal hides most of a pane. A glass tower is all sky, so it gets the real one, and
+          // below the roofs across the street what stands there, about half as bright)
+          vec3 kUpon = kSheer ? kSkyAt(max(kR.y, 0.0), dot(kR, uSkySunDir)) * (kF0 / kSky + (1.0 - kF0) * kFr) * (0.24 + 0.20 * kSky) : fogColor * kSky * mix(vec3(0.90, 0.92, 0.95), vec3(0.48, 0.68, 1.06), smoothstep(0.05, 0.7, kR.y)) * (kF0 + (1.0 - kF0) * kFr * 0.3);
+          totalEmissiveRadiance += kUpon * kGlass;
         #else
           totalEmissiveRadiance += fogColor * vec3(0.72, 0.86, 1.05) * kGlass * kSky * (kF0 + (1.0 - kF0) * kFr) * 0.3;
         #endif

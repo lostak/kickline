@@ -2451,8 +2451,9 @@ export class Scene3D {
           c += glow * exp(-h * 7.0);
           c = mix(haze, c, smoothstep(0.0, 0.11, vP.y));
           gl_FragColor = vec4(c, 1.);
-          // straight to the screen (Medium, Low) the sky is shown as designed, like the fog it meets; on High the
-          // bloom pass tone-maps both. Without the conversion night skies came out black on phones.
+          // straight to the screen (Low) its tones are mapped here, like those of the haze it meets (skyfog.js FILM); on High the pass
+          // after the picture does both. Without the conversion night skies came out black on phones.
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     }));

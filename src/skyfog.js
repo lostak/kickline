@@ -22,12 +22,29 @@ export function skyUniforms(sh) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uSkyHor, uSkyMid, uSkyTop, uSkyHaze, uSkyGlow;
 uniform vec3 uSkyAir[9]; uniform float uSkyAirK; uniform vec3 uSkySunDir;\n${SKY_AT}`);
 }
+// Drawn straight to the screen (Low, and wherever the pass after the picture is off) three.js maps the tones of what is lit, but mixes the haze in as it
+// is, and the sky was left as it is too: so the sky stood over the city in a harder, bluer color than on High, where the pass maps the tones of both, and
+// hills (which map the air in front of them) never quite met it. FILM does to a color what the pass does to the picture. (fogColor comes ready for the
+// screen, so it goes back first; the garage, whose haze ends within SMALL meters, has a plain background and keeps its own.)
+export const SMALL = 40;
+export const FILM = (c) => `
+  #ifdef TONE_MAPPING
+    ${c} = toneMapping(${c});
+  #endif`;
+export const FILM_FOG = `
+  #if defined( TONE_MAPPING ) && defined( USE_FOG )
+    if (fogFactor > 0.0 && fogFar > ${SMALL.toFixed(1)}) kHaze = linearToOutputTexel(vec4(toneMapping(sRGBTransferEOTF(vec4(fogColor, 1.0)).rgb), 1.0)).rgb;
+  #endif`;
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(/gl_FragColor\.rgb = mix\(\s*gl_FragColor\.rgb, fogColor, fogFactor\s*\);/, () => `vec3 kHaze = fogColor;${FILM_FOG}
+	gl_FragColor.rgb = mix(gl_FragColor.rgb, kHaze, fogFactor);`);
 /** Puts it into a lit material as it compiles. lit: what in its shader is a light of its own, a vec3 */
 export function skyFog(sh, lit = null) {
   skyUniforms(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
-    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth); vec3 kAir = fogColor; float kUp = -dot(normalize(vViewPosition), viewMatrix[1].xyz);
-    if (kUp > 0.0 && fogFactor > 0.0) kAir = linearToOutputTexel(vec4(kSkyAt(kUp, -dot(normalize(vViewPosition), (viewMatrix * vec4(uSkySunDir, 0.0)).xyz)), 1.0)).rgb;
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth); vec3 kHaze = fogColor; float kUp = -dot(normalize(vViewPosition), viewMatrix[1].xyz);
+    if (kUp > 0.0 && fogFactor > 0.0) { kHaze = kSkyAt(kUp, -dot(normalize(vViewPosition), (viewMatrix * vec4(uSkySunDir, 0.0)).xyz));${FILM('kHaze')}
+      kHaze = linearToOutputTexel(vec4(kHaze, 1.0)).rgb; } else {${FILM_FOG}
+    }
     ${lit ? `fogFactor *= 1.0 - ${THROUGH.toFixed(2)} * smoothstep(0.0, 0.09, max(${lit}.r, ${lit}.g));` : ''}
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, kAir, fogFactor);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, kHaze, fogFactor);
   #endif`);
 }
