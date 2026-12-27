@@ -1021,9 +1021,11 @@ const FRAG_SPEC = `#include <lights_physical_fragment>
   if (kGlass > 0.003) { vec3 kN3 = vec3(-vFt.y, 0.0, vFt.x); kN3 *= -sign(dot(vFv, kN3)); vec3 kV3 = normalize(vFv);
     float kFr = pow(1.0 - clamp(-dot(kV3, kN3), 0.0, 1.0), 5.0);
     #ifdef FACADE_LITE
-    vec3 kR = reflect(kV3, kN3);
-    float kAz = atan(kR.z, kR.x) * 7.0, kRoofs = 0.10 + 0.22 * fH(vec2(floor(kAz), 5.0));
-    float kSky = mix(0.22, 1.0, smoothstep(kRoofs - 0.02, kRoofs + 0.02, kR.y)), kGive = 1.0;
+    // (each sash hangs a little out of true: one shows the sky, the one beside it a roof across the street)
+    float kHang = fH(kCell + floor((vFuv - kCell) * 2.0) * 0.5 + kSeed * 37.0) - 0.5; vec3 kR = reflect(kV3, kN3); bool kSheer = kKind == 1.0 && !kLobby; kHang *= kSheer ? 0.0 : 1.0 - smoothstep(0.10, 0.30, max(kFw.x, kFw.y));      // (not where a pane is a speck)
+    kR.y += kHang * 0.09;
+    float kAz = atan(kR.z, kR.x) * 7.0 + kHang * 0.3, kRoofs = 0.10 + 0.22 * fH(vec2(floor(kAz), 5.0));
+    float kSky = mix(kSheer ? 0.22 : 0.30, 1.0, smoothstep(kRoofs - 0.02, kRoofs + 0.02, kR.y)), kGive = 1.0;
     #else
     vec2 kPane = kCell + floor((vFuv - kCell) * 2.0) * 0.5 + kSeed * 37.0, kHang = (fract(fH(kPane) * vec2(1.0, 57.0)) - 0.5) * (kKind == 0.0 ? 0.014 : kKind == 1.0 && !kLobby ? 0.01 : 0.004) + vec2(0.0018, 0.0014) * sin(kM.yx * vec2(1.9, 2.6) + kSeed * 40.0);
     vec3 kNg = normalize(kN3 + vec3(vFt.x * kHang.x, kHang.y, vFt.y * kHang.x)), kR = reflect(kV3, kNg);
@@ -1054,7 +1056,12 @@ const FRAG_SPEC = `#include <lights_physical_fragment>
     material.specularColor = mix(material.specularColor, kF0, kGlass); material.specularColorBlended = mix(material.specularColorBlended, kF0, kGlass); material.specularF90 = mix(material.specularF90, kSky, kGlass); kSees = mix(1.0, kGive, kGlass);
     #ifndef USE_ENVMAP
       #ifdef USE_FOG
-        totalEmissiveRadiance += fogColor * vec3(0.72, 0.86, 1.05) * kGlass * kSky * (kF0 + (1.0 - kF0) * kFr) * 0.3;
+        #ifdef FACADE_LITE
+          // (a window's sky is pale over the roofs and blue higher up. A glass tower is all sky already. Flat along the wall the reveal hides most of a pane)
+          totalEmissiveRadiance += fogColor * (kSheer ? vec3(0.216, 0.258, 0.315) * (kF0 + (1.0 - kF0) * kFr) : mix(vec3(0.90, 0.92, 0.95), vec3(0.48, 0.68, 1.06), smoothstep(0.05, 0.7, kR.y)) * (kF0 + (1.0 - kF0) * kFr * 0.3)) * kGlass * kSky;
+        #else
+          totalEmissiveRadiance += fogColor * vec3(0.72, 0.86, 1.05) * kGlass * kSky * (kF0 + (1.0 - kF0) * kFr) * 0.3;
+        #endif
       #endif
     #endif
   }`;
