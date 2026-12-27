@@ -1,7 +1,7 @@
 // What stands out from a building's walls: cornices and parapets, awnings, fire escapes, balconies, window air
 // conditioners, rooftop gear, eaves and chimneys. Worked out as plain numbers from the wall plan (facade.js),
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
-import { clearFloor, MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening } from './facade.js';
+import { clearFloor, MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening, shopFloor } from './facade.js';
 import { builtIn } from './region.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
@@ -107,11 +107,15 @@ function corniceDress(plan, b, { o, y, top }) {
 // a ledge between the shops and the floors above
 export function shopLedge(T, plan) {
   for (const u of plan.units) {
-    if (u.at !== 0) continue;
-    const { e } = u, y = u.y + SHOP_H, P = [[0.02, y - 0.28], [0.16, y - 0.2], [0.18, y - 0.03], [0.02, y + 0.03]];
-    for (let k = 1; k < P.length; k++) {
-      const [d0, y0] = P[k - 1], [d1, y1] = P[k], at = (p, d, yy) => [p.x + e.nx * d, yy, p.z + e.nz * d];
-      quad(T, [at(e.a, d0, y0), at(e.c, d0, y0), at(e.c, d1, y1), at(e.a, d1, y1)], unit([e.nx * (y1 - y0), -(d1 - d0), e.nz * (y1 - y0)]), [0.50, 0.47, 0.40]);
+    if (u.at !== 0 && !u.ys) continue; const { e } = u, on = (s) => ({ x: e.a.x + e.tx * s, z: e.a.z + e.tz * s });
+    // (where the shops step down a hill, a length of it to each step)
+    const runs = []; if (!u.ys) runs.push([u.y, e.a, e.c]); else for (let i = 0, j; i < u.bays; i = j) { j = i + 1; while (j < u.bays && u.ys[j] === u.ys[i]) j++; const s0 = Math.max(0, i * u.bay - u.at), s1 = Math.min(e.l, j * u.bay - u.at); if (s1 - s0 > 0.05 && u.ys[i] !== null) runs.push([u.ys[i], on(s0), on(s1)]); }
+    for (const [yy0, a, c] of runs) {
+      const y = yy0 + SHOP_H, P = [[0.02, y - 0.28], [0.16, y - 0.2], [0.18, y - 0.03], [0.02, y + 0.03]];
+      for (let k = 1; k < P.length; k++) {
+        const [d0, y0] = P[k - 1], [d1, y1] = P[k], at = (p, d, yy) => [p.x + e.nx * d, yy, p.z + e.nz * d];
+        quad(T, [at(a, d0, y0), at(c, d0, y0), at(c, d1, y1), at(a, d1, y1)], unit([e.nx * (y1 - y0), -(d1 - d0), e.nz * (y1 - y0)]), [0.50, 0.47, 0.40]);
+      }
     }
   }
 }
@@ -223,9 +227,9 @@ export function awnings(T, plan, b) {
   for (const u of plan.units) {
     const { e, bay, bays } = u; if (behindWorks(b, e) || u.at !== 0 || bays * bay > e.l + 0.05) continue;      // (straight fronts only)
     for (let i = 0; i < bays; i++) {
-      const q = pick(b.id * 31 + i, 6); if (q > 0.42) continue;
+      const q = pick(b.id * 31 + i, 6), floor = shopFloor(u, i); if (q > 0.42 || floor === null) continue;
       const cloth = CLOTH[Math.floor(pick(b.id * 31 + i, 7) * CLOTH.length)], striped = pick(b.id * 31 + i, 8) < 0.45;
-      const half = bay * 0.45, mid = (i + 0.5) * bay, y1 = u.y + 3.0, y0 = u.y + 2.42, out = 1.15, n = striped ? Math.max(4, 2 * Math.round(half / 0.32) + 1) : 1;
+      const half = bay * 0.45, mid = (i + 0.5) * bay, y1 = floor + 3.0, y0 = floor + 2.42, out = 1.15, n = striped ? Math.max(4, 2 * Math.round(half / 0.32) + 1) : 1;
       const at = (s, d, y) => [e.a.x + e.tx * s + e.nx * d, y, e.a.z + e.tz * s + e.nz * d], slope = unit([e.nx * (y1 - y0), out, e.nz * (y1 - y0)]);
       for (let k = 0; k < n; k++) {
         const s0 = mid - half + (2 * half * k) / n, s1 = mid - half + (2 * half * (k + 1)) / n, c = k % 2 ? CREAM : cloth;

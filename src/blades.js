@@ -4,7 +4,7 @@
 // building; at a barber's a striped pole. Each has the name of the shop it hangs at, off the same sheet as the boards over
 // the windows (facade.js SIGN_SHEET). Plain numbers here, so tests/blades.accuracy.test.js can check that they hang over
 // heads, clear of awnings, fire escapes and balconies, and say what the shop says.
-import { SHOP_H, HEAD, pick } from './facade.js';
+import { SHOP_H, HEAD, pick, shopFloor } from './facade.js';
 import { BLANK, STOCK, stockOf } from './shops.js';
 import { behindWorks, hasBands } from './trim.js';
 
@@ -43,7 +43,7 @@ export function bladesOf(plan, look, b, { climate = 'mixed', roof = Infinity, hu
       const shop = u.shops[i], key = (b.id || 0) * 31 + i; if (!shop || shop.slot === BLANK || pick(key, 151) > how.share) continue;
       let s = i * bay - u.at; if (s > e.l - 0.5) break; s = Math.max(s, 0.11); if (e.l < 2.2) break;
       const k = n ? plan.edges.indexOf(e) : -1, p = k < 0 ? null : plan.edges[(k + n - 1) % n]; if (s < 1.4 && p && p !== e && p.tx * e.nx + p.tz * e.nz < -0.1) continue;      // (in a corner, against the other wall)
-      const at = { x: e.a.x + e.tx * s, z: e.a.z + e.tz * s, tx: e.tx, tz: e.tz, nx: e.nx, nz: e.nz, e, s }, y = u.y; if (lowest && lowest(at.x + e.nx * 0.7, at.z + e.nz * 0.7) > y + 0.3) continue;
+      const at = { x: e.a.x + e.tx * s, z: e.a.z + e.tz * s, tx: e.tx, tz: e.tz, nx: e.nx, nz: e.nz, e, s }, y = shopFloor(u, i); if (y === null || y === undefined) continue; if (lowest && lowest(at.x + e.nx * 0.7, at.z + e.nz * 0.7) > y + 0.3) continue;
       const special = kindOf(shop, climate), G = BLADE.gap, lit = pick(key, 152) < how.lit ? 1 : 0, paint = (L, m) => L[Math.floor(pick(key, m) * L.length)];
       if (special === 'pole') { out.push({ ...at, kind: 'pole', panels: [], y0: y + BLADE.low, y1: y + BLADE.low + 0.75 }); continue; }
       if (special === 'cross') { out.push({ ...at, kind: 'cross', panels: [], y0: y + 2.75, y1: y + 3.55 }); continue; }

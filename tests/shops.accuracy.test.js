@@ -114,7 +114,7 @@ test('where the map knows the shops, no made-up name stands among them', () => {
 
 test('a front the map draws in pieces still has one doorstep and one line of signs', () => {
   const b = { id: 51, h: 13, kind: 'shop', pts: [{ x: 0, z: 8 }, { x: 7, z: 8.02 }, { x: 13, z: 8 }, { x: 24, z: 8 }, { x: 24, z: 20 }, { x: 0, z: 20 }] };
-  const p = planWalls(b, buildingLook(b), { street: toStreet, lift: (m) => m.x * 0.1 }), S = p.quads.filter((q) => q.row === ROW.shop); assert.ok(S.length > 1);
+  const p = planWalls(b, buildingLook(b), { street: toStreet, lift: (m) => 0.96 + m.x * 0.02 }), S = p.quads.filter((q) => q.row === ROW.shop); assert.ok(S.length > 1);
   assert.equal(new Set(S.map((q) => q.y0.toFixed(6))).size, 1); assert.ok(Math.abs(S[0].y0 - 1.2) < 0.02, `${S[0].y0}`);
 });
 
