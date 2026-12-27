@@ -59,7 +59,7 @@ export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal', 
 // A tiled front: the side of a tile (m; the pattern repeats every two), the glazes, and how much of each of the four patterns is ink
 export const TILE = { side: 0.14, colors: ['#8fa6bd', '#a9bccb', '#c3cdd0', '#8fae9b', '#afc2aa', '#d8c795', '#d3cfb8', '#b98d72', '#9fb5b8'], ink: [0.28, 0.24, 0.40, 0] };
 export const MAT = Object.fromEntries(MATS.map((m, i) => [m, i]));
-export const FLAG = { blank: 1, ground: 2, door: 4, stoop: 8, back: 16 };      // back: the wall with the way out at the back, `door` says in which bay (nobody plants or paves in front of that one)
+export const FLAG = { blank: 1, ground: 2, door: 4, stoop: 8, back: 16, low: 32 };      // back: the wall with the way out at the back, `door` says in which bay (nobody plants or paves in front of that one). low: a wall partly in the ground, lowWindow()
 export const STOOP_H = 0.51;                             // a door with steps up to it (gardens.js) is drawn this much higher
 
 const scramble = (id) => { let h = ((Number(id) || 0) * 2246822519) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
@@ -278,7 +278,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
       } else if (split) put(ground + SHOP_H, top, ground + SHOP_H, look.row, bay, up.floor, bays, up.n, no | rear, exit);
       else if (!front) {
         // (on a slope the floors start at the front door, gradeOf: under them is plain wall)
-        const low = foot > 1.2 ? 0 : foot; if (!low) put(ground - foot, ground, ground, look.row, bay, up.floor, bays, 1, FLAG.blank);
+        const low = foot > 1.2 ? 0 : foot; if (!low) { put(ground - foot, ground, ground, look.row, bay, up.floor, bays, 0, FLAG.blank | FLAG.low); if (no || look.row === ROW.industrial) quads[quads.length - 1].bare = true; else if (door !== 255 || back) quads[quads.length - 1].keep = back ? exit : door; }
         // (a white ground floor: the same wall in two pieces, told apart by `white`)
         const over = look.white && e.street && !no && up.n > 1 ? ground + up.floor : top; if (over < top) put(over, top, ground, look.row, bay, up.floor, bays, up.n, 0);
         put(ground - low, over, ground, look.row, bay, up.floor, bays, shop ? 1 : up.n, no | FLAG.ground | (door !== 255 && look.row !== ROW.industrial ? FLAG.door | (b.stoop ? FLAG.stoop : 0) : 0) | rear, back ? exit : door); if (over < top) quads[quads.length - 1].white = true;
@@ -345,31 +345,62 @@ export function clearFloor(q, i, ground) {
   let y = -Infinity; for (const k of [-1, 0, 1]) { const s = Math.max(0, Math.min(l, (i + 0.5 - q.u0) * q.bay + k * o.hw)); y = Math.max(y, ground(q.a.x + tx * s + q.nx * SUNK.off, q.a.z + tz * s + q.nz * SUNK.off)); }
   return Math.max(0, Math.ceil((y + SUNK.clear - zero + o.hh) / q.floor - 0.5));
 }
+// A window the ground comes up to is not walled up: it is made shorter from below, under the same head as its neighbours, and so is that of a
+// basement which comes out of the ground on the low side of a hill. How tall it is in bay i under floor k, in tenths of a metre; 0: no room for one
+export const LOW = { clear: 0.12, least: 0.4, step: 0.2 };      // m: sill over the ground; the lowest window there is; sizes go by steps, so that neighbours match
+export function lowWindow(q, i, k, ground) {
+  const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / l, tz = (q.c.z - q.a.z) / l, o = opening(q.row, q.bay, q.floor), head = q.y0 - q.v0 * q.floor + (k - 0.5) * q.floor + o.hh;
+  let y = -Infinity; for (const j of [-1, 0, 1]) { const s = Math.max(0, Math.min(l, (i + 0.5 - q.u0) * q.bay + j * o.hw)); y = Math.max(y, ground(q.a.x + tx * s + q.nx * SUNK.off, q.a.z + tz * s + q.nz * SUNK.off)); }
+  const room = Math.min(2 * o.hh, head - y - LOW.clear); return room < LOW.least ? 0 : Math.round((LOW.least + Math.floor((room - LOW.least) / LOW.step + 1e-6) * LOW.step) * 10);
+}
 // The quads as they are drawn: cut where windows go, everything else as it was (the plan itself stays whole, for what is hung on it)
 export function unsunk(quads, ground) {
   if (!ground) return quads;
   const out = [];
   for (const q of quads) {
     const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z), zero = q.y0 - q.v0 * q.floor;
+    if (q.flags & FLAG.low && !q.bare && l >= 0.5) {                      // a basement
+      const n = Math.max(1, Math.ceil(q.u1 - 1e-6) - Math.floor(q.u0 + 1e-6)), first = Math.floor(q.u0 + 1e-6);
+      runs(q, Array.from({ length: n }, (_, i) => (first + i === q.keep ? 0 : lowWindow(q, first + i, 0, ground)))).forEach(([part, h]) => out.push({ ...part, door: h || 255 })); continue;
+    }
     if (q.flags & FLAG.blank || q.row === ROW.shop || q.row === ROW.lobby || q.row === ROW.industrial || q.paint || l < 0.5) { out.push(q); continue; }
     const from = Math.floor(q.u0 + 1e-6), to = Math.max(from, Math.ceil(q.u1 - 1e-6) - 1), low = Math.max(0, Math.round(q.v0)), K = [];
     // (a bay with a door in it stays: the floor was put level with that)
     for (let i = from; i <= to; i++) K.push(q.flags & (FLAG.door | FLAG.back) && i === q.door ? 0 : clearFloor(q, i, ground));
     if (K.every((k) => k <= low)) { out.push(q); continue; }
-    const at = (u) => (u <= q.u0 + 1e-6 ? q.a : u >= q.u1 - 1e-6 ? q.c : { x: q.a.x + (q.c.x - q.a.x) * (u - q.u0) / (q.u1 - q.u0), z: q.a.z + (q.c.z - q.a.z) * (u - q.u0) / (q.u1 - q.u0) });
-    for (let i = from; i <= to;) {
-      let j = i; while (j < to && K[j + 1 - from] === K[i - from]) j++;
-      const u0 = Math.max(q.u0, i), u1 = j === to ? q.u1 : j + 1, a = at(u0), c = at(u1), k = K[i - from], y = Math.min(q.y1, zero + k * q.floor), part = { ...q, a, c, u0, u1 };
-      if (k <= low) out.push(part);
-      else { out.push({ ...part, y1: y, v1: (y - zero) / q.floor, flags: FLAG.blank, door: 255 }); if (y < q.y1 - 1e-6) out.push({ ...part, y0: y, v0: k }); }
-      i = j + 1;
+    // (k floors walled up, and the window in the last of them: 100 k + its height)
+    for (const [part, n] of runs(q, K.map((k, i) => (k <= low ? 0 : k * 100 + (zero + k * q.floor <= q.y1 + 1e-6 ? lowWindow(q, from + i, k, ground) : 0))))) {
+      const k = Math.floor(n / 100), h = n % 100, y = Math.min(q.y1, zero + k * q.floor);
+      if (!n) { out.push(part); continue; }
+      out.push({ ...part, y1: y, v1: (y - zero) / q.floor, floors: k, flags: FLAG.blank | (h ? FLAG.low : 0), door: h || 255 }); if (y < q.y1 - 1e-6) out.push({ ...part, y0: y, v0: k });
     }
+  }
+  return out;
+}
+// A quad cut into stretches of bays that have the same number in K (one a bay): [[quad, number]]
+function runs(q, K) {
+  const from = Math.floor(q.u0 + 1e-6), to = from + K.length - 1, out = [];
+  const at = (u) => (u <= q.u0 + 1e-6 ? q.a : u >= q.u1 - 1e-6 ? q.c : { x: q.a.x + (q.c.x - q.a.x) * (u - q.u0) / (q.u1 - q.u0), z: q.a.z + (q.c.z - q.a.z) * (u - q.u0) / (q.u1 - q.u0) });
+  for (let i = from, j; i <= to; i = j + 1) {
+    j = i; while (j < to && K[j + 1 - from] === K[i - from]) j++;
+    const u0 = Math.max(q.u0, i), u1 = j === to ? q.u1 : j + 1; out.push([{ ...q, a: at(u0), c: at(u1), u0, u1 }, K[i - from]]);
   }
   return out;
 }
 
 // ---- wall quads as buffers: four corners a quad, everything but the position in bytes ----
 export const newWalls = () => ({ pos: [], uv: [], nor: [], a: [], b: [], c: [], idx: [] });
+/** The walls from y up, window for window where they were: what is under it is left out, and the floor it cuts through has no windows */
+export function cutBelow(quads, y) {
+  const out = [];
+  for (const q of quads) {
+    if (q.y1 <= y + 0.05) continue; q.flags &= ~(FLAG.ground | FLAG.door | FLAG.back); q.door = 255; const zero = q.y0 - q.v0 * q.floor, k = Math.max(q.v0, Math.ceil((y - zero) / q.floor - 0.02)), line = zero + k * q.floor;
+    if (q.y0 >= y || q.flags & FLAG.blank) { if (q.y0 < y) out.push({ ...q, y0: y, v0: (y - zero) / q.floor }); else out.push(q); continue; }
+    if (line > y + 0.05) out.push({ ...q, y0: y, y1: Math.min(line, q.y1), v0: (y - zero) / q.floor, v1: (Math.min(line, q.y1) - zero) / q.floor, flags: q.flags | FLAG.blank });
+    if (line < q.y1 - 0.05) out.push({ ...q, y0: line, v0: k });
+  }
+  return out;
+}
 /** Walls that begin m above the street: their floors are counted from down there. Counted from their own foot, the glass of a tower's top steps gave back the walls across the street, a hundred meters up */
 export function aloft(quads, m) {
   for (const q of quads) { const k = Math.round(m / q.floor); q.v0 += k; q.v1 += k; q.floors = Math.min(255, q.floors + k); q.flags &= ~FLAG.ground; } return quads;
@@ -762,7 +793,7 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
 const FRAG_COLOR = `
   vec2 kSz = vFb.xy, kM = vFuv * kSz, kFw = max(fwidth(kM), vec2(1e-4)), kCell = floor(vFuv), kP = (vFuv - kCell - 0.5) * kSz;
   float kSeed = vFc.a, kKind = floor(vFa.x), kLedge = fract(vFa.x) * 2.0, kFlags = vFa.z + 0.5;
-  bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = kFlags >= 16.0; float kStep = kFlags >= 8.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
+  bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = mod(floor(kFlags / 16.0), 2.0) >= 1.0, kLow = kFlags >= 32.0; float kStep = mod(floor(kFlags / 8.0), 2.0) >= 1.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
   vec4 kT = texture(uWallTex, vec3(kM * 0.5, min(vFa.y, 5.0))); if (vFa.y > 5.5) kT = vec4(0.502, 0.502, 0.502, 0.3);
   #ifndef FACADE_LITE
   { float px = max(kFw.x, kFw.y), k = 1.0 - smoothstep(${GRAIN.seen[0]}, ${GRAIN.seen[1]}, px);
@@ -798,7 +829,7 @@ const FRAG_COLOR = `
     if (h < 0.8) { vec3 pale = mix(kWall, vec3(0.66, 0.66, 0.62) * (0.84 + 0.26 * kWea), 0.48), dark = max(kWall - (1.0 - mean) * (pale - kWall) / max(mean, 0.05), kWall * 0.12); kWall = mix(pale, dark, ink); }
   }
   // what it stands on: a house on its foundation, a bigger building on a foot of stone with a lip along the top
-  if (kGround && kM.y < 0.9 && (kKind == 0.0 || kKind == 3.0)) {
+  if ((kGround && kM.y < 0.9 || kLow && vFb.w < 0.5) && (kKind == 0.0 || kKind == 3.0)) {
     float up = vFw.w > 0.9 ? ${f2(BASE.house)} : ${f2(BASE.other)}, on = clamp(0.5 - (kM.y - up) / kFw.y, 0.0, 1.0), lip = clamp(0.5 - (abs(kM.y - up + 0.035) - 0.035) / kFw.y, 0.0, 1.0), fine_ = 1.0 - smoothstep(0.02, 0.06, kFw.x);
     vec3 foot = mix(vFc.rgb * 0.5, vec3(0.40, 0.385, 0.36), vFw.w > 0.9 ? 0.85 : 0.62) * (0.8 + 0.3 * kStr) * (1.0 + 0.24 * lip); if (vFw.w <= 0.9) foot *= 1.0 - 0.3 * fine_ * step(0.982, fract(kM.x * 0.72 + kSeed * 3.0));
     kWall = mix(kWall, foot, on);
@@ -807,12 +838,14 @@ const FRAG_COLOR = `
   vec3 kCol = kWall, kGlow = vec3(0.0); float kGlass = 0.0, kRough = kT.a, kMet = 0.0, kShade = 1.0; vec2 kBump = (kT.gb * 2.0 - 1.004) * 0.9;
   vec2 kDir = vec2(dot(vFv.xz, vFt.xy), vFv.y); float kInto = abs(dot(vFv.xz, vec2(-vFt.y, vFt.x)));
   vec2 kS = clamp(kDir / max(kInto, 1e-3), -5.0, 5.0);                    // sideways and up per metre into the wall
-  if (!kBlank && kCell.y >= 0.0 && kCell.y < vFb.w) {
+  bool kShort = kLow && vFa.w < 250.0 && abs(kCell.y - vFb.w + 1.0) < 0.5;      // (a window cut short by the ground, lowWindow)
+  if (!kBlank && kCell.y >= 0.0 && kCell.y < vFb.w || kShort) {
     vec2 kO = vFw.xy; float kCy = 0.0, kSet = vFw.z, kDoor = 0.0; vec2 kNxy = vFx.xy; float kBar = vFx.z;
     float kR1 = fH(kCell + kSeed * 255.0), kR2 = fH(kCell * 1.7 + kSeed * 311.0 + 9.0), kR3 = fH(kCell + kSeed * 71.0 + 40.0);
     vec3 kTrim = mix(vec3(0.045, 0.05, 0.055), vec3(0.72, 0.70, 0.65), step(1.0 - vFw.w, fract(kSeed * 7.31)));
     if (vFw.w > 0.9) kTrim = vec3(0.80, 0.79, 0.75);
     float kShop = 0.0, kRoll = 0.0, kSells = 0.0;
+    if (kShort) { kO.y = min(vFa.w * 0.05, vFw.y); kCy = vFw.y - kO.y; kNxy.y = max(1.0, floor(kNxy.y * kO.y / vFw.y + 0.5)); }
     if (kKind == 2.0) {                                                   // a shop front: pillars, stall riser, glass, door, sign
       kShop = 1.0; kCy = 1.65 - kSz.y * 0.5; kO.y = 1.2;
       float cl = step(vFa.w > 254.5 ? 0.93 : vFa.w > 253.5 ? 0.74 : 2.0, kR1); kRoll = cl;      // shut: some of them, more of those with no name, none we know by name
@@ -937,7 +970,7 @@ const FRAG_COLOR = `
           in3 += kTint * (kKind == 1.0 ? 0.55 : 0.12);
           in3 *= 1.0 - 0.55 * smoothstep(0.35, 0.0, kO.y - kQ.y) * step(kKind, 0.5);         // shade under the lintel
           in3 = mix(in3, frame, bars); em *= 1.0 - bars; gl *= 1.0 - bars;
-          if (vFx.y > 2.5 && kLedge < 0.5 && kDoor < 0.5 && kKind == 0.0 && (kCell.y > 0.5 || !kGround)) {      // a window down to the floor has an iron rail before it: bars, a hand rail, a foot rail
+          if (vFx.y > 2.5 && kLedge < 0.5 && kDoor < 0.5 && kKind == 0.0 && (kCell.y > 0.5 || !kGround) && !kShort) {      // a window down to the floor has an iron rail before it: bars, a hand rail, a foot rail
             float y = kQ.y + kO.y, gx = abs(fract(kQ.x / ${f2(GUARD.gap)}) - 0.5) * ${f2(GUARD.gap)}, up = clamp((${f2(GUARD.h)} - y) / kFw.y + 0.5, 0.0, 1.0);
             float iron = up * max(clamp((0.008 - gx) / kFw.x + 0.5, 0.0, 1.0) * min(1.0, 0.016 / kFw.x), max(clamp((0.02 - abs(y - ${f2(GUARD.h - 0.02)})) / kFw.y + 0.5, 0.0, 1.0), clamp((0.014 - min(abs(y - 0.1), abs(y - ${f2(GUARD.h - 0.2)}))) / kFw.y + 0.5, 0.0, 1.0)) * min(1.0, 0.03 / kFw.y));
             in3 = mix(in3, vec3(0.022, 0.024, 0.026), iron); em *= 1.0 - iron; gl *= 1.0 - iron;

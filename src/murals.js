@@ -17,7 +17,7 @@ export function chooseMurals(buildings, { roads = [], climate = 'mixed', max = 1
   const segs = roads.flatMap((r) => r.pts.slice(1).map((q, i) => [r.pts[i], q, r.hw || 3]));
   const onRoad = (x, z, segs) => segs.some(([p, q, hw]) => { if (x < Math.min(p.x, q.x) - hw || x > Math.max(p.x, q.x) + hw || z < Math.min(p.z, q.z) - hw || z > Math.max(p.z, q.z) + hw) return false; const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x + dx * t - x, p.z + dz * t - z) < hw; });
   for (const b of mine) {
-    delete b.mural; if (b.h < MURAL.high[0] || b.h > MURAL.high[1] || (b.shops && b.shops.length) || pick(b.id, 61) > shy) continue;
+    delete b.mural; if (b.h0 > 0 || b.h < MURAL.high[0] || b.h > MURAL.high[1] || (b.shops && b.shops.length) || pick(b.id, 61) > shy) continue;
     const ring = wallRing(b.pts), n = ring.length; if (n < 4 || n > 10) continue; const look = buildingLook(b, climate); if (look.pitched || look.mansard || look.kind === 'house' || look.kind === 'garage') continue;
     const blank = against(b), E = ring.map((a, i) => { const c = ring[(i + 1) % n], dx = c.x - a.x, dz = c.z - a.z, l = Math.hypot(dx, dz) || 1, e = { i, a, c, l, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l }, m = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 }; return Object.assign(e, { m, shut: !!blank(m, e), front: !!(street && street(m, e)) }); });
     // the front stays a front: the longest wall on a street, or the longest there is

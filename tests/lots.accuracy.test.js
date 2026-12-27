@@ -55,7 +55,7 @@ test('parcels: trees never land in a car park, a car park is never cut by a stre
 });
 
 test('cars in the car parks fit their bays and leave the way through open', () => {
-  const B = bays(P), cars = T.cars.filter((c) => c.lot);
+  const B = bays(P), cars = T.cars.filter((c) => c.lot && !c.pump);      // (pump: the one at the gas station)
   assert.ok(cars.length > 30 && cars.length < 120, `${cars.length} cars`);
   for (const c of cars) {
     const b = B.find((q) => q.x === c.x && q.z === c.z); assert.ok(b, 'in a bay');

@@ -15,6 +15,7 @@ export function quad(T, p, n, c) {
 export function tri(T, p, n, c) {
   const o = T.pos.length / 3; for (const q of p) { T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); } T.idx.push(o, o + 1, o + 2);
 }
+const NONE = [];
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
 // Is this wall the one with the scaffolding on (works.js)? Nothing else hangs on it then
@@ -69,7 +70,7 @@ const COPING = (top, th) => [[0.0, top - 0.16], [0.05, top - 0.16], [0.05, top],
 export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   if (para <= 0 || plan.ring.length > 40) return null;
   const top = roof + para, c = look.col, t = pick(b.id, 4), th = 0.28;
-  const old = simple ? null : corniceOf(look, b, roof, para);
+  const old = simple || b.sections ? null : corniceOf(look, b, roof, para);
   const pale = look.pressed === false ? (t < 0.6 ? [0.60, 0.56, 0.47] : [Math.min(0.7, c.r * 1.05), Math.min(0.68, c.g * 1.04), Math.min(0.64, c.b * 1.02)]) : t < 0.45 ? [0.60, 0.56, 0.47] : t < 0.7 ? [c.r * 0.55, c.g * 0.5, c.b * 0.48] : t < 0.85 ? [0.06, 0.10, 0.085] : [0.30, 0.30, 0.30];
   if (old) {
     const { o, y } = old;
@@ -336,13 +337,13 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
   const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);
-  const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes && !b.oriels;
-  const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && !b.oriels && tall && pick(b.id, 10) < B.hung;
+  const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes && !b.oriels && !b.sections;
+  const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && !b.oriels && (b.sections ? pick(b.id, 10) < 0.7 : tall && pick(b.id, 10) < B.hung);
   const rows = plan.floors - low0(plan), paris = B.mansard > 0;                                                  // (Paris: a balcony right across the second floor and the top one)
   for (const q of plan.quads) {
     if (q.flags & FLAG.blank || q.row !== look.row || behindWorks(b, q) || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, yaw = Math.atan2(q.nx, q.nz), o = opening(q.row, q.bay, F);
-    const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw && !(b.oriels && b.oriels.some((w) => w.q === q && Math.abs(w.m - s) < w.half + 0.4))) spots.push([k, s]); }
+    const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw && !(b.oriels || b.sections || NONE).some((w) => w.q === q && Math.abs(w.m - s) < w.half + (b.sections ? 1.25 : 0.4))) spots.push([k, s]); }
     const at = (s, f, y) => ({ x: a.x + tx * s, y: y0 + f * F + y, z: a.z + tz * s, yaw });
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;

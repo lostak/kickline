@@ -20,6 +20,7 @@ import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './w
 import { chooseMurals } from './murals.js';
 import { localTrees } from './habits.js';
 import { layLawns } from './treelawn.js';
+import { openRoof, settleRoofs, roofCeiling } from './openroofs.js';
 import { madeUpStops, inBay } from './bus.js';
 
 const SIZE = 250, OUT = SIZE + 60;     // the streets run on past the edge, so none stops short of it
@@ -43,6 +44,10 @@ const LINES = [
   ['x', 205, 128, OUT, 'residential'],
 ];
 
+// The gas station on the corner by the bus avenue: its forecourt, the roof over the pumps (openroofs.js), and where its two drives meet the curb
+export const STATION = { pad: [-150.4, -129.6, -61.2, -49.4], roof: [-147.6, -132.6, -59, -50.6], drives: [{ pts: [{ x: -145.5, z: -52 }, { x: -145.5, z: -45.8 }], hw: 2.4 }, { pts: [{ x: -148, z: -55 }, { x: -154.4, z: -55 }], hw: 2.4 }] };
+const onPad = (x, z, m = 0) => x > STATION.pad[0] - m && x < STATION.pad[1] + m && z > STATION.pad[2] - m && z < STATION.pad[3] + m;
+
 // the lines as map ways: every crossing is a point both streets share, the way OpenStreetMap draws them
 export function cityWays() {
   const pt = (l, s) => (l[0] === 'x' ? { x: s, z: l[1] } : { x: l[1], z: s });
@@ -58,11 +63,12 @@ export function createCity() {
   for (const p of pockets) extra.push(...p.features);
   const inSpot = (x, z, pad = 0) => spots.some(({ bounds: b }) => x > b[0] - pad && x < b[1] + pad && z > b[2] - pad && z < b[3] + pad);
   const inside = (x, z) => Math.abs(x) < SIZE - 6 && Math.abs(z) < SIZE - 6;
-  const streets = buildStreets({ around: cityWays(), frame: { toLocal: (lat, lon) => ({ x: lon, z: lat }) }, inPark: inSpot, radius: SIZE * 1.45 });
+  const streets = buildStreets({ around: cityWays(), frame: { toLocal: (lat, lon) => ({ x: lon, z: lat }) }, inPark: inSpot, radius: SIZE * 1.45, ways: STATION.drives });
   const roads = streets.roads;
   extra.push(...streets.features);
 
   const blocks = cityBlocks({ spots, size: SIZE }, roads);
+  const [px0, px1, pz0, pz1] = STATION.roof, open = [openRoof({ building: 'roof', amenity: 'fuel' }, [{ x: px0, z: pz0 }, { x: px1, z: pz0 }, { x: px1, z: pz1 }, { x: px0, z: pz1 }], 4)]; extra.push(...settleRoofs(open));
   for (const b of blocks.near) extra.push(polyFeature(b.pts, b.h));
   chooseMurals(blocks.near, { roads, climate: 'city', max: 16 });
   const walls = blocks.near.map((b) => b.pts);
@@ -85,7 +91,7 @@ export function createCity() {
   // what the shops and houses put out on the sidewalk (dressing.js)
   const paved = new World([], { size: SIZE * 1.5, extra: streets.features }), stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
   const offPocket = (x, z) => !pockets.some(({ bounds: b }) => x > b[0] - 1 && x < b[1] + 1 && z > b[2] - 1 && z < b[3] + 1);
-  const ok = (x, z) => curbside(x, z) && offPocket(x, z), keep = [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)];
+  const ok = (x, z) => curbside(x, z) && offPocket(x, z) && !onPad(x, z), keep = [...stand(lamps, 0.5), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5)];
   // work on the buildings (works.js): posts on the sidewalk, and decks over it
   const stops = madeUpStops(roads), works = chooseWorks(blocks.near, { roads, cuts: streets.cuts, keep: [...keep, ...stand(stops, 5)], climate: 'city', ok, ground: (x, z) => paved.height(x, z), reach: SIZE * 1.4, max: 6 });
   for (const w of works) for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } extra.push(...worksSolids(works));
@@ -105,31 +111,34 @@ export function createCity() {
   const wall = (x, z, pad) => blocks.near.some((b) => Math.abs(x - b.x) < b.sx / 2 + pad && Math.abs(z - b.z) < b.sz / 2 + pad);
   for (let x = -228; x <= 228; x += 12) for (let z = -228; z <= 228; z += 12) {
     const p = { x: x + (r() - 0.5) * 5, z: z + (r() - 0.5) * 5, r: 1.9 + r() * 1.1 }, skip = r() < 0.4;
-    if (!skip && !pockets.some(({ bounds: b }) => p.x > b[0] - 2 && p.x < b[1] + 2 && p.z > b[2] - 2 && p.z < b[3] + 2) && !inSpot(p.x, p.z, 5) && !yard(p.x, p.z) && !wall(p.x, p.z, 3.4)) trees.push(p);
+    if (!skip && !onPad(p.x, p.z, 2) && !pockets.some(({ bounds: b }) => p.x > b[0] - 2 && p.x < b[1] + 2 && p.z > b[2] - 2 && p.z < b[3] + 2) && !inSpot(p.x, p.z, 5) && !yard(p.x, p.z) && !wall(p.x, p.z, 3.4)) trees.push(p);
   }
 
   for (const p of pockets) trees.push(...p.trees);
 
   // what's on the ground between it all, and a few cars in the car parks
-  const lots = cityLots({ size: SIZE, roads, buildings: blocks.near, spots, pockets, trees });
+  const lots = cityLots({ size: SIZE, roads, buildings: blocks.near, spots, pockets, trees }); lots.bare(...STATION.pad);
   for (const b of bays(lots)) if (b.r < 0.34) {
     const kind = pick('na', b.r / 0.34, (b.r * 9973) % 1), c = { x: b.x, z: b.z, dx: b.dx, dz: b.dz, len: kind.kind === 'sedan' ? 4.3 : 4.7, wid: CAR.wid, ...kind, lot: true };
     cars.push(c); extra.push(polyFeature(carFootprint(c), c.h, 'car'));
   }
 
+  // somebody is filling up
+  { const kind = pick('na', 0.42, 0.3), p = open[0].pumps[1], c = { x: p.x, z: p.z + 1.9, dx: 1, dz: 0, len: 4.5, wid: CAR.wid, ...kind, lot: true, pump: true }; cars.push(c); extra.push(polyFeature(carFootprint(c), c.h, 'car')); }
+
   // and what people have put on it: tables, a playground, a basketball court (courtyards.js)
-  const yards = courtyards({ parcels: lots.parcels, buildings: blocks.near, roads, spots, pockets, trees, size: SIZE, keep: dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 + 0.9 })) }), stood = dressSolids(yards); dressing.push(...yards); extra.push(...stood.features);
+  const yards = courtyards({ parcels: lots.parcels, buildings: blocks.near, roads, spots, pockets: [...pockets, { bounds: STATION.pad }], trees, size: SIZE, keep: dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 + 0.9 })) }), stood = dressSolids(yards); dressing.push(...yards); extra.push(...stood.features);
   for (const q of yards) if (q.t === 'chips' || q.t === 'grow') { const C = corners(q), X = C.map((p) => p.x), Z = C.map((p) => p.z), m = 0.3; lots.bare(Math.min(...X) + m, Math.max(...X) - m, Math.min(...Z) + m, Math.max(...Z) - m); }      // (no blades through them)
 
   const world = new World(spots, { size: SIZE, extra, rails: [...pockets.flatMap((p) => p.rails), ...streets.rails, ...put.rails, ...stood.rails] });
   const plain = new World(spots, { size: SIZE, extra: pockets.flatMap((p) => p.features) });
   world.bare = (x, z) => plain.height(x, z);       // for the light bake: a curb or a hydrant casts nothing worth a million lookups
-  world.pockets = pockets; world.lots = lots; world.ceiling = worksCeiling(works, world.ceiling);
+  world.pockets = pockets; world.lots = lots; world.ceiling = roofCeiling(open, worksCeiling(works, world.ceiling));
   // rows of trees at the curb (after the lots and the yards, which know only the trees between the buildings)
   trees.push(...avenueTrees({ solids: streets.solids, ok, wall, taken: [...keep, ...stand(stops, 3), ...dressing.map((q) => ({ x: q.x, z: q.z, r: Math.hypot(q.w || KIT[q.t].w, q.d || KIT[q.t].d) / 2 }))] }));
   // (the quiet streets have their strip of grass)
   const verge = layLawns(streets.solids, roads.filter((r) => r.tags.highway === 'residential'), blocks.near, dressing) ? 0 : null;
-  const town = { roads, trees, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
+  const town = { roads, trees, verge, treeMix: { broad: 1, leafy: localTrees(40.7, -74) }, junctions: js, streets: streets.solids, lamps, traffic, cars, furniture, dressing, buildings: blocks.near, open, out: { ...blocks.out, ...outerLife(roads, blocks.out, SIZE), blocks: blocks.ring, shops: blocks.ring.filter((b) => b.kind === 'shop') }, region: 'na', settled: true };
   return { world, blocks, town };
 }
 

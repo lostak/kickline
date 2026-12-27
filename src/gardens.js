@@ -56,7 +56,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       if (corners(q).every((p) => Math.abs(g(p.x, p.z) - g(q.x, q.z)) < 0.06)) { const L = clear(q); if (L) { for (const v of L) note(...v); pads.push(q); } }
       // and beside it, on the side that has the room, what is taken out there
       const u = pick(b.id, 94), what = look.style === 'house' ? (u < REAR.bins ? 'bins' : '') : u < REAR.dumpster ? 'dumpster' : u < REAR.pallets ? 'pallets' : '';
-      if (what && behind.length < REAR.most) for (const e of pick(b.id, 95) < 0.5 ? [1, -1] : [-1, 1]) {
+      if (what && !b.part && behind.length < REAR.most) for (const e of pick(b.id, 95) < 0.5 ? [1, -1] : [-1, 1]) {
         const S = KIT[what], m = s * l + e * (REAR.door + S.w / 2), o = REAR.wall + S.d / 2; if (m - S.w / 2 < 0.3 || m + S.w / 2 > l - 0.3) continue;
         const v = { t: what, x: rear.a.x + (rear.c.x - rear.a.x) * m / l + rear.nx * o, z: rear.a.z + (rear.c.z - rear.a.z) * m / l + rear.nz * o, yaw: Math.atan2(rear.nx, rear.nz), k: pick(b.id, 96), back: `r${b.id}` };
         if (!corners(v).every((p) => Math.abs(g(p.x, p.z) - g(v.x, v.z)) < 0.08)) continue; const L = clear(v); if (!L) continue; for (const d of L) note(...d); behind.push(v); break;
