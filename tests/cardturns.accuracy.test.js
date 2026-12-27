@@ -27,3 +27,8 @@ test('the game asks for exactly the phones on which the card and the bar share a
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(page, new RegExp(`@media\\(max-width:${CARD.narrow}px\\)\\{#dgoals[^@]*#unlock\\{right:auto;[^}]*bottom:`)); assert.match(main, /innerWidth <= CARD\.narrow && !\$\('bal'\)\.classList\.contains\('hide'\)/); assert.match(main, /if \(!fresh\) return;\n {2}if \(n\.kind !== 'gear'\) sound\.goal\(\);/);
 });
+
+test('a look with no time gone, for when the bar has just come up: the card steps aside at once and keeps the time it had left', () => {
+  const T = new CardTurns(); T.push({ id: 'a' }); assert.ok(T.tick(CARD.tick).up); T.tick(0.5); const left = T.left; assert.equal(T.tick(0), null, 'nothing in the way: nothing happens'); assert.equal(T.left, left);
+  const s = T.tick(0, true); assert.ok(s && !s.up && !s.done && s.card.id === 'a'); assert.equal(T.left, left); assert.equal(T.up, false); assert.equal(T.tick(0, true), null); const b = T.tick(CARD.tick, false); assert.ok(b.up && !b.fresh); assert.equal(T.left, Math.max(left, CARD.least));
+});

@@ -1586,7 +1586,7 @@ $('hTut').onclick = startTutorial;
 
 // ---------------- progress: achievements, levels, gear ----------------
 let progT = 0, saveT = 0, syncT = 0;
-const cards = new CardTurns(); let cardClock = 0;
+const cards = new CardTurns(); let cardClock = 0, balOff = true;
 // ---------------- park leaderboards: your best single line per park ----------------
 const lineQ = new LineQueue(APP || PORTAL ? null : (() => { try { return localStorage; } catch { return null; } })());   // waiting to post (the server takes one a minute)
 const lineUser = () => (crew.b && crew.b.user ? crew.b.user.id : null);
@@ -1637,12 +1637,12 @@ async function syncProgress(first) {
 }
 function showUnlock() {
   if (cardClock || !cards.busy) return;
-  const look = () => {
-    const seen = cards.tick(CARD.tick, innerWidth <= CARD.narrow && !$('bal').classList.contains('hide'));
-    if (seen && seen.up) drawUnlock(seen.card, seen.fresh); else if (seen) $('unlock').className = seen.card.kind;
-    if (!cards.busy) { clearInterval(cardClock); cardClock = 0; }
-  };
-  cardClock = setInterval(look, CARD.tick * 1000); look();
+  cardClock = setInterval(() => lookAtCards(CARD.tick), CARD.tick * 1000); lookAtCards(CARD.tick);
+}
+function lookAtCards(dt) {
+  const seen = cards.tick(dt, innerWidth <= CARD.narrow && !$('bal').classList.contains('hide'));
+  if (seen && seen.up) drawUnlock(seen.card, seen.fresh); else if (seen) $('unlock').className = seen.card.kind;
+  if (!cards.busy) { clearInterval(cardClock); cardClock = 0; }
 }
 function drawUnlock(n, fresh) {
   const el = $('unlock');
@@ -1752,7 +1752,7 @@ function updateHUD() {
   else if (s.grab) lbl = (lbl ? lbl + ' + ' : '') + s.grab.name;
   $('cLbl').textContent = isTouch ? comboTail(lbl) : lbl; $('cVal').textContent = val;
   const bal = s.grind ? s.grind.bal : s.manual ? s.manual.bal : null;
-  $('bal').classList.toggle('hide', bal === null);
+  if ($('bal').classList.toggle('hide', bal === null) !== balOff) { balOff = !balOff; if (!balOff && cards.up) lookAtCards(0); }      // (a card that is up makes room in the same frame, not at its next look)
   if (bal !== null) $('bal').firstElementChild.style.left = (50 + Math.max(-1, Math.min(1, bal)) * 50) + '%';
   $('charge').classList.toggle('hide', !(s.grounded && s.charge > 0));
   $('charge').firstElementChild.style.width = (s.charge * 100) + '%';

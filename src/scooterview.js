@@ -1,5 +1,6 @@
 // The shape of a motor scooter (scooters.js), and what it is painted with: one mesh, its own paint where a part has none of its own.
-// Two of them: near you, and one with a sixth of the faces for farther off (inview.js takes that where the scooter is small; Low always).
+// Three of them: near you; one with a fifth of the faces for farther off (inview.js takes that where the scooter is small), which is
+// what Low has near you; and for Low a last one of a hundred triangles down the street.
 import * as THREE from '../vendor/three.module.min.js';
 import { MOPED } from './scooters.js';
 import { soft } from './trafficview.js';
@@ -32,6 +33,11 @@ export function scooterShape(fine = true, box = false, stand = true) {
     return [...Array(m)].map((_, k) => { const g = k / m * Math.PI * 2; return p.map((v, e) => v + (u[e] * Math.cos(g) + w[e] * Math.sin(g)) * q); });
   }), c);
   const block = (x, y, z, sx, sy, sz, c, tilt = 0) => { const P = []; for (const k of [-1, 1]) for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) P.push([x + i * sx / 2, y + j * sy / 2, z + k * sz / 2 - j * sy / 2 * tilt]); for (const f of [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [3, 7, 6, 2], [0, 4, 7, 3], [1, 2, 6, 5]]) { const q = f.map((i) => P[i]); part(q, [[0, 1, 2], [0, 2, 3]], c); } };
+  // (far down the street, on Low: what is left of it a few points high)
+  if (fine === null) {
+    for (const z of [AXLES.rear, AXLES.front]) { const R = AXLES.wheel, D = [...Array(6)].map((_, i) => [Math.cos(i / 6 * 6.28319) * R, Math.sin(i / 6 * 6.28319) * R]); part([-0.05, 0.05].flatMap((x) => D.map(([y, w]) => [x, R + y, z + w])), D.flatMap((_, i) => { const j = (i + 1) % 6; return [[i, j, j + 6], [i, j + 6, i + 6]]; }).concat([1, 2, 3, 4].flatMap((i) => [[0, i + 1, i], [6, 6 + i, 7 + i]])), DARK); }
+    block(0, 0.55, -0.51, 0.3, 0.38, 0.74, PAINT); block(0, 0.79, -0.38, 0.24, 0.09, 0.76, SEAT); block(0, 0.63, 0.41, 0.34, 0.62, 0.1, PAINT, 0.2); block(0, 0.31, 0.12, 0.3, 0.07, 0.56, PAINT); block(0, 1.0, 0.31, 0.64, 0.05, 0.06, DARK); if (box) block(0, 0.99, -0.9, 0.38, 0.29, 0.36, PLASTIC); return G;
+  }
   // the wheels: a fat tire, a pale rim with a dark middle
   for (const [z, w] of [[AXLES.rear, 0.055], [AXLES.front, 0.048]]) {
     const R = AXLES.wheel, m = fine ? 20 : 9, round = (r, x) => [...Array(m)].map((_, i) => { const a = i / m * Math.PI * 2; return [x, R + Math.cos(a) * r, z + Math.sin(a) * r]; }); hull((fine ? [[0.135, -w], [R - 0.02, -w], [R, -w * 0.45], [R, w * 0.45], [R - 0.02, w], [0.135, w]] : [[R - 0.01, -w], [R, 0], [R - 0.01, w]]).map(([r, x]) => round(r, x)), DARK);
@@ -67,10 +73,10 @@ export function scooterShape(fine = true, box = false, stand = true) {
   if (box) { block(0, 0.835, -0.84, 0.12, 0.07, 0.3, PLASTIC); body(!fine ? [[-0.72, 1.0, 0.19, 0.145], [-1.08, 1.0, 0.19, 0.145]] : [[-0.72, 1.0, 0.17, 0.13], [-0.78, 1.0, 0.2, 0.15], [-1.02, 1.0, 0.2, 0.15], [-1.08, 1.0, 0.17, 0.13]], PLASTIC); if (fine) block(0, 0.96, -1.083, 0.2, 0.03, 0.006, RED); }
   return G;
 }
-/** The shape for three; fine false: only the simple one */
+/** The shape for three, with the next simpler one for farther off; fine false: from the simple one on; null: the last of them */
 export function scooterGeometry(fine = true, box = false, stand = true) {
   const S = scooterShape(fine, box, stand), g = new THREE.BufferGeometry(); g.setIndex(S.idx); for (const [k, a, n] of [['position', S.pos, 3], ['normal', S.nor, 3], ['aCol', S.col, 3], ['aPaint', S.own, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
-  if (fine) { g.userData.far = scooterGeometry(false, box); g.userData.points = 60; } return g;
+  if (fine !== null && stand) { g.userData.far = scooterGeometry(fine ? false : null, box); g.userData.points = fine ? 60 : 16; } return g;
 }
 export function scooterMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.1 });

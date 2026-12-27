@@ -45,16 +45,16 @@ test('a row keeps to its parking place: off the sidewalk, no farther out than a 
 });
 
 test('the shape: as long, wide and high as it says, on its wheels, every face looking out, light far off', () => {
-  for (const fine of [true, false]) for (const box of [true, false]) {
+  for (const fine of [true, false, null]) for (const box of [true, false]) {
     const G = scooterShape(fine, box), ax = (k) => { const v = G.pos.filter((_, i) => i % 3 === k); return [Math.min(...v), Math.max(...v)]; }, [x, y, z] = [0, 1, 2].map(ax);
     assert.ok(y[0] > -0.001 && y[0] < 0.02, `stands on the street: ${y[0]}`); assert.ok(x[1] - x[0] <= SCOOTER.wid + 0.03); assert.ok(Math.abs(x[0] + x[1]) < 0.02); assert.ok(z[1] - z[0] > 1.7 && z[1] - z[0] < (box ? 2 : 1.8)); assert.ok(y[1] > SCOOTER.h - 0.06 && y[1] < 1.25);
-    assert.ok(G.idx.length / 3 < (fine ? 2200 : 450), `${G.idx.length / 3} triangles`); assert.equal(G.pos.length, G.own.length * 3); assert.ok(G.idx.every((i) => i < G.own.length)); assert.ok(G.pos.concat(G.nor).every(Number.isFinite));
+    assert.ok(G.idx.length / 3 < (fine ? 2200 : fine === null ? 120 : 450), `${G.idx.length / 3} triangles`); assert.equal(G.pos.length, G.own.length * 3); assert.ok(G.idx.every((i) => i < G.own.length)); assert.ok(G.pos.concat(G.nor).every(Number.isFinite));
     // a corner's normal goes with the faces it is in, and the outermost ones look outward
     let bad = 0; for (let i = 0; i < G.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => G.pos.slice(G.idx[i + k] * 3, G.idx[i + k] * 3 + 3)), u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], m = G.nor.slice(G.idx[i] * 3, G.idx[i] * 3 + 3); if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < -1e-9) bad++; } assert.ok(bad < G.idx.length / 3 * 0.01, `${bad} faces against their corners`);
     // each closed piece of it holds a volume: none is inside out
     const of = G.own.map((_, i) => i), root = (i) => { while (of[i] !== i) i = of[i] = of[of[i]]; return i; }; for (let i = 0; i < G.idx.length; i += 3) { of[root(G.idx[i])] = root(G.idx[i + 1]); of[root(G.idx[i + 2])] = root(G.idx[i + 1]); }
     const P = new Map(); for (let i = 0; i < G.idx.length; i += 3) { const r = root(G.idx[i]); if (!P.has(r)) P.set(r, { v: 0, edges: new Map() }); const q = P.get(r), T = [0, 1, 2].map((k) => G.idx[i + k]), [a, b, c] = T.map((j) => G.pos.slice(j * 3, j * 3 + 3)); q.v += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; for (let k = 0; k < 3; k++) { const e = [T[k], T[(k + 1) % 3]].sort((u, w) => u - w).join(); q.edges.set(e, (q.edges.get(e) || 0) + 1); } }
-    const shut = [...P.values()].filter((q) => [...q.edges.values()].every((v) => v === 2)); assert.ok(shut.length > (fine ? 20 : 9)); for (const q of shut) assert.ok(q.v > 0, `${q.v} m3`);
+    const shut = [...P.values()].filter((q) => [...q.edges.values()].every((v) => v === 2)); assert.ok(shut.length > (fine ? 20 : fine === null ? 1 : 9)); for (const q of shut) assert.ok(q.v > 0, `${q.v} m3`);
     assert.ok(G.own.some((v) => v === 1) && G.own.some((v) => v === 0));
   }
 });
