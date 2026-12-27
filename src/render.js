@@ -2,6 +2,7 @@
 import './litelight.js';
 import { LIFT, TrafficView, UNDER, underCar } from './trafficview.js';
 import { HEADS } from './headlights.js';
+import { SQUARES, bankMesh, hasBank } from './shorebank.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { pathMesh, besidePaths } from './paths.js';
@@ -1295,7 +1296,7 @@ export class Scene3D {
       }
       hemTile(pos, base, n, [tileAt(i - 1, j), tileAt(i + 1, j), tileAt(i, j - 1), tileAt(i, j + 1)].map((q) => (q ? Math.round(T / q.res) + 1 : n)));
       // the flat of a finely cut tile, most of it, in big triangles
-      const cutFrom = idx.length;
+      const cutFrom = idx.length; tile.from = cutFrom;
       const lip = built && pools.length ? rimPoints(pools, x0, z0, n, res) : null; if (lip) moveRim(raw, base, lip, hb, nat, [[uv, 2, uvOf], [conc, 1, () => [1]]]);
       if (built || lid) flatPatches(raw, base, n, 4, lip);
       else for (let a = 0; a < n - 1; a++) for (let b = 0; b < n - 1; b++) {
@@ -1303,6 +1304,7 @@ export class Scene3D {
         idx.push(p, p + 1, p + n, p + 1, p + n + 1, p + n);
       }
       for (const f of dug) cut(idx, cutFrom, (p) => washEdge(f, pos[p * 3], pos[p * 3 + 2]), mix);
+      tile.to = idx.length;
     }
     if (washes.length) layWashes(raw, washes, { base: nat, uv: uvOf });
     layRamps(raw, w.pos.filter(isRamp), nat, (x, z) => { const t = uvOf(x, z); uv.push(t[0], t[1]); conc.push(1); });
@@ -1314,6 +1316,8 @@ export class Scene3D {
     g.setIndex(new THREE.BufferAttribute(lean.idx, 1));
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = true;
     this.L.add(m); this.groundMesh = m; m.renderOrder = GROUND_ORDER;
+    // (for the banks, once the water is known: which points are a tile's, and what else a point of the ground has)
+    this.groundPlan = { tileAt, N, idx: lean.idx, uvOf, conc: (x, z) => (inPark(x, z) ? 0.6 : 0), under: (x, z) => laid.on(x, z) };
     if (w.water && geo.surround && geo.surround.water) this.settleGround(geo.surround.water);
     // a big skirt so the world doesn't end in a cliff
     const S = geo.surround, inner = S && S.imagery ? S.R * 0.995 : w.size * 0.98;
@@ -1424,16 +1428,21 @@ export class Scene3D {
   settleGround(water) {
     const m = this.groundMesh; if (!m) return 0;
     const p = m.geometry.attributes.position, nr = m.geometry.attributes.normal, w = this.world, e = 0.05, T = GROUND_TILE;
-    // ground tiles come in different finenesses: along a tile's edge near water both sides follow the straight
-    // line between the tile's corners, or slivers of sky would show through the bank
+    const P = this.groundPlan, H = (x, z) => w.height(x, z, true), fineStep = T / SQUARES; this.groundPlan = null;
+    // the tiles a bank comes through are cut anew (shorebank.js), but for those that are finely cut already
+    const tiles = new Map(), tileOf = (i, j) => tiles.get(i + ',' + j);
+    if (P) for (let i = -P.N; i < P.N; i++) for (let j = -P.N; j < P.N; j++) { const t = P.tileAt(i, j); if (!t) continue; const kept = t.built || t.lid || t.dug.length > 0; tiles.set(i + ',' + j, { kept, bank: !kept && hasBank(water.depth, LAP, T, i * T, j * T), res: kept ? fineStep : t.res, t }); }
+    // ground tiles come in different finenesses: along a tile's edge near water both sides follow the straight lines
+    // between the points of the coarser one, or slivers of sky would show through the bank
     const seam = (x, z) => {
       const onX = Math.abs(x / T - Math.round(x / T)) < 1e-4, onZ = Math.abs(z / T - Math.round(z / T)) < 1e-4;
       if (onX === onZ) return null;
-      const a = Math.floor((onX ? z : x) / T) * T, at = (v) => (onX ? [x, v] : [v, z]), A = at(a), B = at(a + T), M = at(a + T / 2);
-      if (Math.max(water.depth(...A), water.depth(...B), water.depth(...M)) < -LAP - 1) return null;
-      const ha = w.height(...A, true), hb = w.height(...B, true);
-      if (Math.abs(ha - w.natural(...A)) > 0.02 || Math.abs(hb - w.natural(...B)) > 0.02) return null;
-      return ha + (hb - ha) * (((onX ? z : x) - a) / T);
+      const u = onX ? z : x, l = Math.round((onX ? x : z) / T), k = Math.floor(u / T), A = onX ? tileOf(l - 1, k) : tileOf(k, l - 1), B = onX ? tileOf(l, k) : tileOf(k, l), at = (v) => (onX ? [x, v] : [v, z]);
+      const q = (A && A.bank) || (B && B.bank) ? Math.max(fineStep, A && !A.bank ? A.res : 0, B && !B.bank ? B.res : 0) : T, a = Math.floor(u / q + 1e-6) * q, C = at(a), D = at(a + q);
+      if (q === T && Math.max(water.depth(...C), water.depth(...D), water.depth(...at(a + T / 2))) < -LAP - 1) return null;
+      const ha = H(...C), hb = H(...D);
+      if (Math.abs(ha - w.natural(...C)) > 0.02 || Math.abs(hb - w.natural(...D)) > 0.02) return null;
+      return ha + (hb - ha) * ((u - a) / q);
     };
     let n = 0;
     for (let i = 0; i < p.count; i++) {
@@ -1443,8 +1452,22 @@ export class Scene3D {
       const nx = w.height(x - e, z, true) - w.height(x + e, z, true), nz = w.height(x, z - e, true) - w.height(x, z + e, true), l = Math.hypot(nx, 2 * e, nz);
       nr.setXYZ(i, nx / l, (2 * e) / l, nz / l);
     }
+    n += this.layBanks(P, tiles, water, H, seam, p);
     if (n) { p.needsUpdate = nr.needsUpdate = true; if (this.shadowCache) this.shadowCache.invalidate(); }
     return n;
+  }
+
+  // the banks, in a mesh of their own; what the ground had there shrinks to nothing (its triangles may be in pieces by now, cells.js; its points are not)
+  layBanks(P, tiles, water, H, seam, old) {
+    const B = bankMesh({ tiles, T: GROUND_TILE, depth: water.depth, lap: LAP, height: H, edge: (x, z) => seam(x, z) ?? H(x, z) }), n = B.pos.length / 3; if (!n) return 0;
+    for (const { bank, t } of tiles.values()) if (bank) { const o = P.idx[t.from], x = old.getX(o), y = old.getY(o), z = old.getZ(o); for (let k = t.from; k < t.to; k++) old.setXYZ(P.idx[k], x, y, z); }
+    const nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), conc = new Float32Array(n), e = 0.5;
+    for (let i = 0; i < n; i++) {
+      const x = B.pos[i * 3], z = B.pos[i * 3 + 2], nx = H(x - e, z) - H(x + e, z), nz = H(x, z - e) - H(x, z + e), l = Math.hypot(nx, 2 * e, nz), t = P.uvOf(x, z);
+      nor[i * 3] = nx / l; nor[i * 3 + 1] = 2 * e / l; nor[i * 3 + 2] = nz / l; uv[i * 2] = t[0]; uv[i * 2 + 1] = t[1]; conc[i] = P.conc(x, z); if (P.under(x, z)) B.pos[i * 3 + 1] -= UNDER_ROAD;
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('conc', new THREE.BufferAttribute(conc, 1)); g.setIndex(B.idx);
+    const m = new THREE.Mesh(g, this.groundMesh.material); m.name = 'banks'; m.receiveShadow = m.castShadow = true; m.renderOrder = GROUND_ORDER; this.L.add(m); this.banks = m; return n;
   }
 
   buildBuildings(geo) {
