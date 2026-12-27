@@ -576,7 +576,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, open: lv.open, trees: lv.trees, greens: lv.greens, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
@@ -1203,7 +1203,7 @@ function birdTick(dt) {
   const L = level, geo = L.geo || L.town, want = settings.traffic !== false && !!(geo && geo.roads) && (g.sessionT > 3 || !!birds);
   if (birds && (birds.level !== L || !want)) { birds = null; scene.setBirds(0); } if (!want) return;
   if (!birds) {
-    const near = { polys: (geo.buildings || []).map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.4 }))) }, solid = makeBlocker(near), wet = L.world.water;
+    const near = { polys: (geo.buildings || []).concat(geo.sites || []).map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.4 }))) }, solid = makeBlocker(near), wet = L.world.water;
     birds = new Birds(L.world, { blocked: (x, z) => solid(x, z) || (wet ? wet(x, z) > -1 : false), count: BIRDS.flocks[tier(settings, 'life')] || 2, seed: Math.floor(Math.random() * 1e6) + 1, focus: s.pos }); birds.level = L; scene.setBirds(birdMax(tier(settings, 'life'))); return;
   }
   const who = [{ x: s.pos.x, z: s.pos.z, v: Math.hypot(s.vel.x, s.vel.z) }]; for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) who.push({ x: o.s.pos.x, z: o.s.pos.z, v: o.s.vel ? Math.hypot(o.s.vel.x, o.s.vel.z) : 0 }); for (const c of streetCars() || []) who.push({ x: c.x, z: c.z, v: c.v, car: true });
@@ -1211,7 +1211,7 @@ function birdTick(dt) {
 }
 function startFolk(L, geo) {
   if (!geo.settled && g.sessionT <= 12) { folk = new People({ paths: [] }); folk.early = true; scene.setPeople(FOLK.high + HANG.most.high); return; }
-  const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).map((b) => b.pts)] });
+  const T = geo.traffic || {}, solid = makeBlocker({ polys: [geo.poly, ...(geo.buildings || []).concat(geo.sites || []).map((b) => b.pts)] });
   const net = footNet(geo.roads, { R: Math.min(210, L.world.size - 10), signals: T.signals, paved: pavement(geo.streets), trails: (geo.surround && geo.surround.paths) || [], blocked: (x, z) => solid(x, z) || (L.world.water ? L.world.water(x, z) > -1 : false) });
   folk = new People(net, { count: FOLK[tier(settings, 'life')] || FOLK.medium, seed: Math.floor(Math.random() * 1e9), focus: s.pos, ...waiting(geo) });
   scene.setPeople(FOLK.high + HANG.most.high);

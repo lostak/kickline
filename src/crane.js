@@ -5,7 +5,7 @@ import { pick, wallRing } from './facade.js';
 import { quad, newTrim, sweep, offsetRing } from './trim.js';
 import { clear } from './tanks.js';
 
-export const CRANE = { low: 20, high: 150, tall: 18, city: 8, room: 6.2, storey: 3.5, floors: 2, mast: 17, arm: 40, back: 13, near: 45, apart: 160, turn: 150 };  // city: how many buildings over `tall` make one; room: m free round the core; turn: seconds there and back
+export const CRANE = { low: 20, high: 150, tall: 18, city: 8, room: 6.2, storey: 3.5, floors: 2, mast: 17, arm: 40, back: 13, near: 45, apart: 160, beside: 60, turn: 150 };  // city: how many buildings over `tall` make one; room: m free round the core; turn: seconds there and back
 const CONCRETE = [0.4, 0.39, 0.37], RAW = [0.31, 0.3, 0.285], ORANGE = [0.72, 0.2, 0.03], YELLOW = [0.62, 0.36, 0.02], WHITE = [0.6, 0.6, 0.58], RED = [0.42, 0.04, 0.03], GREY = [0.3, 0.3, 0.3];
 
 /** Which buildings: [{ b, x, z, yaw, paint, phase }]. skip(b): not this one (its roof has something else on it) */
@@ -50,9 +50,10 @@ export function unfinished(T, q, roof) {
     sweep(T, ring, [[0, top - 0.3], [0, top]], CONCRETE); sweep(T, ring, [[0.06, top + 0.05], [0.06, top + 1.15]], ORANGE);
   }
   deck(T, q, ring, ys[ys.length - 1]);
-  const y1 = roof + CRANE.floors * S + 3.2, c = Math.cos(q.yaw), s = Math.sin(q.yaw), C = newTrim(); box(C, -2.4, 2.4, roof, y1, -4.6, -0.2, RAW); put(T, C, q.x, 0, q.z, c, s);
-  return ys;
+  coreInto(T, q, roof, roof + CRANE.floors * S + 3.2); return ys;
 }
+// The core: stairs and lifts in a box of concrete, from one height to another
+export function coreInto(T, q, y0, y1) { const C = newTrim(); box(C, -2.4, 2.4, y0, y1, -4.6, -0.2, RAW); put(T, C, q.x, 0, q.z, Math.cos(q.yaw), Math.sin(q.yaw)); }
 // What stands on the top floor: columns begun, their steel sticking out, boards laid over the part that is poured next, and
 // what the crane has brought up. In rows along the building; nothing over the edge, in the core or under the mast
 const BOARD = [0.5, 0.36, 0.19], RUST = [0.23, 0.12, 0.07], BLUE = [0.05, 0.13, 0.27], GREEN = [0.05, 0.2, 0.12];
@@ -84,12 +85,12 @@ export function deck(T, q, ring, y) {
 }
 const put = (T, C, x, y, z, c, s) => { const o = T.pos.length / 3; for (let i = 0; i < C.pos.length; i += 3) { const [a, b, d] = [C.pos[i], C.pos[i + 1], C.pos[i + 2]], [e, f, g] = [C.nor[i], C.nor[i + 1], C.nor[i + 2]]; T.pos.push(x + a * c + d * s, y + b, z - a * s + d * c); T.nor.push(e * c + g * s, f, -e * s + g * c); } T.col.push(...C.col); for (const k of C.idx) T.idx.push(o + k); };
 
-// The mast, standing on the roof, up to where the arm turns
-export function mastInto(T, q, roof) {
-  const C = newTrim(), h = armAt(), c = [YELLOW, WHITE, RED][q.paint], w = 0.85, n = Math.round(h / 2), Z = 1.6; C.pos.length = 0;
+// The mast, standing on the roof (or `foot` m under it), up to where the arm turns
+export function mastInto(T, q, roof, foot = 0) {
+  const C = newTrim(), h = armAt() + foot, c = [YELLOW, WHITE, RED][q.paint], w = 0.85, n = Math.round(h / 2), Z = 1.6; C.pos.length = 0;
   for (const [i, k] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) bar(C, [i * w, 0, Z + k * w], [i * w, h, Z + k * w], 0.09, c);
   for (let j = 0; j < n; j++) { const y = (h * j) / n, y1 = (h * (j + 1)) / n, f = j % 2 ? -1 : 1; for (const [a, b] of [[[-w, -w], [w, -w]], [[w, -w], [w, w]], [[w, w], [-w, w]], [[-w, w], [-w, -w]]]) { const [p, r] = f > 0 ? [a, b] : [b, a]; bar(C, [p[0], y, Z + p[1]], [r[0], y1, Z + r[1]], 0.045, c); } }
-  put(T, C, q.x, roof, q.z, Math.cos(q.yaw), Math.sin(q.yaw));
+  put(T, C, q.x, roof - foot, q.z, Math.cos(q.yaw), Math.sin(q.yaw));
 }
 export const mastTop = (q, roof) => ({ x: q.x + 1.6 * Math.sin(q.yaw), y: roof + armAt(), z: q.z + 1.6 * Math.cos(q.yaw) });
 
