@@ -9,6 +9,7 @@ export const PAD = { k: 1.35, m: 0.5 };      // how much wider than its shape a 
 export const STIFF = 0.2;                     // m more for what doesn't sway (userData.stiff: cars), which counts as wide as it is
 // A crown so far off that it is SMALL points of the screen from its middle to its edge gets the shape with a quarter of the triangles, if its
 // own has one (geometry.userData.far). It gets the full one back when it is a fifth larger, so that nothing flickers between the two.
+// (or a size of its own: geometry.userData.points)
 export const SMALL = 9, BACK = 1.2;
 const M = new THREE.Matrix4();
 /** The six sides of what cam sees: [a, b, c, d, …], a x + b y + c z + d is how far inside (m) */
@@ -33,7 +34,7 @@ export class InView {
       // where each stands and how wide it is
       if (!p.geometry.boundingSphere) p.geometry.computeBoundingSphere(); const { center: c, radius: R } = p.geometry.boundingSphere, B = p.userData.stiff ? p.geometry.boundingBox || (p.geometry.computeBoundingBox(), p.geometry.boundingBox) : null, at = new Float32Array(n * 4), from = []; let i = 0;
       for (const q of list) { const A = q.instanceMatrix.array; for (let j = 0; j < q.count; j++, i++) { const e = j * 16, sx = Math.hypot(A[e], A[e + 1], A[e + 2]), sy = Math.hypot(A[e + 4], A[e + 5], A[e + 6]), sz = Math.hypot(A[e + 8], A[e + 9], A[e + 10]), s = Math.max(sx, sy, sz); for (let x = 0; x < 3; x++) at[i * 4 + x] = A[e + x] * c.x + A[e + 4 + x] * c.y + A[e + 8 + x] * c.z + A[e + 12 + x]; at[i * 4 + 3] = B ? Math.hypot(sx * (B.max.x - B.min.x), sy * (B.max.y - B.min.y), sz * (B.max.z - B.min.z)) / 2 + STIFF : A[e + 5] ? s * R * PAD.k + PAD.m : -1; from.push(q, j); } }      // (-1: taken out of the water)
-      this.sets.push({ k, o, small, n, at, from, drawn: new Uint8Array(n), count: -1, now: [] });
+      this.sets.push({ k, o, small, points: p.geometry.userData.points || SMALL, n, at, from, drawn: new Uint8Array(n), count: -1, now: [] });
     }
     for (const q of old) if (!taken.has(q)) for (const o of [q.o, q.small]) if (o) { this.L.remove(o); o.dispose(); }
     this.stamp = -1;
@@ -45,7 +46,7 @@ export class InView {
     for (let i = 0; i < 16; i++) { if (P[i] !== w[i] || P[16 + i] !== p[i]) { same = false; P[i] = w[i]; P[16 + i] = p[i]; } } if (same) return false; this.stamp = stamp;
     const F = sides(cam, this.F), eye = cam.position, px = p[5] * high / 2; let wrote = false;
     for (const S of this.sets) {
-      const { at, drawn, now, n, small } = S, reach = small && px ? (px / PAD.k / SMALL) ** 2 : Infinity, far = (i) => (at[i * 4] - eye.x) ** 2 + (at[i * 4 + 1] - eye.y) ** 2 + (at[i * 4 + 2] - eye.z) ** 2; let k = 0, fresh = 0;      // (small: farther than its size times this)
+      const { at, drawn, now, n, small } = S, reach = small && px ? (px / PAD.k / S.points) ** 2 : Infinity, far = (i) => (at[i * 4] - eye.x) ** 2 + (at[i * 4 + 1] - eye.y) ** 2 + (at[i * 4 + 2] - eye.z) ** 2; let k = 0, fresh = 0;      // (small: farther than its size times this)
       for (let i = 0, a = 0; i < n; i++, a += 4) {
         const r = at[a + 3]; if (r < 0) continue; const x = at[a], y = at[a + 1], z = at[a + 2]; let out = false;
         for (let s = 0; s < 24; s += 4) if (F[s] * x + F[s + 1] * y + F[s + 2] * z + F[s + 3] < -r) { out = true; break; }

@@ -81,9 +81,9 @@ export function treeShape(kind, cr, h, tall = null, habit = 'round') {
 // A palm's crown, 1 m fronds round the origin: some rising, some level, old ones hanging. Each frond is a
 // roof-shaped strip (two halves folded along the rib); the shader cuts the leaflets. uv: across, along.
 export function palmGeometry(low = false) {
-  const pos = [], uv = [], col = [], seg = low ? 2 : 4, n = low ? 9 : 17;
+  const pos = [], uv = [], col = [], seg = low ? 2 : 4, n = low ? 9 : 21;
   for (let f = 0; f < n; f++) {
-    const ring = f % 3, a = f * 2.39996, up = [0.95, 0.42, -0.35][ring] + ((f * 0.37) % 0.25), len = [0.85, 1, 0.8][ring];
+    const ring = f % 3, a = f * 2.39996, up = [0.95, 0.42, -0.35][ring] + ((f * 0.37) % 0.25), len = [0.85, 1, 0.8][ring] * (low ? 1 : 0.9 + ((f * 0.61) % 0.2));
     const c = Math.cos(a), s = Math.sin(a), rib = [];
     let x = 0.03, y = 0, e = up;
     for (let i = 0; i <= seg; i++) { rib.push([x, y]); x += Math.cos(e) * (len / seg); y += Math.sin(e) * (len / seg); e -= (ring === 2 ? 1.1 : 1.75) / seg; }

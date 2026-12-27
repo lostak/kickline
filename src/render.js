@@ -724,9 +724,15 @@ const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.9
 // Bark (vLeaf: where on the trunk, m). Rough kinds have ridges that run up the trunk, part and join again, with dark furrows between them, `deep` m; pale smooth
 // ones (birch, plane, gum) flake in patches, and a birch has short dark lines round it. Far off, where a furrow is less than a pixel, it is as dark as all of them together.
 export const BARK = { deep: 0.012, even: 0.62, pale: [0.17, 0.25], birch: 1.09 };
+// A palm's trunk is known by a color no other bark has, more blue than green: rings all the way up, where its old leaves sat, and fine cracks along it
+export const PALM_BARK = new THREE.Color(1, 1, 1.25), RINGS = 8.5;      // rings a meter
 const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}; float kPale = smoothstep(${BARK.pale[0]}, ${BARK.pale[1]}, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
           float kLow = kN3(vLeaf * vec3(5.0, 0.9, 5.0)), kSee = 1.0 - smoothstep(12.0, 30.0, kDist);
-          if (kPale < 0.5) {
+          if (diffuseColor.b > diffuseColor.g) {
+            float kTurn = kN3(vLeaf * vec3(6.0, 1.3, 6.0)), kUp = vLeaf.y * ${RINGS.toFixed(1)} + kTurn * 0.55, kAt = abs(fract(kUp) - 0.5) * 2.0, kFib = kSee > 0.0 ? kN3(vec3(vLeaf.x * 46.0, vLeaf.y * 6.0, vLeaf.z * 46.0)) : 0.5;
+            kBark = mix(0.72, (1.0 - 0.8 * smoothstep(0.66, 0.96, kAt)) * (0.72 + 0.5 * kFib), kSee);
+            diffuseColor.rgb = diffuseColor.rgb * vec3(1.0, 1.0, 0.74) * (0.35 + 0.95 * kBark) * (0.82 + 0.36 * kTurn);
+          } else if (kPale < 0.5) {
             // plates: long furrows, and cracks across them
             kBark = ${BARK.even};
             if (kSee > 0.0) {
@@ -742,6 +748,9 @@ const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}
             if (kBirch && kRidge > 0.0) diffuseColor.rgb *= 1.0 - 0.72 * kRidge * smoothstep(0.66, 0.72, kN3(vec3(vLeaf.x * 5.0, vLeaf.y * 34.0, vLeaf.z * 5.0)));
             kBark = kFlake * 0.25;
           }`;
+// A palm's crown, and the plainer one for those further off (inview.js)
+export const PALM_POINTS = 24;
+export function palmCrown() { const g = palmGeometry(); g.userData.far = palmGeometry(true); g.userData.points = PALM_POINTS; return g; }
 export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
   // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
   const mat = new THREE.MeshLambertMaterial({ color, side });
@@ -840,7 +849,7 @@ export function palmMaterial() {
         transformed.x += sin(uFolT * 0.9 + kPh) * 0.04;
         vFr = uv;`);
     sh.fragmentShader = 'varying vec2 vFr;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        float kU = abs(vFr.x), kL = fract(vFr.y * 17.0 - kU * 1.3), kPx = fwidth(vFr.y * 17.0);
+        float kU = abs(vFr.x), kL = fract(vFr.y * 24.0 - kU * 1.6), kPx = fwidth(vFr.y * 24.0);
         if (kPx < 0.7 && kU > 0.1 && kL > 0.9 - 0.62 * kU * kU) discard;            // gaps between leaflets, wider to the tips
         diffuseColor.rgb *= 0.62 + 0.5 * (1.0 - kU) + 0.25 * step(kU, 0.09);`);
   };
@@ -1771,7 +1780,7 @@ export class Scene3D {
     // a trunk: wide at the roots, its thickness from there on up
     const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
-    const crownOf = (kind, ring) => (kind === 'palm' ? once('palm' + ring, () => palmGeometry(ring === 1 || low)) : farCrown(kind));
+    const crownOf = (kind, ring) => (kind === 'palm' ? once('palm', palmCrown) : farCrown(kind));
     const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
     const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
@@ -1801,7 +1810,7 @@ export class Scene3D {
     for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
       const { t, h, kind, habit, y, S } = e; lean(e);
       m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
-      if (kind === 'palm') col.setHSL(0.09, 0.14, 0.3 + h[0] * 0.08); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
+      if (kind === 'palm') col.setHex(0x7d756f).multiplyScalar(0.85 + h[0] * 0.35).multiply(PALM_BARK); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);

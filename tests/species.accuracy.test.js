@@ -33,7 +33,7 @@ test('stature: palms tall and slim, conifers to their mapped height, everything 
 
 test('shapes stay cheap and inside their box', () => {
   const tris = (g) => g.attributes.position.count / 3;
-  assert.ok(tris(palmGeometry()) <= 280 && tris(palmGeometry(true)) <= 80 && tris(pineGeometry()) <= 70 && tris(pineGeometry(true)) <= 20);
+  assert.ok(tris(palmGeometry()) <= 340 && tris(palmGeometry(true)) <= 80 && tris(pineGeometry()) <= 70 && tris(pineGeometry(true)) <= 20);
   for (const g of [palmGeometry(), pineGeometry(), pineGeometry(true)]) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) assert.ok(Math.hypot(p.getX(i), p.getZ(i)) <= 1.1 && Math.abs(p.getY(i)) <= 1.15); }
 });
 
@@ -60,4 +60,16 @@ test('drawing: each kind its own crowns, trunks shared, crowns sit on top of lea
 test('at the curb itself no conifer stands among the parked cars, where the map does not say so', () => {
   const mix = { palm: 0.1, pine: 0.9 }; let pine = 0; for (let u = 0; u < 1; u += 0.01) { const k = treeKind({ r: 2.4, row: true }, mix, u, true); assert.notEqual(k, 'pine'); if (treeKind({ r: 2.4 }, mix, u) === 'pine') pine++; }
   assert.ok(pine > 70); assert.equal(treeKind({ r: 2.4, row: true, sp: 'pine' }, mix, 0.5), 'pine'); assert.equal(treeKind({ r: 2.4, row: true }, mix, 0.01), 'palm');
+});
+
+test('a palm has a full crown near you and a plain one further off, and a trunk with rings that no other tree has', async () => {
+  const { palmCrown, PALM_BARK, PALM_POINTS, RINGS } = await import('../src/render.js'), { HABITS } = await import('../src/habits.js'), THREE = await import('../vendor/three.module.min.js');
+  const g = palmCrown(), fronds = (q) => { const U = q.attributes.uv; let n = 0; for (let i = 0; i < U.count; i++) if (U.getY(i) === 0 && U.getX(i) !== 0) n++; return n / 2; };
+  assert.equal(fronds(g), 21); assert.equal(fronds(g.userData.far), 9); assert.equal(g.userData.points, PALM_POINTS); assert.ok(PALM_POINTS >= 20);
+  // (the same size, or it would jump as you come nearer)
+  for (const q of [g, g.userData.far]) q.computeBoundingSphere(); assert.ok(Math.abs(g.boundingSphere.radius - g.userData.far.boundingSphere.radius) < 0.12);
+  // the shader knows a palm by its bark, bluer than green, at every shade it can have; and nothing else is
+  for (const h of [0, 0.5, 1]) { const c = new THREE.Color(0x7d756f).multiplyScalar(0.85 + h * 0.35).multiply(PALM_BARK); assert.ok(c.b > c.g * 1.02); }
+  for (const [k, H] of Object.entries(HABITS)) { const c = new THREE.Color(H.bark); assert.ok(c.b < c.g, `${k} would get a palm's rings`); } { const c = new THREE.Color(0x5f4c3d); assert.ok(c.b < c.g); }
+  assert.ok(100 / RINGS > 8 && 100 / RINGS < 16);      // cm between the scars of two leaves
 });
