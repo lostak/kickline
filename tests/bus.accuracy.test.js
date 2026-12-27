@@ -82,3 +82,14 @@ test('a bus shines like the cars, its roof is round, and its windows show the st
   const { body } = busShape(), at = new Map(); for (let i = 0; i < body.pos.length; i += 3) { const [x, y, z] = body.pos.slice(i, i + 3), n = body.nor.slice(i, i + 3); assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6); if (y > BUS.h - 0.45 && y < BUS.h && Math.abs(Math.abs(z) - BUS.len / 2) < 1e-6 && Math.abs(n[2]) < 0.5) { const k = [x.toFixed(3), y.toFixed(3), z.toFixed(1)].join(); (at.get(k) || at.set(k, []).get(k)).push(n); } }
   assert.ok(at.size >= 12, `${at.size} corners`); for (const [k, N] of at) for (const n of N) assert.ok(Math.hypot(...n.map((v, i) => v - N[0][i])) < 1e-6, `one way at ${k}`);
 });
+
+test('a bus has lamps like a bus: four white lenses and amber in front, red over amber over white behind, a plate at both ends, all on its hull and the same on both sides', () => {
+  for (const left of [false, true]) {
+    const { body: T } = busShape({ left }), n = T.pos.length / 3, L = BUS.len / 2, at = (test, end) => { const out = []; for (let i = 0; i < n; i++) { const [x, y, z] = T.pos.slice(i * 3, i * 3 + 3), c = T.col.slice(i * 3, i * 3 + 3); if (test(...c) && T.nor[i * 3 + 2] * end > 0.9 && y < 1.25) out.push([x, y, z]); } return out; };
+    const white = (r, g, b) => r > 0.79 && b > 0.85, red = (r, g, b) => r > 0.35 && g < 0.05 && b < 0.05, amber = (r, g, b) => r > 0.45 && g > 0.15 && g < 0.25 && b < 0.05, plate = (r, g, b) => Math.abs(r - 0.68) < 0.01 && Math.abs(b - 0.7) < 0.01;
+    assert.equal(at(white, 1).length, 4 * 8, 'four lenses, eight corners each'); assert.equal(at(white, -1).length, 0); assert.equal(at(red, 1).length, 0, 'no red in front'); assert.equal(at(red, -1).length, 8); assert.equal(at(amber, 1).length, 8); assert.equal(at(amber, -1).length, 8);
+    for (const e of [1, -1]) assert.equal(at(plate, e).length, 4, 'a plate');
+    const mid = (P) => P.reduce((s, p) => s + p[1], 0) / P.length; assert.ok(mid(at(red, -1)) > mid(at(amber, -1)));
+    for (const [t, e] of [[white, 1], [red, -1], [amber, 1], [amber, -1]]) { const P = at(t, e); assert.ok(Math.abs(P.reduce((s, p) => s + p[0], 0)) < 1e-9, 'both sides'); for (const [x, y, z] of P) { assert.ok(Math.abs(x) < BUS.wid / 2 && y > 0.6 && Math.abs(z) > L && Math.abs(z) < L + 0.03, 'on the hull'); } }
+  }
+});
