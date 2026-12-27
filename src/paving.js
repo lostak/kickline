@@ -110,14 +110,14 @@ export const UNDER_ROAD = 0.1, ROAD_BEND = 0.03;
 export const alongRoads = (roads = [], pad = 5) => makeBlocker({ segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad }))) });
 export function roadbed(roads = [], base = null) {
   const seg = (pad) => roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad })));
-  const on = makeBlocker({ segs: seg(-0.3) }), by = makeBlocker({ segs: seg(5) });
+  const on = makeBlocker({ segs: seg(-0.3) }), by = makeBlocker({ segs: seg(5) }), under = makeBlocker({ segs: seg(1.5) });
   const any = (x0, z0, T) => by(x0 + T / 2, z0 + T / 2) || by(x0 + 0.5, z0 + 0.5) || by(x0 + T - 0.5, z0 + 0.5) || by(x0 + 0.5, z0 + T - 0.5) || by(x0 + T - 0.5, z0 + T - 0.5);
-  // the triangle size a tile needs: `res`, halved until no edge or diagonal is further than ROAD_BEND from the land at its middle
+  // the triangle size a tile needs: `res`, halved until no edge or diagonal under a street or its sidewalks is further than ROAD_BEND from the land at its middle (the bank beside them, streetgrade.js, may bend as it likes)
   const res = (x0, z0, T, want) => {
     if (!base || !any(x0, z0, T)) return want;
     const H = [], n = 4, q = T / n; for (let i = 0; i <= n; i++) { H.push([]); for (let j = 0; j <= n; j++) H[i].push(base(x0 + i * q, z0 + j * q)); }
     let bend = 0;                                    // at a spacing of 2q (T / 2); it goes with the square of the spacing
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) for (const [a, b] of [[1, 0], [0, 1], [1, -1]]) if (i - a >= 0 && i + a <= n && j - Math.abs(b) >= 0 && j + Math.abs(b) <= n) bend = Math.max(bend, Math.abs(H[i][j] - (H[i - a][j - b] + H[i + a][j + b]) / 2));
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) if (under(x0 + i * q, z0 + j * q)) for (const [a, b] of [[1, 0], [0, 1], [1, -1]]) if (i - a >= 0 && i + a <= n && j - Math.abs(b) >= 0 && j + Math.abs(b) <= n) bend = Math.max(bend, Math.abs(H[i][j] - (H[i - a][j - b] + H[i + a][j + b]) / 2));
     let r = want; while (r > 1.25 && bend * (r / (T / 2)) ** 2 > ROAD_BEND) r /= 2;
     return r;
   };
