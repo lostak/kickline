@@ -84,7 +84,7 @@ vec3 sSurf(vec3 c, float pat, vec3 wp, vec3 wn) {
   c *= 0.86 + 0.26 * m;
   if (pat < 0.5) {                                       // poured: a joint every 2 m, specks up close
     vec2 e = abs(fract(p / 2.0) - 0.5) * 2.0; float j = flat_ ? smoothstep(0.985, 0.994, max(e.x, e.y)) * clamp(0.012 / fw, 0.0, 1.0) : 0.0;
-    c *= 1.0 - 0.35 * j; vec2 sp = kGrain(p * 45.0); c *= 1.0 - 0.2 * step(0.9, sp.x) * sp.y * kFew(45.0, fw);
+    c *= 1.0 - 0.35 * j; float few = kFew(45.0, fw); if (few > 0.0) { vec2 sp = kGrain(p * 45.0); c *= 1.0 - 0.2 * step(0.9, sp.x) * sp.y * few; }
   } else if (pat < 1.5) {                                // bricks: 22 x 7 cm in a wall, 20 x 10 flat
     vec2 z = flat_ ? vec2(0.2, 0.1) : vec2(0.225, 0.075), q = p / z; q.x += 0.5 * mod(floor(q.y), 2.0);
     vec2 f = abs(fract(q) - 0.5) * z; float near = clamp(0.03 / fw - 0.4, 0.0, 1.0);

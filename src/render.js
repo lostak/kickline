@@ -71,6 +71,7 @@ import { drawWorks } from './works.js';
 import { shareSky } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
+import { TOPS, layTops } from './suntops.js';
 import { skyProbe, withPlain, paintedShade } from './skyprobe.js';
 import { SkyNine } from './skynine.js';
 import { Sight, makeGlare } from './glare.js';
@@ -196,12 +197,11 @@ const NOISE_GLSL = NOISE2 + GRIT + `
 float kFine(float d, float h, float w) { return clamp((h - d) / w + 0.5, 0.0, min(1.0, 2.0 * h / w)); }
 vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
-  float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
-  vec2 px = fwidth(p) + 0.0005;
-  vec2 sp = kGrain(p * 55.0);
+  float wide = kN(p * 0.09 + 3.1), m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + (1.0 - wide) * 0.15;      // (the widest shades and the stains are one read)
+  vec2 px = fwidth(p) + 0.0005; float few = kFew(55.0, sqrt(px.x * px.y));
   vec3 c = base * (0.86 + 0.22 * m);
-  c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * kFew(55.0, sqrt(px.x * px.y));
-  float st = smoothstep(0.55, 0.85, kN(p * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
+  if (few > 0.0) { vec2 sp = kGrain(p * 55.0); c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * few; }      // (a few steps away there is none of it to see)
+  c *= 1.0 - smoothstep(0.55, 0.85, wide) * 0.10;
   vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
   float j = abs(wn.y) > 0.6 ? max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03)) : 0.0;
   return c * (1.0 - j * 0.35);
@@ -264,17 +264,19 @@ function withAO(mat, ao, flat = false) {
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
     Object.assign(sh.uniforms, aoUniforms(ao));
-    sh.uniforms.uKSun = BAKED_SUN;
+    sh.uniforms.uKSun = BAKED_SUN; if (!flat) sh.uniforms.uTopsTo = TOPS.to;      // (a side that stands up in the ground's shade gets no sun; one that faces away from it has none as it is)
     if (flat) { if (!sh.vertexShader.includes('varying vec3 vWp;')) { sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;'); sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader; } }
     else if (!sh.vertexShader.includes('varying vec3 vWp;')) {
       sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader;
     }
-    sh.fragmentShader = 'uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform vec3 uKSun;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = `uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform vec3 uKSun;\nfloat kSunny = 1.0;${flat ? '' : '\nuniform vec3 uTopsTo; float kStands = 1.0;'}\n` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 kl = texture2D(uKAO, (vWp.xz + uKAOr.x) * uKAOr.y).rg;
-  float up = uKAOr.z${flat ? '' : ' * smoothstep(0.15, 0.6, abs(vWn.y))'};
+  float up = uKAOr.z${flat ? '' : ' * smoothstep(0.15, 0.6, abs(vWn.y)), side = dot(vWn, uTopsTo) > 0.0 ? uKAOr.z - up : 0.0; kStands = 1.0 - (1.0 - kl.g) * side'};
   diffuseColor.rgb *= mix(1.0, kl.r, up);
-  diffuseColor.rgb *= mix(vec3(1.0), uKSun, (1.0 - kl.g) * up); }`);
+  diffuseColor.rgb *= mix(vec3(1.0), uKSun, (1.0 - kl.g) * up); kSunny = mix(1.0, kl.g, up${flat ? '' : ' + side'}); }`)
+      // (and no low sun glancing off a street that lies in the shade)
+      .replace('#include <lights_fragment_end>', `#ifndef USE_SHADOWMAP\n  reflectedLight.directSpecular *= kSunny;${flat ? '' : ' reflectedLight.directDiffuse *= kStands;'}\n#endif\n#include <lights_fragment_end>`);
   };
   const key = mat.customProgramCacheKey.bind(mat), tag = (flat ? 'kaof|' : 'kao|') + (prev ? prev.toString() : '') + '|' + JSON.stringify(mat.userData.kBase || null);
   mat.customProgramCacheKey = () => key() + tag;
@@ -690,7 +692,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
         ${stone ? 'float kind = floor(vGut.x * 0.01 + 0.0005), hw = vGut.x - kind * 100.0; if (kind > 0.5) c = kRoadway(kind, vRd, p); else {' : '{'}
           float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
           c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
-          vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * kFew(70.0, kWide(p));
+          float few = kFew(70.0, kWide(p)); if (few > 0.0) { vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * few; }
           float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
           float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         }
@@ -1863,6 +1865,13 @@ export class Scene3D {
     if (!this.shade) { const t = new THREE.DataTexture(o.data, o.n, o.n, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; this.shade = { out: o, tex: t, of: this.L }; A.u.uKAO.value = t; }
     this.shade.tex.needsUpdate = true;
   }
+  // How high the shade reaches, for all that stands up (suntops.js): once the ground's shadows are there, and again when the sun has moved
+  shadeWalls() {
+    const at = TOPS.k, A = this._ao, g = this.renderer.shadowMap.enabled || !this.sunOffset ? null : this.isCity ? A && A.world === this.world && A.tex && A.grid : this.shade && this.shade.of === this.L && this.shade.out.grid;
+    if (!g) { at.value = 0; this.topsWork = this.topsOf = null; return; } if (this.topsOf !== g) { at.value = 0; this.topsWork = null; }
+    if (!this.topsWork && (this.topsOf !== g || this.topsSun.angleTo(this.sunOffset) > 0.03)) { this.topsOf = g; this.topsSun = this.sunOffset.clone(); this.topsWork = layTops(g, this.topsSun); }
+    if (this.topsWork) { const end = performance.now() + Math.max(2, this.share() * 0.5); let r; do r = this.topsWork.next(); while (!r.done && performance.now() < end); if (r.done) this.topsWork = null; } else if (at.value < 1) at.value = Math.min(1, at.value + 0.03);
+  }
   // (the sun moves on, or there are shadow maps now: Low's painted shadows follow it)
   tendShade() {
     const S = this.shade; if (!S) return; const k = this.ao.u.uKAOr.value; if (k.z < 1) k.z = Math.min(1, k.z + 0.02);
@@ -2930,7 +2939,7 @@ export class Scene3D {
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
-    if (this.shade && !this.shadeDue) this.tendShade();
+    if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
     if (this.skyLive) this.updateSky();
     if (this.cranes && this.cranes.length) this.swingCranes();

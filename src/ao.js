@@ -95,47 +95,63 @@ export function aoAt(b, x, z) {
   return b.data[j * b.n + i] / 255;
 }
 
-// Sun shadows baked from the same heightfield, for graphics settings without real shadow maps (Low).
-// Marches from each cell toward the sun; a cell is shaded when terrain rises above the ray. Done on a
-// grid `step` cells apart, then spread back to full size. sun: direction TO the sun (any length).
-// Returns visibility 0 (shade) .. 1 (sunlit), same layout as the grid.
-// (g.crowns: { low, top }, two more grids of heights: treetops, that let the sun by underneath)
+/**
+ * How high the shade reaches over each cell, a few rows at a time. h: heights with what is built, n x n, rows along x; sun: toward it. It goes cell by
+ * cell away from the sun, each a step lower than the one before, or than what stands there: so it takes one look a cell however far the shadows fall
+ */
+export function* shadeTops({ h, n, cell }, sun, out = new Float32Array(n * n)) {
+  const ax = Math.abs(sun.x) >= Math.abs(sun.z), main = ax ? sun.x : sun.z, side = ax ? sun.z : sun.x, flat = Math.hypot(sun.x, sun.z), big = Math.abs(main);
+  if (big < 1e-6 || sun.y <= 0) { for (let k = 0; k < out.length; k++) out[k] = h[k] - 10; return out; }
+  const turn = side / big, drop = cell * Math.hypot(1, turn) * sun.y / flat, step = ax ? 1 : n, row = ax ? n : 1, from = main > 0 ? n - 1 : 0, way = main > 0 ? -1 : 1;
+  for (let c = 0, was = 0; c < n; c++) {
+    if (c % 24 === 23) yield; const a = (from + way * c) * step, p = a - way * step, now = Math.round(turn * c), to = now - was; was = now;       // (the ray a cell lies on moves sideways by whole cells: nothing smears)
+    for (let b = 0; b < n; b++) { const k = a + b * row, q = b + to, s = p + q * row; out[k] = c && q >= 0 && q < n ? Math.max(h[s], out[s]) - drop : h[k] - 10; }
+  }
+  return out;
+}
+
+const WALL = 2.5;       // m: this much higher than the cell beside it, it is a roof
+// Sun shadows baked from the same heightfield, for graphics settings without real shadow maps (Low): whatever lies lower than the shade
+// reaches there (shadeTops). It used to walk from every cell toward the sun, 140 m at most, so at sunset the street in front of a house lay
+// in the sun while the house stood in the shade of a tower farther off. Only treetops (g.crowns: { low, top }, two more grids of heights),
+// which let the sun by underneath, are still looked for that way, on a grid `step` cells apart, no farther than `reach` meters.
+// sun: direction TO the sun (any length). Returns visibility 0 (shade) .. 1 (sunlit), same layout as the grid.
 export const sunShadow = (g, sun, o) => all(sunRows(g, sun, o));
 export function* sunRows(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
-  const { h, n, cell } = g, crown = g.crowns ? g.crowns.top : null, under = g.crowns ? g.crowns.low : null;
-  const l = Math.hypot(sun.x, sun.y, sun.z) || 1;
-  const sx = sun.x / l, sy = sun.y / l, sz = sun.z / l;
-  const flat = Math.hypot(sx, sz) || 1e-6;
+  const { h, n, cell } = g, crown = g.crowns ? g.crowns.top : null, under = g.crowns ? g.crowns.low : null, out = yield* shadeTops(g, sun);
+  for (let k = 0; k < out.length; k++) { if (k % (n * 32) === n * 32 - 1) yield; out[k] = out[k] > h[k] + 0.05 ? shade : 1; }
+  // (the sidewalk at the foot of a wall is as dark as the street beside it: half the cell is roof, and the sun on that shone out from under the wall)
+  const roof = new Uint8Array(n * n); for (let j = 2; j < n - 2; j++) { if (j % 32 === 31) yield; for (let i = 2; i < n - 2; i++) { const k = j * n + i, y = h[k] - WALL; if (out[k] === 1 && (h[k - 2] < y || h[k + 2] < y || h[k - 2 * n] < y || h[k + 2 * n] < y)) roof[k] = 1; } }
+  for (let k = 0; k < roof.length; k++) if (roof[k]) { const y = h[k] - WALL; for (const o of [1, -1, 2, -2, n, -n, 2 * n, -2 * n]) if (h[k + o] < y && !roof[k + o] && out[k + o] === shade) { out[k] = shade; break; } }
+  if (!crown) return out;
+  const l = Math.hypot(sun.x, sun.y, sun.z) || 1, sx = sun.x / l, sy = sun.y / l, sz = sun.z / l, flat = Math.hypot(sx, sz) || 1e-6;
   const rise = sy / flat;                         // metres up per metre along the ground toward the sun
-  let top = -Infinity; for (let k = 0; k < h.length; k++) { if (h[k] > top) top = h[k]; if (crown && crown[k] > top) top = crown[k]; }
+  let top = -Infinity; for (let k = 0; k < h.length; k++) if (crown[k] > top) top = crown[k];
   const m = Math.ceil(n / step), lo = new Float32Array(m * m);
   const dx = (sx / flat) / cell, dz = (sz / flat) / cell;    // cells per metre along the ground
   const ds = cell;                                            // march one cell (in metres) at a time
-  // the highest thing in and around each block of cells: where the ray is already over it, it can jump a block
+  // the highest treetop in and around each block of cells: where the ray is already over it, it can jump a block
   const B = 16, bn = Math.ceil(n / B), peak = new Float32Array(bn * bn).fill(-Infinity);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = ((j / B) | 0) * bn + ((i / B) | 0), v = crown ? Math.max(h[j * n + i], crown[j * n + i]) : h[j * n + i]; if (v > peak[k]) peak[k] = v; }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = ((j / B) | 0) * bn + ((i / B) | 0), v = crown[j * n + i]; if (v > peak[k]) peak[k] = v; }
   const over = maxFilter(peak, bn, 1), jump = B - 1;
   for (let j = 0; j < m; j++) { yield; for (let i = 0; i < m; i++) {
-    const ci = Math.min(n - 1, i * step), cj = Math.min(n - 1, j * step);
-    const h0 = h[cj * n + ci] + 0.05;
-    let lit = 1;
-    for (let q = 1, d = ds; d <= reach; q++, d = q * ds) {
+    const ci = Math.min(n - 1, i * step), cj = Math.min(n - 1, j * step), h0 = h[cj * n + ci] + 0.05;
+    let lit = 1; if (out[cj * n + ci] === 1) for (let q = 1, d = ds; d <= reach; q++, d = q * ds) {
       const ray = h0 + d * rise;
       if (ray > top) break;
       const ii = Math.round(ci + dx * d), jj = Math.round(cj + dz * d);
       if (ii < 0 || jj < 0 || ii >= n || jj >= n) break;
-      if (h[jj * n + ii] > ray || (crown && crown[jj * n + ii] > ray && under[jj * n + ii] < ray)) { lit = shade; break; }
+      if (crown[jj * n + ii] > ray && under[jj * n + ii] < ray) { lit = shade; break; }
       if (over[((jj / B) | 0) * bn + ((ii / B) | 0)] <= ray) q += jump;
     }
     lo[j * m + i] = lit;
   } }
-  const out = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { if (j % 32 === 31) yield; for (let i = 0; i < n; i++) {
     // bilinear from the coarse grid
     const fi = Math.min(m - 1.001, i / step), fj = Math.min(m - 1.001, j / step);
     const i0 = Math.floor(fi), j0 = Math.floor(fj), a = fi - i0, b = fj - j0;
     const v = lo[j0 * m + i0] * (1 - a) * (1 - b) + lo[j0 * m + i0 + 1] * a * (1 - b) + lo[(j0 + 1) * m + i0] * (1 - a) * b + lo[(j0 + 1) * m + i0 + 1] * a * b;
-    out[j * n + i] = v;
+    if (v < out[j * n + i]) out[j * n + i] = v;
   } }
   return out;
 }

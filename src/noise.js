@@ -41,7 +41,7 @@ vec2 kGrain(vec2 q) {
   vec2 c = floor(q); ivec2 i = ivec2(c); i += (i.yx >> 8) * 57; vec2 t = texelFetch(uKNoise, i & 255, 0).rg, f = q - c - 0.5 + 0.24 * (fract(t.y * vec2(7.0, 19.0)) - 0.5); f.y *= 1.0 + 0.7 * fract(t.y * 41.0);
   return vec2(t.x, smoothstep(0.38, 0.24, length(f)));
 }
-float kGrit(vec2 p, float n, float w) { vec2 g = kGrain(p * n); return 0.5 + (g.x - 0.5) * g.y * 1.5 * kFew(n, w); }
+float kGrit(vec2 p, float n, float w) { float few = kFew(n, w); if (few <= 0.0) return 0.5; vec2 g = kGrain(p * n); return 0.5 + (g.x - 0.5) * g.y * 1.5 * few; }
 float kWide(vec2 p) { vec2 w = fwidth(p) + 0.0005; return sqrt(w.x * w.y); }
 `;
 export const NOISE2 = `
