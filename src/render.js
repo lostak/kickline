@@ -132,6 +132,7 @@ import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
+import { BARE, NONE, EDGE_GLSL } from './roadedge.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -702,7 +703,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = 'attribute vec3 gutter;\nvarying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGut = gutter;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
-    sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n' + (stone ? roadGLSL(pave) : '')).replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n' + EDGE_GLSL + '\n' + (stone ? roadGLSL(pave) : '')).replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 p = vWp.xz; float lat = abs(vRd.x); vec3 c;
         ${stone ? 'float kind = floor(vGut.x * 0.01 + 0.0005), hw = vGut.x - kind * 100.0; if (kind > 0.5) c = kRoadway(kind, vRd, p); else {' : '{'}
           float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
@@ -711,7 +712,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
           float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
           float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         }
-        if ((vRd.x < 0.0 ? vGut.y : vGut.z) > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y);
+        float side = vRd.x < 0.0 ? vGut.y : vGut.z; if (side > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y); else if (side > -20.0) c = kBareEdge(c, p, ${stone ? 'hw' : 'vGut.x'} - lat);
         diffuseColor.rgb = c; }`);
   };
   return mat;
@@ -2376,17 +2377,16 @@ export class Scene3D {
     for (const [ri, rd] of roads.entries()) {
       const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const nrm = sideways(line), clear = tidyEnds(line, inJunction);
+      const nrm = sideways(line), clear = tidyEnds(line, inJunction), curbed = kind || (rd.back && rd.back.lined) || (gutter && (gutter.left.length || gutter.right.length));      // (a curb on one side only: the other half of a wide street lies there)
       // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
       const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
       line.forEach((p, i) => {
         if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
-        const gl = gutter ? inCurb(gutter.left, along) : -99, gr = gutter ? inCurb(gutter.right, along) : -99;
+        const none = curbed || inJunction(p.x, p.z) ? NONE : BARE, gl = curbed ? inCurb(gutter && gutter.left, along) : none, gr = curbed ? inCurb(gutter && gutter.right, along) : none;      // (no curb: roadedge.js)
         for (const sd of ACROSS) {
-          gut.push(rd.hw + 100 * kind, gl, gr);
-          const o = (rd.back ? rd.hw + BACK.strip : rd.hw) * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
-          pos.push(x, yb(x, z) + lift, z); uv.push(o, along);
+          const half = rd.back ? rd.hw + BACK.strip : rd.hw, o = half * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
+          pos.push(x, yb(x, z) + lift, z); uv.push(o, along); gut.push(half + 100 * kind, gl, gr);
         }
       });
       const corner = (k) => [pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], uv[k * 2], uv[k * 2 + 1], gut[k * 3], gut[k * 3 + 1], gut[k * 3 + 2]];
