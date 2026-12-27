@@ -47,8 +47,13 @@ jobs:
           mkdir -p /tmp/upd
           prev=$(git log --format=%H -n2 -- android/release/Kickline.apk | tail -1)
           git show $prev:android/release/Kickline.apk > /tmp/upd/old.apk
-          curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/upd/live.json
-          [ "$(jq .versionCode /tmp/upd/live.json)" = "$(jq .versionCode android/release/version.json)" ] || { echo "live release is not this build yet"; exit 1; }
+          # (GitHub's cache may hand out the last version.json for a minute or two after publishing)
+          for i in $(seq 12); do
+            curl -sfL https://github.com/lostak/kickline/releases/download/android/version.json | tee /tmp/upd/live.json
+            [ "$(jq .versionCode /tmp/upd/live.json)" = "$(jq .versionCode android/release/version.json)" ] && break
+            [ "$i" = 12 ] && { echo "live release is not this build yet"; exit 1; }
+            sleep 20
+          done
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

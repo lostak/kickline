@@ -1133,7 +1133,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
-    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random()), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
@@ -1191,7 +1191,7 @@ function meetStreet(dt, inp, C, F) {
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
-  handle(knock(s, c.v > 2 ? `Hit by a ${c.bike ? 'bike' : c.bus ? 'bus' : 'car'}` : `Ran into a ${c.bike ? 'bike' : c.bus ? 'bus' : 'car'}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+  const what = c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {
@@ -1586,7 +1586,7 @@ $('hTut').onclick = startTutorial;
 
 // ---------------- progress: achievements, levels, gear ----------------
 let progT = 0, saveT = 0, syncT = 0;
-const cards = new CardTurns(); let cardClock = 0;
+const cards = new CardTurns(); let cardClock = 0, balOff = true;
 // ---------------- park leaderboards: your best single line per park ----------------
 const lineQ = new LineQueue(APP || PORTAL ? null : (() => { try { return localStorage; } catch { return null; } })());   // waiting to post (the server takes one a minute)
 const lineUser = () => (crew.b && crew.b.user ? crew.b.user.id : null);
@@ -1637,12 +1637,12 @@ async function syncProgress(first) {
 }
 function showUnlock() {
   if (cardClock || !cards.busy) return;
-  const look = () => {
-    const seen = cards.tick(CARD.tick, innerWidth <= CARD.narrow && !$('bal').classList.contains('hide'));
-    if (seen && seen.up) drawUnlock(seen.card, seen.fresh); else if (seen) $('unlock').className = seen.card.kind;
-    if (!cards.busy) { clearInterval(cardClock); cardClock = 0; }
-  };
-  cardClock = setInterval(look, CARD.tick * 1000); look();
+  cardClock = setInterval(() => lookAtCards(CARD.tick), CARD.tick * 1000); lookAtCards(CARD.tick);
+}
+function lookAtCards(dt) {
+  const seen = cards.tick(dt, innerWidth <= CARD.narrow && !$('bal').classList.contains('hide'));
+  if (seen && seen.up) drawUnlock(seen.card, seen.fresh); else if (seen) $('unlock').className = seen.card.kind;
+  if (!cards.busy) { clearInterval(cardClock); cardClock = 0; }
 }
 function drawUnlock(n, fresh) {
   const el = $('unlock');
@@ -1752,7 +1752,7 @@ function updateHUD() {
   else if (s.grab) lbl = (lbl ? lbl + ' + ' : '') + s.grab.name;
   $('cLbl').textContent = isTouch ? comboTail(lbl) : lbl; $('cVal').textContent = val;
   const bal = s.grind ? s.grind.bal : s.manual ? s.manual.bal : null;
-  $('bal').classList.toggle('hide', bal === null);
+  if ($('bal').classList.toggle('hide', bal === null) !== balOff) { balOff = !balOff; if (!balOff && cards.up) lookAtCards(0); }      // (a card that is up makes room in the same frame, not at its next look)
   if (bal !== null) $('bal').firstElementChild.style.left = (50 + Math.max(-1, Math.min(1, bal)) * 50) + '%';
   $('charge').classList.toggle('hide', !(s.grounded && s.charge > 0));
   $('charge').firstElementChild.style.width = (s.charge * 100) + '%';

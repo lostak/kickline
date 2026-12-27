@@ -48,7 +48,7 @@ try {
         }
         return out;
       });
-      assert.ok(both.waited && both.over, `a card earned in the grind, card and bar in one place: ${JSON.stringify(both)}`); assert.ok(both.clash <= 2, `no card over the bar: ${JSON.stringify(both)}`); assert.match(both.text, /achievement|level|gear/i); console.log('cards wait', JSON.stringify(both));
+      assert.ok(both.waited && both.over, `a card earned in the grind, card and bar in one place: ${JSON.stringify(both)}`); assert.equal(both.clash, 0, `no card over the bar: ${JSON.stringify(both)}`); assert.match(both.text, /achievement|level|gear/i); console.log('cards wait', JSON.stringify(both));
     }
     // a kickflip on the open flat, on the buttons (again if it is missed: a busy machine draws a few pictures a second)
     await page.evaluate(() => { const K = window.__kickline, s = K.s, b = (k, t) => document.querySelector(`#tbtns [data-k=${k}]`).dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 7 })); let k = 0, at = 0; const start = () => { Object.assign(s, { pos: { x: 0, y: K.world.height(0, 60), z: 60 }, yaw: 0, vel: { x: 0, y: 0, z: 6 } }); k = 0; at = K.g.time; }; start(); const go = () => { if (K.combo.score > 0) return; if (K.g.time - at > 5 && !(s.bail > 0)) { b('ollie', 'pointerup'); start(); } if (k === 0 && K.g.time - at > 0.8) { b('ollie', 'pointerdown'); k = 1; } else if (k === 1 && s.charge > 0.9) { b('ollie', 'pointerup'); k = 2; } else if (k === 2 && s.air) { b('flip', 'pointerdown'); b('flip', 'pointerup'); k = 3; } requestAnimationFrame(go); }; go(); });

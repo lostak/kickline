@@ -14,7 +14,7 @@ export const ROOFED = {
   dry: [['tile', CLAY, 0.42], ['metal', ZINC, 0.55], ['shingle', SHINGLE, 1]],
   med: [['tile', CLAY, 0.97], ['slate', SLATE, 1]], luso: [['tile', CLAY, 1]],
   euro: [['tile', CLAY, 0.6], ['slate', SLATE, 0.85], ['metal', ZINC, 1]], paris: [['slate', SLATE, 0.6], ['tile', CLAY, 0.8], ['metal', ZINC, 1]],
-  oldbrick: [['slate', SLATE, 0.5], ['tile', CLAY, 1]], london: [['slate', SLATE, 0.8], ['tile', CLAY, 1]],
+  oldbrick: [['slate', SLATE, 0.5], ['tile', CLAY, 1]], dutch: [['tile', CLAY, 0.75], ['slate', SLATE, 1]], london: [['slate', SLATE, 0.8], ['tile', CLAY, 1]],
   asia: [['tile', GLAZED, 0.85], ['metal', ZINC, 1]],
   nordic: [['tile', CLAY, 0.4], ['tile', GLAZED, 0.6], ['metal', NORTH, 1]], africa: [['metal', IRON, 0.72], ['metal', CEMENT, 0.88], ['tile', CLAY, 1]], isles: [['tile', CLAY, 0.92], ['metal', IRON, 1]],
   tropic: [['tile', CLAY, 0.45], ['metal', CEMENT, 0.7], ['metal', IRON, 1]],

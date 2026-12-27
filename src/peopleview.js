@@ -9,6 +9,7 @@ import { afterSun, skin } from './sss.js';
 import { SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
 import { THIGH, SHIN, ANKLE, HIP, SHOULDER, ELBOW, WRIST, NECK } from './body.js';
 import { FIT } from './cyclists.js';
+import { SEAT } from './scooters.js';
 
 // slots: whose colour a vertex takes; parts: what it hangs from
 const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8, HELMET = 9;
@@ -17,7 +18,7 @@ export { ELBOW };
 export const SIT = { hip: 1.52, up: 0.085 };      // somebody who sits: how far forward the thighs go; m from the seat up to the hip
 export const seatDrop = (scale) => (SIT.up - HIP) * scale;      // from the seat to where the feet would be if they stood in the same place
 // what somebody has, as one number for the shader: a haircut (0 short, 1 long, 2 tied back) and yes or no to the rest
-export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0) + (l.helmet ? 512 : 0);      // (64: an umbrella, 128: sits, 256: rides a bike)
+export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0) + (l.helmet ? 512 : 0);      // (64: an umbrella, 128: sits, 256: rides a bike, 1024: that is a scooter)
 
 export const personGeometry = (low = false, far = false) => (low ? plainPerson() : shapedPerson(far));
 // far: the same body for somebody further away than CLEAR, with half the faces and nothing too small to see from there
@@ -92,7 +93,7 @@ function plainPerson(low = true) {
 const f = (x) => x.toFixed(4), yz = ([z, y]) => `vec2(${f(y)}, ${f(z)})`;
 const NUMBERS = {
   LEAN0: f(FIT.down.lean), LEAN1: f(FIT.lean), HIP0: yz(FIT.down.hip), HIP1: yz(FIT.hip), NECK: f(NECK), HIP: f(HIP), TRUNK: f(SHOULDER - HIP), GRIP: yz(FIT.grip), WIDE: f(FIT.grip[2] - 0.196), SHOULDER: f(SHOULDER), WRIST: f(WRIST), ARM: f(SHOULDER - WRIST), UPPER: f(SHOULDER - ELBOW), FORE: f(ELBOW - WRIST),
-  ELBOW: f(ELBOW), BOTTOM: yz(FIT.bottom), CRANK: f(FIT.crank), FOOT: yz(FIT.foot), DOWN: yz(FIT.down.foot), THIGH: f(THIGH), CALF: f(HIP - THIGH - ANKLE), OUT: f(FIT.down.out), ANKLE: f(ANKLE), KNEE: f(HIP - THIGH),
+  ELBOW: f(ELBOW), BOTTOM: yz(FIT.bottom), CRANK: f(FIT.crank), FOOT: yz(FIT.foot), DOWN: yz(FIT.down.foot), THIGH: f(THIGH), S_LEAN: f(SEAT.lean), S_HIP: yz(SEAT.hip), S_GRIP: yz(SEAT.grip), S_WIDE: f(SEAT.grip[2] - 0.196), S_FOOT: yz(SEAT.foot), S_DOWN: yz(SEAT.down.foot), S_OUT: f(SEAT.down.out), CALF: f(HIP - THIGH - ANKLE), OUT: f(FIT.down.out), ANKLE: f(ANKLE), KNEE: f(HIP - THIGH),
 };
 export const HEAD = `
 attribute vec2 aTag; attribute vec4 aWalk; attribute vec3 aSkin, aTop, aLegs, aHair;
@@ -109,17 +110,17 @@ vec2 bend(vec2 t, float a, float b, float knee) {
 void turn(inout vec3 q, inout vec3 m, vec2 from, float a, vec2 to) { q.yz = spin(q.yz - from, a) + to; m.yz = spin(m.yz, a); }
 // On a bike (cyclists.js seat): aWalk.x how far the pedals are round, y: 1 riding, 0 waiting with a foot down, z: 1 the left one
 void rides(inout vec3 q, inout vec3 m) {
-  float on = aWalk.y, lean = mix(%LEAN0%, %LEAN1%, on), right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, side = 1.0 - 2.0 * right; vec2 hip = mix(%HIP0%, %HIP1%, on);
+  float on = aWalk.y, motor = has(1024.0) ? 1.0 : 0.0, lean = mix(mix(%LEAN0%, %LEAN1%, on), %S_LEAN%, motor), right = mod(aPart, 2.0) < 0.5 ? 1.0 : 0.0, side = 1.0 - 2.0 * right; vec2 hip = mix(mix(%HIP0%, %HIP1%, on), %S_HIP%, motor);
   if (aPart < 0.5) { turn(q, m, vec2(%NECK%, 0.0), 0.8 * lean * smoothstep(%NECK% - 0.03, %NECK% + 0.06, q.y), vec2(%NECK%, 0.0)); turn(q, m, vec2(%HIP%, 0.0), -lean, hip); return; }
   if (aPart > 4.5) {
-    vec2 hangs = hip + %TRUNK% * vec2(cos(lean), sin(lean)), to = %GRIP% - hangs; q.x += side * %WIDE% * smoothstep(%SHOULDER%, %WRIST%, q.y);
+    vec2 hangs = hip + %TRUNK% * vec2(cos(lean), sin(lean)), to = mix(%GRIP%, %S_GRIP%, motor) - hangs; q.x += side * mix(%WIDE%, %S_WIDE%, motor) * smoothstep(%SHOULDER%, %WRIST%, q.y);
 #ifdef PLAIN
     q.y = %SHOULDER% + (q.y - %SHOULDER%) * length(to) / %ARM%; turn(q, m, vec2(%SHOULDER%, 0.0), atan(to.y, -to.x), hangs); return;
 #endif
     vec2 arm = bend(to, %UPPER%, %FORE%, -1.0); if (aPart > 6.5) turn(q, m, vec2(%ELBOW%, 0.0), arm.y, vec2(%ELBOW%, 0.0)); turn(q, m, vec2(%SHOULDER%, 0.0), arm.x, hangs); return;
   }
   float a = aWalk.x + right * 3.14159265, down = (1.0 - on) * (abs(right + aWalk.z - 1.0) < 0.5 ? 1.0 : 0.0);
-  vec2 foot = mix(%BOTTOM% + %CRANK% * vec2(cos(a), sin(a)) + %FOOT%, %DOWN%, down), leg = bend(foot - hip, %THIGH%, %CALF%, 1.0); q.x += side * %OUT% * down * (1.0 - q.y / %HIP%);
+  vec2 foot = mix(mix(%BOTTOM% + %CRANK% * vec2(cos(a), sin(a)) + %FOOT%, %S_FOOT%, motor), mix(%DOWN%, %S_DOWN%, motor), down), leg = bend(foot - hip, %THIGH%, %CALF%, 1.0); q.x += side * mix(%OUT%, %S_OUT%, motor) * down * (1.0 - q.y / %HIP%);
   if (aSlot > 3.5 && aSlot < 4.5) turn(q, m, vec2(%ANKLE%, 0.0), leg.y - leg.x, vec2(%ANKLE%, 0.0));      // the foot stays flat
   if (aPart > 2.5) turn(q, m, vec2(%KNEE%, 0.0), -leg.y, vec2(%KNEE%, 0.0));
   turn(q, m, vec2(%HIP%, 0.0), leg.x, hip);
@@ -170,6 +171,8 @@ export function brollyGeometry() {
 }
 export const FAR = 35, HOP = 0.15;              // m
 const VIEW = new THREE.Matrix4(), OUT = new THREE.Matrix4(), EDGES = new THREE.Frustum(), ROUND = new THREE.Sphere(new THREE.Vector3(), 1.6);
+// over to its left about where its wheels stand; s: the sine of how far (scooterview.js rideAt is the same)
+export function tipped(m, s) { const e = m.elements, c = Math.sqrt(1 - s * s); for (let i = 0; i < 3; i++) { const x = e[i], y = e[4 + i]; e[i] = x * c - y * s; e[4 + i] = y * c + x * s; } return m; }
 export class PeopleView {
   constructor({ max, low = false }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'people';
@@ -210,12 +213,12 @@ export class PeopleView {
       const o = far && eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 > CLEAR * CLEAR ? far : this, i = o.n++;
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       // (on a bike: as the bike stands, on a hill too)
-      if (w.rides) { const u = w.rise, h = Math.sqrt(1 - u * u); m.set(w.dz * s, -w.dx * u * s, w.dx * h * s, w.x, 0, h * s, u * s, y, -w.dx * s, -w.dz * u * s, w.dz * h * s, w.z, 0, 0, 0, 1); }
+      if (w.rides) { const u = w.rise, h = Math.sqrt(1 - u * u); m.set(w.dz * s, -w.dx * u * s, w.dx * h * s, w.x, 0, h * s, u * s, y, -w.dx * s, -w.dz * u * s, w.dz * h * s, w.z, 0, 0, 0, 1); if (w.tilt) tipped(m, w.tilt); }
       o.mesh.setMatrixAt(i, m);
       const own = this.wet && !w.sit && !w.play && !w.rides && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
       if (w.rides) m.set(w.dz * 0.6 * s, 0, w.dx * w.grow * 1.9, w.x, 0, 1, w.rise * 1.9, y + 0.025, -w.dx * 0.6 * s, 0, w.dz * w.grow * 1.9, w.z, 0, 0, 0, 1);
       else m.set(0.75, 0, 0, w.x, 0, 1, 0, (w.sit ? w.foot : y) + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); this.shade.setMatrixAt(all++, m);
-      o.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0) + (w.sit ? 128 : 0) + (w.rides ? 256 : 0));
+      o.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0) + (w.sit ? 128 : 0) + (w.rides ? 256 : 0) + (w.moped ? 1024 : 0));
       if (o.who[i] !== w) { o.who[i] = w; o.dressed = true; for (const q in o.wear) { c.setStyle(w.look[q]); o.wear[q].setXYZ(i, c.r, c.g, c.b); } }
     }
     for (const { mesh, walk, wear, n, dressed } of sets) { mesh.count = n; mesh.visible = n > 0; if (n) mesh.instanceMatrix.needsUpdate = walk.needsUpdate = true; if (dressed) for (const q in wear) wear[q].needsUpdate = true; }

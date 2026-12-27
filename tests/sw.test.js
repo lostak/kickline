@@ -243,3 +243,8 @@ test('the page: an update in the middle of a session is said once, and coming ba
   assert.equal(reloads, 1, 'back on the globe with an update waiting: it moves in');
   sw.check = real;
 });
+
+test('the page asks for a list of its files long enough for all of them before the first is fetched', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), at = html.search(/setResourceTimingBufferSize\((\d+)\)/), files = readdirSync(new URL('../src', import.meta.url), { recursive: true }).length;
+  assert.ok(at > 0 && at < html.search(/<script[^>]*src=/), 'before the game itself'); assert.ok(+html.match(/setResourceTimingBufferSize\((\d+)\)/)[1] > files * 4, `${files} files of the game, and the map's pictures besides`);
+});

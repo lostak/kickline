@@ -61,6 +61,6 @@ test('what the graphics card is told: the height in tenths of a metre, the floor
   const b = house(31), look = buildingLook(b), land = (x) => 0.08 * x, Q = unsunk(plan(b, look, land, 1.5).quads, land), W = newWalls(); pushPlan(W, Q, look, b.id); let n = 0;
   Q.forEach((q, i) => { const a = W.a.slice(i * 16, i * 16 + 4), f = W.b.slice(i * 16, i * 16 + 4); assert.ok(a.every((v) => v >= 0 && v <= 255)); if (q.flags & FLAG.low && q.door < 250) { n++; assert.equal(a[3], q.door); assert.equal(f[3], q.floors); assert.ok(a[2] >= FLAG.low); assert.ok(q.door >= LOW.least * 10 && q.door < 40); } else if (q.flags & FLAG.low) assert.equal(a[3], 255); });
   assert.ok(n > 3); const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8');
-  assert.match(src, /kLow = kFlags >= 32\.0/); assert.equal(FLAG.low, 32); assert.ok(Object.values(FLAG).reduce((s, v) => s + v, 0) < 256, 'the flags fit a byte');
+  assert.match(src, /kLow = mod\(floor\(kFlags \/ 32\.0\), 2\.0\) >= 1\.0/); assert.equal(FLAG.low, 32); assert.ok(Object.values(FLAG).reduce((s, v) => s + v, 0) < 256, 'the flags fit a byte');
   assert.match(src, /kO\.y = min\(vFa\.w \* 0\.05, vFw\.y\); kCy = vFw\.y - kO\.y;/);
 });

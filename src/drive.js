@@ -9,7 +9,8 @@
 //   city.cars: [{ x, z, dx, dz, v, len, wid, h, suv, colour, brake, grow }]     with { bikes: n } some of them are bikes (cyclists.js): the last ones
 import { CAR, MAJOR, signalPhase } from './streetscape.js';
 import { kerbs } from './bikelanes.js';
-import { mixOf, pick } from './carkinds.js';
+import { mixOf, mopedsOf, pick } from './carkinds.js';
+import { mopedLook } from './moped.js';
 import { BUS, isBus, busLook, busLines } from './bus.js';
 import { RIDES, bikeLook, bikeWays, isBike, numberOf } from './cyclists.js';
 
@@ -179,7 +180,7 @@ function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0
 export function carLook(seed, i) {
   if (isBike(i)) return bikeLook(seed, i);
   const r = rng((seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0), u = r(), len = lerp(CAR.len[0], CAR.len[1], r());
-  const car = { id: i, len, wid: CAR.wid, ...pick(mixOf(seed), u, r()), temper: 0.9 + r() * 0.22 }; return isBus(i) ? { ...car, ...busLook((car.temper - 0.9) / 0.22) } : car;
+  const car = { id: i, len, wid: CAR.wid, ...pick(mixOf(seed), u, r()), temper: 0.9 + r() * 0.22 }; return isBus(i) ? { ...car, ...busLook((car.temper - 0.9) / 0.22) } : mopedLook(seed, i, mopedsOf(seed), car) || car;
 }
 // one of them on the bridge, the other under it
 // Does this turn cut across a bus that goes along beside it in its own lane?
@@ -411,7 +412,7 @@ export function hitCar(cars, p, y, carY, pad = 0.28) {
 export function bumper(cars, p, dir, reach = 2.4) {
   let best = null;
   for (const c of cars) {
-    if (c.bike) continue; const x = c.x - c.dx * (c.len / 2 + 0.55), z = c.z - c.dz * (c.len / 2 + 0.55), d = Math.hypot(p.x - x, p.z - z);
+    if (c.bike || c.moped) continue; const x = c.x - c.dx * (c.len / 2 + 0.55), z = c.z - c.dz * (c.len / 2 + 0.55), d = Math.hypot(p.x - x, p.z - z);
     if (apart(c, p)) continue;
     if (d < reach && dir.x * c.dx + dir.z * c.dz > 0.5 && (p.x - x) * c.dx + (p.z - z) * c.dz < 0.8 && (!best || d < best.d)) best = { car: c, x, z, d };
   }

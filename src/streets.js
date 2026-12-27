@@ -1,6 +1,7 @@
 // The streets around a park: sidewalks (curb height) along real roads, ledges on real low walls,
 // benches, handrails beside real stairs. Placement comes from OpenStreetMap; where a road does not
 // say whether it has sidewalks (most don't), it gets them on both sides, as most city streets do.
+import { BACK, backWidth, maybeBack } from './backstreets.js';
 import { stripsAt } from './bikelanes.js';
 import { polyFeature, turned } from './world.js';
 import { ringOf } from './geodata.js';
@@ -42,6 +43,9 @@ export function realHalfWidth(t, region) {
   const row = (side) => { const v = [`parking:${side}`, 'parking:both', `parking:lane:${side}`, 'parking:lane:both'].map((k) => t[k]).find(Boolean); return !v ? untold : /^(lane|parallel|diagonal|perpendicular|marked|on_street)$/.test(v) ? 1 : v === 'half_on_kerb' ? 0.5 : 0; };
   return Math.max(hw, (n * (n === 1 ? REAL.one : /^(residential|unclassified)$/.test(t.highway) ? REAL.quiet : REAL.lane) + (row('left') + row('right')) * REAL.car + stripsAt(t) * REAL.bike) / 2);
 }
+
+/** Are these stairs out in the open, on the land itself? Not down to a station, up to a footbridge, or inside a building: their handrails would stand in the street above or below */
+export const openStairs = (t) => (t.tunnel || 'no') === 'no' && (t.bridge || 'no') === 'no' && (t.indoor || 'no') === 'no' && t.location !== 'underground' && !(parseFloat(t.layer) || 0) && (!t.level || /^\s*0\s*$/.test(t.level));
 
 // Which sides of a road have a sidewalk. OSM: sidewalk=both|left|right|no|separate (left/right
 // relative to the way's direction). Untagged roads get both, footways mapped apart (separate) too.
@@ -155,7 +159,7 @@ function segDist(p, a, b) {
  * inPark(x,z): true inside the park footprint; radius: half-size of the playable area.
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
-export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [], region = null }) {
+export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [], region = null, back = null }) {
   const features = [], rails = [], solids = [];
   const count = { nose: 0, bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
@@ -180,6 +184,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   const real = evenWidths(roads.map((r) => ({ ...r, hw: realHalfWidth(r.tags, region) }))), even = evenWidths(roads);
   roads.forEach((r, i) => { r.hw = fitWidth(r.pts, even[i], indoors, /^(trunk|primary|secondary|tertiary)$/.test(r.tags.highway)); });
   if (region) { widen(roads, real, (x, z) => indoors(x, z) || inPark(x, z)); levelOff(roads); }
+  // back streets without sidewalks (backstreets.js)
+  if (back) for (const r of roads) { if (!maybeBack(r.tags)) continue; const hw = backWidth(r.tags, r.hw, freeWidth(r.pts, BACK.look, (x, z) => indoors(x, z) || inPark(x, z)), back); if (hw) { r.hw = hw; r.back = back; r.walk = { left: false, right: false }; } }
   const CELL = 24, grid = new Map();
   roads.forEach((r, ri) => {
     for (let i = 0; i < r.pts.length - 1; i++) {
@@ -240,7 +246,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
         const sts = [];
         for (let k = 0; k < marks.length - 1; k++) {
           const s0 = marks[k], s1 = marks[k + 1];
-          let st = clear(s0, s1, r.hw + 0.15) ? 1 : 0;
+          let st = !r.back && clear(s0, s1, r.hw + 0.15) ? 1 : 0;
           if (st && wantWalk && clear(s0, s1, r.hw + SIDEWALK_W / 2) && clear(s0, s1, r.hw + SIDEWALK_W - 0.05)) st = 2;
           // a sidewalk piece that a crossing lands on becomes a curb ramp
           if (st === 2 && spans[ri].some(([c0, c1]) => Math.min(c1, at0 + s1) - Math.max(c0, at0 + s0) >= 1.2)) st = 3;
@@ -442,7 +448,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     // Stairs: handrails down both sides.
     if (t.highway === 'steps' && el.type === 'way') {
       const pts = local(el);
-      if (pts.length < 2 || !pts.every(inside) || pts.some((p) => inPark(p.x, p.z))) continue;
+      if (!openStairs(t) || pts.length < 2 || pts.slice(1).some((p, i) => roadAt({ x: (p.x + pts[i].x) / 2, z: (p.z + pts[i].z) / 2 }, -1, -0.3) >= 0) || !pts.every(inside) || pts.some((p) => inPark(p.x, p.z))) continue;
       const hw = Math.min(4, (parseFloat(t.width) || 2.4) / 2) + 0.1;
       for (const side of [-1, 1]) {
         if (count.rail >= LIMITS.rail) break;

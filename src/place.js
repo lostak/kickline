@@ -15,10 +15,12 @@ import { loadPhoto, photoMeta } from './bakedphoto.js';
 import { loadBaked, within } from './baked.js';
 import { housesMissing, roomFor } from './footprints.js';
 import { MORE, isMore, moreHouses } from './morehouses.js';
+import { backHere } from './backstreets.js';
+import { GRADE, levelStreets } from './streetgrade.js';
 import { buildStreets, realHalfWidth, roadHalfWidth, SIDEWALK_W } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { buildBridges, bridgeKind } from './bridges.js';
-import { railLines } from './rails.js';
+import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
 import { footpaths } from './paths.js';
@@ -95,6 +97,16 @@ export function overAny(polys, cell = 16) {
 
 const BLEND = 12;                     // m: over this much ground the flat park runs into the real slope around it
 
+// The streets and railways that lie on the land itself, not on a bridge or in a tunnel, as streetgrade.js asks for them
+function waysOnLand(around, local, region) {
+  const out = [];
+  for (const el of around) {
+    const t = el.type === 'way' && el.tags; if (!t || !(t.highway || t.railway) || (t.bridge || 'no') !== 'no' || (t.tunnel || 'no') !== 'no' || t.area === 'yes' || (t.layer && t.layer !== '0')) continue;
+    const rail = railKind(t) === 'rail', hw = rail ? GRADE.track + ((trackCount(t) - 1) * TRACK_GAP) / 2 : realHalfWidth(t, region), pts = hw ? local(el) : []; if (pts.length > 1) out.push(rail ? { hw, pts, ease: GRADE.train, bed: GRADE.bed } : { hw, pts });
+  }
+  return out;
+}
+
 // Pure assembly step (no network), so it can be tested with fixture data.
 // carve: concrete rivers (world.js wash) dug into it, which its bridges go over
 export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
@@ -133,12 +145,15 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     }
     return Math.sqrt(d);
   };
+  // (streets and railways on a hillside lie level from side to side: streetgrade.js. A hill we made has its streets cut already: terrain.cut)
+  const land = terrain ? (x, z) => terrain.sample(x, z) - level : null, grade = land && !terrain.cut && levelStreets(waysOnLand(around, (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), regionOf(lat, lon)), land, RAD + 20);
+  const lie = grade ? (x, z) => land(x, z) + grade(x, z) : land;
   const base = terrain ? (x, z) => {
-    if (clear(x, z, BLEND)) return terrain.sample(x, z) - level;
+    if (clear(x, z, BLEND)) return lie(x, z);
     if (inPark(x, z)) return 0;
     const t = Math.min(1, edgeDist(x, z) / BLEND);
     const k = t * t * (3 - 2 * t);
-    return (terrain.sample(x, z) - level) * k;
+    return lie(x, z) * k;
   } : null;
 
   // LiDAR: does it show real shapes (bowls, banks, quarters) inside the footprint?
@@ -212,7 +227,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
-  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon) });
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon), back: ways.length ? null : backHere(lat, lon) });
   extra.push(...streets.features); const verge = !ways.length && lawnsAt(lat, lon) ? dryAt(lat, lon) : null;
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
@@ -253,12 +268,12 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   const cars = parkedCars(streets.roads, js, {
-    left: drivesLeft(lat, lon), mix: mixAt(lat, lon),
+    left: drivesLeft(lat, lon), mix: mixAt(lat, lon), climate,
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
   cars.push(...parked.map((c) => carHere(c.x, c.z, c.dx, c.dz, c.roll, mixAt(lat, lon))));      // (in the lots of a made town)
-  const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, 'car')])); extra.push(...solidCar.values());
+  const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, c.row ? 'scooters' : 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));
   stands(furniture.hydrants); stands(furniture.bins);

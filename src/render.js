@@ -10,7 +10,11 @@ import { mixNow, pictureOf, tier } from './graphics.js';
 import { SQUARES, bankMesh, hasBank } from './shorebank.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
+import { BACK } from './backstreets.js';
 import { BikeView } from './bikeview.js';
+import { SCOOTER, MOPED } from './scooters.js';
+import { astride } from './moped.js';
+import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -59,7 +63,7 @@ import { realSky } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
 import { builtIn } from './region.js';
-import { WINDOW_BARS, buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { CUT, MAT, WINDOW_BARS, buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -105,7 +109,10 @@ import { netMesh } from './netting.js';
 import { SKIN_GLSL, skinTexture } from './leafskin.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
 import { bladeGeometry, bladeMaterial } from './bladeview.js';
-import { newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { belts, headsOf, trimOf } from './stonefronts.js';
+import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
+import { PADS } from './region.js';
+import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -997,7 +1004,7 @@ export class Scene3D {
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
-    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1581,23 +1588,27 @@ export class Scene3D {
         for (const q of b.lamps || []) pushSlab(O, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, d]) => ({ x: q.x + q.tx * s * 0.6 - q.tz * d * 0.13, z: q.z + q.tz * s * 0.6 + q.tx * d * 0.13 })), low - 0.03, [2.95, 2.88, 2.7], true); continue;
       }
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
-      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
+      const stair = up || b.far ? -1 : stepWall(b, look, ring, geo.climate, { street, blank: wall });      // (its gable is on the street, whatever its neighbors)
+      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, stair >= 0 ? ring.map((_, i) => i === stair) : alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
       const bows = up ? [] : orielsOf(plan, look, b, { climate: geo.climate, roof, eave: slope ? ORIEL.under : 0, steep, ground: land }); b.oriels = bows.length ? bows : null;
       const parts = up || bows.length ? [] : sectionsOf(plan, look, b, { climate: geo.climate, roof, para, flat: !slope && !steep, ground: land }); b.sections = parts.length ? parts : null;
-      if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink }, b.id); sectionTrim(T, parts, ink, roof); }
+      if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink, cut: CUT.fine * (ink.mat === MAT.stone) }, b.id); sectionTrim(T, parts, ink, roof); }
       // (before the wall behind them, which is then not painted where they hide it)
-      if (bows.length) { const d = dressOf(look, b.id), own = d ? { ...look, mat: d.mat, col: { r: d.col[0], g: d.col[1], b: d.col[2] } } : look; pushPlan(W, orielWalls(bows), own, b.id); orielTrim(T, bows, own); }
-      if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, unsunk(plan.quads.filter((q) => !q.paint), land), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
-      else if (look.white) { const low = plan.quads.filter((q) => q.white); pushPlan(W, unsunk(plan.quads.filter((q) => !q.white), land), look, b.id); if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...look.white }, b.id); whiteBand(T, plan, look, gy); } }
-      else pushPlan(W, unsunk(plan.quads, land), look, b.id);
-      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      if (bows.length) { const d = dressOf(look, b.id), own = d ? { ...look, cut: CUT.fine * (d.mat === MAT.stone), mat: d.mat, col: { r: d.col[0], g: d.col[1], b: d.col[2] } } : { ...look, cut: CUT.fine * (look.cut === CUT.fine) }; pushPlan(W, orielWalls(bows), own, b.id); orielTrim(T, bows, own); }
+      const low = plan.quads.filter((q) => q.white), foot = look.white || (look.front && look.front.base), bare = b.mural ? plan.quads.filter((q) => q.paint) : [];      // (low: a ground floor of its own; bare: the wall with a painting)
+      pushPlan(W, unsunk(low.length || bare.length ? plan.quads.filter((q) => !q.white && !q.paint) : plan.quads, land), look, b.id);
+      if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...foot }, b.id); if (look.white) whiteBand(T, plan, look, gy); }
+      if (b.mural) { pushPlan(W, bare, { ...look, cut: 0, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
+      if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); }      // (before its cornice: they are nearer, and there is a limit)
+      const steps = slope && stair >= 0 ? slope.gables.find((g) => Math.hypot(g.a.x - ring[stair].x, g.a.z - ring[stair].z) < 0.01) : null; if (steps) { drawBack(slope.tris, steps); pushPlan(W, stepWalls(steps, b.id).map((q) => ({ ...q, row: look.row })), look, b.id); stepTrim(T, steps, [look.col.r, look.col.g, look.col.b], b.id); }
+      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: steps ? (p, q) => (p === steps.a && q === steps.c) || (alone && wall(p, q)) : alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
       const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
         pushRoofTris(roofs, slope.tris, uvOf, col, covered(layOf(ring), steep ? 'slate' : cover.kind));
-        for (const g of slope.gables) pushGable(W, g, look, b.id);
+        for (const g of slope.gables) if (g !== steps) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else if (!b.ridden) {
         // (in under the parapet, not out to the face of the wall: there its rim shaded the wall in a dotted line)
@@ -1608,6 +1619,7 @@ export class Scene3D {
       if (b.far) continue;
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
+      if (look.front && !up) { belts(T, plan, look, b, { ground: gy, lowest: land, skip: hasBands(plan, look, b, geo.climate) }); }
       shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b);
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }) : [];
       for (const q of blades) { drawBlades(signs[meshOf(q)], [q]); this.signs.push({ kind: q.kind, x: q.x, z: q.z, y0: q.y0, y1: q.y1, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz }); }
@@ -2017,7 +2029,7 @@ export class Scene3D {
   // Moving traffic (drive.js, trafficview.js), added once the park is up. null takes it away.
   setTraffic(max) {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
-    this.bikes = null; this.riding = [];
+    this.bikes = this.scooters = null; this.riding = [];
     if (!max) return;
     this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); lampAll(this.traffic.root);
     this.L.add(this.traffic.root); this.carsDue = true;
@@ -2036,7 +2048,7 @@ export class Scene3D {
   // Dark under the parked cars too, like the moving ones: without it they stood a hand's breadth over the street
   shadeCars() {
     const quads = [[], [], [], []], flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shade = underCar(), m = new THREE.Matrix4(), k = new THREE.Vector3(), at = new THREE.Vector3();
-    for (const c of this.carList) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
+    for (const c of this.carList.concat(this.scootList || [])) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     for (const list of quads) {
       if (!list.length) continue; const U = new THREE.InstancedMesh(flat, shade, list.length);
       list.forEach((c, i) => { at.setFromMatrixPosition(c.m); U.setMatrixAt(i, m.copy(c.m).scale(k.set(UNDER.wid, 1 / c.h, UNDER.len)).setPosition(at.x, at.y + LIFT + UNDER.up, at.z)); });
@@ -2047,7 +2059,7 @@ export class Scene3D {
   setPeople(max) {
     if (this.people) { this.L.remove(this.people.root); this.people = null; }
     if (!max) return;
-    this.people = new PeopleView({ max: max + RIDES.most, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
+    this.people = new PeopleView({ max: max + RIDES.most + MOPED.most, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
@@ -2061,8 +2073,10 @@ export class Scene3D {
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
     const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
-    if (!this.bikes) { if (!cars.length || !cars[cars.length - 1].bike) return; const v = this.bikes = new BikeView({ fine: tier(this.settings, 'street') !== 'low' }); lampAll(v.mesh); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); }
-    const P = this.realPlace, on = mounted(cars, dt, !!P && drivesLeft(P.lat, P.lon)); this.riding = this.bikes.ready ? on : []; this.bikes.update(on, night, this.camera.position);
+    // (each kind is made when the first of them drives here)
+    const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
+    if (this.bikes || (cars.length && cars[cars.length - 1].bike)) { if (!this.bikes) this.bikes = made(new BikeView({ fine })); const on = mounted(cars, dt, left); this.bikes.update(on, night, this.camera.position); if (this.bikes.ready) this.riding = on; }
+    if (this.scooters || cars.some((c) => c.moped)) { if (!this.scooters) this.scooters = made(new ScooterView({ fine })); const on = astride(cars, dt, left); this.scooters.update(on, night, this.camera.position); if (this.scooters.ready) this.riding = this.riding.concat(on); }
   }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
@@ -2085,9 +2099,16 @@ export class Scene3D {
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
   // instanced in four quadrant groups; the picture draws only those in it (inview.js).
   buildCars(geo) {
-    const C = (geo.cars || []).concat((geo.out && geo.out.cars) || [], (geo.out && geo.out.parked) || []);
+    const all = (geo.cars || []).concat((geo.out && geo.out.cars) || [], (geo.out && geo.out.parked) || []), C = all.filter((c) => !c.row), w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
+    // motor scooters in rows (scooters.js)
+    const S = all.flatMap((c) => c.row || []), under = []; if (S.length) {
+      const M = scooterMaterial(), m = new THREE.Matrix4(), col = new THREE.Color(); for (const box of [false, true]) {
+        const list = S.filter((q) => q.box === box); if (!list.length) continue; const o = new THREE.InstancedMesh(scooterGeometry(!low, box), M, list.length);
+        list.forEach((q, i) => { const T = carStand({ ...q, len: SCOOTER.len, wid: 0.5 }, (x, z) => w.height(x, z, true)); o.setMatrixAt(i, scooterAt(m, q, T.y, T.up)); o.setColorAt(i, col.setStyle(q.colour)); under.push({ x: q.x, z: q.z, h: 1, m: scooterAt(new THREE.Matrix4(), { ...q, lean: 0 }, T.y, T.up).scale(new THREE.Vector3(0.44, 1, 1.5)) }); });
+        o.computeBoundingSphere(); o.castShadow = !low; o.receiveShadow = true; o.name = 'parkedCars'; o.userData.stiff = true; this.L.add(o);
+      }
+    }
     if (!C.length) return;
-    const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
@@ -2105,7 +2126,7 @@ export class Scene3D {
       B.castShadow = D.castShadow = !low; B.receiveShadow = true; B.name = D.name = 'parkedCars'; B.userData.stiff = D.userData.stiff = true;
       this.L.add(B, D);
     }
-    this.carList = near; this.carsDue = true;
+    this.carList = near; this.scootList = under; this.carsDue = true;
   }
 
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
@@ -2329,8 +2350,8 @@ export class Scene3D {
         const gl = gutter ? inCurb(gutter.left, along) : -99, gr = gutter ? inCurb(gutter.right, along) : -99;
         for (const sd of ACROSS) {
           gut.push(rd.hw + 100 * kind, gl, gr);
-          const x = p.x + nrm[i][0] * rd.hw * sd, z = p.z + nrm[i][1] * rd.hw * sd;
-          pos.push(x, yb(x, z) + lift, z); uv.push(sd * rd.hw, along);
+          const o = (rd.back ? rd.hw + BACK.strip : rd.hw) * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
+          pos.push(x, yb(x, z) + lift, z); uv.push(o, along);
         }
       });
       const corner = (k) => [pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], uv[k * 2], uv[k * 2 + 1], gut[k * 3], gut[k * 3 + 1], gut[k * 3 + 2]];
@@ -2348,6 +2369,7 @@ export class Scene3D {
       const t = rd.tags || {}, lanes = parseInt(t.lanes, 10) || 0, oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
       const major = /^(trunk|primary|secondary|tertiary)$/.test(t.highway) || lanes >= 2, side = kerbs(t, rd.hw, geo.left), bikes = side.lanes;
       if (painted(kind)) paintBikes(geo, rd, line, nrm, side, { js, clear, yb, mk }); if (painted(kind)) paintBuses(geo, line, nrm, side, { js, clear, yb, mk });
+      if (rd.back && rd.back.lined && painted(kind)) for (const s of [-1, 1]) ribbonLine(mk.white, line, nrm, s * (rd.hw - BACK.line[0]), BACK.line[1], 0, yb, clear);
       if (!major || rd.hw < 3 || !painted(kind)) continue;
       if (!oneway) {
         const c = US ? 'yellow' : 'white';
@@ -2661,7 +2683,7 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!geo.streets || !geo.streets.length) return;
     const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
-    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {

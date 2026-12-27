@@ -1,5 +1,7 @@
 // The kinds of car in the streets, and which are common where. Pure: no drawing. How each is drawn is in carview.js and
 // render.js carGeometry, which tell them apart by their height for their width alone, so nothing else has to be passed on.
+import { RIDDEN, SHARES } from './scooters.js';
+
 export const KINDS = {
   sedan: { h: 1.45, lamp: [0.7, 0.735] },          // h: metres high; lamp: how high its lamps are, front and back, m
   taxi: { h: 1.5, lamp: [0.72, 0.76] },            // a sedan with a sign on its roof
@@ -22,8 +24,9 @@ const NAMES = Object.keys(MIX);
 // New York's cabs are yellow by law; anywhere else on a real map we don't know, so there are none
 export const mixAt = (lat, lon) => (lat > 40.49 && lat < 40.92 && lon > -74.05 && lon < -73.7 ? 'cab' : lat > 14 && lon > -170 && lon < -50 ? 'na' : 'world');
 // Everybody in a session works out a moving car's looks from one shared seed, so the seed says which mix it is as well
-export const seedFor = (mix, r) => ((Math.floor(r * 0x3fffffff) << 2) | NAMES.indexOf(mix)) >>> 0;
-export const mixOf = (seed) => NAMES[(seed >>> 0) & 3] || 'na';
+// (3: the world's mix, with scooters among them; the two bits above say how many, scooters.js)
+export const seedFor = (mix, r, climate = '') => { const k = Math.floor(r * 0x3fffffff), on = mix === 'world' && climate in RIDDEN; return (on ? ((k >>> 2) << 4) | (RIDDEN[climate] << 2) | 3 : (k << 2) | NAMES.indexOf(mix)) >>> 0; };
+export const mixOf = (seed) => NAMES[(seed >>> 0) & 3] || 'world', mopedsOf = (seed) => (((seed >>> 0) & 3) === 3 ? SHARES[(seed >>> 2) & 3] : 0);
 
 export const PAINT = ['#e9e9e6', '#1d1f22', '#9aa0a6', '#5c6167', '#2b3a55', '#8e1c1c', '#c9c2b0', '#ffffff', '#3e4a3d', '#2d2f33'], CAB = '#f0ab12';
 const WORK = ['#f1f1ee', '#f1f1ee', '#ffffff', '#e9e9e6', '#f1f1ee', '#9aa0a6', '#2b3a55', '#ffffff', '#1d1f22', '#8e1c1c'];      // vans are mostly white

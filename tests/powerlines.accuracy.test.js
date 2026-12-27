@@ -2,7 +2,7 @@
 // houses and high enough over the street.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { powerLines, POLE, WIRES, sagOf, hang, perchRows, PERCH } from '../src/powerlines.js';
+import { EVERY, powerLines, POLE, WIRES, sagOf, hang, perchRows, PERCH } from '../src/powerlines.js';
 import { wiresOf, wireGeometry, poleShape, ROOM } from '../src/powerview.js';
 import { streetLamps, junctions } from '../src/streetscape.js';
 import { newTrim } from '../src/trim.js';
@@ -23,6 +23,14 @@ test('every pole is a lamp that stands there anyway, on a side street with house
   for (const p of W.poles) { const l = T.lamps[p.i]; assert.deepEqual([p.x, p.z, p.ax, p.az], [l.x, l.z, l.ax, l.az]); }
   const cans = W.poles.filter((p) => p.can).length; assert.ok(cans > 1 && cans < W.poles.length / 2, String(cans)); assert.deepEqual(powerLines(town()), W, 'the same for everybody');
   for (const o of [{ ...T, region: 'world' }, { ...T, climate: 'euro' }, town({ major: true }), town({ h: 24 }), { ...T, buildings: [] }, { ...T, lamps: [] }]) assert.equal(powerLines(o).poles.length, 0);
+});
+
+test('Rio, Addis and Bali have them over their side streets as well, a transformer on as many poles as the table says', () => {
+  for (const climate of ['tropic', 'africa', 'isles']) {
+    const Q = powerLines({ ...town({ h: 12 }), climate, region: 'world' }); assert.ok(Q.poles.length > T.lamps.length * 0.8 && Q.spans.length > Q.poles.length * 0.7 && Q.poles.every((p) => p.stone), climate);
+    const cans = Q.poles.filter((p) => p.can).length / Q.poles.length; assert.ok(Math.abs(cans - EVERY[climate]) < 0.12, `${climate}: ${cans}`); assert.equal(powerLines({ ...town({ major: true }), climate, region: 'world' }).poles.length, 0);
+  }
+  for (const climate of ['med', 'luso', 'paris', 'nordic', 'london']) assert.equal(powerLines({ ...town(), climate, region: 'world' }).poles.length, 0, climate);
 });
 
 test('Japan and Korea hang them along any side street, between blocks of flats too, on concrete poles; not on the main road', () => {
