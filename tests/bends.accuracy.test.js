@@ -2,7 +2,7 @@
 // turns a corner in a made town turns it in a round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStreets, SIDEWALK_W, CURB_H, roadHalfWidth, evenWidths, EVEN } from '../src/streets.js';
+import { buildStreets, SIDEWALK_W, CURB_H, roadHalfWidth, evenWidths, EVEN, realHalfWidth, widen } from '../src/streets.js';
 import { bendStreets, BEND, townPlan, buildNew } from '../src/newtown.js';
 import { makeFrame } from '../src/geo.js';
 import { World } from '../src/world.js';
@@ -51,4 +51,26 @@ test('a street keeps its curbs where the map cuts it: one width from crossing to
   for (const b of [way('A', [[50, 0], [50, 60]], 6), way('B', [[50, 0], [90, 0]], 6), way('A', [[50, 0], [90, 0]], 6, { oneway: 'yes' })]) assert.deepEqual(evenWidths([way('A', [[0, 0], [50, 0]], 4), b]), [4, 6]);
   // another street ending there makes it a crossing
   assert.deepEqual(evenWidths([way('A', [[0, 0], [50, 0]], 4), way('A', [[50, 0], [90, 0]], 6), way('C', [[50, 0], [50, 40]], 3)]), [4, 6, 3]);
+});
+
+test('streets are as wide as the ones measured: lanes and parked cars, in North America also where the map says nothing of parking', () => {
+  const w = (t, region = 'na') => +(2 * realHalfWidth(t, region)).toFixed(2);
+  // (measured from sidewalk to sidewalk, Dec 27 2026: 16 m between those of a two-way residential street, 20 at a tertiary, 22 at a secondary road; with ours it is these and 2.2 m, and strips of grass)
+  assert.equal(w({ highway: 'residential' }), 10); assert.equal(w({ highway: 'residential', oneway: 'yes' }), 8.6); assert.equal(w({ highway: 'tertiary', lanes: '2' }), 10.8); assert.equal(w({ highway: 'secondary', lanes: '3' }), 14); assert.equal(w({ highway: 'secondary', lanes: '4' }), 15); assert.equal(w({ highway: 'secondary', lanes: '5' }), 16);
+  // what the map says of parking counts, both ways of writing it, a side at a time
+  assert.equal(w({ highway: 'residential', 'parking:both': 'no' }), 7); assert.equal(w({ highway: 'residential', 'parking:lane:both': 'no_parking' }), 7); assert.equal(w({ highway: 'residential', 'parking:left': 'no', 'parking:right': 'lane' }), 7.8); assert.equal(w({ highway: 'tertiary', 'parking:both': 'half_on_kerb' }), 9);
+  // elsewhere only that: old towns keep their lanes
+  assert.equal(w({ highway: 'residential' }, 'world'), 7); assert.equal(w({ highway: 'residential', 'parking:both': 'lane' }, 'world'), 10); assert.equal(w({ highway: 'living_street', 'parking:both': 'lane' }, 'world'), 5.5);
+  // a width on the map is the width, and a made town is as wide as its plan
+  for (const t of [{ highway: 'residential', width: '6' }, { highway: 'motorway' }, { highway: 'trunk', lanes: '3' }]) assert.equal(realHalfWidth(t, 'na'), roadHalfWidth(t)); assert.equal(realHalfWidth({ highway: 'residential' }, null), 3.5);
+});
+
+test('a street is only as wide as there is room for it and its sidewalks: not into houses, nor over a median or the street beside it, and never narrower than it was', () => {
+  const road = (z, hw = 3.5) => ({ pts: [{ x: -60, z }, { x: 60, z }], hw }), at = (d) => (x, z) => Math.abs(z) > d, free = () => false, go = (R, want, taken) => { widen(R, want, taken); return R.map((r) => r.hw); };
+  assert.deepEqual(go([road(0)], [5], free), [5]);
+  for (const d of [4, 6.5, 6.9, 7.2, 8]) { const [hw] = go([road(0)], [5], at(d)); assert.ok(hw >= 3.5 && hw <= 5); if (d >= 6.5) assert.ok(hw + SIDEWALK_W <= d, `${d}: ${hw}`); assert.ok(Math.abs(hw - Math.max(3.5, Math.min(5, d - SIDEWALK_W - 0.2))) < 0.1, `${d}: ${hw}`); }
+  // the two halves of a street with a strip of green between: 11 m apart, 4 m of it green
+  const two = go([road(0), road(11)], [5, 5], free); assert.ok(11 - two[0] - two[1] >= 1.5 - 1e-9 && two[0] >= 3.5, `${two}`); assert.deepEqual(go([road(0), road(40)], [5, 5], free), [5, 5]);
+  // a street across it is no reason
+  const cross = { pts: [{ x: 0, z: -60 }, { x: 0, z: 60 }], hw: 3.5 }; assert.deepEqual(go([road(0), cross], [5, 5], free), [5, 5]);
 });
