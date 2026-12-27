@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as F from '../src/facade.js';
-import { newTrim } from '../src/trim.js';
+import { newTrim, mansardRoof, hangings } from '../src/trim.js';
 import { BUILT } from '../src/region.js';
 import { FRONT, beltsOf, belts, headsOf, trimOf } from '../src/stonefronts.js';
 
@@ -82,4 +82,13 @@ test('a street door is wide and tall, has wall beside it and under the next floo
   assert.ok(n > 80 && wide > n, `${n} ${wide}`);
   // the lamp beside it, the band and the planters are placed from the same numbers as the door
   const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), dress = readFileSync(new URL('../src/dressing.js', import.meta.url), 'utf8'); assert.equal(src.split('min(${f2(GATE.half)}').length, 2); assert.match(dress, /gateSize\(w\.bay, w\.floor\)\.hw \+ GATE\.band/);
+});
+
+test('a wall in two pieces still counts once: every window in a Paris roof is there one time, balconies and air conditioners hang as on a whole wall', () => {
+  let n = 0, hung = 0; for (const climate of ['paris', 'med', 'city']) for (const id of ids.slice(0, 200)) {
+    const { b, look, plan } = made(id, climate); if (!look.front || !look.front.base) continue; const whole = F.planWalls(b, { ...look, front: null }, { street });
+    if (look.mansard) { const A = mansardRoof(newTrim(), plan, look, 15).dormers, W = mansardRoof(newTrim(), whole, look, 15).dormers; assert.deepEqual(A.map((d) => [d.x, d.z]), W.map((d) => [d.x, d.z])); if (A.length) n++; }
+    const h = hangings(plan, look, b, { climate }), w = hangings(whole, look, b, { climate }); for (const k of ['ac', 'balconies', 'escapes']) { const at = (L) => L.map((v) => [v.x, v.y, v.z].map((c) => +c.toFixed(4)).join()).sort(); assert.deepEqual(at(h[k]), at(w[k]), k); hung += h[k].length; }
+  }
+  assert.ok(n > 20 && hung > 500, `${n} ${hung}`);
 });

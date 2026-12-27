@@ -294,7 +294,7 @@ export function mansardRoof(T, plan, look, top) {
   sweep(T, ring, [[0.0, top], [-IN, top + MANSARD]], zinc);
   sweep(T, ring, [[0.0, top - 0.5], [0.08, top - 0.46], [0.12, top - 0.2], [0.42, top - 0.12], [0.42, top + 0.04], [0.0, top + 0.1]], pale);
   for (const q of plan.quads) {
-    if (q.flags & FLAG.blank || q.row !== look.row || (plan.base && q.flags & FLAG.ground)) continue;
+    if (q.white || q.flags & FLAG.blank || q.row !== look.row || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, W = 0.62, H = 1.75, D = (IN * (H + 0.1)) / MANSARD, at = (s, d, y) => [a.x + tx * s + q.nx * d, y, a.z + tz * s + q.nz * d];
     for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) {
       const s = (k + 0.5 - q.u0) * q.bay; if (((k % 2) + 2) % 2 || s < W + IN + 0.1 || s > l - W - IN - 0.1 || dormers.length >= 16) continue;
@@ -345,7 +345,8 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
   for (const q of plan.quads) {
     if (q.flags & FLAG.blank || q.row !== look.row || behindWorks(b, q) || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
     const { a, c } = q, l = Math.hypot(c.x - a.x, c.z - a.z), tx = (c.x - a.x) / l, tz = (c.z - a.z) / l, yaw = Math.atan2(q.nx, q.nz), o = opening(q.row, q.bay, F);
-    const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw && !(b.oriels || b.sections || NONE).some((w) => w.q === q && Math.abs(w.m - s) < w.half + (b.sections ? 1.25 : 0.4))) spots.push([k, s]); }
+    // (a wall with a ground floor of its own is two pieces, one over the other: what stands out from the upper one is in the way all the same)
+    const spots = []; for (let k = Math.ceil(q.u0 - 0.5 - 1e-6); k + 0.5 <= q.u1 + 1e-6; k++) { const s = (k + 0.5 - q.u0) * q.bay; if (s > o.hw && s < l - o.hw && !(b.oriels || b.sections || NONE).some((w) => (w.q === q || (w.q.a === q.a && w.q.c === q.c)) && Math.abs(w.m - s) < w.half + (b.sections ? 1.25 : 0.4))) spots.push([k, s]); }
     const at = (s, f, y) => ({ x: a.x + tx * s, y: y0 + f * F + y, z: a.z + tz * s, yaw });
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
