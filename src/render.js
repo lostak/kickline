@@ -68,10 +68,11 @@ import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { lampsOfArches } from './archways.js';
 import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
-import { shareSky } from './skyfog.js';
+import { shareSky, filmed, HAZE } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
-import { skyProbe, withPlain } from './skyprobe.js';
+import { TOPS, layTops } from './suntops.js';
+import { skyProbe, withPlain, paintedShade } from './skyprobe.js';
 import { SkyNine } from './skynine.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
@@ -114,7 +115,7 @@ import { RIM_OUT, FORM_GLSL, Leaves, NEAR_U, SWAP, BUSH, BUSH_U, broadHull, smal
 import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
-import { NearCars, NEAR as CAR_NEAR, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
+import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
@@ -196,12 +197,11 @@ const NOISE_GLSL = NOISE2 + GRIT + `
 float kFine(float d, float h, float w) { return clamp((h - d) / w + 0.5, 0.0, min(1.0, 2.0 * h / w)); }
 vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
-  float m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + kN(p * 0.13) * 0.15;
-  vec2 px = fwidth(p) + 0.0005;
-  vec2 sp = kGrain(p * 55.0);
+  float wide = kN(p * 0.09 + 3.1), m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + (1.0 - wide) * 0.15;      // (the widest shades and the stains are one read)
+  vec2 px = fwidth(p) + 0.0005; float few = kFew(55.0, sqrt(px.x * px.y));
   vec3 c = base * (0.86 + 0.22 * m);
-  c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * kFew(55.0, sqrt(px.x * px.y));
-  float st = smoothstep(0.55, 0.85, kN(p * 0.09 + 3.1)); c *= 1.0 - st * 0.10;
+  if (few > 0.0) { vec2 sp = kGrain(p * 55.0); c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * few; }      // (a few steps away there is none of it to see)
+  c *= 1.0 - smoothstep(0.55, 0.85, wide) * 0.10;
   vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
   float j = abs(wn.y) > 0.6 ? max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03)) : 0.0;
   return c * (1.0 - j * 0.35);
@@ -253,7 +253,7 @@ export function lieUnder(at, x, z, e = 0.35) {
 }
 
 // 1 while real shadow maps are off (Low): the baked sun shadows stand in for them
-const BAKED_SUN = { value: 0 };
+const BAKED_SUN = { value: new THREE.Vector3(1, 1, 1) }, UP_LIGHT = [0, 0, 0], SUN_LIGHT = [0, 0, 0], SHADED = [1, 1, 1];      // what a painted shadow leaves of each color (skyprobe.js paintedShade); 1: there are real ones
 const aoUniforms = (ao) => ao.u || (ao.u = { uKAO: { value: ao.tex }, uKAOr: { value: new THREE.Vector3(ao.half, 1 / (ao.half * 2), 1) } });
 let noShade = null;      // (nothing in the way of the light, anywhere)
 const openGround = (half) => { if (!noShade) { noShade = new THREE.DataTexture(new Uint8Array([255, 255]), 1, 1, THREE.RGFormat); noShade.needsUpdate = true; } return { u: { uKAO: { value: noShade }, uKAOr: { value: new THREE.Vector3(half, 1 / (half * 2), 0) } } }; };
@@ -264,17 +264,19 @@ function withAO(mat, ao, flat = false) {
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
     Object.assign(sh.uniforms, aoUniforms(ao));
-    sh.uniforms.uKSun = BAKED_SUN;
+    sh.uniforms.uKSun = BAKED_SUN; if (!flat) sh.uniforms.uTopsTo = TOPS.to;      // (a side that stands up in the ground's shade gets no sun; one that faces away from it has none as it is)
     if (flat) { if (!sh.vertexShader.includes('varying vec3 vWp;')) { sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;'); sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader; } }
     else if (!sh.vertexShader.includes('varying vec3 vWp;')) {
       sh.vertexShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader;
     }
-    sh.fragmentShader = 'uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform float uKSun;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = `uniform sampler2D uKAO;\nuniform vec3 uKAOr;\nuniform vec3 uKSun;\nfloat kSunny = 1.0;${flat ? '' : '\nuniform vec3 uTopsTo; float kStands = 1.0;'}\n` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 kl = texture2D(uKAO, (vWp.xz + uKAOr.x) * uKAOr.y).rg;
-  float up = uKAOr.z${flat ? '' : ' * smoothstep(0.15, 0.6, abs(vWn.y))'};
+  float up = uKAOr.z${flat ? '' : ' * smoothstep(0.15, 0.6, abs(vWn.y)), side = dot(vWn, uTopsTo) > 0.0 ? uKAOr.z - up : 0.0; kStands = 1.0 - (1.0 - kl.g) * side'};
   diffuseColor.rgb *= mix(1.0, kl.r, up);
-  diffuseColor.rgb *= mix(1.0, mix(0.55, 1.0, kl.g), uKSun * up); }`);
+  diffuseColor.rgb *= mix(vec3(1.0), uKSun, (1.0 - kl.g) * up); kSunny = mix(1.0, kl.g, up${flat ? '' : ' + side'}); }`)
+      // (and no low sun glancing off a street that lies in the shade)
+      .replace('#include <lights_fragment_end>', `#ifndef USE_SHADOWMAP\n  reflectedLight.directSpecular *= kSunny;${flat ? '' : ' reflectedLight.directDiffuse *= kStands;'}\n#endif\n#include <lights_fragment_end>`);
   };
   const key = mat.customProgramCacheKey.bind(mat), tag = (flat ? 'kaof|' : 'kao|') + (prev ? prev.toString() : '') + '|' + JSON.stringify(mat.userData.kBase || null);
   mat.customProgramCacheKey = () => key() + tag;
@@ -690,7 +692,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
         ${stone ? 'float kind = floor(vGut.x * 0.01 + 0.0005), hw = vGut.x - kind * 100.0; if (kind > 0.5) c = kRoadway(kind, vRd, p); else {' : '{'}
           float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
           c = vec3(0.235, 0.235, 0.245) * (0.82 + 0.3 * m);
-          vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * kFew(70.0, kWide(p));
+          float few = kFew(70.0, kWide(p)); if (few > 0.0) { vec2 gr = kGrain(p * 70.0); c += (step(0.88, gr.x) * 0.065 - step(gr.x, 0.06) * 0.05) * gr.y * few; }
           float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
           float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         }
@@ -720,7 +722,7 @@ export const FOLIAGE_TIME = { value: 0 };
 // Sky light on leaves: with reflections of the sky on, everything else gets part of its light from those instead
 export const SKY_K = { value: 1 };
 // (and the sun behind a crown comes through it, green and gold: most at its rim, sss.js)
-const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.95)', tint: 'vec3(1.35, 1.35, 0.45)', dense: '0.75', radius: '1.5' }), THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'));
+const FOLIAGE_LIGHTS = afterSun(lightThrough({ thin: '(vFol.z < -0.5 ? 0.0 : 0.95)', tint: 'vec3(1.35, 1.35, 0.45)', dense: '(uNear.x > 0.0 ? 0.75 : mix(0.3, 0.75, smoothstep(40.0, 90.0, kDist)))', radius: '1.5' }), THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'));
 // Bark (vLeaf: where on the trunk, m). Rough kinds have ridges that run up the trunk, part and join again, with dark furrows between them, `deep` m; pale smooth
 // ones (birch, plane, gum) flake in patches, and a birch has short dark lines round it. Far off, where a furrow is less than a pixel, it is as dark as all of them together.
 export const BARK = { deep: 0.012, even: 0.62, pale: [0.17, 0.25], birch: 1.09 };
@@ -791,7 +793,7 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
         #endif
         vRim = dot(normalize(normalMatrix * kSkin), normalize(-mvPosition.xyz));`);
     sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying vec3 vCrown;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
-      .replace('#include <common>', '#include <common>\nuniform float uSkyK;\n' + NOISE3 + SKIN_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uSkyK; uniform vec2 uNear;\n' + NOISE3 + SKIN_GLSL)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
@@ -957,7 +959,7 @@ export class Scene3D {
     const shadows = P.shadows && !st.noShadows, envOff = !P.reflect || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
     this.prCap = pr;
     this.renderer.shadowMap.enabled = shadows;
-    BAKED_SUN.value = shadows ? 0 : 1;
+    this.paintShade();
     if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
     this.fitPost(); this.expose(this.light || 1.05);
     this.sun.castShadow = shadows;
@@ -1019,7 +1021,7 @@ export class Scene3D {
       this.buildEdge();
       if (level.made) this.buildView(level);
     } else {
-      this.blocks = level.blocks || cityBlocks(level.world);
+      this.blocks = level.blocks || cityBlocks(level.world); this.crowned = [];
       this.ao = this.cityAO(level.world);
       this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null;
       this.buildGround();
@@ -1233,6 +1235,11 @@ export class Scene3D {
       this.prepared = { ok, ms: performance.now() - t0, programs: (this.renderer.info.programs || []).length };
       return ok;
     });
+  }
+  // the color of Low's painted shadows, by the light there is now
+  paintShade() {
+    if (this.renderer.shadowMap.enabled || !this.hemi || !this.sun || !this.sunOffset) { BAKED_SUN.value.set(1, 1, 1); return; } const h = this.hemi, s = this.sun, high = Math.max(0, this.sunOffset.y / this.sunOffset.length());
+    h.color.toArray(UP_LIGHT); s.color.toArray(SUN_LIGHT); for (let k = 0; k < 3; k++) { UP_LIGHT[k] *= h.intensity; SUN_LIGHT[k] *= s.intensity * high; } BAKED_SUN.value.fromArray(paintedShade(UP_LIGHT, SUN_LIGHT, SHADED));
   }
   bakeDue() { if (this.envDue) { this.envDue = false; this.bakeEnvironmentNow(); } }
   // what Low has in place of that picture and of the soft lights: a few numbers a color (skyprobe.js)
@@ -1797,7 +1804,7 @@ export class Scene3D {
       if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
       if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
       const e = { t, h, kind, habit, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
-      groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh });
+      groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh, thin: kind === 'palm' ? 0.3 : 0 });
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), top = new THREE.Vector3();
     const lean = ({ t, h, S }) => { q.identity(); const a = h[1] * Math.PI * 2; if (S.lean) q.setFromAxisAngle(side.set(Math.cos(a), 0, Math.sin(a)), S.lean); return top.set(0, S.stem, 0).applyQuaternion(q); };
@@ -1857,6 +1864,13 @@ export class Scene3D {
     this.shadeWork = null; this.shadeDue = false; const o = r.value || this.shade.out;
     if (!this.shade) { const t = new THREE.DataTexture(o.data, o.n, o.n, THREE.RGFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; this.shade = { out: o, tex: t, of: this.L }; A.u.uKAO.value = t; }
     this.shade.tex.needsUpdate = true;
+  }
+  // How high the shade reaches, for all that stands up (suntops.js): once the ground's shadows are there, and again when the sun has moved
+  shadeWalls() {
+    const at = TOPS.k, A = this._ao, g = this.renderer.shadowMap.enabled || !this.sunOffset ? null : this.isCity ? A && A.world === this.world && A.tex && A.grid : this.shade && this.shade.of === this.L && this.shade.out.grid;
+    if (!g) { at.value = 0; this.topsWork = this.topsOf = null; return; } if (this.topsOf !== g) { at.value = 0; this.topsWork = null; }
+    if (!this.topsWork && (this.topsOf !== g || this.topsSun.angleTo(this.sunOffset) > 0.03)) { this.topsOf = g; this.topsSun = this.sunOffset.clone(); this.topsWork = layTops(g, this.topsSun); }
+    if (this.topsWork) { const end = performance.now() + Math.max(2, this.share() * 0.5); let r; do r = this.topsWork.next(); while (!r.done && performance.now() < end); if (r.done) this.topsWork = null; } else if (at.value < 1) at.value = Math.min(1, at.value + 0.03);
   }
   // (the sun moves on, or there are shadow maps now: Low's painted shadows follow it)
   tendShade() {
@@ -1999,7 +2013,7 @@ export class Scene3D {
   growCars() {
     if (!warmCars()) return; this.carsDue = false; if (this.carList && !this.nearCars) this.shadeCars(); const near = this.carKit().near, reach = CAR_NEAR[tier(this.settings, 'street')];
     if (this.traffic && !this.traffic.close) for (const o of this.traffic.wear({ ...near(MOVING.near), reach })) lampAll(o);
-    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach)); for (const o of [v.body, v.dark]) lampAll(o); }
+    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach, reach < FEW.reach ? FEW : null)); for (const o of [v.body, v.dark]) lampAll(o); }
   }
   // Dark under the parked cars too, like the moving ones: without it they stood a hand's breadth over the street
   shadeCars() {
@@ -2160,7 +2174,7 @@ export class Scene3D {
     const w = this.world; this.ghostP.show(p, lift, ok, w.base ? (x, z) => w.base(x, z) : undefined);
   }
   // a street plaza in a real park (plaza.js)
-  buildPlaza() { const P = this.world.plaza; if (P) for (const p of P) this.L.add(spotMesh(p)); }
+  buildPlaza() { const P = this.world.plaza, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }      // (with what the trees keep off it: it was the one ground without shadows on Low, and without dark corners anywhere)
   raiseTown() {
     const had = this.L.children.length;
     this.townSteps.shift()();
@@ -2451,8 +2465,9 @@ export class Scene3D {
           c += glow * exp(-h * 7.0);
           c = mix(haze, c, smoothstep(0.0, 0.11, vP.y));
           gl_FragColor = vec4(c, 1.);
-          // straight to the screen (Medium, Low) the sky is shown as designed, like the fog it meets; on High the
-          // bloom pass tone-maps both. Without the conversion night skies came out black on phones.
+          // straight to the screen (Low) its tones are mapped here, like those of the haze it meets (skyfog.js FILM); on High the pass
+          // after the picture does both. Without the conversion night skies came out black on phones.
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     }));
@@ -2502,8 +2517,8 @@ export class Scene3D {
   cityAO(world) {
     const sun = (this.sunOffset || new THREE.Vector3(-80, 40, -30)).clone(), sig = `${sun.x},${sun.y},${sun.z}`; if (this._ao && this._ao.world === world) { this._ao.want = { sun, sig }; return this._ao; }
     if (this._ao && this._ao.tex) this._ao.tex.dispose();
-    // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO)
-    const height = withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near); return (this._ao = { world, half: world.size, tex: null, sig, want: { sun, sig }, work: lightRows(world, sun, { height }), ...openGround(world.size) });
+    // the city's buildings shade the streets and parks too (sun) and darken where they meet the ground (AO). Its trees stand by the time this is worked out (buildTrees fills the list)
+    const height = withBuildings(world.bare || ((x, z) => world.height(x, z)), this.blocks.near); return (this._ao = { world, half: world.size, tex: null, sig, want: { sun, sig }, work: lightRows(world, sun, { height, trees: this.crowned }), ...openGround(world.size) });
   }
   // ms: how long it may take now (0: 8 ms, and more where a frame takes long anyway: a very slow phone was at it for a minute). True while there is work left
   lightCity(ms = 0) {
@@ -2924,7 +2939,8 @@ export class Scene3D {
   render() {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
-    if (this.shade && !this.shadeDue) this.tendShade();
+    if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
+    if (this.scene.fog) filmed(this.scene.fog.color, this.renderer.toneMappingExposure, HAZE);
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
     if (this.skyLive) this.updateSky();
     if (this.cranes && this.cranes.length) this.swingCranes();
@@ -2937,6 +2953,7 @@ export class Scene3D {
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    this.paintShade();
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);

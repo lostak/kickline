@@ -34,12 +34,12 @@ test('grit has the contrast that the mean of the grains in a pixel has: all of i
 test('no surface draws fine grit as squares, nor without asking how wide a pixel is', () => {
   let n = 0; for (const f of readdirSync(new URL('../src/', import.meta.url)).filter((q) => q.endsWith('.js'))) { const src = read(f), lines = src.split('\n');
     for (const m of src.matchAll(/kH\(floor\(\w+ \* (\w+)(\.\d+)?\)/g)) assert.ok(+m[1] < 20, `${f}: square grains, ${m[0]}`);
-    for (const [i, line] of lines.entries()) if (f !== 'noise.js' && /kGrain\(|kGrit\(/.test(line)) { n++; assert.match(lines.slice(i, i + 6).join('\n'), /near|fine|fw|kPx|kFew|kWide\(|\bpx\b/, `${f}: ${line.trim().slice(0, 120)}`); } }
+    for (const [i, line] of lines.entries()) if (f !== 'noise.js' && /kGrain\(|kGrit\(/.test(line)) { n++; assert.match(lines.slice(Math.max(0, i - 2), i + 6).join('\n'), /near|fine|fw|kPx|kFew|kWide\(|\bpx\b/, `${f}: ${line.trim().slice(0, 120)}`); } }
   assert.ok(n > 6, `${n} surfaces with grit`); assert.match(render, /NOISE_GLSL = NOISE2 \+ GRIT/); assert.ok(!/smoothstep\(0\.003, 0\.011/.test(render));
 });
 
 test('beside a grain grit leaves the color alone, and on average it makes nothing darker or lighter', () => {
-  const [, mid, back, k] = GRIT.match(/float kGrit\(vec2 p, float n, float w\) \{ vec2 g = kGrain\(p \* n\); return ([\d.]+) \+ \(g\.x - ([\d.]+)\) \* g\.y \* ([\d.]+) \* kFew\(n, w\); \}/) || []; assert.equal(+mid, 0.5); assert.equal(+back, 0.5); assert.ok(+k <= 2);
+  const [, far, mid, back, k] = GRIT.match(/float kGrit\(vec2 p, float n, float w\) \{ float few = kFew\(n, w\); if \(few <= 0\.0\) return ([\d.]+); vec2 g = kGrain\(p \* n\); return ([\d.]+) \+ \(g\.x - ([\d.]+)\) \* g\.y \* ([\d.]+) \* few; \}/) || []; assert.equal(+far, 0.5); assert.equal(+mid, 0.5); assert.equal(+back, 0.5); assert.ok(+k <= 2);
   const px = noisePixels(); let sum = 0; for (let i = 0; i < 65536; i++) sum += px[i * 2] / 255; assert.ok(Math.abs(sum / 65536 - 0.5) < 0.02, `mean shade of the grains ${(sum / 65536).toFixed(3)}`);
 });
 

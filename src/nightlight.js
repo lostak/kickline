@@ -6,6 +6,7 @@
 // one texture read a pixel however many hundred lamps there are, on any quality, and nothing at all by
 // day (the shader skips it while the lamps are off). Ground, curbs, walls, cars, trees and riders all
 // pick up the same pools of light, and lose it above the lamp heads.
+import { withTops } from './suntops.js';
 import { HEADS, HEADS_BODY, HEADS_HEAD } from './headlights.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { ARM } from './dynamo.js';
@@ -151,7 +152,7 @@ export function withLamps(mat) {
   const prev = mat.onBeforeCompile, own = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);
   mat.onBeforeCompile = (sh, r) => {
-    prev.call(mat, sh, r);
+    prev.call(mat, sh, r); withTops(sh);
     sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
     const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
     sh.fragmentShader = HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));

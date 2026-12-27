@@ -64,3 +64,14 @@ test('the soft light from the side is in the same sum: as much on flat ground, m
 test('only the first four numbers are used, and without a picture of the sky the shader sums no more than those', () => {
   const sh = full(evening()); assert.ok(sh.slice(12).every((v) => v === 0)); assert.ok(!ShaderChunk.lights_pars_begin.replace(/#ifdef USE_ENVMAP\n[\s\S]*?#endif/g, '').includes('shCoefficients[ 4 ]')); assert.ok(ShaderChunk.lights_pars_begin.includes('shCoefficients[ 3 ]'));
 });
+
+test('a painted shadow on Low keeps the sky\'s part of the light: blue in the evening, gray at noon, next to nothing under clouds', async () => {
+  const { paintedShade, DEEP, LEFT, DARK } = await import('../src/skyprobe.js'), lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  // the evening as render.js has it (hemi 0xc9cfdc x 1.6, sun 0xffb878 x 3.4 a quarter up). High's own shadow there, measured on the plaza: 0.41, 0.58, 0.75 of the sunny ground
+  const eve = paintedShade([0.934, 0.998, 1.146], [0.863, 0.413, 0.162]); [0.41, 0.58, 0.75].forEach((v, k) => assert.ok(Math.abs(eve[k] - v) < 0.05, `${eve}`)); assert.ok(Math.abs(lum(eve) - DEEP) < 1e-3);
+  const noon = paintedShade([0.9, 0.95, 1], [2.6, 2.5, 2.3]); assert.ok(noon[2] / noon[0] < 1.3 && Math.abs(lum(noon) - DARK) < 1e-6, `${noon}`);
+  // measured at midday beside High, on a pale plaza: a third of the sunny ground's light is left. And it never goes black
+  const day = paintedShade([0.936, 1.118, 1.5], [2.086, 1.835, 1.493]); assert.ok(Math.abs(lum(day) - LEFT * 0.373) < 0.003, `${day}`); assert.ok(Math.abs(lum(paintedShade([0.01, 0.01, 0.01], [3, 3, 3])) - DARK) < 1e-6);
+  const gray = paintedShade([1, 1, 1], [0.05, 0.05, 0.05]); assert.ok(gray.every((v) => v > 0.9 && v <= 1), `${gray}`); let was = 0; for (let s = 2; s >= 0; s -= 0.1) { const v = paintedShade([1, 1, 1], [s, s, s])[1]; assert.ok(v >= was - 1e-9 && v <= 1); was = v; }
+  assert.deepEqual(paintedShade([1, 1, 1], [0, 0, 0]), [1, 1, 1]); assert.deepEqual(paintedShade([0, 0, 0], [0, 0, 0]), [1, 1, 1]);
+});

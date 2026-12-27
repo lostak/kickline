@@ -63,14 +63,14 @@ try {
       const wallW = 2 * dist * Math.tan(Math.PI / 12);          // metres across the 256 px
       return { mean: sum / n, jump: jump / n / 2, winPx: 256 / wallW * 3.2 * 0.5 };
     };
-    // a street of one kind of shop after another: each window shows its own things, from close up only, and Low shows none of them
+    // a street of one kind of shop after another: each window shows its own things, from close up only; Low has clothes, tables and fruit, and boxes for the rest
     const shops = (lite) => {
       F.FACADE_LITE.value = lite; scene.clear(); scene.add(new THREE.AmbientLight(0xffffff, 3)); const S = F.newWalls(), sb = 5.2;
       F.pushPlan(S, [{ a: { x: -sb / 2, z: 0 }, c: { x: sb / 2, z: 0 }, y0: 0, y1: F.SHOP_H, u0: 0, u1: 1, v0: 0, v1: 1, nx: 0, nz: 1, row: F.ROW.shop, bay: sb, floor: F.SHOP_H, bays: 1, floors: 1, flags: 0, door: 3 }], { col: new THREE.Color(0.6, 0.6, 0.6), mat: 0 }, 12);
       scene.add(new THREE.Mesh(F.wallGeometry(S), R.facadeMaterial())); F.WINDOW_GLOW.value = 1;
       const look = (stock, dist) => { renderer.render(scene, cam); const t = F.SIGN_STOCK.value; t.image.data.fill(stock); t.needsUpdate = true; cam.position.set(0, 1.7, dist); cam.lookAt(0, 1.7, 0); renderer.render(scene, cam); gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.slice(); };
       const apart = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n / (a.length / 4); };
-      const near = Array.from({ length: 10 }, (_, k) => look(k, 7)), least = Math.min(...near.flatMap((a, i) => near.slice(i + 1).map((b) => apart(a, b)))); return { least, far: apart(look(5, 260), look(6, 260)) };
+      const near = (lite ? [0, 1, 3, 6] : Array.from({ length: 10 }, (_, k) => k)).map((k) => look(k, 7)), least = Math.min(...near.flatMap((a, i) => near.slice(i + 1).map((b) => apart(a, b)))); return { least, far: apart(look(5, 260), look(6, 260)) };
     };
     // glass: the sky in the windows up high, the street's other side in the ones low down, brightest when that side has the sun
     const glass = () => {
@@ -107,7 +107,7 @@ try {
   assert.ok(ratio(out.far) < 0.12, `far facade is an even glow, not a checkerboard (${JSON.stringify(out.far)})`);
   assert.ok(out.far.mean > 2, `far facade still glows (${out.far.mean})`);
   assert.ok(out.far.mean > out.near.mean * 0.6 && out.far.mean < out.near.mean * 1.7, `far glow keeps about the near total (${out.near.mean} vs ${out.far.mean})`);
-  assert.ok(out.shops.least > 0.02, `no two kinds of shop look alike (${out.shops.least})`); assert.equal(out.shops.far, 0, 'nothing of it far away'); assert.equal(out.lite.least, 0, 'Low draws none of it');
+  assert.ok(out.shops.least > 0.02, `no two kinds of shop look alike (${out.shops.least})`); assert.equal(out.shops.far, 0, 'nothing of it far away'); assert.ok(out.lite.least > 0.02, `nor on Low, close by (${out.lite.least})`); assert.equal(out.lite.far, 0, 'far away none there either');
   const g = out.glass; assert.ok(g.high.blue > g.high.red * 5 && g.high.blue > g.low.blue * 1.2, `the top windows show the sky ${JSON.stringify(g)}`); assert.ok(g.low.red > g.high.red * 2.2, `the low ones the walls across the street ${JSON.stringify(g)}`); assert.ok(g.low.red > g.dull.red * 1.5, `brighter with the sun on them ${JSON.stringify(g)}`);
   assert.ok(g.flash > 0.5 && g.fill < 0.1, `the sun flashes in a window, the light that stands in for the sky's does not ${JSON.stringify(g)}`);
   for (const { h, wall, sky } of out.air.at) wall.forEach((v, i) => assert.ok(Math.abs(v - sky[i]) < 0.012, `in the haze ${h} up: ${wall} for a sky of ${sky}`)); assert.ok(out.air.lit > out.air.dark * 1.8, `lit windows come through: ${out.air.dark} -> ${out.air.lit}`);

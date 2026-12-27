@@ -8,12 +8,16 @@
 import { PLATE_SIZE } from './plates.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { FROM } from './carkinds.js';
+import { skyUniforms } from './skyfog.js';
 
 export const NEAR = { low: 8, medium: 16, high: 26 }, MAX = 28, REPICK = 3;   // m; cars at once; m the camera moves before they are chosen again
 export const LEN = 4.6, WID = 1.82, HIGH = 1.5, WHEEL = { z: 1.426, r: 0.315 };      // metres; HIGH, WHEEL.r: a sedan's
 // which distances each of the two draws: of the parked cars, and of the ones that move
 export const RANGE = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } }, MOVING = { near: { value: new THREE.Vector2(0, 0) }, far: { value: new THREE.Vector2(0, 1e6) } };
 export const handOver = (R, at) => { R.near.value.set(0, at); R.far.value.set(at, 1e6); };
+// On Low the parked cars keep their proper body for longer, as long as they are few: on a street that costs nothing, in a packed parking lot
+// 2 %. So up to FEW.reach metres, or as far as the FEW.cars nearest ones go; within the reach every setting has, all of them.
+export const FEW = { reach: 13, cars: 4 };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const along = (T, z) => { if (z >= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (z >= T[i][0]) { const [a, p] = T[i - 1], [b, q] = T[i]; return p + (q - p) * (a - z) / (a - b); } return T[T.length - 1][1]; };
@@ -182,6 +186,7 @@ function* shape() {
 
 // The same material for near and far cars: it leaves out the ones at the other's distances, and shapes each kind.
 // (kA: an SUV, or for the corners over the roof a taxi; kB: a pickup; kC: a van)
+export const LOW_SHINE = 0.7;      // how much of the sky the paint gives back on Low, beside what High shows
 export const SHINE = 2.6;                                                     // the sky's own light is turned well down for what it falls on; paint and glass show the sky itself
 // A car shines: the whole sky on its roof, hood and glass, then the dark line of the street's walls, then the road
 const SHINES = `#include <lights_fragment_maps>
@@ -197,8 +202,12 @@ const SHINES = `#include <lights_fragment_maps>
           totalEmissiveRadiance += fogColor * vec3(0.40, 0.38, 0.36) * (1.0 - smoothstep(0.1, 0.3, kUp)) * (0.6 + 0.4 * step(kUp, 0.0)) * (0.055 + 0.6 * kEdge);
         #endif
       }
+      #elif defined( USE_FOG )      // (Low has no picture of the sky, but it knows its colors: without them a dark car in the shade was a black hole)
+      { vec3 kR = (vec4(reflect(-normalize(vViewPosition), normal), 0.0) * viewMatrix).xyz; float kEdge = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 5.0), kUp = smoothstep(0.1, 0.3, kR.y), kMuch = 1.0; vec3 kUpon = vec3(0.0);
+        if (kUp > 0.0) kUpon = kSkyAt(kR.y, dot(kR, uSkySunDir)) * (0.08 + 0.6 * kEdge) * kUp * ${LOW_SHINE.toFixed(2)} * kMuch;
+        totalEmissiveRadiance += kUpon + fogColor * vec3(0.40, 0.38, 0.36) * (1.0 - kUp) * (0.6 + 0.4 * step(kR.y, 0.0)) * (0.055 + 0.6 * kEdge); }
       #endif`;
-export function shineOn(sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHINES); }
+export function shineOn(sh) { skyUniforms(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHINES); }
 // a bus's body, and its windows: lit from inside after dark (trafficview.js turns their colour), the street in them by day
 export function busMaterials() {
   const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.38, metalness: 0, side: THREE.DoubleSide }), pane = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
@@ -287,7 +296,7 @@ export function paneOn(sh) {
 vPlate = floor(length(instanceMatrix[0].xyz) * 400.0 + 0.5) + floor(length(instanceMatrix[2].xyz) * 200.0 + 0.5);
 #endif
 if (aPane.z > 2.5) vPane.x += (aPos.z * kA + bPos.z * kB + cPos.z * kC) * 3.68; vec3 transformed = position + aPos`);
-  sh.fragmentShader = 'varying vec3 vPane;\n' + FACE + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);');
+  sh.fragmentShader = 'varying vec3 vPane;\n' + FACE + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);').replace('kMuch = 1.0;', 'kMuch = 1.0 - 0.3 * kGl;');
 }
 export function carMaterial(mat, range, trim = false) {
   mat.onBeforeCompile = (sh) => {
@@ -313,13 +322,14 @@ export function carMaterial(mat, range, trim = false) {
 export const nearCars = (cars, x, z, reach, max = MAX) => { const out = []; for (const o of cars) { const d = Math.hypot(o.x - x, o.z - z); if (d < reach) out.push({ o, d }); } return out.sort((a, b) => a.d - b.d).slice(0, max + 1); };
 export class NearCars {
   // cars: [{ x, z, m: its matrix, colour }]; paint, trim: carMaterial's, for the near range
-  constructor(level, { body, dark, paint, trim }, cars, reach) {
-    this.cars = cars; this.reach = reach; this.at = null; const set = (g, mat) => { const o = new THREE.InstancedMesh(g, mat, MAX); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'nearCars'; o.userData.live = true; level.add(o); return o; };
+  constructor(level, { body, dark, paint, trim }, cars, reach, few = null) {
+    this.cars = cars; this.reach = reach; this.few = few; this.at = null; const set = (g, mat) => { const o = new THREE.InstancedMesh(g, mat, MAX); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'nearCars'; o.userData.live = true; level.add(o); return o; };
     this.body = set(body, paint); this.dark = set(dark, trim); this.body.setColorAt(0, new THREE.Color()); this.c = new THREE.Color();
   }
   update(cam) {
     const p = cam.position; if (this.at && Math.hypot(p.x - this.at.x, p.z - this.at.z) < REPICK) return false; this.at = { x: p.x, z: p.z };
-    const got = nearCars(this.cars, p.x, p.z, this.reach + REPICK), list = got.slice(0, MAX), at = got.length > MAX ? Math.min(this.reach, got[MAX].d - REPICK) : this.reach;
+    const F = this.few, wide = F ? Math.max(F.reach, this.reach) : this.reach, got = nearCars(this.cars, p.x, p.z, wide + REPICK), reach = F && got.length > F.cars ? Math.min(wide, Math.max(this.reach, got[F.cars].d - REPICK)) : wide;
+    const list = got.filter((o, i) => i < MAX && o.d < reach + REPICK), at = got.length > MAX ? Math.min(reach, got[MAX].d - REPICK) : reach;
     handOver(RANGE, at);
     list.forEach(({ o }, i) => { this.body.setMatrixAt(i, o.m); this.dark.setMatrixAt(i, o.m); this.body.setColorAt(i, this.c.setStyle(o.colour)); });
     for (const o of [this.body, this.dark]) { o.count = list.length; o.visible = !!list.length; o.instanceMatrix.needsUpdate = true; } this.body.instanceColor.needsUpdate = true; return true;

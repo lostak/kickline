@@ -67,38 +67,10 @@ function blur(a, n) {
   return o;
 }
 
-function sunShadow(g, sun, { step = 2, reach = 140, shade = 0 } = {}) {
-  const { h, n, cell } = g;
-  const l = Math.hypot(sun.x, sun.y, sun.z) || 1;
-  const sx = sun.x / l, sy = sun.y / l, sz = sun.z / l;
-  const flat = Math.hypot(sx, sz) || 1e-6;
-  const rise = sy / flat;                         // metres up per metre along the ground toward the sun
-  let top = -Infinity; for (let k = 0; k < h.length; k++) if (h[k] > top) top = h[k];
-  const m = Math.ceil(n / step), lo = new Float32Array(m * m);
-  const dx = (sx / flat) / cell, dz = (sz / flat) / cell;    // cells per metre along the ground
-  const ds = cell;                                            // march one cell (in metres) at a time
-  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
-    const ci = Math.min(n - 1, i * step), cj = Math.min(n - 1, j * step);
-    const h0 = h[cj * n + ci] + 0.05;
-    let lit = 1;
-    for (let d = ds; d <= reach; d += ds) {
-      const ray = h0 + d * rise;
-      if (ray > top) break;
-      const ii = Math.round(ci + dx * d), jj = Math.round(cj + dz * d);
-      if (ii < 0 || jj < 0 || ii >= n || jj >= n) break;
-      if (h[jj * n + ii] > ray) { lit = shade; break; }
-    }
-    lo[j * m + i] = lit;
-  }
-  const out = new Float32Array(n * n);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    // bilinear from the coarse grid
-    const fi = Math.min(m - 1.001, i / step), fj = Math.min(m - 1.001, j / step);
-    const i0 = Math.floor(fi), j0 = Math.floor(fj), a = fi - i0, b = fj - j0;
-    const v = lo[j0 * m + i0] * (1 - a) * (1 - b) + lo[j0 * m + i0 + 1] * a * (1 - b) + lo[(j0 + 1) * m + i0] * (1 - a) * b + lo[(j0 + 1) * m + i0 + 1] * a * b;
-    out[j * n + i] = v;
-  }
-  return out;
+// one cell's sun the plain way: walk toward it, as far as anything could still stand in it
+function sunAtCell({ h, n, cell }, top, sun, i, j) {
+  const flat = Math.hypot(sun.x, sun.z), rise = sun.y / flat, dx = sun.x / flat, dz = sun.z / flat, h0 = h[j * n + i] + 0.05;
+  for (let d = cell / 2; h0 + d * rise < top; d += cell / 2) { const a = Math.round(i + dx * d / cell), b = Math.round(j + dz * d / cell); if (a < 0 || b < 0 || a >= n || b >= n) return 1; if ((a !== i || b !== j) && h[b * n + a] > h0 + d * rise) return 0; } return 1;
 }
 
 const same = (a, b, what) => { assert.equal(a.length, b.length); let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 1e-6) n++; assert.equal(n, 0, `${what}: ${n} cells differ`); };
@@ -108,7 +80,17 @@ test('the fast bake gives the same light as the plain one, for the whole city an
   const ao = aoFromGrid(g);
   same(fast.aoFromGrid(g), ao, 'corners');
   same(fast.blur(ao, g.n), blur(ao, g.n), 'blur');
-  for (const sun of [{ x: -80, y: 40, z: -30 }, { x: -30, y: 70, z: 40 }, { x: 60, y: 9, z: 80 }, { x: 0, y: 50, z: 0 }]) same(fast.sunShadow(g, sun), sunShadow(g, sun), `sun ${JSON.stringify(sun)}`);
+  // the sun: the same but for the cells on a shadow\u0027s edge and at the foot of a wall, and as far as the shadows go at sunset
+  let top = -Infinity; for (const v of g.h) top = Math.max(top, v); const n = g.n;
+  for (const sun of [{ x: -80, y: 40, z: -30 }, { x: -30, y: 70, z: 40 }, { x: 60, y: 9, z: 80 }, { x: 72, y: 24, z: -60 }]) {
+    const v = fast.sunShadow(g, sun); let far = 0, dark = 0, seen = 0, off = 0;
+    for (let j = 5; j < n - 5; j += 11) for (let i = 5; i < n - 5; i += 13) {
+      const k = j * n + i, want = sunAtCell(g, top, sun, i, j); seen++; dark += 1 - want; if (v[k] === want) continue; off++;
+      let edge = false; for (let b = -2; b <= 2 && !edge; b++) for (let a = -2; a <= 2 && !edge; a++) edge = sunAtCell(g, top, sun, i + a, j + b) !== want; if (!edge) far++;
+    }
+    assert.ok(dark > seen * 0.02 && far <= seen * 0.0005 && off < seen * 0.045, `sun ${JSON.stringify(sun)}: ${seen} cells, ${dark} in the shade, ${off} not the same, ${far} of them well away from an edge`);
+  }
+  assert.ok(fast.sunShadow(g, { x: 0, y: 50, z: 0 }).every((v) => v === 1), 'straight overhead: no shade');
 });
 
 test('the running maximum matches the plain one at any reach, edges included', () => {

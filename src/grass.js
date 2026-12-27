@@ -121,7 +121,7 @@ uniform sampler2D uTall; uniform vec2 uTallR;
 #ifdef G_PHOTO
 uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;${DAYLIT_GLSL}${SUMMER_GLSL}#endif
 #ifdef G_SHADE
-uniform sampler2D uKAO; uniform vec3 uKAOr; uniform float uKSun;
+uniform sampler2D uKAO; uniform vec3 uKAOr, uKSun;
 #endif
 ${NOISE2}
 ` + v.replace('#include <beginnormal_vertex>', `
@@ -151,6 +151,6 @@ ${NOISE2}
     // dark down between them, light at the tips; some are yellower, a few are straw
     vG = gc * mix(0.62, 1.32, up) * (0.82 + 0.36 * aRoot.w); vG = mix(vG, vG * vec3(1.35, 1.12, 0.6), step(0.86, fract(aRoot.w * 7.31)) * 0.8); vG = mix(gc, vG, smoothstep(0.0, 0.5, stand));
     #ifdef G_SHADE
-      { vec2 kl = textureLod(uKAO, (gp + uKAOr.x) * uKAOr.y, 0.0).rg; vG *= mix(1.0, kl.r, uKAOr.z) * mix(1.0, mix(0.55, 1.0, kl.g), uKSun * uKAOr.z); }
+      { vec2 kl = textureLod(uKAO, (gp + uKAOr.x) * uKAOr.y, 0.0).rg; vG *= mix(1.0, kl.r, uKAOr.z) * mix(vec3(1.0), uKSun, (1.0 - kl.g) * uKAOr.z); }
     #endif
     }`);

@@ -229,3 +229,27 @@ test('plaster is sandy: its lumps are a centimeter wide, lean less than brick ed
   assert.ok(lean > 0.015 && lean < 0.07, `${lean.toFixed(3)}`); assert.ok(alike(2) < 0.35, `16 mm on it is another lump: ${alike(2).toFixed(2)}`); assert.ok(Math.abs(alike(64)) < 0.2, `${alike(64).toFixed(2)}`);
   assert.ok(F.GRAIN.seen[0] < F.GRAIN.seen[1] && 1 / (F.GRAIN.at * W) < 0.002, 'the close-up grain is under 2 mm a pixel');
 });
+
+test('Low\'s windows give back the sky: a tenth of it seen straight on, no wall that shines edge-on; glass towers the real sky', async () => {
+  const s = (await import('node:fs')).readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), lite = s.slice(s.indexOf("// (a window's sky is pale"), s.indexOf('totalEmissiveRadiance += fogColor * vec3(0.72, 0.86, 1.05)'));
+  const v = [...lite.matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number)), [low, high] = v, flat = +lite.match(/kFr \* ([\d.]+)\)/)[1];
+  // (a pane's own share, kF0, is 0.10)
+  for (const c of low) assert.ok(0.10 * c > 0.085 && 0.10 * c < 0.10); assert.ok(high[2] > high[1] && high[1] > high[0] && high[2] > low[2] && high[0] < low[0] * 0.6, 'bluer higher up');
+  assert.ok(0.10 + 0.9 * flat < 0.4, 'most of a pane is behind its reveal there');
+  // a tower: the sky the dome has at that height, weaker the lower it looks, so it is never brighter than the sky itself (F0 of clear glass 0.34, of the bluest 0.34 + 1.6 x tint)
+  const [, lo, up] = lite.match(/kSkyAt\(max\(kR\.y, 0\.0\), dot\(kR, uSkySunDir\)\) \* \(kF0 \/ kSky \+ \(1\.0 - kF0\) \* kFr\) \* \(([\d.]+) \+ ([\d.]+) \* kSky\)/).map(Number); assert.ok(lo + up < 0.5 && lo + 0.22 * up > 0.5 * (lo + up), 'dark at its foot, or a mirror');
+  assert.match(s, /kHang \*= kSheer \? 0\.0 : 1\.0 - smoothstep\(0\.10, 0\.30, max\(kFw\.x, kFw\.y\)\)/);
+});
+
+test('Low has goods and people in its shops too, from a few steps away: clothes, tables and fruit, and boxes for the rest; High has all of them', async () => {
+  const s = (await import('node:fs')).readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), a = s.indexOf('vec3 fRoom('), end = s.indexOf('#endif', a), stock = s.indexOf('vec4 fStock(');
+  assert.ok(end > a && stock > end);
+  // (what each of them is given to build: all the kinds are most of the shader, and on a slow phone the first picture waited for them)
+  const code = s.slice(stock, s.indexOf('`;', stock)), given = (lite) => { let on = true; return code.split('\n').filter((l) => { if (/^\s*#ifndef FACADE_LITE/.test(l)) { on = !lite; return false; } if (/^\s*#endif/.test(l)) { on = true; return false; } return on; }).join('\n'); };
+  const kinds = (g) => [...new Set([...g.matchAll(/if \(((?:k == \d+(?: \|\| )?)+)\) \{/g)].flatMap((m) => m[1].match(/\d+/g).map(Number)))].sort((p, q) => p - q), few = given(true), all = given(false);
+  assert.deepEqual(kinds(few), [1, 3, 6]); assert.deepEqual(kinds(all), Array.from({ length: 22 }, (_, i) => i + 1)); assert.ok(few.length < all.length * 0.4, `${few.length} of ${all.length}`);
+  for (const g of [few, all]) { assert.equal(g.split('{').length, g.split('}').length, 'every bracket has its other half'); assert.match(g, /\}\s+else \{\s+\/\/ boxes and tins in stacks/); }
+  const [low, high] = [...s.matchAll(/const float kFrom = ([\d.]+);/g)].map((m) => +m[1]); assert.ok(low > high && low >= 40 && low <= 60);
+  // (points to a meter: at 48, on a phone 900 points high with the usual lens, that is 13 m and nearer)
+  const far = 900 / 2 / Math.tan(36 * Math.PI / 180) / low; assert.ok(far > 10 && far < 16, `${far}`);
+});

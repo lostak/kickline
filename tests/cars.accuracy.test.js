@@ -3,7 +3,7 @@
 // everyone; and which kinds stand where (src/carkinds.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER, LAMP, FACE, slice } from '../src/carview.js';
+import { carShape, nearCars, NearCars, softNormals, warmCars, MAX, NEAR, FEW, RANGE, MOVING, handOver, REPICK, HIGH, LEN, WID, WHEEL, SHAPE, MOVES, OVER, LAMP, FACE, slice , paneOn } from '../src/carview.js';
 import { carGeometry, Scene3D } from '../src/render.js';
 import { CAR, parkedCars } from '../src/streetscape.js';
 import { KINDS as LOOKS, FROM, MIX, CAR_WID, kindOf, mixAt, mixOf, pick, seedFor } from '../src/carkinds.js';
@@ -130,7 +130,7 @@ test('a kind is told by height for width: parked or moving, the same for everyon
 test('wherever you stand every parked car is drawn once: near or plain', () => {
   let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, cars = Array.from({ length: 160 }, () => { const x = rnd() * 160 - 80, z = rnd() * 160 - 80; return { x, z, m: new THREE.Matrix4().makeTranslation(x, 0, z), colour: '#8e1c1c' }; });
   for (const crowd of [cars, [...cars, ...Array.from({ length: 60 }, (_, i) => ({ x: (i % 10) * 2 - 10, z: 40 + Math.floor(i / 10) * 2, m: new THREE.Matrix4().makeTranslation((i % 10) * 2 - 10, 0, 40 + Math.floor(i / 10) * 2), colour: '#ffffff' }))]]) {
-    for (const reach of [NEAR.low, NEAR.high]) { const L = new THREE.Group(), v = new NearCars(L, { ...near, paint: new THREE.MeshBasicMaterial(), trim: new THREE.MeshBasicMaterial() }, crowd, reach); let most = 0;
+    for (const [reach, few] of [[NEAR.low, null], [NEAR.low, FEW], [NEAR.high, null]]) { const L = new THREE.Group(), v = new NearCars(L, { ...near, paint: new THREE.MeshBasicMaterial(), trim: new THREE.MeshBasicMaterial() }, crowd, reach, few); let most = 0;
     for (let i = 0; i < 300; i++) {
       const p = { x: Math.sin(i / 40) * 60, z: i / 3 - 50 }; v.update({ position: p }); const set = new Set(); const M = new THREE.Matrix4(); for (let k = 0; k < v.body.count; k++) { v.body.getMatrixAt(k, M); set.add(`${M.elements[12].toFixed(3)} ${M.elements[14].toFixed(3)}`); } most = Math.max(most, v.body.count); assert.equal(v.dark.count, v.body.count);
       for (const c of crowd) { const d = Math.hypot(c.x - p.x, c.z - p.z), A = RANGE.near.value, B = RANGE.far.value, one = d >= A.x && d < A.y && set.has(`${Math.fround(c.x).toFixed(3)} ${Math.fround(c.z).toFixed(3)}`), two = d >= B.x && d < B.y; assert.equal(+one + +two, 1, `car ${d.toFixed(1)} m away drawn ${+one + +two} times`); }
@@ -147,6 +147,11 @@ test('the proper bodies arrive after you are in, for parked and moving cars: on 
     c.nearCars.update({ position: { x: 0, z: 0 } }); assert.equal(c.nearCars.body.count, 1, q); c.nearCars.update({ position: { x: 40, z: 0 } }); assert.equal(c.nearCars.body.count, 0, q); handOver(RANGE, 0);
   }
   assert.ok(NEAR.low <= 10 && NEAR.low < NEAR.medium && NEAR.medium < NEAR.high, 'more than ten metres on Low costs 5 %');
+});
+
+test('on Low a few parked cars keep their proper body to 13 m, and in a packed lot only the nearest', () => {
+  const at = (n, step) => { const cars = Array.from({ length: n }, (_, i) => ({ x: 0, z: (i + 1) * step, m: new THREE.Matrix4().makeTranslation(0, 0, (i + 1) * step), colour: '#ffffff' })), v = new NearCars(new THREE.Group(), { ...near, paint: new THREE.MeshBasicMaterial(), trim: new THREE.MeshBasicMaterial() }, cars, NEAR.low, FEW); v.update({ position: { x: 0, z: 0 } }); return [RANGE.near.value.y, v.body.count]; };
+  assert.deepEqual(at(2, 6), [FEW.reach, 2], 'a street: both of them'); assert.deepEqual(at(20, 3), [12, 4], 'a row of cars: the fifth stands at 15 m, less what you may walk'); assert.deepEqual(at(20, 1), [NEAR.low, 10], 'packed: as before'); handOver(RANGE, 0);
 });
 
 test('a parked car is dark underneath: on the street, not in it, and on its slope', () => {
@@ -272,4 +277,10 @@ test('the face of a car: each lamp, the grille and both plates know in metres wh
     const g = carGeometry(low).dark, Q = g.attributes.aPane, X = g.attributes.position, n = {}; for (const i of g.index.array) { const z = Q.getZ(i); if (z >= 0) continue; n[z] = (n[z] || 0) + 1; assert.ok(Q.getY(i) >= 0 && Q.getY(i) <= 1); assert.ok(X.getZ(i) > 0 === (z !== LAMP.tail), 'at its own end'); assert.ok(Math.abs(Q.getX(i)) <= 0.45, `${Q.getX(i)} m`); }
     assert.ok(n[LAMP.head] >= 12 && n[LAMP.tail] >= 12 && n[LAMP.grille] >= 6, JSON.stringify(n));
   }
+});
+test('on Low the paint shows the sky\'s own colors, by how high up it sees: a dark hood is no black hole, and with the picture of the sky on nothing is added', async () => {
+  const { shineOn, LOW_SHINE } = await import('../src/carview.js'), sh = { uniforms: {}, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; shineOn(sh); const f = sh.fragmentShader, low = f.slice(f.indexOf('#elif defined( USE_FOG )'), f.indexOf('totalEmissiveRadiance += kUpon'));
+  assert.ok(sh.uniforms.uSkyTop && sh.uniforms.uSkySunDir, 'it is given the sky'); assert.ok(low.length > 100 && f.indexOf('vec3 kSkyAt(') < f.indexOf('#elif defined( USE_FOG )')); assert.equal(f.lastIndexOf('#if defined(USE_ENVMAP)', f.indexOf('#elif defined( USE_FOG )')) > 0, true);
+  const [, flat, edge] = low.match(/\(([\d.]+) \+ ([\d.]+) \* kEdge\)/).map(Number), give = (c) => (flat + edge * (1 - c) ** 5) * LOW_SHINE; assert.ok(give(1) > 0.04 && give(1) < 0.07, `straight on, as lacquer does: ${give(1)}`); assert.ok(give(0.1) > 5 * give(1) && give(0) < 0.5, 'more along the paint, never a mirror');
+  assert.ok(low.includes('if (kUp > 0.0) kUpon = kSkyAt('), 'looked up only where it sees the sky'); const pane = { uniforms: {}, vertexShader: '', fragmentShader: f }; paneOn(pane); assert.ok(pane.fragmentShader.includes('kMuch = 1.0 - 0.3 * kGl;'), 'glass knows it is glass');
 });
