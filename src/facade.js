@@ -99,7 +99,7 @@ function lookOf(b, climate) {
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
-  return { style, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate) };
+  return { style, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
 // brick is a colour before it is anything else: red-brown walls are brick, pale ones what the region builds with
 export function wallMat(id, style, kind, col, climate = 'mixed') {
@@ -482,6 +482,7 @@ export const GLASS_GIVES = 2.4;                     // the sky's own light is tu
 export const PORCH = { up: 2.0, off: 0.3, on: 0.72, reach: 3.4 };      // the lamp by a front door: m over its step, m beside the door, how many leave it on after dark, m of wall it lights
 export const ARCH = { share: 0.55, rise: 0.17 };       // brick buildings whose windows have an arch over them; m from its springing to its crown
 export const BASE = { house: 0.3, other: 0.38 };        // m: the foundation a house shows, and the stone foot of anything bigger
+export const GUARD = { h: 0.95, gap: 0.11 };              // m: the iron rail before a window that goes down to the floor, and from one bar to the next (no child's head fits)
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
 const VERT_HEAD = `
@@ -801,6 +802,11 @@ const FRAG_COLOR = `
           in3 += kTint * (kKind == 1.0 ? 0.55 : 0.12);
           in3 *= 1.0 - 0.55 * smoothstep(0.35, 0.0, kO.y - kQ.y) * step(kKind, 0.5);         // shade under the lintel
           in3 = mix(in3, frame, bars); em *= 1.0 - bars; gl *= 1.0 - bars;
+          if (vFx.y > 2.5 && kLedge < 0.5 && kDoor < 0.5 && kKind == 0.0 && (kCell.y > 0.5 || !kGround)) {      // a window down to the floor has an iron rail before it: bars, a hand rail, a foot rail
+            float y = kQ.y + kO.y, gx = abs(fract(kQ.x / ${f2(GUARD.gap)}) - 0.5) * ${f2(GUARD.gap)}, up = clamp((${f2(GUARD.h)} - y) / kFw.y + 0.5, 0.0, 1.0);
+            float iron = up * max(clamp((0.008 - gx) / kFw.x + 0.5, 0.0, 1.0) * min(1.0, 0.016 / kFw.x), max(clamp((0.02 - abs(y - ${f2(GUARD.h - 0.02)})) / kFw.y + 0.5, 0.0, 1.0), clamp((0.014 - min(abs(y - 0.1), abs(y - ${f2(GUARD.h - 0.2)}))) / kFw.y + 0.5, 0.0, 1.0)) * min(1.0, 0.03 / kFw.y));
+            in3 = mix(in3, vec3(0.022, 0.024, 0.026), iron); em *= 1.0 - iron; gl *= 1.0 - iron;
+          }
         }
         kC = mix(kC, mix(rev, in3, seen), open_); kG = mix(kG, em * seen, open_); kGl = gl * seen * open_; kBump *= 1.0 - open_; kRough = mix(kRough, 0.6, open_ * (1.0 - step(0.5, kRoll)));
       }

@@ -20,7 +20,7 @@ const facesOut = (M, what) => {
 };
 
 test('every featured city is in the part of the world it should be', () => {
-  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], euro: [[48.84, 2.38], [44.86, -0.55], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
+  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [59.91, 10.76], [60.19, 24.97], [50.09, 14.44], [52.49, 13.4]],
     oldbrick: [[51.51, -0.12], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [51.92, 4.47], [52.4, 4.89], [55.6, 13]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
     dry: [[34.0, -118.5], [37.8, -122.4], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [-8.65, 115.1], [9.0, 38.75], [-33.9, 18.42], [19.3, -81.3]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
   for (const [k, list] of Object.entries(at)) for (const [la, lo] of list) assert.equal(climateOf(la, lo), k, `${la}, ${lo}`);
@@ -51,7 +51,7 @@ test('fire escapes and window air conditioners are a North American thing', () =
   assert.ok(n.asia.bands > 170, `Tokyo's blocks have a balcony on every floor: ${n.asia.bands}`); assert.equal(n.brick.bands, 0); assert.equal(n.city.bands, 0);
   assert.ok(n.med.shut > 110, `shutters round the Mediterranean: ${n.med.shut}`); for (const k of ['brick', 'city', 'mixed', 'dry', 'asia', 'oldbrick']) assert.equal(n[k].shut, 0, k);
   assert.ok(n.oldbrick.brick > 90, `London is brick: ${n.oldbrick.brick}`); for (const k of ['asia', 'med', 'euro', 'tropic', 'dry']) assert.equal(n[k].brick, 0, `red brick in ${k}`);
-  assert.ok(n.euro.mansard > 110); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && v.mansard).length, 0);
+  assert.ok(n.euro.mansard > 110); assert.ok(n.paris.mansard > 190 && n.paris.shut === 0 && n.paris.ac === 0 && n.paris.brick === 0, JSON.stringify(n.paris)); assert.equal(Object.entries(n).filter(([k, v]) => k !== 'euro' && k !== 'paris' && v.mansard).length, 0);
 });
 
 test('America keeps its own windows and walls; its houses of boards and brick may have shutters for show', () => {

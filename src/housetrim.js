@@ -11,14 +11,14 @@ export const HOUSE = {
   attic: { window: 0.42, vent: 0.78, clear: 0.16 },   // of the gables with room for it, how many have a little window up there, and with those a louvered vent; the rest a round window. m of wall left under the boards
   dormer: { half: 0.72, wall: 1.2, peak: 0.5, back: 0.5, out: 0.12, every: 5.2, share: 0.42, both: 0.25, least: 6.2 },       // m: half as wide, its wall and its gable, how far behind the wall under it, its own eaves; one for so many m; of the houses that could, how many do, and on both sides; m of roof, at least
 };
-const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'oldbrick']), NO_GUTTER = new Set(['dry', 'med', 'luso']);
+const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick']), NO_GUTTER = new Set(['dry', 'med', 'luso']);
 const inRing = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const arr = (p) => [p.x, p.y, p.z];
 
 /** The paint on a house's boards (linear): mostly off-white, on pale walls now and then dark or the wall's own colour turned down */
 export function boardCol(look, id, climate = 'mixed') {
   const t = pick(id, 40), c = look.col, l = 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; if (climate === 'med' || climate === 'luso' || climate === 'dry') return [0.26, 0.17, 0.11];
-  if (climate === 'euro' && t < 0.5) return [0.2, 0.13, 0.09]; if (l > 0.42) return t < 0.3 ? [0.07, 0.085, 0.1] : t < 0.55 ? [c.r * 0.45, c.g * 0.45, c.b * 0.45] : [0.74, 0.72, 0.67]; return t < 0.12 ? [0.1, 0.1, 0.1] : [0.68, 0.66, 0.6];
+  if ((climate === 'euro' || climate === 'paris') && t < 0.5) return [0.2, 0.13, 0.09]; if (l > 0.42) return t < 0.3 ? [0.07, 0.085, 0.1] : t < 0.55 ? [c.r * 0.45, c.g * 0.45, c.b * 0.45] : [0.74, 0.72, 0.67]; return t < 0.12 ? [0.1, 0.1, 0.1] : [0.68, 0.66, 0.6];
 }
 
 /** The slopes of a pitchedRoof: [{ A, B, rA, rB, gA, gB }], A to B its eave, rA and rB above them; gA, gB: that end is a gable (its index) or -1 */
@@ -36,7 +36,7 @@ export function outdoors(A, B, ring) {
  *  Adds the roofs of its dormers to slope.tris. -> what it put up: { rakes, eaves, pipes, corners, dormers: [{ x, y, z, nx, nz }], attics: [{ kind, x, y, z, w, h, g }] } */
 export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixed', blank = () => false, street = null } = {}) {
   const H = HOUSE, ring = plan.ring, paint = boardCol(look, b.id, climate), did = { attics: [], rakes: 0, eaves: 0, pipes: 0, corners: 0, dormers: [] }, more = []; if (!slope || !slope.tris.length) return did;
-  const metal = climate === 'euro' ? [0.3, 0.31, 0.32] : paint[0] > 0.5 ? [paint[0] * 0.94, paint[1] * 0.94, paint[2] * 0.95] : paint, slopes = slopesOf(slope), closed = slope.gables.map((g) => blank(g.a, g.c)), two = pick(b.id, 43) < H.dormer.both;
+  const metal = climate === 'euro' || climate === 'paris' ? [0.3, 0.31, 0.32] : paint[0] > 0.5 ? [paint[0] * 0.94, paint[1] * 0.94, paint[2] * 0.95] : paint, slopes = slopesOf(slope), closed = slope.gables.map((g) => blank(g.a, g.c)), two = pick(b.id, 43) < H.dormer.both;
   let lit = -1; const wants = DORMERS.has(climate) && look.style === 'house' && !slope.cap && pick(b.id, 41) < H.dormer.share;
   if (wants) { lit = pick(b.id, 42) < 0.5 ? 0 : 1; if (street) slopes.forEach((s, i) => { const e = out(s); if (i < 2 && street({ x: (s.A.x + s.B.x) / 2, z: (s.A.z + s.B.z) / 2 }, e)) lit = i; }); }
   slopes.forEach((s, i) => {

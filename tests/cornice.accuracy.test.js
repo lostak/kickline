@@ -48,3 +48,8 @@ test('drawn where the list says, facing out, at most a few thousand triangles', 
   assert.ok(v.update(200, 100)); assert.ok(!v.update(202, 100), 'not again after two steps'); assert.ok(v.update(207, 100)); const L = bracketsNear(town, 207, 100, v.most); assert.equal(v.mesh.count, L.length);
   for (const i of [0, 7, L.length - 1]) { const { q, k } = L[i]; v.mesh.getMatrixAt(i, m); assert.ok(m.determinant() > 0, 'not turned inside out'); p.set(0, 1, 1).applyMatrix4(m); assert.ok(p.distanceTo(new THREE.Vector3(q.x + q.nx * q.out * k, q.y + q.h, q.z + q.nz * q.out * k)) < 1e-4); p.set(1, 0, 0).applyMatrix4(m); assert.ok(Math.abs(Math.hypot(p.x - q.x, p.z - q.z) - q.w) < 1e-4); }
 });
+
+test('cornices are painted sheet metal in North America, now and then nearly black; in Paris, Lisbon or Tokyo they are stone', async () => {
+  const { buildingLook } = await import('../src/facade.js'), dark = (climate) => [...Array(200)].filter((_, i) => { const b = { id: (i + 1) * 7919, h: 15, pts: [{ x: 0, z: 0 }, { x: 16, z: 0 }, { x: 16, z: 12 }, { x: 0, z: 12 }], roof: 'flat' }, look = buildingLook(b, climate), K = crownEdge(newTrim(), planWalls(b, look, { roof: 15, para: 0.9 }), look, b, 15, 0.9); return K && Math.max(...K.col) < 0.2; }).length;
+  assert.ok(dark('brick') > 10, `${dark('brick')}`); for (const k of ['paris', 'luso', 'med', 'euro', 'oldbrick', 'asia', 'tropic']) assert.equal(dark(k), 0, k);
+});
