@@ -11,6 +11,8 @@ import { SQUARES, bankMesh, hasBank } from './shorebank.js';
 import { BirdView, Perched } from './birdview.js';
 import { PeopleView } from './peopleview.js';
 import { BikeView } from './bikeview.js';
+import { SCOOTER } from './scooters.js';
+import { scooterGeometry, scooterMaterial, scooterAt } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
@@ -997,7 +999,7 @@ export class Scene3D {
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
-    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -2036,7 +2038,7 @@ export class Scene3D {
   // Dark under the parked cars too, like the moving ones: without it they stood a hand's breadth over the street
   shadeCars() {
     const quads = [[], [], [], []], flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shade = underCar(), m = new THREE.Matrix4(), k = new THREE.Vector3(), at = new THREE.Vector3();
-    for (const c of this.carList) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
+    for (const c of this.carList.concat(this.scootList || [])) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     for (const list of quads) {
       if (!list.length) continue; const U = new THREE.InstancedMesh(flat, shade, list.length);
       list.forEach((c, i) => { at.setFromMatrixPosition(c.m); U.setMatrixAt(i, m.copy(c.m).scale(k.set(UNDER.wid, 1 / c.h, UNDER.len)).setPosition(at.x, at.y + LIFT + UNDER.up, at.z)); });
@@ -2085,9 +2087,16 @@ export class Scene3D {
   // Parked cars (streetscape.js parkedCars): body in its own colour plus a dark cabin and wheels,
   // instanced in four quadrant groups; the picture draws only those in it (inview.js).
   buildCars(geo) {
-    const C = (geo.cars || []).concat((geo.out && geo.out.cars) || [], (geo.out && geo.out.parked) || []);
+    const all = (geo.cars || []).concat((geo.out && geo.out.cars) || [], (geo.out && geo.out.parked) || []), C = all.filter((c) => !c.row), w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
+    // motor scooters in rows (scooters.js)
+    const S = all.flatMap((c) => c.row || []), under = []; if (S.length) {
+      const M = scooterMaterial(), m = new THREE.Matrix4(), col = new THREE.Color(); for (const box of [false, true]) {
+        const list = S.filter((q) => q.box === box); if (!list.length) continue; const o = new THREE.InstancedMesh(scooterGeometry(!low, box), M, list.length);
+        list.forEach((q, i) => { const T = carStand({ ...q, len: SCOOTER.len, wid: 0.5 }, (x, z) => w.height(x, z, true)); o.setMatrixAt(i, scooterAt(m, q, T.y, T.up)); o.setColorAt(i, col.setStyle(q.colour)); under.push({ x: q.x, z: q.z, h: 1, m: scooterAt(new THREE.Matrix4(), { ...q, lean: 0 }, T.y, T.up).scale(new THREE.Vector3(0.44, 1, 1.5)) }); });
+        o.computeBoundingSphere(); o.castShadow = !low; o.receiveShadow = true; o.name = 'parkedCars'; o.userData.stiff = true; this.L.add(o);
+      }
+    }
     if (!C.length) return;
-    const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const kit = Scene3D.prototype.carKit.call(this), g = kit.far, near = [], paint = g.paint, dark = g.trim;
     const quads = [[], [], [], []];
     for (const c of C) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
@@ -2105,7 +2114,7 @@ export class Scene3D {
       B.castShadow = D.castShadow = !low; B.receiveShadow = true; B.name = D.name = 'parkedCars'; B.userData.stiff = D.userData.stiff = true;
       this.L.add(B, D);
     }
-    this.carList = near; this.carsDue = true;
+    this.carList = near; this.scootList = under; this.carsDue = true;
   }
 
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:

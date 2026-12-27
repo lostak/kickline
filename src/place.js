@@ -253,12 +253,12 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   const cars = parkedCars(streets.roads, js, {
-    left: drivesLeft(lat, lon), mix: mixAt(lat, lon),
+    left: drivesLeft(lat, lon), mix: mixAt(lat, lon), climate,
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
   cars.push(...parked.map((c) => carHere(c.x, c.z, c.dx, c.dz, c.roll, mixAt(lat, lon))));      // (in the lots of a made town)
-  const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, 'car')])); extra.push(...solidCar.values());
+  const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, c.row ? 'scooters' : 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));
   stands(furniture.hydrants); stands(furniture.bins);

@@ -1,6 +1,7 @@
 // Street furniture that the map rarely records but every real street has: junctions found from the
 // road geometry, painted crosswalks and stop lines at them, and street lamps along the sidewalks.
 // Pure geometry (no three.js), so it is tested on its own and runs the same on phones.
+import { rowAt, scooterRow } from './scooters.js';
 import { STRIP, roomFor, stripOn, stripsAt } from './bikelanes.js';
 import { BUSLANE, busAt } from './buslanes.js';
 import { SIDEWALK_W } from './streets.js';
@@ -362,7 +363,7 @@ function besideOther(roads, ri, p, nx, nz, hw) {
  * mix: which kinds are common there (carkinds.js).
  * Returns [{ x, z, dx, dz (heading), len, wid, h, kind, suv, colour }].
  */
-export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false, mix = 'na' } = {}) {
+export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false, mix = 'na', climate = '' } = {}) {
   const cars = [];
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
@@ -388,6 +389,7 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         if (keepOut(x, z) || !ok(x, z) || (ow && besideOther(roads, ri, p, nx, nz, r.hw))) continue;
         // facing the way traffic drives on that side; one-way roads all face the flow
         const f = ow ? ow : left ? -side : side;
+        if (rowAt(climate, hsh)) { cars.push(scooterRow(x, z, p.dx, p.dz, nx, nz, hsh)); continue; }
         cars.push(carHere(x, z, p.dx * f, p.dz * f, hsh, mix));
       }
     }
