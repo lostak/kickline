@@ -1,4 +1,4 @@
-// Power poles and their wires. Along a side street of houses in North America, and any side street in Japan and Korea, the street lamps hang on wooden poles, with
+// Power poles and their wires. Along a side street of houses in North America, and any side street in Japan, Korea, Latin America, Africa and South Asia, the street lamps hang on wooden poles, with
 // the wires going from one to the next, over the crossings to the next street, and down to the houses. streetLamps()
 // has already found the spots (and world.js made them solid), so this only says which of them are such poles and what
 // hangs between: the same on every device, nothing new to bump into. Pure (tests/powerlines.accuracy.test.js);
@@ -8,7 +8,9 @@ import { pick } from './facade.js';
 
 export const POLE = { h: 10.4, r: [0.17, 0.11], arm: 9.75, wide: 1.05, cable: 7.7 };      // m: how high; foot and top radius; the crossarm's height and half its length; the thick telephone cable's height
 export const WIRES = [{ u: -0.95, y: 9.98, r: 0.011 }, { u: 0.25, y: 9.98, r: 0.011 }, { u: 0.95, y: 9.98, r: 0.011 }, { u: 0.14, y: 8.75, r: 0.014 }, { u: 0.16, y: 7.7, r: 0.03 }];      // u: m along the crossarm, y above the ground, r: half as thick
-const SPAN = 74, LINK = 46, DROP = 24, HOUSE = 10.5, STREETS = 0.8, REGIONS = /^(mixed|brick|city|dry|bayarea)$/, BLOCK = 26;      // (BLOCK: Japan and Korea hang them along any side street whose houses are lower)
+const SPAN = 74, LINK = 46, DROP = 24, HOUSE = 10.5, STREETS = 0.8, REGIONS = /^(mixed|brick|city|dry|bayarea)$/, BLOCK = 26;      // (BLOCK: where they hang along any side street, its houses are lower than this)
+/** The parts of the world where the wires hang along any side street, on poles of concrete: share of the poles with a transformer */
+export const EVERY = { asia: 0.5, tropic: 0.3, africa: 0.2, isles: 0.3 };
 export const sagOf = (l) => 0.55 * (l / 34) ** 2;      // m a wire hangs through between two poles l apart
 const middle = (b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x; z += p.z; } return { x: x / b.pts.length, z: z / b.pts.length }; };
 // the nearest spot on a building's outline
@@ -21,13 +23,13 @@ function wallSpot(b, x, z) {
 const standing = (buildings) => buildings.filter((b) => !b.far && !(b.h0 > 0) && b.pts.length > 2).map((b) => ({ b, ...middle(b) }));
 /** Which lamps hang on a power pole. lamps: streetLamps' (each knows its road `r` and how far along it stands, `s`). Returns [{ i (of the lamp), x, z, ax, az, line: its road, can: a transformer hangs on it, stone: of concrete, not wood }], in order along each street */
 export function powerPoles({ lamps = [], buildings = [], roads = [], climate = 'mixed', region = 'na' }) {
-  const poles = [], lines = new Map(); const asia = climate === 'asia'; if (!asia && (region !== 'na' || !REGIONS.test(climate))) return poles;
+  const poles = [], lines = new Map(); const every = EVERY[climate], asia = !!every; if (!asia && (region !== 'na' || !REGIONS.test(climate))) return poles;
   lamps.forEach((l, i) => { if (l.r == null || l.major || l.flood) return; if (!lines.has(l.r)) lines.set(l.r, []); lines.get(l.r).push({ i, ...l }); });
   const C = 32, grid = new Map(), key = (x, z) => Math.floor(x / C) * 65536 + Math.floor(z / C); if (lines.size) for (const q of standing(buildings)) { const k = key(q.x, q.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
   const homely = (l) => { let home = false; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of grid.get(key(l.x + i * C, l.z + j * C)) || []) { if (Math.hypot(q.x - l.x, q.z - l.z) >= C) continue; if (q.b.h > (asia ? BLOCK : 16)) return false; if (q.b.h <= (asia ? BLOCK : HOUSE)) home = true; } return home; };
   for (const [r, L] of lines) {
     const id = (roads[r] && roads[r].id) || r; if (L.length < 2 || (!asia && pick(id, 61) >= STREETS) || L.filter(homely).length < L.length * 0.6) continue;
-    L.sort((a, b) => a.s - b.s).forEach((l, k) => poles.push({ i: l.i, x: l.x, z: l.z, ax: l.ax, az: l.az, can: pick(id * 7 + k, 62) < (asia ? 0.5 : 0.24), line: r, ...(asia && { stone: true }) }));
+    L.sort((a, b) => a.s - b.s).forEach((l, k) => poles.push({ i: l.i, x: l.x, z: l.z, ax: l.ax, az: l.az, can: pick(id * 7 + k, 62) < (every || 0.24), line: r, ...(asia && { stone: true }) }));
   }
   return poles;
 }
