@@ -130,7 +130,7 @@ test('what is in the window goes with the shop: the map\'s word first, then the 
 });
 
 test('every kind of window has goods of its own in the shader, and only a greengrocer puts fruit outside', () => {
-  const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'); for (const [name, k] of Object.entries(STOCK)) if (k) assert.match(src, new RegExp(`\\n  (\\} else )?if \\((k == \\d+ \\|\\| )*k == ${k}( \\|\\| k == \\d+)*\\) \\{`), name);
+  const src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'); for (const [name, k] of Object.entries(STOCK)) if (k) assert.match(src, new RegExp(`\\n  ((\\} )?else )?if \\((k == \\d+ \\|\\| )*k == ${k}( \\|\\| k == \\d+)*\\) \\{`), name);
   assert.equal(new Set(Object.values(STOCK)).size, Object.keys(STOCK).length);
   assert.equal(shopKind('shop', 'butcher'), 'shop'); assert.equal(shopKind('shop', 'seafood'), 'shop'); assert.equal(shopKind('grocery', 'supermarket'), 'grocer');
   for (let id = 0; id < 400; id++) for (const q of madeUp(id, 4, SIGNS)) if (q && q.kind === 'grocer') assert.equal(stockOf(q.name), STOCK.fruit, q.name);

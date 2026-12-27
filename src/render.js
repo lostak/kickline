@@ -68,7 +68,7 @@ import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { lampsOfArches } from './archways.js';
 import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
-import { shareSky } from './skyfog.js';
+import { shareSky, filmed, HAZE } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { TOPS, layTops } from './suntops.js';
@@ -2940,6 +2940,7 @@ export class Scene3D {
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
+    if (this.scene.fog) filmed(this.scene.fog.color, this.renderer.toneMappingExposure, HAZE);
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
     if (this.skyLive) this.updateSky();
     if (this.cranes && this.cranes.length) this.swingCranes();

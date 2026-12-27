@@ -658,7 +658,7 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
     if (a < 0.7) fOne(c, p - vec2((a / 0.7 - 0.5) * (half_ * 1.5), 0.0), 0.0, a, wb);
     if (b < 0.4) fOne(c, p - vec2((0.5 - b / 0.4) * (half_ * 1.4), 0.0), -0.06, b, wb);
   }
-  if (k == 1 || k == 2 || k == 3) {                                        // lamps on cords, lit
+  if (k > 0 && k < 4) {                                        // lamps on cords, lit
     p = q + s * 1.7; float x = (fract(p.x / 1.3 + 0.5) - 0.5) * 1.3;
     if (abs(p.x) < half_) { c = mix(c, vec3(0.05), fBox(vec2(x, p.y - 3.2), vec2(0.008, 0.55), w)); c = mix(c, vec3(0.10, 0.09, 0.08), fDisc(vec2(x, max(p.y - 2.52, -0.0)), vec2(0.2, 0.14), w) * step(2.52, p.y)); c = mix(c, vec3(3.0, 2.6, 2.0), fDisc(vec2(x, p.y - 2.5), vec2(0.13, 0.055), w)); }
   }
@@ -670,36 +670,47 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
     c = mix(c, vec3(0.12), fBox(vec2(x, y - 0.3), vec2(0.012, 0.32), w));
     float flare = h < 0.5 ? 0.13 + 0.16 * clamp((0.75 - y) / 0.5, 0.0, 1.0) : 0.13; c = mix(c, lo, fBox(vec2(x, y - 0.52), vec2(flare, 0.27), w));
     c = mix(c, cl, max(fBox(vec2(x, y - 1.0), vec2(0.15, 0.25), w), fDisc(vec2(x, y - 1.18), vec2(0.215, 0.11), w))); c = mix(c, vec3(0.80, 0.76, 0.68), fBox(vec2(x, y - 1.33), vec2(0.035, 0.05), w));
-  } else if (k == 2) {                                                    // loaves and cakes on two shelves
+  }
+  #ifndef FACADE_LITE      // (Low knows clothes, café tables and fruit, and stacks of boxes: all 23 kinds are most of the shader, and took a second and a half to build before the first picture)
+  else if (k == 2) {                                                    // loaves and cakes on two shelves
     c = mix(c, wood * 0.8, fBox(vec2(p.x, up - 0.42), vec2(9.0, 0.36), w)); c = mix(c, vec3(0.75, 0.80, 0.80), fBox(vec2(p.x, up - 1.17), vec2(9.0, 0.012), w));
     for (int r = 0; r < 2; r++) { float st = r == 0 ? 0.36 : 0.27, i = floor(p.x / st), x = (fract(p.x / st) - 0.5) * st, h = fH(vec2(i, seed * 43.0 + float(r))), y = up - (r == 0 ? 0.78 : 1.182);
       vec3 b = h < 0.6 ? mix(vec3(0.55, 0.32, 0.13), vec3(0.78, 0.55, 0.28), h / 0.6) : h < 0.75 ? vec3(0.80, 0.45, 0.48) : h < 0.9 ? vec3(0.86, 0.82, 0.72) : vec3(0.22, 0.11, 0.07);
       float on = h < 0.6 ? fDisc(vec2(x, max(y - 0.01, 0.0)), vec2(st * 0.44, 0.075 + 0.05 * h), w) : max(fBox(vec2(x, y - 0.075), vec2(st * 0.3, 0.075), w), fDisc(vec2(x, y - 0.165), vec2(0.022), w));
       c = mix(c, b * (0.75 + 2.4 * y), on * step(0.0, y) * step(h, 0.95)); }
-  } else if (k == 3) {                                                    // tables by the window, some taken
+  }
+  #endif
+  else if (k == 3) {                                                    // tables by the window, some taken
     float i = floor(p.x / 1.7), x = (fract(p.x / 1.7) - 0.5) * 1.7;
     for (int r = 0; r < 2; r++) { float sd = r == 0 ? -1.0 : 1.0, h = fH(vec2(i + 7.0 * sd, seed * 47.0)), X = x - sd * 0.56;
       c = mix(c, wood * 0.5, max(fBox(vec2(X - sd * 0.17, up - 0.68), vec2(0.02, 0.3), w), fBox(vec2(X, up - 0.45), vec2(0.18, 0.02), w))); if (h < 0.55) fOne(c, vec2(X, up), -0.42, h * 1.7, w); }
     c = mix(c, mix(wood, vec3(0.80, 0.78, 0.74), 0.4), fBox(vec2(x, up - 0.76), vec2(0.36, 0.02), w)); c = mix(c, vec3(0.08), fBox(vec2(x, up - 0.38), vec2(0.02, 0.37), w));
     c = mix(c, vec3(0.70, 0.78, 0.78), max(fBox(vec2(x - 0.12, up - 0.85), vec2(0.03, 0.07), w), fBox(vec2(x + 0.15, up - 0.84), vec2(0.03, 0.06), w))); c = mix(c, vec3(2.4, 1.6, 0.8), fDisc(vec2(x, up - 0.86), vec2(0.03, 0.045), w));
-  } else if (k == 4) {                                                    // covers, face out
+  }
+  #ifndef FACADE_LITE
+  else if (k == 4) {                                                    // covers, face out
     vec2 g = vec2(0.31, 0.37), i = floor(vec2(p.x, up - 0.55) / g), f = (fract(vec2(p.x, up - 0.55) / g) - 0.5) * g; float h = fH(i + seed * 37.0);
     c = mix(c, wood * 0.75, fBox(vec2(p.x, up - 0.28), vec2(9.0, 0.27), w));
     if (i.y >= 0.0 && i.y < 3.0) { c = mix(c, wood * 0.6, fBox(vec2(f.x, f.y + g.y * 0.5), vec2(9.0, 0.014), w)); if (h < 0.93) { vec3 a = fSoft(h), b = fSoft(fract(h * 5.3)); c = mix(c, mix(a, b, step(0.02, f.y + (h - 0.5) * 0.2) * step(0.3, fract(h * 9.0))) * 1.1, fBox(f, vec2(0.115, 0.15), w)); c = mix(c, vec3(0.85), fBox(f - vec2(0.0, 0.08), vec2(0.07, 0.012), w) * step(0.4, fract(h * 17.0))); } }
-  } else if (k == 5) {                                                    // buckets of flowers
+  }
+  else if (k == 5) {                                                    // buckets of flowers
     for (int r = 1; r >= 0; r--) { float st = 0.4, X = p.x + float(r) * 0.2, i = floor(X / st), x = (fract(X / st) - 0.5) * st, h = fH(vec2(i, seed * 59.0 + float(r))), y = up - (r == 1 ? 0.75 : 0.42);
       c = mix(c, vec3(0.30, 0.33, 0.35), fBox(vec2(x, y - 0.14), vec2(0.11 + 0.1 * y, 0.14), w));
       vec2 d = floor(vec2(x, y) / 0.062); float b = fH(d + i * 3.0 + seed * 23.0), in_ = fDisc(vec2(x, y - 0.44), vec2(0.19, 0.2), w + 0.03);
       vec3 fl = h < 0.3 ? vec3(0.85, 0.22, 0.30) : h < 0.55 ? vec3(0.92, 0.72, 0.18) : h < 0.8 ? vec3(0.88, 0.60, 0.72) : vec3(0.90, 0.88, 0.80);
       c = mix(c, mix(vec3(0.10, 0.22, 0.08), fl, step(0.5, b) * fDisc(fract(vec2(x, y) / 0.062) - 0.5, vec2(0.55), w / 0.062)), in_ * step(0.12, b)); c = mix(c, vec3(0.10, 0.22, 0.08), fBox(vec2(x, y - 0.29), vec2(0.07, 0.06), w)); }
-  } else if (k == 6) {                                                    // crates of fruit, stepped up
+  }
+  #endif
+  else if (k == 6) {                                                    // crates of fruit, stepped up
     for (int r = 1; r >= 0; r--) { float st = 0.52, X = p.x + float(r) * 0.17, i = floor(X / st), x = (fract(X / st) - 0.5) * st, h = fH(vec2(i, seed * 29.0 + float(r))), y = up - (r == 1 ? 0.82 : 0.45);
       vec3 fr = h < 0.22 ? vec3(0.90, 0.42, 0.08) : h < 0.42 ? vec3(0.30, 0.50, 0.12) : h < 0.6 ? vec3(0.72, 0.10, 0.08) : h < 0.78 ? vec3(0.90, 0.72, 0.16) : vec3(0.34, 0.20, 0.10);
       vec2 g = vec2(0.092, 0.075), z = vec2(x + 0.046 * mod(floor(y / g.y), 2.0), y), d = (fract(z / g) - 0.5) * g;
       c = mix(c, mix(fr * 0.35, fr * (0.75 + 0.5 * fH(floor(z / g) + i)), fDisc(d, vec2(0.046), w)), fBox(vec2(x, y - 0.24), vec2(0.225, 0.13), w));
       c = mix(c, vec3(0.50, 0.36, 0.20) * (0.8 + 0.3 * step(0.5, fract(y * 8.0))), fBox(vec2(x, y - 0.09), vec2(0.24, 0.1), w)); }
     c = mix(c, wood * 0.6, fBox(vec2(p.x, up - 0.22), vec2(9.0, 0.24), w));
-  } else if (k == 7) {                                                    // a bicycle on the plinth
+  }
+  #ifndef FACADE_LITE
+  else if (k == 7) {                                                    // a bicycle on the plinth
     float x = p.x - (seed - 0.5) * 0.8, y = up - 0.55; vec3 fr = fSoft(fract(seed * 8.0)) * 1.3; c = mix(c, wood * 0.7, fBox(vec2(x, up - 0.27), vec2(9.0, 0.27), w)); vec2 z = vec2(x, y - 0.36);
     for (int r = 0; r < 2; r++) { float l = length(z - vec2(r == 0 ? -0.52 : 0.52, 0.0)); c = mix(c, vec3(0.03), clamp(0.5 - (abs(l - 0.34) - 0.018) / w.x, 0.0, 1.0)); c = mix(c, vec3(0.55), clamp(0.5 - (abs(l - 0.315) - 0.007) / w.x, 0.0, 1.0) * 0.8); }
     vec2 A = vec2(-0.52, 0.0), B = vec2(-0.05, -0.04), C = vec2(-0.2, 0.44), D = vec2(0.36, 0.46), E = vec2(0.52, 0.0); float t = max(max(fRod(z, A, B, 0.014, w), fRod(z, B, C, 0.018, w)), max(max(fRod(z, C, D, 0.018, w), fRod(z, D, B, 0.02, w)), max(fRod(z, A, C, 0.012, w), fRod(z, E, D, 0.016, w))));
@@ -783,7 +794,9 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
       else if (h < 0.76) { c = mix(c, steel, fRod(f, vec2(0.0, -0.2), vec2(0.0, 0.03), 0.009, w)); c = mix(c, grip, fRod(f, vec2(0.0, 0.06), vec2(0.0, 0.16), 0.027, w)); }
       else { float y = f.y + 0.21; c = mix(c, steel * 1.1, step(0.0, y) * step(y, 0.3) * clamp(0.5 - (abs(f.x - 0.02) - 0.03 - 0.1 * y) / w.x, 0.0, 1.0)); c = mix(c, grip, fBox(f - vec2(0.02, 0.15), vec2(0.07, 0.055), w)); c = mix(c, vec3(0.60, 0.46, 0.29) * 0.8, fBox(f - vec2(0.02, 0.15), vec2(0.035, 0.022), w)); } }
     g = vec2(0.27, 0.27); z = vec2(p.x + 0.07, up - 0.34) / g; i = floor(z); f = (fract(z) - 0.5) * g; h = fH(i + seed * 167.0); if (i.y >= 0.0 && i.y < 2.0 && h < 0.92 - 0.25 * i.y) { c = mix(c, vec3(0.60, 0.62, 0.63) * (1.0 - 2.5 * abs(f.x + 0.03)), fBox(f + vec2(0.0, 0.01), vec2(0.108, 0.122), w)); c = mix(c, clamp(abs(fract(vec3(h, h + 0.667, h + 0.333) * 5.0) * 6.0 - 3.0) - 1.0, 0.16, 0.62) * (1.1 - 2.0 * abs(f.x + 0.03)), fBox(f + vec2(0.0, 0.01), vec2(0.108, 0.07), w)); }
-  } else {                                                                // boxes and tins in stacks
+  }
+  #endif
+  else {                                                                  // boxes and tins in stacks
     float st = 0.4, i = floor(p.x / st), x = (fract(p.x / st) - 0.5) * st, h = fH(vec2(i, seed * 19.0)), y = up - 0.58, top = 0.16 + 0.16 * floor(h * 4.0), l = floor(y / 0.16); vec3 own = fSoft(fract(seed * 4.3 + h * 0.35)) * (0.8 + 0.3 * fH(vec2(i, l)));
     c = mix(c, wood * 0.75, fBox(vec2(p.x, up - 0.29), vec2(9.0, 0.29), w)); if (y > 0.0 && y < top) { c = mix(c, own, fBox(vec2(x, (fract(y / 0.16) - 0.5) * 0.16), vec2(0.165, 0.074), w)); c = mix(c, vec3(0.82, 0.79, 0.70), fBox(vec2(x, (fract(y / 0.16) - 0.5) * 0.16), vec2(0.09, 0.03), w)); }
   }
