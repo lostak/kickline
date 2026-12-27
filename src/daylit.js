@@ -22,3 +22,35 @@ vec3 kDaylit(vec3 c) {
   return mix(c, (${f(DAYLIT.least)} + min(l, ${f(DAYLIT.most)}) * ${f(DAYLIT.more)}) * vec3(${DAYLIT.tint.map(f).join(', ')}), k.x * k.y * k.z * k.w);
 }
 `;
+
+// And it was taken in winter, some of it: under bare trees in a park in Copenhagen or Berlin the picture is brown, while ours have
+// their leaves on. In a park or a wood of the map (greensMask) dark brown ground gets the green of early summer. Pale paths,
+// sand, brick and gray stay. (warm: red over blue; brick: how much green against red; dull: green already; light: where paths begin)
+export const SUMMER = { warm: [0.15, 0.4], brick: [0.5, 0.66], dull: [1.25, 1.5], light: [0.11, 0.18], tint: [0.94, 1.18, 0.42], least: 0.045, more: 0.8 };
+export const SUMMER_RAMPS = [up(SUMMER.warm), up(SUMMER.brick), down(SUMMER.dull), down(SUMMER.light)];
+/** How much of it is winter's brown, 0..1 (linear light) */
+export function wintry(r, g, b) {
+  const l = 0.3 * r + 0.59 * g + 0.11 * b;
+  return [(r - b) / (l + 0.004), g / (r + 0.002), g / ((r + b) * 0.5 + 0.002), l].reduce((p, v, i) => p * sat(v * SUMMER_RAMPS[i][0] + SUMMER_RAMPS[i][1]), 1);
+}
+export function summery(r, g, b) { const l = 0.3 * r + 0.59 * g + 0.11 * b, k = wintry(r, g, b); return [r, g, b].map((v, i) => v + ((SUMMER.least + l * SUMMER.more) * SUMMER.tint[i] - v) * k); }
+const W = (i) => `vec4(${SUMMER_RAMPS.map((r) => f(r[i])).join(', ')})`;
+export const SUMMER_GLSL = `
+vec3 kSummer(vec3 c, float on) {
+  float l = dot(c, vec3(0.3, 0.59, 0.11));
+  vec4 k = clamp(vec4((c.r - c.b) / (l + 0.004), c.g / (c.r + 0.002), c.g / ((c.r + c.b) * 0.5 + 0.002), l) * ${W(0)} + ${W(1)}, 0.0, 1.0);
+  return mix(c, (${f(SUMMER.least)} + l * ${f(SUMMER.more)}) * vec3(${SUMMER.tint.map(f).join(', ')}), k.x * k.y * k.z * k.w * on);
+}
+`;
+/** The parks and woods of the map as n x n cells over R metres each way: 255 in one, 0 outside */
+export function greensMask(polys, R, n, px = new Uint8Array(n * n)) {
+  const k = n / (R * 2);
+  for (const p of polys || []) {
+    const X = p.map((q) => (q.x + R) * k - 0.5), Z = p.map((q) => (q.z + R) * k - 0.5), z0 = Math.max(0, Math.ceil(Math.min(...Z))), z1 = Math.min(n - 1, Math.floor(Math.max(...Z)));
+    for (let j = z0; j <= z1; j++) {
+      const cut = []; for (let i = 0, q = p.length - 1; i < p.length; q = i++) if ((Z[i] > j) !== (Z[q] > j)) cut.push(X[i] + ((X[q] - X[i]) * (j - Z[i])) / (Z[q] - Z[i]));
+      cut.sort((a, b) => a - b); for (let c = 0; c + 1 < cut.length; c += 2) px.fill(255, j * n + Math.max(0, Math.min(n, Math.ceil(cut[c]))), j * n + Math.max(0, Math.min(n, Math.floor(cut[c + 1]) + 1)));
+    }
+  }
+  return px;
+}

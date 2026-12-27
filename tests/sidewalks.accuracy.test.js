@@ -61,7 +61,7 @@ test('sidewalks stop short of a crossing road and of the park', () => {
 test('trees from the photo stay off the road, the park and buildings; on a sidewalk they stand in a row behind the curb', () => {
   // the whole photo is canopy green: only the blocking decides where trees go
   const W = 512, H = 512, data = new Uint8ClampedArray(W * H * 4);
-  for (let i = 0; i < W * H; i++) data.set([50, 76, 42, 255], i * 4);
+  for (let i = 0; i < W * H; i++) { const k = 1 + 0.35 * Math.sin((i % W) * 0.9) * Math.sin(Math.floor(i / W) * 0.7); data.set([50 * k, 76 * k, 42 * k, 255], i * 4); }      // (crowns are light and dark: canopy.js)
   const R = 120, uv = (x, z) => [(x + 128) / 256, 1 - (z + 128) / 256];
   const imagery = { canvas: { width: W, height: H }, uv, mpp: 0.5 };
   const st = buildStreets({ around: [way(1, { highway: 'residential' }, [[-150, 0], [150, 0]])], frame, radius: R });

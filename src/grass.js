@@ -8,7 +8,7 @@ import { rng } from './daily.js';
 import { classify } from './canopy.js';
 import { corners as outline } from './dressing.js';
 import { NOISE2, withNoise } from './noise.js';
-import { DAYLIT_GLSL } from './daylit.js';
+import { DAYLIT_GLSL, SUMMER_GLSL, wintry } from './daylit.js';
 import { afterSun, lightThrough } from './sss.js';
 import { plainShadows } from './penumbra.js';
 
@@ -49,10 +49,11 @@ export function squares(squaresWith, eye, dir, half, q, out = GRASS.LAYERS.map((
   return out;
 }
 
+const LIN = Float32Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));      // (a photo's 0..255 as linear light)
 const LAID = new Set(['path', 'bed', 'stoop', 'porch']);      // of what stands in front yards (gardens.js): slabs and soil no blade comes up through
-/** The lawn of a place with a picture from above: 0..255 for n x n cells of a square `half` metres each way. rgba: that picture drawn onto those cells; keep: 0 where something stands or runs */
-export function lawnMask(rgba, keep, n) {
-  const raw = new Uint8Array(n * n); for (let k = 0; k < n * n; k++) if (keep[k] && classify(rgba[k * 4], rgba[k * 4 + 1], rgba[k * 4 + 2])) raw[k] = 1;
+/** The lawn of a place with a picture from above: 0..255 for n x n cells of a square `half` metres each way. rgba: that picture drawn onto those cells; keep: 0 where something stands or runs; greens: the parks and woods of the map (daylit.js), where winter's brown is a lawn too */
+export function lawnMask(rgba, keep, n, greens = null) {
+  const raw = new Uint8Array(n * n); for (let k = 0; k < n * n; k++) if (keep[k] && (classify(rgba[k * 4], rgba[k * 4 + 1], rgba[k * 4 + 2]) || (greens && greens[k] && wintry(LIN[rgba[k * 4]], LIN[rgba[k * 4 + 1]], LIN[rgba[k * 4 + 2]]) > 0.5))) raw[k] = 1;
   // a cell is lawn if most of those round it are: no specks of moss, no ragged edges
   const sum = new Uint8Array(n * n), out = new Uint8Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 1; i < n - 1; i++) { const k = j * n + i; sum[k] = raw[k - 1] + raw[k] + raw[k + 1]; }
@@ -118,7 +119,7 @@ const bladeShader = (v) => `attribute vec4 aRoot; attribute vec2 aAt; varying ve
 uniform sampler2D uTall; uniform vec2 uTallR;
 #endif
 #ifdef G_PHOTO
-uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;${DAYLIT_GLSL}#endif
+uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;${DAYLIT_GLSL}${SUMMER_GLSL}#endif
 #ifdef G_SHADE
 uniform sampler2D uKAO; uniform vec3 uKAOr; uniform float uKSun;
 #endif
@@ -143,7 +144,7 @@ ${NOISE2}
     float wide = ${GRASS.WIDE} * min(${GRASS.MAX_WIDE.toFixed(1)}, inversesqrt(max(stand, 0.02))) * (up < 0.1 ? 1.0 : 0.8) * step(0.0001, grow);
     transformed = vec3(gp.x + c * side * wide + lean.x * tall * up * up, gh - 0.012 + tall * up * (1.0 - 0.18 * dot(lean, lean) * up), gp.y + s * side * wide + lean.y * tall * up * up);
     #ifdef G_PHOTO
-      vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; gc = kDaylit(gc); float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl));
+      vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; gc = kSummer(kDaylit(gc), 1.0); float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl));
     #else
       vec3 gc = mix(vec3(0.115, 0.215, 0.050), vec3(0.165, 0.265, 0.070), 0.55 * gn + 0.45 * big);
     #endif

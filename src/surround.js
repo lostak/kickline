@@ -67,6 +67,23 @@ const GREEN = (layer, p) => {
   if (layer === 'park') return 1 / 900;
   return 0;
 };
+// The parks, lawns and woods of the map within R metres, for the trees in a winter photo (canopy.js): [[{ x, z }]]
+export function greensFromTiles(tiles, frame, R) {
+  const out = [];
+  for (const t of tiles || []) for (const name of ['landcover', 'landuse']) {
+    const L = t.layers && t.layers[name]; if (!L) continue; const E = L.extent;
+    for (const f of L.features) {
+      if (f.type !== 3 || !(name === 'landcover' ? /^(wood|grass)$/.test(f.props.class || '') && !/golf|farm|meadow/.test(f.props.subclass || '') : /^cemetery$/.test(f.props.class || ''))) continue;
+      let sign = 0;
+      for (const r of f.rings) {
+        const a = ringArea(r); if (!sign) sign = Math.sign(a) || 1; if (Math.sign(a) !== sign || r.length < 4) continue;
+        const pts = r.map(([x, y]) => frame.toLocal(pxToLat((t.y + y / E) * 256, t.z), pxToLon((t.x + x / E) * 256, t.z)));
+        if (Math.min(...pts.map((p) => p.x)) < R && Math.max(...pts.map((p) => p.x)) > -R && Math.min(...pts.map((p) => p.z)) < R && Math.max(...pts.map((p) => p.z)) > -R) out.push(pts);
+      }
+    }
+  }
+  return out;
+}
 function inside(x, z, poly) {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

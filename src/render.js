@@ -81,7 +81,7 @@ import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL, curbGLSL } from './curbstone.js';
 import { grain } from './localpave.js';
 import { yardGLSL } from './yard.js';
-import { DAYLIT_GLSL } from './daylit.js';
+import { DAYLIT_GLSL, SUMMER_GLSL, greensMask } from './daylit.js';
 import { InView } from './inview.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
@@ -578,8 +578,8 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
     prev(sh, r);
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
-      { vec3 c0 = kDaylit(diffuseColor.rgb);
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 laid = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).rg; vec3 c0 = kDaylit(diffuseColor.rgb); if (laid.y > 0.004) c0 = kSummer(c0, laid.y);
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
         // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
@@ -601,7 +601,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
           kRelief *= max(0.0, near * 3.0 - 2.0); diffuseColor.rgb = mix(c0, c, near);
         }
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
-        float pv = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).r, pw = max(fwidth(pv), 0.02);
+        float pv = laid.x, pw = max(fwidth(pv), 0.02);
         pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - vConc);
         if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, ${own ? 'kFront(vWp.xz)' : 'kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn)'}, pv); kRelief *= 1.0 - pv; }`);
   };
@@ -1230,9 +1230,10 @@ export class Scene3D {
     return t;
   }
 
-  // Paved ground between the sidewalks and the walls (paving.js), as a mask for groundDetail: empty at first, filled in by layPaving
+  // Paved ground between the sidewalks and the walls (paving.js), as a mask for groundDetail: empty at first, filled in by layPaving. Beside it, in
+  // green, the parks and woods of the map (daylit.js)
   pavingTex(geo) {
-    const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n), n, n, THREE.RedFormat);
+    const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n * 2), n, n, THREE.RGFormat);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
     return { tex, R: this.world.size, n, geo };
   }
@@ -1244,7 +1245,8 @@ export class Scene3D {
     const buildings = geo.buildings.map((b) => { const look = buildingLook(b, geo.climate); return look.style === 'house' ? { ...b, house: true } : look.shopfront ? { ...b, shop: true } : b; });
     const quads = pavingPlan({ roads: geo.roads, buildings, poly: geo.poly, paths: paths || (geo.surround && geo.surround.paths) || [], R: P.R });
     let px; for (let i = 0; i < quads.length; i += 1500) { await turn(); if (off()) return; px = pavingMask(quads.slice(i, i + 1500), P.R, P.n, px); }
-    if (px) { P.tex.image.data.set(px); P.tex.needsUpdate = true; } P.laid = quads.length; this.grassSteps = null; this.grassDue = true;
+    const greens = geo.greens && geo.greens.length ? P.greens || greensMask(geo.greens, P.R, P.n) : null, to = P.tex.image.data; P.px = px || null; P.greens = greens;
+    if (px || greens) { for (let k = 0; k < P.n * P.n; k++) { to[k * 2] = px ? px[k] : 0; to[k * 2 + 1] = greens ? greens[k] : 0; } P.tex.needsUpdate = true; } P.laid = quads.length; this.grassSteps = null; this.grassDue = true;
   }
 
   // Real ground: satellite imagery draped on terrain + LiDAR; built features blend to concrete.
@@ -1758,7 +1760,7 @@ export class Scene3D {
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
-      () => { const pave = this.pave && this.pave.n === n ? this.pave.tex.image.data : null, ok = new Uint8Array(n * n), s = n / H; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; ok[k] = keep[k * 4] > 200 && !(pave && pave[k] > 60) && rough[Math.floor(j / s) * H + Math.floor(i / s)] ? 1 : 0; } mask = lawnMask(photo, ok, n); return true; },
+      () => { const pave = this.pave && this.pave.n === n ? this.pave.px : null, ok = new Uint8Array(n * n), s = n / H; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; ok[k] = keep[k * 4] > 200 && !(pave && pave[k] > 60) && rough[Math.floor(j / s) * H + Math.floor(i / s)] ? 1 : 0; } mask = lawnMask(photo, ok, n, this.pave && this.pave.n === n ? this.pave.greens : null); return true; },
       () => { const at = (x, z) => { const i = Math.floor(((x + half) / (2 * half)) * n), j = Math.floor(((z + half) / (2 * half)) * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : mask[j * n + i] / 255; }; show({ mask: { tex: maskTexture(mask), half, own: true }, at, half, height: heightTexture(high), photo: { tex: this.imageryTex(geo.imagery.canvas), uv: geo.imagery.uv } }); return true; },
     ];
   }
