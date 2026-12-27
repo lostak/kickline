@@ -94,6 +94,7 @@ export const CLIMATE_PALETTES = {
 //   oriels: bay windows upstairs, on houses and blocks (oriels.js)
 //   blocks: long blocks of flats with sections that stand out, in colors of their own (blockfronts.js)
 //   white: homes of brick whose ground floor is painted white or cream on the street side, with a molding over it
+//   bars: houses with iron bars before the windows of the ground floor
 //   flat: houses with a flat roof; tanks: flat roofs with a water tank on them (watertanks.js)
 //   gabled: pitched roofs on blocks of up to four storeys (houses have them everywhere); chimneys: on pitched roofs
 const NORTH_AMERICA = { shed: 0.75, red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
@@ -101,8 +102,8 @@ export const BUILT = {
   mixed: { ...NORTH_AMERICA, chimneys: 0.35, oriels: 0.18, blocks: 0.7 },
   brick: { ...NORTH_AMERICA, chimneys: 0.5, oriels: 0.35, blocks: 0.55 },
   city: { ...NORTH_AMERICA, chimneys: 0.5, oriels: 0.35, blocks: 0.45 },
-  dry: { ...NORTH_AMERICA, flat: 0.22, red: false, escapes: 0, hung: 0.75, chimneys: 0, blocks: 0.55, walls: { house: [['stucco', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
-  med: { flat: 0.12, shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
+  dry: { ...NORTH_AMERICA, flat: 0.22, bars: 0.2, red: false, escapes: 0, hung: 0.75, chimneys: 0, blocks: 0.55, walls: { house: [['stucco', 1]], mid: [['stucco', 0.88], ['concrete', 1]], work: [['stucco', 0.88], ['concrete', 1]] } },
+  med: { flat: 0.12, bars: 0.35, shed: 0.1, red: false, escapes: 0, hung: 0.8, bands: 0.12, ac: 'wall', mansard: 0, gabled: 0.45, chimneys: 0.3,
     walls: { house: [['stucco', 0.9], ['stone', 1]], mid: [['stucco', 0.85], ['stone', 1]], work: [['stone', 0.6], ['stucco', 1]] },
     rows: { house: ['shutters', 'shutters', 'pair'], mid: ['shutters', 'french', 'shutters', 'french', 'shutters'] } },
   euro: { shed: 0.15, red: true, escapes: 0, hung: 0.45, bands: 0, ac: null, mansard: 0.6, gabled: 0.5, chimneys: 0.6, oriels: 0.18, blocks: 0.3,
@@ -114,7 +115,7 @@ export const BUILT = {
   asia: { flat: 0.15, shed: 0.3, red: true, escapes: 0, hung: 0, bands: 0.8, ac: 'wall', mansard: 0, gabled: 0.1, chimneys: 0,
     walls: { house: [['stucco', 0.75], ['metal', 0.85], ['brick', 1]], mid: [['brick', 0.55], ['concrete', 0.8], ['stucco', 1]], work: [['brick', 0.4], ['concrete', 1]] },   // (brick in a pale color is tile)
     rows: { house: ['sliding', 'house-wide'], mid: ['sliding', 'sliding', 'ribbon'] } },
-  tropic: { flat: 0.55, tanks: 0.75, shed: 0.2, red: false, escapes: 0, hung: 0.35, bands: 0.4, ac: 'wall', mansard: 0, gabled: 0.15, chimneys: 0,
+  tropic: { flat: 0.55, tanks: 0.75, bars: 0.7, shed: 0.2, red: false, escapes: 0, hung: 0.35, bands: 0.4, ac: 'wall', mansard: 0, gabled: 0.15, chimneys: 0,
     walls: { house: [['stucco', 0.92], ['brick', 1]], mid: [['stucco', 0.75], ['concrete', 1]], work: [['concrete', 0.6], ['stucco', 1]] },
     rows: { house: ['pair', 'shutters', 'sliding'], mid: ['sliding', 'pair', 'sliding', 'shutters'] } },
 };
