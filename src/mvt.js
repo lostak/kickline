@@ -63,7 +63,9 @@ export function rings(cmds) {
 export function ringArea(r) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; }
 
 // decode(buf, ['building']) -> { building: { extent, features: [{ type, props, rings }] } }
-export function decode(buf, want = null) {
+// near(x, y, extent): only features whose first corner it says yes to; only: just these properties (of a tile with ten thousand houses most lie
+// too far off, and each has a name of its own that nobody asks for: a third of the time)
+export function decode(buf, want = null, { near = null, only = null } = {}) {
   const r = reader(buf), layers = {};
   while (!r.end) {
     const f = r.tag(), w = r.wire;
@@ -80,18 +82,18 @@ export function decode(buf, want = null) {
       else L.skip(lw);
     }
     if (want && !want.includes(name)) continue;
-    const values = vals.map(value), names = keys.map(text);       // (after the look at its name: a tile has a dozen layers nobody asked for)
+    const values = only ? [] : vals.map(value), names = keys.map(text), worth = (i) => (i in values ? values[i] : (values[i] = value(vals[i])));       // (after the look at its name: a tile has a dozen layers nobody asked for)
     const features = feats.map((fb) => {
       const F = reader(fb); let type = 0, tags = [], geom = [];
       while (!F.end) {
         const ff = F.tag(), fw = F.wire;
-        if (ff === 2) tags = F.packed(); else if (ff === 3) type = F.varint(); else if (ff === 4) geom = F.packed(); else F.skip(fw);
+        if (ff === 2) tags = F.packed(); else if (ff === 3) type = F.varint(); else if (ff === 4) { geom = F.packed(); if (near && !near(zz(geom[1]), zz(geom[2]), extent)) return null; } else F.skip(fw);
       }
       const props = {};
-      for (let i = 0; i + 1 < tags.length; i += 2) props[names[tags[i]]] = values[tags[i + 1]];
+      for (let i = 0; i + 1 < tags.length; i += 2) if (!only || only.includes(names[tags[i]])) props[names[tags[i]]] = worth(tags[i + 1]);
       return { type, props, rings: rings(geom) };
     });
-    layers[name] = { extent, features };
+    layers[name] = { extent, features: near ? features.filter(Boolean) : features };
   }
   return layers;
 }

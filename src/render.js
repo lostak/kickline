@@ -35,6 +35,8 @@ import { shedTrim } from './shedtrim.js';
 import { outerLots, outerParked, outerWalks } from './outskirts.js';
 import { SPLAT_GLSL, SPLAT_LITE_GLSL, RELIEF_GLSL, withSplat, growSplat } from './splat.js';
 import { kindOfRoof, layOf, roofingOn } from './roofing.js';
+import { coverOf, covered } from './rooftiles.js';
+import { waterTank, waterTankShape } from './watertanks.js';
 import { cityBlocks, ridden, rooftops, withBuildings, flatPatches, dropUnused } from './citylayout.js';
 import { moveRim, rimPoints } from './poolrim.js';
 import { isRamp, layRamps } from './rampshape.js';
@@ -56,7 +58,8 @@ import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
-import { buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { builtIn } from './region.js';
+import { WINDOW_BARS, buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -1558,6 +1561,7 @@ export class Scene3D {
 
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length)) return;
+    WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
     const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
@@ -1587,11 +1591,11 @@ export class Scene3D {
       if (b.mural) { const bare = plan.quads.filter((q) => q.paint); pushPlan(W, unsunk(plan.quads.filter((q) => !q.paint), land), look, b.id); pushPlan(W, bare, { ...look, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       else if (look.white) { const low = plan.quads.filter((q) => q.white); pushPlan(W, unsunk(plan.quads.filter((q) => !q.white), land), look, b.id); if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...look.white }, b.id); whiteBand(T, plan, look, gy); } }
       else pushPlan(W, unsunk(plan.quads, land), look, b.id);
-      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
-      const col = slope ? [0.13, 0.115, 0.105] : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
+      const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
-        pushRoofTris(roofs, slope.tris, uvOf, col, layOf(ring));
+        pushRoofTris(roofs, slope.tris, uvOf, col, covered(layOf(ring), steep ? 'slate' : cover.kind));
         for (const g of slope.gables) pushGable(W, g, look, b.id);
         if (slope.cap) pushFlat(roofs, slope.cap, slope.capY, uvOf, col);
       } else if (!b.ridden) {
@@ -1611,7 +1615,8 @@ export class Scene3D {
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
-        const taken = tank ? [tank] : []; for (const q of roofGear(b, plan, roof)) if (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
+        const taken = tank ? [tank] : [], water = b.works || up || b.ridden || b.far ? null : waterTank(b, plan, roof, geo.climate, taken); if (water) { gear.push({ ...water, kind: 'tank' }); taken.push(water); }
+        for (const q of water && look.style === 'house' ? [] : roofGear(b, plan, roof)) if ((!water || Math.hypot(q.x - water.x, q.z - water.z) > water.r + Math.hypot(q.w, q.d) / 2) && (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2)) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
         if (!steep && !b.works && !(b.h0 > 0)) late.push([b, look, plan, taken, roof]);
       }
     }
@@ -1688,6 +1693,11 @@ export class Scene3D {
       all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), one)));
       M.castShadow = shade; M.receiveShadow = true; this.L.add(M);
     }
+    const water = gear.filter((o) => o.kind === 'tank'); gear = gear.filter((o) => o.kind !== 'tank');
+    if (water.length) {
+      const c = new THREE.Color(), s = new THREE.Vector3(), M = new THREE.InstancedMesh(waterTankShape(), new THREE.MeshStandardMaterial({ roughness: 0.55 }), water.length); M.name = 'waterTanks';
+      water.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.r * 2, o.h, o.r * 2))); M.setColorAt(i, c.setRGB(...o.col)); }); M.castShadow = M.receiveShadow = true; this.L.add(M);
+    }
     if (gear.length) {
       const c = new THREE.Color(), M = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.7 }), gear.length), s = new THREE.Vector3(); M.name = 'roofGear';
       gear.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y + o.h / 2, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.w, o.h, o.d))); M.setColorAt(i, c.setHex(o.kind === 'stair' ? 0xa39a8c : i % 3 ? 0x9aa0a4 : 0x7c8186)); });
@@ -1729,7 +1739,7 @@ export class Scene3D {
       const col = b.own && st === 'house' ? [0.5, 0.46, 0.43] : [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];      // (in a made town a house has a roof of shingles, whatever its walls are)
       try {
         const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
-        if (slope) { pushRoofTris(P.roofs, slope.tris, uvOf, col, layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
+        if (slope) { const cover = b.own ? null : coverOf(b, this.climate); pushRoofTris(P.roofs, slope.tris, uvOf, cover ? cover.col : col, cover ? covered(layOf(ring), cover.kind) : layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
           pushFlat(P.roofs, ring, top, uvOf, col); const t = this.tankTown && Math.hypot(ring[0].x, ring[0].z) < TANK.reach ? tankOn(b, ring, top) : null; if (t) tanks.push(t);
         }
       } catch (e) { /* bad footprint */ }

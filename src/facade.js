@@ -103,7 +103,7 @@ function lookOf(b, climate) {
   col = tintFor(style, col, { id: b.id, kind }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
-  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office'));
+  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
   const mat = wallMat(b.id, style, kind, paint, climate);
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
@@ -567,6 +567,8 @@ export const GLASS_GIVES = 2.4;                     // the sky's own light is tu
 export const PORCH = { up: 2.0, off: 0.3, on: 0.72, reach: 3.4 };      // the lamp by a front door: m over its step, m beside the door, how many leave it on after dark, m of wall it lights
 export const ARCH = { share: 0.55, rise: 0.17 };       // brick buildings whose windows have an arch over them; m from its springing to its crown
 export const BASE = { house: 0.3, other: 0.38 };        // m: the foundation a house shows, and the stone foot of anything bigger
+/** Which share of the houses has iron bars before the windows of its ground floor, here (region.js `bars`): for the whole town, as the glow is */
+export const WINDOW_BARS = { value: 0 };
 export const GUARD = { h: 0.95, gap: 0.11 };              // m: the iron rail before a window that goes down to the floor, and from one bar to the next (no child's head fits)
 export const SHUT_CLOSED = 0.24;                    // of the windows with shutters, how many have them closed
 const f2 = (v) => v.toFixed(3);
@@ -587,7 +589,7 @@ const VERT_BODY = `#include <begin_vertex>
     vFuv = uv; vFv = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; }`;
 const FRAG_HEAD = `
 precision highp sampler2DArray;
-uniform float uGlow; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; uniform sampler2D uStock; uniform vec2 uSignGrid;
+uniform float uGlow; uniform float uBars; uniform sampler2DArray uWallTex; uniform sampler2D uSigns; uniform sampler2D uStock; uniform vec2 uSignGrid;
 flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varying vec4 vFw; flat varying vec4 vFx; flat varying vec3 vFt;
 varying vec3 vFv; varying vec2 vFuv;
 #define uGlow (uGlow * vFt.z)
@@ -986,10 +988,11 @@ const FRAG_COLOR = `
           in3 += kTint * (kKind == 1.0 ? 0.55 : 0.12);
           in3 *= 1.0 - 0.55 * smoothstep(0.35, 0.0, kO.y - kQ.y) * step(kKind, 0.5);         // shade under the lintel
           in3 = mix(in3, frame, bars); em *= 1.0 - bars; gl *= 1.0 - bars;
-          if (vFx.y > 2.5 && kLedge < 0.5 && kDoor < 0.5 && kKind == 0.0 && (kCell.y > 0.5 || !kGround) && !kShort) {      // a window down to the floor has an iron rail before it: bars, a hand rail, a foot rail
-            float y = kQ.y + kO.y, gx = abs(fract(kQ.x / ${f2(GUARD.gap)}) - 0.5) * ${f2(GUARD.gap)}, up = clamp((${f2(GUARD.h)} - y) / kFw.y + 0.5, 0.0, 1.0);
+          bool kGrille = kGround && kCell.y < 0.5 && kKind == 0.0 && kShop < 0.5 && !kLobby && fract(kSeed * 7.7) < uBars;      // (against burglars: the whole window)
+          if (kDoor < 0.5 && (kGrille || vFx.y > 2.5 && kLedge < 0.5 && kKind == 0.0 && (kCell.y > 0.5 || !kGround) && !kShort)) {      // a window down to the floor has an iron rail before it: bars, a hand rail, a foot rail
+            float y = kQ.y + kO.y, gx = abs(fract(kQ.x / ${f2(GUARD.gap)}) - 0.5) * ${f2(GUARD.gap)}, up = kGrille ? 1.0 : clamp((${f2(GUARD.h)} - y) / kFw.y + 0.5, 0.0, 1.0);
             float iron = up * max(clamp((0.008 - gx) / kFw.x + 0.5, 0.0, 1.0) * min(1.0, 0.016 / kFw.x), max(clamp((0.02 - abs(y - ${f2(GUARD.h - 0.02)})) / kFw.y + 0.5, 0.0, 1.0), clamp((0.014 - min(abs(y - 0.1), abs(y - ${f2(GUARD.h - 0.2)}))) / kFw.y + 0.5, 0.0, 1.0)) * min(1.0, 0.03 / kFw.y));
-            in3 = mix(in3, vec3(0.022, 0.024, 0.026), iron); em *= 1.0 - iron; gl *= 1.0 - iron;
+            in3 = mix(in3, kGrille && fract(kSeed * 3.1) < 0.45 ? vec3(0.42, 0.41, 0.38) : vec3(0.022, 0.024, 0.026), iron); em *= 1.0 - iron; gl *= 1.0 - iron;
           }
         }
         kC = mix(kC, mix(rev, in3, seen), open_); kG = mix(kG, em * seen, open_); kGl = gl * seen * open_; kBump *= 1.0 - open_; kRough = mix(kRough, 0.6, open_ * (1.0 - step(0.5, kRoll)));
@@ -1090,7 +1093,7 @@ export function facadeMaterial(doubleSide = false) {
   mat.customProgramCacheKey = () => (FACADE_LITE.value ? 'facade-lite' : 'facade');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uDark = LAMPS.dark; sh.uniforms.uPowTex = LAMPS.tex; sh.uniforms.uPowBox = LAMPS.box; sh.uniforms.uWallTex = { value: wallTexture() }; sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
+    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uBars = WINDOW_BARS; sh.uniforms.uDark = LAMPS.dark; sh.uniforms.uPowTex = LAMPS.tex; sh.uniforms.uPowBox = LAMPS.box; sh.uniforms.uWallTex = { value: wallTexture() }; sh.uniforms.uSigns = SIGN_SHEET; sh.uniforms.uSignGrid = SIGN_GRID; if (!SIGN_STOCK.value) setStock([]); sh.uniforms.uStock = SIGN_STOCK;
     sh.vertexShader = VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', VERT_BODY);
     sh.fragmentShader = (FACADE_LITE.value ? '#define FACADE_LITE\n' : '') + FRAG_HEAD + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_FUNCS)

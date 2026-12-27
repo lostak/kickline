@@ -9,9 +9,11 @@ import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { HEIGHTS } from './hills.js';
 import { outOfTheHill } from './hillside.js';
-import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLand, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch, imageryUrl } from './geodata.js';
+import { ringOf, findPark, parkPlace, loadAround, startAround, loadTerrain, loadLand, loadLidar, loadImagery, loadImageryQuick, imageryTilesNear, quickTilesNear, terrainTilesNear, prefetch, imageryUrl, netPolicy } from './geodata.js';
 import { loadPhoto, photoMeta } from './bakedphoto.js';
 import { loadBaked, within } from './baked.js';
+import { housesMissing, roomFor } from './footprints.js';
+import { MORE, isMore, moreHouses } from './morehouses.js';
 import { buildStreets, realHalfWidth, roadHalfWidth, SIDEWALK_W } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { buildBridges, bridgeKind } from './bridges.js';
@@ -191,7 +193,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed ? { building: 'shed' } : t, area, el.id, climate);
       const h0 = raisedBy(t, h);
-      buildings.push({ pts, h, ...(h0 && { h0 }), id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null });
+      buildings.push({ pts, h, ...(h0 && { h0 }), id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });
@@ -385,7 +387,12 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
   const farP = surroundR > radius ? loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(keep) : null;
   const landP = surroundR > radius ? loadLand(frame, HEIGHTS[0].R, { ...HEIGHTS[0], signal }).catch(() => null) : null;      // the lie of the land round it (hills.js)
-  const [around, terrain, lidar] = await Promise.all([aroundP, terrainP, lidarP]);
+  // houses the map doesn't have (whole towns of them, morehouses.js): asked for where streets of homes have none, and waited for a moment.
+  // A featured park has its own baked in; only those for the view beyond are asked for then
+  const farR = surroundR > radius ? Math.min(surroundR, MORE.far) : 0;
+  const moreP = netPolicy().houses === false ? Promise.resolve(null) : aroundP.then((a) => { const has = !!baked && a.some(isMore); return (baked ? has && farR : !a.partial && housesMissing(a, c, radius).missing) ? moreHouses(c, Math.max(farR, radius * 1.15), { signal, square: radius * 1.15 }) : null; }).catch(() => null);
+  const houseP = baked ? aroundP : aroundP.then((a) => sleepOr(moreP, MORE.wait).then((l) => { if (!l || !l.length) return a; const all = a.concat(within(roomFor(l, a, found.ring, c), c, radius * 1.15)); all.partial = a.partial; return all; }));
+  const [around, terrain, lidar] = await Promise.all([houseP, terrainP, lidarP]);
   progress('Shaping the ground');
   args = { ...args, around, terrain: terrain && reframe(terrain, frameGuess, frame), lidar };
   let lvl = assembleLevel(args);
@@ -396,8 +403,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   let surroundP = null;
   if (tilesP) {
     const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
-    surroundP = Promise.all([tilesP, farP, landP]).then(([tiles, far, land]) => {
-      const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000 }) : null;
+    surroundP = Promise.all([tilesP, farP, landP, sleepOr(moreP, MORE.wait * 2)]).then(([tiles, far, land, more]) => {
+      const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, more: more && farR ? more : [] }) : null;
       const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
       const paths = tiles ? placePaths(lvl, tiles, { radius, water }) : [];
       return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths, land } : null;

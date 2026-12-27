@@ -56,3 +56,15 @@ test('the paint: the same for a house every time, about half of it off-white', (
   let pale = 0; for (let id = 1; id < 300; id++) { const look = buildingLook({ id, h: 6, kind: 'house' }), c = boardCol(look, id); assert.deepEqual(c, boardCol(look, id)); if (c[0] > 0.6) pale++; } assert.ok(pale > 120 && pale < 290, `${pale}`);
   const s = slopesOf(pitchedRoof(wallRing(rect(12, 8)), 6)); assert.equal(s.length, 2); assert.ok(s.every((q) => q.gA >= 0 && q.gB >= 0 && q.gA !== q.gB)); assert.ok(HOUSE.rake < 0.3);
 });
+
+test('ridge tiles lie along the top of the roof, a hand above it on either side, facing up, in the color of the roof', () => {
+  for (const turn of [0, 0.7, 2.9, 4.1]) for (const kind of ['tile', 'metal']) {
+    const pts = rect(11, 8, turn), b = { id: 7, h: 6.6, pts, kind: 'house' }, ring = wallRing(pts), look = buildingLook(b, 'med'), slope = pitchedRoof(ring, b.h, 0.32), plan = planWalls(b, look, { ground: 0, roof: b.h }), tris = slope.tris.slice(), top = Math.max(...tris.flat().map((p) => p.y)), cover = { kind, col: [0.4, 0.12, 0.06] }, bare = newTrim(), T = newTrim(), did0 = houseTrim(bare, slope, plan, look, b, { climate: 'med' }), did = houseTrim(T, slope, plan, look, b, { climate: 'med', cover }); assert.equal(did0.ridges, undefined); assert.equal(did.ridges, 2); assert.equal(T.pos.length - bare.pos.length, 24);
+    for (let q = 0; q < 2; q++) {
+      const at = (i) => T.pos.slice(q * 12 + i * 3, q * 12 + i * 3 + 3), P = [0, 1, 2, 3].map(at), n = T.nor.slice(q * 12, q * 12 + 3), u = P[1].map((v, k) => v - P[0][k]), w = P[2].map((v, k) => v - P[0][k]), x = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...x);
+      assert.ok(x.every((v, k) => Math.abs(v / l - n[k]) < 0.01), `its face looks the way its normal says (${x.map((v) => v / l)} ${n})`); assert.ok(n[1] > 0.5);
+      for (const p of P) { const roof = over(tris, p[0], p[2]); assert.ok(p[1] - roof > 0.02 && p[1] - roof < 0.06, `${p[1] - roof}`); assert.ok(p[1] > top - 0.2 && p[1] < top + 0.06, `${p[1]} at ${top}`); }
+      assert.ok(Math.max(...P.map((p) => p[1])) > top); const c = T.col.slice(q * 12, q * 12 + 3); assert.ok(Math.abs(c[0] / c[1] - 0.4 / 0.12) < 1e-6);
+    }
+  }
+});

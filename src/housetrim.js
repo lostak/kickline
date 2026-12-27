@@ -7,6 +7,7 @@ import { MAT, pick } from './facade.js';
 export const HOUSE = {
   rake: 0.2, lip: 0.05,                         // m: how deep the boards up a gable are; how thick the roof looks at its edge
   gutter: 0.12, pipe: 0.05, in: 0.24,           // m across; half a pipe; how far from the corner it comes down
+  cap: 0.15, high: 0.035,                      // m: how far the ridge tiles reach down either side, and how high they lie over the roof
   corner: 0.13,                                 // m, the boards on a wooden corner
   attic: { window: 0.42, vent: 0.78, clear: 0.16 },   // of the gables with room for it, how many have a little window up there, and with those a louvered vent; the rest a round window. m of wall left under the boards
   dormer: { half: 0.72, wall: 1.2, peak: 0.5, back: 0.5, out: 0.12, every: 5.2, share: 0.42, both: 0.25, least: 6.2 },       // m: half as wide, its wall and its gable, how far behind the wall under it, its own eaves; one for so many m; of the houses that could, how many do, and on both sides; m of roof, at least
@@ -34,11 +35,16 @@ export function outdoors(A, B, ring) {
 
 /** All of it for one house. ground: the height at its foot; blank(p, q): that wall stands against a neighbor's; street(mid, { nx, nz }): it looks on a street.
  *  Adds the roofs of its dormers to slope.tris. -> what it put up: { rakes, eaves, pipes, corners, dormers: [{ x, y, z, nx, nz }], attics: [{ kind, x, y, z, w, h, g }] } */
-export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixed', blank = () => false, street = null } = {}) {
+export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixed', blank = () => false, street = null, cover = null } = {}) {
   const H = HOUSE, ring = plan.ring, paint = boardCol(look, b.id, climate), did = { attics: [], rakes: 0, eaves: 0, pipes: 0, corners: 0, dormers: [] }, more = []; if (!slope || !slope.tris.length) return did;
   const metal = climate === 'euro' || climate === 'paris' ? [0.3, 0.31, 0.32] : paint[0] > 0.5 ? [paint[0] * 0.94, paint[1] * 0.94, paint[2] * 0.95] : paint, slopes = slopesOf(slope), closed = slope.gables.map((g) => blank(g.a, g.c)), two = pick(b.id, 43) < H.dormer.both;
   let lit = -1; const wants = DORMERS.has(climate) && look.style === 'house' && !slope.cap && pick(b.id, 41) < H.dormer.share;
   if (wants) { lit = pick(b.id, 42) < 0.5 ? 0 : 1; if (street) slopes.forEach((s, i) => { const e = out(s); if (i < 2 && street({ x: (s.A.x + s.B.x) / 2, z: (s.A.z + s.B.z) / 2 }, e)) lit = i; }); }
+  // the ridge: a row of tiles over it, or a strip of sheet metal (cover: rooftiles.js)
+  if (cover && !slope.cap) for (let i = 0; i < slopes.length; i++) {
+    const { A, rA, rB } = slopes[i], { nx, nz } = out(slopes[i]), run = (A.x - rA.x) * nx + (A.z - rA.z) * nz, fall = rA.y - A.y, l = Math.hypot(run, fall); if (run < 0.5 || Math.hypot(rB.x - rA.x, rB.z - rA.z) < 1) continue;
+    const c = Math.min(H.cap, run * 0.3), dx = (run / l) * c, dy = (fall / l) * c, tone = cover.kind === 'metal' ? 1.12 : 0.78, at = (p, o, y) => [p.x + nx * o, p.y + H.high - y, p.z + nz * o]; const turned = (rB.x - rA.x) * nz - (rB.z - rA.z) * nx > 0, P = [at(rA, dx, dy), at(rB, dx, dy), at(rB, 0, 0), at(rA, 0, 0)]; quad(T, turned ? P : P.reverse(), [(nx * fall) / l, run / l, (nz * fall) / l], cover.col.map((v) => v * tone)); did.ridges = (did.ridges || 0) + 1;
+  }
   slopes.forEach((s, i) => {
     const { A, B, rA, rB } = s, l = Math.hypot(B.x - A.x, B.z - A.z); if (l < 0.6) return; const ux = (B.x - A.x) / l, uz = (B.z - A.z) / l, { nx, nz } = out(s);
     // up the gables: a board under the edge of the roof, and the edge itself

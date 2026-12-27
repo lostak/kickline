@@ -13,7 +13,7 @@ const OVERPASS = [
 export const IMAGERY_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const LIDAR_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
-export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors (ODbL), tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP';
+export const ATTRIBUTION = 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap · Terrain: Mapzen/AWS, USGS 3DEP';
 // OSM's licence asks that the credit make clear the data is under the Open Database License, normally by
 // linking openstreetmap.org/copyright (legal review crew, oss.osm_license_link). Same words, with links.
 export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
@@ -22,7 +22,7 @@ export const ATTRIBUTION_HTML = attributionHTML({ esri: true, lidar: true });   
 
 // What this build may reach (portal.js WEB_POLICY / PORTAL_POLICY). Portal builds never ask the
 // public Overpass or Nominatim servers, and never load Esri imagery: no photo means the ground is drawn.
-let NET = { overpass: true, nominatim: true, esri: true, lidar: true };
+let NET = { overpass: true, nominatim: true, esri: true, lidar: true, houses: true };
 export function setNetPolicy(p) { NET = { ...NET, ...(p || {}) }; return NET; }
 export const netPolicy = () => NET;
 export class OffInThisBuild extends Error { constructor(what) { super(what + ' is not used in this version of Kickline'); this.name = 'OffInThisBuild'; } }
@@ -30,7 +30,7 @@ export class OffInThisBuild extends Error { constructor(what) { super(what + ' i
 export const imageryUrl = () => (NET.esri ? IMAGERY_URL : null);
 // the credit line for what this build shows (no Esri credit without Esri imagery)
 export function attributionHTML(net = NET) {
-  return (net.esri ? 'Imagery © Esri, Maxar, Earthstar Geographics · ' : '') + `Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>), tiles OpenFreeMap · Terrain: Mapzen/AWS` + (net.lidar ? ', USGS 3DEP' : '');
+  return (net.esri ? 'Imagery © Esri, Maxar, Earthstar Geographics · ' : '') + `Map data ${OSM_CREDIT_HTML} (<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener">ODbL</a>), <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps</a>, tiles OpenFreeMap · Terrain: Mapzen/AWS` + (net.lidar ? ', USGS 3DEP' : '');
 }
 
 const cache = new Map();
@@ -51,10 +51,10 @@ export function timeoutSignal(signal, ms) {
 // Persistent cache (Cache Storage) so a park you've skated loads instantly next time.
 const CACHE_NAME = 'kickline-data-v1';
 const cacheKey = (q) => `https://cache.kickline.local/overpass/${encodeURIComponent(q).slice(0, 1800)}/${q.length}`;
-async function cacheGet(q) {
+export async function cacheGet(q) {
   try { if (!self.caches) return null; const c = await caches.open(CACHE_NAME); const r = await c.match(cacheKey(q)); return r ? await r.json() : null; } catch { return null; }
 }
-async function cachePut(q, json) {
+export async function cachePut(q, json) {
   try { if (!self.caches) return; const c = await caches.open(CACHE_NAME); await c.put(cacheKey(q), new Response(JSON.stringify(json), { headers: { 'Content-Type': 'application/json' } })); } catch { /* storage full or blocked */ }
 }
 
