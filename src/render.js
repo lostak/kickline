@@ -671,7 +671,7 @@ const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}
             // plates: long furrows, and cracks across them
             kBark = ${BARK.even};
             if (kSee > 0.0) {
-              float kFur = kN3(vec3(vLeaf.x * 23.0, vLeaf.y * 3.4, vLeaf.z * 23.0) + kLow * 1.3), kCrack = kN3(vLeaf * vec3(12.0, 17.0, 12.0) + 7.0);
+              float kFur = kN3(vec3(vLeaf.x * 23.0, vLeaf.y * 3.4, vLeaf.z * 23.0) + kLow * 1.3), kCrack = kN3(vec3(vLeaf.x * 12.0 + vLeaf.y * 7.0, vLeaf.y * 15.0 - (vLeaf.x - vLeaf.z) * 9.0, vLeaf.z * 12.0 - vLeaf.y * 6.0) + kFur * 1.6 + 7.0);      // (askew, and pushed about by the furrows: along the axes the cracks were courses of brick)
               float kPlate = smoothstep(0.015, 0.16, abs(kFur - 0.5)) * (0.72 + 0.28 * smoothstep(0.01, 0.10, abs(kCrack - 0.5)));
               if (kRidge > 0.0) kPlate *= mix(1.0, 0.6 + 0.8 * kN3(vLeaf * vec3(90.0, 30.0, 90.0)), kRidge);
               kBark = mix(kBark, kPlate, kSee);
