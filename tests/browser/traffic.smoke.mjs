@@ -69,7 +69,7 @@ try {
 
   // the map has bike lanes here: people ride in them, each on a bike, at the height of the street
   await page.waitForFunction(() => window.__kickline.scene.bikes && window.__kickline.scene.bikes.ready && window.__kickline.scene.riding.length, null, { timeout: 60000 });
-  const ride = await k(() => { const K = window.__kickline, S = K.scene, B = K.cars.cars.filter((c) => c.bike), w = S.riding; return { bikes: B.length, on: w.length, drawn: S.bikes.sets.reduce((n, o) => n + o.mesh.count, 0), up: Math.max(...w.map((q, i) => Math.abs(q.y - K.level.world.height(q.x, q.z, false, q.y)))), way: Math.max(...w.map((q, i) => Math.hypot(q.x - B[i].x, q.z - B[i].z))), seen: S.people.folk.filter((q) => q.rides).length }; });
+  const ride = await k(() => { const K = window.__kickline, S = K.scene, B = K.cars.cars.filter((c) => c.bike), w = S.riding; return { bikes: B.length, on: w.length, drawn: S.bikes.sets.reduce((n, o) => n + o.mesh.count, 0), up: Math.max(...w.map((q) => Math.min(Math.abs(q.y - K.level.world.height(q.x, q.z, false, q.y)), Math.abs(q.y - (K.level.world.base ? K.level.world.base(q.x, q.z) : 0))))) /* (Cherry Street runs through a building: there the height is its roof's) */, way: Math.max(...w.map((q, i) => Math.hypot(q.x - B[i].x, q.z - B[i].z))), seen: S.people.folk.filter((q) => q.rides).length }; });
   assert.ok(ride.bikes >= 1 && ride.on === ride.bikes && ride.drawn === ride.bikes && ride.seen === ride.bikes && ride.up < 0.35 && ride.way < 1.5, `riders: ${JSON.stringify(ride)}`);
   // stand in a lane well ahead of a moving car: it stops short and waits (one down here: those up on the bridge drive on over your head)
   const pick = (gap) => k((g2) => {
