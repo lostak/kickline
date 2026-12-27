@@ -370,6 +370,17 @@ export function unsunk(quads, ground) {
 
 // ---- wall quads as buffers: four corners a quad, everything but the position in bytes ----
 export const newWalls = () => ({ pos: [], uv: [], nor: [], a: [], b: [], c: [], idx: [] });
+/** The walls from y up, window for window where they were: what is under it is left out, and the floor it cuts through has no windows */
+export function cutBelow(quads, y) {
+  const out = [];
+  for (const q of quads) {
+    if (q.y1 <= y + 0.05) continue; q.flags &= ~(FLAG.ground | FLAG.door | FLAG.back); q.door = 255; const zero = q.y0 - q.v0 * q.floor, k = Math.max(q.v0, Math.ceil((y - zero) / q.floor - 0.02)), line = zero + k * q.floor;
+    if (q.y0 >= y || q.flags & FLAG.blank) { if (q.y0 < y) out.push({ ...q, y0: y, v0: (y - zero) / q.floor }); else out.push(q); continue; }
+    if (line > y + 0.05) out.push({ ...q, y0: y, y1: Math.min(line, q.y1), v0: (y - zero) / q.floor, v1: (Math.min(line, q.y1) - zero) / q.floor, flags: q.flags | FLAG.blank });
+    if (line < q.y1 - 0.05) out.push({ ...q, y0: line, v0: k });
+  }
+  return out;
+}
 /** Walls that begin m above the street: their floors are counted from down there. Counted from their own foot, the glass of a tower's top steps gave back the walls across the street, a hundred meters up */
 export function aloft(quads, m) {
   for (const q of quads) { const k = Math.round(m / q.floor); q.v0 += k; q.v1 += k; q.floors = Math.min(255, q.floors + k); q.flags &= ~FLAG.ground; } return quads;

@@ -55,7 +55,7 @@ import { SHELTER, shelter, shine } from './shelter.js';
 import { realSky } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
-import { buildingLook, glassTower, aloft, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -64,6 +64,8 @@ import { drawBay } from './bayview.js';
 import { drawDesert } from './desertview.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
+import { lampsOfArches } from './archways.js';
+import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
 import { shareSky } from './skyfog.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
@@ -94,7 +96,7 @@ import { weld } from './weld.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
-import { newTrim, tri, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -1527,8 +1529,8 @@ export class Scene3D {
   }
 
   buildBuildings(geo) {
-    if (!geo.buildings.length) return;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    if (!geo.buildings.length && !(geo.open && geo.open.length)) return;
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(); this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
@@ -1538,6 +1540,13 @@ export class Scene3D {
       for (const p of ring) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const look = buildingLook(b, geo.climate), up = raw.get(b), steep = look.mansard && !b.far && !up && mansardFits(ring), roof = y0 + b.h - (steep ? MANSARD : 0);
       if (!up && !(b.h0 > 0)) this.solid.push({ pts: ring, top: roof });
+      if (b.h0 > 0 && !b.far) {
+        // begins over the street: its walls from there up, a ceiling under it, and nothing that belongs on the ground
+        const low = y0 + b.h0, para = parapetOf(b, { ...look, pitched: false }), plan = planWalls(b, look, { ground: y0, roof, para, blank: against(b), street: () => false }); plan.quads = cutBelow(plan.quads, low);
+        pushPlan(W, plan.quads, look, b.id); pushFlat(flats, offsetRing(plan.ring, -0.2), roof, uvOf, ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)]); crownEdge(T, plan, look, b, roof, para, true); pushSlab(O, plan.ring, low, [look.col.r, look.col.g, look.col.b].map((v) => 0.3 + v * 0.5), true);
+        for (const q of b.posts || []) block(T, q.x, q.z, 1, 0, q.r, q.r, q.y - 0.3, q.top, [0.42, 0.41, 0.39]);
+        for (const q of b.lamps || []) pushSlab(O, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, d]) => ({ x: q.x + q.tx * s * 0.6 - q.tz * d * 0.13, z: q.z + q.tz * s * 0.6 + q.tx * d * 0.13 })), low - 0.03, [2.95, 2.88, 2.7], true); continue;
+      }
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
       let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
@@ -1583,6 +1592,9 @@ export class Scene3D {
       pushPlan(W, aloft(plan.quads, y0 - (w.base ? w.base(x, z) : 0)), look, b.id); pushFlat(flats, plan.ring, y0 + h, uvOf, ROOF_COLS[2]); crownEdge(T, plan, look, c, y0 + h, 0.8, true);
     }
     for (const q of geo.peaks || []) for (const { p, n } of peakSides(q)) tri(T, p, n, q.col);
+    // roofs on posts, and the ceilings of archways: a mesh of their own, for the lamps in some of them
+    for (const o of geo.open || []) drawOpenRoof(O, o, { flat: (r, y, c) => pushFlat(flats, r, y, uvOf, c), sloped: (t, c, r) => pushRoofTris(roofs, t, uvOf, c, layOf(r)), soffit: (r, y, c) => pushSlab(O, r, y, c, true) });
+    if (O.pos.length) { const m = new THREE.Mesh(trimGeometry(O), litTrim()); m.name = 'openRoofs'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     this.buildSkyLights(geo);
     if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
@@ -1920,7 +1932,7 @@ export class Scene3D {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0), O = (geo.out && geo.out.lamps) || [], all = L.concat(O);      // (out: beyond the edge, outskirts.js)
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
-    this.lampField = this.allLamps = L.length ? () => lightField({ lamps: all, buildings: (geo.buildings || []).concat((geo.out && geo.out.shops) || []), ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
+    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length ? () => lightField({ lamps: all.concat(under), buildings: (geo.buildings || []).concat((geo.out && geo.out.shops) || []), ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
     this.halos = lampHalos(all.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
@@ -3829,10 +3841,10 @@ const litTrim = () => {
 const trimMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
 // a flat roof's own colour where there is no photo of it: tar, gravel, pale membrane, old red
 // a bare concrete floor, into the trim (seen from below too)
-export function pushSlab(T, ring, y, c = [0.36, 0.35, 0.33]) {
-  const o = T.pos.length / 3; for (const p of ring) { T.pos.push(p.x, y, p.z); T.nor.push(0, 1, 0); T.col.push(...c); }
+export function pushSlab(T, ring, y, c = [0.36, 0.35, 0.33], down = false) {       // down: a ceiling
+  const o = T.pos.length / 3; for (const p of ring) { T.pos.push(p.x, y, p.z); T.nor.push(0, down ? -1 : 1, 0); T.col.push(...c); }
   // (each triangle the way round that faces up: the other way it is lit as the side that faces down, and the floor is black)
-  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p.x, p.z)), [])) { const [a, b, d] = [ring[i], ring[j], ring[k]], up = (b.z - a.z) * (d.x - a.x) - (b.x - a.x) * (d.z - a.z) >= 0; T.idx.push(o + i, o + (up ? j : k), o + (up ? k : j)); }
+  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p.x, p.z)), [])) { const [a, b, d] = [ring[i], ring[j], ring[k]], up = (b.z - a.z) * (d.x - a.x) - (b.x - a.x) * (d.z - a.z) >= 0 !== down; T.idx.push(o + i, o + (up ? j : k), o + (up ? k : j)); }
 }
 const ROOF_COLS = [[0.10, 0.10, 0.105], [0.22, 0.21, 0.19], [0.42, 0.41, 0.38], [0.16, 0.155, 0.15], [0.30, 0.27, 0.23], [0.52, 0.52, 0.50], [0.20, 0.10, 0.08]];
 const newRoofs = () => ({ pos: [], uv: [], col: [], lay: [] });
