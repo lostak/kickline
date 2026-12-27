@@ -1,5 +1,6 @@
 // Poles, bins and hydrants stand beside curb ramps and driveways, not in them (src/curbroom.js), on every real map.
 import test from 'node:test';
+import { driveways as cutsFor, DRIVEWAY_W, FRONT_YARD, SIDEWALK_W } from '../src/streets.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { besideCuts, ASIDE, FARTHEST } from '../src/curbroom.js';
@@ -36,4 +37,13 @@ test('a bench stands along its street unless the map says otherwise, and never i
   const of = (...e) => buildStreets({ around: [road, ...e], frame, radius: 100 }).solids.filter((q) => q.kind === 'bench'), way = (q) => { const [a, b] = q.pts; return Math.atan2(b.z - a.z, b.x - a.x); };
   const [q] = of(bench(8, 0)); assert.ok(Math.abs(way(q) - Math.PI / 4) < 0.02 || Math.abs(Math.abs(way(q) - Math.PI / 4) - Math.PI) < 0.02, `${way(q)}`);
   assert.equal(of(bench(1, 0)).length, 0); assert.equal(of(bench(8, 0, { direction: '0' })).length, 1); assert.ok(Math.abs(way(of(bench(8, 0, { direction: '0' }))[0]) - Math.PI / 2) < 0.02);
+});
+
+test('a house at the sidewalk has no drive in front of it, one with a front yard has, and so has a garage', () => {
+  const road = { pts: [{ x: -50, z: 0 }, { x: 50, z: 0 }], hw: 3.5, tags: { highway: 'residential' } }, near = road.hw + SIDEWALK_W;
+  const drives = (gap, building, side = 1) => cutsFor([{ type: 'way', tags: { building }, pts: [[-4, 0], [4, 0], [4, 9], [-4, 9]].map(([x, z]) => ({ x, z: side * (near + gap + z) })) }], [road], (el) => el.pts)[0];
+  for (const side of [1, -1]) {
+    for (const gap of [0, 0.5, FRONT_YARD - 0.1]) { assert.equal(drives(gap, 'house', side).length, 0, `${gap} m`); assert.equal(drives(gap, 'garage', side).length, 1); }
+    for (const gap of [FRONT_YARD + 0.1, 6, 12]) { const [c] = drives(gap, 'house', side); assert.ok(c, `${gap} m`); assert.ok(Math.abs(c[1] - c[0] - DRIVEWAY_W) < 1e-9 && c[2] === side && Math.abs((c[0] + c[1]) / 2 - 50) < 1e-6); }
+  }
 });

@@ -514,7 +514,7 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
 // Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
 // of the house, clear of the junction ramps. Returns per road [[s0, s1, side], ...] in arc length.
 const HOUSE = /^(house|detached|semidetached_house|terrace|bungalow|residential|garage|garages|yes)$/;
-export const DRIVEWAY_W = 3;
+export const DRIVEWAY_W = 3, FRONT_YARD = 2.5;      // m; the least between the sidewalk and a house with a drive
 export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true, ways = []) {
   const cuts = roads.map(() => []);
   const segs = [];
@@ -556,6 +556,8 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     // the house must face the street: its nearest wall within a front yard of it
     const wall = Math.min(...pts.map((p) => { const g = best.g, dx = g.b.x - g.a.x, dz = g.b.z - g.a.z; return Math.abs(-dz * (p.x - g.a.x) + dx * (p.z - g.a.z)) / (g.L || 1); }));
     if (wall > r.hw + SIDEWALK_W + 14 || best.u <= 0.02 || best.u >= 0.98) continue;
+    // a house that stands at the sidewalk (a row in Bordeaux, a brick front in Philadelphia) has nowhere to drive to, unless it is a garage
+    if (wall < r.hw + SIDEWALK_W + FRONT_YARD && !/^garages?$/.test(t.building)) continue;
     const s = best.g.s + best.g.L * best.u;
     const span = [s - DRIVEWAY_W / 2, s + DRIVEWAY_W / 2, best.side];
     const clash = (q) => Math.min(q[1], span[1]) - Math.max(q[0], span[0]) > -4;      // keep 4 m apart
