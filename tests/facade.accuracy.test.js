@@ -221,3 +221,10 @@ test('the lamp by a front door hangs on wall: between the door and the next wind
   for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => { if (r.kind !== 0) return; const door = r.ledge && r.trim > 0.9 ? 0.5 : 0.85, at = door + PORCH.off, shut = r.shut ? opening(i, bay, floor).hw * 0.96 + 0.03 : 0; assert.ok(at - 0.085 > door + 0.05); assert.ok(at + 0.085 < bay * 0.93 - opening(i, bay, floor).hw - shut || r.name === 'ribbon' && at + 0.085 < bay - opening(i, bay, floor).hw, `${r.name} bay ${bay.toFixed(2)}`); }); }
   assert.ok(PORCH.up > 1.7 && PORCH.up < 2.4 && PORCH.on > 0.5 && PORCH.on < 1);
 });
+
+test('plaster is sandy: its lumps are a centimeter wide, lean less than brick edges do, and do not repeat in rows', () => {
+  const px = F.wallTexels(), W = 256, at = (L, x, y, c) => px[(L * W * W + (y & 255) * W + (x & 255)) * 4 + c] - 128, mean = (f) => { let s = 0; for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) s += f(x, y); return s / (W * W); };
+  const lean = mean((x, y) => Math.hypot(at(1, x, y, 1), at(1, x, y, 2))) / 127, alike = (d) => mean((x, y) => at(1, x, y, 1) * at(1, x + d, y, 1)) / mean((x, y) => at(1, x, y, 1) ** 2);
+  assert.ok(lean > 0.015 && lean < 0.07, `${lean.toFixed(3)}`); assert.ok(alike(2) < 0.35, `16 mm on it is another lump: ${alike(2).toFixed(2)}`); assert.ok(Math.abs(alike(64)) < 0.2, `${alike(64).toFixed(2)}`);
+  assert.ok(F.GRAIN.seen[0] < F.GRAIN.seen[1] && 1 / (F.GRAIN.at * W) < 0.002, 'the close-up grain is under 2 mm a pixel');
+});
