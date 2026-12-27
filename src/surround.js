@@ -23,8 +23,20 @@ function polyAreaXZ(p) { let a = 0; for (let i = 0, j = p.length - 1; i < p.leng
 
 // Pure: decoded tiles -> buildings in the local frame.
 // skip(cx, cz) says which footprints the level already has (with collision). max caps the count, nearest first.
-export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6000 }) {
+// more: outlines of houses the map doesn't have (morehouses.js), [{ geometry, height }].
+export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6000, more = [] }) {
   const list = [], mid = frame.toGeo(0, 0), climate = climateOf(mid.lat, mid.lon);
+  const add = (pts, h, h0, color) => {
+    const area = polyAreaXZ(pts); if (area < 12) return;
+    let cx = 0, cz = 0; for (const p of pts) { cx += p.x; cz += p.z; } cx /= pts.length; cz /= pts.length;
+    const d = Math.hypot(cx, cz);
+    if (d > R || skip(cx, cz)) return;
+    if (d > R * 0.6 && area < 40 && h < 8) return;                  // far sheds and garages: not worth the triangles
+    const id = hash(Math.round(cx * 7) ^ Math.round(cz * 13) * 31);
+    const own = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) && color.toLowerCase() !== '#000000', colour = own ? color : PALETTE[id % PALETTE.length];
+    const tall = h === 5 && !h0 ? guessHeight(area < 40 ? 'shed' : 'yes', area, id, climate) : h;       // (5 m is what the tiles say when nobody has measured it)
+    list.push({ pts, h: Math.min(400, tall), h0: Math.min(h0, h - 1), colour, own, d, id });
+  };
   for (const t of tiles) {
     const L = t.layers && t.layers.building; if (!L) continue;
     const E = L.extent;
@@ -44,18 +56,11 @@ export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6
         }
         if (pts.length > 2 && pts[0].x === pts[pts.length - 1].x && pts[0].z === pts[pts.length - 1].z) pts.pop();
         if (pts.length < 3) continue;
-        const area = polyAreaXZ(pts); if (area < 12) continue;
-        let cx = 0, cz = 0; for (const p of pts) { cx += p.x; cz += p.z; } cx /= pts.length; cz /= pts.length;
-        const d = Math.hypot(cx, cz);
-        if (d > R || skip(cx, cz)) continue;
-        if (d > R * 0.6 && area < 40 && h < 8) continue;                  // far sheds and garages: not worth the triangles
-        const id = hash(Math.round(cx * 7) ^ Math.round(cz * 13) * 31);
-        const own = typeof f.props.colour === 'string' && /^#[0-9a-f]{6}$/i.test(f.props.colour) && f.props.colour.toLowerCase() !== '#000000', colour = own ? f.props.colour : PALETTE[id % PALETTE.length];
-        const tall = h === 5 && !h0 ? guessHeight(area < 40 ? 'shed' : 'yes', area, id, climate) : h;       // (5 m is what the tiles say when nobody has measured it)
-        list.push({ pts, h: Math.min(400, tall), h0: Math.min(h0, h - 1), colour, own, d, id });
+        add(pts, h, h0, f.props.colour);
       }
     }
   }
+  for (const m of more) add(m.geometry.slice(0, -1).map((g) => frame.toLocal(g.lat, g.lon)), m.height || 5, 0, null);
   list.sort((a, b) => a.d - b.d);
   return list.slice(0, max);
 }
@@ -152,8 +157,8 @@ export async function fetchSurroundTiles(frame, R, signal) {
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));
 }
-export function surroundFrom(tiles, frame, { R = 1200, skip, treeSkip, max } = {}) {
-  const buildings = surroundFromTiles(tiles, frame, { R, skip, max });
+export function surroundFrom(tiles, frame, { R = 1200, skip, treeSkip, max, more } = {}) {
+  const buildings = surroundFromTiles(tiles, frame, { R, skip, max, more });
   const trees = treesFromTiles(tiles, frame, { R, skip: treeSkip || (() => false), max: Math.round((max || 6000) / 2) });
   return buildings.length || trees.length ? { buildings, trees, R } : null;
 }

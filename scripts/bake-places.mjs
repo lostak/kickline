@@ -4,12 +4,15 @@
 // Runs in GitHub Actions (.github/workflows/places.yml), politely: one query at a time, with pauses.
 //   node scripts/bake-places.mjs            -> every featured park
 //   node scripts/bake-places.mjs coleman    -> just these ids
+//   node scripts/bake-places.mjs houses     -> only the houses the map lacks (src/footprints.js), into the files there are; houses madureira: just these
 //   node scripts/bake-places.mjs mend       -> only what lies in relations (houses with courtyards), into the files there are; mend coleman: just these
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { FEATURED, snapFeatured } from '../src/featured.js';
 import { parkQuery, aroundQuery, pickPark, parkPlace } from '../src/geodata.js';
 import { packPlace, unpackPlace, bakeQueue, quadrantQueries, mergeAround, mended, within } from '../src/baked.js';
 import { RADIUS } from '../src/place.js';
+import { roomFor } from '../src/footprints.js';
+import { moreHouses, isMore } from '../src/morehouses.js';
 
 const MIRRORS = [
   'https://overpass-api.de/api/interpreter',
@@ -30,7 +33,10 @@ async function overpass(q, tries = 4) {
   throw new Error('Overpass failed');
 }
 
-const mend = process.argv[2] === 'mend', want = process.argv.slice(mend ? 3 : 2);
+const mode = ['mend', 'houses'].includes(process.argv[2]) ? process.argv[2] : null, mend = mode === 'mend', want = process.argv.slice(mode ? 3 : 2);
+// what the map lacks, round one park: as elements of the map. Fewer than a handful aren't worth a new file
+const HANDFUL = 10;
+async function withHouses(around, park, f) { const { center: c, ring } = parkPlace(park, f.lat, f.lon), own = around.filter((e) => !isMore(e)), more = within(roomFor(await moreHouses(c, R), own, ring, c), c, R); console.log(`  ${more.length} houses the map doesn't have`); return more.length >= HANDFUL ? own.concat(more) : own; }
 const parks = existsSync('data/parks.json') ? JSON.parse(readFileSync('data/parks.json', 'utf8')) : null;
 const list = FEATURED.map((f) => ({ ...f }));
 if (parks) snapFeatured(list, parks.parks.map(([lon, lat, id]) => ({ lon: lon / 1e5, lat: lat / 1e5, id })));   // as globe.js loadIndex
@@ -45,7 +51,7 @@ for (const f of list) {
   try { const d = JSON.parse(readFileSync(`data/places/${f.id}.json`, 'utf8')); ages[f.id] = (Date.now() - Date.parse(d.baked)) / 864e5; } catch { /* not baked yet */ }
 }
 const byId = new Map(list.map((f) => [f.id, f]));
-const queue = mend ? list.map((f) => f.id).filter((id) => id in ages && (!want.length || want.includes(id))) : bakeQueue(list.map((f) => f.id), want, ages);
+const queue = mode ? list.map((f) => f.id).filter((id) => id in ages && (!want.length || want.includes(id))) : bakeQueue(list.map((f) => f.id), want, ages);
 console.log(`${queue.length} to bake (${list.length - queue.length} fresh)`);
 let ok = 0, failed = [], left = [];
 for (const id of queue) {
@@ -53,6 +59,10 @@ for (const id of queue) {
   if (Date.now() - t0 > budget) { left.push(id); continue; }
   try {
     console.log(`${f.id}: ${f.name}`);
+    if (mode === 'houses') {
+      const file = `data/places/${f.id}.json`, old = unpackPlace(JSON.parse(readFileSync(file, 'utf8'))), around = await withHouses(old.around, old.park, f); if (around.length === old.around.length) { ok++; continue; }
+      const out = packPlace({ ...old, around, date: old.baked }); if (!unpackPlace(out)) throw new Error('round trip failed'); writeFileSync(file, JSON.stringify(out)); ok++; continue;
+    }
     if (mend) {
       const file = `data/places/${f.id}.json`, d = JSON.parse(readFileSync(file, 'utf8')), old = unpackPlace(d), c = parkPlace(old.park, f.lat, f.lon).center, own = old.park && old.park.type === 'relation' ? `relation(${old.park.id});` : '';
       const { elements } = await overpass(`[out:json][timeout:60];(relation["building"](around:${R},${c.lat},${c.lon});${own});out body geom;`), has = mended(old, elements, (list) => within(list, c, R));
@@ -72,7 +82,7 @@ for (const id of queue) {
       for (const q of quadrantQueries(q2, center, R)) { parts.push((await overpass(q)).elements); await sleep(4000); }
       elements = mergeAround(parts, center, R);
     }
-    const j2 = { elements };
+    const j2 = { elements: await withHouses(elements, park, f).catch((e) => { console.log(`  no more houses: ${e.message}`); return elements; }) };
     const out = packPlace({ key: f.id, lat: f.lat, lon: f.lon, radius: R, park, around: j2.elements, date });
     if (!unpackPlace(out)) throw new Error('round trip failed');
     const txt = JSON.stringify(out);
