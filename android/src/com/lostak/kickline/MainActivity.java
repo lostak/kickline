@@ -329,7 +329,7 @@ public class MainActivity extends Activity {
             // after the ride: the sheets you read, one every 15 s, each measured (KLREAD) and then photographed by emulator-check.sh
             + "var read=function(btn,id,to){document.querySelectorAll('.modal').forEach(function(m){m.classList.add('hide')});document.getElementById(btn).click();"
             + "var g=document.querySelector('#'+id+' .glass'),B=g.getBoundingClientRect(),top=g.scrollTop,cut=[],n=0;"
-            + "g.querySelectorAll('.nm b,.nm small,.how,.how kbd,.pts,.keys kbd,.keys span,h3,p').forEach(function(e){n++;var r=document.createRange();r.selectNodeContents(e);var w=r.getBoundingClientRect();"
+            + "g.querySelectorAll('.nm b,.nm small,.how,.how kbd,.pts,.keys kbd,.keys span,h3,p').forEach(function(e){if(!e.textContent)return;n++;var r=document.createRange();r.selectNodeContents(e);var w=r.getBoundingClientRect();"
             + "if(e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!='inline'||w.right>B.right-8||w.left<B.left||getComputedStyle(e).textOverflow=='ellipsis')cut.push(e.textContent.slice(0,40))});"
             + "if(to){var h=[].filter.call(g.querySelectorAll('h3'),function(e){return e.textContent==to})[0];if(h)g.scrollTop+=h.getBoundingClientRect().top-B.top-20}"
             + "setTimeout(function(){console.log('KLREAD '+JSON.stringify({id:id,at:to||'top',texts:n,top:top,side:g.scrollWidth-g.clientWidth,cut:cut}))},3000)};"
