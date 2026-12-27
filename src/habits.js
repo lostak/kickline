@@ -4,19 +4,19 @@
 // same few triangles as before: only how wide, how tall, what green and what bark.
 
 // w: how wide the crown is and h: how high, both times that of a round one; up: how far up the trunk it starts, times the usual;
-// girth: of the trunk; hue, sat, light: added to, and times, the green of the crown; bark: the trunk's color; bloom: its own hue, in flower
+// girth: of the trunk; hue, sat, light: added to, and times, the green of the crown; bark: the trunk's color, a tenth of the light sent back as real bark does (darker, a trunk in the shade was black); bloom: its own hue, in flower
 export const HABITS = {
-  round: { w: 1, h: 1, up: 1, girth: 1, hue: 0, sat: 1, light: 1, bark: 0x4e3d2c },             // maple, lime, horse chestnut
-  oak: { w: 1.08, h: 0.92, up: 0.95, girth: 1.25, hue: 0.012, sat: 0.92, light: 0.84, bark: 0x4a4034 },
-  spread: { w: 1.14, h: 0.66, up: 1.05, girth: 1.3, hue: 0.03, sat: 0.95, light: 0.82, bark: 0x5e5446 },   // live oak, fig, umbrella crowns
-  vase: { w: 1, h: 1.16, up: 1.3, girth: 1, hue: 0.004, sat: 1, light: 0.96, bark: 0x51473b },     // elm, zelkova, hackberry
+  round: { w: 1, h: 1, up: 1, girth: 1, hue: 0, sat: 1, light: 1, bark: 0x6e6052 },             // maple, lime, horse chestnut
+  oak: { w: 1.08, h: 0.92, up: 0.95, girth: 1.25, hue: 0.012, sat: 0.92, light: 0.84, bark: 0x665b4e },
+  spread: { w: 1.14, h: 0.66, up: 1.05, girth: 1.3, hue: 0.03, sat: 0.95, light: 0.82, bark: 0x736a5c },   // live oak, fig, umbrella crowns
+  vase: { w: 1, h: 1.16, up: 1.3, girth: 1, hue: 0.004, sat: 1, light: 0.96, bark: 0x6d6356 },     // elm, zelkova, hackberry
   plane: { w: 1.06, h: 1.14, up: 1.3, girth: 1.2, hue: -0.012, sat: 0.9, light: 1.1, bark: 0x948c74 },   // sycamore, its bark in pale patches
   slim: { w: 0.7, h: 1.3, up: 1.05, girth: 0.68, hue: -0.02, sat: 0.95, light: 1.16, bark: 0xaaa699 },   // birch
-  column: { w: 0.52, h: 1.62, up: 0.62, girth: 0.85, hue: 0.006, sat: 0.95, light: 0.95, bark: 0x5b4f42 },   // ginkgo, hornbeam and poplar grown narrow
-  light: { w: 0.98, h: 0.88, up: 1.15, girth: 0.9, hue: -0.03, sat: 1.05, light: 1.25, bark: 0x4a3e34 },   // honey locust, ash, pagoda tree: small leaves, sun through them
-  small: { w: 0.82, h: 0.84, up: 0.8, girth: 0.72, hue: 0.004, sat: 0.95, light: 1.02, bark: 0x4b3a33 },   // cherry, apple, pear, dogwood
+  column: { w: 0.52, h: 1.62, up: 0.62, girth: 0.85, hue: 0.006, sat: 0.95, light: 0.95, bark: 0x6f6457 },   // ginkgo, hornbeam and poplar grown narrow
+  light: { w: 0.98, h: 0.88, up: 1.15, girth: 0.9, hue: -0.03, sat: 1.05, light: 1.25, bark: 0x655a4f },   // honey locust, ash, pagoda tree: small leaves, sun through them
+  small: { w: 0.82, h: 0.84, up: 0.8, girth: 0.72, hue: 0.004, sat: 0.95, light: 1.02, bark: 0x5e4e47 },   // cherry, apple, pear, dogwood
   gum: { w: 0.86, h: 1.24, up: 1.4, girth: 0.95, hue: 0.035, sat: 0.62, light: 1.0, bark: 0xb9ac98 },   // eucalyptus: gray-green, pale and bare below
-  bloom: { w: 1.04, h: 0.78, up: 1.1, girth: 0.9, bloom: 0.722, hue: 0, sat: 1, light: 1, bark: 0x5a4d42 },   // jacaranda in June
+  bloom: { w: 1.04, h: 0.78, up: 1.1, girth: 0.9, bloom: 0.722, hue: 0, sat: 1, light: 1, bark: 0x6b6055 },   // jacaranda in June
 };
 const GENUS = [
   [/^quercus (virginiana|ilex|agrifolia|suber)|^(ficus|prosopis|albizia|delonix|samanea|terminalia|parkinsonia|schinus|vachellia|acacia|enterolobium|ceratonia)\b/i, 'spread'],

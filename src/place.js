@@ -1,4 +1,5 @@
 // Turns real-world data into a playable level: frame, footprint, terrain, LiDAR, mapped features, buildings.
+import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
 import { fetchSurroundTiles, surroundFrom, roadsFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
@@ -81,7 +82,7 @@ const BLEND = 12;                     // m: over this much ground the flat park 
 // Pure assembly step (no network), so it can be tested with fixture data.
 // carve: concrete rivers (world.js wash) dug into it, which its bridges go over
 export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
-  const RAD = radius;
+  const RAD = radius; around = plainHouses(around);
   // frame aligned to the park's long axis
   const f0 = makeFrame(lat, lon, 0);
   let poly0 = ring.length > 2 ? ring.map((p) => f0.toLocal(p.lat, p.lon)) : null;

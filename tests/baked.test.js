@@ -29,8 +29,8 @@ test('compact elements keep what the level builder reads, to 6 decimals', () => 
     assert.equal(b.length, a.length);
     a.forEach((p, i) => { near(b[i].lat, p.lat, 5e-7); near(b[i].lon, p.lon, 5e-7); });
   }
-  // relations keep their outer ring only (all the game uses)
-  assert.equal(unpackElement(packElement(around[1])).members.length, 1);
+  // relations keep their walls and their courtyards (outlines.js)
+  assert.deepEqual(unpackElement(packElement(around[1])).members.map((m) => m.role), ['outer', 'inner']);
   assert.deepEqual(unpackElement(['n', 7, 0, [1, 2]]).tags, {});
 });
 
@@ -89,7 +89,7 @@ test('a baked featured park loads with no Overpass request at all', async () => 
     assert.equal(lv.osmId, 'way/900');
     assert.equal(lv.name, 'Baked Bowl');
     assert.equal(lv.baked, '2026-12-18');
-    assert.deepEqual(lv.buildings.map((b) => b.id).sort(), [1, 2], 'phone radius drops the far block');
+    assert.deepEqual(lv.buildings.map((b) => b.id).sort(), [1, 8e12 + 2 * 16], 'phone radius drops the far block');
   });
 });
 

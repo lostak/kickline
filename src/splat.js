@@ -69,9 +69,9 @@ export const SPLAT_LITE_GLSL = `
 uniform sampler2D uSplat; float kRelief = 0.0;
 vec3 kSplat(vec4 share, vec2 p, float near) { vec4 w = share * (texture2D(uSplat, p / ${f(SPLAT.SIZE)}, -1.0) - 0.5); return max(1.0 + near * (w.x * vec3(1.35, 1.15, 0.8) + w.y * vec3(1.0, 1.05, 1.1) + w.z * vec3(1.15) + w.w * vec3(0.28, 0.29, 0.31)), vec3(0.12)); }
 `;
-/** Light on that relief: into the shader after its normal is known */
+/** Light on that relief: into the shader after its normal is known (a face seen edge-on has kd 0: never 0 / 0, speck.js) */
 export const RELIEF_GLSL = `
   float khx = dFdx(kRelief), khy = dFdy(kRelief);
-  if (abs(khx) + abs(khy) > 0.0) { vec3 kx = dFdx(-vViewPosition), ky = dFdy(-vViewPosition), k1 = cross(ky, normal), k2 = cross(normal, kx); float kd = dot(kx, k1); normal = normalize(abs(kd) * normal - sign(kd) * (khx * k1 + khy * k2)); }`;
+  if (abs(khx) + abs(khy) > 0.0) { vec3 kx = dFdx(-vViewPosition), ky = dFdy(-vViewPosition), k1 = cross(ky, normal), k2 = cross(normal, kx); float kd = dot(kx, k1); normal = normalize(max(abs(kd), 1e-12) * normal - sign(kd) * (khx * k1 + khy * k2)); }`;
 /** The tile, to a shader that uses the two (from onBeforeCompile) */
 export const withSplat = (sh) => { sh.uniforms.uSplat = { value: splatTexture() }; };

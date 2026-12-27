@@ -45,6 +45,29 @@ test('the hand-over does not show: the same outline as the plain car, as every k
   for (const g of [near, plain, box]) { const top = (k, z) => heightAt(g.body, k, z); assert.ok(top('van', -2) > 1.9 && top('van', 0) > 1.9 && top('pickup', -0.5) > 1.7 && top('pickup', -1.6) < 1.25, 'a van is tall to the back, a pickup only over the seats'); }
 });
 
+test('Low has a car past the first steps too, not a box: the hood falls to the lamps, the corners are round, every face looks out', () => {
+  assert.ok((box.body.index.count + box.dark.index.count) / 3 <= 144, 'about what the plain box took');
+  for (const kind of KINDS) {
+    const h = H(kind); for (let z = -2.1; z <= 2.1; z += 0.15) {
+      if (kind === 'pickup' && z < -0.9) continue;
+      const top = (g, z) => Math.max(heightAt(g.body, kind, z), heightAt(g.dark, kind, z)), b = top(box, z), a = [-0.06, 0, 0.06].map((d) => top(plain, z + d)); assert.ok(b > Math.min(...a) - 0.12 * h && b < Math.max(...a) + 0.12 * h, `${kind} at z ${z.toFixed(2)}: ${a} and ${b.toFixed(2)} m`);
+    }
+    const P = corners(box.body, kind), wide = (z) => Math.max(...P.filter((p) => Math.abs(p[2] - z) < 0.02).map((p) => Math.abs(p[0])));
+    assert.ok(wide(2.3) < wide(0.12 * LEN) - 0.1 || kind === 'van', `${kind}: narrower at the nose`); assert.ok(heightAt(box.body, kind, 2.25) < heightAt(box.body, kind, 1.6) - 0.1, `${kind}: the hood falls`);
+    // the hull is closed around its middle: a face's own turning points away from there
+    const D = corners(box.dark, kind), wheels = D.filter((p) => Math.abs(p[0]) > 0.5 * WID && Math.abs(Math.abs(p[2]) - 0.31 * LEN) < 0.36 && p[1] < 0.95);
+    assert.ok(wheels.length >= 4 * 18, `${kind}: wheels to be seen from the side`); assert.ok(Math.abs(Math.min(...D.map((p) => p[1]))) < 0.004, `${kind}: on the street`);
+    for (const [part, Q, only] of [['body', P, (m) => m[1] < K0(kind) * h], ['wheel', D, (m) => Math.abs(m[0]) > 0.5 * WID]]) for (let i = 0; i < Q.length; i += 3) {
+      const [a, b, c] = [Q[i], Q[i + 1], Q[i + 2]].map((p) => new THREE.Vector3(...p)), n = b.clone().sub(a).cross(c.clone().sub(a)); if (n.length() < 1e-5) continue; const m = a.clone().add(b).add(c).divideScalar(3); if (!only(m.toArray())) continue;
+      assert.ok(n.dot(m.sub(new THREE.Vector3(0, 0.33 * h, 0))) > 0, `${kind}: a ${part} face turned in at ${a.toArray()}`);
+    }
+  }
+  function K0(kind) { return kind === 'van' ? 0.5 : 0.6; }
+  // lamps: light in front, red behind, on both sides
+  const A = box.dark.attributes, at = (f) => { const out = []; for (let i = 0; i < A.position.count; i++) if (f(A.color.getX(i), A.color.getY(i), A.color.getZ(i))) out.push([A.position.getX(i), A.position.getZ(i)]); return out; };
+  const head = at((r, g, b) => r > 0.4 && b > r + 0.05), tail = at((r, g, b) => r > 0.3 && g < 0.05 && b < 0.05); for (const [list, d] of [[head, 1], [tail, -1]]) { assert.ok(list.length >= 8); for (const s of [-1, 1]) assert.ok(list.some(([x, z]) => x * s > 0.3 && z * d > 0.46)); assert.ok(list.every(([, z]) => z * d > 0.4)); }
+});
+
 test('round wheels where the arches are, and nothing painted over them', () => {
   for (const kind of KINDS) {
   const D = corners(near.dark, kind), B = corners(near.body, kind), r = (SHAPE[kind] || SHAPE.sedan).r;
@@ -169,7 +192,7 @@ test('the plain car has windows too: each pane knows how far up it is, posts bet
   for (const low of [true, false]) {
     const g = carGeometry(low), p = g.dark.attributes.position, w = g.dark.attributes.aPane, idx = g.dark.index.array; let panes = 0, y0 = 9, y1 = -9; for (const i of idx) if (w.getZ(i) > 0) { panes++; y0 = Math.min(y0, w.getY(i)); y1 = Math.max(y1, w.getY(i)); assert.ok(p.getY(i) > 0.66 && p.getY(i) < 0.98, 'only up in the cabin'); assert.ok(Math.abs(w.getX(i)) < 1.05, `${w.getX(i)} m`); }
     assert.equal(panes, 24, 'four panes of two triangles'); assert.ok(Math.abs(y0) < 1e-3 && Math.abs(y1 - 1) < 1e-3); for (const k of ['aPos', 'bPos', 'cPos']) assert.equal(g.dark.attributes[k].count, w.count);
-    const b = g.body.attributes, n = g.body.index.count / 3; assert.ok(n < (low ? 27 : 190), `${n} triangles`); for (let i = 0; i < b.normal.count; i++) assert.ok(Math.abs(Math.hypot(b.normal.getX(i), b.normal.getY(i), b.normal.getZ(i)) - 1) < 0.02);
+    const b = g.body.attributes, n = g.body.index.count / 3; assert.ok(n < (low ? 66 : 190), `${n} triangles`); for (let i = 0; i < b.normal.count; i++) assert.ok(Math.abs(Math.hypot(b.normal.getX(i), b.normal.getY(i), b.normal.getZ(i)) - 1) < 0.02);
     let out = 0; for (let i = 0; i < b.position.count; i++) if (b.position.getY(i) > 0.7 && b.position.getY(i) < 0.95 + 0.03 && Math.abs(b.position.getX(i)) > 0.38) out++; assert.ok(low || out >= 12, 'posts at the sides'); let painted = 0; for (const i of idx) if (w.getZ(i) === 3) painted++; assert.equal(painted, low ? 12 : 0, 'on Low they are painted on the two sides');
   }
 });

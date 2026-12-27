@@ -62,7 +62,7 @@ export function cutTriangles(pos, index, max = PIECE) {
 const trisOf = (o) => ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position ? o.geometry.attributes.position.count : 0) / 3) * (o.isInstancedMesh ? o.count : 1);
 // a merged thing that stands still, whole, solid and big enough to be worth cutting.
 export function cuttable(o) {
-  if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.children.length || !o.frustumCulled || !o.geometry || o.userData.live || o.name === 'crowns' || o.name === 'trunks') return false;      // (trees: inview.js)
+  if (!o.isMesh || o.isSkinnedMesh || o.isBatchedMesh || o.children.length || !o.frustumCulled || !o.geometry || o.userData.live || o.name === 'crowns' || o.name === 'trunks' || o.name === 'parkedCars') return false;      // (inview.js)
   const m = o.material, g = o.geometry;
   if (Array.isArray(m) || m.transparent || g.groups.length || g.drawRange.count !== Infinity || !g.attributes.position || g.attributes.position.isInterleavedBufferAttribute) return false;
   return trisOf(o) >= WORTH && (!o.isInstancedMesh || o.count > 1);

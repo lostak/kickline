@@ -6,6 +6,7 @@
 // one texture read a pixel however many hundred lamps there are, on any quality, and nothing at all by
 // day (the shader skips it while the lamps are off). Ground, curbs, walls, cars, trees and riders all
 // pick up the same pools of light, and lose it above the lamp heads.
+import { HEADS, HEADS_BODY, HEADS_HEAD } from './headlights.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { ARM } from './dynamo.js';
 import { pointInPoly } from './geo.js';
@@ -122,11 +123,11 @@ export function setLightField(f) {
 
 export const SHINE = 17;                    // m ahead that the light on your board reaches
 const f1 = (v) => v.toFixed(1);
-const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\nuniform vec4 uBeam;\nuniform vec2 uBeamDir;\n';
+const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\nuniform vec4 uBeam;\nuniform vec2 uBeamDir;\n' + HEADS_HEAD;
 const BODY = (wet) => `#include <lights_fragment_end>
 if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
   vec3 kLw = cameraPosition - vViewPosition * mat3(viewMatrix);            // where this pixel is in the world
-  float kLn = (normal * mat3(viewMatrix)).y;                                // faces up, sideways or down
+  vec3 kLm = normal * mat3(viewMatrix); float kLn = kLm.y;                                // faces up, sideways or down
   if (uLampK > 0.0) {
     vec2 kLuv = (kLw.xz + uLampBox.x) * uLampBox.y;
     if (kLuv.x > 0.0 && kLuv.x < 1.0 && kLuv.y > 0.0 && kLuv.y < 1.0) {
@@ -139,6 +140,7 @@ if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
       vec3 kBd = kLw - uBeam.xyz; float kBa = dot(kBd.xz, uBeamDir), kBs = abs(dot(kBd.xz, vec2(-uBeamDir.y, uBeamDir.x))), kBw = 0.7 + max(kBa, 0.0) * 0.5;
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.9, 0.68) * (uBeam.w * smoothstep(-1.4, 0.8, kBa) * (1.0 - smoothstep(kBw * 0.35, kBw, kBs)) * (1.0 - smoothstep(${f1(SHINE * 0.35)}, ${f1(SHINE)}, kBa)) / (1.0 + 0.012 * kBa * kBa) * (1.0 - smoothstep(0.8, 3.2, kBd.y)) * (kLn > 0.0 ? 1.0 : 0.6));
     }
+    ${HEADS_BODY}
   }
   ${wet ? WET_BODY : ''}
 }`;
@@ -150,7 +152,7 @@ export function withLamps(mat) {
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir;
+    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
     const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
     sh.fragmentShader = HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
   };

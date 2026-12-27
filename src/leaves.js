@@ -153,14 +153,14 @@ export function broadShape(lumps, skin = broadHull(lumps), cards = SPRAYS) {
   for (let k = 0; k < 5; k++) { const a = k * 1.2566 + r() * 0.6, o = 0.42 + 0.22 * r(), e = [Math.cos(a) * o, -0.2 + 0.25 * r(), Math.sin(a) * o]; s.tube([0, -1.02, 0], e, 0.055, 0.018, 3); }
   return s.geometry();
 }
-export const PINE_CORE = [0.17, 0.88, 0.17];
+export const PINE_CORE = [0.07, 0.88, 0.07];
 export function pineShape(far, tiers = 10) {
   // (slim, and as tall as the tree: half as tall, its skirts' hems stood between the boughs like a dark tent)
   const s = new Shape(), r = rng(31); s.core(far, PINE_CORE);
   for (let k = 0; k < tiers; k++) {
-    const t = (k + 0.4) / tiers, y0 = 0.93 - t * 1.72, R = 0.16 + 0.88 * Math.pow(t, 0.8), n = 4 + Math.round(t * 3), turn = k * 1.1;
+    const t = Math.pow((k + 0.4) / tiers, 1.28), y0 = 0.93 - t * 1.76, R = 0.16 + 0.88 * Math.pow(t, 0.8), n = 4 + Math.round(t * 3), turn = k * 1.1;
     for (let i = 0; i < n; i++) {
-      const a = turn + (i + (r() - 0.5) * 0.4) / n * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), len = R * (0.86 + 0.24 * r()), w = Math.min(0.46, 0.2 + len * 0.34), y = y0 + (r() - 0.5) * 0.06, drop = 0.13 + 0.17 * t + 0.05 * r(), fold = 0.07 + w * 0.12;
+      const a = turn + (i + (r() - 0.5) * 0.4) / n * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), len = R * (0.86 + 0.24 * r()), w = Math.min(0.46, 0.2 + len * 0.34), y = y0 + (r() - 0.5) * (0.03 + 0.08 * t), drop = 0.12 + 0.19 * t + 0.05 * r(), fold = 0.07 + w * 0.12;
       // a roof of two halves along the bough, hanging to its tip
       const at = (along, side) => [c * len * along - q * w * side, y - drop * along * along - Math.abs(side) * fold, q * len * along + c * w * side], m = at(0.5, 0);
       for (const sd of [-1, 1]) s.card(m, [[0, 0], [0, sd], [1.04, sd], [1.04, 0]].map(([u, v]) => at(u, v).map((p, j) => p - m[j])), [[0.75, M * 2], [0.75 + sd * (0.25 - M), M * 2], [0.75 + sd * (0.25 - M), 1 - M * 2], [0.75, 1 - M * 2]], (p) => [p[0], 0.55, p[2]]);

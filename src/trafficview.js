@@ -4,6 +4,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { KINDS, kindOf } from './carkinds.js';
 import { BUS } from './bus.js';
+import { lightHeads, middle, shown } from './headlights.js';
 
 const soft = (f, N = 32) => {
   const px = new Uint8Array(N * N * 4);
@@ -30,6 +31,7 @@ export class TrafficView {
     // buses: a body and its windows, which are lit after dark (bus.js)
     this.bus = bus && { body: inst(bus.body, bus.paint, BUS.most, 0), glass: inst(bus.glass, bus.pane, BUS.most, 0) }; if (bus) { this.bus.body.receiveShadow = true; this.bus.body.visible = this.bus.glass.visible = false; }
     this.X = new THREE.Vector3(); this.Y = new THREE.Vector3(); this.Z = new THREE.Vector3(); this.c = new THREE.Color(); this.names = [];
+    this.heads = []; this.fans = new Float32Array(max * 16); this.night = 0;      // the lamps that burn, and the plain patches of light as they'd lie
   }
   // one instance of a car's part: up and ahead of the car's middle along its own axes (X, Y, Z), and its size
   put(mesh, i, q, up, ahead, sx, sy, sz) {
@@ -56,9 +58,17 @@ export class TrafficView {
     // (more cars than fit: none of them hides, rather than leave one out)
     return k < CLOSE ? C.reach : 0;
   }
+  // Right before each picture too: what the headlights near you light (headlights.js). The cars past that map keep a plain
+  // patch of light on the street, the ones at its rim some of both.
+  lightUp(eye, way) {
+    const [cx, cz] = middle(eye.x, eye.z, way.x, way.z), B = this.beam, A = B.instanceMatrix.array; let k = 0;
+    const n = lightHeads(this.heads, cx, cz, eye.y, this.night); if (this.night <= 0.02) return n;
+    for (const h of this.heads) { const s = 1 - shown(h.x + h.dx * 5, h.z + h.dz * 5, cx, cz); if (s <= 0) continue; for (let o = 0; o < 16; o++) A[k * 16 + o] = this.fans[h.i * 16 + o]; B.setColorAt(k++, this.c.setRGB(s, s, s)); }
+    B.count = k; B.visible = k > 0; B.instanceMatrix.needsUpdate = true; if (B.instanceColor) B.instanceColor.needsUpdate = true; return n;
+  }
   // height(x, z): the street there. night: 0 by day .. 1 after dark
   update(cars, height, night = 0) {
-    const n = Math.min(this.max, cars.length), { X, Y, Z, c } = this; let L = 0, B = 0;
+    const n = Math.min(this.max, cars.length), { X, Y, Z, c, heads } = this; let L = 0, B = 0; this.night = night; heads.length = 0;
     for (let i = 0; i < n; i++) {
       const q = cars[i], w = q.len * 0.29, f = height(q.x + q.dx * w, q.z + q.dz * w, q), b = height(q.x - q.dx * w, q.z - q.dz * w, q), g = Math.max(0.001, q.grow);
       q.y = (f + b) / 2 + LIFT;
@@ -67,7 +77,7 @@ export class TrafficView {
       this.put(this.body, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); this.put(this.dark, i, q, 0, 0, q.wid * k, q.h * k, q.len * k); if (own) { this.put(this.bus.body, B, q, 0, 0, g, g, g); this.put(this.bus.glass, B++, q, 0, 0, g, g, g); }
       if (this.names[i] !== q.colour) { this.names[i] = q.colour; this.body.setColorAt(i, c.setStyle(q.colour)); this.body.instanceColor.needsUpdate = true; }
       this.put(this.shade, i, q, UNDER.up, 0, q.wid * UNDER.wid * g, 1, q.len * UNDER.len * g);
-      if (night > 0.02) this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, q.parked ? 0 : 4.4, 1, q.parked ? 0 : 9.4);
+      if (night > 0.02) { this.put(this.beam, i, q, 0.05, q.len / 2 + 4.6, q.parked ? 0 : 4.4, 1, q.parked ? 0 : 9.4); if (!q.parked) heads.push({ x: q.x + Z.x * q.len / 2, y: q.y + Z.y * q.len / 2, z: q.z + Z.z * q.len / 2, dx: q.dx, dz: q.dz, k: g, i }); }
       const lamp = q.bus ? BUS.lamp : KINDS[q.kind || kindOf(q)].lamp, white = 0.95 * night * g, red = (q.brake ? 1 : 0.4 * night) * g;
       if (white > 0.02) { this.put(this.lamps, L, q, lamp[0], q.len / 2 + 0.05, q.wid * 1.25, 0.62, 1); this.lamps.setColorAt(L++, c.setRGB(white, white * 0.95, white * 0.82)); }
       if (red > 0.02) { this.put(this.lamps, L, q, lamp[1], -q.len / 2 - 0.05, q.wid * 1.2, 0.5, 1); this.lamps.setColorAt(L++, c.setRGB(red, red * 0.09, red * 0.05)); }
@@ -76,7 +86,7 @@ export class TrafficView {
     if (this.bus) { for (const m of [this.bus.body, this.bus.glass]) { m.count = B; m.visible = B > 0; m.instanceMatrix.needsUpdate = true; } this.bus.glass.material.color.setRGB(0.13 + 0.72 * night, 0.18 + 0.52 * night, 0.24 + 0.22 * night); }
     this.beam.material.color.setRGB(0.55 * night, 0.52 * night, 0.44 * night);
     for (const q of [this.body, this.dark, this.shade]) q.instanceMatrix.needsUpdate = true;
-    if (night > 0.02) this.beam.instanceMatrix.needsUpdate = true; if (L) this.lamps.instanceMatrix.needsUpdate = true;
+    if (night > 0.02) { this.fans.set(this.beam.instanceMatrix.array.subarray(0, n * 16)); this.beam.instanceMatrix.needsUpdate = true; } if (L) this.lamps.instanceMatrix.needsUpdate = true;
     if (this.lamps.instanceColor) this.lamps.instanceColor.needsUpdate = true;
   }
 }

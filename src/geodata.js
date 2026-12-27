@@ -3,6 +3,7 @@ import { decodePNG, despike } from './png.js';
 import { wholeTile } from './heights.js';
 import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid, makeFrame } from './geo.js';
 import { readTiffFloat32 } from './tiff.js';
+import { joinRings } from './outlines.js';
 
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
@@ -140,12 +141,13 @@ export async function parksInBBox(s, w, n, e, signal) {
   })).filter((p) => Number.isFinite(p.lat));
 }
 
-// Outer ring of a way or multipolygon relation from Overpass "out geom".
+const sizeOf = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].lon - r[0].lon) * (r[i].lat - r[0].lat) - (r[i].lon - r[0].lon) * (r[j].lat - r[0].lat); return Math.abs(a); };
+// Outer ring of a way or multipolygon relation (the biggest, if it has several) from Overpass "out geom".
 export function ringOf(el) {
   if (el.geometry) return el.geometry.map((g) => ({ lat: g.lat, lon: g.lon }));
   if (el.members) {
-    const outer = el.members.filter((m) => m.role === 'outer' && m.geometry);
-    return outer.flatMap((m) => m.geometry.map((g) => ({ lat: g.lat, lon: g.lon })));
+    const rings = joinRings(el.members.filter((m) => m.role === 'outer' && m.geometry).map((m) => m.geometry));
+    return rings.sort((a, b) => sizeOf(b) - sizeOf(a))[0] || [];
   }
   if (Number.isFinite(el.lat)) return [{ lat: el.lat, lon: el.lon }];
   return [];
@@ -173,7 +175,10 @@ export async function findPark(lat, lon, wantId, signal, progress = () => {}, op
   try { park = pickPark((await overpass(parkQuery(lat, lon), signal, 12000, opts)).elements, lat, lon, wantId); } catch (e) { if (signal && signal.aborted) throw e; }
   return parkPlace(park, lat, lon);
 }
-export const parkQuery = (lat, lon) => `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)});out geom tags;`;
+// What a query found, with outlines. A relation's (a house with a courtyard, a park in two parts) lies in its members, and 'tags' leaves
+// those out: asked for like the rest they came without any, and 506 houses of our featured parks were missing.
+const OUT = (most, rels) => `->.a;(way.a;node.a;);out geom tags${most && ` ${most}`};rel.a;out body geom${rels && ` ${rels}`};`;
+export const parkQuery = (lat, lon) => `[out:json][timeout:25];(${SKATE_FILTER(`(around:400,${lat},${lon})`)})${OUT('', '')}`;
 // the park a click (or a featured pin) means: the wanted id, else the nearest outline, else the nearest pin
 export function pickPark(elements, lat, lon, wantId) {
   let park = null;
@@ -197,7 +202,7 @@ export const parkFeaturesQuery = (c) => `[out:json][timeout:20];(
     nwr["skatepark"](around:150,${c.lat},${c.lon});
     nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
     nwr["playground"~"skate|ramp|halfpipe|bowl"](around:150,${c.lat},${c.lon});
-  );out geom tags 500;`;
+  )${OUT(500, 100)}`;
 
 // Step 2: everything around the park. With opts.deadline (ms) it never waits longer than that: the park's
 // own features are asked for separately (hedged), and if the big query is still out at the deadline the
@@ -247,7 +252,7 @@ export const aroundQuery = (c, radius) => `[out:json][timeout:30];(
     nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
     nwr["playground"~"skate|ramp|halfpipe|bowl"](around:150,${c.lat},${c.lon});
     node["natural"="tree"](around:${radius},${c.lat},${c.lon});
-  );out geom tags 9000;`;
+  )${OUT(9000, 2000)}`;
 async function aroundSlow(c, radius, signal, progress, opts = {}) {
   progress('Loading buildings and mapped features');
   const q2 = aroundQuery(c, radius);
@@ -262,7 +267,7 @@ async function aroundSlow(c, radius, signal, progress, opts = {}) {
       way["highway"~"^(steps|primary|secondary|tertiary|residential|unclassified|living_street)$"](around:${r2},${c.lat},${c.lon});
       nwr["skatepark"](around:150,${c.lat},${c.lon});
       nwr["sport"="skateboard"](around:150,${c.lat},${c.lon});
-    );out geom tags 3000;`;
+    )${OUT(3000, 500)}`;
     try { around = (await overpass(q3, signal, 12000, opts)).elements; } catch (e2) { if (signal && signal.aborted) throw e2; around.failed = true; }
   }
   return around;

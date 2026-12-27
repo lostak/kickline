@@ -4,11 +4,12 @@
 // pass adds them back before tone mapping. Off on Medium and Low, where it would cost frames.
 import * as THREE from '../vendor/three.module.min.js';
 import { RAYS, RAY_FRAG, rayStrength } from './rays.js';
+import { SPECK_GLSL } from './speck.js';
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
-const BRIGHT = `uniform sampler2D tex; uniform float th; varying vec2 vUv;
-void main() { vec3 c = texture2D(tex, vUv).rgb; float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+const BRIGHT = `uniform sampler2D tex; uniform float th; varying vec2 vUv; ${SPECK_GLSL}
+void main() { vec3 c = sound(texture2D(tex, vUv).rgb); float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   gl_FragColor = vec4(c * smoothstep(th, th * 1.8, l), 1.0); }`;
 
 // Five reads: a pixel and two either side of it (a row or a column of nine, two at a time), or with FOUR the four round a
@@ -26,10 +27,10 @@ export const NINE = { near: 1.3846, far: 3.2308, w: [0.2270, 0.3162, 0.0703] }, 
 // within what was read so that no edge rings. Same method as Dirtline's. TENSION 0.5 is Catmull-Rom; more is crisper.
 export const UPSCALE = { TENSION: 0.72, MOST: 1.5 };          // MOST: the canvas is at most this much finer than the scene
 export const cubicWeights = (f, a = UPSCALE.TENSION) => [-a * f + 2 * a * f * f - a * f ** 3, 1 + (a - 3) * f * f + (2 - a) * f ** 3, a * f + (3 - 2 * a) * f * f + (a - 2) * f ** 3, -a * f * f + a * f ** 3];
-const SCENE_AT = `uniform vec3 res;
-vec3 press(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+const SCENE_AT = `uniform vec3 res; ${SPECK_GLSL}
+vec3 press(vec3 c) { c = sound(c); return c / (1.0 + max(c.r, max(c.g, c.b))); }
 vec3 sceneAt(vec2 at) {
-  if (res.z > 0.5) return texture2D(tex, at).rgb;             // drawn at the canvas's own size
+  if (res.z > 0.5) return sound(texture2D(tex, at).rgb);             // drawn at the canvas's own size
   vec2 p = at * res.xy, q = floor(p - 0.5) + 0.5, f = p - q; const float a = ${UPSCALE.TENSION.toFixed(3)};
   vec2 w0 = f * (-a + f * (2.0 * a - a * f)), w1 = 1.0 + f * f * (a - 3.0 + (2.0 - a) * f), w2 = f * (a + f * (3.0 - 2.0 * a + (a - 2.0) * f)), w3 = f * f * a * (f - 1.0), w = w1 + w2;
   vec2 t0 = (q - 1.0) / res.xy, t1 = (q + w2 / w) / res.xy, t3 = (q + 2.0) / res.xy;
