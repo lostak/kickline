@@ -88,3 +88,13 @@ test('the same street furniture, yards and shops whether the photo or the map ti
     assert.equal(a.lv.world.features?.length, b.lv.world.features?.length);
   } finally { Object.assign(globalThis, real); for (const k in real) if (real[k] === undefined) delete globalThis[k]; }
 });
+
+test('the locker and the far landmarks are not part of the start: nothing the page starts with imports them', async () => {
+  const fs = await import('node:fs'), path = await import('node:path');
+  const seen = new Set(), walk = (f) => { if (seen.has(f)) return; seen.add(f);
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/^\s*(?:import|export)\b[^'"\n;]*?(?:from\s*)?['"](\.[^'"]+\.js)['"]/gm)) walk(path.resolve(path.dirname(f), m[1])); };
+  walk(path.resolve('src/main.js'));
+  assert.ok(seen.size > 150, `${seen.size} files at the start`);
+  for (const n of ['garage.js', 'landmarks.js', 'landmarkview.js']) assert.ok(!seen.has(path.resolve('src', n)), n);
+  assert.ok(seen.has(path.resolve('src/physics.js')) && seen.has(path.resolve('src/progress.js')));
+});

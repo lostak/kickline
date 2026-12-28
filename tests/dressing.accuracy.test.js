@@ -18,7 +18,9 @@ const edgePts = (q) => { const C = corners(q); return C.flatMap((a, i) => { cons
 const awayFromLine = (a, b, p) => { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t); };
 
 test('the streets of the city are dressed, with some of everything', () => {
-  assert.ok(D.length > 250 && D.length <= 420 + 80, `${D.length} things`);
+  const walk = D.filter((q) => !KIT[q.t].yard); assert.ok(walk.length > 250 && walk.length <= 420 + 80, `${walk.length} things`);
+  // (and a few houses that stand back from their street have a front yard, with a path to the door)
+  const yards = D.filter((q) => KIT[q.t].yard && q.t !== 'stoop'); assert.ok(yards.length >= 6 && yards.length < 40 && yards.some((q) => q.t === 'path'), `${yards.length} in front yards`);
   for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !BACK.includes(k) && k !== 'vend')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
 });
 
@@ -59,7 +61,7 @@ test('the same map gives the same things, whoever loads it and in whatever order
 });
 
 test('solid as high as it is drawn, on the paving or beside it, on a slope too', () => {
-  for (const q of D) assert.ok(Math.abs(W.height(q.x, q.z) - q.up - KIT[q.t].h) < 1e-6, `${q.t}: ${W.height(q.x, q.z)}`);
+  for (const q of D) if (!KIT[q.t].flat) assert.ok(Math.abs(W.height(q.x, q.z) - q.up - KIT[q.t].h) < 1e-6, `${q.t}: ${W.height(q.x, q.z)}`);
   assert.ok(D.some((q) => q.up > 0.1) && D.some((q) => q.up === 0));
   const base = (x, z) => 3 + x * 0.08 - z * 0.03, one = [{ t: 'bench', x: 4, z: 7, yaw: 0.6, k: 0.3 }], S = dressSolids(one, { base }), w = new World([], { base, size: 50, extra: S.features, rails: S.rails });
   assert.ok(Math.abs(w.height(4, 7) - base(4, 7) - KIT.bench.h) < 1e-9);

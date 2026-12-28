@@ -25,7 +25,7 @@ import { boardGeo, DECK as WOOD, TRUCK } from './board.js';
 import { Dark } from './blackout.js';
 import { Closeup } from './closeup.js';
 import { WHEELS } from './carwheel.js';
-import { Skin, standOn } from './surface.js';
+import { Skin, drawnLand, standOn } from './surface.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
 import { tracePlace } from './watertrace.js';
@@ -1479,6 +1479,7 @@ export class Scene3D {
       for (const f of dug) cut(idx, cutFrom, (p) => washEdge(f, pos[p * 3], pos[p * 3 + 2]), mix);
       tile.to = idx.length;
     }
+    this.lying = null; this.landCut = { T, N, res: (i, j) => { const t = tileAt(i, j); return !t || t.built || t.lid || t.dug.length ? 0 : t.res; } };
     if (washes.length) layWashes(raw, washes, { base: nat, uv: uvOf });
     layRamps(raw, w.pos.filter(isRamp), nat, (x, z) => { const t = uvOf(x, z); uv.push(t[0], t[1]); conc.push(1); });
     const g = new THREE.BufferGeometry(), lean = dropUnused(raw);
@@ -2348,7 +2349,7 @@ export class Scene3D {
     const m = new THREE.Mesh(g, withAO(lotsMaterial(ground, tier(this.settings, 'ground') !== 'low'), this.ao)); m.name = 'outerground'; m.receiveShadow = true; this.L.add(m);
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
-  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = ofParts(litTrim()), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
+  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = ofParts(litTrim()), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes

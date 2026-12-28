@@ -57,7 +57,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.stack || e.message));
     await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
     await page.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 200); });
-    await page.goto(`${origin}/${query}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 60000 }); await page.evaluate(() => document.fonts.ready);
+    await page.goto(`${origin}/${query}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 60000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true)); await page.evaluate(() => document.fonts.ready);
     await page.evaluate((v) => ['--sat', '--sab', '--sal', '--sar'].forEach((k, i) => document.documentElement.style.setProperty(k, v[i] + 'px')), ins);
     for (const [btn, id] of [['mMoves', 'moves'], ['mHelp', 'help'], ['mSet', 'settings']]) {
       await page.evaluate((b) => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById(b).click(); }, btn);
