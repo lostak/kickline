@@ -30,6 +30,7 @@ export const PIER_R = { road: 0.7, rail: 0.6, foot: 0.3 };
 export const PARA_W = 0.35;        // parapet thickness
 export const REACH = 0.6;          // m under a deck's top that still counts as being on it, not beneath it
 export const FLIGHT = 0.5;            // ... and of the stairs a footbridge ends in where that slope has no room
+export const TRACK_HW = 1.7;          // m from the middle of a track that a train needs
 export const RISER = 0.16;           // m, one step of them
 const STEP = 4;                      // deck vertices every 4 m
 const SNAP = 1.5;                    // way ends closer than this are the same node
@@ -113,7 +114,7 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     if (!kind) continue;
     const raw = local(el);
     if (raw.length < 2 || raw.every((p) => Math.hypot(p.x, p.z) > radius + 60)) continue;
-    ways.push({ id: el.id, tags: el.tags, kind, hw: bridgeHalfWidth(el.tags), layer: parseInt(el.tags.layer, 10) || 1, raw, line: densify(raw, STEP) });
+    ways.push({ id: el.id, tags: el.tags, kind, hw: bridgeHalfWidth(el.tags), layer: parseInt(el.tags.layer, 10) || 1, stairs: kind === 'foot' && el.tags.highway === 'steps', raw, line: densify(raw, STEP) });
   }
   if (!ways.length) return empty();
 
@@ -136,36 +137,40 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
   const ground = (roads || []).map((r) => r.pts);
   // what a bridge can pass over: every street at ground level (motorways too, which streets.js leaves
   // out) and every railway; paths don't count (a creek's footpath ducks under a plain crossing)
-  const below = ground.slice();
+  const below = ground.slice(), tracks = [];      // (tracks: the railways among them, on the ground)
   for (const el of around) {
     const t = el.tags || {};
     if (el.type !== 'way' || bridgeKind(t) || t.tunnel === 'yes' || t.layer && parseInt(t.layer, 10) > 0) continue;
     if ((t.highway && /^(motorway|motorway_link|trunk_link|primary_link|secondary_link)$/.test(t.highway)) || (t.railway && RAIL.test(t.railway))) {
       const pts = local(el);
-      if (pts.length > 1) below.push(pts);
+      if (pts.length > 1) { below.push(pts); if (t.railway) tracks.push(pts); }
     }
   }
   const blds = (buildings || []).map((b) => b.pts).filter((p) => p && p.length > 2);
-  // how much of the first L m of a path, hw m to either side, lies in a house or on a street (m, by the meter)
+  // how much of the first L m of a path, hw m to either side, lies in a house, on a street or on a railway (m, by the meter)
   const inTheWay = (path, L, hw) => {
     let n = 0, s = 0;
     const pts = densify(path, 1);
     for (let i = 1; i < pts.length && s < L; i++) {
       const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / d, nz = (b.x - a.x) / d; s += d;
-      if ([-hw, 0, hw].some((o) => { const q = { x: b.x + nx * o, z: b.z + nz * o }; return blds.some((p) => inPoly(q.x, q.z, p)) || (roads || []).some((r) => r.pts.some((e, k) => k && segDist(q, r.pts[k - 1], e) < r.hw)); })) n += d;
+      if ([-hw, 0, hw].some((o) => { const q = { x: b.x + nx * o, z: b.z + nz * o }; return blds.some((p) => inPoly(q.x, q.z, p)) || (roads || []).some((r) => r.pts.some((e, k) => k && segDist(q, r.pts[k - 1], e) < r.hw)) || tracks.some((g) => g.some((e, k) => k && segDist(q, g[k - 1], e) < TRACK_HW)); })) n += d;
     }
     return n;
   };
   const decks = [], piers = [], solids = [];
   for (const net of nets.values()) {
     const nn = [...new Set(net.flatMap((w) => [w.a, w.b]))];
+    // (stairs that join no bridge, and climb nothing as the land lies here: what they led up to isn't there)
+    if (net.every((w) => w.stairs) && nn.every((n) => Math.abs(base(n.x, n.z) - base(nn[0].x, nn[0].z)) < 0.6)) continue;
     // free ends: where a bridge way stops at the ground. One past the edge of the data (the bake
     // keeps whole ways, not the next one along) isn't an end: the bridge just carries on out there
     const free = nn.filter((n) => n.ways.length === 1 && Math.hypot(n.x, n.z) <= radius + 40);
     // 3. overpass or plain crossing: does it pass over anything?
-    const over = net.some((w) => below.some((g) => crossesLine(w.raw, g)) || (poly && crossesLine(w.raw, [...poly, poly[0]]))
+    // (stairs that no bridge joins lie on their slope)
+    const over = !net.every((w) => w.stairs) && net.some((w) => below.some((g) => crossesLine(w.raw, g)) || (poly && crossesLine(w.raw, [...poly, poly[0]]))
       || (poly && w.line.some((p) => inPoly(p.x, p.z, poly))) || blds.some((b) => crossesLine(w.raw, [...b, b[0]])));
     const C = Math.max(...net.map((w) => CLEAR(w.layer)));
+    const of = Math.min(...net.map((w) => +w.id || 0));      // (one name for the whole bridge: its railings are one color)
     // 4. distance (along the network) from every node to each free end: Dijkstra per free end
     const dist = free.map((f) => {
       const d = new Map([[f, 0]]), q = [f];
@@ -183,6 +188,14 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
       const da = dist[k].get(w.a), db = dist[k].get(w.b);
       return Math.min(da === undefined ? Infinity : da + w.s[i], db === undefined ? Infinity : db + w.len - w.s[i]);
     }));
+    // The map draws many a footbridge's own stairs: those are its way down, to the ground, as steep as stairs are. How far up from
+    // each free end somebody has come by then (m): along the stairs, and along the deck at its gentle slope
+    const flights = net.some((w) => w.stairs), slope = (w) => (w.stairs ? FLIGHT : GRADE);
+    const climb = !flights ? null : free.map((f) => {
+      const d = new Map([[f, 0]]), q = [f];
+      while (q.length) { const n = q.shift(); for (const w of n.ways) { const o = w.a === n ? w.b : w.a, v = d.get(n) + w.len * slope(w); if (!(d.get(o) <= v)) { d.set(o, v); q.push(o); } } }
+      return d;
+    });
     // where an approach embankment L long runs from free end f: along the street that carries on from
     // it when there is one (a street shorter than the slope carries on straight past its end), else straight on
     const embPath = (f, L) => {
@@ -220,7 +233,7 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     // (an end whose embankment would run into the park counts too: the wall would cut across the park)
     const inParkPt = (p) => inPoly(p.x, p.z, poly) || edgeDist(p.x, p.z, poly) < PARK_EDGE;
     const inPark = (f) => !!poly && (inParkPt(f) || densify(embPath(f, ABUT / EMB_GRADE), STEP).some((p, i) => i && Math.hypot(p.x - f.x, p.z - f.z) <= ABUT / EMB_GRADE + 1e-6 && inParkPt(p)));
-    const abut = free.map((f, k) => inPark(f) ? 0 : Math.max(0, Math.min(ABUT, ABUT - (endH[k] - lowNear[k]))));
+    const abut = free.map((f, k) => f.ways[0].stairs || inPark(f) ? 0 : Math.max(0, Math.min(ABUT, ABUT - (endH[k] - lowNear[k]))));
     // 5. deck top at every vertex: the free ends' heights blended by distance (the banks), and for an
     //    overpass at least its clearance over the ground right under it, rising from the nearest end
     for (const w of net) {
@@ -233,7 +246,8 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
         });
         const g = base(p.x, p.z), ref = sw ? sh / sw : g;
         if (!over) return Math.max(ref, g + LEVEL);
-        const rise = kmin < 0 ? C + DECK_T[w.kind] : Math.min(C + DECK_T[w.kind], abut[kmin] + GRADE * dmin);
+        const rise = climb ? Math.min(C + DECK_T[w.kind], ...climb.map((m, k) => abut[k] + Math.min((m.get(w.a) ?? Infinity) + w.s[i] * slope(w), (m.get(w.b) ?? Infinity) + (w.len - w.s[i]) * slope(w))))
+          : kmin < 0 ? C + DECK_T[w.kind] : Math.min(C + DECK_T[w.kind], abut[kmin] + GRADE * dmin);
         return Math.max(ref, g + rise);
       });
       // smooth the kinks the ground made (a couple of passes; the ends stay put)
@@ -247,6 +261,8 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
       const h = hs.reduce((a, b) => a + b, 0) / hs.length;
       for (const w of n.ways) { if (w.a === n) w.top[0] = h; if (w.b === n) w.top[w.top.length - 1] = h; }
     }
+    // stairs climb evenly from their one end to the other
+    for (const w of net) if (w.stairs) { const a = w.top[0], b = w.top[w.top.length - 1]; w.top = w.line.map((p, i) => Math.max(a + ((b - a) * w.s[i]) / (w.len || 1), i && i < w.line.length - 1 ? base(p.x, p.z) + LEVEL : -Infinity)); }
     // 6. approach embankments: an overpass's free end lands ABUT up, so the street beyond it climbs
     //    to meet it (follow the continuing street when there is one, else straight on)
     if (over) for (const f of free) {
@@ -262,7 +278,7 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
         if (inTheWay(ahead, short, hw) === 0) path = ahead;
         else {
           const side = inTheWay([{ x: f.x, z: f.z }, end], hw * 2, hw) > 0 ? undefined : [1, -1].find((sd) => { const a = { x: mid.x - uz * sd * hw, z: mid.z + ux * sd * hw }; path = [a, { x: a.x - uz * sd * (short + 1), z: a.z + ux * sd * (short + 1) }]; return inTheWay(path, short, hw) === 0; });
-          if (side) { from = path[0]; decks.push(deckOf({ id: `${w.id}l${f.id}`, kind: w.kind, hw, line: [{ x: f.x, z: f.z }, end], top: [top, top], ramp: true, over, landing: side }, floor)); } else { steps = false; path = far; }
+          if (side) { from = path[0]; decks.push(deckOf({ of, id: `${w.id}l${f.id}`, kind: w.kind, hw, line: [{ x: f.x, z: f.z }, end], top: [top, top], ramp: true, over, landing: side }, floor)); } else { steps = false; path = far; }
         }
       }
       const L = steps ? short : long;
@@ -273,9 +289,9 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
         if (s + d >= L) { const k = (L - s) / (d || 1); line.push({ x: q.x + (p.x - q.x) * k, z: q.z + (p.z - q.z) * k }); tp.push(base(line[line.length - 1].x, line[line.length - 1].z)); break; }
         s += d; line.push(p); tp.push(Math.max(base(p.x, p.z), top - rise * (s / L)));
       }
-      if (line.length > 1) decks.push(deckOf({ id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over, steps }, floor));
+      if (line.length > 1) decks.push(deckOf({ of, id: `${w.id}e${f.id}`, kind: w.kind, hw: w.hw, line, top: tp, ramp: true, over, steps }, floor));
     }
-    for (const w of net) decks.push(deckOf({ id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over, tags: w.tags, raw: w.raw }, floor));
+    for (const w of net) decks.push(deckOf({ of, id: w.id, kind: w.kind, hw: w.hw, line: w.line, top: w.top, name: w.tags.name || '', layer: w.layer, over, steps: w.stairs, tags: w.tags, raw: w.raw }, floor));
   }
 
   // 7. piers: a bent (one column, or two under a wide deck) every SPAN metres where the deck is high
@@ -459,8 +475,12 @@ export function girderOffsets(d) {
 // the street ribbons have); shell = parapets (inner face, cap, outer face), the fascia and, under a
 // deck high enough to ride beneath, its soffit. Where the deck is low (an embankment or approach),
 // the outer faces run down into the ground as retaining walls. ground(x,z) is the drawn ground height.
-export function bridgeDeckGeometry(d, ground) {
-  const L = d.line, n = L.length, P = PARAPET[d.kind], T = DECK_T[d.kind], hi = d.hw - PARA_W;
+// open: a footbridge has a railing on a low curb in place of the walls (rail, the same kind of list, to be drawn from both sides).
+export const CURB = 0.18, RAILING = { bars: [0.42, 0.6, 0.78], bar: 0.028, hand: 0.07, post: 0.055, every: 1.9 };      // m: the bars' heights over the deck and how thick they are, the handrail, the posts and how far apart
+export const RAIL_COLORS = [[0.36, 0.39, 0.4], [0.16, 0.24, 0.2], [0.62, 0.63, 0.6], [0.11, 0.12, 0.13]];              // galvanized, dark green, cream, black; one for each bridge
+export function bridgeDeckGeometry(d, ground, open = false) {
+  const fenced = open && d.kind === 'foot', high = PARAPET[d.kind], rail = { pos: [], nrm: [] };
+  const L = d.line, n = L.length, P = fenced ? CURB : high, T = DECK_T[d.kind], hi = d.hw - PARA_W;
   const nrm = L.map((p, i) => {
     const a = L[Math.max(0, i - 1)], b = L[Math.min(n - 1, i + 1)];
     const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
@@ -484,6 +504,14 @@ export function bridgeDeckGeometry(d, ground) {
     for (const v of tri) out.pos.push(...v);
     if (out.nrm) { const l = Math.hypot(...face) || 1; for (let k = 0; k < 6; k++) out.nrm.push(face[0] / l, face[1] / l, face[2] / l); }
   };
+  // a length of railing from a to b (points on the deck, each with its own height), facing `f`
+  const railing = (a, b, f) => {
+    const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, ux = (b[0] - a[0]) / l, uz = (b[2] - a[2]) / l, on = (t, h, o = 0) => [a[0] + (b[0] - a[0]) * t + f[0] * o, a[1] + (b[1] - a[1]) * t + h, a[2] + (b[2] - a[2]) * t + f[2] * o], R = RAILING, h = R.hand / 2;
+    for (const y of R.bars) quad(rail, on(0, y), on(1, y), on(1, y + R.bar), on(0, y + R.bar), f);
+    quad(rail, on(0, high, -h), on(1, high, -h), on(1, high, h), on(0, high, h), [0, 1, 0]); for (const sd of [h, -h]) quad(rail, on(0, high - R.hand, sd), on(1, high - R.hand, sd), on(1, high, sd), on(0, high, sd), [f[0] * sd, 0, f[2] * sd]);
+    const k = Math.max(1, Math.round(l / R.every)), w = R.post / 2 / l;
+    for (let q = 0; q < k; q++) { const t = (q + 0.5) / k; quad(rail, on(t - w, CURB), on(t + w, CURB), on(t + w, high), on(t - w, high), f); quad(rail, on(t, CURB, -R.post / 2), on(t, CURB, R.post / 2), on(t, high, R.post / 2), on(t, high, -R.post / 2), [ux, 0, uz]); }
+  };
   let along = 0;
   for (let i = 0; i < n - 1; i++) {
     const j = i + 1, seg = Math.hypot(L[j].x - L[i].x, L[j].z - L[i].z);
@@ -506,12 +534,14 @@ export function bridgeDeckGeometry(d, ground) {
     if (d.landing) {      // (closed at its far end, open to the side its stairs leave by)
       const u = [(L[j].x - L[i].x) / seg, 0, (L[j].z - L[i].z) / seg], e = (o, y, b = 0) => { const p = at(j, o, y); return [p[0] - u[0] * b, y, p[2] - u[2] * b]; }, foot = Math.min(gAt(j, -d.hw), gAt(j, d.hw)) - 0.3;
       quad(shell, e(-hi, tj, PARA_W), e(hi, tj, PARA_W), e(hi, tj + P, PARA_W), e(-hi, tj + P, PARA_W), [-u[0], 0, -u[2]]);
+      if (fenced) railing(e(-hi, tj, PARA_W / 2), e(hi, tj, PARA_W / 2), [u[0], 0, u[2]]);
       quad(shell, e(-d.hw, tj + P, PARA_W), e(d.hw, tj + P, PARA_W), e(d.hw, tj + P), e(-d.hw, tj + P), [0, 1, 0]);
       quad(shell, e(-d.hw, foot), e(d.hw, foot), e(d.hw, tj + P), e(-d.hw, tj + P), [u[0], 0, u[2]]);
     }
     for (const sd of [1, -1]) {
       const nx = nrm[i][0] * sd, nz = nrm[i][1] * sd;
       if (d.landing === sd) continue;
+      if (fenced) railing(at(i, sd * (hi + PARA_W / 2), ti), at(j, sd * (hi + PARA_W / 2), tj), [nx, 0, nz]);
       // parapet: inner face, cap, outer face (down to the soffit, or into the ground where it's low)
       quad(shell, at(i, sd * hi, ti), at(j, sd * hi, tj), at(j, sd * hi, tj + P), at(i, sd * hi, ti + P), [-nx, 0, -nz]);
       quad(shell, at(i, sd * hi, ti + P), at(j, sd * hi, tj + P), at(j, sd * d.hw, tj + P), at(i, sd * d.hw, ti + P), [0, 1, 0]);
@@ -531,5 +561,5 @@ export function bridgeDeckGeometry(d, ground) {
     }
     along += seg;
   }
-  return { top, shell };
+  return { top, shell, rail };
 }

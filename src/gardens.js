@@ -2,7 +2,7 @@
 // across the front of it, a path to it between hedges, low walls or a picket fence along the sidewalk. Which, depends on where in the world it is
 // (region.js). Stoops and walls are solid and grind like any ledge; nothing narrows the sidewalk. The same map gives
 // the same yards to everyone. Pure (tests/gardens.accuracy.test.js); dressview.js draws them, dressing.js makes them solid.
-import { buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
+import { buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide, pick, FLAG, ROW, STOOP_H } from './facade.js';
 import { MANSARD } from './trim.js';
 import { terraceOf } from './downunder.js';
 import { PIER, craftOf, stoneOf } from './craftsman.js';
@@ -44,6 +44,7 @@ export function stepsDown(q, G, y, g) {
 }
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
+export const LEAST = [2.4, 0.4];      // a front fence, hedge or low wall stands only when this much of it can: m, and of the length of the front
 /** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. slabs: how many back doors get one, the nearest first; fronts: how many houses past `max` still get their porch or stoop. */
 export function frontYards({ buildings = [], roads = [], cuts = null, ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 160, walks = 140, beds = 110, slabs = 90, fronts = 45 } = {}) {
   const out = [], near = streetNear(roads), street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far)), Y = YARDS[climate] || YARDS.mixed, g = base || (() => 0);
@@ -123,6 +124,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       const L = clear(q); if (L) { out.push(q); sides++; laid.push(...L); }
     }
     const stands = [Infinity, -Infinity], runs = []; for (let [a, c] of [[ends[0], way[0]], [way[1], ends[1]]]) { for (const [d0, d1] of drives.slice().sort((p, q) => p[0] - q[0])) if (d1 > a && d0 < c) { runs.push([a, d0]); a = d1; } runs.push([a, c]); }      // (nothing across a drive)
+    const first = out.length, noted = laid.length;
     for (const [a, c] of runs) {
       if (c - a < (tall ? 0.4 : 1)) continue; const n = Math.ceil((c - a) / PIECE), W = (c - a) / n;
       for (let i = 0; i < n; i++) {
@@ -132,6 +134,8 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
         const L = clear(q); if (!L) continue; stands[0] = Math.min(stands[0], at - W / 2); stands[1] = Math.max(stands[1], at + W / 2); laid.push(...(tall ? L.filter((v) => { const o = along({ x: v[0], z: v[1] }); return o - v[2] > ends[0] + 0.5 && o + v[2] < ends[1] - 0.5; }) : L)); out.push(q);      // (the ends of a high wall stay free for the neighbor's to join on; noted when all of it stands: its pieces touch each other)
       }
     }
+    // (trees, poles and drives leave some fronts with a piece or two that closes nothing off: rather none than that)
+    if (!tall) { const up = out.slice(first), whole = runs.reduce((v, [a, c]) => v + Math.max(0, c - a), 0), stand = up.reduce((v, q) => v + q.w, 0); if (up.length && (stand < LEAST[0] || stand < whole * LEAST[1])) { out.length = first; laid.length = noted; } }
     // and it turns the corner, back to the front of the house (between two walled yards: once)
     if (tall && stands[0] < stands[1]) for (const end of [0, 1]) {
       const at = stands[end] + (end ? -0.1 : 0.1), from = D + S.d / 2, L_ = e.d - from; if (L_ < 1 || (end ? at < way[1] : at > way[0])) continue;
@@ -157,9 +161,11 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); return true;
     } return false;
   };
+  // (not in front of a shop window, nor round a supermarket)
+  const onShops = (b, plan, e) => buildingLook(b, climate).big || plan.quads.some((q) => q.row === ROW.shop && Math.abs(q.nx - e.nx) + Math.abs(q.nz - e.nz) < 0.01 && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05);
   for (const { b, plan } of planted) for (const [i, e] of plan.edges.entries()) {
     if (n >= beds) return out;
-    const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8) continue;
+    const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8 || onShops(b, plan, e)) continue;
     const doors = plan.quads.filter((q) => q.flags & (FLAG.door | FLAG.back) && q.flags & FLAG.ground && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05).map((q) => (q.a.x - e.a.x) * e.tx + (q.a.z - e.a.z) * e.tz + (q.door + 0.5 - q.u0) * q.bay);
     // one bed on a short wall, two with a gap between them on a long one
     // (in Japan there is hardly room for a bed: plants in pots, or an air conditioner)

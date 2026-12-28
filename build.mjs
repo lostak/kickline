@@ -28,8 +28,8 @@ export function portalHtml(html, portal = 'crazygames') {
 // Comments and the blanks lines start with (a fifth of the game's code) stay here: the player's download has no use for them
 export { bare };
 
-// Notes on the map's things that the game never reads: whose survey, addresses, the name in other languages, encyclopedias, web pages. A tenth of a park's file.
-export const UNREAD = /^(?:source|addr|contact|website|phone|email|panoramax|mapillary|check_date|survey|wikimedia_commons|created_by|note|fixme|start_date|architect|disused|abandoned|ref|name:etymology|was|old_name|alt_name|official_name)(?::|$)|(?:^|:)(?:wikidata|wikipedia)$|^name:(?!latin$|en$)/;
+// Notes on the map's things that the game never reads: whose survey, addresses (but for the number on the house), the name in other languages, encyclopedias, web pages. A tenth of a park's file.
+export const UNREAD = /^(?:source|addr(?!:housenumber)|contact|website|phone|email|panoramax|mapillary|check_date|survey|wikimedia_commons|created_by|note|fixme|start_date|architect|disused|abandoned|ref|name:etymology|was|old_name|alt_name|official_name)(?::|$)|(?:^|:)(?:wikidata|wikipedia)$|^name:(?!latin$|en$)/;
 /** A baked park without them (src/baked.js: [kind, id, tags, points]). The park itself keeps all it says: its features are read from its own words */
 export function slimPlace(d) { return { ...d, around: d.around.map((e) => e.map((q) => (q && typeof q === 'object' && !Array.isArray(q) && !q.sport && !q.leisure ? Object.fromEntries(Object.entries(q).filter(([k]) => !UNREAD.test(k))) : q))) }; }
 

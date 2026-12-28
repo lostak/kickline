@@ -138,7 +138,7 @@ import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
-import { bridgeDeckGeometry, wheelHeight, DECK_T } from './bridges.js';
+import { bridgeDeckGeometry, wheelHeight, DECK_T, RAIL_COLORS } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
@@ -2454,11 +2454,12 @@ export class Scene3D {
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0);
     const R = w.size + 60;
-    const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [];
+    const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [], rp = [], rn = [], rc = [];
     for (const d of B.decks) {
       if (d.line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const g = bridgeDeckGeometry(d, ground), t = d.kind === 'road' ? tp.road : tp.other;
+      const g = bridgeDeckGeometry(d, ground, !low), t = d.kind === 'road' ? tp.road : tp.other;
       t.pos.push(g.top.pos); t.uv.push(g.top.uv); sp.push(g.shell.pos); sn.push(g.shell.nrm);
+      if (g.rail.pos.length) { rp.push(g.rail.pos); rn.push(g.rail.nrm); const c = RAIL_COLORS[(d.of || 0) % RAIL_COLORS.length], C = new Float32Array(g.rail.pos.length); for (let i = 0; i < C.length; i++) C[i] = c[i % 3]; rc.push(C); }
     }
     const mesh = (pos, uv, nrm, mat) => {
       if (!pos.length) return null;
@@ -2474,6 +2475,7 @@ export class Scene3D {
     mesh(tp.road.pos, tp.road.uv, null, asphaltMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96 })));
     mesh(tp.other.pos, tp.other.uv, null, concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), [0.52, 0.5, 0.47]));
     mesh(sp, null, sn, concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.66, 0.64, 0.6]));
+    if (rp.length) { const m = trimMaterial(); m.roughness = 0.5; m.metalness = 0.35; const R = mesh(rp, null, rn, m); R.geometry.setAttribute('color', joined(rc, 3)); R.name = 'railings'; }
     // piers: round columns from the ground to the deck, a cap beam across a two-column bent
     const P = (B.piers || []).filter((p) => Math.hypot(p.x, p.z) < R);
     const pierMat = concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.62, 0.6, 0.57]);
@@ -3239,11 +3241,11 @@ export class Scene3D {
   // what climbs the walls (climbers.js), aerials and satellite dishes (aerials.js), fetched only now, and a few houses a frame
   putUpAerials() {
     const list = this.airDue, L = this.L; this.airDue = null; if (!list.length || !L) return; const G = this.geoNow || {}, P = this.realPlace, lat = P ? P.lat : 40;
-    Promise.all([import('./aerials.js'), import('./aerialview.js'), import('./climbers.js'), import('./climberview.js')]).then(async ([A, V, C, W]) => {
-      const south = skyVector(0, 180, P ? P.rot : 0), sky = A.toSatellites(lat, { x: south.x, z: south.z }), got = { aerials: [], dishes: [] }, green = [], tower = (Math.abs(Math.round(lat * 50)) % 63) / 10; let t = performance.now();
-      for (const [b, look, plan, air] of list) { const o = { ...air, busy: air.hung.length ? A.hangsOn(air.hung) : false, climate: G.climate || 'city', sky, tower }, c = C.climberOn(b, look, plan, o), q = A.aerialsOn(b, look, plan, c ? { ...o, busy: true } : o); if (c) green.push(c); got.aerials.push(...q.aerials); got.dishes.push(...q.dishes); if (performance.now() - t > 2) { await new Promise((ok) => setTimeout(ok, 16)); if (this.L !== L) return; t = performance.now(); } }
-      const v = new V.Aerials(got, sky.up, trimMaterial(), trimGeometry, tier(this.settings, 'houses')), leaves = W.climberMeshes(green), all = [v.group, ...leaves]; for (const o of all) lampAll(o); await this.compileLate(all); if (this.L !== L) return;
-      L.add(...all); this.tv = { aerials: got.aerials, dishes: got.dishes, green, update: (x, z) => { if (v.update(x, z)) W.lookAt(leaves, x, z); } };
+    Promise.all([import('./aerials.js'), import('./aerialview.js'), import('./climbers.js'), import('./climberview.js'), import('./housenumbers.js'), import('./numberview.js')]).then(async ([A, V, C, W, N, M]) => {
+      const south = skyVector(0, 180, P ? P.rot : 0), sky = A.toSatellites(lat, { x: south.x, z: south.z }), got = { aerials: [], dishes: [] }, green = [], plates = [], tower = (Math.abs(Math.round(lat * 50)) % 63) / 10; let t = performance.now();
+      for (const [b, look, plan, air] of list) { const o = { ...air, busy: air.hung.length ? A.hangsOn(air.hung) : false, climate: G.climate || 'city', sky, tower }, c = C.climberOn(b, look, plan, o), q = A.aerialsOn(b, look, plan, c ? { ...o, busy: true } : o); if (c) green.push(c); got.aerials.push(...q.aerials); got.dishes.push(...q.dishes); const no = N.numberOn(b, look, plan, { climate: G.climate || 'city', count: !P }); if (no) plates.push(no); if (performance.now() - t > 2) { await new Promise((ok) => setTimeout(ok, 16)); if (this.L !== L) return; t = performance.now(); } }
+      const v = new V.Aerials(got, sky.up, trimMaterial(), trimGeometry, tier(this.settings, 'houses')), leaves = W.climberMeshes(green), numbers = await M.numberMesh(plates, () => new Promise((ok) => setTimeout(ok, 16))), all = [v.group, ...leaves, ...(numbers ? [numbers] : [])]; for (const o of all) lampAll(o); await this.compileLate(all); if (this.L !== L) return;
+      L.add(...all); this.tv = { aerials: got.aerials, dishes: got.dishes, green, plates, update: (x, z) => { if (v.update(x, z)) W.lookAt(leaves, x, z); } };
     }).catch((e) => console.warn('aerials', e));
   }
   hearths() {
