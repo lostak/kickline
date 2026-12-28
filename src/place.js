@@ -566,10 +566,12 @@ function inRow(list, others, roads) {
   return out;
 }
 export function canopyTrees(...o) { const g = treesInPhoto(...o); for (let r; ; ) if ((r = g.next()).done) return r.value; }
+export const SLOW = 40;
 /** The same without holding up a frame: ms of work at a time, then a turn for everything else */
 export async function canopyTreesSoon(lvl, imagery, radius, { pixels = null, ms = 5, rest = () => new Promise((r) => setTimeout(r)), now = () => performance.now() } = {}) {
   const g = treesInPhoto(lvl, imagery, radius, pixels);
-  for (let t = now(); ; ) { const r = g.next(); if (r.done) return r.value; if (now() - t > ms) { await rest(); t = now(); } }
+  // (where frames take long, a turn takes a fifth of one, SLOW ms at most: at ms a frame the streets of a slow phone stood bare for half a minute)
+  for (let t = now(), turn = ms; ; ) { const r = g.next(); if (r.done) return r.value; const n = now(); if (n - t > turn) { await rest(); t = now(); turn = Math.max(ms, Math.min(SLOW, (t - n) / 4)); } }
 }
 function* treesInPhoto(lvl, imagery, radius, pixels = null) {
   try {
