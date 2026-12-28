@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { FIT, RIDES } from './cyclists.js';
 import { soft } from './trafficview.js';
 import { CLEAR } from './peopleview.js';
+import { byInk, clothe, matter, ofParts } from './matter.js';
 
 export const BIKE_LAMP = { front: [0.47, 0.8], rear: [-0.5, 0.72], size: [0.34, 0.26] };      // [ahead of its middle, up]; how big their glow is after dark, m
 
@@ -52,10 +53,11 @@ export function bikeShape(fine = true) {
   box(0, BIKE_LAMP.rear[1], BIKE_LAMP.rear[0] - 0.02, 0.07, 0.04, 0.03, [0.45, 0.01, 0.01]);
   return G;
 }
+const madeOf = byInk([[...DARK, 'rubber'], [...STEEL, 'silver'], [...LEATHER, 'leather']]);     // (what else there is, is a lamp)
 export function bikeGeometry(fine) {
   const S = bikeShape(fine), g = new THREE.BufferGeometry(), k = S.part.length; g.setIndex(S.idx);
   g.setAttribute('position', new THREE.Float32BufferAttribute(S.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(S.nor, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(S.col, 3));
-  const own = new Float32Array(k * 2); for (let i = 0; i < k; i++) { own[i * 2] = S.own[i]; own[i * 2 + 1] = S.part[i]; } g.setAttribute('aOwn', new THREE.BufferAttribute(own, 2)); return g;
+  const own = new Float32Array(k * 2); for (let i = 0; i < k; i++) { own[i * 2] = S.own[i]; own[i * 2 + 1] = S.part[i]; } g.setAttribute('aOwn', new THREE.BufferAttribute(own, 2)); return clothe(g, (i) => (S.own[i] ? 'enamel' : madeOf(S.col[i * 3], S.col[i * 3 + 1], S.col[i * 3 + 2]) || 'lens'));
 }
 const f = (x) => x.toFixed(4);
 // (y, z) turned forward over the top about its middle
@@ -72,7 +74,7 @@ void turning(inout vec3 q, inout vec3 m) {
 export class BikeView {
   constructor({ fine = true, max = RIDES.most } = {}) {
     this.max = max;
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.1 });
+    const mat = ofParts(matter('enamel', { color: 0xffffff }));
     mat.onBeforeCompile = (sh) => {
       // (three gives an instance's color to `vColor`; here only the painted parts take it)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + SPIN).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 turned = vec3(position); turning(turned, objectNormal);').replace('#include <begin_vertex>', 'vec3 transformed = turned;')

@@ -1,6 +1,7 @@
 // The sign of the Saguaro Motel on Dry Fork's Main Street: painted sheet metal by day, neon and chasing bulbs after dark, with
 // one tube that is about to go. bulbs, chase and flicker are pure (tests/motel.accuracy.test.js); desertview.js puts it up.
 import * as THREE from '../vendor/three.module.min.js';
+import { matter } from './matter.js';
 
 export const MOTEL = { x: -118.9, z: 52.9, foot: 0.16, w: 4.8, h: 6.4, low: 3.5, bulb: 0.075, step: 0.42 };       // m: the pole, the board, how high its lower edge is; a bulb, and how far from one to the next
 // the arrow that runs down the street side and points at the ground by the pole, on the board: 0..1 across from the street, 0..1 up
@@ -33,7 +34,7 @@ function draw(neon, turned) {
 }
 /** Puts it up. ground: the height there. Returns { tick(t, k) }, k 0 by day .. 1 after dark */
 export function drawMotel(into, ground, M = MOTEL) {
-  const root = new THREE.Group(); root.name = 'motel'; root.position.set(M.x, ground, M.z); const steel = new THREE.MeshStandardMaterial({ color: 0x5d6468, roughness: 0.6, metalness: 0.4 });
+  const root = new THREE.Group(); root.name = 'motel'; root.position.set(M.x, ground, M.z); const steel = matter('galvanized', { color: 0x5d6468 });
   const post = new THREE.Mesh(new THREE.CylinderGeometry(M.foot * 0.8, M.foot, M.low + M.h - 0.3, 12).translate(0, (M.low + M.h - 0.3) / 2, 0), steel); post.castShadow = true;
   // the board hangs out over the sidewalk from the pole: half a meter behind it, the rest to the street (x-)
   const x0 = 0.75 - M.w, face = new THREE.PlaneGeometry(M.w, M.h).translate(x0 + M.w / 2, M.low + M.h / 2, 0);

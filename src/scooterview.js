@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { MOPED } from './scooters.js';
 import { soft } from './trafficview.js';
 import { CLEAR } from './peopleview.js';
+import { byInk, clothe, matter, ofParts } from './matter.js';
 
 export const AXLES = { rear: -0.6, front: 0.62, wheel: 0.235 };      // m ahead of its middle; how big a wheel is, tire and all
 export const LAMPS = { front: [0.49, 0.92], rear: [-0.86, 0.6] };    // [ahead of its middle, up], m
@@ -73,13 +74,15 @@ export function scooterShape(fine = true, box = false, stand = true) {
   if (box) { block(0, 0.835, -0.84, 0.12, 0.07, 0.3, PLASTIC); body(!fine ? [[-0.72, 1.0, 0.19, 0.145], [-1.08, 1.0, 0.19, 0.145]] : [[-0.72, 1.0, 0.17, 0.13], [-0.78, 1.0, 0.2, 0.15], [-1.02, 1.0, 0.2, 0.15], [-1.08, 1.0, 0.17, 0.13]], PLASTIC); if (fine) block(0, 0.96, -1.083, 0.2, 0.03, 0.006, RED); }
   return G;
 }
+const madeOf = byInk([[...DARK, 'rubber'], [...PLASTIC, 'plastic'], [...STEEL, 'silver'], [...SEAT, 'leather'], [...PLATE, 'enamel']]);     // (what else there is, is a lamp)
 /** The shape for three, with the next simpler one for farther off; fine false: from the simple one on; null: the last of them */
 export function scooterGeometry(fine = true, box = false, stand = true) {
   const S = scooterShape(fine, box, stand), g = new THREE.BufferGeometry(); g.setIndex(S.idx); for (const [k, a, n] of [['position', S.pos, 3], ['normal', S.nor, 3], ['aCol', S.col, 3], ['aPaint', S.own, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
+  clothe(g, (i) => (S.own[i] ? 'enamel' : madeOf(S.col[i * 3], S.col[i * 3 + 1], S.col[i * 3 + 2]) || 'lens'));
   if (fine !== null && stand) { g.userData.far = scooterGeometry(fine ? false : null, box); g.userData.points = fine ? 60 : 16; } return g;
 }
 export function scooterMaterial() {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.1 });
+  const mat = ofParts(matter('carpaint', { color: 0xffffff }));
   mat.onBeforeCompile = (sh) => {
     // (three gives an instance's color to `vColor`; here only the painted parts take it)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPaint; attribute vec3 aCol; varying vec3 vScoot;').replace('#include <color_vertex>', '#include <color_vertex>\n  vScoot = aPaint > 0.5 ? instanceColor.rgb : aCol; vColor = vColor * 0.0 + 1.0;');

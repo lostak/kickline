@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { drawSoarers } from './birdview.js';
 import { SOAR } from './soar.js';
+import { matter } from './matter.js';
 
 export const BRIDGE = { x: -455, z0: 205, z1: 690, deck: 38, wide: 15, thick: 3.4, towers: [0.27, 0.73], tall: 108, sag: 58, hang: 11, colour: 0x4f9a8b };   // m, up from the water
 /** Its parts: { boxes: [{ x, y, z, w, h, d, pitch }] }, y up from the water */
@@ -58,7 +59,7 @@ export function drawBay(into, world, { sea, steps = [] }) {
   for (const f of steps) for (const t of stepTreads(f.pts, (x, z) => world.natural(x, z))) treads.push({ x: t.x, y: t.y - 0.1, z: t.z, w: f.width + 0.2, h: 0.32, d: t.d - 0.02, yaw: t.yaw });
   if (treads.length) { const M = boxesOf(treads, stone, 'steps'); M.receiveShadow = true; into.add(M); }
 
-  const paint = new THREE.MeshStandardMaterial({ color: BRIDGE.colour, roughness: 0.6, metalness: 0.1 }), bridge = boxesOf(bridgePlan().boxes.map((b) => ({ ...b, y: b.y + sea })), paint, 'bridge'); into.add(bridge);
+  const paint = matter('oldpaint', { color: BRIDGE.colour }, false), bridge = boxesOf(bridgePlan().boxes.map((b) => ({ ...b, y: b.y + sea })), paint, 'bridge'); into.add(bridge);
 
   // the lighthouse, on the point across from the town
   const { x: lx, z: lz } = LIGHT, ly = world.far ? world.far(lx, lz) : sea, tower = [[2.9, 0, 9, '#f2efe6'], [2.55, 9, 7, '#b8452f'], [2.2, 16, 7, '#f2efe6'], [2.9, 23, 0.7, '#33383c'], [1.5, 23.7, 3, '#ffe9b0'], [1.9, 26.7, 1.3, '#33383c']];

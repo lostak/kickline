@@ -7,6 +7,7 @@
 // taken off again only a few meters past where it went on. All of it lies in arrays made once; the plain things' own materials draw it, so nothing
 // is compiled, and the plain shape is folded to a point meanwhile.
 import * as THREE from '../vendor/three.module.min.js';
+import { byInk, put } from './matter.js';
 
 export const CLOSE = { ON: 15, OFF: 18.5, STEP: 0.6, SLOTS: 9, VERTS: 3300, TRIS: 3800, BUDGET: { low: 0, medium: 12000, high: 25000 }, EACH: 1500 };     // m, m, m; triangles
 const TAU = Math.PI * 2;
@@ -92,6 +93,8 @@ export class Maker {
 // a quarter round from one way to another, for a tube's path in the x-y plane (z: which) or the z-y plane
 const bend = (cx, cy, r, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], STEEL = [0.36, 0.37, 0.39], SOIL = [0.05, 0.035, 0.025];
+// what these inks are, for the light (matter.js). Any other color says nothing on the plain things, but on a mailbox or a news box, which are painted all over
+export const inkMatter = byInk([[...WOOD, 'wood'], [...IRON, 'iron'], [...STEEL, 'galvanized'], [...STONE, 'stone'], [...SOIL, 'soil']]), PAINTED = new Set(['mail', 'news']);
 const PAPER = [[0.42, 0.03, 0.02], [0.02, 0.08, 0.28], [0.52, 0.33, 0.02], [0.02, 0.15, 0.07], [0.5, 0.5, 0.48]], pick = (list, k) => list[Math.floor((((k % 1) + 1) % 1) * list.length)];
 const fr = (v) => ((v % 1) + 1) % 1;
 
@@ -209,7 +212,7 @@ export class Closeup {
   join(m, like, L, tell) { m.name = 'closeup'; m.frustumCulled = false; m.castShadow = like.castShadow; m.receiveShadow = true; m.matrixAutoUpdate = false; this.known.add(m); L.add(m); if (tell) tell(m); }
   // one mesh for all that stands on sidewalks: a part of its arrays for each
   roomy(o, L, tell) {
-    const V = CLOSE.SLOTS * CLOSE.VERTS, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(V * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(V * 4), 4, true)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V * 3), 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(CLOSE.SLOTS * CLOSE.TRIS * 3), 1));
+    const V = CLOSE.SLOTS * CLOSE.VERTS, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(V * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(V * 4), 4, true)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V * 3), 3)); g.setAttribute('aMatter', new THREE.BufferAttribute(new Uint8Array(V * 2), 2, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(CLOSE.SLOTS * CLOSE.TRIS * 3), 1));
     this.mesh = new THREE.Mesh(g, o.material); this.slots = Array.from({ length: CLOSE.SLOTS }, () => ({ by: null, was: new Float32Array(CLOSE.VERTS * 3) })); this.join(this.mesh, o, L, tell);
   }
   // an instance of o, and of the pieces cells.js may have cut it into, drawn (M) or folded to a point
@@ -219,14 +222,14 @@ export class Closeup {
   wear(i, height) {
     const q = this.things[i];
     if (q.pool) { const s = q.pool.by.indexOf(null); if (s < 0) return false; q.pool.by[s] = q; q.slot = s; const I = q.pool.I; I.instanceMatrix.array.set(q.was, s * 16); I.instanceMatrix.needsUpdate = true; this.matrix(q, false); this.worn[i] = 1; this.tris += this.T[i]; return true; }
-    const s = this.slots.findIndex((v) => !v.by); if (s < 0) return false; const S = this.slots[s], M = this.maker.start(), g = this.mesh.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, v0 = s * CLOSE.VERTS, i0 = s * CLOSE.TRIS * 3, c = Math.cos(q.yaw), sn = Math.sin(q.yaw), up = q.up || 0;
+    const s = this.slots.findIndex((v) => !v.by); if (s < 0) return false; const S = this.slots[s], M = this.maker.start(), g = this.mesh.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, Q = g.attributes.aMatter, v0 = s * CLOSE.VERTS, i0 = s * CLOSE.TRIS * 3, c = Math.cos(q.yaw), sn = Math.sin(q.yaw), up = q.up || 0;
     SHAPES[q.t](M, q.k); if (M.short) return false;
     for (let v = 0; v < M.v; v++) {
       const j = v * 3, x = q.x + M.pos[j] * c + M.pos[j + 2] * sn, z = q.z - M.pos[j] * sn + M.pos[j + 2] * c, a = (v0 + v) * 3, b = (v0 + v) * 4; P.array[a] = x; P.array[a + 1] = height(x, z) + up + M.pos[j + 1]; P.array[a + 2] = z;
-      N.array[b] = Math.round((M.nor[j] * c + M.nor[j + 2] * sn) * 127); N.array[b + 1] = Math.round(M.nor[j + 1] * 127); N.array[b + 2] = Math.round((-M.nor[j] * sn + M.nor[j + 2] * c) * 127); C.array[a] = M.col[j]; C.array[a + 1] = M.col[j + 1]; C.array[a + 2] = M.col[j + 2];
+      N.array[b] = Math.round((M.nor[j] * c + M.nor[j + 2] * sn) * 127); N.array[b + 1] = Math.round(M.nor[j + 1] * 127); N.array[b + 2] = Math.round((-M.nor[j] * sn + M.nor[j + 2] * c) * 127); C.array[a] = M.col[j]; C.array[a + 1] = M.col[j + 1]; C.array[a + 2] = M.col[j + 2]; put(Q.array, v0 + v, inkMatter(M.col[j], M.col[j + 1], M.col[j + 2]) || 'paint');
     }
     for (let t = 0; t < CLOSE.TRIS * 3; t++) g.index.array[i0 + t] = t < M.i ? v0 + M.idx[t] : v0;
-    P.addUpdateRange(v0 * 3, M.v * 3); N.addUpdateRange(v0 * 4, M.v * 4); C.addUpdateRange(v0 * 3, M.v * 3); g.index.addUpdateRange(i0, CLOSE.TRIS * 3); P.needsUpdate = N.needsUpdate = C.needsUpdate = g.index.needsUpdate = true;
+    P.addUpdateRange(v0 * 3, M.v * 3); N.addUpdateRange(v0 * 4, M.v * 4); C.addUpdateRange(v0 * 3, M.v * 3); Q.addUpdateRange(v0 * 2, M.v * 2); g.index.addUpdateRange(i0, CLOSE.TRIS * 3); P.needsUpdate = N.needsUpdate = C.needsUpdate = Q.needsUpdate = g.index.needsUpdate = true;
     // the plain one: all its corners in one place
     const O = q.o.geometry.attributes.position, A = O.array; S.was.set(A.subarray(q.from * 3, q.to * 3)); for (let v = q.from; v < q.to; v++) { A[v * 3] = S.was[0]; A[v * 3 + 1] = S.was[1]; A[v * 3 + 2] = S.was[2]; } O.addUpdateRange(q.from * 3, (q.to - q.from) * 3); O.needsUpdate = true;
     S.by = q; q.slot = s; this.worn[i] = 1; this.tris += this.T[i]; return true;

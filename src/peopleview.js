@@ -10,6 +10,7 @@ import { SWING, KNEE, EVEN, CARRY, HEEL_IN, TOE_OFF } from './people.js';
 import { THIGH, SHIN, ANKLE, HIP, SHOULDER, ELBOW, WRIST, NECK } from './body.js';
 import { FIT } from './cyclists.js';
 import { SEAT } from './scooters.js';
+import { MATTER, matter } from './matter.js';
 
 // slots: whose colour a vertex takes; parts: what it hangs from
 const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8, HELMET = 9;
@@ -177,12 +178,12 @@ export class PeopleView {
   constructor({ max, low = false }) {
     this.max = max; this.root = new THREE.Group(); this.root.name = 'people';
     const inst = (n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * n), n); a.setUsage(THREE.DynamicDrawUsage); return a; };
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 });
+    const mat = matter('cloth', { color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + (low ? '\n#define PLAIN' : '') + HEAD + (low ? '' : 'attribute vec3 aAlt, aAlt2;' + SHAPED))
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vBare = aSlot < 0.5 ? 1.0 : 0.0; vWear = ' + (low ? 'aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);' : 'worn();'))
         .replace('#include <begin_vertex>', 'vec3 transformed = walked;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; varying float vBare;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; varying float vBare;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vBare > 0.5) roughnessFactor = ' + MATTER.skin[0].toFixed(2) + ';')
         .replace('#include <lights_fragment_begin>', afterSun(skin('vBare')));
     };
     mat.customProgramCacheKey = () => (low ? 'people' : 'people shaped');
@@ -233,7 +234,7 @@ export class PeopleView {
   }
   // (made the first time it rains)
   addBrollies() {
-    const b = this.brolly = new THREE.InstancedMesh(brollyGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.6 }), this.max); b.setColorAt(0, this.c.setRGB(1, 1, 1));
+    const b = this.brolly = new THREE.InstancedMesh(brollyGeometry(), matter('nylon', { vertexColors: true, side: THREE.DoubleSide }), this.max); b.setColorAt(0, this.c.setRGB(1, 1, 1));
     b.instanceMatrix.setUsage(THREE.DynamicDrawUsage); b.frustumCulled = false; b.count = 0; b.name = 'brollies'; if (this.lit) this.lit(b); this.root.add(b);
   }
   ground(i, w, height, from) {

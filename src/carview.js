@@ -9,6 +9,7 @@ import { PLATE_SIZE } from './plates.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { FROM } from './carkinds.js';
 import { skyUniforms } from './skyfog.js';
+import { MATTER, WEAR, matter } from './matter.js';
 
 export const NEAR = { low: 8, medium: 16, high: 26 }, MAX = 28, REPICK = 3;   // m; cars at once; m the camera moves before they are chosen again
 export const LEN = 4.6, WID = 1.82, HIGH = 1.5, WHEEL = { z: 1.426, r: 0.315 };      // metres; HIGH, WHEEL.r: a sedan's
@@ -210,7 +211,7 @@ const SHINES = `#include <lights_fragment_maps>
 export function shineOn(sh) { skyUniforms(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHINES); }
 // a bus's body, and its windows: lit from inside after dark (trafficview.js turns their colour), the street in them by day
 export function busMaterials() {
-  const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.38, metalness: 0, side: THREE.DoubleSide }), pane = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
+  const paint = matter('enamel', { color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }), pane = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
   paint.onBeforeCompile = shineOn; paint.customProgramCacheKey = () => 'bus';
   pane.onBeforeCompile = (sh) => {
     sh.vertexShader = 'varying vec3 vBusR;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -244,6 +245,15 @@ const PANES = `#include <color_fragment>
         }
         totalEmissiveRadiance += fogColor * vec3(0.84, 0.95, 1.0) * kDay;
       }
+      #endif`;
+// what a car's dark part is made of, told by its color: glass, black rubber and plastic, bare rims, and lenses (and the plate) that are colored or bright
+export const RIM_IS = [0.1, 0.45, 0.06];      // how bright its brightest part is, from and to, and how far from grey: nothing else on a car is like that
+const n2 = (v) => v.toFixed(2), TRIM_ROUGH = `
+      float kTop = max(vColor.r, max(vColor.g, vColor.b)), kGrey = kTop - min(vColor.r, min(vColor.g, vColor.b)), kRim = step(${RIM_IS[0].toFixed(2)}, kTop) * step(kTop, ${RIM_IS[1].toFixed(2)}) * step(kGrey, ${RIM_IS[2].toFixed(2)});
+      roughnessFactor = kGl > 0.5 ? ${n2(MATTER.glass[0])} : kTop < ${RIM_IS[0].toFixed(2)} ? ${n2(MATTER.rubber[0])} : kRim > 0.5 ? ${n2(MATTER.silver[0])} : ${n2(MATTER.lens[0])};`, TRIM_METAL = `
+      metalnessFactor = kRim * ${n2(MATTER.silver[1])};
+      #ifndef USE_ENVMAP
+        metalnessFactor *= ${n2(WEAR.FLAT)};
       #endif`;
 // The face of a car: lamps with a lens, slats, a badge, letters on the plate. q: meters along from the middle or the inner end, 0 to 1 up, which (LAMP).
 // All of it is as soft as a pixel is wide, so it melts into one color as you walk away
@@ -296,7 +306,7 @@ export function paneOn(sh) {
 vPlate = floor(length(instanceMatrix[0].xyz) * 400.0 + 0.5) + floor(length(instanceMatrix[2].xyz) * 200.0 + 0.5);
 #endif
 if (aPane.z > 2.5) vPane.x += (aPos.z * kA + bPos.z * kB + cPos.z * kC) * 3.68; vec3 transformed = position + aPos`);
-  sh.fragmentShader = 'varying vec3 vPane;\n' + FACE + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);').replace('kMuch = 1.0;', 'kMuch = 1.0 - 0.3 * kGl;');
+  sh.fragmentShader = 'varying vec3 vPane;\n' + FACE + sh.fragmentShader.replace('#include <color_fragment>', PANES).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>' + TRIM_ROUGH).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + TRIM_METAL).replace('radiance *= kShine;', 'radiance *= kShine * (1.0 + 1.4 * kGl);').replace('kMuch = 1.0;', 'kMuch = 1.0 - 0.3 * kGl;');
 }
 export function carMaterial(mat, range, trim = false) {
   mat.onBeforeCompile = (sh) => {

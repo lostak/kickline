@@ -87,6 +87,7 @@ import { rayLight } from './rays.js';
 import { TOPS, layTops } from './suntops.js';
 import { skyProbe, withPlain, paintedShade } from './skyprobe.js';
 import { SkyNine } from './skynine.js';
+import { MATTER, matter, ofParts } from './matter.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
@@ -1775,7 +1776,7 @@ export class Scene3D {
     }
     const water = gear.filter((o) => o.kind === 'tank'); gear = gear.filter((o) => o.kind !== 'tank');
     if (water.length) {
-      const c = new THREE.Color(), s = new THREE.Vector3(), M = new THREE.InstancedMesh(waterTankShape(), new THREE.MeshStandardMaterial({ roughness: 0.55 }), water.length); M.name = 'waterTanks';
+      const c = new THREE.Color(), s = new THREE.Vector3(), M = new THREE.InstancedMesh(waterTankShape(), matter('oldwood'), water.length); M.name = 'waterTanks';
       water.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.r * 2, o.h, o.r * 2))); M.setColorAt(i, c.setRGB(...o.col)); }); M.castShadow = M.receiveShadow = true; this.L.add(M);
     }
     if (gear.length) {
@@ -1837,7 +1838,7 @@ export class Scene3D {
     if (S.trees && S.trees.length) {
       const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (tier(this.settings, 'trees') === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [] };      // (round: broad ones too far off to see more than a ball)
       for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), by = street(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(p, mix && mix.leafy, by) : 'round'; byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h, habit]); } }
-      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
+      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = matter('oldwood', { color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
       const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length); let ti = 0;
       if (trunk.count) this.L.add(trunk);
@@ -2060,7 +2061,7 @@ export class Scene3D {
     if (!L.length) return;
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const pole = lampGeometry(low), head = lampHead();
-    const metal = new THREE.MeshStandardMaterial({ color: 0x8d9196, metalness: 0.6, roughness: 0.45 });
+    const metal = matter('galvanized', { color: 0x8d9196 });
     const dusk = this.mood && this.mood !== 'day';
     const glass = new THREE.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.3, emissive: 0xffd9a0, emissiveIntensity: dusk ? 2.2 : 0.05 });
     this.lampGlass = glass;
@@ -2182,7 +2183,7 @@ export class Scene3D {
     const low = this.settings && tier(this.settings, 'street') === 'low', made = madeOnce('cars' + low, () => carGeometry(low)), g = { body: made.body.clone(), dark: made.dark.clone() };     // (a place lets go of what it drew: each has its own)
     // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
     const paint = () => this.settings && tier(this.settings, 'street') === 'high'
-      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.28 })
+      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.16 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
     const trim = () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }), kit = (g, range) => ({ body: g.body, dark: g.dark, paint: carMaterial(paint(), range), trim: carMaterial(trim(), range, true) });
     return (this.carParts = { far: kit(g, CAR_RANGE.far), moving: kit(g, MOVING.far), near: (range) => kit(carShape(), range) });
@@ -2250,7 +2251,7 @@ export class Scene3D {
     if (sp.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', joined(sp, 3)); g.setAttribute('normal', joined(sn, 3));
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x9a958e, metalness: 0.85, roughness: 0.32 }));
+      const m = new THREE.Mesh(g, matter('track', { color: 0x9a958e }));
       m.receiveShadow = true; m.name = 'railSteel';
       this.L.add(m);
     }
@@ -2269,8 +2270,8 @@ export class Scene3D {
       I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true; I.name = 'furniture'; I.userData.close = close;
       this.L.add(I);
     };
-    put('hydrant', F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
-    put('bin', F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
+    put('hydrant', F.hydrants, hydrantGeometry(low), matter('oldpaint', { color: 0xb8231c }));
+    put('bin', F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), matter('paint', { color: 0x2f4a36 }));
   }
 
   // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
@@ -2289,7 +2290,7 @@ export class Scene3D {
     const m = new THREE.Mesh(g, withAO(lotsMaterial(ground, tier(this.settings, 'ground') !== 'low'), this.ao)); m.name = 'outerground'; m.receiveShadow = true; this.L.add(m);
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
-  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = litTrim(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
+  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = ofParts(litTrim()), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
@@ -2320,7 +2321,7 @@ export class Scene3D {
     const own = geo.nameplates && geo.buildings && geo.buildings.length ? geo.nameplates.posts.filter((q) => q.own) : [];
     if (!T || !(T.signals.length + T.signs.length + own.length)) return;
     const w = this.world;
-    const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f93, metalness: 0.3, roughness: 0.55 });      // (galvanized)
+    const metal = matter('galvanized', { color: 0x8a8f93 });
     const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.concat(own).map((q) => ({ ...q, h: q.top || 2.5 })));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     const P = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.08, 1, 8, 1, true).translate(0, 0.5, 0), metal, posts.length);
@@ -2329,7 +2330,7 @@ export class Scene3D {
     if (T.signals.length) {
       const N = T.signals.length;
       const arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 1).translate(0, 0, 0.5), metal, N);
-      const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 1.05, 0.28), new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.6 }), N);
+      const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 1.05, 0.28), matter('plastic', { color: 0x24282c }), N);
       const lens = new THREE.InstancedMesh(new THREE.CircleGeometry(0.11, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
       T.signals.forEach((s, i) => {
         const y = w.height(s.x, s.z, true) + 5.8;
@@ -2731,7 +2732,7 @@ export class Scene3D {
     const mats = {
       concrete: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]), this.ao),
       step: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]), this.ao),
-      deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
+      deck: withAO(skateliteMaterial(matter('ply', { color: 0xffffff }, false)), this.ao),
     };
     // (every ledge and step of one material is one mesh: the app's city sent twenty-odd boxes one by one)
     const by = new Map(), walled = new Set(ridden(this.world).map((b) => b.of));
@@ -2750,8 +2751,8 @@ export class Scene3D {
   }
 
   buildRails() {
-    const steel = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 0.9, roughness: 0.28 });
-    const glow = new THREE.MeshStandardMaterial({ color: 0x1b1f10, emissive: COLORS.lime, emissiveIntensity: 1.3, metalness: 0.3, roughness: 0.4 });
+    const steel = matter('steel', { color: 0xdfe3ea });
+    const glow = matter('paint', { color: 0x1b1f10, emissive: COLORS.lime, emissiveIntensity: 1.3 });
     const steelG = [], glowG = [];
     for (const r of this.world.rails) {
       if (r.hidden) continue;                       // curbs: the curb itself is the visual
@@ -2932,14 +2933,14 @@ export class Scene3D {
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
     this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, nameplates: this.townNames, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
-      const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
+      const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), matter('galvanized', { color: 0x8b9299 }, false), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
       this.L.add(M);
     }
     if (this.townLit) return;                        // (its own street lamps: buildTown)
     // street lamps along the main avenues
     const lampGeo = new THREE.CylinderGeometry(0.08, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.3, 10, 8);
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22 }), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
+    const lampMat = matter('iron', { color: 0x1a1a22 }, false), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
     const spots = [];
     for (let k = -w.size + 20; k < w.size; k += 30) for (const c of [-78, 0, 78, 156]) { spots.push([k, c + 7]); spots.push([c + 7, k]); }
     const ok = spots.filter(([x, z]) => clear(x, z, 3));
@@ -3406,20 +3407,21 @@ export const WALL_TILT = 1.22;
 export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(WALL_TILT), z: w.z * Math.sin(WALL_TILT) }; }
 
 export const HEAD_V = 7, HEAD_A = 60;                           // rad/s, rad/s²: how fast a head turns
+const HAT = { cap: 'cloth', helmet: 'hardplastic', crown: 'chrome', halo: 'plastic' };
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
   const tones = new Tones(COLORS.skin); root.userData.tones = tones;                 // skin, hair, and the plain black and off-white
   const matte = new THREE.MeshStandardMaterial({ map: tones.tex, roughness: 0.84 });
-  matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
+  matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vMapUv.x < 0.25) roughnessFactor = SKIN;'.replace('SKIN', MATTER.skin[0].toFixed(2))).replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
   const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, matte, deckMat, deckMat, deckMat]);
   deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
-  const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
+  const metal = matter('aluminum', { color: 0xb8bcc6 });
   const wheels = [], trucks = [];
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.4 });
+  const wheelMat = matter('urethane', { color: 0xf4f1e8 });
   for (const z of [-0.27, 0.27]) {
     const bp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.08), metal); bp.position.set(0, 0.079, z); board.add(bp);
     const kp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8), metal); kp.position.set(0, 0.06, z); board.add(kp);
@@ -3438,10 +3440,10 @@ export function buildSkater(look = {}) {
   while (board.children.length) spinG.add(board.children[0]);
   board.add(spinG);
   const body = new THREE.Group(); tilt.add(body);
-  const hoodie = new THREE.MeshStandardMaterial({ color: look.hoodie || COLORS.hoodie, roughness: 0.8 });
-  const pants = new THREE.MeshStandardMaterial({ color: COLORS.pants, roughness: 0.9 });
-  const beanie = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.8 });
-  const shoe = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
+  const hoodie = matter('cloth', { color: look.hoodie || COLORS.hoodie });
+  const pants = matter('denim', { color: COLORS.pants });
+  const beanie = matter('knit', { color: deckCol });
+  const shoe = matter('leather', { color: 0xf2f2f2 });
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
@@ -3945,7 +3947,7 @@ export function buildSkater(look = {}) {
     }
     void forward;
   }
-  const bottomMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5 });
+  const bottomMat = matter('lacquer', { color: deckCol });
   deck.material = [deckMat, deckMat, matte, bottomMat, deckMat, deckMat];
   // gear from progress.js: { deck, wheels, hoodie, pants, hat, shoes } each { color, glow?, pattern? }
   const paint = (m, g, glow = true) => { m.color.set(g.color); if (m.emissive) { m.emissive.set(g.color); m.emissiveIntensity = glow ? (g.glow || 0) + (m === deckMat ? 0.15 : 0) : 0; } };
@@ -3963,7 +3965,7 @@ export function buildSkater(look = {}) {
     if (look.hair) cut = look.hair.cut;
     if (look.hat) {
       const kind = hatOn = hatKind(look.hat); for (const k in hats) hats[k].visible = k === kind;
-      beanie.roughness = kind === 'helmet' ? 0.35 : kind === 'crown' ? 0.3 : 0.8; beanie.metalness = kind === 'crown' ? 0.7 : 0;
+      [beanie.roughness, beanie.metalness] = MATTER[HAT[kind] || 'knit'];
       const c = look.hat.color === 'deck' ? (look.deck ? look.deck.color : deckCol) : look.hat.color;
       if (c) { beanie.color.set(c); beanie.emissive.set(c); beanie.emissiveIntensity = look.hat.glow || 0; }
     }
