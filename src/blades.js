@@ -9,8 +9,8 @@ import { BLANK, STOCK, stockOf } from './shops.js';
 import { behindWorks, hasBands } from './trim.js';
 
 export const BLADE = { low: 2.5, gap: 0.16, most: 1.15, half: 0.085, thin: 0.045, arm: 3.5, up: SHOP_H + 0.15, storeys: 13 };     // m: no part is lower or farther out; half a box's thickness and half a board's; the arm's height; where the ones up the wall begin
-const EURO = { share: 0.5, up: 0, lit: 0.25 }, AMERICA = { share: 0.5, up: 0.6, lit: 0.6 }, HOW = { asia: { share: 0.85, up: 1, lit: 1 }, tropic: { share: 0.6, up: 0.6, lit: 0.8 } };
-HOW.isles = HOW.tropic; HOW.africa = { share: 0.5, up: 0.5, lit: 0.35 };
+const EURO = { share: 0.5, up: 0, lit: 0.25 }, AMERICA = { share: 0.5, up: 0.6, lit: 0.6 }, ASIA = { share: 0.85, up: 1, lit: 1 }, HOW = { asia: ASIA, japan: ASIA, tropic: { share: 0.6, up: 0.6, lit: 0.8 } };
+HOW.isles = HOW.bali = HOW.tropic; HOW.africa = { share: 0.5, up: 0.5, lit: 0.35 };
 for (const k of ['med', 'euro', 'oldbrick', 'dutch', 'paris', 'luso', 'london', 'nordic']) HOW[k] = EURO;
 export const waysOf = (climate) => HOW[climate] || AMERICA;
 
@@ -48,7 +48,7 @@ export function bladesOf(plan, look, b, { climate = 'mixed', roof = Infinity, hu
       if (special === 'pole') { out.push({ ...at, kind: 'pole', panels: [], y0: y + BLADE.low, y1: y + BLADE.low + 0.75 }); continue; }
       if (special === 'cross') { out.push({ ...at, kind: 'cross', panels: [], y0: y + 2.75, y1: y + 3.55 }); continue; }
       const free = !busy.some(([q, r]) => Math.hypot(q.x - at.x, q.z - at.z) < r) && !b.oriels && !b.sections, tall = free && pick(key, 153) < how.up;
-      if (tall && how === HOW.asia && !tower && i === from && u.at === 0 && room > 1.2) {
+      if (tall && how === ASIA && !tower && i === from && u.at === 0 && room > 1.2) {
         // up the building's edge: the shop's own name, and over it a name for each of the others the map has in here
         const W = 0.9, top = Math.min(roof - HEAD, y + BLADE.storeys), panels = [], names = [shop, ...(b.shops || u.shops).filter((q) => q && q.slot !== BLANK && q.slot !== shop.slot)]; let y0 = y + BLADE.up;
         names.forEach((q, j) => {
@@ -57,7 +57,7 @@ export function bladesOf(plan, look, b, { climate = 'mixed', roof = Infinity, hu
         });
         if (panels.length) { out.push({ ...at, kind: 'tower', panels, y0: panels[0].y0, y1: panels[panels.length - 1].y1 }); tower = true; continue; }
       }
-      if (tall && how !== HOW.asia && !bands) {
+      if (tall && how !== ASIA && !bands) {
         const W = 0.5 + 0.14 * pick(key, 155), h = along(shop, W); if (squares(shop.name) ? false : h <= room) { const y0 = y + BLADE.up; out.push({ ...at, kind: 'wall', panels: [panel(shop, G, G + W, y0, y0 + h, paint(lit ? BOXES : BOARDS, 154), lit, true)], y0, y1: y0 + h }); continue; }
       }
       // on an arm, under the height of the shop's own board: as wide as it needs to be to be read, round or square

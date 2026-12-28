@@ -2,11 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene3D } from '../src/render.js';
-import { ROWS, ROW, SCOOTER, RIDDEN, SHARES, SEAT, PAINTS, rowAt } from '../src/scooters.js';
-import { mopedLook, astride } from '../src/moped.js';
+import { BEHIND, PAIR, ROWS, ROW, SCOOTER, RIDDEN, SHARES, SEAT, PAINTS, rowAt } from '../src/scooters.js';
+import { mopedLook, astride, withMates } from '../src/moped.js';
 import { AXLES, LAMPS, scooterShape, scooterAt, rideAt, ScooterView } from '../src/scooterview.js';
 import { TrafficView } from '../src/trafficview.js';
-import { tipped } from '../src/peopleview.js';
+import { HEAD, PeopleView, tipped } from '../src/peopleview.js';
 import { seedFor, mixOf, mopedsOf } from '../src/carkinds.js';
 import { carLook, roadNet, Traffic, bumper, hitCar } from '../src/drive.js';
 import { reach } from '../src/cyclists.js';
@@ -19,7 +19,7 @@ const road = (id, hw, pts, tags = { highway: 'residential' }) => ({ id, hw, tags
 const R = Array.from({ length: 30 }, (_, i) => road(i, 5, [[-200, i * 40], [200, i * 40]]));
 
 test('rows of scooters stand where people ride them, as many as the table says, and nowhere else', () => {
-  for (const [where, lat, lon] of [['isles', -8.66, 115.13], ['med', 41.38, 2.17], ['med', 41.9, 12.5], ['tropic', -22.87, -43.34], ['paris', 48.84, 2.38], ['luso', 38.71, -9.14], ['asia', 35.66, 139.7], ['africa', 9.01, 38.76]]) { assert.equal(climateOf(lat, lon), where); assert.ok(ROWS[where] > 0); }
+  for (const [where, lat, lon] of [['bali', -8.66, 115.13], ['isles', -6.2, 106.8], ['med', 41.38, 2.17], ['med', 41.9, 12.5], ['tropic', -22.87, -43.34], ['paris', 48.84, 2.38], ['luso', 38.71, -9.14], ['japan', 35.66, 139.7], ['asia', 37.57, 126.98], ['africa', 9.01, 38.76]]) { assert.equal(climateOf(lat, lon), where); assert.ok(ROWS[where] > 0); }
   for (const c of Object.keys(ROWS)) assert.ok(BUILT[c], `${c} is a region`);
   for (const [climate, share] of Object.entries(ROWS)) { const C = parkedCars(R, [], { climate, max: 9999 }), rows = C.filter((c) => c.row).length; assert.ok(C.length > 1500); assert.ok(Math.abs(rows / C.length - share) < 0.035, `${climate}: ${rows} of ${C.length}`); }
   for (const c of ['', 'mixed', 'london', 'nordic']) assert.ok(parkedCars(R, [], { climate: c }).every((q) => !q.row));
@@ -106,4 +106,24 @@ test('drawn: a scooter leaves its place among the cars empty, has its lamps, and
   assert.equal(v.body.count, 2); assert.ok(v.body.instanceMatrix.array[5] > 1); assert.equal(v.body.instanceMatrix.array[16 + 5], 0); assert.equal(v.lamps.count, 2, "the car's own"); assert.equal(v.heads.length, 2, 'both light the street'); assert.ok(Math.abs(m.rise - 0.1 / Math.hypot(1, 0.1)) < 1e-3);
   const S = new ScooterView({ fine: true, max: 4 }); S.ready = true; const on = astride([m], 0.016); S.update(on, 0, { x: 0, z: 3 }); assert.equal(S.sets[0].reduce((a, o) => a + o.mesh.count, 0), 1); assert.equal(S.lamps.count, 2); S.update(on, 0, { x: 0, z: 60 }); assert.equal(S.sets[1].reduce((a, o) => a + o.mesh.count, 0), 1); assert.equal(S.sets[0].reduce((a, o) => a + o.mesh.count, 0), 0); m.brake = false; S.update(astride([m], 0.016), 0, null); assert.equal(S.lamps.count, 1);
   const e = S.lamps.instanceMatrix.array; assert.ok(Math.abs(e[13] - (m.y + LAMPS.front[1] * m.scale)) < 0.1 && e[14] > 0.4);
+});
+
+test('some take somebody along: as many as it says, the same two for everybody, nobody with a bag in between', () => {
+  let n = 0, helmets = 0; for (let i = 0; i < 6000; i++) { const c = mopedLook(911, i, 1, { id: i }); if (!c.mate) continue; n++; if (c.mate.helmet) helmets++; assert.ok(!c.look.bag && !c.mate.cap); assert.deepEqual(mopedLook(911, i, 1, { id: i }).mate, c.mate); }
+  assert.ok(Math.abs(n / 6000 - PAIR) < 0.02, `${n / 6000}`); assert.ok(Math.abs(helmets / n - 0.8) < 0.05); let i = 0; while (!mopedLook(911, i, 1, {}).mate) i++;
+  const c = { ...mopedLook(911, i, 1, { id: 1 }), x: 3, z: 4, y: 1, rise: 0.1, dx: 0.6, dz: 0.8, v: 6, grow: 0.7 }, [w] = astride([c, { x: 1 }], 0.016), all = withMates([w]); assert.equal(all.length, 2); const b = all[1]; assert.equal(w.mate, b); assert.ok(b.behind && b.rides && b.moped && !w.behind);
+  for (const k of ['x', 'z', 'dx', 'dz', 'y', 'rise', 'grow', 'scale', 'tilt']) assert.equal(b[k], w[k], k); assert.equal(astride([c], 0.016)[0].mate, b, 'the same object all along'); assert.equal(withMates(astride([{ ...c, mate: undefined }], 0.016)).length, 1);
+});
+
+test('and how: on the seat behind, holding on at the waist, knees around the one in front, feet on the bike and off the street', () => {
+  const [hz, hy] = BEHIND.hip, G = scooterShape(true, false); let seat = 0; for (let i = 0; i < G.own.length; i++) if (Math.abs(G.pos[i * 3]) < 0.15 && Math.abs(G.pos[i * 3 + 2] - hz) < 0.2) seat = Math.max(seat, G.pos[i * 3 + 1]);
+  assert.ok(Math.abs(hy - 0.085 - seat) < 0.06, `hip ${hy}, seat ${seat}`); assert.ok(SEAT.hip[0] - hz > 0.28 && SEAT.hip[0] - hz < 0.4, 'close, not inside'); assert.ok(BEHIND.foot[1] - ANKLE > 0.2 && BEHIND.foot[1] < SEAT.foot[1]);
+  const [z, y] = BEHIND.foot, d = Math.hypot(z - hz, y - hy); assert.ok(d < THIGH + SHIN - 0.01 && d > 0.3); const [a] = reach(z - hz, y - hy, THIGH, SHIN, 1), kz = hz + Math.sin(a) * THIGH; assert.ok(kz > hz + 0.2 && kz < 0.05, `knee ${kz}`); assert.ok(BEHIND.out + 0.1 - 0.07 > 0.17, 'round the other one\'s hips');
+  const sz = hz + (SHOULDER - HIP) * Math.sin(BEHIND.lean), sy = hy + (SHOULDER - HIP) * Math.cos(BEHIND.lean); assert.ok(Math.hypot(BEHIND.grip[0] - sz, BEHIND.grip[1] - sy) < SHOULDER - WRIST, 'the arms reach'); assert.ok(BEHIND.grip[1] > SEAT.hip[1] + 0.12 && BEHIND.grip[1] < SEAT.hip[1] + 0.32 && Math.abs(BEHIND.grip[2]) < 0.2, 'the waist');
+  assert.match(HEAD, /bool behind = has\(2048\.0\)/); assert.ok(!/%\w+%/.test(HEAD) && !/undefined|NaN/.test(HEAD), 'every number is there');
+});
+
+test('two on a scooter are two people and one shadow', () => {
+  let i = 0; while (!mopedLook(911, i, 1, {}).mate) i++; const V = new PeopleView({ max: 6 }), c = { ...mopedLook(911, i, 1, { id: 1 }), x: 0, z: 5, y: 0, rise: 0, dx: 0, dz: 1, v: 6, grow: 1 }; V.update(withMates(astride([c], 0.016)), () => 0);
+  const o = [V, V.far].find((q) => q && q.mesh.count); assert.equal(o.mesh.count, 2); assert.equal(V.shade.count, 1); const bit = (k, b) => Math.floor(o.walk.getW(k) / b) % 2; assert.deepEqual([bit(0, 2048), bit(1, 2048), bit(0, 1024), bit(1, 1024)], [0, 1, 1, 1]); assert.equal(Math.fround(o.walk.getW(1)), o.walk.getW(1));
 });

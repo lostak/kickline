@@ -11,6 +11,7 @@ export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.62, 0.56, 0.44], [0.55, 0.3, 0.04]], BLOOM = [[0.62, 0.03, 0.05], [0.7, 0.2, 0.34], [0.75, 0.72, 0.68], [0.7, 0.42, 0.02], [0.26, 0.09, 0.5]], PAPER = [[0.42, 0.03, 0.02], [0.02, 0.08, 0.28], [0.52, 0.33, 0.02], [0.02, 0.15, 0.07], [0.5, 0.5, 0.48]];
 const FRUIT = [[0.5, 0.03, 0.02], [0.62, 0.22, 0.01], [0.12, 0.26, 0.02], [0.6, 0.42, 0.03], [0.2, 0.02, 0.08]];
+const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const pick = (list, k) => list[Math.floor((((k % 1) + 1) % 1) * list.length)];
 
 export const newBatch = () => ({ pos: [], nor: [], col: [], idx: [], bushes: [] });       // bushes: leaves.js grows leaves over the ones near you
@@ -106,6 +107,8 @@ function poster(P, q) {
 // What shines after dark: its color, and 2 more to say so (litTrim in render.js takes that off again)
 export const LIT = 2, lit = (c) => [c[0] + LIT, c[1] + LIT, c[2] + LIT];
 const VEND = [[0.62, 0.62, 0.6], [0.45, 0.03, 0.03], [0.02, 0.09, 0.32], [0.62, 0.62, 0.6], [0.03, 0.03, 0.035]], CANS = [[0.6, 0.04, 0.04], [0.75, 0.72, 0.66], [0.05, 0.2, 0.5], [0.1, 0.35, 0.12], [0.7, 0.4, 0.05], [0.12, 0.07, 0.04], [0.75, 0.6, 0.1]];
+// (paras, the gray volcanic stone of Bali, and its soft red brick)
+const PARAS = { stone: [0.27, 0.26, 0.245], dark: [0.15, 0.145, 0.14], brick: [0.36, 0.13, 0.075], deep: [0.3, 0.1, 0.06] };
 const DRAW = {
   // front doors and yards (gardens.js)
   stoop(P, k, q) {
@@ -136,6 +139,47 @@ const DRAW = {
     if (w0 > 4.2 && k * 13 % 1 < 0.6) { const s = (q.door || 0) > 0 ? -1 : 1, x = s * (W - 1.0), z = z0 + 0.42; P.box(x, h + 0.38, z, 1.1, 0.06, 0.48, WOOD, { under: true }); P.box(x, h + 0.44, z - 0.24, 1.1, 0.5, 0.05, WOOD); for (const i of [-0.5, 0.5]) P.box(x + i, h, z, 0.06, 0.4, 0.42, WOOD); }
   },
   gwall(P, k, q) { const c = k < 0.35 ? STONE : q.col; P.box(0, 0, 0, q.w, 0.46, 0.2, c.map((v) => v * 0.9)); P.box(0, 0.46, 0, q.w, 0.06, 0.24, STONE, { under: true }); },
+  // red brick between piers and copings of gray stone, or plaster on some
+  // plastered in the house's color, white or left as bare blocks (13 mm longer than it is, so no light shows at the joints); a coping, and on some of them iron spikes
+  muro(P, k, q) {
+    const bare = k > 0.8, c = bare ? [0.3, 0.29, 0.27] : k < 0.34 ? [0.6, 0.58, 0.52] : q.col || STONE, w = (q.w || KIT.muro.w) + 0.013, foot = shade(c, bare ? 0.85 : 0.55); P.box(0, 0, 0, w, 0.36, 0.16, foot); P.box(0, 0.36, 0, w, 1.62, 0.15, c);
+    if (bare) for (let i = 1; i < 9; i++) P.face([[-w / 2, 0.2 * i + 0.19, 0.081], [w / 2, 0.2 * i + 0.19, 0.081], [w / 2, 0.2 * i + 0.205, 0.081], [-w / 2, 0.2 * i + 0.205, 0.081]], [0, 0, 1], [0.2, 0.195, 0.18]);
+    P.box(0, 1.98, 0, w, 0.05, 0.2, bare ? [0.34, 0.33, 0.31] : STONE, { under: true }); if ((k * 7) % 1 < 0.45 && !bare) { P.box(0, 2.045, 0, w, 0.012, 0.012, IRON); const n = Math.max(2, Math.round(w / 0.16)); for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) * w; P.face([[x - 0.009, 2.03, 0], [x + 0.009, 2.03, 0], [x, 2.1, 0]], [0, 0, 1], IRON); P.face([[x + 0.009, 2.03, 0], [x - 0.009, 2.03, 0], [x, 2.1, 0]], [0, 0, -1], IRON); } }
+  },
+  portao(P, k, q) {
+    const w = q.w || KIT.portao.w, c = pick([[0.035, 0.07, 0.05], [0.05, 0.05, 0.055], [0.5, 0.5, 0.47], [0.12, 0.06, 0.035], [0.04, 0.07, 0.14], [0.2, 0.2, 0.2]], k * 11), H = 2.02, post = 0.09;
+    for (const s of [-1, 1]) P.box(s * (w / 2 - post / 2), 0, 0, post, H, 0.12, c); P.box(0, H - 0.06, 0, w - 2 * post, 0.06, 0.06, c, { under: true }); P.box(0, 0.06, 0, w - 2 * post, 0.06, 0.06, c); const W = w - 2 * post, low = k < 0.45 ? H - 0.18 : 0.95;
+    // sheet iron pressed in ribs, all the way up or with bars over it
+    const n = Math.max(3, Math.round(W / 0.2)); for (const z of [1, -1]) for (let i = 0; i < n; i++) { const a = -W / 2 + (W * i) / n, b = a + W / n, o = 0.012 + 0.018 * (i % 2); P.face(z > 0 ? [[a, 0.12, o], [b, 0.12, o], [b, 0.12 + low, o], [a, 0.12 + low, o]] : [[b, 0.12, -o], [a, 0.12, -o], [a, 0.12 + low, -o], [b, 0.12 + low, -o]], [0, 0, z], shade(c, i % 2 ? 1.12 : 0.9)); }
+    if (low < 1.5) { P.box(0, 0.12 + low, 0, W, 0.05, 0.05, c); const m = Math.max(4, Math.round(W / 0.13)); for (let i = 1; i < m; i++) P.box(-W / 2 + (W * i) / m, 0.17 + low, 0, 0.018, H - 0.23 - low, 0.018, c); }
+    P.box((w > 2 ? 0 : 0.3) * w, 1.0, 0.045, 0.05, 0.14, 0.03, STEEL);
+  },
+  bwall(P, k, q) {
+    const n = Math.max(1, Math.round(q.w / 1.9)), w = q.w / n, body = k < 0.55 ? PARAS.brick : q.col.map((v) => v * 0.92); P.box(0, 0, 0, q.w, 0.26, 0.28, PARAS.dark); P.box(0, 0.26, 0, q.w, 0.94, 0.17, body);
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const x = (i + 0.5) * w - q.w / 2, z = s * 0.092, F = (a, b, y0, y1, o, c) => { const L = [[a, y0, z + s * o], [b, y0, z + s * o], [b, y1, z + s * o], [a, y1, z + s * o]]; P.face(s > 0 ? L : L.reverse(), [0, 0, s], c); }; F(x - w / 2 + 0.24, x + w / 2 - 0.24, 0.42, 1.06, 0.006, PARAS.stone); F(x - w / 2 + 0.3, x + w / 2 - 0.3, 0.48, 1.0, 0.012, k < 0.55 ? PARAS.deep : PARAS.brick); }
+    P.box(0, 1.2, 0, q.w, 0.06, 0.24, PARAS.stone, { under: true }); P.box(0, 1.26, 0, q.w, 0.06, 0.3, PARAS.brick, { under: true }); P.box(0, 1.32, 0, q.w, 0.05, 0.18, PARAS.dark);
+    for (let i = 0; i <= n; i++) { const x = Math.max(-q.w / 2 + 0.13, Math.min(q.w / 2 - 0.13, i * w - q.w / 2)); P.box(x, 0.26, 0, 0.26, 1.0, 0.27, PARAS.stone); P.box(x, 1.37, 0, 0.18, 0.09, 0.18, PARAS.stone); }
+  },
+  // half a mountain, cut clean down the side toward the path (q.s) and stepped on the other
+  bgate(P, k, q) {
+    const s = q.s || 1, X = KIT.bgate.w / 2; let y = 0;
+    [[0.66, 0.34, 0.6, 'dark'], [0.56, 0.62, 0.46, 'brick'], [0.6, 0.09, 0.52, 'stone'], [0.46, 0.4, 0.4, 'brick'], [0.51, 0.08, 0.46, 'stone'], [0.36, 0.34, 0.33, 'brick'], [0.41, 0.07, 0.39, 'stone'], [0.25, 0.28, 0.26, 'brick'], [0.3, 0.06, 0.31, 'stone'], [0.14, 0.42, 0.17, 'stone']].forEach(([w, h, d, c], i) => { P.box(s * (X - w / 2), y, 0, w, h, d, PARAS[c], { under: i > 1 && c === 'stone' }); y += h; });
+    for (const e of [-1, 1]) P.box(s * (X - 0.28), 0.5, e * 0.235, 0.26, 0.3, 0.04, PARAS.stone);
+  },
+  // flowers in a tray of palm leaf, laid down every morning
+  offering(P, k) { P.box(0, 0.005, 0, 0.17, 0.025, 0.17, [0.2, 0.3, 0.08]); [[0.72, 0.5, 0.05], [0.62, 0.1, 0.16], [0.7, 0.66, 0.56], [0.36, 0.2, 0.5]].forEach((c, i) => P.box(((i % 2) - 0.5) * 0.075, 0.03, ((i >> 1) - 0.5) * 0.075, 0.055, 0.022, 0.055, c, { turn: k * 6 + i })); },
+  // a tall foot of stone, a cloth round it, a wooden house on four posts under black palm thatch; three roofs on some
+  shrine(P, k) {
+    P.box(0, 0, 0, 0.9, 0.2, 0.9, PARAS.dark); P.box(0, 0.2, 0, 0.7, 0.12, 0.7, PARAS.brick); P.box(0, 0.32, 0, 0.5, 0.5, 0.5, PARAS.stone); P.box(0, 0.4, 0, 0.525, 0.24, 0.525, k < 0.5 ? [0.72, 0.5, 0.05] : [0.66, 0.65, 0.6], { under: true }); P.box(0, 0.82, 0, 0.62, 0.09, 0.62, PARAS.brick, { under: true });
+    if (k >= 0.5) for (let i = 0; i < 6; i++) for (const s of [-1, 1]) if (i % 2 === (s > 0 ? 0 : 1)) { const a = -0.26 + i * 0.0875, y = s > 0 ? 0.4 : 0.52; for (const z of [-1, 1]) { const L = [[a, y, z * 0.266], [a + 0.0875, y, z * 0.266], [a + 0.0875, y + 0.12, z * 0.266], [a, y + 0.12, z * 0.266]]; P.face(z > 0 ? L : L.reverse(), [0, 0, z], [0.03, 0.03, 0.03]); const M = [[z * 0.266, y, -a], [z * 0.266, y, -a - 0.0875], [z * 0.266, y + 0.12, -a - 0.0875], [z * 0.266, y + 0.12, -a]]; P.face(z > 0 ? M : M.reverse(), [z, 0, 0], [0.03, 0.03, 0.03]); } }      // (black and white checks)
+    for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) P.box(x * 0.23, 0.91, z * 0.23, 0.05, 0.5, 0.05, WOOD); P.box(0, 0.91, -0.1, 0.42, 0.42, 0.26, [0.34, 0.2, 0.07]); P.box(0, 0.99, 0.04, 0.2, 0.26, 0.02, [0.55, 0.36, 0.06]);
+    let y = 1.36, r = 0.47; for (let i = 0; i < (k * 7 % 1 < 0.35 ? 3 : 1); i++) {
+      const h = r * 0.8, c = [0.035, 0.032, 0.03], e = 0.1, t = i ? 0.1 : 0.05; P.box(0, y, 0, r * 2, e, r * 2, c, { under: true }); const B = [[-r, r], [r, r], [r, -r], [-r, -r]];
+      B.forEach(([x, z], j) => { const [u, v] = B[(j + 1) % 4], m = Math.hypot(h, r), n = [((x + u) / 2 / r) * (h / m), r / m, ((z + v) / 2 / r) * (h / m)]; P.face([[x, y + e, z], [u, y + e, v], [u * t, y + e + h * (1 - t), v * t], [x * t, y + e + h * (1 - t), z * t]], n, c.map((q) => q * 1.5)); });
+      y += e + h * (i || k * 7 % 1 < 0.35 ? 0.6 : 0.9); r *= 0.72;
+    }
+    P.box(0, y, 0, 0.09, 0.14, 0.09, PARAS.brick);
+  },
   hedge(P, k, q) { P.box(0, 0, 0, q.w, 0.92, 0.52, LEAF.map((v) => v * (0.95 + 0.5 * k))); const n = Math.max(1, Math.round(q.w / 0.62)); for (let i = 0; i < n; i++) P.leaf(((i + 0.5) / n - 0.5) * q.w, 0.42 + 0.05 * (i % 2), 0.05 * (i % 2 ? 1 : -1), 0.42, k + 0.12 * (i % 2)); for (const e of [-1, 1]) P.leaf(e * (q.w / 2 - 0.12), 0.28, 0, 0.36, k); },
   picket(P, k, q) {
     const c = k < 0.7 ? PALE : WOOD, n = Math.max(3, Math.round(q.w / 0.17)); for (const y of [0.2, 0.62]) P.box(0, y, -0.02, q.w, 0.07, 0.03, c);
@@ -169,6 +213,19 @@ const DRAW = {
     } }
   },
   path(P, k, q) { const n = Math.max(1, Math.round(q.d / 1.1)), c = k < 0.5 ? STONE : [0.33, 0.25, 0.2]; for (let i = 0; i < n; i++) { const z = ((i + 0.5) / n - 0.5) * q.d, y = 0.025, h = q.d / n / 2 - 0.02; P.face([[-0.55, y, z + h], [0.55, y, z + h], [0.55, y, z - h], [-0.55, y, z - h]], [0, 1, 0], c.map((v) => v * (0.92 + 0.16 * ((k * 37 * (i + 1)) % 1)))); } },
+  // plants in pots of every size along the wall, on crates and on the ground: nobody has a garden there, and everybody a green thumb
+  pots(P, k) {
+    const n = 5 + Math.floor(k * 3.99), pots = [[0.26, 0.1, 0.06], [0.3, 0.29, 0.27], [0.06, 0.07, 0.09], [0.34, 0.33, 0.31]]; for (let i = 0; i < n; i++) {
+      const a = (k * 29 * (i + 1)) % 1, r = 0.075 + 0.055 * a, h = 0.12 + 0.14 * ((a * 7) % 1), x = -0.66 + (1.32 * (i + 0.5)) / n, up = (a * 13) % 1 < 0.3 ? 0.16 : 0, z = up ? -0.06 : (a - 0.5) * 0.1; if (up) P.box(x, 0, z, 0.26, up, 0.2, [0.08, 0.12, 0.22]);
+      P.drum(x, up, z, r * 0.78, h, pick(pots, a * 17), 6, r); P.tuft(x, up + h - 0.03, z, Math.min(0.2, r + 0.03 + 0.1 * ((a * 11) % 1)), (a * 5) % 1, (a * 3) % 1 < 0.35 ? pick(BLOOM, a * 31) : null);
+    }
+  },
+  aircon(P, k) {
+    const c = k < 0.8 ? [0.58, 0.575, 0.54] : [0.4, 0.38, 0.33], dark = [0.05, 0.05, 0.052]; P.box(-0.26, 0, 0, 0.12, 0.05, 0.32, [0.36, 0.35, 0.33]); P.box(0.26, 0, 0, 0.12, 0.05, 0.32, [0.36, 0.35, 0.33]); P.box(0, 0.05, 0, 0.78, 0.55, 0.28, c);
+    // the fan behind its grille
+    const R = 0.215, X = -0.1, Y = 0.325, Z = 0.143; for (const [r, o, col] of [[R, 0, dark], [0.06, 0.004, c]]) { const ring = []; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.2832; ring.push([X + Math.cos(a) * r, Y + Math.sin(a) * r, Z + o]); } P.face(ring, [0, 0, 1], col); } for (let i = -3; i <= 3; i++) { const y = Y + i * 0.055, w = Math.sqrt(R * R - (i * 0.055) ** 2); P.face([[X - w, y - 0.006, Z + 0.006], [X + w, y - 0.006, Z + 0.006], [X + w, y + 0.006, Z + 0.006], [X - w, y + 0.006, Z + 0.006]], [0, 0, 1], c); }
+    P.box(0.42, 0.1, -0.12, 0.05, 1.1 + 0.6 * k, 0.05, [0.5, 0.49, 0.45]);      // (the pipes, up the wall in their cover)
+  },
   bed(P, k, q) {
     // bark, and a row of shrubs with a taller one now and then; some of them in bloom
     const w = q.w / 2, d = 0.33, y = 0.035; P.face([[-w, y, d], [w, y, d], [w, y, -d], [-w, y, -d]], [0, 1, 0], SOIL); const n = Math.max(2, Math.round(q.w / 0.78)), bloom = k < 0.45 ? pick(BLOOM, k * 31) : null;

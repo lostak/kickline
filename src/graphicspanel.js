@@ -9,13 +9,13 @@ export class GraphicsPanel {
   waits() { return this.h.waits(); }
   build() {
     const { root } = this; this.rows = []; root.textContent = '';
-    const top = el('div', 'set'), label = el('label', '', 'Start from'); label.append(el('small', '', 'Copies a ready mix, then change what you like')); const seg = el('div', 'seg'); seg.dataset.from = '1';
+    const top = el('div', 'set'), label = el('label'); label.append(el('span', '', 'Start from'), el('small', '', 'Copies a ready mix, then change what you like')); const seg = el('div', 'seg'); seg.dataset.from = '1';
     for (const t of TIERS) { const b = el('button', '', t === 'medium' ? 'Med' : t[0].toUpperCase() + t.slice(1)); b.type = 'button'; b.dataset.v = t; b.onclick = () => this.h.set(mixOf(t)); seg.append(b); } top.append(label, seg); this.box = el('div'); this.box.append(top);
     for (const g of GROUPS) {
       this.box.append(el('div', 'sec', g.name));
       for (const r of g.rows) {
-        const row = el('div', 'set'), l = el('label', '', r.name), s = el('div', 'seg'); s.dataset.gfx = r.k; s.setAttribute('role', 'group'); s.setAttribute('aria-label', r.name);
-        if (r.heavy) { const d = el('i', 'heavy', '●'.repeat(r.heavy)); d.title = 'How hard its highest setting works your device: ' + ['a little', 'more', 'most'][r.heavy - 1]; d.setAttribute('aria-label', d.title); l.append(d); } l.append(el('small', '', r.hint));
+        const row = el('div', 'set'), l = el('label'), nm = el('span', '', r.name), s = el('div', 'seg'); s.dataset.gfx = r.k; s.setAttribute('role', 'group'); s.setAttribute('aria-label', r.name);
+        if (r.heavy) { const d = el('i', 'heavy', '●'.repeat(r.heavy)); d.title = 'How hard its highest setting works your device: ' + ['a little', 'more', 'most'][r.heavy - 1]; d.setAttribute('aria-label', d.title); nm.append(d); } l.append(nm, el('small', '', r.hint));
         for (const [v, name] of r.opts) { const b = el('button', '', name); b.type = 'button'; b.dataset.v = v; b.onclick = () => this.h.set({ ...this.h.mix(), [r.k]: v }); s.append(b); }
         row.append(l, s); this.box.append(row); this.rows.push([r.k, s]);
       }

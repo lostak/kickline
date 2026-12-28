@@ -20,14 +20,16 @@ export const YARDS = {
   bayarea: { stoop: 0.75, porch: 0.15, line: [['gwall', 0.3], ['hedge', 0.55]] },
   dry: { stoop: 0.3, porch: 0.4, line: [['gwall', 0.4], ['hedge', 0.6]] },
   nordic: { stoop: 0.4, porch: 0.3, line: [['hedge', 0.35], ['picket', 0.7]] },
-  tropic: { stoop: 0.3, porch: 0.55, line: [['gwall', 0.6], ['hedge', 0.75]] }, africa: { stoop: 0.15, porch: 0.5, line: [['gwall', 0.7], ['hedge', 0.8]] }, isles: { stoop: 0.25, porch: 0.7, line: [['gwall', 0.75], ['hedge', 0.85]] },
-  asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] },
+  tropic: { stoop: 0.3, porch: 0.35, line: [['muro', 0.62], ['gwall', 0.82], ['hedge', 0.9]] }, africa: { stoop: 0.15, porch: 0.4, line: [['muro', 0.55], ['gwall', 0.8], ['hedge', 0.88]] }, isles: { stoop: 0.25, porch: 0.7, line: [['muro', 0.3], ['gwall', 0.8], ['hedge', 0.88]] },
+  bali: { stoop: 0.1, porch: 0.6, line: [['bwall', 0.92]], shrine: 0.85 },
+  asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] }, japan: { stoop: 0.1, line: [['gwall', 0.6], ['hedge', 0.85]], walls: [['aircon', 0.34], ['pots', 0.72]] },
 };
 const BACK = 0.3;                  // from the back of the sidewalk to what stands there
 const PIECE = 4, GATE = 0.8;       // the longest piece, and half the way through to the door
 // What stands by the way out at the back: bins on wheels at a house, a dumpster or a pile of pallets and crates at everything else; share of the doors, m from the door's middle to it, from the wall
 export const REAR = { bins: 0.6, dumpster: 0.55, pallets: 0.85, door: 0.98, wall: 0.16, most: 90 };
 export const BED = { share: 0.6, least: 1.8, most: 5.2 };      // of the walls of houses; m
+const REACH = 4;                   // m a wall higher than you goes on beyond the house, to meet the neighbor's halfway
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
 /** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. slabs: how many back doors get one, the nearest first; fronts: how many houses past `max` still get their porch or stoop. */
@@ -45,9 +47,14 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     return free(L) ? L : null;
   };
   const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d || p.b.id - q.b.id);
-  const planted = [], pads = [], behind = []; let only = 0, more = 0;      // (only: houses past `max` that get no more than a path to the door, `walks` of them)
+  // how much room there is beside a house along its street, on either side of it: [m before it, m after]
+  let rows = null; const beside = (b, e, s0, s1) => {
+    if (!rows) { rows = new Map(); for (const { b: q } of list) { let x = 0, z = 0; for (const p of q.pts) { x += p.x / q.pts.length; z += p.z / q.pts.length; } const m = near(x, z); if (!m) continue; const k = m.ri * 2 + (m.side > 0 ? 1 : 0), S = q.pts.map((p) => m.s + (p.x - m.x) * m.dx + (p.z - m.z) * m.dz); if (!rows.has(k)) rows.set(k, []); rows.get(k).push([q, Math.min(...S), Math.max(...S)]); } }
+    let lo = 2 * REACH, hi = 2 * REACH; for (const [q, a, c] of rows.get(e.ri * 2 + (e.side > 0 ? 1 : 0)) || []) if (q !== b) { if (c <= e.s + s0 + 0.5) lo = Math.min(lo, e.s + s0 - c); else if (a >= e.s + s1 - 0.5) hi = Math.min(hi, a - e.s - s1); } return [Math.max(0.05, lo / 2), Math.max(0.05, hi / 2)];
+  };
+  const planted = [], pads = [], behind = []; let only = 0, more = 0, sides = 0;      // (sides: walls round a corner and gates, not counted either; only: houses past `max` that get no more than a path to the door, `walks` of them)
   for (const { b } of list) {
-    const full = out.length - only >= max, front = !full || more < fronts; if (full && only >= walks) break;
+    const full = out.length - only - sides >= max, front = !full || more < fronts; if (full && only >= walks) break;
     const look = buildingLook(b, climate); if (look.kind === 'garage') continue; const plain = look.kind === 'office' || look.style === 'industrial' || look.style === 'tower'; if (plain && !slabs) continue;
     const at0 = base ? floorOf(b, look, wallRing(b.pts), b.h - (look.mansard ? MANSARD : 0), street, base) : 0, plan = planWalls(b, look, { blank: against(b), street, level: base ? (x, z) => base(x, z) - at0 : null }); if (look.style === 'house' && !full && !plain) planted.push({ b, plan });
     // a slab outside the way out at the back, unless it is paved there
@@ -82,29 +89,67 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     if (full && out_) { more++; only++; out.at(-1).more = true; }
     // a front yard: only where the house looks at its street
     const ox = -e.dz * e.side, oz = e.dx * e.side; if (back < DEEP[0] || w.nx * ox + w.nz * oz > -0.93 || !(e.r.walk && (e.side > 0 ? e.r.walk.right : e.r.walk.left))) continue;
-    const kind = (Y.line.find(([, s]) => pick(b.id, 63) < s) || [null])[0], yard = (() => { for (let t = 0.2; t < back - SIDEWALK_W; t += 0.2) if (onPath(dx + w.nx * t, dz + w.nz * t)) return t; return back - SIDEWALK_W; })(), from = yard - out_ - 0.05;      // (yard: how deep it is)
-    if (from > 0.8) { const D = out_ + from / 2 + 0.02, q = { t: 'path', x: dx + w.nx * D, z: dz + w.nz * D, yaw, d: from, k: pick(b.id, 64), ...(full ? { plain: true } : {}) }, L = clear({ ...q, d: Math.max(0.4, from - 0.6) }); if (L) { for (const v of L) note(...v); out.push(q); if (full) only++; } }
-    if (full || !kind || yard < 2.2) continue;
+    const kind = (Y.line.find(([, s]) => pick(b.id, 63) < s) || [null])[0], yard = (() => { for (let t = 0.2; t < back - SIDEWALK_W; t += 0.2) if (onPath(dx + w.nx * t, dz + w.nz * t)) return t; return back - SIDEWALK_W; })(), from = yard - out_ - 0.05; let laid = [];      // (yard: how deep it is; laid: where the path is, noted once the wall or hedge stands right beside it)
+    if (from > 0.8) { const D = out_ + from / 2 + 0.02, q = { t: 'path', x: dx + w.nx * D, z: dz + w.nz * D, yaw, d: from, k: pick(b.id, 64), ...(full ? { plain: true } : {}) }, L = clear({ ...q, d: Math.max(0.4, from - 0.6) }); if (L) { laid = L; out.push(q); if (full) only++; } }
+    if (full || !kind || yard < 2.2) { for (const v of laid) note(...v); continue; }
     const along = (p) => (p.x - e.x) * e.dx + (p.z - e.z) * e.dz, s = [along(w.a), along(w.c)].sort((a, c) => a - c), S = KIT[kind], D = e.d - yard + BACK + S.d / 2, turn = Math.atan2(ox, oz);
-    for (const [a, c] of [[s[0] - 0.4, -GATE], [GATE, s[1] + 0.4]]) {
-      if (c - a < 1) continue; const n = Math.ceil((c - a) / PIECE), W = (c - a) / n;
+    const mid = ((w.nx * e.dx + w.nz * e.dz) * (e.d - D)) / -(w.nx * ox + w.nz * oz);      // (where the path crosses the line, m along from the door: a house may stand at an angle to its street)
+    const post = kind === 'bwall' ? KIT.bgate.w : 0;      // (a gate in two halves, one on each side of the path: the wall begins beside them)
+    if (post) {
+      const both = [-1, 1].map((side) => [side, mid + side * (GATE + post / 2)]).map(([side, at]) => ({ t: 'bgate', x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, k: pick(b.id, 65), s: side * e.side })), L = both.map((q) => { const v = near(q.x, q.z); return v && Math.abs(v.d - D) < 0.5 && Math.abs(g(q.x, q.z) - foot) < 0.4 && clear(q); });
+      if (L.every(Boolean)) { out.push(...both); laid.push(...L.flat()); }
+    }
+    if (post && pick(b.id, 71) < 0.6) { const at = mid + GATE + 0.15, o = D + KIT.bgate.d / 2 + 0.16, q = { t: 'offering', x: e.x + e.dx * at + ox * o, z: e.z + e.dz * at + oz * o, yaw: turn + Math.PI, k: pick(b.id, 72) }, L = clear(q); if (L) out.push(q); }
+    // a wall higher than you has gates of iron, at the path and at the drive, and reaches to the neighbor's
+    const tall = kind === 'muro', more_ = tall ? beside(b, e, s[0], s[1]) : [0.4, 0.4], ends = [s[0] - more_[0], s[1] + more_[1]], paint = [look.col.r, look.col.g, look.col.b];
+    const drives = (cuts && cuts[e.ri] || []).filter(([c0, c1, sd]) => sd === e.side && c1 + 0.6 > e.s + ends[0] && c0 - 0.6 < e.s + ends[1]).map(([c0, c1]) => [c0 - 0.6 - e.s, c1 + 0.6 - e.s]);
+    let way = [mid - GATE - post, mid + GATE + post]; if (tall) for (let i = drives.length - 1; i >= 0; i--) if (drives[i][0] < way[1] + 0.4 && drives[i][1] > way[0] - 0.4) { way = [Math.min(way[0], drives[i][0]), Math.max(way[1], drives[i][1])]; drives.splice(i, 1); }      // (path and drive side by side: one gate)
+    if (tall) for (const [a, c] of [way, ...drives]) {
+      const at = (a + c) / 2, q = { t: 'portao', x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, w: c - a - 0.012, k: pick(b.id, 73), col: paint }; if (corners(q).some((p) => Math.abs(g(p.x, p.z) - g(q.x, q.z)) > 0.25)) continue;
+      const L = clear(q); if (L) { out.push(q); sides++; laid.push(...L); }
+    }
+    const stands = [Infinity, -Infinity], runs = []; for (let [a, c] of [[ends[0], way[0]], [way[1], ends[1]]]) { for (const [d0, d1] of drives.slice().sort((p, q) => p[0] - q[0])) if (d1 > a && d0 < c) { runs.push([a, d0]); a = d1; } runs.push([a, c]); }      // (nothing across a drive)
+    for (const [a, c] of runs) {
+      if (c - a < (tall ? 0.4 : 1)) continue; const n = Math.ceil((c - a) / PIECE), W = (c - a) / n;
       for (let i = 0; i < n; i++) {
-        const at = a + (i + 0.5) * W, q = { t: kind, x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, w: W, k: pick(b.id, 65), col: [look.col.r, look.col.g, look.col.b] };
-        if (cuts && cuts[e.ri] && cuts[e.ri].some(([c0, c1, sd]) => sd === e.side && c0 < e.s + at + W / 2 + 0.6 && c1 > e.s + at - W / 2 - 0.6)) continue;
+        const at = a + (i + 0.5) * W, q = { t: kind, x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, w: W - 0.012, k: pick(b.id, 65), col: paint };
         // (the street may bend away from under it, and the ground may drop)
         if (corners(q).some((p) => { const v = near(p.x, p.z); return !v || Math.abs(v.d - v.r.hw - (D - e.r.hw)) > 0.7; }) || Math.abs(g(q.x + e.dx * W / 2, q.z + e.dz * W / 2) + g(q.x - e.dx * W / 2, q.z - e.dz * W / 2) - 2 * g(q.x, q.z)) > 0.12) continue;
-        const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q);
+        const L = clear(q); if (!L) continue; stands[0] = Math.min(stands[0], at - W / 2); stands[1] = Math.max(stands[1], at + W / 2); laid.push(...(tall ? L.filter((v) => { const o = along({ x: v[0], z: v[1] }); return o - v[2] > ends[0] + 0.5 && o + v[2] < ends[1] - 0.5; }) : L)); out.push(q);      // (the ends of a high wall stay free for the neighbor's to join on; noted when all of it stands: its pieces touch each other)
       }
+    }
+    // and it turns the corner, back to the front of the house (between two walled yards: once)
+    if (tall && stands[0] < stands[1]) for (const end of [0, 1]) {
+      const at = stands[end] + (end ? -0.1 : 0.1), from = D + S.d / 2, L_ = e.d - from; if (L_ < 1 || (end ? at < way[1] : at > way[0])) continue;
+      const n = Math.ceil(L_ / PIECE), W = L_ / n; for (let i = 0; i < n; i++) {
+        const o = from + (i + 0.5) * W, q = { t: kind, x: e.x + e.dx * at + ox * o, z: e.z + e.dz * at + oz * o, yaw: turn + (end ? 1 : -1) * Math.PI / 2, w: W - 0.012, k: pick(b.id, 65), col: paint, side: true }, h = [-1, 0, 1].map((k) => g(q.x + ox * k * W / 2, q.z + oz * k * W / 2));
+        if (Math.abs(h[0] + h[2] - 2 * h[1]) > 0.12) break; const L = clear(q); if (!L) break; out.push(q); sides++; laid.push(...L.filter((v) => (v[0] - e.x) * ox + (v[1] - e.z) * oz > D + 1.1));      // (at the line itself the neighbor's wall may join on)
+      }
+    }
+    for (const v of laid) note(...v);
+    // the shrine of the house, in a corner of the yard behind the wall
+    if (pick(b.id, 68) < (Y.shrine || 0)) for (const end of pick(b.id, 69) < 0.5 ? [0, 1] : [1, 0]) {
+      const S = KIT.shrine, at = end ? s[1] - S.w / 2 : s[0] + S.w / 2, deep = D + S.d / 2 + 0.56, q = { t: 'shrine', x: e.x + e.dx * at + ox * deep, z: e.z + e.dz * at + oz * deep, yaw: turn + Math.PI, k: pick(b.id, 65) };
+      if (Math.abs(at - mid) < GATE + S.w || deep + S.d / 2 > e.d - 0.5 || Math.max(...corners(q).map((p) => g(p.x, p.z))) - Math.min(...corners(q).map((p) => g(p.x, p.z))) > 0.15) continue; const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); break;
     }
   }
   // Flower beds and low shrubs along the walls of the houses, whichever side they are on: under the windows, not before a door
   // or where something stands already, and not on a slope that would lift one end of them off the ground
   out.push(...pads, ...behind); let n = 0;
+  const alongside = (t, b, e, i, doors) => {
+    const S = KIT[t], D = S.d / 2 + 0.05; for (const f of pick(b.id, 110 + i) < 0.5 ? [0.2, 0.75, 0.5] : [0.8, 0.3, 0.5]) {
+      const at = Math.max(S.w / 2 + 0.3, Math.min(e.l - S.w / 2 - 0.3, e.l * f)); if (doors.some((d) => Math.abs(d - at) < S.w / 2 + 0.75)) continue;
+      const q = { t, x: e.a.x + e.tx * at + e.nx * D, z: e.a.z + e.tz * at + e.nz * D, yaw: Math.atan2(e.nx, e.nz), k: pick(b.id, 90 + i * 3) }, C = corners(q).map((p) => g(p.x, p.z)); if (Math.max(...C) - Math.min(...C) > 0.12) continue;
+      const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); return true;
+    } return false;
+  };
   for (const { b, plan } of planted) for (const [i, e] of plan.edges.entries()) {
     if (n >= beds) return out;
     const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8) continue;
     const doors = plan.quads.filter((q) => q.flags & (FLAG.door | FLAG.back) && q.flags & FLAG.ground && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05).map((q) => (q.a.x - e.a.x) * e.tx + (q.a.z - e.a.z) * e.tz + (q.door + 0.5 - q.u0) * q.bay);
     // one bed on a short wall, two with a gap between them on a long one
+    // (in Japan there is hardly room for a bed: plants in pots, or an air conditioner)
+    const small = Y.walls && (Y.walls.find(([, s]) => pick(b.id, 100 + i) < s) || [null])[0]; if (small) { if (alongside(small, b, e, i, doors)) n++; continue; }
     const long = e.l - 0.8, m = long > 8 ? 2 : 1, W = Math.min(BED.most, (long - (m - 1) * 1.2) / m) * (0.7 + 0.3 * pick(b.id, 80 + i));
     for (let j = 0; j < m && n < beds; j++) {
       const at = e.l * (j + 0.5) / m; if (doors.some((d) => Math.abs(d - at) < W / 2 + 1.1)) continue;

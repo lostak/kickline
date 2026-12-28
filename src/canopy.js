@@ -47,22 +47,25 @@ export function roughness(L, n, k = ROUGH.win) {
  *  woods(x, z): the map has a park or a wood there, where bare trees count too.
  * Returns [{ x, z, r }] with r the crown radius in metres.
  */
-export function findTrees({ pixel, R, blocked = () => false, woods = null, max = 2000, step = STEP }) {
+export function findTrees(o) { const g = searchTrees(o); for (let r; ; ) if ((r = g.next()).done) return r.value; }
+/** The same, a piece at a time: it can stop at every yield to let a frame through (half a million places on a phone are a second's work) */
+export function* searchTrees({ pixel, R, blocked = () => false, woods = null, max = 2000, step = STEP }) {
   const N = Math.floor((2 * R) / step), x0 = -R + step / 2;
   const at = (i, j) => [x0 + i * step, x0 + j * step];
   const raw = new Uint8Array(N * N), kind = new Uint8Array(N * N), light = new Float32Array(N * N).fill(-1);      // kind: 2 green like a treetop, 3 warm like a branch
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++) { yield; for (let i = 0; i < N; i++) {
     const c = pixel(x0 + i * step, x0 + j * step), k = j * N + i; if (!c) continue;
     light[k] = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; const v = classify(c[0], c[1], c[2]); kind[k] = v || (c[0] - c[2] > ROUGH.warm && light[k] < ROUGH.most ? 3 : 0);
-  }
+  } }
+  yield;
   const { rough, mean } = roughness(light, N), W = ROUGH.win, row = new Uint8Array(N * N), even = new Uint8Array(N * N);      // even: a smooth patch here or a window's half away
   for (let j = 0; j < N; j++) for (let i = 0, k = j * N; i < N; i++, k++) row[k] = rough[k] < ROUGH.lawn || (i >= W && rough[k - W] < ROUGH.lawn) || (i + W < N && rough[k + W] < ROUGH.lawn) ? 1 : 0;
   for (let j = 0; j < N; j++) for (let i = 0, k = j * N; i < N; i++, k++) even[k] = row[k] || (j >= W && row[k - W * N]) || (j + W < N && row[k + W * N]) ? 1 : 0;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  for (let j = 0; j < N; j++) { yield; for (let i = 0; i < N; i++) {
     const k = j * N + i; if (kind[k] < 2 || even[k] || (kind[k] === 3 && (!woods || rough[k] <= ROUGH.bare || mean[k] <= ROUGH.light[0] || mean[k] >= ROUGH.light[1]))) continue;
     // (an even patch next to it is enough for a lawn, or for earth: along its edge the path or the trees beside it are in the window)
     const x = x0 + i * step, z = x0 + j * step; if ((kind[k] === 2 || woods(x, z)) && !blocked(x, z)) raw[k] = 1;
-  }
+  } }
   // keep canopy cells with at least 5 of their 9-cell neighbourhood canopy: drops specks and the
   // ragged fringe (never adds a cell, so blocked ground stays blocked)
   const can = new Uint8Array(N * N);
@@ -71,6 +74,7 @@ export function findTrees({ pixel, R, blocked = () => false, woods = null, max =
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) n += raw[(j + b) * N + i + a];
     if (n >= 5 && raw[j * N + i]) can[j * N + i] = 1;
   }
+  yield;
   // distance (in cells) to the nearest non-canopy cell: a crown is as wide as its patch allows
   const BIG = 1e4, d = new Float32Array(N * N);
   for (let k = 0; k < N * N; k++) d[k] = can[k] ? BIG : 0;
@@ -89,6 +93,7 @@ export function findTrees({ pixel, R, blocked = () => false, woods = null, max =
     if (j < N - 1) { v = Math.min(v, d[k + N] + 1); if (i < N - 1) v = Math.min(v, d[k + N + 1] + D2); if (i > 0) v = Math.min(v, d[k + N - 1] + D2); }
     d[k] = v;
   }
+  yield;
   // biggest crowns first (patch centres), then fill in; no two crowns overlap much. Equal sizes go
   // in scan order, which spaces a row of street trees evenly, as they are planted.
   let much = 0; for (let k = 0; k < N * N; k++) much += can[k];
@@ -104,6 +109,7 @@ export function findTrees({ pixel, R, blocked = () => false, woods = null, max =
     return false;
   };
   for (let n = much - 1; n >= 0; n--) {
+    if (n % 500 === 0) yield;
     const k = last - cells[n] % (last + 1);
     const i = k % N, j = (k - i) / N;
     const [x, z] = at(i, j);

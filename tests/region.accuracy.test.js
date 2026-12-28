@@ -21,9 +21,9 @@ const facesOut = (M, what) => {
 };
 
 test('every featured city is in the part of the world it should be', () => {
-  const at = { asia: [[35.6, 139.7], [37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [50.09, 14.44], [52.49, 13.4]],
+  const at = { japan: [[35.6, 139.7], [43.06, 141.35], [33.59, 130.4]], asia: [[37.57, 126.98], [31.2, 121.5]], luso: [[38.75, -9.1], [41.15, -8.61], [37.02, -7.93]], med: [[41.38, 2.17], [37.39, -5.99], [40.4, -3.7], [43.26, 5.37], [41.9, 12.5]], paris: [[48.84, 2.38], [44.86, -0.55], [45.76, 4.84]], euro: [[50.63, 3.06], [48.58, 7.75], [50.09, 14.44], [52.49, 13.4]],
     london: [[51.51, -0.12], [51.38, -0.1], [51.6, 0.05]], oldbrick: [[53.48, -2.24], [51.45, -2.6], [55.9, -3.5], [55.7, 12.56], [55.6, 13]], dutch: [[51.92, 4.47], [52.4, 4.89], [53.22, 6.57], [51.44, 5.47]], brick: [[40.71, -74], [39.95, -75.17], [41.87, -87.62], [45.55, -73.6]],
-    bayarea: [[37.8, -122.4], [37.87, -122.27]], dry: [[34.0, -118.5], [36.74, -119.78], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [6.24, -75.6], [28.6, 77.2], [13.75, 100.5], [19.3, -81.3]], africa: [[9.0, 38.75], [-33.9, 18.42], [0.32, 32.58], [6.5, 3.4]], isles: [[-8.65, 115.1], [-6.2, 106.8], [3.14, 101.7]], nordic: [[59.91, 10.76], [60.19, 24.97], [59.33, 18.07], [57.7, 11.97], [64.15, -21.94], [69.65, 18.96]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
+    bayarea: [[37.8, -122.4], [37.87, -122.27]], dry: [[34.0, -118.5], [36.74, -119.78], [25.2, 55.27], [31.96, 35.9], [30.54, -9.7], [-33.9, 151.27], [-37.8, 145]], tropic: [[-23.5, -46.6], [-22.87, -43.3], [6.24, -75.6], [28.6, 77.2], [13.75, 100.5], [19.3, -81.3]], africa: [[9.0, 38.75], [-33.9, 18.42], [0.32, 32.58], [6.5, 3.4]], bali: [[-8.65, 115.1], [-8.51, 115.26]], isles: [[-8.65, 116.1], [-6.2, 106.8], [3.14, 101.7]], nordic: [[59.91, 10.76], [60.19, 24.97], [59.33, 18.07], [57.7, 11.97], [64.15, -21.94], [69.65, 18.96]], mixed: [[45.5, -122.7], [49.3, -123], [39.76, -105], [-36.85, 174.8]] };
   for (const [k, list] of Object.entries(at)) for (const [la, lo] of list) assert.equal(climateOf(la, lo), k, `${la}, ${lo}`);
 });
 
@@ -182,7 +182,7 @@ test('London: yellow brick, and about half the homes have a white ground floor; 
     const M = T.newTrim(); T.whiteBand(M, p, look, 0); facesOut(M, 'molding'); const ys = M.pos.filter((_, i) => i % 3 === 1), zs = M.pos.filter((_, i) => i % 3 === 2); assert.ok(Math.min(...ys) > p.floor - 0.2 && Math.max(...ys) < p.floor + 0.15 && Math.min(...zs) > -4.61 && Math.max(...zs) < -4.49 && M.idx.length <= 30, 'a thin line over the ground floor, on the street');
   }
   assert.ok(brick > all * 0.6, `${brick} of ${all} brick`); assert.ok(stone > brick * 0.7, `${stone} of ${brick} yellow`); assert.ok(white > brick * 0.4 && white < brick * 0.7, `${white} of ${brick} with a white ground floor`);
-  for (const climate of Object.keys(BUILT)) if (climate !== 'london') for (const id of many(60, (i) => i)) assert.equal(F.buildingLook({ id, h: 8, pts: rect(0, 0, 14, 9), kind: 'house' }, climate).white, null, climate);
+  for (const climate of Object.keys(BUILT)) if (climate !== 'london' && climate !== 'japan') for (const id of many(60, (i) => i)) assert.equal(F.buildingLook({ id, h: 8, pts: rect(0, 0, 14, 9), kind: 'house' }, climate).white, null, climate);
 });
 
 test('every color of a palette is used about as often as the others, with the numbers real maps give their buildings', () => {

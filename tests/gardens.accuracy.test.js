@@ -30,7 +30,7 @@ const PLACES = ['deanlane', 'vicpark', 'coleman', 'komazawa', 'stoner', 'ballard
 test('every kind of place has its yards, and they turn up on real streets', () => {
   assert.deepEqual(Object.keys(YARDS).sort(), Object.keys(BUILT).sort());
   for (const y of Object.values(YARDS)) { let last = 0; for (const [k, s] of y.line) { assert.ok(KIT[k].yard && s > last && s <= 1); last = s; } }
-  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => q.t !== 'bed' && !q.rear && !q.plain && !q.more).length, more = L.yards.filter((q) => q.more), plain = L.yards.filter((q) => q.plain); assert.ok(n > 60 && n <= 178, `${id}: ${n}`); assert.ok(more.length <= 45 && more.every((q) => q.t === 'porch' || q.t === 'stoop'), `${id}: ${more.length} more front doors`); assert.ok(plain.length <= 140 && plain.every((q) => q.t === 'path'), `${id}: ${plain.length}`); }      // (flower beds, the slabs at back doors and the paths of the houses further off are counted on their own)
+  for (const [id, L] of PLACES) { const n = L.yards.filter((q) => !['bed', 'pots', 'aircon'].includes(q.t) && !q.rear && !q.plain && !q.more).length, more = L.yards.filter((q) => q.more), plain = L.yards.filter((q) => q.plain); assert.ok(n > 60 && n <= 178, `${id}: ${n}`); assert.ok(more.length <= 45 && more.every((q) => q.t === 'porch' || q.t === 'stoop'), `${id}: ${more.length} more front doors`); assert.ok(plain.length <= 140 && plain.every((q) => q.t === 'path'), `${id}: ${plain.length}`); }      // (flower beds, the slabs at back doors and the paths of the houses further off are counted on their own)
   const all = PLACES.flatMap(([, L]) => L.yards); for (const t of ['stoop', 'porch', 'gwall', 'hedge', 'picket', 'path']) assert.ok(all.filter((q) => q.t === t).length > 15, t);
   // no picket fences in Tokyo or Bristol, and porches only where houses have them
   for (const [id, L] of PLACES) assert.equal(L.yards.some((q) => q.t === 'porch'), !['deanlane', 'komazawa'].includes(id), id);
@@ -163,4 +163,14 @@ test('beside the way out at the back: bins at a house, a dumpster or pallets at 
 test('bins and pallets are solid where they are drawn, and you can jump up on the pallets', () => {
   const S = dressSolids([{ t: 'pallets', x: 0, z: 0, yaw: 0, k: 0.4 }, { t: 'bins', x: 6, z: 0, yaw: 0, k: 0.4 }]), w = new World([], { size: 40, extra: S.features }), h = (x, z) => +w.height(x, z).toFixed(3);
   assert.deepEqual([h(-0.55, 0), h(0.6, 0), h(0.14, 0), h(-0.55, 0.7), h(6, 0), h(6.5, 0.2), h(6, 0.5)], [0.72, 0.62, 0, 0, 1.06, 1.06, 0]); assert.ok(S.rails.length > 0, 'an edge to grind');
+});
+
+test('a wall, hedge or fence longer than one piece stands from the gate to the end of the house, both sides, with no piece missing', () => {
+  const roads = [{ pts: [{ x: -90, z: 0 }, { x: 90, z: 0 }], hw: 3.5, tags: {}, walk: { left: true, right: true } }], buildings = []; let id = 1; for (let x = -80; x < 74; x += 18) for (const s of [-1, 1]) buildings.push({ id: id++ * 7919, h: 6.5, kind: 'house', pts: [{ x, z: s > 0 ? 11.5 : -20.5 }, { x: x + 15, z: s > 0 ? 11.5 : -20.5 }, { x: x + 15, z: s > 0 ? 20.5 : -11.5 }, { x, z: s > 0 ? 20.5 : -11.5 }] });
+  for (const climate of ['brick', 'mixed', 'isles', 'euro', 'nordic']) {
+    let fenced = 0; const Y = frontYards({ buildings, roads, climate }).filter((q) => ['gwall', 'hedge', 'picket'].includes(q.t));
+    for (const b of buildings) { const x0 = Math.min(...b.pts.map((p) => p.x)), s = Math.sign(b.pts[0].z), L = Y.filter((q) => Math.sign(q.z) === s && q.x > x0 - 0.5 && q.x < x0 + 15.5).sort((p, q) => p.x - q.x); if (!L.length) continue; fenced++;
+      const ends = [x0 - 0.4, ...L.flatMap((q) => [q.x - q.w / 2, q.x + q.w / 2]), x0 + 15.4], gaps = ends.filter((_, i) => i % 2 === 0).map((a, i) => ends[i * 2 + 1] - a); assert.equal(gaps.filter((g) => g > 0.05).length, 1, `${climate}: gaps of ${gaps.map((g) => g.toFixed(2))}`); const w = Math.max(...gaps), i = gaps.indexOf(w); assert.ok(Math.abs(w - 1.6) < 0.05 || ((i === 0 || i === gaps.length - 1) && w > 1.6 && w < 2.65), `the way in is ${w} m`); }      // (a strip of less than a meter beside it, at the corner of the house, gets none)
+    assert.ok(fenced >= 5, `${climate}: ${fenced}`);
+  }
 });
