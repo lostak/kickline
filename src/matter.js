@@ -38,8 +38,16 @@ export function clothe(g, kindAt) {
   g.setAttribute('aMatter', new THREE.BufferAttribute(a, 2, true)); return g;
 }
 export function put(a, i, kind) { const k = kind && MATTER[kind]; a[i * 2] = k ? Math.round(k[0] * 255) : 0; a[i * 2 + 1] = k ? Math.round(k[1] * 255) : 0; }
-/** Finds a stuff by its color, whatever its shade: inks [[r, g, b, kind]...]. A color has to be that one within a hundredth, lighter or darker by half */
-export const byInk = (inks) => (r, g, b) => { for (const [R, G, B, kind] of inks) { const s = (r + g + b) / (R + G + B); if (s > 0.5 && s < 1.6 && Math.abs(r - R * s) + Math.abs(g - G * s) + Math.abs(b - B * s) < 0.012 * (R + G + B) * s) return kind; } return null; };
+/** Finds a stuff by its color, whatever its shade: inks [[r, g, b, kind]...]. A color has to be that one within a hundredth, lighter or darker by half.
+ *  (corners of one color come one after another: the last answer is kept) */
+export function byInk(inks) {
+  let lr = NaN, lg = 0, lb = 0, last = null; const sums = inks.map((q) => q[0] + q[1] + q[2]);
+  return (r, g, b) => {
+    if (r === lr && g === lg && b === lb) return last; lr = r; lg = g; lb = b; last = null; const sum = r + g + b;
+    for (let i = 0; i < inks.length; i++) { const q = inks[i], s = sum / sums[i]; if (s > 0.5 && s < 1.6 && Math.abs(r - q[0] * s) + Math.abs(g - q[1] * s) + Math.abs(b - q[2] * s) < 0.012 * sum) { last = q[3]; break; } }
+    return last;
+  };
+}
 
 // smears, -1 to 1: long soft ones across each other, no two alike for as far as you see them
 export const SMEAR = `float kSmear(vec3 p) { vec3 q = p * vec3(${WEAR.SIZE.map((v) => v.toFixed(1)).join(', ')}); return sin(q.x + 2.3 * sin(q.y * 1.7 + q.z)) * sin(q.z * 1.3 + 1.9 * sin(q.x * 0.9 + q.y * 2.1)); }`;

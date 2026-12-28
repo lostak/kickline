@@ -197,7 +197,7 @@ export class Closeup {
   constructor() { this.maker = new Maker(CLOSE.VERTS, CLOSE.TRIS); this.out = new Int32Array(32); this.dist = new Float64Array(32); this.L = null; this.clear(null); }
   clear(L) { this.L = L; this.known = new Set(); this.things = []; this.X = new Float32Array(256); this.Z = new Float32Array(256); this.T = new Int32Array(256); this.worn = new Uint8Array(256); this.mesh = null; this.slots = []; this.pools = {}; this.at = [Infinity, Infinity]; this.busy = false; this.tris = 0; }
   add(o) { const i = this.things.length; if (i === this.X.length) for (const a of ['X', 'Z', 'T', 'worn']) { const b = new this[a].constructor(i * 2); b.set(this[a]); this[a] = b; } this.things.push(o); this.X[i] = o.x; this.Z[i] = o.z; this.T[i] = trisOf(o.t, o.k || 0); }
-  // what the level has now (it is built over many frames)
+  // what the level has now (it is built over many frames): one more of its meshes. -> whether that was all
   learn(L, tell) {
     for (const o of L.children) {
       if (this.known.has(o)) continue; this.known.add(o); const c = o.userData.close; if (!c) continue;
@@ -207,7 +207,9 @@ export class Closeup {
       } else {
         if (!this.mesh) this.roomy(o, L, tell); for (const q of c) if (SHAPES[q.t] && q.to - q.from <= CLOSE.VERTS) this.add({ ...q, o, slot: -1 });
       }
+      return false;
     }
+    return true;
   }
   join(m, like, L, tell) { m.name = 'closeup'; m.frustumCulled = false; m.castShadow = like.castShadow; m.receiveShadow = true; m.matrixAutoUpdate = false; this.known.add(m); L.add(m); if (tell) tell(m); }
   // one mesh for all that stands on sidewalks: a part of its arrays for each
@@ -243,7 +245,7 @@ export class Closeup {
   /** Once a frame: p: where the eye is; height(x, z): the ground the things stand on; level: 'low' (none), 'medium', 'high'; tell(mesh): a mesh of mine has joined the level */
   watch(L, p, height, level = 'high', tell = null) {
     if (L !== this.L) this.clear(L); const budget = CLOSE.BUDGET[level] ?? CLOSE.BUDGET.high; if (!L || !budget) return;
-    if (this.seen !== L.children.length) { this.learn(L, tell); this.seen = L.children.length; this.busy = true; }
+    if (this.seen !== L.children.length) { if (this.learn(L, tell)) this.seen = L.children.length; this.busy = true; }
     if (!this.busy && Math.hypot(p.x - this.at[0], p.z - this.at[1]) < CLOSE.STEP) return;
     this.at[0] = p.x; this.at[1] = p.z; this.busy = false; const n = this.things.length, k = nearest(this.X, this.Z, this.T, this.worn, n, p.x, p.z, CLOSE.SLOTS, budget, this.out, this.dist);
     // one swap a frame: first off, then on
