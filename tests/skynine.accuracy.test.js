@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOOKS, MATT, TOWN, LUM, way, nineOf, inTown, SkyNine } from '../src/skynine.js';
 import '../src/litelight.js';
-import { softHue, SOFT } from '../src/render.js';
+import { softHue, SOFT, sideLight } from '../src/render.js';
+import { withPlain } from '../src/skyprobe.js';
 import { Color, LightProbe, ShaderChunk, Vector3, DataUtils } from '../vendor/three.module.min.js';
 
 const readings = (f) => Array.from({ length: LOOKS }, (_, i) => [...f(way(i)), 1]).flat();
@@ -63,4 +64,10 @@ test('one sun: only the first light has a mirror image where the picture of the 
 test('the soft light from the side is as bright at every hour, and no purple by day', () => {
   for (const sky of [0x7fb0ec, 0x4a3a7a, 0x0b1638, 0xe8b27a]) { const c = softHue(new Color(sky), new Color()), l = c.r * LUM[0] + c.g * LUM[1] + c.b * LUM[2]; assert.ok(Math.abs(l - SOFT) < 1e-6, `${sky.toString(16)}: ${l}`); }
   const day = softHue(new Color(0x7fb0ec), new Color()), old = new Color(0x7f8cff); assert.ok(day.g > day.r * 1.2, 'the blue of a day sky is no purple'); assert.ok(day.b / day.g < 0.5 * old.b / old.g);
+});
+
+test('the soft light from the side: on flat ground what a light from there gives, most toward it, the same as Low has', () => {
+  const rim = { color: new Color(0.3, 0.4, 0.9), intensity: 0.5 }, l = { color: new Color(), groundColor: new Color(), intensity: 9 }; sideLight(rim, l); const way = new Vector3(60, 50, 80).normalize(), low = withPlain(new Float32Array(27), [0, 0, 0], [0, 0, 0], [0.15, 0.2, 0.45], way.toArray()), at = probe(low);
+  for (const d of ALL) { const k = 0.5 * way.dot(new Vector3(...d)) + 0.5, e = ['r', 'g', 'b'].map((c) => l.intensity * (l.groundColor[c] + (l.color[c] - l.groundColor[c]) * k)); at(d).forEach((v, q) => assert.ok(Math.abs(v - e[q]) < 1e-3, `${d}: ${v} ${e[q]}`)); }
+  assert.ok(Math.abs(at([0, 1, 0])[2] - 0.45 * way.y) < 1e-3);
 });

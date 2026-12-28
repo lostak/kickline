@@ -21,7 +21,7 @@ import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } f
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
-import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
+import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { Mirror } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
@@ -77,6 +77,7 @@ import { lampsOfArches } from './archways.js';
 import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
 import { shareSky, filmed, HAZE } from './skyfog.js';
+import { BOUNCE, GROUND, LAWN, ROAD, bounce } from './bounce.js';
 import { CloudMarch, VOLUME_GLSL } from './cloudmarch.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
@@ -735,6 +736,8 @@ export function hemTile(pos, base, n, beside) {
 }
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
+/** The soft light from the side, rim: { color, intensity }, as three's light of two halves */
+export function sideLight(rim, light) { const to = rim.intensity * (SIDE[1] + 1) / 2, off = rim.intensity * (SIDE[1] - 1) / 2, c = rim.color; light.intensity = 1; light.color.setRGB(c.r * to, c.g * to, c.b * to); light.groundColor.setRGB(c.r * off, c.g * off, c.b * off); }
 export const FOLIAGE_TIME = { value: 0 };
 // Sky light on leaves: with reflections of the sky on, everything else gets part of its light from those instead
 export const SKY_K = { value: 1 };
@@ -975,7 +978,7 @@ export class Scene3D {
   wantsPost(st, P) { return P.pass || !this.canvasAA || (!!st.mix && P.samples !== 4); }
   dress(k) {
     this.renderer.shadowMap.enabled = this.sun.castShadow = k.shadows; FACADE_LITE.value = k.lite; if (!this.sky) return;
-    this.scene.environment = k.env && this.envRT ? this.envRT.texture : null; this.hemi.visible = this.rim.visible = k.env;
+    this.scene.environment = k.env && this.envRT ? this.envRT.texture : null; this.hemi.visible = this.side.visible = k.env;
   }
   // Whatever can be changed at once is. Another kind of picture is made ready beside this one while you skate (swap.js). fresh: the place is new
   applySettings(st, fresh = false) {
@@ -1295,7 +1298,7 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase; softHue(this.sky.material.uniforms.mid.value, this.rim.color);
-    const bare = !!this.pic && !this.pic.env; if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.pic && !this.pic.env; if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.side.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!(this.envRT && this.envGood)) this.paintEnvironment();
       this.scene.environment = this.envRT.texture;
@@ -1954,6 +1957,27 @@ export class Scene3D {
     if (!this.shadeSun || this.shadeSun.angleTo(this.sunOffset) > 0.03) { this.shadeSun = this.sunOffset.clone(); this.shadeWork = shine(S.out, this.shadeSun); this.shadeDue = true; }
   }
   growGrass() { if (!this.grassSteps) { this.grassDue = false; this.sowGrass(); return; } if (this.grassSteps[0]()) this.grassSteps.shift(); if (this.grassSteps && !this.grassSteps.length) this.grassSteps = null; }
+  // The sun's light that bounces off streets and walls (bounce.js): worked out a little a frame once the ground has its shade, then faded in; again when the sun has moved
+  tendBounce(ms = 0) {
+    const sun = this.sunOffset, w = this.world, B = this.bounced; if (!w || !sun || this.opening || (this.townSteps && this.townSteps.length)) { sunBounce(0, 0, 0); return; }
+    if (!B || B.of !== this.L) { setBounce(null); this.bounced = { of: this.L, sun: null, work: null, k: 0 }; return; }
+    if (!B.work && !this.shadeDue && (!this.isCity || !this._ao || !this._ao.work) && !(LAMPS.k.value > 0) && (!B.sun || B.sun.angleTo(sun) > BOUNCE.TURN)) { B.sun = sun.clone(); B.work = bounce(this.bouncePlace()); }
+    if (B.work) { const end = performance.now() + (ms || Math.max(2, this.share() * 0.5)); let r; do r = B.work.next(); while (!r.done && performance.now() < end); if (r.done) { B.work = null; B.done = true; setBounce(r.value); } }
+    if (B.done) B.k = Math.min(1, B.k + 0.02); const k = B.k * this.sun.intensity * (1 - Math.min(1, this.weather ? this.weather.grey || 0 : 0)), c = this.sun.color; sunBounce(c.r * k, c.g * k, c.b * k);
+  }
+  // what it needs to know of the place: the heights, the trees, the color of the ground and of the walls
+  bouncePlace() {
+    const w = this.world, geo = this.geoNow, half = w.size, list = geo ? geo.buildings : this.blocks ? this.blocks.near : [], climate = geo ? geo.climate : 'city';
+    const buildings = list.map((b) => { const c = buildingLook(b, climate).col; return { pts: b.pts, rgb: [c.r, c.g, c.b] }; }), height = geo || !this.blocks ? (x, z) => w.height(x, z) : withBuildings(w.bare || ((x, z) => w.height(x, z)), this.blocks.near);
+    let ground = () => GROUND; const lots = !geo && w.lots, n = 128, at = (v) => Math.max(0, Math.min(n - 1, Math.floor((v + half) / (2 * half) * n)));
+    if (geo && geo.imagery) try {
+      const c = document.createElement('canvas'), I = geo.imagery; c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }), P = (x, z) => { const t = I.uv(x, z); return [t[0] * I.canvas.width, (1 - t[1]) * I.canvas.height]; }, a = P(-half, -half), b = P(half, half); g.drawImage(I.canvas, a[0], a[1], b[0] - a[0], b[1] - a[1], 0, 0, n, n);
+      const px = g.getImageData(0, 0, n, n).data, light = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2), out = [0, 0, 0]; ground = (x, z) => { const k = (at(z) * n + at(x)) * 4; out[0] = light[px[k]]; out[1] = light[px[k + 1]]; out[2] = light[px[k + 2]]; return out; };
+    } catch (e) { /* a picture that may not be read: plain ground */ }
+    else { const road = new Uint8Array(n * n), s = 2 * half / n; for (const r of (geo ? geo.roads : w.roads) || []) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z), m = Math.ceil(L / s * 1.5) || 1, e = Math.max(0, Math.round(r.hw / s - 0.5)); for (let q = 0; q <= m; q++) { const u = at(a.x + (b.x - a.x) * q / m), v = at(a.z + (b.z - a.z) * q / m); for (let y = -e; y <= e; y++) for (let x = -e; x <= e; x++) if (u + x >= 0 && v + y >= 0 && u + x < n && v + y < n) road[(v + y) * n + u + x] = 1; } }
+      ground = (x, z) => { if (road[at(z) * n + at(x)]) return ROAD; if (!lots) return GROUND; const i = Math.floor((x + lots.half) / (2 * lots.half) * lots.n), j = Math.floor((z + lots.half) / (2 * lots.half) * lots.n); return i >= 0 && j >= 0 && i < lots.n && j < lots.n && lots.px[(j * lots.n + i) * 4] > 127 ? LAWN : GROUND; }; }
+    return { height, bare: geo ? (x, z) => (w.natural ? w.natural(x, z) : w.base ? w.base(x, z) : 0) : (x, z) => w.height(x, z), half, sun: this.sunOffset.clone(), trees: this.crowned || [], ground, buildings };
+  }
   // the shapes of the clouds, painted once you are in, anew in every place: a phone may have lost the picture in between (clouds.js)
   tendClouds() {
     const u = this.sky.material.uniforms, size = CLOUDS[tier(this.settings, 'clouds')] || CLOUDS.low; if (!(u.cloud.value > 0) || this.opening || (this.townSteps && this.townSteps.length)) return;
@@ -2575,7 +2599,10 @@ export class Scene3D {
     const sc = this.sun.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 260;
     this.sun.shadow.bias = -0.00012; this.sun.shadow.normalBias = 0.03;
     s.add(this.sun, this.sun.target);
-    this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.copy(RIM); s.add(this.rim);
+    this.rim = { color: new THREE.Color(0x7f8cff), intensity: 0.6 };
+    // the soft light from the side: as much of it as a light from there gives flat ground, half as much again toward it (skyprobe.js withPlain gives Low the same). It was a second
+    // sun, worked out in full for every pixel, mirror image and all, which was then left out
+    this.side = new THREE.HemisphereLight(0xffffff, 0x000000, 1); this.side.position.copy(RIM); s.add(this.side);
     this.skater = buildSkater();
     lampAll(this.skater.root);
     fuse(this.skater.root);
@@ -3054,6 +3081,7 @@ export class Scene3D {
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.paintShade();
+    if (this.side.visible) sideLight(this.rim, this.side);
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
@@ -3088,7 +3116,7 @@ export class Scene3D {
     for (const m of list) { const b = m.geometry.boundingSphere; m.visible = v >= LIT.least && b.center.distanceTo(c) < b.radius + LIT.far; }
   }
   hearths() {
-    this.tendClouds(); this.tendSky();
+    this.tendClouds(); this.tendSky(); this.tendBounce();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
     if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }

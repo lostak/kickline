@@ -7,7 +7,7 @@
 // Low has no picture: skyprobe.js. tests/skynine.accuracy.test.js.
 import * as THREE from '../vendor/three.module.min.js';
 
-export const LOOKS = 64, MATT = 0.9;
+export const LOOKS = 64, MATT = 0.78;
 /** Not all light in the shade is sky: about half of what a wall or a lawn sees is other walls and ground in the sun, and they send back a light that is
  *  no more blue than the sun's. Without it grass in the shade was the color of water. As bright as before; k: how much of the light, warm: its color */
 export const TOWN = { k: 0.55, warm: [1.07, 1.001, 0.784] }, LUM = [0.2126, 0.7152, 0.0722];
