@@ -314,6 +314,7 @@ export async function loadLand(frame, R, { z: level = TERRAIN_Z, n: across = 0, 
   const read = async (url) => {
     if (typeof DecompressionStream === 'function') {
       try {
+        const early = await takeTile(url); if (early && early.width === 256 && early.height === 256) return metres(early.rgba);
         const t = timeoutSignal(signal, 10000);
         const res = await fetch(url, { signal: t.signal }); t.done();
         if (!res.ok) throw new Error('terrain ' + res.status);
@@ -455,13 +456,26 @@ export function imageryTilesNear(lat, lon, R, maxZoom, maxPx = 4096, slack = 150
 // PREFETCH_TTL ms is skipped (a park link warms the same tiles loadPlace asks for again).
 export const PREFETCH_TTL = 120000;
 const prefetched = new Map();
-export function prefetch(urls, signal, priority = 'auto') {
+// Height tiles fetched ahead are kept here, read already, until loadLand asks for them: a busy phone takes its time to hand over even
+// what lies in its cache, and everything else waits for the ground
+const held = new Map();
+const holdTile = (u, bytes) => {
+  const p = bytes.then((b) => (b && typeof DecompressionStream === 'function' ? decodePNG(b) : null)).catch(() => null); held.set(u, p);
+  const t = setTimeout(() => { if (held.get(u) === p) held.delete(u); }, PREFETCH_TTL); if (t.unref) t.unref();
+};
+/** ...the tile at that address, if it was fetched ahead (once: whoever asks takes it) */
+export function takeTile(url, wait = 10000) {
+  const p = held.get(url); if (!p) return null; held.delete(url); let t;
+  return Promise.race([p, new Promise((r) => { t = setTimeout(() => r(null), wait); })]).finally(() => clearTimeout(t));
+}
+export function prefetch(urls, signal, priority = 'auto', hold = false) {
   const now = Date.now();
   let n = 0;
   for (const u of urls) {
     if (now - (prefetched.get(u) || -Infinity) < PREFETCH_TTL) continue;
     prefetched.set(u, now); n++;
-    fetch(u, { signal, mode: 'cors', credentials: 'same-origin', priority }).then((r) => r.arrayBuffer()).catch(() => { prefetched.delete(u); });
+    const got = fetch(u, { signal, mode: 'cors', credentials: 'same-origin', priority }).then((r) => r.arrayBuffer().then((b) => (r.ok ? b : null))).catch(() => { prefetched.delete(u); return null; });
+    if (hold) holdTile(u, got);
   }
   return n;
 }

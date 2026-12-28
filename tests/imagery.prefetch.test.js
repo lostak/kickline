@@ -117,18 +117,20 @@ test('baked featured parks warm their tiles alongside the bake download: every w
   // the park's outline is centred 30 m off the pin and turned: the real load's range differs a little
   const park = { type: 'way', id: 7171, tags: { leisure: 'skatepark' }, geometry: [g(10, -2), g(50, 8), g(46, 30), g(6, 20), g(10, -2)] };
   const bakedDoc = packPlace({ key: 'early-baked', lat: 40.75, lon: -73.99, radius: 1300, park, around: [], date: '2026-12-18' });
+  // (the bake does not arrive before a photo tile has been asked for: told by the order, not by the clock, which a busy machine stretches)
+  let warmed, waited = false; const asked = new Promise((ok) => { warmed = () => ok(true); });
   await withFetch(async (url) => {
-    if (url.includes('data/places/')) { await sleep(20); return json(bakedDoc); }
+    if (url.includes('arcgisonline')) warmed();
+    if (url.includes('data/places/')) { waited = await Promise.race([asked, sleep(3000).then(() => false)]); return json(bakedDoc); }
     if (url.includes('/api/interpreter')) return json({ elements: [] });
     return new Response('', { status: 404 });
   }, async (calls) => {
     const lv = await loadPlace({ id: null, name: 'Baked', lat: 40.75, lon: -73.99 }, { radius: 200, bake: 'early-baked', quick: false });
     assert.equal(lv.osmId, 'way/7171', 'the baked park was used');
     assert.equal(calls.filter((c) => c.url.includes('data/places/')).length, 1, 'one bake download');
-    const bakeAt = calls.findIndex((c) => c.url.includes('data/places/'));
     const early = calls.filter((c) => c.url.includes('arcgisonline') && c.opts.priority === 'low');
     assert.ok(early.length > 0, 'photo tiles warmed');
-    assert.ok(early[0].t < calls[bakeAt].t + 15, 'warmed while the bake was still downloading (it answers after 20 ms)');
+    assert.ok(waited, 'warmed while the bake was still downloading');
     const real = imageryTiles(lv.frame, 210, 19, 4096);
     for (const c of early) {
       const [z, y, x] = c.url.split('/tile/')[1].split('/').map(Number);

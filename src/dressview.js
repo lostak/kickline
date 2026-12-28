@@ -369,20 +369,21 @@ const DRAW = {
 
 // items -> squares of plain arrays: [{ x, z, r, T }], x, z the middle of what is in it
 // part, of: only one share of the squares, to build them over a few frames
-export function dressTiles(items, ground = () => 0, part = 0, of = 1) {
+// lying: the ground as it is drawn (surface.js drawnLand), for what lies flat on it
+export function dressTiles(items, ground = () => 0, part = 0, of = 1, lying = ground) {
   const by = new Map();
   for (const q of items) { if ((((Math.floor(q.x / TILE) + Math.floor(q.z / TILE) * 3) % of) + of) % of !== part) continue; const k = Math.floor(q.x / TILE) * 65536 + Math.floor(q.z / TILE); if (!by.has(k)) by.set(k, []); by.get(k).push(q); }
   return [...by.values()].map((list) => {
-    const T = newBatch(); T.close = []; let x = 0, z = 0; for (const q of list) { const from = T.pos.length / 3; T.hard = 0; DRAW[q.t](pen(T, q, ground), q.k, { w: KIT[q.t].w, d: KIT[q.t].d, col: STONE, ...q }); if (SHAPES[q.t]) T.close.push({ t: q.t, k: q.k, x: q.x, z: q.z, yaw: q.yaw, up: q.up || 0, from, to: T.hard || T.pos.length / 3 }); x += q.x / list.length; z += q.z / list.length; }
+    const T = newBatch(); T.close = []; let x = 0, z = 0; for (const q of list) { const from = T.pos.length / 3; T.hard = 0; DRAW[q.t](pen(T, q, FLAT.has(q.t) ? lying : ground), q.k, { w: KIT[q.t].w, d: KIT[q.t].d, col: STONE, ...q }); if (SHAPES[q.t]) T.close.push({ t: q.t, k: q.k, x: q.x, z: q.z, yaw: q.yaw, up: q.up || 0, from, to: T.hard || T.pos.length / 3 }); x += q.x / list.length; z += q.z / list.length; }
     return { x, z, n: list.length, T };
   });
 }
 
 // (plain meshes in place: cells.js leaves out the squares too far away to make out, their shadows stay in the cache)
 // What lies flat on the ground is a mesh of its own that throws no shadow: it would throw it on itself, in stripes.
-const LIES = new Set(['court', 'chips']);
-export function dressMeshes(items, ground, mat, part, of, bushes = null) {
-  const lies = items.filter((q) => LIES.has(q.t)), make = (list, throws) => dressTiles(list, ground, part, of).map(({ T }) => {
+const LIES = new Set(['court', 'chips']), FLAT = new Set([...LIES, 'path']);
+export function dressMeshes(items, ground, mat, part, of, bushes = null, lying = ground) {
+  const lies = items.filter((q) => LIES.has(q.t)), make = (list, throws) => dressTiles(list, ground, part, of, lying).map(({ T }) => {
     if (bushes) bushes.push(...T.bushes);
     const n = T.nor, nor = new Int8Array(n.length / 3 * 4); for (let i = 0, j = 0; i < n.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(n[i + c] * 127);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);

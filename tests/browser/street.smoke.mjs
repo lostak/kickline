@@ -72,9 +72,9 @@ try {
 
   await k(B, SLOW);
   // Ana was here first: her game runs the street, Bo's follows it
-  await B.waitForFunction(() => window.__kickline.street && window.__kickline.street.from, null, { timeout: T });
-  await A.waitForFunction(() => window.__kickline.street && window.__kickline.street.from === null, null, { timeout: T });
-  assert.equal(await k(B, () => window.__kickline.street.from), await k(A, () => window.__kickline.crew.party.me.id));
+  // (or, on a crowded machine that let her tab hang while his came up, his runs it on purpose: one of the two leads, the other follows that one)
+  const lead = (p) => k(p, () => { const K = window.__kickline; return { me: K.crew.party.me.id, from: K.street ? K.street.from : undefined }; });
+  let who; for (let t = Date.now(); ; ) { who = await Promise.all([A, B].map(lead)); if ((who[0].from === null && who[1].from === who[0].me) || (who[1].from === null && who[0].from === who[1].me)) break; assert.ok(Date.now() - t < T, 'one game runs the street: ' + JSON.stringify(who)); await A.waitForTimeout(250); }
   // where the cars and people have been in the game that runs them, and what the other one sees a moment later. It is
   // Ana's game, unless her tab hung for over 2.6 s (a busy runner, seen Dec 24 2026): then Bo's took over, on purpose, and keeps it.
   for (const p of [A, B]) await k(p, () => { window.__h = []; const K = window.__kickline, f = (a) => a.map((q) => [q.x, q.z]); setInterval(() => { window.__h.push({ t: Date.now(), c: f(K.cars.cars), p: f(K.folk.folk) }); if (window.__h.length > 120) window.__h.shift(); }, 60); });

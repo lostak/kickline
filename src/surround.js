@@ -66,17 +66,27 @@ export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6
 }
 /** Upper parts of towers that nothing stands under (the map knows the part and forgot what carries it) go down to what there is, or to the street.
     list: nearest first. A tower's part that hangs 60 m up in the air is seen from everywhere */
-export const SETTLE = { from: 9, slack: 3, held: 0.25, near: 160 };
+export const SETTLE = { from: 9, slack: 3, held: 0.25, tall: 25, over: 4 };      // (tall, over: a tower this high and so much higher than the house it stands in begins on its roof, as near the park: podium.js)
 export function settle(list) {
-  for (let i = 0; i < list.length; i++) {
-    const b = list[i]; if (!(b.h0 > SETTLE.from)) continue;
+  const S = SETTLE, C = 40, cells = new Map(), key = (x, z) => Math.floor(x / C) * 4096 + Math.floor(z / C), box = new Float64Array(list.length * 4);
+  // (which houses are where, or every tower would be held against every house of the town)
+  const mine = list.filter((b) => b.h0 > S.from || (!(b.h0 > 0) && b.h > S.tall)); if (!mine.length) return list;
+  const want = new Set(), spots = mine.map((b) => {
     let cx = 0, cz = 0; for (const p of b.pts) { cx += p.x; cz += p.z; } cx /= b.pts.length; cz /= b.pts.length;
-    const at = [{ x: cx, z: cz }, ...b.pts.map((p) => ({ x: p.x + (cx - p.x) * 0.2, z: p.z + (cz - p.z) * 0.2 }))], top = new Float64Array(at.length);
-    const under = (o) => { if (o === b || o.h0 >= b.h0 || o.h <= 0) return; const q = o.pts[0]; if (Math.abs(q.x - cx) > SETTLE.near || Math.abs(q.z - cz) > SETTLE.near) return; for (let k = 0; k < at.length; k++) if (o.h > top[k] && inside(at[k].x, at[k].z, o.pts)) top[k] = o.h; };
-    for (let j = i - 1; j >= 0 && b.d - list[j].d < SETTLE.near; j--) under(list[j]);
-    for (let j = i + 1; j < list.length && list[j].d - b.d < SETTLE.near; j++) under(list[j]);
-    let held = 0, hi = 0; for (const t of top) { if (t >= b.h0 - SETTLE.slack) held++; hi = Math.max(hi, t); }
-    if (held < at.length * SETTLE.held) b.h0 = Math.max(0, Math.min(b.h0, hi - 1));
+    const tower = !(b.h0 > 0), pull = tower ? 0.03 : 0.2, at = [{ x: cx, z: cz }, ...b.pts.map((p) => ({ x: p.x + (cx - p.x) * pull, z: p.z + (cz - p.z) * pull }))]; for (const p of at) want.add(key(p.x, p.z)); return { b, at, tower };
+  });
+  list.forEach((o, n) => {
+    if (!(o.h > 0)) return; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of o.pts) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z; } box.set([x0, x1, z0, z1], n * 4);
+    for (let x = Math.floor(x0 / C); x <= Math.floor(x1 / C); x++) for (let z = Math.floor(z0 / C); z <= Math.floor(z1 / C); z++) { const k = x * 4096 + z; if (want.has(k)) { const l = cells.get(k); if (l) l.push(n); else cells.set(k, [n]); } }
+  });
+  // how high what stands at (x, z) under a part of b is
+  const under = ({ x, z }, b, tower) => {
+    let top = 0; for (const n of cells.get(key(x, z)) || []) { const o = list[n], i = n * 4; if (o === b || o.h <= top || x < box[i] || x > box[i + 1] || z < box[i + 2] || z > box[i + 3] || (tower ? o.h0 > 0 || o.h > b.h - S.over : o.h0 >= b.h0)) continue; if (inside(x, z, o.pts)) top = o.h; } return top;
+  };
+  for (const { b, at, tower } of spots) {
+    if (tower) { let lo = Infinity; for (const p of at) { lo = Math.min(lo, under(p, b, true)); if (!(lo > S.over)) break; } if (lo > S.over) b.h0 = lo; continue; }
+    let held = 0, hi = 0; for (const p of at) { const t = under(p, b, false); if (t >= b.h0 - S.slack) held++; hi = Math.max(hi, t); }
+    if (held < at.length * S.held) b.h0 = Math.max(0, Math.min(b.h0, hi - 1));
   }
   return list;
 }
@@ -148,10 +158,14 @@ export function treesFromTiles(tiles, frame, { R, skip = () => false, max = 3000
 let tpl = null;
 async function tileTemplate(signal) {
   if (tpl) return tpl;
+  if (asked) { await asked; if (tpl) return tpl; }
   const j = await fetchT(TILEJSON, signal, 8000).then((r) => r.json());
   tpl = j.tiles[0];
   return tpl;
 }
+// Where the map's tiles are, asked for before it is known which: a round trip less, and the line to their server is open
+let asked = null;
+export function warmTiles() { if (!tpl && !asked) asked = tileTemplate().catch(() => null).then(() => { asked = null; }); }
 async function fetchT(url, signal, ms) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
   const stop = () => c.abort(); if (signal) signal.addEventListener('abort', stop);

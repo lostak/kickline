@@ -11,6 +11,7 @@ import { BLANK, SHOPS, madeUp, stockOf } from './shops.js';
 import { CITY_SIGNS } from './citynames.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 import { glassOdds, MASONRY } from './skyline.js';
+import { spare } from './spare.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -236,7 +237,14 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   });
   // a garage has its door in one wall, the one the drive comes to: the one that looks at b.face (where its drive meets the street) if that is known, else toward the nearest street, the narrow side rather than the long one
   if (look.kind === 'garage' && street && street.deep) { let best = null, at = Infinity; for (const e of E) { if (e.blank && !b.face) continue; const x = (e.a.x + e.c.x) / 2, z = (e.a.z + e.c.z) / 2, d = b.face ? -((b.face.x - x) * e.nx + (b.face.z - z) * e.nz) / Math.hypot(b.face.x - x, b.face.z - z) : street.deep({ x, z }, e) + (e.l > 7 ? 8 : e.l > 4.6 ? 4 : 0); if (d < at) { at = d; best = e; } } if (best) for (const e of E) { e.blank = e !== best; e.street = !e.blank; } }
-  if (!E.some((e) => e.street && !e.blank)) for (const e of E) e.street = true;       // (off the street: its door is where it can be)
+  // Set back from the street, behind a front yard or its parking lot: the front is still the side toward it. (Its door used to go in the longest
+  // wall, whichever way that looked: two of three houses in Los Angeles turned their side to the street)
+  if (!E.some((e) => e.street && !e.blank)) {
+    const c = centreOf(ring), to = street && street.nearest ? street.nearest(c) : null, open = E.filter((e) => !e.blank); let face = 0.6;
+    const look2 = (e) => { const x = to.x - (e.a.x + e.c.x) / 2, z = to.z - (e.a.z + e.c.z) / 2; return (x * e.nx + z * e.nz) / (Math.hypot(x, z) || 1); };
+    if (to && open.length) { const best = Math.max(...open.map(look2)); if (best <= 0) face = null; else face = Math.min(face, best - 1e-6); } else face = null;
+    for (const e of E) e.street = face === null || (!e.blank && look2(e) >= face);       // (nowhere near one: its door is where it can be)
+  }
   // fronts: runs of walls with no real corner between them share one row of bays (a round tower has windows too)
   let first = 0; while (first < n && E[(first + n - 1) % n].tx * E[first].tx + E[(first + n - 1) % n].tz * E[first].tz > CORNER) first++;
   const chains = [];
@@ -262,13 +270,14 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   const trade = b.kind === 'shop' || !(named && named.size);              // (only the fronts with a shop on them, unless it is all shops)
   // one front door, in the middle of the longest front on a street (shops have their own)
   let doorOf = null;
-  if (!shop && look.style !== 'industrial' && look.kind !== 'garage') for (const ch of chains) {
-    const l = ch.reduce((s, e) => s + e.l, 0), on = ch.some((e) => e.street && !e.blank);
-    if (on && l > 3 && (!doorOf || l > doorOf.l)) doorOf = { ch, l };
+  // (where that is too narrow for one: the widest of the other sides)
+  if (!shop && look.style !== 'industrial' && look.kind !== 'garage') for (const any of [false, true]) if (!doorOf) for (const ch of chains) {
+    const l = ch.reduce((s, e) => s + e.l, 0), on = ch.some((e) => (any || e.street) && !e.blank);
+    if (on && l > (any ? 2.2 : 3) && (!doorOf || l > doorOf.l)) doorOf = { ch, l };
   }
   // and one way out, on the longest wall that looks onto no street and has a bay in it where the ground meets the floor
   let backOf = null, exitAt = 255;
-  if (street && hasBack(b, look)) for (const [e] of chains.filter((ch) => ch.length === 1 && !ch[0].street && !ch[0].blank && ch[0].l >= BACK.least).sort((p, q) => q[0].l - p[0].l)) {
+  if (street && hasBack(b, look)) for (const [e] of chains.filter((ch) => ch.length === 1 && !(doorOf && doorOf.ch === ch) && !ch[0].street && !ch[0].blank && ch[0].l >= BACK.least).sort((p, q) => q[0].l - p[0].l)) {
     const m = Math.max(1, Math.round(e.l / rh.bay)), want = backBay(b.id, m), s = (k) => (k + 0.5) * e.l / m;
     const k = Array.from({ length: Math.max(1, m - 2) }, (_, i) => (m < 3 ? 0 : i + 1)).sort((p, q) => Math.abs(p - want) - Math.abs(q - want) || p - q).find((i) => { if (!level) return true; const y = level(e.a.x + e.tx * s(i) + e.nx * 0.6, e.a.z + e.tz * s(i) + e.nz * 0.6); return y < BACK.up && y > -BACK.down; });
     if (k !== undefined) { backOf = e; exitAt = k; break; }
@@ -401,6 +410,8 @@ function insideRing(x, z, pts) {
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; }
   return c;
 }
+const centreOf = (ring) => { let x = 0, z = 0; for (const p of ring) { x += p.x; z += p.z; } return { x: x / ring.length, z: z / ring.length }; };
+export const SET_BACK = 60;       // m: from no farther off than this does a house look at a street
 export function streetSide(roads, reach = 9) {
   const segs = (roads || []).flatMap((r) => r.pts.slice(1).map((q, i) => { const p = r.pts[i]; return { p, q, hw: r.hw || 3, x0: Math.min(p.x, q.x), x1: Math.max(p.x, q.x), z0: Math.min(p.z, q.z), z1: Math.max(p.z, q.z) }; }));
   if (!segs.length) return null;
@@ -412,6 +423,13 @@ export function streetSide(roads, reach = 9) {
     const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((mid.x - p.x) * dx + (mid.z - p.z) * dz) / (dx * dx + dz * dz || 1))), vx = p.x + dx * t - mid.x, vz = p.z + dz * t - mid.z, d = Math.hypot(vx, vz);
     return d < far && vx * e.nx + vz * e.nz > d * 0.6;
   });
+  // the nearest point of a street, for what stands back from them all
+  let wide = null; const D = 64;
+  on.nearest = ({ x, z }) => {
+    if (!wide) { wide = new Map(); for (const s of segs) for (let i = Math.floor((s.x0 - SET_BACK) / D); i <= Math.floor((s.x1 + SET_BACK) / D); i++) for (let j = Math.floor((s.z0 - SET_BACK) / D); j <= Math.floor((s.z1 + SET_BACK) / D); j++) { const k = key(i, j), l = wide.get(k); if (l) l.push(s); else wide.set(k, [s]); } }
+    let best = null, d = SET_BACK; for (const { p, q, hw } of wide.get(key(Math.floor(x / D), Math.floor(z / D))) || none) { const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1))), X = p.x + dx * t, Z = p.z + dz * t, l = Math.hypot(X - x, Z - z) - hw; if (l < d) { d = l; best = { x: X, z: Z, d: l }; } }
+    return best;
+  };
   // how far it is to a street in front of that wall, up to 26 m from the curb (garages only: there are few)
   on.deep = (mid, e) => segs.reduce((best, { p, q, hw, x0, x1, z0, z1 }) => { const far = Math.min(best, 26) + hw; if (mid.x < x0 - far || mid.x > x1 + far || mid.z < z0 - far || mid.z > z1 + far) return best; const dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((mid.x - p.x) * dx + (mid.z - p.z) * dz) / (dx * dx + dz * dz || 1))), vx = p.x + dx * t - mid.x, vz = p.z + dz * t - mid.z, d = Math.hypot(vx, vz); return d < far && vx * e.nx + vz * e.nz > d * 0.6 ? d - hw : best; }, Infinity);
   return on;
@@ -567,7 +585,7 @@ function* wallLayers() {                                 // (a layer at a time, 
 }
 let wallTex = null, making = null;
 // Gets the textures ready while a map is still downloading, a slice at a time; whoever needs them sooner finishes the job
-export function warmFacade(later = (f) => setTimeout(f, 0)) {
+export function warmFacade(later = spare) {
   if (wallTex) return;
   making = making || wallLayers();
   const r = making.next(); if (r.done) wallTexture(r.value);

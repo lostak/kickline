@@ -89,6 +89,7 @@ test('no part of a tower hangs in the air: it rests on what is under it, else it
   run(top = sq(300, 0, 10, 200, 60), sq(360, 0, 25, 60)); assert.equal(top.h0, 0, 'the house beside it carries nothing');
   const three = [sq(300, 0, 20, 40), sq(301, 0, 15, 90, 40), sq(302, 0, 10, 160, 90)]; run(...three); assert.deepEqual(three.map((b) => b.h0), [0, 40, 90], 'a tower in three steps');
   run(top = sq(300, 0, 10, 12, 4)); assert.equal(top.h0, 4, 'a passage under a house is left alone');
+  run(top = sq(300, 0, 10, 80), sq(302, 3, 25, 12)); assert.equal(top.h0, 12, 'a tower that was drawn through its base begins on it'); run(top = sq(300, 0, 10, 80), sq(302, 3, 9, 12)); assert.equal(top.h0, 0, 'a small house under a part of it is no base'); run(top = sq(300, 0, 10, 20), sq(302, 3, 25, 12)); assert.equal(top.h0, 0);
   const wide = sq(300, 0, 30, 120, 30); run(wide, sq(285, 0, 25, 30)); assert.equal(wide.h0, 30, 'half of it carried: an overhang');
 });
 

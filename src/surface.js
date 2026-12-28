@@ -43,3 +43,17 @@ export function standOn(st, s, dt, world) {
   const put = !(Math.hypot(p.x - st.x, p.z - st.z) < SKIN.FAR), most = SKIN.RATE * Math.max(0, dt || 0); st.x = p.x; st.z = p.z;
   return (st.up = put ? want : st.up + Math.max(-most, Math.min(most, want - st.up)));
 }
+
+/**
+ * How high the ground is as it is drawn at x, z: triangles between the points it was cut at, so on a hillside a little over or under the
+ * land itself. Whatever lies flat on it goes by this, or a garden path came and went in the lawn. T: m a tile; N: tiles each way from
+ * the middle; res(i, j): how far apart the points of that tile are, 0 where it is cut finely; base(x, z): the land.
+ */
+export function drawnLand({ T, N, res, base }) {
+  return (x, z) => {
+    const i = Math.floor(x / T), j = Math.floor(z / T), r = i < -N || j < -N || i >= N || j >= N ? 0 : res(i, j); if (!r) return base(x, z);
+    const a = Math.floor(x / r), b = Math.floor(z / r), u = x / r - a, v = z / r - b, x0 = a * r, z0 = b * r;
+    if (u + v <= 1) { const h = base(x0, z0); return h + (base(x0 + r, z0) - h) * u + (base(x0, z0 + r) - h) * v; }
+    const h = base(x0 + r, z0 + r); return h + (base(x0, z0 + r) - h) * (1 - u) + (base(x0 + r, z0) - h) * (1 - v);
+  };
+}

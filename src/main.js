@@ -1,4 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
+import { spare } from './spare.js';
 import { paveOf } from './localpave.js';
 import { busPaint } from './buslanes.js';
 import { platesOf } from './plates.js';
@@ -78,7 +79,6 @@ import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
 import { parkRank } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
-import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
@@ -209,7 +209,7 @@ $('loadbar').style.width = '35%';
 const placeOpts = () => { const lite = coarse || tier(settings, 'ground') === 'low'; return { imageryZoom: tier(settings, 'ground') === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
 // where a portal player starts, unless a link says otherwise; the web game starts on the globe
 const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
-{ const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
+{ const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id, far: true }); }
 
 const scene = new Scene3D($('c'), settings);
 // the app: a lost GPU context reloads into the same spot one quality step lower (appmode.stepDown)
@@ -1670,19 +1670,21 @@ function renderLevelChip() {
   el.innerHTML = `<b>Lv ${L.level}</b><i><u style="width:${L.need ? Math.round(100 * L.into / L.need) : 100}%"></u></i>`;
 }
 // ---------------- the Locker (3D, src/garage.js) and the profile page (src/profilepage.js) ----------------
-const garage = new Garage($('locker'), {
+// (it comes once the game is up, or when it is asked for: nobody starts in it)
+let garage = null, garageAt = null;
+const theGarage = () => (garageAt = garageAt || import('./garage.js').then(({ Garage }) => (garage = new Garage($('locker'), {
   prog, coarse,
   onEquip: (id) => { if (!prog.equip(id)) return false; scene.setGear(prog.look()); saveProgress(); syncProgress(); return true; },
   onChange: () => { scene.setGear(prog.look()); saveProgress(); syncProgress(); },
   who: () => { const b = crew.b, me = b && b.me ? b.me() : null, L = levelFor(prog.xp); return { name: me && !me.guest ? me.skater_name : '', level: L.level, title: titleFor(L.level) }; },
-});
-function openLocker(station) { closeAll(); garage.open(typeof station === 'string' ? station : 'skater'); }
+}))).catch((e) => { garageAt = null; console.warn('locker', e); toast('The locker did not load. Check your connection and try again.'); return null; }));
+async function openLocker(station) { closeAll(); const L = garage || await theGarage(); if (L) L.open(typeof station === 'string' ? station : 'skater'); }
 $('gProf').onclick = () => openProfile();
 $('mProf').onclick = () => openProfile();
 $('pLocker').onclick = () => openLocker();
 // your own profile, or (name) someone's public profile from a #skater/NAME link
 async function openProfile(name) {
-  closeAll();
+  closeAll(); if (!garage) await theGarage(); const portrait = (look) => (garage ? garage.portrait(look) : null);
   const b = crew.b, me = b && b.me ? b.me() : null;
   const mine = !name || (me && me.skater_name === name);
   $('pShare').classList.toggle('hide', !mine);
@@ -1691,7 +1693,7 @@ async function openProfile(name) {
   if (mine) {
     const card = cardFrom(prog.d);
     const m = profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(prog.look()), following: prog.following() });
+    $('profBody').innerHTML = profileHTML(m, { portrait: portrait(prog.look()), following: prog.following() });
   } else {
     $('profBody').innerHTML = '<p>Loading…</p>';
     open('profile');
@@ -1700,7 +1702,7 @@ async function openProfile(name) {
     if (!row) { $('profBody').innerHTML = `<h2>${esc(name)}</h2><p>${b && b.client ? 'No skater by that name yet.' : 'Public profiles need a connection. Try again online.'}</p>`; return; }
     const card = cardFrom(row.progress || {});
     const m = profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(m.look), compare: compareCards(cardFrom(prog.d), card, settings.units) });
+    $('profBody').innerHTML = profileHTML(m, { portrait: portrait(m.look), compare: compareCards(cardFrom(prog.d), card, settings.units) });
     renderFollow();
   }
   open('profile'); wholeName($('profBody').querySelector('h2'));
@@ -2121,7 +2123,11 @@ function frame(now) {
 renderKeys();
 bindSettings();
 drawOffer();
-if (LAND || location.hash.length > 1) setTimeout(renderPanel, 200); else renderPanel();      // (a link goes straight to its place: the list of spots can wait)
+// (a link goes straight to its place: the list of spots waits until that has come up)
+const listSpots = () => { if (!$('loading').classList.contains('hide')) { setTimeout(listSpots, 700); return; } spare(renderPanel); };
+if (LAND || location.hash.length > 1) setTimeout(listSpots, 200); else renderPanel();
+const readyLocker = () => { if (g.view === 'play' && $('loading').classList.contains('hide')) spare(theGarage); else setTimeout(readyLocker, 2000); };
+setTimeout(readyLocker, 4000);
 $('load').remove();
 $('map').classList.remove('hide');
 fromHash();
@@ -2129,4 +2135,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, garage, startWatch, get watch() { return watch; } };
+window.__kickline = { river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
