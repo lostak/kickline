@@ -173,6 +173,7 @@ export function roadNet(roads, { R = 390, left = false, signals = [], signs = []
 const PASS = 1.55;                                // m from the middle of a car to somebody on a bike it goes by
 export const KEEP = 250, NEAR = 130;         // cars live within KEEP of you, and never appear closer than NEAR
 const ONE = [0], LONG = [-4.2, 0, 4.2];           // where a car is, for the others; a bus is several of them in a row
+const NOW = [0], SOON = [0, 0.5];
 const GAP = 1.6, ACC = 1.9, SOFT = 2.6, HARD = 8, HEAD = 1.5;
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -359,7 +360,9 @@ export class Traffic {
     // whoever is in the way: the car in front, or somebody on a board
     const cand = [], slide = c.bus ? 1.5 : 1.1, over = c.bike ? 0 : c.bus ? this.lane(c) : this.past(c); { const was = c.aside; c.aside += Math.max(-slide * dt, Math.min(slide * dt, over - was)) * Math.min(1, c.v / 2); const k = (c.aside - was) / dt; c.slew += (k - c.slew) * Math.min(1, dt * 5); if (!over && Math.abs(c.aside) < 1e-3 && Math.abs(c.slew) < 1e-3) c.aside = c.slew = 0; }
     for (const o of this.cars) if (o !== c && !apart(o, c)) for (const u of o.bus ? LONG : ONE) { const x = o.x + o.dx * u, z = o.z + o.dz * u; if ((x - c.x) * c.dx + (z - c.z) * c.dz > (c.bus ? 0 : -3) && Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: o.bike && c.bike ? 0.75 : (o.back === 2 ? 2.6 : o.bus || c.bus ? 1.75 : 1.45) - (o.bike || c.bike ? 0.2 : 0), back: half + (o.bus ? 1.4 : o.len / 2) + HEAD, v: Math.max(0, o.v * (o.dx * c.dx + o.dz * c.dz)), o }); }
-    for (const p of riders) if (!p.towed && !apart(p, c)) for (const q of [0, 0.5]) { const x = p.x + (p.vx || 0) * q, z = p.z + (p.vz || 0) * q; if (Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: c.bike ? 0.95 : GAP, back: half + 1.8, v: 0, rider: true, walking: p.walking }); }
+    // (where a rider will be in half a second counts for those who cross its way, not for one who rolls along behind it: a car braked hard
+    // for whoever let go of its bumper, since at its own speed that point lies inside the car)
+    for (const p of riders) if (!p.towed && !apart(p, c)) for (const q of (p.x - c.x) * c.dx + (p.z - c.z) * c.dz < -half && (p.vx || 0) * c.dx + (p.vz || 0) * c.dz > 0 ? NOW : SOON) { const x = p.x + (p.vx || 0) * q, z = p.z + (p.vz || 0) * q; if (Math.abs(x - c.x) < look && Math.abs(z - c.z) < look) cand.push({ x, z, r: c.bike ? 0.95 : GAP, back: half + 1.8, v: 0, rider: true, walking: p.walking }); }
     if (cand.length) for (let d = 0.5; d < look; d += 1.2) {
       const p = this.along(c, c.s + d); let any = false; if (over || c.aside) { const w = c.aside + Math.max(-d * 0.14, Math.min(d * 0.14, over - c.aside)); p.x -= p.dz * w; p.z += p.dx * w; }
       for (let i = cand.length - 1; i >= 0; i--) {
@@ -425,7 +428,7 @@ export const loudness = (cars, p) => Math.min(1, cars.reduce((a, c) => a + (c.bi
 // Holding on: you roll behind the bumper at the car's speed, swinging side to side a little as you lean.
 // tow: { car, lat, t }. Returns false once you let go (or the car is gone).
 // how far behind the back of it you roll, and where your hand is on it: this far ahead of you, this high (m)
-export const TOW = { back: 0.62, reach: 0.6, high: 0.6 };
+export const TOW = { back: 0.62, reach: 0.6, high: 0.6, off: 1.2, clear: 2.5, most: 4 };
 export function towStep(world, s, inp, tow, dt) {
   const c = tow.car; tow.t += dt; s.tow = null;
   if (!inp.grab || inp.ollie || c.grow < 1) return false;
@@ -438,3 +441,12 @@ export function towStep(world, s, inp, tow, dt) {
   s.grounded = true; s.air = null; s.time += dt; s.pushPhase = 0; s.tow = { t: tow.t };
   return true;
 }
+// Letting go: you push yourself off and fall back a little. Until you are clear of that car (TOW.clear m behind it, or TOW.most s later)
+// its back is no wall to run into: a light that turns red just then slows you both. Returns { car, t } for stillNear, or null.
+export function pushOff(s, car) {
+  const v = s.vel.x * car.dx + s.vel.z * car.dz, d = Math.min(TOW.off, Math.max(0, v) * 0.25); if (Math.hypot(s.pos.x - car.x, s.pos.z - car.z) > car.len / 2 + 5) return null;
+  s.vel.x -= car.dx * d; s.vel.z -= car.dz * d; return { car, t: 0 };
+}
+export const stillNear = (off, p, dt) => { if (!off) return null; off.t += dt; const c = off.car, back = -((p.x - c.x) * c.dx + (p.z - c.z) * c.dz) - c.len / 2; return off.t < TOW.most && back > -c.len && back < TOW.clear ? off : null; };
+// is it the bumper you just let go of that you touch (hit: from hitCar)? Then it is a nudge, never a crash
+export const softly = (off, hit) => !!off && off.car === hit.car && hit.lz < 0;
