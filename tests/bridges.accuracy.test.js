@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN } from '../src/bridges.js';
+import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN, FLIGHT, TRACK_HW, CURB, PARA_W } from '../src/bridges.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { Scene3D } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
@@ -404,4 +404,42 @@ test('every baked featured park assembles and draws its bridges (no throw, finit
   assert.ok(decks > 0, 'some baked parks have bridges');
   // (the rest run into another bridge's embankment on the way: big stations, stacked junctions)
   assert.ok(rolls / decks > 0.85, `${rolls} of ${decks} can be ridden end to end without a step`);
+});
+
+test('the stairs the map draws for a footbridge are its way down: to the ground, evenly, no steeper than stairs, with no ramp behind them', () => {
+  const st = { highway: 'steps', bridge: 'yes' }, B = buildBridges({ around: [way(1, { highway: 'footway', bridge: 'yes' }, [[-20, 0], [20, 0]]), way(2, st, [[-20, 0], [-36, 0]]), way(3, st, [[20, 0], [20, 14]])], local, roads: [street([[0, -150], [0, 150]])], radius: 300 });
+  const by = (id) => B.decks.find((d) => d.id === id), up = CLEAR(1) + DECK_T.foot;
+  assert.equal(B.count.ramps, 0);
+  for (const id of [2, 3]) {
+    const d = by(id), n = d.top.length - 1; assert.equal(d.steps, true); assert.ok(Math.abs(d.top[n]) < 1e-9, 'its foot is on the ground'); assert.ok(Math.abs(d.top[0] - up) < 0.01, `its head at the deck: ${d.top[0]}`);
+    for (let i = 1; i <= n; i++) { const k = (d.top[i - 1] - d.top[i]) / (d.s[i] - d.s[i - 1]); assert.ok(k > 0.3 && k <= FLIGHT + 1e-6, `slope ${k}`); }
+  }
+  assert.ok(by(1).top.every((y) => Math.abs(y - up) < 0.01), 'the deck itself is level, clear of the street');
+  // you walk them: what is ridden goes down with them
+  assert.ok(Math.abs(B.tops(-28, 0, up) - up / 2) < 0.05);
+});
+
+test('stairs that join no bridge and climb nothing are left out; on a slope they lie on it', () => {
+  const only = (base) => buildBridges({ around: [way(2, { highway: 'steps', bridge: 'yes' }, [[-8, 0], [8, 0]])], local, base, roads: [street([[0, -150], [0, 150]])], radius: 300 });
+  assert.equal(only(() => 0).decks.length, 0);
+  const d = only((x) => x * 0.3).decks; assert.equal(d.length, 1); d[0].line.forEach((p, i) => assert.ok(Math.abs(d[0].top[i] - p.x * 0.3) < 0.2));
+});
+
+test('a footbridge whose long ramp would lie across a railway ends in stairs', () => {
+  const at = (rail) => buildBridges({ around: [way(1, { highway: 'footway', bridge: 'yes' }, [[-20, 0], [20, 0]]), ...(rail ? [way(5, { railway: 'rail' }, [[40, -100], [40, 100]])] : [])], local, roads: [street([[0, -150], [0, 150]])], radius: 300 }).decks.filter((d) => d.ramp && d.line[0].x > 0);
+  assert.ok(at(false).some((d) => !d.steps && d.len > 30)); const now = at(true); assert.ok(now.every((d) => d.steps || d.landing)); assert.ok(now.every((d) => d.line.every((p) => p.x < 40 - TRACK_HW)));
+});
+
+test('a footbridge has a railing on a low curb, as high as its wall was, on both sides and level with the deck; a road bridge keeps its wall', () => {
+  const B = buildBridges({ around: [way(1, { highway: 'footway', bridge: 'yes' }, [[-20, 0], [20, 0]]), way(2, { highway: 'steps', bridge: 'yes' }, [[-20, 0], [-36, 0]]), way(3, { highway: 'steps', bridge: 'yes' }, [[20, 0], [36, 0]]), way(7, { highway: 'residential', bridge: 'yes' }, [[-20, 90], [20, 90]])], local, roads: [street([[0, -150], [0, 150]])], radius: 300 });
+  const d = B.decks.find((q) => q.id === 1), g = bridgeDeckGeometry(d, () => 0, true), top = d.top[0], ys = g.rail.pos.filter((_, i) => i % 3 === 1), zs = g.rail.pos.filter((_, i) => i % 3 === 2);
+  assert.ok(Math.abs(Math.max(...ys) - top - PARAPET.foot) < 1e-6 && Math.min(...ys) >= top + CURB - 1e-6);
+  assert.ok(zs.some((z) => z > 0) && zs.some((z) => z < 0) && zs.every((z) => Math.abs(z) > d.hw - PARA_W && Math.abs(z) < d.hw));
+  assert.ok(Math.max(...g.shell.pos.filter((_, i) => i % 3 === 1)) <= top + CURB + 1e-6, 'no wall left');
+  assert.equal(g.rail.nrm.length, g.rail.pos.length);
+  assert.equal(bridgeDeckGeometry(d, () => 0).rail.pos.length, 0);      // (Low keeps the walls)
+  // down the stairs it goes with the steps
+  const s = B.decks.find((q) => q.id === 2), r = bridgeDeckGeometry(s, () => 0, true).rail.pos; for (let i = 0; i < r.length; i += 3) { const y = s.at(Math.max(0, Math.min(s.len, -20 - r[i]))).top; assert.ok(r[i + 1] > y && r[i + 1] < y + PARAPET.foot + 0.05, `${r[i + 1]} over ${y}`); }
+  const road = B.decks.find((q) => q.id === 7), a = bridgeDeckGeometry(road, () => 0, true), b = bridgeDeckGeometry(road, () => 0); assert.equal(a.rail.pos.length, 0); assert.deepEqual(a.shell.pos, b.shell.pos);
+  assert.equal(s.of, d.of);
 });

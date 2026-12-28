@@ -85,6 +85,15 @@ export function shedAlone(t, pts, area, climate, corners) {
 }
 export const cornerKey = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`;
 
+// A building the map says nothing about, low, large and deep: a warehouse or a workshop. As a house it was a hundred meters of clapboard
+// with flower beds. deep: m through it, from its area and the way round it, so a row of houses drawn as one stays a row of houses
+export const HALL = { area: 700, deep: 17, high: 9.6 };
+const TOWNS = new Set(['paris', 'med', 'iberia', 'luso']);      // (there a large old block of flats is as low and as deep)
+export function hallAlone(t, pts, area, h, climate = 'mixed') {
+  if (buildingKind(t) !== 'yes' || t.amenity || t.tourism || t.historic || h > HALL.high || area < HALL.area || TOWNS.has(climate)) return false;
+  let round = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; round += Math.hypot(b.x - a.x, b.z - a.z); }
+  const half = round / 2; return (half - Math.sqrt(Math.max(0, half * half - 4 * area))) / 2 >= HALL.deep;
+}
 function buildingHeight(t, area, id, climate) {
   if (t.height && parseFloat(t.height)) return Math.min(200, parseFloat(t.height));
   if (t['building:levels']) return Math.min(200, parseFloat(t['building:levels']) * 3.2 + 1);
@@ -219,7 +228,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed ? { building: 'shed' } : t, area, el.id, climate);
       if (isSite(t) && area >= SITE.least) { sites.push({ pts, h, id: el.id }); extra.push(polyFeature(pts, h)); continue; }      // (still going up: solid, but nobody's house yet)
       const h0 = raisedBy(t, h);
-      buildings.push({ pts, h, ...(h0 && { h0 }), id: el.id, kind: shed ? 'garage' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
+      buildings.push({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });

@@ -44,6 +44,7 @@ export function stepsDown(q, G, y, g) {
 }
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
+export const LEAST = [2.4, 0.4];      // a front fence, hedge or low wall stands only when this much of it can: m, and of the length of the front
 /** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. slabs: how many back doors get one, the nearest first; fronts: how many houses past `max` still get their porch or stoop. */
 export function frontYards({ buildings = [], roads = [], cuts = null, ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 160, walks = 140, beds = 110, slabs = 90, fronts = 45 } = {}) {
   const out = [], near = streetNear(roads), street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far)), Y = YARDS[climate] || YARDS.mixed, g = base || (() => 0);
@@ -123,6 +124,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       const L = clear(q); if (L) { out.push(q); sides++; laid.push(...L); }
     }
     const stands = [Infinity, -Infinity], runs = []; for (let [a, c] of [[ends[0], way[0]], [way[1], ends[1]]]) { for (const [d0, d1] of drives.slice().sort((p, q) => p[0] - q[0])) if (d1 > a && d0 < c) { runs.push([a, d0]); a = d1; } runs.push([a, c]); }      // (nothing across a drive)
+    const first = out.length, noted = laid.length;
     for (const [a, c] of runs) {
       if (c - a < (tall ? 0.4 : 1)) continue; const n = Math.ceil((c - a) / PIECE), W = (c - a) / n;
       for (let i = 0; i < n; i++) {
@@ -132,6 +134,8 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
         const L = clear(q); if (!L) continue; stands[0] = Math.min(stands[0], at - W / 2); stands[1] = Math.max(stands[1], at + W / 2); laid.push(...(tall ? L.filter((v) => { const o = along({ x: v[0], z: v[1] }); return o - v[2] > ends[0] + 0.5 && o + v[2] < ends[1] - 0.5; }) : L)); out.push(q);      // (the ends of a high wall stay free for the neighbor's to join on; noted when all of it stands: its pieces touch each other)
       }
     }
+    // (trees, poles and drives leave some fronts with a piece or two that closes nothing off: rather none than that)
+    if (!tall) { const up = out.slice(first), whole = runs.reduce((v, [a, c]) => v + Math.max(0, c - a), 0), stand = up.reduce((v, q) => v + q.w, 0); if (up.length && (stand < LEAST[0] || stand < whole * LEAST[1])) { out.length = first; laid.length = noted; } }
     // and it turns the corner, back to the front of the house (between two walled yards: once)
     if (tall && stands[0] < stands[1]) for (const end of [0, 1]) {
       const at = stands[end] + (end ? -0.1 : 0.1), from = D + S.d / 2, L_ = e.d - from; if (L_ < 1 || (end ? at < way[1] : at > way[0])) continue;
