@@ -8,7 +8,6 @@ import { polyFeature, featureHeight } from '../src/world.js';
 import { pointInPoly } from '../src/geo.js';
 import { nearestOn } from '../src/rails.js';
 import { decode } from '../src/mvt.js';
-import { wavePatch } from '../src/water.js';
 import { streetSide } from '../src/facade.js';
 import { TrafficView, LIFT } from '../src/trafficview.js';
 import { Scene3D } from '../src/render.js';
@@ -58,16 +57,6 @@ test('map tiles: names in any alphabet, every kind of value, and only the layers
   const out = decode(new Uint8Array([...layer('water'), ...layer('building')]), ['building']);
   assert.deepEqual(out, { building: { extent: 8192, features: [{ type: 3, props: { name: 'Miyashita Park 宮下公園', höhe: 12.75, 高さ: 0.5, 'a rather long property name that goes on': -7, '🛹': true }, rings: [[[10, 300], [15, 300], [15, 291], [10, 291]]] }] } });
   assert.deepEqual(Object.keys(decode(new Uint8Array([...layer('water'), ...layer('building')]))), ['water', 'building']);
-});
-
-test('the ripples on the water are the sum of their waves', () => {
-  const N = 32, { px } = wavePatch(N), rnd = dice(7), W = [], F = [], T = 2 * Math.PI / N, B = (v) => Math.max(0, Math.min(1, v * 0.5 + 0.5)) * 255;
-  for (let i = 0; i < 26; i++) { const k = 1 + i * 0.42, a = 0.6 + (rnd() - 0.5) * 2.4; W.push([Math.round(Math.cos(a) * k), Math.round(Math.sin(a) * k) || 1, rnd() * 6.283, 1 / (0.6 + k)]); }
-  for (let i = 0; i < 22; i++) { const k = 3 + rnd() * 9, a = rnd() * 6.283; F.push([Math.round(Math.cos(a) * k) || 1, Math.round(Math.sin(a) * k), rnd() * 6.283]); }
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    let h = 0, dx = 0, dz = 0, f = 0; for (const [a, b, p, m] of W) { const q = (a * i + b * j) * T + p; h += m * Math.sin(q); dx += a * m * Math.cos(q); dz += b * m * Math.cos(q); } for (const [a, b, p] of F) f += Math.sin((a * i + b * j) * T + p);
-    [B(dx / 9), B(dz / 9), B(h / 4), B(1 - Math.abs(f) / 3.2)].forEach((v, c) => assert.ok(Math.abs(px[(j * N + i) * 4 + c] - v) <= 0.5001, `${i}, ${j}, ${c}`));
-  }
 });
 
 test('which side of a building faces a street: the same as asking every street', () => {

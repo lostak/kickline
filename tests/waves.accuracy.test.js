@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WAVES, Waves, Fft, jonswap, pace } from '../src/waves.js';
-import { RUFFLE, WaveTexture } from '../src/water.js';
+import { SEA, WaveSheet, rough, slopeAt, wetSquares, wetAhead } from '../src/water.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} ${a} vs ${b} (±${tol})`);
 const slope = (w, c, i, j) => { const o = (((j % w.N) + w.N) % w.N * w.N + ((i % w.N) + w.N) % w.N) * 4 + c * 2; return [(w.px[o] / 127.5 - 1) * w.reach[c], (w.px[o + 1] / 127.5 - 1) * w.reach[c]]; };
@@ -36,7 +36,17 @@ test('everybody has the same water, and it moves on without a jump', () => {
   const a = new Waves(), b = new Waves(); a.step(100); b.step(100); assert.deepEqual(a.px, b.px); const was = a.px.slice(); a.next = 0; a.step(100 + 1 / 60); let most = 0, moved = 0; for (let i = 0; i < was.length; i++) { const d = Math.abs(a.px[i] - was[i]); most = Math.max(most, d); if (d) moved++; } assert.ok(moved > was.length * 0.4 && most < 60, `${moved} moved, ${most} at most`);
 });
 
-test('worked out only while water is in the picture, and not more often than a screen shows', () => {
-  const t = new WaveTexture(); assert.equal(t.update(1000), true); assert.ok(t.tex.value && t.k.value.z > 0); assert.equal(t.update(1100), false, 'nothing drawn it since'); t.drawn = true; assert.equal(t.update(1104), true); t.drawn = true; assert.equal(t.update(1104 + 500 / RUFFLE.HZ), false); assert.equal(t.tex.value.generateMipmaps, true); t.dispose(); assert.equal(t.tex.value, null);
-  let n = 0; const w = new Waves(), t0 = performance.now(); while (performance.now() - t0 < 200) { w.step(n / 60); n++; } assert.ok(200 / n < 3, `${(200 / n).toFixed(2)} ms a step`);
+test('laid anew every other picture close by, seldom far off; a step takes a moment', () => {
+  const s = new WaveSheet(); let n = 0; const was = s.waves.px.slice(); for (let i = 0; i < 12; i++) if (s.tick(i / 60, 10)) n++; assert.equal(n, 12 / SEA.EVERY); assert.notDeepEqual(s.waves.px, was); s.frame = 0; n = 0; for (let i = 0; i < 12; i++) if (s.tick(i / 60, SEA.FAR + 1)) n++; assert.equal(n, 12 / SEA.SLOW); assert.equal(s.tex.generateMipmaps, true); assert.equal(s.tex.image.data, s.waves.px);
+  n = 0; const w = new Waves(SEA), t0 = performance.now(); while (performance.now() - t0 < 200) { w.step(n / 60); n++; } assert.ok(200 / n < 3, `${(200 / n).toFixed(2)} ms a step`);
+});
+
+test('the slope the shader puts together: fair on both sides of flat, as steep as wind makes it, and less on a pool', () => {
+  const w = new Waves(SEA); w.step(3); const all = (kind) => { let m = 0, s = 0, n = 0; for (let x = 0; x < 60; x += 0.73) for (let z = 0; z < 60; z += 0.81) { const [a, b] = slopeAt(w, x, z, kind); m += a + b; s += a * a + b * b; n++; } return [m / n, s / n]; }, [m, v] = all(1);
+  near(m, 0, 0.03); assert.ok(v > 0.008 && v < 0.05, `mean square slope ${v}: Cox and Munk 1954 measured 0.003 + 0.00512 U = 0.029 at 5 m/s, the smallest ripples included`); near(all(0)[1] / v, rough(0) ** 2, 1e-6); assert.ok(rough(0) < rough(0.35) && rough(1) === 1);
+});
+
+test('whether there is water in the picture, and how far', () => {
+  const w = { half: 200, depth: (x) => x - 100 }, sq = wetSquares(w); assert.ok(sq.length > 100); for (let i = 0; i < sq.length; i += 2) assert.ok(sq[i] > 80);
+  near(wetAhead(sq, 0, 0, 1, 0, 0.7), 92, 20); assert.equal(wetAhead(sq, 0, 0, -1, 0, 0.7), Infinity, 'behind you'); assert.equal(wetAhead(sq, 150, 0, -1, 0, 0.7), 0, 'you stand in it'); assert.equal(wetAhead(new Float32Array(0), 0, 0, 1, 0, -1), Infinity);
 });
