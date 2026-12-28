@@ -655,6 +655,9 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
     sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+#ifdef K_WATER
+      if (!kUnder(vWp))
+#endif
       { vec2 laid = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).rg; vec3 c0 = kDaylit(diffuseColor.rgb); if (laid.y > 0.004) c0 = kSummer(c0, laid.y);
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));

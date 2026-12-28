@@ -232,10 +232,10 @@ export function wetSquares(w, step = 24) { const out = [], n = Math.ceil(2 * w.h
 export function wetAhead(sq, x, z, dx, dz, wide, step = 24) { let best = Infinity; for (let i = 0; i < sq.length; i += 2) { const u = sq[i] - x, v = sq[i + 1] - z, d = Math.hypot(u, v); if (d < best && (d < step || u * dx + v * dz > d * wide - step)) best = d; } return Math.max(0, best - step * 0.7); }
 
 const { sin: SI, cos: CO } = Math, g5 = (v) => v.toFixed(5), ROT = `mat2(${g5(CO(SEA.turn))}, ${g5(-SI(SEA.turn))}, ${g5(SI(SEA.turn))}, ${g5(CO(SEA.turn))})`;
-const HEAD = 'uniform sampler2D uWater;\nuniform mediump sampler2DArray uWaves;\nuniform vec4 uWaterBox;\nuniform vec2 uReach;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\n' + MIRROR_GLSL + '\n#ifdef USE_ENVMAP\n' + TRACE_GLSL + '\n#endif\n';
+const HEAD = 'uniform sampler2D uWater;\nuniform mediump sampler2DArray uWaves;\nuniform vec4 uWaterBox;\nuniform vec2 uReach;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\nvec2 kWf = vec2(-1.0);\n#define K_WATER\n// the bed of the water, where none of the ground\'s own color is seen: nothing of it needs to be worked out\nbool kUnder(vec3 wp) { if (uWaterBox.z < 0.5) return false; kWf = textureLod(uWater, clamp((wp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999), 0.0).rg; return kWf.x > ' + (0.5 + 3 / (SHORE * 2)).toFixed(4) + '; }\n' + MIRROR_GLSL + '\n#ifdef USE_ENVMAP\n' + TRACE_GLSL + '\n#endif\n';
 const COLOUR = `#include <map_fragment>
 { if (uWaterBox.z > 0.5) {
-    vec2 kf = texture2D(uWater, clamp((vWp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999)).rg;
+    vec2 kf = kWf.x < 0.0 ? textureLod(uWater, clamp((vWp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999), 0.0).rg : kWf;
     float ks = (kf.r - 0.5) * ${(SHORE * 2).toFixed(1)}, kk = kf.g, kT = uWaterBox.w;
     if (ks > -5.0) {
       vec2 p = vWp.xz;

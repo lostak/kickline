@@ -5,7 +5,7 @@
 // (its square root), a the height of what is there over the water. Low has the ring alone. Pure (tests/watertrace.accuracy.test.js).
 import { cellsOf, wallCells } from './bounce.js';
 
-export const TRACE = { STEPS: 16, FIRST: 1.2, FAR: 110, SPAN: 64, PANES: 0.72, SOFT: [0.25, 0.035], FADE: [60, 105], SEEN: [120, 200] };      // SPAN: m of height that fit a byte, lowest = the water; PANES: what is left of a wall's light with its windows; SOFT: m a ray must be under a thing's top to be sure of it, near you and more per m; SEEN: m from you, beyond that the ring does
+export const TRACE = { STEPS: 14, FIRST: 1.2, FAR: 110, SPAN: 64, PANES: 0.72, SOFT: [0.25, 0.035], FADE: [60, 105], SEEN: [90, 150] };      // SPAN: m of height that fit a byte, lowest = the water; PANES: what is left of a wall's light with its windows; SOFT: m a ray must be under a thing's top to be sure of it, near you and more per m; SEEN: m from you, beyond that the ring does
 export const LONGER = (() => { let lo = 1, hi = 3; for (let q = 0; q < 60; q++) { const m = (lo + hi) / 2; if (TRACE.FIRST * (m ** TRACE.STEPS - 1) / (m - 1) < TRACE.FAR) lo = m; else hi = m; } return lo; })();
 const LEAF = [0.05, 0.1, 0.03];
 const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
