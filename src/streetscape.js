@@ -377,7 +377,7 @@ function besideOther(roads, ri, p, nx, nz, hw) {
  * Returns [{ x, z, dx, dz (heading), len, wid, h, kind, suv, colour }].
  */
 export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cuts = null, left = false, mix = 'na', climate = '' } = {}) {
-  const cars = [];
+  const cars = [], taken = standing();
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
   const keepOut = (x, z) => js.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + SIDEWALK_W + CROSSWALK_W + 3);
@@ -402,8 +402,9 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
         if (keepOut(x, z) || !ok(x, z) || (ow && besideOther(roads, ri, p, nx, nz, r.hw))) continue;
         // facing the way traffic drives on that side; one-way roads all face the flow
         const f = ow ? ow : left ? -side : side;
-        if (rowAt(climate, hsh)) { cars.push(scooterRow(x, z, p.dx, p.dz, nx, nz, hsh)); continue; }
-        cars.push(carHere(x, z, p.dx * f, p.dz * f, hsh, mix));
+        const c = rowAt(climate, hsh) ? scooterRow(x, z, p.dx, p.dz, nx, nz, hsh) : carHere(x, z, p.dx * f, p.dz * f, hsh, mix);
+        if (taken(c) || inLane(roads, ri, c) || !carFootprint(c).every((q) => ok(q.x, q.z))) continue;      // (around a bend, or where two streets run close together, two of them met; and a corner of one stood in a house)
+        cars.push(c); taken.add(c);
       }
     }
   }
@@ -414,6 +415,31 @@ export function parkedCars(roads, js, { ok = () => true, max = 400, hash = H, cu
 export function carFootprint(c) {
   const hl = c.len / 2, hw = c.wid / 2, vx = -c.dz, vz = c.dx;
   return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([a, b]) => ({ x: c.x + c.dx * a + vx * b, z: c.z + c.dz * a + vz * b }));
+}
+
+/** Do the outlines of two parked cars meet? */
+export function carsMeet(a, b) {
+  const dx = a.x - b.x, dz = a.z - b.z, far = (a.len + a.wid + b.len + b.wid) / 2; if (dx * dx + dz * dz > far * far) return false;
+  const reach = (c, ux, uz) => Math.abs(c.dx * ux + c.dz * uz) * c.len / 2 + Math.abs(c.dx * uz - c.dz * ux) * c.wid / 2;
+  return [[a.dx, a.dz], [-a.dz, a.dx], [b.dx, b.dz], [-b.dz, b.dx]].every(([ux, uz]) => Math.abs(dx * ux + dz * uz) < reach(a, ux, uz) + reach(b, ux, uz));
+}
+// Does a car parked on street ri stand where people drive on another one that runs into it or past it? (a street's own curb strip is 2.15 m; nobody drives farther from its middle than LANE m)
+const LANE = 3.95;
+export function inLane(roads, ri, c) {
+  for (let j = 0; j < roads.length; j++) {
+    const r = roads[j]; if (j === ri || r.hw < 1.55 || /^(footway|path|steps|cycleway|pedestrian)$/.test((r.tags || {}).highway || '')) continue; const free = Math.min(r.hw - 2.15, LANE), far = free + 3.4; if (free <= 0) continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i]; if ((a.x < c.x - far && b.x < c.x - far) || (a.x > c.x + far && b.x > c.x + far) || (a.z < c.z - far && b.z < c.z - far) || (a.z > c.z + far && b.z > c.z + far)) continue;
+      const x = b.x - a.x, z = b.z - a.z, l = Math.hypot(x, z); if (l < 0.01) continue; const ux = x / l, uz = z / l, along = (c.x - a.x) * ux + (c.z - a.z) * uz, aside = Math.abs((c.x - a.x) * uz - (c.z - a.z) * ux), k = Math.abs(c.dx * ux + c.dz * uz), q = Math.abs(c.dx * uz - c.dz * ux), ra = (k * c.len + q * c.wid) / 2, rs = (q * c.len + k * c.wid) / 2;
+      if (along + ra > 0 && along - ra < l && aside - rs < free) return true;
+    }
+  }
+  return false;
+}
+/** The cars that already stand somewhere: taken(car) is there one in the way?, taken.add(car) */
+export function standing(cars = []) {
+  const C = 12, at = new Map(), K = (x, z) => Math.floor(x / C) * 65536 + Math.floor(z / C), taken = (c) => { for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if ((at.get(K(c.x + i * C, c.z + j * C)) || []).some((q) => carsMeet(q, c))) return true; return false; };
+  taken.add = (c) => { const k = K(c.x, c.z); if (at.has(k)) at.get(k).push(c); else at.set(k, [c]); }; cars.forEach(taken.add); return taken;
 }
 
 /** How a parked car stands on its four wheels where the street goes up or falls to the side: { y (under its middle), ahead: [x, y, z], up: [x, y, z] }, unit vectors. height(x, z): the ground */

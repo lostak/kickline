@@ -8,6 +8,7 @@ import { BLANK } from './shops.js';
 import { BACK } from './backstreets.js';
 import { LANE } from './people.js';
 import { polyFeature, turned, wedge } from './world.js';
+import { PIER } from './craftsman.js';
 
 // w: along the wall or curb, d: out from it, h: metres. edge: its top edges take a board. gap: from the wall
 export const KIT = {
@@ -198,7 +199,7 @@ export function stoopParts(q) {
 
 // A porch in its solid parts: the deck (a ledge along its front, either side of the steps), two steps down from it, the posts, and railings between them (z: out from the wall)
 export function porchParts(q) {
-  const { d, h } = KIT.porch, { steps, post, rail, tread } = PORCH, w = q.w || KIT.porch.w, c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c }), W = w / 2, z0 = -d / 2, z1 = d / 2, front = z1 - 2 * tread, D = q.door || 0, s0 = D - steps / 2, s1 = D + steps / 2;
+  const { d, h } = KIT.porch, { steps, rail, tread } = PORCH, post = q.craft ? PIER.w : PORCH.post, w = q.w || KIT.porch.w, c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c }), W = w / 2, z0 = -d / 2, z1 = d / 2, front = z1 - 2 * tread, D = q.door || 0, s0 = D - steps / 2, s1 = D + steps / 2;
   const part = (what, x0, x1, a, b, top, edge = false) => ({ what, pts: [P(x0, a), P(x1, a), P(x1, b), P(x0, b)], h: top, edge, box: [x0, x1, a, b] });
   const out = [part('deck', -W, W, z0, front, h), part('step', s0, s1, front, front + tread, (h * 2) / 3), part('step', s0, s1, front + tread, z1, h / 3)], y = (q.top || h + PORCH.room) - PORCH.drop, pz = front - 0.06 - post;
   for (let i = 2; i < (q.steps || 2); i++) out.push(part('step', s0, s1, z1 + (i - 2) * tread, z1 + (i - 1) * tread, h - ((i + 1) * h) / 3));      // (more of them down a slope)

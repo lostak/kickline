@@ -360,7 +360,7 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
   const out = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
-  const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);
+  const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement, ROW.cross].includes(look.row);
   const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes && !b.oriels && !b.sections;
   const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && !b.oriels && (b.sections ? pick(b.id, 10) < 0.7 : tall && pick(b.id, 10) < B.hung);
   const irons = !esc && !banded && tall && hasIrons(b, look, B), canvas = banded ? -1 : canvasOf(b, look, B);

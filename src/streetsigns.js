@@ -21,7 +21,7 @@ export function signStyle(climate, region, town = 0) {
   if (climate === 'luso') return { on: 'wall', col: WHITE, ink: BLUE, rim: BLUE };
   if (climate === 'iberia') return town % 2 ? { on: 'wall', col: WHITE, ink: BLACK, rim: BLACK } : { on: 'wall', col: BLUE, ink: WHITE, rim: WHITE };
   if (climate === 'med') return { on: 'wall', col: WHITE, ink: town % 2 ? BLACK : BLUE, rim: town % 2 ? BLACK : BLUE };
-  if (/^(euro|oldbrick|dutch|nordic|tropic)$/.test(climate)) return { on: 'wall', col: BLUE, ink: WHITE, rim: WHITE };
+  if (/^(euro|oldbrick|dutch|danish|nordic|tropic)$/.test(climate)) return { on: 'wall', col: BLUE, ink: WHITE, rim: WHITE };
   return { on: 'post', col: SKY, ink: WHITE };
 }
 export const STOP = 'STOP';

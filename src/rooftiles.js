@@ -10,11 +10,11 @@ const TERRA = ['#a05640', '#94503c', '#ae6248', '#86483a', '#7a5244', '#74483a']
   IRON = ['#a3a8a8', '#8f9494', '#b4b4ae', '#8a6450', '#7c5442', '#5c7668', '#547088', '#8c4c40'], CEMENT = ['#9a9890', '#86847c', '#a8a49a', '#77756e'], ZINC = ['#8f979c', '#7e868b', '#9ca2a4'], KAWARA = ['#50565b', '#5d6367', '#454c52', '#5a5854', '#4a5560', '#6a6e70'], FLAT = ['#4b4a49', '#55504a', '#43474c', '#5c5a58', '#4e4640'], THATCH = ['#8d7a58', '#7c6a4c', '#9a8866'], NORTH = ['#3f4447', '#54595c', '#7c4438', '#6d7478', '#4c5f58'];
 // region: [[kind, colors, up to which share of the houses]]
 export const ROOFED = {
-  mixed: [['shingle', SHINGLE, 1]], city: [['shingle', SHINGLE, 1]], brick: [['shingle', SHINGLE, 0.9], ['slate', SLATE, 1]], bayarea: [['shingle', SHINGLE, 1]],
+  mixed: [['shingle', SHINGLE, 1]], city: [['shingle', SHINGLE, 1]], brick: [['shingle', SHINGLE, 0.9], ['slate', SLATE, 1]], bayarea: [['shingle', SHINGLE, 1]], cascadia: [['shingle', SHINGLE, 0.94], ['metal', TIN, 1]],
   dry: [['tile', CLAY, 0.42], ['metal', ZINC, 0.55], ['shingle', SHINGLE, 1]],
   med: [['tile', CLAY, 0.97], ['slate', SLATE, 1]], iberia: [['tile', CLAY, 1]], luso: [['tile', CLAY, 1]],
   euro: [['tile', CLAY, 0.6], ['slate', SLATE, 0.85], ['metal', ZINC, 1]], paris: [['slate', SLATE, 0.6], ['tile', CLAY, 0.8], ['metal', ZINC, 1]],
-  oldbrick: [['slate', SLATE, 0.5], ['tile', CLAY, 1]], dutch: [['tile', CLAY, 0.75], ['slate', SLATE, 1]], london: [['slate', SLATE, 0.8], ['tile', CLAY, 1]],
+  oldbrick: [['slate', SLATE, 0.5], ['tile', CLAY, 1]], dutch: [['tile', CLAY, 0.75], ['slate', SLATE, 1]], danish: [['tile', CLAY, 0.8], ['slate', SLATE, 1]], london: [['slate', SLATE, 0.8], ['tile', CLAY, 1]],
   asia: [['tile', GLAZED, 0.85], ['metal', ZINC, 1]], japan: [['tile', KAWARA, 0.55], ['slate', FLAT, 0.88], ['metal', ZINC, 1]],
   nordic: [['tile', CLAY, 0.4], ['tile', GLAZED, 0.6], ['metal', NORTH, 1]], africa: [['metal', IRON, 0.72], ['metal', CEMENT, 0.88], ['tile', CLAY, 1]], isles: [['tile', CLAY, 0.92], ['metal', IRON, 1]], bali: [['tile', CLAY, 0.84], ['shingle', THATCH, 1]],
   aus: [['tile', TERRA, 0.5], ['metal', TIN, 0.94], ['slate', SLATE, 1]], nz: [['metal', TIN, 0.82], ['tile', TERRA, 1]],

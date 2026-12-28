@@ -43,7 +43,7 @@ import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
 import { settleTrees, CURB_OFF } from './treeroom.js';
 import { besideCuts } from './curbroom.js';
-import { junctions, streetLamps, parkedCars, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
+import { junctions, streetLamps, parkedCars, standing, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
@@ -282,7 +282,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
-  cars.push(...parked.map((c) => carHere(c.x, c.z, c.dx, c.dz, c.roll, mixAt(lat, lon))));      // (in the lots of a made town)
+  if (parked.length) { const taken = standing(cars); for (const q of parked) { const c = carHere(q.x, q.z, q.dx, q.dz, q.roll, mixAt(lat, lon)); if (!taken(c)) { cars.push(c); taken.add(c); } } }      // (in the lots of a made town)
   const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, c.row ? 'scooters' : 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   // the names of the streets at their corners

@@ -422,3 +422,12 @@ test('crosswalks never lie on each other: between two junctions close together t
   // the measure itself: side by side is not on each other, crossed is
   const w = (x, z, dx, dz) => ({ x, z, dx, dz, hw: 4 }); assert.ok(!onEachOther(w(0, 0, 1, 0), w(3.1, 0, 1, 0))); assert.ok(onEachOther(w(0, 0, 1, 0), w(2.5, 0, 1, 0))); assert.ok(onEachOther(w(0, 0, 1, 0), w(1, 3, 0, 1)));
 });
+
+test('parked cars never stand in each other, nor in a house: in fourteen of the parks', async () => {
+  const { carsMeet, standing } = await import('../src/streetscape.js'), { readFileSync } = await import('node:fs'), { assembleLevel } = await import('../src/place.js'), { unpackPlace } = await import('../src/baked.js'), { parkPlace } = await import('../src/geodata.js'), { pointInPoly } = await import('../src/geo.js');
+  const car = (x, z, a = 0) => ({ x, z, dx: Math.cos(a), dz: Math.sin(a), len: 4.6, wid: 1.8 }); assert.ok(carsMeet(car(0, 0), car(4.5, 0))); assert.ok(!carsMeet(car(0, 0), car(4.7, 0))); assert.ok(!carsMeet(car(0, 0), car(0, 1.9))); assert.ok(carsMeet(car(0, 0), car(0, 1.9, 0.5))); const T = standing([car(11.9, 0)]); assert.ok(T(car(14, 0.5)) && !T(car(20, 0)));
+  let n = 0; for (const id of ['malmo', 'blackpearl', 'lincoln', 'denver', 'fdr', 'stvanice', 'venice', 'roosevelt', 'riverslide', 'canggu', 'addis', 'madureira', '7hills', 'miyashita']) {
+    const D = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), P = parkPlace(D.park, D.lat, D.lon), L = assembleLevel({ id: 'x', name: id, lat: P.center.lat, lon: P.center.lon, ring: P.ring, parkTags: {}, around: D.around, terrain: null, lidar: null, radius: 400 }), C = L.cars; n += C.length;
+    for (let i = 0; i < C.length; i++) { for (let j = 0; j < i; j++) assert.ok(!carsMeet(C[i], C[j]), `${id}: two cars in one place at ${C[i].x.toFixed(0)}, ${C[i].z.toFixed(0)}`); for (const b of L.buildings) if (Math.hypot(b.pts[0].x - C[i].x, b.pts[0].z - C[i].z) < 90) for (const p of carFootprint(C[i])) assert.ok(!pointInPoly(p.x, p.z, b.pts), `${id}: a car in a house`); }
+  } assert.ok(n > 3500, `${n} cars, still as many as before`);
+});

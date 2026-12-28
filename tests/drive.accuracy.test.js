@@ -145,3 +145,16 @@ test('new cars never pop up beside you, and traffic is louder close by and at sp
   assert.ok(n > 10); const c = { x: 0, z: 0, v: 10 };
   assert.ok(loudness([c], { x: 2, z: 0 }) > 3 * loudness([c], { x: 20, z: 0 })); assert.ok(loudness([c], { x: 5, z: 0 }) > loudness([{ ...c, v: 0 }], { x: 5, z: 0 })); assert.equal(loudness([], { x: 0, z: 0 }), 0);
 });
+
+test('nobody drives through a parked car: a minute of traffic in eight parks where they did', async () => {
+  const { carsMeet, inLane } = await import('../src/streetscape.js'), { parkPlace } = await import('../src/geodata.js'); let cars = 0, hits = 0, looks = 0;
+  for (const id of ['fdr', 'addis', 'faelled', 'roosevelt', 'blackpearl', 'jamail', 'malmo', 'burnside']) {
+    const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), P = parkPlace(d.park, d.lat, d.lon), L = assembleLevel({ id: 'x', name: id, lat: P.center.lat, lon: P.center.lon, ring: P.ring, parkTags: {}, around: d.around, terrain: null, lidar: null, radius: 400 });
+    const T = new Traffic(roadNet(L.roads, { R: L.world.size - 8, left: drivesLeft(d.lat, d.lon), signals: L.traffic.signals, signs: L.traffic.signs }), { count: 28, seed: 11 }); cars += L.cars.length;
+    for (let i = 0; i < 60 * 60; i++) { T.step(1 / 60, { t: (i * 1000) / 60 }); if (i % 30) continue; for (const c of T.cars) { looks++; const a = { ...c, len: c.len - 0.25, wid: c.wid - 0.25 }; if (L.cars.some((q) => carsMeet(a, q))) hits++; } }
+  }
+  assert.ok(looks > 10000 && cars > 2500, `${looks} looks, ${cars} parked`); assert.ok(hits <= 4, `${hits} in a parked car`);
+  // the rule itself: at the curb of its own street it stands well, also right beside the next piece of the same street; on another's lane it doesn't
+  const A = road(1, [[-100, 0], [0, 0]]), B = road(2, [[0, 0], [100, 0]]), C = road(3, [[-50, -60], [-50, 60]]), at = (x, z, dx = 1, dz = 0) => ({ x, z, dx, dz, len: 4.6, wid: 1.8 });
+  assert.equal(inLane([A, B], 0, at(-2, 3.85)), false); assert.equal(inLane([A, B, C], 0, at(-50, 3.85)), true); assert.equal(inLane([A, B, C], 0, at(-40, 3.85)), false);
+});
