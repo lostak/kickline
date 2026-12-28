@@ -55,7 +55,7 @@ import { Hangout, HANG } from './hangout.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
-import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, loudness } from './drive.js';
+import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, pushOff, stillNear, softly, loudness } from './drive.js';
 import { HEIGHTS } from './hills.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
@@ -1151,7 +1151,7 @@ function tickWeather(dt) {
 
 // ---------------- traffic (drive.js) ----------------
 // Cars on the real streets, started a moment after you're skating so the load never waits for them.
-let cars = null, folk = null, live = null, tow = null, horn = 0, carHint = false, sorry = 0;
+let cars = null, folk = null, live = null, tow = null, off = null, horn = 0, carHint = false, sorry = 0;
 const CARS = { low: 12, medium: 18, high: 28 }, BIKES = { low: 4, medium: 6, high: 8 }, FOLK = { low: 12, medium: 22, high: 36 };
 // The story's own bus (story/storybus.js) is one of the cars while it is there. Under way it has the street to itself; parked,
 // or with street life off, it is one more car, or the only one.
@@ -1165,7 +1165,7 @@ function driveCars(dt, inp) {
     return meetStreet(dt, inp, [coach], folk && want ? folk.folk : []);
   }
   if (clear) { clear = false; if (tow) letGo(); if (cars) for (const c of cars.cars) c.grow = 0; else scene.setTraffic(0); }
-  if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
+  if (cars && (cars.level !== L || !want)) { cars = null; folk = null; live = null; tow = off = null; scene.setTraffic(0); scene.setPeople(0); sound.cars(0); }
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
@@ -1177,7 +1177,7 @@ function driveCars(dt, inp) {
   // (people wait for the footpaths, which come with the neighbourhood)
   if (!folk || (folk.early && (geo.settled || g.sessionT > 12))) startFolk(L, geo);
   const riders = [{ x: s.pos.x, y: s.pos.y, z: s.pos.z, vx: s.vel.x, vz: s.vel.z, towed: !!tow }];
-  for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, y: o.s.pos.y, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0 });
+  for (const o of crew.liveGhosts(L.world)) if (o.s && o.s.pos) riders.push({ x: o.s.pos.x, y: o.s.pos.y, z: o.s.pos.z, vx: o.s.vel ? o.s.vel.x : 0, vz: o.s.vel ? o.s.vel.z : 0, towed: !!o.s.tow });
   const now = Date.now(), ses = crew.session && crew.session.joined ? crew.session : null, tick = performance.now();
   // in a session everybody sees one street: somebody's game runs it, and it may not be this one
   if (!live || tick - live.at > 2000) { if (tow) letGo(); live = { since: tick, at: tick, from: null }; }
@@ -1220,14 +1220,14 @@ function meetStreet(dt, inp, C, F) {
     }
   }
   if (tow) return;
-  const h = hitCar(C, s.pos, s.pos.y, (c) => c.y ?? 0);
+  off = stillNear(off, s.pos, dt); const h = hitCar(C, s.pos, s.pos.y, (c) => c.y ?? 0);
   if (!h) return;
   // out of the car's way, on the side you're on; thrown the way it was going
   const c = h.car, sx = h.lx >= 0 ? 1 : -1, out = c.wid / 2 + 0.32 - Math.abs(h.lx), end = c.len / 2 + 0.32 - Math.abs(h.lz), nose = end < out, k = nose ? (h.lz >= 0 ? 1 : -1) * end : sx * out;
   s.pos.x += nose ? c.dx * k : -c.dz * k; s.pos.z += nose ? c.dz * k : c.dx * k;
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
-  if (rel < 1.6) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
+  if (rel < 1.6 || softly(off, h)) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
   const what = c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 // where people wait for a bus, and what stands in the way there
@@ -1261,7 +1261,7 @@ function bumpFolk(dt, F) {
   sorry = 1.5; w.alarm = 1; s.vel.x *= 0.35; s.vel.z *= 0.35; sound.stall(); toast(['Watch it!', 'Hey!', 'Sorry!'][Math.floor(Math.random() * 3)], '');
 }
 function letGo() {
-  const t = tow.t; tow = null; g.live = null; combo.hold = false;
+  const t = tow.t; off = s.bail > 0 ? null : pushOff(s, tow.car); tow = null; g.live = null; combo.hold = false;
   if (t > 0.5) addTrick(scoreHold('Skitch', t, 100));
 }
 

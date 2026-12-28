@@ -117,6 +117,9 @@ try {
   await k(() => document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
   await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 30000 });
   assert.ok(await k(() => window.__kickline.combo.tricks.some((t) => (t.name || t) === 'Skitch') || window.__kickline.combo.score > 0), 'it scores');
+  // (Dec 28 2026: letting go always ended in "Ran into a car", 0.3 s later; a second of the ride is enough to see it)
+  const after = await k(() => new Promise((ok) => { const K = window.__kickline, t0 = K.g.time, look = () => { const s = K.s; if (s.bail > 0 || K.g.time - t0 > 1) return ok({ bail: s.bail > 0, say: document.getElementById('toast').textContent }); requestAnimationFrame(look); }; look(); }));
+  assert.ok(!(after.bail && /(into|by) a (car|bus)/i.test(after.say)), `let go and hit it: ${after.say}`);
 
   // the replay of it: the car that pulls you is there, as near as it was, and drives (streettape.js); then the street goes on as it is now
   const again = await k(() => new Promise((ok, no) => {
