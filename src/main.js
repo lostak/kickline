@@ -2114,7 +2114,7 @@ function frame(now) {
 renderKeys();
 bindSettings();
 drawOffer();
-renderPanel();
+if (LAND || location.hash.length > 1) setTimeout(renderPanel, 200); else renderPanel();      // (a link goes straight to its place: the list of spots can wait)
 $('load').remove();
 $('map').classList.remove('hide');
 fromHash();

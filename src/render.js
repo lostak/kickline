@@ -982,7 +982,7 @@ export class Scene3D {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(COLORS.fog, 90, 520);
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
-    this.weather = new Weather(); this.lampBase = 0;
+    this.weather = new Weather(); this.lampBase = 0; this.figure = null; this.wearing = {};      // (figure: get skater(); wearing: what it is to put on)
     this.build();
     this.L = null;
     this.cells = new Cells(); this.closeup = new Closeup();
@@ -1049,6 +1049,7 @@ export class Scene3D {
 
   // Swap in a new level. level = { world, geo?: { imagery, buildings, trees, poly } } (no geo = the fictional city)
   setLevel(level) {
+    void this.skater;
     if (this.L) {
       this.scene.remove(this.L);
       this.L.traverse((o) => {
@@ -2656,10 +2657,7 @@ export class Scene3D {
     // the soft light from the side: as much of it as a light from there gives flat ground, half as much again toward it (skyprobe.js withPlain gives Low the same). It was a second
     // sun, worked out in full for every pixel, mirror image and all, which was then left out
     this.side = new THREE.HemisphereLight(0xffffff, 0x000000, 1); this.side.position.copy(RIM); s.add(this.side);
-    this.skater = buildSkater();
-    lampAll(this.skater.root);
-    fuse(this.skater.root);
-    s.add(this.skater.root);
+    setTimeout(() => this.skater, 90);      // (the rider is put together once the loading screen is up, at the latest for the first place: a sixth of the work before it)
     // grind sparks: one pooled Points draw, additive, never allocates while skating
     this.sparks = new SparkPool();
     const sg = new THREE.BufferGeometry();
@@ -3048,8 +3046,13 @@ export class Scene3D {
   }
 
   setHeading(v) { this.headingA = v; }
-  setBoardColor(c) { this.skater.setColor(c); }
-  setGear(look) { this.skater.setGear(look); }
+  /** The rider you are, made at the first call for it */
+  get skater() {
+    if (this.figure) return this.figure; const K = this.figure = buildSkater(), { color, look } = this.wearing;
+    lampAll(K.root); fuse(K.root); if (color !== undefined) K.setColor(color); if (look) K.setGear(look); this.scene.add(K.root); return K;
+  }
+  setBoardColor(c) { this.wearing.color = c; if (this.figure) this.figure.setColor(c); }
+  setGear(look) { this.wearing.look = look; if (this.figure) this.figure.setGear(look); }
 
   // Other skaters in a session: a rider each (in their board colour) with a floating name tag.
   updateGhosts(list, dt, world) {

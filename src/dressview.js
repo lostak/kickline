@@ -11,6 +11,7 @@ export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
 const CLOTH = [[0.36, 0.03, 0.03], [0.02, 0.13, 0.08], [0.03, 0.07, 0.2], [0.62, 0.56, 0.44], [0.55, 0.3, 0.04]], BLOOM = [[0.62, 0.03, 0.05], [0.7, 0.2, 0.34], [0.75, 0.72, 0.68], [0.7, 0.42, 0.02], [0.26, 0.09, 0.5]], PAPER = [[0.42, 0.03, 0.02], [0.02, 0.08, 0.28], [0.52, 0.33, 0.02], [0.02, 0.15, 0.07], [0.5, 0.5, 0.48]];
 const FRUIT = [[0.5, 0.03, 0.02], [0.62, 0.22, 0.01], [0.12, 0.26, 0.02], [0.6, 0.42, 0.03], [0.2, 0.02, 0.08]];
+const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const pick = (list, k) => list[Math.floor((((k % 1) + 1) % 1) * list.length)];
 
 export const newBatch = () => ({ pos: [], nor: [], col: [], idx: [], bushes: [] });       // bushes: leaves.js grows leaves over the ones near you
@@ -139,6 +140,20 @@ const DRAW = {
   },
   gwall(P, k, q) { const c = k < 0.35 ? STONE : q.col; P.box(0, 0, 0, q.w, 0.46, 0.2, c.map((v) => v * 0.9)); P.box(0, 0.46, 0, q.w, 0.06, 0.24, STONE, { under: true }); },
   // red brick between piers and copings of gray stone, or plaster on some
+  // plastered in the house's color, white or left as bare blocks (13 mm longer than it is, so no light shows at the joints); a coping, and on some of them iron spikes
+  muro(P, k, q) {
+    const bare = k > 0.8, c = bare ? [0.3, 0.29, 0.27] : k < 0.34 ? [0.6, 0.58, 0.52] : q.col || STONE, w = (q.w || KIT.muro.w) + 0.013, foot = shade(c, bare ? 0.85 : 0.55); P.box(0, 0, 0, w, 0.36, 0.16, foot); P.box(0, 0.36, 0, w, 1.62, 0.15, c);
+    if (bare) for (let i = 1; i < 9; i++) P.face([[-w / 2, 0.2 * i + 0.19, 0.081], [w / 2, 0.2 * i + 0.19, 0.081], [w / 2, 0.2 * i + 0.205, 0.081], [-w / 2, 0.2 * i + 0.205, 0.081]], [0, 0, 1], [0.2, 0.195, 0.18]);
+    P.box(0, 1.98, 0, w, 0.05, 0.2, bare ? [0.34, 0.33, 0.31] : STONE, { under: true }); if ((k * 7) % 1 < 0.45 && !bare) { P.box(0, 2.045, 0, w, 0.012, 0.012, IRON); const n = Math.max(2, Math.round(w / 0.16)); for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) * w; P.face([[x - 0.009, 2.03, 0], [x + 0.009, 2.03, 0], [x, 2.1, 0]], [0, 0, 1], IRON); P.face([[x + 0.009, 2.03, 0], [x - 0.009, 2.03, 0], [x, 2.1, 0]], [0, 0, -1], IRON); } }
+  },
+  portao(P, k, q) {
+    const w = q.w || KIT.portao.w, c = pick([[0.035, 0.07, 0.05], [0.05, 0.05, 0.055], [0.5, 0.5, 0.47], [0.12, 0.06, 0.035], [0.04, 0.07, 0.14], [0.2, 0.2, 0.2]], k * 11), H = 2.02, post = 0.09;
+    for (const s of [-1, 1]) P.box(s * (w / 2 - post / 2), 0, 0, post, H, 0.12, c); P.box(0, H - 0.06, 0, w - 2 * post, 0.06, 0.06, c, { under: true }); P.box(0, 0.06, 0, w - 2 * post, 0.06, 0.06, c); const W = w - 2 * post, low = k < 0.45 ? H - 0.18 : 0.95;
+    // sheet iron pressed in ribs, all the way up or with bars over it
+    const n = Math.max(3, Math.round(W / 0.2)); for (const z of [1, -1]) for (let i = 0; i < n; i++) { const a = -W / 2 + (W * i) / n, b = a + W / n, o = 0.012 + 0.018 * (i % 2); P.face(z > 0 ? [[a, 0.12, o], [b, 0.12, o], [b, 0.12 + low, o], [a, 0.12 + low, o]] : [[b, 0.12, -o], [a, 0.12, -o], [a, 0.12 + low, -o], [b, 0.12 + low, -o]], [0, 0, z], shade(c, i % 2 ? 1.12 : 0.9)); }
+    if (low < 1.5) { P.box(0, 0.12 + low, 0, W, 0.05, 0.05, c); const m = Math.max(4, Math.round(W / 0.13)); for (let i = 1; i < m; i++) P.box(-W / 2 + (W * i) / m, 0.17 + low, 0, 0.018, H - 0.23 - low, 0.018, c); }
+    P.box((w > 2 ? 0 : 0.3) * w, 1.0, 0.045, 0.05, 0.14, 0.03, STEEL);
+  },
   bwall(P, k, q) {
     const n = Math.max(1, Math.round(q.w / 1.9)), w = q.w / n, body = k < 0.55 ? PARAS.brick : q.col.map((v) => v * 0.92); P.box(0, 0, 0, q.w, 0.26, 0.28, PARAS.dark); P.box(0, 0.26, 0, q.w, 0.94, 0.17, body);
     for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const x = (i + 0.5) * w - q.w / 2, z = s * 0.092, F = (a, b, y0, y1, o, c) => { const L = [[a, y0, z + s * o], [b, y0, z + s * o], [b, y1, z + s * o], [a, y1, z + s * o]]; P.face(s > 0 ? L : L.reverse(), [0, 0, s], c); }; F(x - w / 2 + 0.24, x + w / 2 - 0.24, 0.42, 1.06, 0.006, PARAS.stone); F(x - w / 2 + 0.3, x + w / 2 - 0.3, 0.48, 1.0, 0.012, k < 0.55 ? PARAS.deep : PARAS.brick); }

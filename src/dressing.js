@@ -27,6 +27,9 @@ export const KIT = {
   stoop: { w: 2, d: 1.3, h: STOOP_H, yard: true },
   porch: { w: 4, d: 2.6, h: STOOP_H, yard: true },                // (deck and steps; its roof is `top` up the wall)
   gwall: { w: 4, d: 0.24, h: 0.52, edge: true, yard: true },
+  // the wall round a yard in Rio, Accra or Mumbai, and its gates of sheet iron or bars
+  muro: { w: 4, d: 0.2, h: 2.1, yard: true },
+  portao: { w: 1.6, d: 0.16, h: 2.05, yard: true },
   // Bali: the wall round a family's compound, a half of its split gate, and the little house of its ancestors
   bwall: { w: 4, d: 0.3, h: 1.46, yard: true },
   bgate: { w: 0.66, d: 0.6, h: 2.7, yard: true },
