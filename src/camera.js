@@ -83,8 +83,10 @@ export class ChaseCam {
     const d = s.switchStance ? -1 : 1;
     let aim = Math.atan2(Math.sin(s.yaw) * d, Math.cos(s.yaw) * d);
     if (hv > 1.5 && !vert) aim += wrap(Math.atan2(s.vel.x, s.vel.z) - aim) * Math.min(1, (hv - 1.5) / 3);
-    if (vert || s.bail > 0 || isNatas(s)) aim = this.aim.x;
     const grounded = s.grounded || s.grind || s.wallride;
+    // off the ground it looks the way you fly, however slow: a 360 turns the skater in the picture, not the picture. (Hardly moving, it stays as it was)
+    if (!grounded) aim = hv > 1 ? Math.atan2(s.vel.x, s.vel.z) : this.aim.x;
+    if (vert || s.bail > 0 || isNatas(s)) aim = this.aim.x;
     followScalar(this.aim, aim, dt, AIM_K, AIM_ACC, grounded ? AIM_RATE : AIM_RATE_AIR, true);
     const f = this.dir;
     // where it wants to be

@@ -4,6 +4,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { stoopParts, porchParts, PORCH, KIT } from './dressing.js';
 import { COURT } from './courtyards.js';
+import { PAINTED, SHAPES, inkMatter } from './closeup.js';
+import { clothe, put } from './matter.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
@@ -78,7 +80,9 @@ function pen(T, q, ground) {
     const U = unit(cross(Math.abs(D[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], D)), W = cross(D, U), P = (o, i, k, h) => o.map((v, c) => v + (U[c] * i + W[c] * k) * h / 2);
     for (const [i, k, j, m, n] of [[1, -1, 1, 1, U], [1, 1, -1, 1, W], [-1, 1, -1, -1, U.map((v) => -v)], [-1, -1, 1, -1, W.map((v) => -v)]]) face([P(a, i, k, w), P(a, j, m, w), P(b, j, m, w2), P(b, i, k, w2)], n, shade(col, 0.86 + 0.14 * Math.abs(n[1])));
   };
-  return { box, drum, ring, bar, fruit, shrub, tuft, face, leaf, skin, strut };
+  // what came so far is what a finer shape covers (closeup.js); what follows, earth and leaves, stays
+  const hard = () => { T.hard = T.pos.length / 3; };
+  return { box, drum, ring, bar, fruit, shrub, tuft, face, leaf, skin, strut, hard };
 }
 
 const PALE = [0.62, 0.61, 0.57];
@@ -185,9 +189,9 @@ const DRAW = {
   },
   planter(P, k) {
     const c = k < 0.6 ? STONE : WOOD; for (const s of [-1, 1]) { P.box(0, 0, s * 0.235, 1.7, 0.5, 0.08, c); P.box(s * 0.81, 0, 0, 0.08, 0.5, 0.39, c); }
-    const bloom = (k * 13) % 1 < 0.6 ? pick(BLOOM, k * 29) : null; P.box(0, 0.36, 0, 1.54, 0.06, 0.39, SOIL); for (let i = 0; i < 4; i++) P.shrub(-0.57 + i * 0.38, 0.41, ((k * 31 * (i + 1)) % 1 - 0.5) * 0.08, 0.2 + 0.07 * ((k * 53 * (i + 1)) % 1), (k * 19 * (i + 1)) % 1, bloom);
+    P.hard(); const bloom = (k * 13) % 1 < 0.6 ? pick(BLOOM, k * 29) : null; P.box(0, 0.36, 0, 1.54, 0.06, 0.39, SOIL); for (let i = 0; i < 4; i++) P.shrub(-0.57 + i * 0.38, 0.41, ((k * 31 * (i + 1)) % 1 - 0.5) * 0.08, 0.2 + 0.07 * ((k * 53 * (i + 1)) % 1), (k * 19 * (i + 1)) % 1, bloom);
   },
-  tub(P, k) { P.drum(0, 0, 0, 0.21, 0.56, k < 0.5 ? STONE : IRON, 8, 0.29); P.shrub(0, 0.55, 0, 0.34, k); P.shrub(0, 0.98, 0, 0.23, 1 - k); },
+  tub(P, k) { P.drum(0, 0, 0, 0.21, 0.56, k < 0.5 ? STONE : IRON, 8, 0.29); P.hard(); P.shrub(0, 0.55, 0, 0.34, k); P.shrub(0, 0.98, 0, 0.23, 1 - k); },
   board(P, k) {
     for (const s of [-1, 1]) { const face = (q, n, c) => P.face(s > 0 ? q : q.slice().reverse(), n, c); face([[-0.29, 0, s * 0.24], [0.29, 0, s * 0.24], [0.29, 0.94, s * 0.03], [-0.29, 0.94, s * 0.03]], [0, 0.22, s * 0.975], WOOD);
       const o = s * 0.012, z = (y) => s * (0.24 - 0.2234 * y) + o; face([[-0.24, 0.12, z(0.12)], [0.24, 0.12, z(0.12)], [0.24, 0.88, z(0.88)], [-0.24, 0.88, z(0.88)]], [0, 0.22, s * 0.975], [0.02, 0.022, 0.02]);
@@ -312,7 +316,7 @@ export function dressTiles(items, ground = () => 0, part = 0, of = 1) {
   const by = new Map();
   for (const q of items) { if ((((Math.floor(q.x / TILE) + Math.floor(q.z / TILE) * 3) % of) + of) % of !== part) continue; const k = Math.floor(q.x / TILE) * 65536 + Math.floor(q.z / TILE); if (!by.has(k)) by.set(k, []); by.get(k).push(q); }
   return [...by.values()].map((list) => {
-    const T = newBatch(); let x = 0, z = 0; for (const q of list) { DRAW[q.t](pen(T, q, ground), q.k, { w: KIT[q.t].w, d: KIT[q.t].d, col: STONE, ...q }); x += q.x / list.length; z += q.z / list.length; }
+    const T = newBatch(); T.close = []; let x = 0, z = 0; for (const q of list) { const from = T.pos.length / 3; T.hard = 0; DRAW[q.t](pen(T, q, ground), q.k, { w: KIT[q.t].w, d: KIT[q.t].d, col: STONE, ...q }); if (SHAPES[q.t]) T.close.push({ t: q.t, k: q.k, x: q.x, z: q.z, yaw: q.yaw, up: q.up || 0, from, to: T.hard || T.pos.length / 3 }); x += q.x / list.length; z += q.z / list.length; }
     return { x, z, n: list.length, T };
   });
 }
@@ -325,7 +329,8 @@ export function dressMeshes(items, ground, mat, part, of, bushes = null) {
     if (bushes) bushes.push(...T.bushes);
     const n = T.nor, nor = new Int8Array(n.length / 3 * 4); for (let i = 0, j = 0; i < n.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(n[i + c] * 127);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);
-    const m = new THREE.Mesh(g, mat); m.castShadow = throws; m.receiveShadow = true; m.name = 'dressing'; return m;
+    clothe(g, (i) => inkMatter(T.col[i * 3], T.col[i * 3 + 1], T.col[i * 3 + 2])); for (const q of T.close) if (PAINTED.has(q.t)) for (let i = q.from; i < q.to; i++) if (!g.attributes.aMatter.array[i * 2]) put(g.attributes.aMatter.array, i, 'paint');
+    const m = new THREE.Mesh(g, mat); m.castShadow = throws; m.receiveShadow = true; m.name = 'dressing'; if (T.close.length) m.userData.close = T.close; return m;
   });
   return lies.length ? [...make(items.filter((q) => !LIES.has(q.t)), true), ...make(lies, false)] : make(items, true);
 }

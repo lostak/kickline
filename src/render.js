@@ -20,15 +20,19 @@ import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
+import { boardGeo, DECK as WOOD, TRUCK } from './board.js';
 import { Dark } from './blackout.js';
-import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, lampAll, withLamps, lampHalos } from './nightlight.js';
-import { WATER, setWaterField, withWater, LAP } from './water.js';
-import { Mirror } from './mirror.js';
+import { Closeup } from './closeup.js';
+import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
+import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
+import { tracePlace } from './watertrace.js';
+import { Stir, STIR, SIZE as STIR_SIZE, deepAt } from './stir.js';
+import { Mirror, nearestWater } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
-import { Weather, WET, rainMesh } from './rain.js';
+import { Weather, WET, puddleAt, rainMesh } from './rain.js';
 import { Rainbow, bowOf } from './rainbow.js';
 import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
@@ -77,11 +81,15 @@ import { lampsOfArches } from './archways.js';
 import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
 import { shareSky, filmed, HAZE } from './skyfog.js';
+import { airTexture } from './airlight.js';
+import { BOUNCE, GROUND, LAWN, ROAD, bounce } from './bounce.js';
+import { CloudMarch, VOLUME_GLSL } from './cloudmarch.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { TOPS, layTops } from './suntops.js';
 import { skyProbe, withPlain, paintedShade } from './skyprobe.js';
 import { SkyNine } from './skynine.js';
+import { MATTER, matter, ofParts } from './matter.js';
 import { Sight, makeGlare } from './glare.js';
 import { ChimneySmoke, fires } from './chimsmoke.js';
 import { Brackets, bracketGroup } from './brackets.js';
@@ -650,6 +658,9 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
     sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
     sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+#ifdef K_WATER
+      if (!kUnder(vWp))
+#endif
       { vec2 laid = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).rg; vec3 c0 = kDaylit(diffuseColor.rgb); if (laid.y > 0.004) c0 = kSummer(c0, laid.y);
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
@@ -682,7 +693,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
 // The ground between the app city's streets and houses, by its plan (lots.js): lawns, courtyards, car parks.
 function lotsMaterial(plan, relief = true) {
   const tex = new THREE.DataTexture(plan.px, plan.n, plan.n, THREE.RGBAFormat);
-  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 2; tex.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
   mat.userData.lots = tex; 
   mat.addEventListener('dispose', () => tex.dispose());
@@ -734,6 +745,8 @@ export function hemTile(pos, base, n, beside) {
 }
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
+/** The soft light from the side, rim: { color, intensity }, as three's light of two halves */
+export function sideLight(rim, light) { const to = rim.intensity * (SIDE[1] + 1) / 2, off = rim.intensity * (SIDE[1] - 1) / 2, c = rim.color; light.intensity = 1; light.color.setRGB(c.r * to, c.g * to, c.b * to); light.groundColor.setRGB(c.r * off, c.g * off, c.b * off); }
 export const FOLIAGE_TIME = { value: 0 };
 // Sky light on leaves: with reflections of the sky on, everything else gets part of its light from those instead
 export const SKY_K = { value: 1 };
@@ -958,7 +971,7 @@ export class Scene3D {
     this.weather = new Weather(); this.lampBase = 0;
     this.build();
     this.L = null;
-    this.cells = new Cells();
+    this.cells = new Cells(); this.closeup = new Closeup();
     setTimeout(warmFacade, 60);
     castAside(this.sun); this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
@@ -974,7 +987,7 @@ export class Scene3D {
   wantsPost(st, P) { return P.pass || !this.canvasAA || (!!st.mix && P.samples !== 4); }
   dress(k) {
     this.renderer.shadowMap.enabled = this.sun.castShadow = k.shadows; FACADE_LITE.value = k.lite; if (!this.sky) return;
-    this.scene.environment = k.env && this.envRT ? this.envRT.texture : null; this.hemi.visible = this.rim.visible = k.env;
+    this.scene.environment = k.env && this.envRT ? this.envRT.texture : null; this.hemi.visible = this.side.visible = k.env;
   }
   // Whatever can be changed at once is. Another kind of picture is made ready beside this one while you skate (swap.js). fresh: the place is new
   applySettings(st, fresh = false) {
@@ -1035,7 +1048,7 @@ export class Scene3D {
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.opening = true; this.signsLate = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
-    if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
+    if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1184,7 +1197,7 @@ export class Scene3D {
   setMood(m) {
     this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
-    if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);
+    if (u.cloudLit) u.cloudLit.value.setRGB(1, 1, 1);      // (as light: by night they are little brighter than the sky, like those of the real one in sun.js)
     if (m === 'day') {
       u.top.value.set(0x2f6fd6); u.mid.value.set(0x7fb0ec); u.hor.value.set(0xd9e6f2);
       u.sunDir.value.set(0.35, 0.75, -0.45).normalize(); u.cloud.value = 0.9;
@@ -1209,7 +1222,7 @@ export class Scene3D {
       // the power is off (blackout.js): a big moon and all the stars, since nothing in the city drowns them
       u.top.value.set(0x02040c); u.mid.value.set(0x060d22); u.hor.value.set(0x101a38);
       u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.16;
-      if (u.cloudLit) u.cloudLit.value.setRGB(0.3, 0.36, 0.5);
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.05, 0.062, 0.11);
       this.scene.fog.color.set(0x0c1428); this.scene.fog.near = 80; this.scene.fog.far = 520;
       this.hemi.color.set(0x52699f); this.hemi.groundColor.set(0x14141c); this.hemi.intensity = 0.72;
       this.sun.color.set(0xb4c8ff); this.sun.intensity = 1.0;
@@ -1220,7 +1233,7 @@ export class Scene3D {
       // moonlit city: cool dim key, lamps and windows doing the work
       u.top.value.set(0x03050f); u.mid.value.set(0x0b1430); u.hor.value.set(0x24305a);
       u.sunDir.value.set(-0.3, 0.55, 0.4).normalize(); u.cloud.value = 0.25;
-      if (u.cloudLit) u.cloudLit.value.setRGB(0.35, 0.4, 0.55);
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.055, 0.065, 0.115);
       this.scene.fog.color.set(0x141c36); this.scene.fog.near = 70; this.scene.fog.far = 420;
       this.hemi.color.set(0x6b7aa6); this.hemi.groundColor.set(0x2a241f); this.hemi.intensity = 0.9;
       this.sun.color.set(0xb8c8ff); this.sun.intensity = 1.1;
@@ -1230,6 +1243,7 @@ export class Scene3D {
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
+      if (u.cloudLit) u.cloudLit.value.setRGB(0.5, 0.27, 0.28);
       this.scene.fog.color.set(COLORS.fog); this.scene.fog.near = 90; this.scene.fog.far = 520;
       this.hemi.color.set(0xa7a9d2); this.hemi.groundColor.set(0x4c3a30); this.hemi.intensity = 1.15;
       this.sun.color.set(0xffc08a); this.sun.intensity = 2.6;
@@ -1293,7 +1307,7 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase; softHue(this.sky.material.uniforms.mid.value, this.rim.color);
-    const bare = !!this.pic && !this.pic.env; if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.pic && !this.pic.env; if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.side.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
       if (!(this.envRT && this.envGood)) this.paintEnvironment();
       this.scene.environment = this.envRT.texture;
@@ -1360,7 +1374,7 @@ export class Scene3D {
   // green, the parks and woods of the map (daylit.js)
   pavingTex(geo) {
     const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n * 2), n, n, THREE.RGFormat);
-    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 2; tex.needsUpdate = true;
     return { tex, R: this.world.size, n, geo };
   }
   // A few turns' work, behind the loading screen while the shaders compile (prepare); and again once the footpaths are known
@@ -1472,6 +1486,15 @@ export class Scene3D {
     if (this.farRing) this.farRing.position.y = sea - 0.6;
   }
 
+  // the waves go on while you see any water; and once the place stands, the map that its rays are followed over is drawn, a little a frame (watertrace.js; not on Low)
+  tendWater(ms = 1.5) {
+    const c = this.camera, d = c.getWorldDirection(this.waterV || (this.waterV = new THREE.Vector3())), l = Math.hypot(d.x, d.z), half = Math.atan(Math.tan(c.fov * Math.PI / 360) * Math.max(1, c.aspect)) + 0.1;
+    const far = WATER.squares ? wetAhead(WATER.squares, c.position.x, c.position.z, d.x / (l || 1), d.z / (l || 1), l > 0.5 ? Math.cos(Math.min(1.5, half / l)) : -1) : 0; if (far < 1500) WATER.sheet.tick(WATER.box.value.w, far);
+    const S = this.geoNow && this.geoNow.surround, B = this.bounced, q = this.sun, k = q.intensity * (1 - Math.min(1, this.weather ? this.weather.grey || 0 : 0)) / Math.PI; WATER.sun.value.setRGB(q.color.r * k, q.color.g * k, q.color.b * k); const h = this.hemi, m = h.intensity * 0.85 / Math.PI, a = 0.17, g = WINDOW_GLOW.value * 0.05, L = WATER.sun.value; WATER.lit.value.setRGB(h.color.r * m + L.r * a + g, h.color.g * m + L.g * a + g * 0.7, h.color.b * m + L.b * a + g * 0.35);      // (in the shade: the sky's, and what the sunny side of the street throws back)
+    if (!S || !S.water || !B || !B.done || B.of !== this.L || B.work || !this.picture.reflect) return;
+    if (this.traceOf !== S.water) { this.traceOf = S.water; const n = nearestWater(S.water.depth, 0, 0), y = n && S.water.level(n.x, n.z); this.tracing = y == null ? null : tracePlace(this.bouncePlace(), y); }
+    if (!this.tracing) return; const end = performance.now() + ms; let r; do r = this.tracing.next(); while (!r.done && performance.now() < end); if (r.done) { this.tracing = null; setTrace(r.value); }
+  }
   /** What stands round the water, for the mirror in it (mirror.js), seen from its edge nearest to the camera */
   mirrorShore() {
     const S = this.geoNow && this.geoNow.surround; if (!S || !S.water) return; const M = this.mirror || (this.mirror = new Mirror(WATER)), w = this.world, R = w.size * 0.98, now = performance.now(), c = this.camera.position;
@@ -1758,7 +1781,7 @@ export class Scene3D {
     }
     const water = gear.filter((o) => o.kind === 'tank'); gear = gear.filter((o) => o.kind !== 'tank');
     if (water.length) {
-      const c = new THREE.Color(), s = new THREE.Vector3(), M = new THREE.InstancedMesh(waterTankShape(), new THREE.MeshStandardMaterial({ roughness: 0.55 }), water.length); M.name = 'waterTanks';
+      const c = new THREE.Color(), s = new THREE.Vector3(), M = new THREE.InstancedMesh(waterTankShape(), matter('oldwood'), water.length); M.name = 'waterTanks';
       water.forEach((o, i) => { M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), s.set(o.r * 2, o.h, o.r * 2))); M.setColorAt(i, c.setRGB(...o.col)); }); M.castShadow = M.receiveShadow = true; this.L.add(M);
     }
     if (gear.length) {
@@ -1820,7 +1843,7 @@ export class Scene3D {
     if (S.trees && S.trees.length) {
       const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (tier(this.settings, 'trees') === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [] };      // (round: broad ones too far off to see more than a ball)
       for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), by = street(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(p, mix && mix.leafy, by) : 'round'; byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h, habit]); } }
-      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = new THREE.MeshStandardMaterial({ color: 0x5a4632 });
+      const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = matter('oldwood', { color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
       const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length); let ti = 0;
       if (trunk.count) this.L.add(trunk);
@@ -1952,11 +1975,43 @@ export class Scene3D {
     if (!this.shadeSun || this.shadeSun.angleTo(this.sunOffset) > 0.03) { this.shadeSun = this.sunOffset.clone(); this.shadeWork = shine(S.out, this.shadeSun); this.shadeDue = true; }
   }
   growGrass() { if (!this.grassSteps) { this.grassDue = false; this.sowGrass(); return; } if (this.grassSteps[0]()) this.grassSteps.shift(); if (this.grassSteps && !this.grassSteps.length) this.grassSteps = null; }
+  // The sun's light that bounces off streets and walls (bounce.js): worked out a little a frame once the ground has its shade, then faded in; again when the sun has moved
+  tendBounce(ms = 0) {
+    const sun = this.sunOffset, w = this.world, B = this.bounced; if (!w || !sun || this.opening || (this.townSteps && this.townSteps.length)) { sunBounce(0, 0, 0); return; }
+    if (!B || B.of !== this.L) { setBounce(null); if (B && B.air) B.air.dispose(); this.bounced = { of: this.L, sun: null, work: null, k: 0 }; return; }
+    if (!B.work && !this.shadeDue && (!this.isCity || !this._ao || !this._ao.work) && (!B.sun || B.sun.angleTo(sun) > BOUNCE.TURN)) { B.sun = sun.clone(); B.work = bounce(this.bouncePlace()); }
+    if (B.work) { const end = performance.now() + (ms || Math.max(2, this.share() * 0.5)); let r; do r = B.work.next(); while (!r.done && performance.now() < end); if (r.done) { B.work = null; B.done = true; setBounce(r.value); B.half = r.value.half; B.air = airTexture(r.value, B.air); } }
+    if (B.done) B.k = Math.min(1, B.k + 0.02); const k = B.k * this.sun.intensity * (1 - Math.min(1, this.weather ? this.weather.grey || 0 : 0)), c = this.sun.color; sunBounce(c.r * k, c.g * k, c.b * k);
+  }
+  // The light in the air (airlight.js): the sun's between the houses, most of it when it stands low, and after dark the lamps'
+  lightAir() {
+    const A = this.post.air, B = this.bounced, u = this.sky.material.uniforms, wet = this.weather ? this.weather.grey || 0 : 0; A.tex = B && B.of === this.L && B.done ? B.air : null; if (!A.tex) return; A.half = B.half;
+    const s = this.sun, high = Math.asin(Math.max(-1, Math.min(1, u.sunDir.value.y))) * 180 / Math.PI, day = LAMPS.k.value > 0 ? 0 : rayLight(high, wet) * B.k; A.k = day * s.intensity; A.color.copy(s.color);
+    const L = lampLight(); A.lamps = this.dark ? 0 : LAMPS.k.value * B.k; A.lampTex = L.tex; A.lampBox = L.box;
+  }
+  // what it needs to know of the place: the heights, the trees, the color of the ground and of the walls
+  bouncePlace() {
+    const w = this.world, geo = this.geoNow, half = w.size, list = geo ? geo.buildings : this.blocks ? this.blocks.near : [], climate = geo ? geo.climate : 'city';
+    const buildings = list.map((b) => { const c = buildingLook(b, climate).col; return { pts: b.pts, rgb: [c.r, c.g, c.b], top: b.h && !(b.h0 > 0) && b.pts.length ? (w.base ? w.base(b.pts[0].x, b.pts[0].z) : 0) + b.h : -1e9 }; }), height = geo || !this.blocks ? (x, z) => w.height(x, z) : withBuildings(w.bare || ((x, z) => w.height(x, z)), this.blocks.near);
+    let ground = () => GROUND; const lots = !geo && w.lots, n = 128, at = (v) => Math.max(0, Math.min(n - 1, Math.floor((v + half) / (2 * half) * n)));
+    if (geo && geo.imagery) try {
+      const c = document.createElement('canvas'), I = geo.imagery; c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }), P = (x, z) => { const t = I.uv(x, z); return [t[0] * I.canvas.width, (1 - t[1]) * I.canvas.height]; }, a = P(-half, -half), b = P(half, half); g.drawImage(I.canvas, a[0], a[1], b[0] - a[0], b[1] - a[1], 0, 0, n, n);
+      const px = g.getImageData(0, 0, n, n).data, light = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2), out = [0, 0, 0]; ground = (x, z) => { const k = (at(z) * n + at(x)) * 4; out[0] = light[px[k]]; out[1] = light[px[k + 1]]; out[2] = light[px[k + 2]]; return out; };
+    } catch (e) { /* a picture that may not be read: plain ground */ }
+    else { const road = new Uint8Array(n * n), s = 2 * half / n; for (const r of (geo ? geo.roads : w.roads) || []) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z), m = Math.ceil(L / s * 1.5) || 1, e = Math.max(0, Math.round(r.hw / s - 0.5)); for (let q = 0; q <= m; q++) { const u = at(a.x + (b.x - a.x) * q / m), v = at(a.z + (b.z - a.z) * q / m); for (let y = -e; y <= e; y++) for (let x = -e; x <= e; x++) if (u + x >= 0 && v + y >= 0 && u + x < n && v + y < n) road[(v + y) * n + u + x] = 1; } }
+      ground = (x, z) => { if (road[at(z) * n + at(x)]) return ROAD; if (!lots) return GROUND; const i = Math.floor((x + lots.half) / (2 * lots.half) * lots.n), j = Math.floor((z + lots.half) / (2 * lots.half) * lots.n); return i >= 0 && j >= 0 && i < lots.n && j < lots.n && lots.px[(j * lots.n + i) * 4] > 127 ? LAWN : GROUND; }; }
+    return { height, bare: geo ? (x, z) => (w.natural ? w.natural(x, z) : w.base ? w.base(x, z) : 0) : (x, z) => w.height(x, z), half, sun: this.sunOffset.clone(), trees: this.crowned || [], ground, buildings };
+  }
   // the shapes of the clouds, painted once you are in, anew in every place: a phone may have lost the picture in between (clouds.js)
   tendClouds() {
     const u = this.sky.material.uniforms, size = CLOUDS[tier(this.settings, 'clouds')] || CLOUDS.low; if (!(u.cloud.value > 0) || this.opening || (this.townSteps && this.townSteps.length)) return;
-    if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; u.uCloudsAt.value.z = 0; }
-    if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u);
+    if (this.clouds && this.clouds.target.width !== size) { this.clouds.dispose(); this.clouds = null; this.flatClouds(); }
+    if (cloudsDue(u.uCloudsAt.value, u.time.value)) (this.clouds || (this.clouds = new Clouds(size))).paint(this.renderer, u); if (!u.uCloudsAt.value.z) return;
+    // and then with a body, a few tiles a frame (not under full cloud, which has none to see)
+    if (u.cloud.value >= 2) return; const q = tier(this.settings, 'clouds'), now = performance.now(), dt = Math.min(0.1, (now - (this.marchedAt || now)) / 1000); this.marchedAt = now;
+    if (this.march && this.march.tier !== q) this.flatClouds(); (this.march || (this.march = new CloudMarch(q))).tend(this.renderer, u, dt);
+  }
+  flatClouds() { const u = this.sky.material.uniforms; u.uCloudsAt.value.z = 0; u.uVolK.value.set(0, 0); if (this.march) { this.march.dispose(); this.march = null; }
   }
   // the even part of the sky's light as nine numbers, each time its picture has been painted (skynine.js)
   tendSky() {
@@ -2011,7 +2066,7 @@ export class Scene3D {
     if (!L.length) return;
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const pole = lampGeometry(low), head = lampHead();
-    const metal = new THREE.MeshStandardMaterial({ color: 0x8d9196, metalness: 0.6, roughness: 0.45 });
+    const metal = matter('galvanized', { color: 0x8d9196 });
     const dusk = this.mood && this.mood !== 'day';
     const glass = new THREE.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.3, emissive: 0xffd9a0, emissiveIntensity: dusk ? 2.2 : 0.05 });
     this.lampGlass = glass;
@@ -2027,7 +2082,7 @@ export class Scene3D {
         H.setMatrixAt(i, m); const k = steel.indexOf(l); if (k >= 0) P.setMatrixAt(k, m);      // (a wooden pole has its own shape)
       });
       P.count = steel.length; P.computeBoundingSphere(); H.computeBoundingSphere();
-      P.castShadow = !low; P.receiveShadow = true;
+      P.castShadow = !low; P.receiveShadow = true; P.userData.close = 'lamp';
       if (steel.length) this.L.add(P); this.L.add(H);
     }
   }
@@ -2064,7 +2119,7 @@ export class Scene3D {
   setLamps(k) {
     // (opening a park at night doesn't wait for it: the pools of light come up a few frames in, with the sidewalks)
     const light = () => { if (this.lampField) { setLightField(this.lampField()); this.lampField = null; } };
-    if (k > 0 && this.lampField) { if (this.opening) (this.townSteps || (this.townSteps = [])).push(light); else light(); }
+    if (k > 0 && this.lampField) { if (this.opening || (this.townSteps && this.townSteps.length)) (this.townSteps || (this.townSteps = [])).push(light); else light(); }      // (nor does the town, still being put up: the surroundings can come in the middle of it)
     if (this.dark) return; LAMPS.k.value = this.isCity && !this.townLit ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
   }
@@ -2112,9 +2167,10 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
+    this.stirCars = cars;
     const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
     // (each kind is made when the first of them drives here)
     const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
@@ -2133,7 +2189,7 @@ export class Scene3D {
     const low = this.settings && tier(this.settings, 'street') === 'low', made = madeOnce('cars' + low, () => carGeometry(low)), g = { body: made.body.clone(), dark: made.dark.clone() };     // (a place lets go of what it drew: each has its own)
     // glossy paint: a clear coat over the colour on High, so even a black car shows the sky in it
     const paint = () => this.settings && tier(this.settings, 'street') === 'high'
-      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.28 })
+      ? new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.16 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.45, roughness: 0.35 });
     const trim = () => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.22 }), kit = (g, range) => ({ body: g.body, dark: g.dark, paint: carMaterial(paint(), range), trim: carMaterial(trim(), range, true) });
     return (this.carParts = { far: kit(g, CAR_RANGE.far), moving: kit(g, MOVING.far), near: (range) => kit(carShape(), range) });
@@ -2201,7 +2257,7 @@ export class Scene3D {
     if (sp.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', joined(sp, 3)); g.setAttribute('normal', joined(sn, 3));
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x9a958e, metalness: 0.85, roughness: 0.32 }));
+      const m = new THREE.Mesh(g, matter('track', { color: 0x9a958e }));
       m.receiveShadow = true; m.name = 'railSteel';
       this.L.add(m);
     }
@@ -2213,15 +2269,15 @@ export class Scene3D {
     if (!F) return;
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-    const put = (list, geom, mat) => {
+    const put = (close, list, geom, mat) => {
       if (!list.length) return;
       const I = new THREE.InstancedMesh(geom, mat, list.length);
       list.forEach((p, i) => { q.setFromAxisAngle(up, ((p.x * 7.3 + p.z * 3.1) % 6.28)); m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true), p.z), q, one); I.setMatrixAt(i, m); });
-      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true; I.name = 'furniture';
+      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true; I.name = 'furniture'; I.userData.close = close;
       this.L.add(I);
     };
-    put(F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
-    put(F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
+    put('hydrant', F.hydrants, hydrantGeometry(low), matter('oldpaint', { color: 0xb8231c }));
+    put('bin', F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), matter('paint', { color: 0x2f4a36 }));
   }
 
   // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
@@ -2240,7 +2296,7 @@ export class Scene3D {
     const m = new THREE.Mesh(g, withAO(lotsMaterial(ground, tier(this.settings, 'ground') !== 'low'), this.ao)); m.name = 'outerground'; m.receiveShadow = true; this.L.add(m);
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
-  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = litTrim(), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
+  buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = ofParts(litTrim()), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
@@ -2271,7 +2327,7 @@ export class Scene3D {
     const own = geo.nameplates && geo.buildings && geo.buildings.length ? geo.nameplates.posts.filter((q) => q.own) : [];
     if (!T || !(T.signals.length + T.signs.length + own.length)) return;
     const w = this.world;
-    const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f93, metalness: 0.3, roughness: 0.55 });      // (galvanized)
+    const metal = matter('galvanized', { color: 0x8a8f93 });
     const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.concat(own).map((q) => ({ ...q, h: q.top || 2.5 })));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     const P = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.08, 1, 8, 1, true).translate(0, 0.5, 0), metal, posts.length);
@@ -2280,7 +2336,7 @@ export class Scene3D {
     if (T.signals.length) {
       const N = T.signals.length;
       const arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 1).translate(0, 0, 0.5), metal, N);
-      const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 1.05, 0.28), new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.6 }), N);
+      const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 1.05, 0.28), matter('plastic', { color: 0x24282c }), N);
       const lens = new THREE.InstancedMesh(new THREE.CircleGeometry(0.11, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
       T.signals.forEach((s, i) => {
         const y = w.height(s.x, s.z, true) + 5.8;
@@ -2513,12 +2569,13 @@ export class Scene3D {
     // sky dome
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, air: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, airK: { value: 0 }, sunHue: { value: new THREE.Color(1, 0.75, 0.45) }, uClouds: { value: null }, uCloudsAt: { value: new THREE.Vector3() }, uKNoise: { value: noiseTexture() } },
+      uniforms: { top: { value: new THREE.Color(COLORS.skyTop) }, mid: { value: new THREE.Color(0x4a3a7a) }, hor: { value: new THREE.Color(COLORS.horizon) }, sunDir: { value: new THREE.Vector3(-0.8, 0.12, -0.3).normalize() }, cloud: { value: 0.35 }, time: { value: 0 }, cloudLit: { value: new THREE.Color(1, 1, 1) }, haze: { value: new THREE.Color(COLORS.fog) }, stars: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) }, moon: { value: new THREE.Vector3(0, 1, 0) }, moonPh: { value: new THREE.Vector3(0, 1, 0) }, air: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, airK: { value: 0 }, sunHue: { value: new THREE.Color(1, 0.75, 0.45) }, uClouds: { value: null }, uCloudsAt: { value: new THREE.Vector3() }, uVolA: { value: null }, uVolB: { value: null }, uVolAtA: { value: new THREE.Vector2() }, uVolAtB: { value: new THREE.Vector2() }, uVolK: { value: new THREE.Vector2() }, uKNoise: { value: noiseTexture() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z = gl_Position.w; }',
       fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform float cloud; uniform float time; uniform vec3 cloudLit; uniform vec3 haze; uniform float stars; uniform vec3 glow; uniform vec3 moon; uniform vec3 moonPh; uniform vec3 air[9]; uniform float airK; uniform vec3 sunHue; varying vec3 vP;
         ${SCATTER}
         ${NOISE2}
         ${CLOUD_GLSL}
+        ${VOLUME_GLSL}
         ${NIGHT_SKY_GLSL}
         void main(){
           float h = clamp(vP.y, 0., 1.);
@@ -2532,10 +2589,17 @@ export class Scene3D {
           if (moonPh.z > 0.0) c = kMoon(c, normalize(vP), moon, moonPh);
           if (vP.y > 0.0 && cloud > 0.0) {
             vec2 uv = vP.xz / (vP.y + 0.12) * 0.9 + time * vec2(${DRIFT.join()});
-            float from = 0.55 - min(cloud, 1.0) * 0.18, d = kClouds(uv), k = mix(smoothstep(from, 0.85, d), 0.35 + 0.65 * d, over) * smoothstep(0.0, 0.12, vP.y);
-            vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), sd * sd * sd) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
-            vec3 shade = mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d));
-            c = mix(c, shade, k * 0.85);
+            vec4 seen = vec4(0.0); float body = uVolK.x * (1.0 - over), low = smoothstep(0.0, 0.12, vP.y);
+            if (body < 1.0) {                                                                      // flat ones: until those with a body are there, and under full cloud
+              float from = 0.55 - min(cloud, 1.0) * 0.18, d = kClouds(uv), k = mix(smoothstep(from, 0.85, d), 0.35 + 0.65 * d, over);
+              vec3 lit = mix(vec3(0.82, 0.84, 0.9), vec3(1.0, 0.95, 0.88), sd * sd * sd) * cloudLit;     // cloudLit: dim, warm or cool with the real sky
+              seen = vec4(mix(lit, lit * 0.72, smoothstep(0.65, 1.0, d)), 1.0) * k * 0.85;
+            }
+            if (body > 0.0) {                                                                      // ray marched (cloudmarch.js): the sun's light in them, most of it onward, and the sky's
+              vec4 v = kVolume(uv); float on = 0.9 + 0.5 * pow(sd, 6.0) + 1.3 * pow(sd, 60.0);
+              seen = mix(seen, vec4(v.r * on * vec3(1.16, 1.08, 1.0) * cloudLit + v.g * (dot(cloudLit, vec3(0.33)) * vec3(0.3, 0.37, 0.5) + 0.22 * c), v.a), body);
+            }
+            c = c * (1.0 - seen.a * low) + seen.rgb * low;
           }
           // a lit city glows on the haze above it; and the sky meets the ground in the ground's own haze
           c += glow * exp(-h * 7.0);
@@ -2560,7 +2624,10 @@ export class Scene3D {
     const sc = this.sun.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 260;
     this.sun.shadow.bias = -0.00012; this.sun.shadow.normalBias = 0.03;
     s.add(this.sun, this.sun.target);
-    this.rim = new THREE.DirectionalLight(0x7f8cff, 0.6); this.rim.position.copy(RIM); s.add(this.rim);
+    this.rim = { color: new THREE.Color(0x7f8cff), intensity: 0.6 };
+    // the soft light from the side: as much of it as a light from there gives flat ground, half as much again toward it (skyprobe.js withPlain gives Low the same). It was a second
+    // sun, worked out in full for every pixel, mirror image and all, which was then left out
+    this.side = new THREE.HemisphereLight(0xffffff, 0x000000, 1); this.side.position.copy(RIM); s.add(this.side);
     this.skater = buildSkater();
     lampAll(this.skater.root);
     fuse(this.skater.root);
@@ -2671,7 +2738,7 @@ export class Scene3D {
     const mats = {
       concrete: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), [0.79, 0.76, 0.72]), this.ao),
       step: withAO(concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), [0.71, 0.68, 0.64]), this.ao),
-      deck: withAO(skateliteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0 })), this.ao),
+      deck: withAO(skateliteMaterial(matter('ply', { color: 0xffffff }, false)), this.ao),
     };
     // (every ledge and step of one material is one mesh: the app's city sent twenty-odd boxes one by one)
     const by = new Map(), walled = new Set(ridden(this.world).map((b) => b.of));
@@ -2690,8 +2757,8 @@ export class Scene3D {
   }
 
   buildRails() {
-    const steel = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 0.9, roughness: 0.28 });
-    const glow = new THREE.MeshStandardMaterial({ color: 0x1b1f10, emissive: COLORS.lime, emissiveIntensity: 1.3, metalness: 0.3, roughness: 0.4 });
+    const steel = matter('steel', { color: 0xdfe3ea });
+    const glow = matter('paint', { color: 0x1b1f10, emissive: COLORS.lime, emissiveIntensity: 1.3 });
     const steelG = [], glowG = [];
     for (const r of this.world.rails) {
       if (r.hidden) continue;                       // curbs: the curb itself is the visual
@@ -2872,14 +2939,14 @@ export class Scene3D {
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
     this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, nameplates: this.townNames, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
-      const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
+      const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), matter('galvanized', { color: 0x8b9299 }, false), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
       this.L.add(M);
     }
     if (this.townLit) return;                        // (its own street lamps: buildTown)
     // street lamps along the main avenues
     const lampGeo = new THREE.CylinderGeometry(0.08, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.3, 10, 8);
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22 }), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
+    const lampMat = matter('iron', { color: 0x1a1a22 }, false), headMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
     const spots = [];
     for (let k = -w.size + 20; k < w.size; k += 30) for (const c of [-78, 0, 78, 156]) { spots.push([k, c + 7]); spots.push([c + 7, k]); }
     const ok = spots.filter(([x, z]) => clear(x, z, 3));
@@ -2912,9 +2979,29 @@ export class Scene3D {
     this.blob.material.opacity = k.opacity;
   }
 
-  splash(p) { this.drops.splash(p); }
+  splash(p) { this.drops.splash(p); if (this.stir) this.stir.plunge(p.x, p.z); }
+  // Puddles and shores near you that move (stir.js): pushed by your wheels, by whoever rides with you, by feet and tires, and by the rain
+  tendStir(now) {
+    if (!this.picture.reflect && (this.stirSkip = !this.stirSkip)) return;      // (every other picture will do where the water shows no reflections: the time adds up)
+    const w = this.world, at = this.wheels, dt = Math.min(0.1, (now - (this.stirNow || now)) / 1000); this.stirNow = now; if (!w || !at || !(dt > 0)) return;
+    if (this.stirOf !== w) {
+      if (this.stir) this.stir.dispose(); this.stirOf = w; const ground = w.base ? (x, z) => w.base(x, z) : () => 0, wet = () => WET.k.value.x;
+      this.stir = new Stir((x, z) => {
+        const d = w.water ? w.water(x, z) : 0; if (d > 0) return deepAt(d, 0); const k = puddleAt(x, z, wet()); if (k <= 0.08) return 0;
+        const y = ground(x, z); return w.height(x, z) - y > 0.04 || Math.abs(ground(x + 0.5, z) - y) + Math.abs(ground(x, z + 0.5) - y) > 0.08 ? 0 : deepAt(0, k);      // (none on ledges and ramps, nor on a slope)
+      }, (x, z) => { if (w.water && w.water(x, z) > -STIR_SIZE * 0.7) return true; if (wet() < 0.3) return false; for (let i = -4; i <= 4; i += 2) for (let j = -4; j <= 4; j += 2) if (puddleAt(x + i, z + j, wet()) > 0.08) return true; return false; });
+    }
+    const s = this.stir, me = this.stirMe; if (s.near) {
+      const go = (id, x, z, yaw, up, how) => s.go(id, x, z, yaw, up, how, dt);
+      if (me) go('me', at.x, at.z, me.yaw || 0, at.y - w.height(at.x, at.z), me.walk ? STIR.FOOT : STIR.BOARD);
+      for (const g of this.stirFriends || []) { const p = g.s && g.s.pos; if (p) go('g' + g.id, p.x, p.z, g.s.yaw || 0, p.y - w.height(p.x, p.z), g.s.walk ? STIR.FOOT : STIR.BOARD); }
+      for (const [i, c] of (this.stirCars || []).entries()) go('c' + (c.id ?? i), c.x, c.z, Math.atan2(c.dx || 0, c.dz || 1), 0, c.bike || c.moped ? STIR.BIKE : STIR.CAR);
+      for (const [i, q] of (this.stirFolk || []).entries()) go('f' + (q.id ?? i), q.x, q.z, q.yaw || 0, 0, STIR.FOOT);
+    }
+    s.update(dt, at.x, at.z, WET.k.value.y);
+  }
   updateSkater(s, dt) {
-    this.wheels = s.pos;
+    this.wheels = s.pos; this.stirMe = s;
     if (this.drops.update(dt) || this.dropPts.visible) { this.dropPts.visible = this.drops.life.some((v) => v > 0); this.dropPts.geometry.attributes.position.needsUpdate = true; }
     this.skater.update(s, dt, this.world);
     this.updateBlob(s);
@@ -2942,6 +3029,7 @@ export class Scene3D {
 
   // Other skaters in a session: a rider each (in their board colour) with a floating name tag.
   updateGhosts(list, dt, world) {
+    this.stirFriends = list;
     if (!this.ghosts) this.ghosts = new Map();
     const seen = new Set();
     for (const g of list) {
@@ -3034,16 +3122,18 @@ export class Scene3D {
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     this.camera.updateMatrixWorld();      // (what is in the picture is worked out from here on)
     if (this.traffic) this.traffic.lightUp(this.camera.position, this.camera.getWorldDirection(this.lookWay || (this.lookWay = new THREE.Vector3()))); else HEADS.box.value.w = 0;
+    if (!this.opening && !(this.townSteps && this.townSteps.length)) this.closeup.watch(this.L, this.camera.position, this.dressGround || (this.dressGround = (x, z) => (this.world.base ? this.world.base(x, z) : 0)), tier(this.settings, 'street'), lampAll);
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
     this.paintShade();
+    if (this.side.visible) sideLight(this.rim, this.side);
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
-    if (WATER.box.value.z) this.mirrorShore();
-    const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths();
+    if (WATER.box.value.z) { this.mirrorShore(); this.tendWater(); }
+    const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths(); this.tendStir(now);
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;
     try {
@@ -3054,7 +3144,7 @@ export class Scene3D {
   }
   // the light the god rays are made of (rays.js): the sky's own sun, at this hour and under these clouds
   sunbeams() {
-    const u = this.sky.material.uniforms, s = this.post.sun; if (!u.sunHue) return; s.dir.copy(u.sunDir.value); s.color.copy(u.sunHue.value);
+    const u = this.sky.material.uniforms, s = this.post.sun; if (!u.sunHue) return; this.lightAir(); s.dir.copy(u.sunDir.value); s.color.copy(u.sunHue.value);
     s.k = u.airK.value > 0 ? rayLight(Math.asin(Math.max(-1, Math.min(1, s.dir.y))) * 180 / Math.PI, Math.max(0, Math.min(1, u.cloud.value - 1))) : 0;
   }
   // the same light without that pass (Low, Medium, a phone that has given it up): one soft disc with beams (glare.js)
@@ -3073,7 +3163,7 @@ export class Scene3D {
     for (const m of list) { const b = m.geometry.boundingSphere; m.visible = v >= LIT.least && b.center.distanceTo(c) < b.radius + LIT.far; }
   }
   hearths() {
-    this.tendClouds(); this.tendSky();
+    this.tendClouds(); this.tendSky(); this.tendBounce();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
     if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }
@@ -3216,26 +3306,6 @@ export function speechBubble(text, react = false) {
 }
 function disposeTag(sp) { if (sp && sp.material) { if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); } }
 
-// a popsicle deck: rounded nose and tail in plan, both ends kicked up, slight concave in the middle
-function deckGeometry() {
-  const g = new THREE.BoxGeometry(0.22, 0.022, 0.8, 4, 1, 24), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i), y = p.getY(i); const z = p.getZ(i), az = Math.abs(z);
-    if (az > 0.3) { const u = (az - 0.3) / 0.1; x *= Math.sqrt(Math.max(0, 1 - u * u * 0.85)); y += (az - 0.3) * 0.55 + u * u * 0.012; }
-    y += (Math.abs(x) / 0.11) ** 2 * 0.006 * (az < 0.3 ? 1 : 0);
-    p.setXYZ(i, x, y, z);
-  }
-  g.computeVertexNormals();
-  const top = g.groups[2], uv = g.attributes.uv;                       // the grip is one of the rider's plain colours
-  for (let i = top.start; i < top.start + top.count; i++) uv.setXY(g.index.getX(i), (TONE.ink + 0.5) / 4, 0.5);
-  return g;
-}
-const WHEEL_GEO = (() => {
-  const pts = [];
-  for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; pts.push(new THREE.Vector2(0.008 + 0.024 * Math.max(0, Math.cos(a)) ** 0.5, 0.018 * Math.sin(a))); }
-  return new THREE.LatheGeometry(pts, 14).rotateZ(Math.PI / 2);
-})();
-
 // How far a rider leans into a carve (radians, + = toward the turn centre on the +yaw side):
 // the angle that balances the turn's sideways pull (v·ω) against gravity, softened to half because
 // knees and ankles soak up the rest, and capped at 0.32 rad (18°).
@@ -3344,30 +3414,29 @@ export const WALL_TILT = 1.22;
 export function wallUp(w) { return { x: w.x * Math.sin(WALL_TILT), y: Math.cos(WALL_TILT), z: w.z * Math.sin(WALL_TILT) }; }
 
 export const HEAD_V = 7, HEAD_A = 60;                           // rad/s, rad/s²: how fast a head turns
+const HAT = { cap: 'cloth', helmet: 'hardplastic', crown: 'chrome', halo: 'plastic' };
 export function buildSkater(look = {}) {
   const root = new THREE.Group();
   const tilt = new THREE.Group(); root.add(tilt);
   const board = new THREE.Group(); tilt.add(board);
   const tones = new Tones(COLORS.skin); root.userData.tones = tones;                 // skin, hair, and the plain black and off-white
   const matte = new THREE.MeshStandardMaterial({ map: tones.tex, roughness: 0.84 });
-  matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
+  matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vMapUv.x < 0.25) roughnessFactor = SKIN;'.replace('SKIN', MATTER.skin[0].toFixed(2))).replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
-  const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, matte, deckMat, deckMat, deckMat]);
-  deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
-  const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc6, metalness: 0.8, roughness: 0.3 });
+  const deck = new THREE.Mesh(boardGeo.deck(), [deckMat, matte, deckMat]);            // (shapes: board.js)
+  deck.position.y = WOOD.Y; deck.castShadow = true; board.add(deck);
+  const metal = matter('aluminum', { color: 0xb8bcc6 });
   const wheels = [], trucks = [];
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.4 });
-  for (const z of [-0.27, 0.27]) {
-    const bp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.08), metal); bp.position.set(0, 0.079, z); board.add(bp);
-    const kp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8), metal); kp.position.set(0, 0.06, z); board.add(kp);
+  const wheelMat = matter('urethane', { color: 0xf4f1e8 });
+  for (const z of [-TRUCK.Z, TRUCK.Z]) {
+    const k = -Math.sign(z); for (const [geo, mat] of [[boardGeo.base(k), metal], [boardGeo.rubber(k), wheelMat]]) { const m = new THREE.Mesh(geo, mat); m.position.z = z; board.add(m); }
     // hanger + axle + wheels turn together about the kingpin when you carve
     const truck = new THREE.Group(); truck.position.set(0, 0, z); board.add(truck); trucks.push(truck);
-    const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 8).rotateZ(Math.PI / 2), metal); hg.position.set(0, 0.034, 0); truck.add(hg);
-    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.028, 0.035), metal); hb.position.set(0, 0.044, 0); hb.castShadow = true; truck.add(hb);
-    for (const x of [-0.09, 0.09]) {
-      const wh = new THREE.Mesh(WHEEL_GEO, wheelMat);
-      wh.position.set(x * 1.05, 0.03, 0); truck.add(wh); wheels.push(wh);
+    const hg = new THREE.Mesh(boardGeo.hanger(k), metal); hg.castShadow = true; truck.add(hg);
+    for (const s of [-1, 1]) {
+      const wh = new THREE.Mesh(boardGeo.wheel(), wheelMat);
+      wh.position.set(s * TRUCK.WHEEL, TRUCK.AXLE, 0); truck.add(wh); wheels.push(wh);
     }
   }
   // the deck's own half-turns: a varial or a 180 shove leaves it nose-for-tail, and it stays that way
@@ -3376,10 +3445,10 @@ export function buildSkater(look = {}) {
   while (board.children.length) spinG.add(board.children[0]);
   board.add(spinG);
   const body = new THREE.Group(); tilt.add(body);
-  const hoodie = new THREE.MeshStandardMaterial({ color: look.hoodie || COLORS.hoodie, roughness: 0.8 });
-  const pants = new THREE.MeshStandardMaterial({ color: COLORS.pants, roughness: 0.9 });
-  const beanie = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.8 });
-  const shoe = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
+  const hoodie = matter('cloth', { color: look.hoodie || COLORS.hoodie });
+  const pants = matter('denim', { color: COLORS.pants });
+  const beanie = matter('knit', { color: deckCol });
+  const shoe = matter('leather', { color: 0xf2f2f2 });
   // legs are hip -> thigh -> knee -> shin, posed every frame by a two-bone solve so the feet stay
   // planted on the deck (or on the ground mid-push); the shoes are separate so they sit flat
   const THIGH = 0.4, SHIN = 0.38, ANKLE = 0.045;
@@ -3883,8 +3952,8 @@ export function buildSkater(look = {}) {
     }
     void forward;
   }
-  const bottomMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5 });
-  deck.material = [deckMat, deckMat, matte, bottomMat, deckMat, deckMat];
+  const bottomMat = matter('lacquer', { color: deckCol });
+  deck.material = [deckMat, matte, bottomMat];
   // gear from progress.js: { deck, wheels, hoodie, pants, hat, shoes } each { color, glow?, pattern? }
   const paint = (m, g, glow = true) => { m.color.set(g.color); if (m.emissive) { m.emissive.set(g.color); m.emissiveIntensity = glow ? (g.glow || 0) + (m === deckMat ? 0.15 : 0) : 0; } };
   function setGear(look) {
@@ -3901,7 +3970,7 @@ export function buildSkater(look = {}) {
     if (look.hair) cut = look.hair.cut;
     if (look.hat) {
       const kind = hatOn = hatKind(look.hat); for (const k in hats) hats[k].visible = k === kind;
-      beanie.roughness = kind === 'helmet' ? 0.35 : kind === 'crown' ? 0.3 : 0.8; beanie.metalness = kind === 'crown' ? 0.7 : 0;
+      [beanie.roughness, beanie.metalness] = MATTER[HAT[kind] || 'knit'];
       const c = look.hat.color === 'deck' ? (look.deck ? look.deck.color : deckCol) : look.hat.color;
       if (c) { beanie.color.set(c); beanie.emissive.set(c); beanie.emissiveIntensity = look.hat.glow || 0; }
     }

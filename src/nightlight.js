@@ -10,6 +10,7 @@ import { withTops } from './suntops.js';
 import { HEADS, HEADS_BODY, HEADS_HEAD } from './headlights.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { ARM } from './dynamo.js';
+import { BOUNCE_GLSL, SHADY_GLSL } from './bounce.js';
 import { pointInPoly } from './geo.js';
 import { WET_HEAD, WET_BODY, wetUniforms } from './rain.js';
 
@@ -111,22 +112,39 @@ export function addLamp(f, l, block) {
 // Shared by every material (one object, so a change reaches them all): k = how lit the lamps are.
 const black = new THREE.DataTexture(new Uint8Array(4), 1, 1); black.needsUpdate = true;
 export const LAMPS = { tex: { value: black }, k: { value: 0 }, box: { value: new THREE.Vector4(1, 0, 1, 0) },   // box: half, 1/(2*half), y0, span
-  beam: { value: new THREE.Vector4(0, 0, 0, 0) }, dir: { value: new THREE.Vector2(0, 1) }, dark: { value: 0 } };   // the light on your board: where, how bright, which way; whether the power is off
+  beam: { value: new THREE.Vector4(0, 0, 0, 0) }, dir: { value: new THREE.Vector2(0, 1) }, dark: { value: 0 }, sun: { value: new THREE.Color(0, 0, 0) } };   // the light on your board: where, how bright, which way; whether the power is off
 export const LAMP_POWER = 1.0;       // light right under a lamp, in the renderer's units
 
+// By day, with no lamp lit, the same texture holds the sunlight that bounces off streets and walls (bounce.js): one of the two is up at a time
+const lampSide = { tex: black, box: new THREE.Vector4(1, 0, 0, 1) }, sunSide = { tex: null, box: new THREE.Vector4(1, 0, 0, 0) };
+const sideUp = () => { const s = sunSide.tex && !(LAMPS.k.value > 0) && !LAMPS.dark.value ? sunSide : lampSide; LAMPS.tex.value = s.tex; LAMPS.box.value.copy(s.box); return s === sunSide; };
+/** Once a frame: r, g, b: the sun's light, 0 when it doesn't shine. True while the bounced light is up */
+export function sunBounce(r, g, b) { const on = sideUp(); LAMPS.sun.value.setRGB(on ? r : 0, on ? g : 0, on ? b : 0); return on; }
+/** The lamps' own picture, whichever of the two is up */
+export const lampLight = () => lampSide;
+export function setBounce(f) {
+  const was = sunSide.tex; if (!f) { sunSide.tex = null; if (was) was.dispose(); sunBounce(0, 0, 0); return; }
+  if (was && was.image.width === f.n) { was.image.data.set(f.px); was.needsUpdate = true; } else { const t = new THREE.DataTexture(f.px, f.n, f.n, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; sunSide.tex = t; if (was) was.dispose(); }
+  sunSide.box.set(f.half, 1 / (2 * f.half), 0, 0); sideUp();
+}
 export function setLightField(f) {
-  if (LAMPS.tex.value !== black) LAMPS.tex.value.dispose();
-  if (!f) { LAMPS.tex.value = black; LAMPS.box.value.set(1, 0, 0, 1); return; }
+  if (lampSide.tex !== black) lampSide.tex.dispose();
+  if (!f) { lampSide.tex = black; lampSide.box.set(1, 0, 0, 1); sideUp(); return; }
   const t = new THREE.DataTexture(f.px, f.N, f.N, THREE.RGBAFormat);
   t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
-  LAMPS.tex.value = t; LAMPS.box.value.set(f.half, 1 / (2 * f.half), f.y0, f.span);
+  lampSide.tex = t; lampSide.box.set(f.half, 1 / (2 * f.half), f.y0, f.span); sideUp();
 }
 
 export const SHINE = 17;                    // m ahead that the light on your board reaches
 const f1 = (v) => v.toFixed(1);
-const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\nuniform vec4 uBeam;\nuniform vec2 uBeamDir;\n' + HEADS_HEAD;
+const HEAD = 'uniform sampler2D uLampTex;\nuniform float uLampK;\nuniform vec4 uLampBox;\nuniform vec4 uBeam;\nuniform vec2 uBeamDir;\nuniform vec3 uSunB;\n' + HEADS_HEAD;
 const BODY = (wet) => `#include <lights_fragment_end>
-if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
+#if defined( USE_SHADOWMAP ) || ! defined( KGROUND )
+${SHADY_GLSL}
+#else
+const float kShady = 0.0;      // (level ground gets the least of it: Low goes without)
+#endif
+if (uLampK > 0.0 || kShady > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
   vec3 kLw = cameraPosition - vViewPosition * mat3(viewMatrix);            // where this pixel is in the world
   vec3 kLm = normal * mat3(viewMatrix); float kLn = kLm.y;                                // faces up, sideways or down
   if (uLampK > 0.0) {
@@ -142,6 +160,8 @@ if (uLampK > 0.0${wet ? ' || uWet.x > 0.0' : ''}) {
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.9, 0.68) * (uBeam.w * smoothstep(-1.4, 0.8, kBa) * (1.0 - smoothstep(kBw * 0.35, kBw, kBs)) * (1.0 - smoothstep(${f1(SHINE * 0.35)}, ${f1(SHINE)}, kBa)) / (1.0 + 0.012 * kBa * kBa) * (1.0 - smoothstep(0.8, 3.2, kBd.y)) * (kLn > 0.0 ? 1.0 : 0.6));
     }
     ${HEADS_BODY}
+  } else if (kShady > 0.0) {
+    ${BOUNCE_GLSL}
   }
   ${wet ? WET_BODY : ''}
 }`;
@@ -153,9 +173,9 @@ export function withLamps(mat) {
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r); withTops(sh);
-    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
+    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uSunB = LAMPS.sun; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
     const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
-    sh.fragmentShader = HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
+    sh.fragmentShader = (sh.fragmentShader.includes('uKAO') ? '#define KGROUND\n' : '') + HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
   };
   mat.customProgramCacheKey = () => (own ? 'lamps|' + own.call(mat) : sig);
   return mat;

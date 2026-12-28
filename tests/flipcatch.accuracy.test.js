@@ -2,6 +2,7 @@
 // finishes in the air, not when it's landed a little early, not on a half-turn (varial) trick.
 // Bradley, Dec 20 2026: "On hospital flips the guy lands on the board upside down and then the board
 // just flips in a snapping motion". Measured on the real skater model (render.js buildSkater).
+import { boardGeo } from '../src/board.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
@@ -12,7 +13,7 @@ import { createSkater } from '../src/physics.js';
 
 const w = createWorld(), DT = 1 / 60;
 const ALL = [...Object.values(FLIPS), ...Object.values(FLIPS_DIAG)].flatMap((g) => Object.values(g));
-const deckOf = (sk) => { let d = null; sk.parts.board.traverse((m) => { if (!d && m.geometry && m.geometry.type === 'BoxGeometry' && m.position.y === 0.1) d = m; }); return d; };
+const deckOf = (sk) => { let d = null; sk.parts.board.traverse((m) => { if (!d && m.geometry === boardGeo.deck()) d = m; }); return d; };
 const quat = (o) => o.getWorldQuaternion(new THREE.Quaternion());
 const upOf = (q) => new THREE.Vector3(0, 1, 0).applyQuaternion(q);
 

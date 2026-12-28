@@ -52,7 +52,7 @@ test('the sky it looks at is the one that is drawn', () => {
 
 test('Low uses it in place of the picture, and only then', () => {
   const r = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
-  assert.match(r, /if \(!bare && this\.bareLight\) this\.probe\.sh\.zero\(\); this\.bareLight = bare; this\.hemi\.visible = this\.rim\.visible = !bare; if \(bare\) \{ this\.scene\.environment = null; this\.skyLight\(\); return; \}/);
+  assert.match(r, /if \(!bare && this\.bareLight\) this\.probe\.sh\.zero\(\); this\.bareLight = bare; this\.hemi\.visible = this\.side\.visible = !bare; if \(bare\) \{ this\.scene\.environment = null; this\.skyLight\(\); return; \}/);
 });
 
 test('the soft light from the side is in the same sum: as much on flat ground, more toward it, less away from it', () => {

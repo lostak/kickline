@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { waterFromTiles, waterField, waterBase, floodWorld, inWater, wavePatch, withWater, KINDS, SHORE, LAP, HARBOUR_PIERS } from '../src/water.js';
+import { waterFromTiles, waterField, waterBase, floodWorld, inWater, withWater, KINDS, SHORE, LAP, HARBOUR_PIERS } from '../src/water.js';
 import { makeFrame, lonToPx, latToPx, pxToLon, pxToLat } from '../src/geo.js';
 import { placeWater } from '../src/place.js';
 import { World } from '../src/world.js';
@@ -87,12 +87,6 @@ test('placeWater keeps the park, its buildings and the streets out of the water,
   const w = placeWater(lvl, tiles, { R: 800, radius: 260 });
   for (const [x, z2] of [[0, 0], [19, 14], [50, 50], [100, -40], [0, -35]]) assert.ok(w.depth(x, z2) < 0, `dry at ${x},${z2}`);
   assert.equal(placeWater(lvl, [], { R: 800, radius: 260 }), null);
-});
-
-test('the ripple tile repeats without a seam and has no slope on average', () => {
-  const { px, N } = wavePatch(64); let sx = 0, step = 0, wrap = 0;
-  for (let j = 0; j < N; j++) { for (let i = 0; i < N; i++) { sx += px[(j * N + i) * 4]; if (i) step = Math.max(step, Math.abs(px[(j * N + i) * 4 + 2] - px[(j * N + i - 1) * 4 + 2])); } wrap = Math.max(wrap, Math.abs(px[j * N * 4 + 2] - px[(j * N + N - 1) * 4 + 2])); }
-  near(sx / (N * N), 127.5, 1.5); assert.ok(wrap <= step + 1, `seam ${wrap} vs neighbours ${step}`);
 });
 
 test('the water reaches the shader in every place it has to, on a plain and a photo ground', () => {

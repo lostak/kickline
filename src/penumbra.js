@@ -91,6 +91,21 @@ export function facing(chunk) {
   return `#ifndef K_BACK\n#ifdef USE_CLEARCOAT\n#define K_BACK - 1.1\n#else\n#define K_BACK 0.0\n#endif\n#endif\n` + chunk.slice(0, j) + '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > K_BACK )' + chunk.slice(j + ask.length);
 }
 THREE.ShaderChunk.lights_fragment_begin = facing(THREE.ShaderChunk.lights_fragment_begin);
+/** Nor is its glint worked out where none of its light arrives, in the shade and on the side turned away: the sum would be nothing, whatever its parts. (Lacquer has a second surface, turned its own way) */
+export function unlit(chunk) {
+  const i = chunk.indexOf('void RE_Direct_Physical('), at = 'vec3 irradiance = dotNL * directLight.color;', j = chunk.indexOf(at, i); if (i < 0 || j < 0) throw new Error('three\'s lights have changed');
+  return chunk.slice(0, j + at.length) + '\n#ifndef USE_CLEARCOAT\n\tif ( irradiance.r + irradiance.g + irradiance.b <= 0.0 ) return;\n#endif' + chunk.slice(j + at.length);
+}
+/** How much a rough surface mirrors at each angle, x (times its own shine) and y (added to it): three reads that from a table for every pixel. From MATT on a short sum says the same: brick, paint and stone come out within 0.005 at the worst grazing angle, 0.001 elsewhere */
+export const MATT = 0.6, MATT_FIT = [-2.8549, 1.4364, -0.9815, -0.1776, -0.9361, 1.5756, -4.4592, 0.6199, -1.1143, 0.5328];
+export const mattShine = (r, v, p = MATT_FIT) => [p[1] + r * (p[2] + p[3] * r) + (p[4] + p[5] * r) * Math.exp(p[0] * v), (p[7] + r * (p[8] + p[9] * r)) * Math.exp(p[6] * v)];
+export function noTable(chunk) {
+  const at = 'material.dfg = texture2D( dfgLUT, vec2( material.roughness, dotNVms ) ).rg;', i = chunk.indexOf(at); if (i < 0) throw new Error('three\'s lights have changed'); const p = MATT_FIT.map((v) => v.toFixed(4));
+  return chunk.slice(0, i) + `if ( material.roughness >= ${MATT.toFixed(2)} ) { float kR = material.roughness; vec2 kE = exp( vec2( ${p[0]}, ${p[6]} ) * dotNVms ); material.dfg = vec2( ${p[1]} + kR * ( ${p[2]} + ${p[3]} * kR ) + ( ${p[4]} + ${p[5]} * kR ) * kE.x, ( ${p[7]} + kR * ( ${p[8]} + ${p[9]} * kR ) ) * kE.y ); }
+	else material.dfg = textureLod( dfgLUT, vec2( material.roughness, dotNVms ), 0.0 ).rg;` + chunk.slice(i + at.length);
+}
+THREE.ShaderChunk.lights_fragment_begin = noTable(THREE.ShaderChunk.lights_fragment_begin);
+THREE.ShaderChunk.lights_physical_pars_fragment = unlit(THREE.ShaderChunk.lights_physical_pars_fragment);
 /** For what is too fine to show a shadow's soft edge (blades of grass, leaves): one look at the map for each pixel, somewhere in the disc three would look at five spots of. Into its fragment shader */
 export const oneLook = (chunk) => {
   const i = chunk.indexOf('if ( frustumTest ) {', chunk.indexOf('float getShadow( sampler2DShadow')), a = chunk.indexOf('shadow = (', i), b = chunk.indexOf(') * 0.2;', a); if (i < 0 || a < 0 || b < 0) throw new Error('three\'s shadows have changed');

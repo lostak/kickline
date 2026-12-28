@@ -28,6 +28,11 @@ export function portalHtml(html, portal = 'crazygames') {
 // Comments and the blanks lines start with (a fifth of the game's code) stay here: the player's download has no use for them
 export { bare };
 
+// Notes on the map's things that the game never reads: whose survey, addresses, the name in other languages, encyclopedias, web pages. A tenth of a park's file.
+export const UNREAD = /^(?:source|addr|contact|website|phone|email|panoramax|mapillary|check_date|survey|wikimedia_commons|created_by|note|fixme|start_date|architect|disused|abandoned|ref|name:etymology|was|old_name|alt_name|official_name)(?::|$)|(?:^|:)(?:wikidata|wikipedia)$|^name:(?!latin$|en$)/;
+/** A baked park without them (src/baked.js: [kind, id, tags, points]). The park itself keeps all it says: its features are read from its own words */
+export function slimPlace(d) { return { ...d, around: d.around.map((e) => e.map((q) => (q && typeof q === 'object' && !Array.isArray(q) && !q.sport && !q.leisure ? Object.fromEntries(Object.entries(q).filter(([k]) => !UNREAD.test(k))) : q))) }; }
+
 // The portal build: the same ES modules GitHub Pages serves (relative paths throughout), the vendored
 // libraries the game uses (three, supabase, fonts, the globe's MapLibre), and the featured parks'
 // baked map data (data/places) plus their baked photos (data/imagery) when there are any. No service
@@ -40,6 +45,7 @@ export function buildPortal(out = join(ROOT, 'dist-portal'), { portal = 'crazyga
   mkdirSync(join(out, 'vendor'), { recursive: true });
   for (const f of ['three.module.min.js', 'supabase.js', 'supabase.LICENSE', 'fonts', 'maplibre-gl.js', 'maplibre-gl.css', 'maplibre-LICENSE.txt']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
   for (const d of ['places', 'imagery']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });
+  for (const f of existsSync(join(out, 'data/places')) ? listFiles(join(out, 'data/places')) : []) { const p = join(out, 'data/places', f.path); writeFileSync(p, JSON.stringify(slimPlace(JSON.parse(readFileSync(p, 'utf8'))))); }
   mkdirSync(join(out, 'data'), { recursive: true });
   writeFileSync(join(out, 'data', 'parks.json'), '[]'); writeFileSync(join(out, 'data', 'cities.json'), '[]');
   let commit = 'dev'; try { commit = execSync('git rev-parse --short HEAD', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* not a checkout */ }

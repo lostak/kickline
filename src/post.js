@@ -3,6 +3,7 @@
 // into an HDR target, bright parts are blurred at a quarter and a sixteenth of the resolution, and one composite
 // pass adds them back before tone mapping. Off on Medium and Low, where it would cost frames.
 import * as THREE from '../vendor/three.module.min.js';
+import { NOTHING } from './airlight.js';
 import { RAYS, RAY_FRAG, rayStrength } from './rays.js';
 import { SPECK_GLSL } from './speck.js';
 
@@ -48,12 +49,12 @@ export function canPack(renderer) {
 }
 const PACKED = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' }, FULL = { format: THREE.RGBAFormat, type: THREE.HalfFloatType, internalFormat: null };
 
-const COMPOSITE = `uniform sampler2D tex; uniform sampler2D b1; uniform sampler2D b2; uniform float strength; uniform float sat; uniform float vig; uniform vec3 gain; uniform sampler2D rays; uniform vec3 rayCol;
+const COMPOSITE = `uniform sampler2D tex; uniform sampler2D b1; uniform sampler2D b2; uniform float strength; uniform float sat; uniform float vig; uniform vec3 gain; uniform sampler2D rays; uniform vec3 rayCol; uniform vec3 airCol; uniform float airLamps;
 varying vec2 vUv;
 ${SCENE_AT}
 void main() {
   vec3 c = sceneAt(vUv) * gain; if (strength > 0.0) c += (texture2D(b1, vUv).rgb * 0.6 + texture2D(b2, vUv).rgb * 0.8) * strength;
-  if (rayCol.r > 0.0) c += texture2D(rays, vUv).r * rayCol;      // god rays (rays.js)
+  if (airLamps > 0.0) c += texture2D(rays, vUv).rgb; else if (rayCol.r + airCol.r > 0.0) { vec2 s = texture2D(rays, vUv).rg; c += s.r * rayCol + s.g * airCol; }      // god rays (rays.js) and the light in the air (airlight.js)
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, sat), 0.0);
   vec2 d = vUv - 0.5; c *= 1.0 - vig * smoothstep(0.35, 0.85, length(d * vec2(1.15, 1.0)));
   gl_FragColor = vec4(c, 1.0);
@@ -94,10 +95,11 @@ export class Post {
     const mk = (fs, u, tm = false) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped: tm });
     this.bright = mk(BRIGHT, { tex: { value: null }, th: { value: 1.6 } });
     this.blur = mk(BLUR, { tex: { value: null }, dir: { value: new THREE.Vector2() }, far: { value: new THREE.Vector2() }, w: { value: new THREE.Vector3() } });
-    this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 }, res: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, rays: { value: null }, rayCol: { value: new THREE.Vector3() } }, true);
-    this.ray = mk(RAY_FRAG, { tex: { value: null }, sun: { value: new THREE.Vector2() }, aspect: { value: 1 } }); this.s1 = new THREE.WebGLRenderTarget(1, 1, opt);
+    this.comp = mk(COMPOSITE, { tex: { value: null }, b1: { value: null }, b2: { value: null }, strength: { value: 0.35 }, sat: { value: 1.08 }, vig: { value: 0.22 }, res: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, rays: { value: null }, rayCol: { value: new THREE.Vector3() }, airCol: { value: new THREE.Vector3() }, airLamps: { value: 0 } }, true);
+    this.ray = mk(RAY_FRAG, { tex: { value: null }, sun: { value: new THREE.Vector2() }, aspect: { value: 1 }, on: { value: 1 }, uAirTex: { value: NOTHING }, uAirLamps: { value: NOTHING }, uAirBox: { value: new THREE.Vector4(1, 0, 0, 0) }, uAirLampBox: { value: new THREE.Vector4(1, 0, 0, 0) }, uAirK: { value: new THREE.Vector3() }, uAirSun: { value: new THREE.Vector3(0, 1, 0) }, uAirEye: { value: new THREE.Vector3() }, uAirAhead: { value: new THREE.Vector3() }, uAirView: { value: new THREE.Matrix4() } }); this.s1 = new THREE.WebGLRenderTarget(1, 1, opt); this.s8 = new THREE.WebGLRenderTarget(1, 1, opt); this.c8 = new THREE.WebGLRenderTarget(1, 1, opt);
     // what the rays come from, told by render.js: which way, how strong, what color
     this.sun = { dir: new THREE.Vector3(0, 1, 0), k: 0, color: new THREE.Color(1, 1, 1) }; this.rays = true; this.v = new THREE.Vector3();
+    this.air = { tex: null, half: 1, k: 0, color: new THREE.Color(1, 1, 1), lamps: 0, lampTex: null, lampBox: null };      // the light in the air: what it goes by, how strong the sun's is and in what color, and the lamps' (render.js lightAir)
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.bright);
     this.quad.frustumCulled = false;
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
@@ -135,7 +137,7 @@ export class Post {
     if (w !== this.w || h !== this.h) {
       this.w = w; this.h = h; this.main.setSize(w, h);
       const w4 = Math.max(1, w >> 2), h4 = Math.max(1, h >> 2), w16 = Math.max(1, w >> 4), h16 = Math.max(1, h >> 4);
-      this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w16, h16); this.c2.setSize(w16, h16); this.s1.setSize(w4, h4);
+      this.a1.setSize(w4, h4); this.c1.setSize(w4, h4); this.a2.setSize(w16, h16); this.c2.setSize(w16, h16); this.s1.setSize(w4, h4); this.s8.setSize(Math.max(1, w >> 3), Math.max(1, h >> 3)); this.c8.setSize(Math.max(1, w >> 3), Math.max(1, h >> 3));
     }
     r.setRenderTarget(this.main); r.render(scene, camera);
     if (this.bloom) this.glow();
@@ -147,9 +149,13 @@ export class Post {
   stream(camera, aspect) {
     const s = this.sun, u = this.comp.uniforms, p = this.v; let k = 0;
     if (this.rays && s.k > 0) { const e = camera.matrixWorld.elements, ahead = -(e[8] * s.dir.x + e[9] * s.dir.y + e[10] * s.dir.z); if (ahead > 0) { p.copy(s.dir).multiplyScalar(1000).add(camera.position).project(camera); p.x = p.x / 2 + 0.5; p.y = p.y / 2 + 0.5; k = rayStrength(p.x, p.y, ahead, s.k); } }
-    this.rayNow = k; if (k < 0.01) { u.rayCol.value.set(0, 0, 0); u.rays.value = null; return; }
-    this.ray.uniforms.tex.value = this.main.texture; this.ray.uniforms.sun.value.set(p.x, p.y); this.ray.uniforms.aspect.value = aspect; this.pass(this.ray, this.s1); this.spread(this.s1, this.c1, 1, 0); this.spread(this.c1, this.s1, 0, 1);
-    u.rays.value = this.s1.texture; u.rayCol.value.set(s.color.r, s.color.g, s.color.b).multiplyScalar(k * RAYS.GAIN);
+    this.rayNow = k; const A = this.air, day = this.rays && A.tex && !(A.lamps > 0) ? A.k : 0, night = this.rays && A.tex && A.lampTex ? A.lamps : 0; if (night > 0) k = 0; u.airLamps.value = night > 0 ? 1 : 0; if (k < 0.01) { k = 0; u.rayCol.value.set(0, 0, 0); } if (!(day > 0)) u.airCol.value.set(0, 0, 0);
+    if (!k && !(day > 0) && !(night > 0)) { u.rays.value = null; return; }
+    const q = this.ray.uniforms; q.on.value = k > 0 ? 1 : 0; q.uAirK.value.set(day > 0 ? 1 : 0, night, day > 0 || night > 0 ? 1 : 0);
+    if (q.uAirK.value.z) { q.uAirTex.value = A.tex; q.uAirBox.value.set(A.half, 0.5 / A.half, 0, 0); q.uAirSun.value.copy(s.dir); q.uAirEye.value.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(q.uAirAhead.value); q.uAirView.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse); if (night > 0) { q.uAirLamps.value = A.lampTex; q.uAirLampBox.value.copy(A.lampBox); } }
+    this.ray.uniforms.tex.value = this.main.texture; this.ray.uniforms.sun.value.set(p.x, p.y); this.ray.uniforms.aspect.value = aspect; // (the air alone is soft: an eighth of the size will do, a quarter of the work)
+    const to = k ? this.s1 : this.s8, by = k ? this.c1 : this.c8; this.pass(this.ray, to); this.spread(to, by, 1, 0); this.spread(by, to, 0, 1);
+    u.rays.value = to.texture; if (k) u.rayCol.value.set(s.color.r, s.color.g, s.color.b).multiplyScalar(k * RAYS.GAIN); if (day > 0) u.airCol.value.set(A.color.r, A.color.g, A.color.b).multiplyScalar(day);
   }
   spread(from, to, x, y, w = NINE.w) {
     const u = this.blur.uniforms, px = x / from.width, py = y / from.height, box = w === FOUR; u.tex.value = from.texture; u.w.value.set(...w);
@@ -162,5 +168,5 @@ export class Post {
     this.spread(this.a1, this.a2, 1, 1, FOUR);
     this.spread(this.a2, this.c2, 1, 0); this.spread(this.c2, this.a2, 0, 1);
   }
-  dispose() { for (const t of [this.main, this.a1, this.c1, this.a2, this.c2, this.s1]) t.dispose(); for (const m of [this.bright, this.blur, this.ray, this.comp]) m.dispose(); this.quad.geometry.dispose(); }
+  dispose() { for (const t of [this.main, this.a1, this.c1, this.a2, this.c2, this.s1, this.s8, this.c8]) t.dispose(); for (const m of [this.bright, this.blur, this.ray, this.comp]) m.dispose(); this.quad.geometry.dispose(); }
 }
