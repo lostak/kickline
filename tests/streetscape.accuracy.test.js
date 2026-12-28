@@ -384,7 +384,7 @@ test('a parked car stands on the street it is parked on: all four wheels down on
   }
   // and that is how the game draws it
   const c = { x: 4, z: 5, dx: 1, dz: 0, wid: 1.8, h: 1.5, len: 4.6, colour: '#fff' }, ctx = { world: { size: 200, height: (x) => 0.25 * x }, settings: { quality: 'low' }, carKit: Scene3D.prototype.carKit, L: { kids: [], add(...o) { this.kids.push(...o); } } }; Scene3D.prototype.buildCars.call(ctx, { cars: [c] });
-  const M = ctx.L.kids[0].instanceMatrix.array; assert.ok(Math.abs(M[13] - 1) < 1e-6); assert.ok(Math.abs(M[9] / M[8] - 0.25) < 1e-6, 'nose up the hill'); assert.ok(Math.abs(Math.hypot(M[8], M[9], M[10]) - 4.6) < 1e-5 && Math.abs(Math.hypot(M[0], M[1], M[2]) - 1.8) < 1e-5);
+  const M = ctx.L.kids[0].instanceMatrix.array; assert.ok(Math.abs(M[13] - 1.06) < 1e-6, "on the street as it is drawn, 6 cm over the land"); assert.ok(Math.abs(M[9] / M[8] - 0.25) < 1e-6, 'nose up the hill'); assert.ok(Math.abs(Math.hypot(M[8], M[9], M[10]) - 4.6) < 1e-5 && Math.abs(Math.hypot(M[0], M[1], M[2]) - 1.8) < 1e-5);
 });
 
 test('where streets of two halves cross, the crosswalks go round the crossing and none lies in its middle; nobody parks along the strip', () => {

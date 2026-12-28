@@ -26,6 +26,13 @@ try {
   const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load/.test(m.text())) errors.push(m.text().slice(0, 500)); });
   const open = async () => { await p.waitForFunction(() => window.__kickline && __kickline.g.view === 'play' && __kickline.scene.builtWith && !(__kickline.scene.townSteps || []).length, null, { timeout: 120000 }); }, settings = () => p.evaluate(() => { document.getElementById('mSet').click(); });
   await p.goto(origin + '/index.html#harbor-plaza'); await open();
+  // the clouds' shadows are worked out in plain numbers (cloudshade.js): the same clouds as the ones the graphics chip has painted, and the sun is down to what gets through
+  const clouds = await p.evaluate(async () => {
+    const M = await import('/src/cloudshade.js'), B = await import('/src/clouds.js'), sc = __kickline.scene, u = sc.sky.material.uniforms; for (let i = 0; i < 300 && !u.uCloudsAt.value.z; i++) await new Promise((r) => setTimeout(r, 200));
+    const T = sc.clouds && sc.clouds.target; if (!T) return null; const n = T.width, b = new Uint8Array(4); let most = 0; for (let i = 0; i < 40; i++) { const x = (i * 37 + 11) % n, y = (i * 91 + 5) % n, at = (v, k) => (k ? u.uCloudsAt.value.y : u.uCloudsAt.value.x) + ((v + 0.5) / n * 2 - 1) * B.HALF; sc.renderer.readRenderTargetPixels(T, x, y, 1, 1, b); most = Math.max(most, Math.abs(b[0] / 255 - M.cover(at(x, 0), at(y, 1), 5))); }
+    return { most, share: sc.sun.intensity / sc.sunFull, start: sc.cloudShade.over(0, 0) };
+  });
+  assert.ok(clouds && clouds.most < 0.012, `the clouds' shadows are those of other clouds: ${JSON.stringify(clouds)}`); assert.ok(clouds.share > 0.99, `a ride begins in the sun: ${JSON.stringify(clouds)}`);
   const now = () => p.evaluate(() => { const c = __kickline.scene, P = c.picture; return { P, ratio: +c.renderer.getPixelRatio().toFixed(3), shadows: c.renderer.shadowMap.enabled, map: c.sun.shadow.mapSize.x, soft: c.sun.shadow.radius < 0, sky: !!c.scene.environment, post: c.post ? { glow: c.post.bloom, color: c.post.grade, rays: c.post.rays, samples: c.post.main.samples } : null, light: +(c.renderer.toneMappingExposure / c.light).toFixed(3) }; });
   const AT_ONCE = 12, spread = [];
   const settled = () => p.waitForFunction(() => !__kickline.scene.swap, null, { timeout: 120000 }), fresh = () => p.evaluate(() => { Object.assign(__links, { now: 0, most: 0, all: 0, frames: 0 }); });

@@ -7,7 +7,8 @@
 // are one draw. Unit size like the plain car: 1 wide, 1 high, 1 long, facing +z.
 import { PLATE_SIZE } from './plates.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { FROM } from './carkinds.js';
+import { FROM, kindOf } from './carkinds.js';
+import { WHEELS, placeWheels, wheelShape } from './carwheel.js';
 import { skyUniforms } from './skyfog.js';
 import { MATTER, WEAR, matter } from './matter.js';
 
@@ -332,9 +333,9 @@ export function carMaterial(mat, range, trim = false) {
 export const nearCars = (cars, x, z, reach, max = MAX) => { const out = []; for (const o of cars) { const d = Math.hypot(o.x - x, o.z - z); if (d < reach) out.push({ o, d }); } return out.sort((a, b) => a.d - b.d).slice(0, max + 1); };
 export class NearCars {
   // cars: [{ x, z, m: its matrix, colour }]; paint, trim: carMaterial's, for the near range
-  constructor(level, { body, dark, paint, trim }, cars, reach, few = null) {
-    this.cars = cars; this.reach = reach; this.few = few; this.at = null; const set = (g, mat) => { const o = new THREE.InstancedMesh(g, mat, MAX); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'nearCars'; o.userData.live = true; level.add(o); return o; };
-    this.body = set(body, paint); this.dark = set(dark, trim); this.body.setColorAt(0, new THREE.Color()); this.c = new THREE.Color();
+  constructor(level, { body, dark, paint, trim }, cars, reach, few = null, wheels = 0) {
+    this.cars = cars; this.reach = reach; this.few = few; this.at = null; const set = (g, mat, max = MAX) => { const o = new THREE.InstancedMesh(g, mat, max); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true; o.name = 'nearCars'; o.userData.live = true; level.add(o); return o; };
+    this.body = set(body, paint); this.dark = set(dark, trim); this.wheels = wheels ? set(wheelShape(), trim, wheels * 4) : null; this.body.setColorAt(0, new THREE.Color()); this.c = new THREE.Color(); this.size = new THREE.Vector3();
   }
   update(cam) {
     const p = cam.position; if (this.at && Math.hypot(p.x - this.at.x, p.z - this.at.z) < REPICK) return false; this.at = { x: p.x, z: p.z };
@@ -342,6 +343,12 @@ export class NearCars {
     const list = got.filter((o, i) => i < MAX && o.d < reach + REPICK), at = got.length > MAX ? Math.min(reach, got[MAX].d - REPICK) : reach;
     handOver(RANGE, at);
     list.forEach(({ o }, i) => { this.body.setMatrixAt(i, o.m); this.dark.setMatrixAt(i, o.m); this.body.setColorAt(i, this.c.setStyle(o.colour)); });
-    for (const o of [this.body, this.dark]) { o.count = list.length; o.visible = !!list.length; o.instanceMatrix.needsUpdate = true; } this.body.instanceColor.needsUpdate = true; return true;
+    for (const o of [this.body, this.dark]) { o.count = list.length; o.visible = !!list.length; o.instanceMatrix.needsUpdate = true; } this.body.instanceColor.needsUpdate = true;
+    // the few right beside you: every part of their wheels (carwheel.js)
+    const W = this.wheels; if (W) {
+      let n = 0; for (const { o, d } of list) { if (d >= Math.min(at, WHEELS.REACH) || n >= W.instanceMatrix.count) break; const v = this.size.setFromMatrixScale(o.m), K = SHAPE[kindOf({ h: v.y, wid: v.x })] || SHAPE.sedan; n = placeWheels(W.instanceMatrix.array, n, o.m, K, WHEEL.z, WID, LEN); }
+      W.count = n; W.visible = n > 0; W.instanceMatrix.needsUpdate = true;
+    }
+    return true;
   }
 }
