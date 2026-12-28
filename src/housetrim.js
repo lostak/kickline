@@ -1,7 +1,7 @@
 // What finishes a house with a pitched roof: painted boards up the gables, gutters along the eaves and the pipes down from
 // them, boards on the corners of wooden walls, and here and there a dormer with a window looking out of the slope. Plain
 // numbers into the trim (trim.js), from the roof as pitchedRoof made it; tests/housetrim.accuracy.test.js.
-import { quad } from './trim.js';
+import { quad, block } from './trim.js';
 import { MAT, pick } from './facade.js';
 
 export const HOUSE = {
@@ -12,19 +12,21 @@ export const HOUSE = {
   attic: { window: 0.42, vent: 0.78, clear: 0.16 },   // of the gables with room for it, how many have a little window up there, and with those a louvered vent; the rest a round window. m of wall left under the boards
   dormer: { half: 0.72, wall: 1.2, peak: 0.5, back: 0.5, out: 0.12, every: 5.2, share: 0.42, both: 0.25, least: 6.2 },       // m: half as wide, its wall and its gable, how far behind the wall under it, its own eaves; one for so many m; of the houses that could, how many do, and on both sides; m of roof, at least
 };
-const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick', 'dutch', 'london', 'nordic']), NO_GUTTER = new Set(['dry', 'med', 'luso', 'bayarea', 'africa', 'isles']);
+const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick', 'dutch', 'london', 'nordic']), NO_GUTTER = new Set(['dry', 'med', 'luso', 'bayarea', 'africa', 'isles', 'bali']);
+const CROWN = [[0.2, 0.12], [0.13, 0.1], [0.17, 0.09], [0.09, 0.16], [0.04, 0.14]];      // m: half as wide, high
 const inRing = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const arr = (p) => [p.x, p.y, p.z];
 
 /** The paint on a house's boards (linear): mostly off-white, on pale walls now and then dark or the wall's own colour turned down */
 export function boardCol(look, id, climate = 'mixed') {
-  const t = pick(id, 40), c = look.col, l = 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; if (climate === 'med' || climate === 'luso' || climate === 'dry') return [0.26, 0.17, 0.11];
-  if ((climate === 'euro' || climate === 'paris' || climate === 'isles') && t < 0.5) return [0.2, 0.13, 0.09]; if (climate === 'nordic') return l > 0.6 && t < 0.3 ? [0.16, 0.18, 0.17] : [0.76, 0.75, 0.71]; if (l > 0.42) return t < 0.3 ? [0.07, 0.085, 0.1] : t < 0.55 ? [c.r * 0.45, c.g * 0.45, c.b * 0.45] : [0.74, 0.72, 0.67]; return t < 0.12 ? [0.1, 0.1, 0.1] : [0.68, 0.66, 0.6];
+  const t = pick(id, 40), c = look.col, l = 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; if (climate === 'japan') return t < 0.45 ? [0.09, 0.075, 0.065] : t < 0.8 ? [0.6, 0.59, 0.55] : [0.2, 0.17, 0.14]; if (climate === 'med' || climate === 'luso' || climate === 'dry') return [0.26, 0.17, 0.11];
+  if ((climate === 'euro' || climate === 'paris' || climate === 'isles' || climate === 'bali') && t < (climate === 'bali' ? 0.85 : 0.5)) return [0.2, 0.13, 0.09]; if (climate === 'nordic') return l > 0.6 && t < 0.3 ? [0.16, 0.18, 0.17] : [0.76, 0.75, 0.71]; if (l > 0.42) return t < 0.3 ? [0.07, 0.085, 0.1] : t < 0.55 ? [c.r * 0.45, c.g * 0.45, c.b * 0.45] : [0.74, 0.72, 0.67]; return t < 0.12 ? [0.1, 0.1, 0.1] : [0.68, 0.66, 0.6];
 }
 
 /** The slopes of a pitchedRoof: [{ A, B, rA, rB, gA, gB }], A to B its eave, rA and rB above them; gA, gB: that end is a gable (its index) or -1 */
 export function slopesOf(slope) {
   const out = [], ridge = (p) => slope.gables.findIndex((g) => Math.hypot(g.apex.x - p.x, g.apex.z - p.z) < 0.6 && Math.abs(g.apex.y - p.y) < 0.2);
+  if (slope.slopes) return slope.slopes.map((s) => ({ ...s, gA: ridge(s.rA), gB: ridge(s.rB) }));
   for (let i = 0; i + 1 < slope.tris.length; i += 2) { const [A, B, rB] = slope.tris[i], rA = slope.tris[i + 1][2]; out.push({ A, B, rA, rB, gA: slope.cap ? -1 : ridge(rA), gB: slope.cap ? -1 : ridge(rB) }); } return out;
 }
 /** The parts of an eave that are outdoors, not inside the other wing of an L: [[from, to]] in m along it */
@@ -41,9 +43,27 @@ export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixe
   let lit = -1; const wants = DORMERS.has(climate) && look.style === 'house' && !slope.cap && pick(b.id, 41) < H.dormer.share;
   if (wants) { lit = pick(b.id, 42) < 0.5 ? 0 : 1; if (street) slopes.forEach((s, i) => { const e = out(s); if (i < 2 && street({ x: (s.A.x + s.B.x) / 2, z: (s.A.z + s.B.z) / 2 }, e)) lit = i; }); }
   // the ridge: a row of tiles over it, or a strip of sheet metal (cover: rooftiles.js)
-  if (cover && !slope.cap) for (let i = 0; i < slopes.length; i++) {
+  if (cover && !slope.cap) for (let i = 0; i < slopes.length; i++) { if (slopes[i].low) continue;
     const { A, rA, rB } = slopes[i], { nx, nz } = out(slopes[i]), run = (A.x - rA.x) * nx + (A.z - rA.z) * nz, fall = rA.y - A.y, l = Math.hypot(run, fall); if (run < 0.5 || Math.hypot(rB.x - rA.x, rB.z - rA.z) < 1) continue;
     const c = Math.min(H.cap, run * 0.3), dx = (run / l) * c, dy = (fall / l) * c, tone = cover.kind === 'metal' ? 1.12 : 0.78, at = (p, o, y) => [p.x + nx * o, p.y + H.high - y, p.z + nz * o]; const turned = (rB.x - rA.x) * nz - (rB.z - rA.z) * nx > 0, P = [at(rA, dx, dy), at(rB, dx, dy), at(rB, 0, 0), at(rA, 0, 0)]; quad(T, turned ? P : P.reverse(), [(nx * fall) / l, run / l, (nz * fall) / l], cover.col.map((v) => v * tone)); did.ridges = (did.ridges || 0) + 1;
+  }
+  // Bali: a crown of clay on each end of the ridge, and the corners turned up into tips
+  if (climate === 'bali' && slope.edges && cover && cover.kind === 'tile') {
+    const clay = cover.col.map((v) => v * 0.72), tops = slope.tops, one = Math.hypot(tops[1].x - tops[0].x, tops[1].z - tops[0].z) < 0.3, l = Math.hypot(tops[1].x - tops[0].x, tops[1].z - tops[0].z) || 1, tx = one ? 1 : (tops[1].x - tops[0].x) / l, tz = one ? 0 : (tops[1].z - tops[0].z) / l;
+    for (const t of one ? tops.slice(0, 1) : tops) { let y = t.y - 0.05; for (const [w, h] of CROWN) { block(T, t.x, t.z, tx, tz, w, w, y, y + h, clay); y += h; } did.crowns = (did.crowns || 0) + 1; }
+    for (const [low, top] of slope.edges) { const l = Math.hypot(low.x - top.x, low.z - top.z) || 1, ux = (low.x - top.x) / l, uz = (low.z - top.z) / l, at = (o, s, y) => [low.x + ux * o - uz * s, low.y + y, low.z + uz * o + ux * s]; for (const k of [-1, 1]) quad(T, [at(-0.34, 0.07 * k, 0.12), at(0.02, 0.07 * k, -0.03), at(0.14, 0.02 * k, 0.24), at(-0.02, 0.05 * k, 0.16)], [-uz * k, 0, ux * k], clay); }
+  }
+  // Japan: a high ridge of stacked tiles, one that looks out at each end of it
+  if (climate === 'japan' && cover && cover.kind === 'tile' && !slope.cap) {
+    const clay = cover.col.map((v) => v * 0.7), S = slopes.find((s) => !s.low); if (S && Math.hypot(S.rB.x - S.rA.x, S.rB.z - S.rA.z) > 0.8) {
+      const { rA, rB } = S, l = Math.hypot(rB.x - rA.x, rB.z - rA.z), tx = (rB.x - rA.x) / l, tz = (rB.z - rA.z) / l, y = rA.y - 0.05; block(T, (rA.x + rB.x) / 2, (rA.z + rB.z) / 2, tx, tz, l / 2, 0.1, y, y + 0.22, clay); block(T, (rA.x + rB.x) / 2, (rA.z + rB.z) / 2, tx, tz, l / 2, 0.14, y + 0.22, y + 0.27, clay);
+      for (const [p, k] of [[rA, 1], [rB, -1]]) block(T, p.x + tx * k * 0.05, p.z + tz * k * 0.05, tx, tz, 0.06, 0.17, y - 0.06, y + 0.4, clay); did.stacked = true;
+    }
+  }
+  // and over the edges between two slopes of a hipped one, down to the corners
+  if (cover) for (const [low, top] of slope.edges || []) {
+    const dx = top.x - low.x, dz = top.z - low.z, l = Math.hypot(dx, dz); if (l < 0.6) continue; const px = -dz / l, pz = dx / l, c = H.cap * 0.9, fall = slope.pitch * c * Math.SQRT1_2, col = cover.col.map((v) => v * (cover.kind === 'metal' ? 1.12 : 0.78)), at = (p, o) => [p.x + px * o, p.y + H.high - (o ? fall : 0), p.z + pz * o], n = (k) => { const v = [px * k * fall, c, pz * k * fall], m = Math.hypot(...v); return v.map((q) => q / m); };
+    quad(T, [at(low, 0), at(low, c), at(top, c), at(top, 0)], n(1), col); quad(T, [at(low, -c), at(low, 0), at(top, 0), at(top, -c)], n(-1), col); did.hips = (did.hips || 0) + 1;
   }
   slopes.forEach((s, i) => {
     const { A, B, rA, rB } = s, l = Math.hypot(B.x - A.x, B.z - A.z); if (l < 0.6) return; const ux = (B.x - A.x) / l, uz = (B.z - A.z) / l, { nx, nz } = out(s);
@@ -51,6 +71,7 @@ export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixe
     for (const [low, top, g, k] of [[A, rA, s.gA, -1], [B, rB, s.gB, 1]]) if (g >= 0 && !closed[g]) {
       const n = [ux * k, 0, uz * k], d = (p, y, o = 0) => [p.x + n[0] * o, p.y - y, p.z + n[2] * o]; quad(T, [d(low, H.rake, 0.012), d(top, H.rake, 0.012), d(top, -0.015, 0.012), d(low, -0.015, 0.012)], n, paint); quad(T, [d(low, H.rake, 0.012), d(top, H.rake, 0.012), d(top, H.rake, -H.lip), d(low, H.rake, -H.lip)], [0, -1, 0], paint); did.rakes++;
     }
+    if (s.up) return;      // (over a small gable: its foot lies on the slope under it)
     // along the eave, wherever it is outdoors: a gutter, or a plain board where it hardly rains
     const runs = outdoors(A, B, ring), wet = !NO_GUTTER.has(climate), G = H.gutter, at = (t, o, y) => [A.x + ux * t + nx * o, A.y + y, A.z + uz * t + nz * o];
     for (const [t0, t1] of runs) {
@@ -79,7 +100,7 @@ export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixe
   slope.tris.push(...more);
   // up in the gables: a little window, a louvered vent, or a round one
   if (look.style === 'house' && !slope.cap) slope.gables.forEach((g, i) => {
-    if (closed[i]) return; const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z), rh = g.apex.y - g.y0, ux = (g.c.x - g.a.x) / l, uz = (g.c.z - g.a.z) / l, N = [-uz, 0, ux], cx = (g.a.x + g.c.x) / 2, cz = (g.a.z + g.c.z) / 2, t = pick(b.id, 45), kind = NO_GUTTER.has(climate) || t >= H.attic.window && t < H.attic.vent ? 'vent' : t < H.attic.window ? 'window' : 'round';
+    if (closed[i]) return; const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z), rh = g.apex.y - g.y0, ux = (g.c.x - g.a.x) / l, uz = (g.c.z - g.a.z) / l, N = [-uz, 0, ux], cx = (g.a.x + g.c.x) / 2, cz = (g.a.z + g.c.z) / 2, t = pick(b.id, 45), kind = NO_GUTTER.has(climate) || climate === 'japan' || t >= H.attic.window && t < H.attic.vent ? 'vent' : t < H.attic.window ? 'window' : 'round';
     const [w, h] = kind === 'window' ? [0.44, 0.6] : kind === 'vent' ? [0.3, 0.42] : [0.42, 0.42], tilt = Math.hypot(1, rh / (l / 2)), room = (y) => ((rh - y) / rh) * (l / 2) - (H.rake * tilt + H.attic.clear) / (rh / (l / 2)), y = Math.max(h + 0.12, rh * 0.42); if (room(y + h) < (kind === 'round' ? w * 0.42 : w) || room(y) < w) return;
     const at = (a, v, o) => [cx + ux * a + N[0] * o, g.y0 + y + v, cz + uz * a + N[2] * o], box = (a0, a1, v0, v1, o, col, up = 0) => quad(T, [at(a0, v0, o + up), at(a1, v0, o + up), at(a1, v1, o), at(a0, v1, o)], N, col), glass = [0.035, 0.045, 0.055];
     if (kind === 'round') { const disc = (r, o, col) => { const k = r * 0.414; quad(T, [at(-r, -k, o), at(r, -k, o), at(r, k, o), at(-r, k, o)], N, col); for (const q of [-1, 1]) quad(T, [at(-r, k * q, o), at(r, k * q, o), at(k, r * q, o), at(-k, r * q, o)], N, col); }; disc(w, 0.02, paint); disc(w - 0.09, 0.03, glass); box(-w + 0.09, w - 0.09, -0.02, 0.02, 0.04, paint); box(-0.02, 0.02, -w + 0.09, w - 0.09, 0.04, paint); }
@@ -89,7 +110,7 @@ export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixe
   });
   // boards on the corners of wooden walls, up to the eaves
   if (look.mat === MAT.boards && !slope.cap) ring.forEach((p, i) => {
-    const a = ring[(i + ring.length - 1) % ring.length], c = ring[(i + 1) % ring.length], cr = (p.x - a.x) * (c.z - p.z) - (p.z - a.z) * (c.x - p.x); if (cr >= 0 || blank(a, p) || blank(p, c)) return; did.corners++; const top = Math.min(...slope.gables.map((g) => g.y0)) - 0.02;
+    const a = ring[(i + ring.length - 1) % ring.length], c = ring[(i + 1) % ring.length], cr = (p.x - a.x) * (c.z - p.z) - (p.z - a.z) * (c.x - p.x); if (cr >= 0 || blank(a, p) || blank(p, c)) return; did.corners++; const top = (slope.y0 ?? Math.min(...slope.gables.map((g) => g.y0))) - 0.02;
     for (const [q, r, dir] of [[a, p, -1], [p, c, 1]]) { const l = Math.hypot(r.x - q.x, r.z - q.z) || 1, tx = ((r.x - q.x) / l) * dir, tz = ((r.z - q.z) / l) * dir, ox = -(r.z - q.z) / l, oz = (r.x - q.x) / l, w = H.corner, o = 0.025, s = (t, y) => [p.x + tx * t + ox * o, y, p.z + tz * t + oz * o]; quad(T, [s(-o, ground + 0.1), s(w, ground + 0.1), s(w, top), s(-o, top)], [ox, 0, oz], paint); }
   });
   return did;

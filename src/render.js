@@ -1,5 +1,6 @@
 // three.js scene for Kickline: terrain mesh from the world's height field, props, city, skater.
 import { kerbs, tintOf, signTriangles, STRIP, BIKE, ARROW, SHARROW } from './bikelanes.js';
+import { TOMARE, tomareStrokes } from './tomare.js';
 import { BUSLANE, busPaint, busWords } from './buslanes.js';
 import { lawnGLSL } from './treelawn.js';
 import { YIELD, laidAs, painted, yields, cutLine, sideways, coversOf, without, roadGLSL } from './roadstone.js';
@@ -13,7 +14,7 @@ import { PeopleView } from './peopleview.js';
 import { BACK } from './backstreets.js';
 import { BikeView } from './bikeview.js';
 import { SCOOTER, MOPED } from './scooters.js';
-import { astride } from './moped.js';
+import { astride, withMates } from './moped.js';
 import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
@@ -69,7 +70,10 @@ import { realSky } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
 import { builtIn } from './region.js';
-import { CUT, MAT, WINDOW_BARS, buildingLook, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { Soup } from './soup.js';
+import { veranda } from './verandas.js';
+import { eaveOf, roomRound } from './eaves.js';
+import { CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -625,6 +629,13 @@ function paintBuses(geo, line, nrm, { bus }, { js, clear, yb, mk }) {
   for (const q of bus) {
     for (const x of q.lines) ribbonLine(mk.white, line, nrm, x, BUSLANE.line, 0, yb, clear); if (red) ribbonLine(mk.bus, line, nrm, (q.a + q.b) / 2, q.b - q.a - 0.1, 0, yb, clear);
     alongLine(line, BUSLANE.first, BUSLANE.every, (q.a + q.b) / 2, (x, z, dx, dz) => { if (near.some((j) => Math.hypot(x - j.x, z - j.z) < j.hw + BUSLANE.near)) return false; for (const [u, v] of signTriangles(strokes, { x, z }, dx * q.dir, dz * q.dir)) mk.white.push(u, yb(u, v) + ROAD_LIFT + 0.015, v); return true; });
+  }
+}
+// Japan's stop lines with their writing (tomare.js)
+function paintStops(geo, out, yb) {
+  const words = new Map(); for (const q of (geo.traffic && geo.traffic.marks) || []) {
+    const put = (strokes, p, dx, dz) => { for (const [u, v] of signTriangles(strokes, p, dx, dz)) out.push(u, yb(u, v) + ROAD_LIFT + 0.015, v); }; put([[-q.wide / 2, 0, q.wide / 2, 0, TOMARE.line]], q, -q.dx, -q.dz);
+    if (q.text) { if (!words.has(q.k)) words.set(q.k, tomareStrokes(q.k)); put(words.get(q.k), q.text, q.text.dx, q.text.dz); }
   }
 }
 // Something every so many meters along a line, `off` to its right; put(x, z, dx, dz) says whether there was room, or it tries a meter on
@@ -1638,7 +1649,7 @@ export class Scene3D {
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
     const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
-    const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
+    const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads), gap = roomRound(geo.buildings);
     const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
     for (const b of geo.buildings) {
@@ -1656,7 +1667,7 @@ export class Scene3D {
       }
       const alone = b.far ? null : against(b), wall = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; return !!alone({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }, { tx: (q.x - p.x) / l, tz: (q.z - p.z) / l, nx: -(q.z - p.z) / l, nz: (q.x - p.x) / l, l }); };
       const stair = up || b.far ? -1 : stepWall(b, look, ring, geo.climate, { street, blank: wall });      // (its gable is on the street, whatever its neighbors)
-      let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, stair >= 0 ? ring.map((_, i) => i === stair) : alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
+      let slope = look.pitched && !up ? pitchedRoof(ring, roof, look.style === 'house' ? eaveOf(geo.climate, gap(b), look.hip) : 0.32, stair >= 0 ? ring.map((_, i) => i === stair) : alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null, look.hip && stair < 0 ? (look.gablet ? 'gablet' : true) : false) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
       if (plans.has(b)) plans.set(b, plan);
@@ -1692,6 +1703,7 @@ export class Scene3D {
       const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }) : [];
       for (const q of blades) { drawBlades(signs[meshOf(q)], [q]); this.signs.push({ kind: q.kind, x: q.x, z: q.z, y0: q.y0, y1: q.y1, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz }); }
       bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate, clear: blades.filter((q) => q.kind === 'tower') });
+      veranda(T, plan, look, b, { ground: gy, climate: geo.climate });
       if (look.style === 'house') late.push([b, look, plan]);      // (the roof over its door and the boxes under its windows)
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
@@ -1827,7 +1839,7 @@ export class Scene3D {
       pushPlan(P.walls, plan.quads, look, b.id);
       const col = b.own && st === 'house' ? [0.5, 0.46, 0.43] : [look.col.r * 0.6, look.col.g * 0.6, look.col.b * 0.6];      // (in a made town a house has a roof of shingles, whatever its walls are)
       try {
-        const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0) : null;
+        const slope = st === 'house' && ring.length === 4 ? pitchedRoof(ring, top, 0, null, look.gablet ? 'gablet' : hippedRoof(b, this.climate)) : null;
         if (slope) { const cover = b.own ? null : coverOf(b, this.climate); pushRoofTris(P.roofs, slope.tris, uvOf, cover ? cover.col : col, cover ? covered(layOf(ring), cover.kind) : layOf(ring)); for (const g of slope.gables) pushGable(P.walls, g, look, b.id); } else {
           pushFlat(P.roofs, ring, top, uvOf, col); const t = this.tankTown && Math.hypot(ring[0].x, ring[0].z) < TANK.reach ? tankOn(b, ring, top) : null; if (t) tanks.push(t);
         }
@@ -2170,7 +2182,7 @@ export class Scene3D {
   setPeople(max) {
     if (this.people) { this.L.remove(this.people.root); this.people = null; }
     if (!max) return;
-    this.people = new PeopleView({ max: max + RIDES.most + MOPED.most, low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
+    this.people = new PeopleView({ max: max + RIDES.most + Math.ceil(MOPED.most * 1.4), low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
     this.L.add(this.people.root);
   }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
@@ -2188,7 +2200,7 @@ export class Scene3D {
     // (each kind is made when the first of them drives here)
     const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
     if (this.bikes || (cars.length && cars[cars.length - 1].bike)) { if (!this.bikes) this.bikes = made(new BikeView({ fine })); const on = mounted(cars, dt, left); this.bikes.update(on, night, this.camera.position); if (this.bikes.ready) this.riding = on; }
-    if (this.scooters || cars.some((c) => c.moped)) { if (!this.scooters) this.scooters = made(new ScooterView({ fine })); const on = astride(cars, dt, left); this.scooters.update(on, night, this.camera.position); if (this.scooters.ready) this.riding = this.riding.concat(on); }
+    if (this.scooters || cars.some((c) => c.moped)) { if (!this.scooters) this.scooters = made(new ScooterView({ fine })); const on = astride(cars, dt, left); this.scooters.update(on, night, this.camera.position); if (this.scooters.ready) this.riding = this.riding.concat(withMates(on)); }
   }
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
@@ -2522,6 +2534,7 @@ export class Scene3D {
       const v = qd.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.014, p.z]);
       mk.white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]);
     }
+    paintStops(geo, mk.white, yb);
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -2800,23 +2813,23 @@ export class Scene3D {
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
     if (!(geo.streets && geo.streets.length) && !(geo.stairs && geo.stairs.length)) return;
-    const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(), climb = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
+    const w = this.world, flat = new Soup(), tall = new Soup(), climb = new Soup(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
-    const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
+    const along = (p, L) => { const x = p[0] - L.x, z = p[2] - L.z; return [x * L.nx + z * L.nz, x * L.dx + z * L.dz + L.s, L.lawn ? 2 : 1]; };
+    const tri = (a, b, c, cl) => (lie ? to.tri(a, b, c, cl, cc, along(a, lie), along(b, lie), along(c, lie)) : to.tri(a, b, c, cl, cc));
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
       const pts = sb.pts, n = pts.length, cl = shade[sb.kind] || shade.ledge;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'drop' || sb.kind === 'slope' ? 1 : 0;      // poured concrete, with joints
       to = cc || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
-      const top = pts.map((p, i) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + (sb.hs ? sb.hs[i] : sb.h), p.z]);
-      const bot = pts.map((p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) - 0.3, p.z]);
+      const land = pts.map((p) => (w.base ? w.base(p.x, p.z) : 0)), top = pts.map((p, i) => [p.x, land[i] + (sb.hs ? sb.hs[i] : sb.h), p.z]);
       // every face looks one way, out: seen from both sides they shaded themselves in stripes when the sun was low
       lie = sb.curb || sb.lie || null;      // (its joints follow the street, not the compass: curb.js)
       for (let i = 1; i < n - 1; i++) { const [a, b, c] = [top[0], top[i], top[i + 1]]; if ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2])) tri(a, b, c, cl); else tri(a, c, b, cl); }
       lie = null; const dark = cl.map((c) => c * 0.82);
       if (sb.kind === 'tactile') continue;                              // paint-thin: no sides
-      const round = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p.x * q.z - q.x * p.z; }, 0) > 0;
+      const bot = pts.map((p, i) => [p.x, land[i] - 0.3, p.z]), round = pts.reduce((s, p, i) => { const q = pts[(i + 1) % n]; return s + p.x * q.z - q.x * p.z; }, 0) > 0;
       for (let k = 0; k < n; k++) {
         const [i, j] = round ? [(k + 1) % n, k] : [k, (k + 1) % n];
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
@@ -2835,7 +2848,7 @@ export class Scene3D {
     // round the corners: flush with the street
     if (geo.roads && geo.roads.length) for (const { front, back } of cornersOf(geo, geo.roads, geo.junctions || junctions(geo.roads), w.size).corners) {
       const y = (p) => [p.x, (w.base ? w.base(p.x, p.z) : 0) + ROAD_LIFT + 0.012, p.z]; to = flat; cc = 1; lie = null;
-      const put = (...T) => { const [a, b, c] = T.map((t) => t[0]), up = (b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2]); for (const [p, u, v] of up ? T : [T[0], T[2], T[1]]) { to.pos.push(...p); to.col.push(...shade.sidewalk); to.conc.push(1); to.walk.push(u, v, 1); } };
+      const put = (...T) => { const [a, b, c] = T.map((t) => t[0]), up = (b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2]); const [d, e, f] = up ? T : [T[0], T[2], T[1]], at = (t) => [t[1], t[2], 1]; to.tri(d[0], e[0], f[0], shade.sidewalk, 1, at(d), at(e), at(f)); };
       for (let i = 1; i < front.length; i++) {
         const [a, b, p, q] = [front[i - 1], front[i], back[i - 1], back[i]], far = (f, k) => Math.hypot(f.x - k.x, f.z - k.z), A = [y(a), 0, a.v], B = [y(b), 0, b.v]; if (far(a, b) < 1e-4) continue;
         if (far(p, q) < 1e-4) put(A, B, [y(p), far(a, p), (a.v + b.v) / 2]); else { put(A, B, [y(q), far(b, q), b.v]); put(A, [y(q), far(b, q), b.v], [y(p), far(a, p), a.v]); }
@@ -2843,11 +2856,7 @@ export class Scene3D {
     }
     const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
     for (const q of [flat, tall, climb]) {
-      if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(q.col, 3));
-      g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1)); g.setAttribute('walk', new THREE.Float32BufferAttribute(q.walk, 3));
-      g.computeVertexNormals();
+      if (!q.n) continue; const g = new THREE.BufferGeometry(); for (const [k, [a, size]] of Object.entries(q.done())) g.setAttribute(k, new THREE.BufferAttribute(a, size));
       const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
     }
   }

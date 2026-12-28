@@ -32,8 +32,9 @@ import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './w
 import { chooseMurals } from './murals.js';
 import { giveShops, shopsFromTiles } from './shops.js';
 import { streetSigns } from './streetsigns.js';
+import { stopsOf } from './tomare.js';
 import { stopsFromTiles, inBay } from './bus.js';
-import { findTrees, pixelReader, makeBlocker } from './canopy.js';
+import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { findStart } from './startspot.js';
 import { styleAt } from './plaza.js';
@@ -77,7 +78,7 @@ export function buildingKind(t) {
 // (in Japan whole houses are that small)
 export const SHED = { most: 30, asia: 18, big: 40 };
 export function shedAlone(t, pts, area, climate, corners) {
-  return (t.building || 'yes') === 'yes' && !t.height && !t['building:levels'] && !t.shop && !t.amenity && !t.office && area < (climate === 'asia' ? SHED.asia : SHED.most) && !pts.some((p) => corners.has(cornerKey(p)));
+  return (t.building || 'yes') === 'yes' && !t.height && !t['building:levels'] && !t.shop && !t.amenity && !t.office && area < (climate === 'asia' || climate === 'japan' ? SHED.asia : SHED.most) && !pts.some((p) => corners.has(cornerKey(p)));
 }
 export const cornerKey = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`;
 
@@ -262,6 +263,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
   const region = regionOf(lat, lon);
   const traffic = trafficControl(streets.roads, js, region, (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z));
+  if (climate === 'japan') traffic.marks = stopsOf(streets.roads, js, { left: drivesLeft(lat, lon), signals: traffic.signals, ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) });
   stands(traffic.signals); stands(traffic.signs);
   for (const q of traffic.signals) post(q.x, q.z, 6);
   for (const q of traffic.signs) post(q.x, q.z, 2.5);
@@ -488,8 +490,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // while the park is being built would have its trees read before you can skate after all
   const deferTrees = sharp && treesAfter;
   const trees = sharp && !deferTrees ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
-  const later = deferTrees ? Promise.resolve(treesAfter).then(() => ({ imagery, trees: canopyTrees(lvl, imagery, radius) })).catch(() => null)
-    : imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(([full]) => (full ? { imagery: full, trees: canopyTrees(lvl, full, radius) } : null)).catch(() => null) : null;
+  const later = deferTrees ? Promise.resolve(treesAfter).then(async () => ({ imagery, trees: await canopyTreesSoon(lvl, imagery, radius) })).catch(() => null)
+    : imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(async ([full]) => (full ? { imagery: full, trees: await canopyTreesSoon(lvl, full, radius) } : null)).catch(() => null) : null;
   return { ...lvl, trees, signs, dressing, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
@@ -529,13 +531,20 @@ function inRow(list, others, roads) {
   }
   return out;
 }
-export function canopyTrees(lvl, imagery, radius, pixels = null) {
+export function canopyTrees(...o) { const g = treesInPhoto(...o); for (let r; ; ) if ((r = g.next()).done) return r.value; }
+/** The same without holding up a frame: ms of work at a time, then a turn for everything else */
+export async function canopyTreesSoon(lvl, imagery, radius, { pixels = null, ms = 5, rest = () => new Promise((r) => setTimeout(r)), now = () => performance.now() } = {}) {
+  const g = treesInPhoto(lvl, imagery, radius, pixels);
+  for (let t = now(); ; ) { const r = g.next(); if (r.done) return r.value; if (now() - t > ms) { await rest(); t = now(); } }
+}
+function* treesInPhoto(lvl, imagery, radius, pixels = null) {
   try {
     let data = pixels;
     if (!data) {
       const cv = imagery.canvas;
       data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
     }
+    yield;
     const W = imagery.canvas.width, H = imagery.canvas.height;
     const segs = [];
     // (a street tree's crown hangs out over the street, and only the middle of it is no tree: its trunk is put behind the curb below)
@@ -543,11 +552,11 @@ export function canopyTrees(lvl, imagery, radius, pixels = null) {
     for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; segs.push({ a, b, pad: Math.max(1.5, r.hw - OVERHANG) }); beside.push({ a, b, pad: r.hw + SIDEWALK_W + 0.4 }); }
     for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 });
     const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
-    const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
+    yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
     const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
-    const found = findTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null });
-    return inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
+    const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null });
+    yield; return inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
   } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
 }
 

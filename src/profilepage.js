@@ -150,3 +150,11 @@ export function parseSkaterHash(hash) {
   return NAME_RE.test(n) ? n : null;
 }
 export const skaterLink = (base, name) => `${String(base).replace(/#.*$/, '')}#skater/${encodeURIComponent(name)}`;
+
+/** A name is never broken in the middle where a little smaller it stays whole (Android's bigger letters, a small screen): down to 15 px, and only then it may break. */
+export function wholeName(h, least = 15) {
+  h.classList.remove('long'); h.style.fontSize = '';
+  let px = parseFloat(getComputedStyle(h).fontSize);
+  while (h.scrollWidth > h.clientWidth && px > least) h.style.fontSize = `${px = Math.max(least, px - 1)}px`;
+  h.classList.toggle('long', h.scrollWidth > h.clientWidth);
+}

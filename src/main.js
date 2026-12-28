@@ -81,7 +81,7 @@ import { LineQueue, waitingText } from './linequeue.js';
 import { Garage } from './garage.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
-import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor } from './profilepage.js';
+import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
 import { CARD, CardTurns } from './cardturns.js';
 
 const $ = (id) => document.getElementById(id);
@@ -496,7 +496,7 @@ function showGlobe() {
   tipOff();
   g.view = 'globe'; g.mode = 'free'; appPlaying(false);
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
-  $('globe').classList.remove('hide'); $('space').classList.remove('hide');
+  $('globe').classList.remove('hide'); $('space').classList.remove('hide'); space.set(space.view);
   renderPanel();
   setHash('');
   credit();
@@ -1132,7 +1132,7 @@ function driveCars(dt, inp) {
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
-    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.signs });
+    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.marks ? T.signs.concat(T.marks.map((q) => ({ x: q.x, z: q.z, fx: q.dx, fz: q.dz }))) : T.signs });
     cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
@@ -1696,7 +1696,7 @@ async function openProfile(name) {
     $('profBody').innerHTML = profileHTML(m, { portrait: garage.portrait(m.look), compare: compareCards(cardFrom(prog.d), card, settings.units) });
     renderFollow();
   }
-  open('profile');
+  open('profile'); wholeName($('profBody').querySelector('h2'));
   $('profile').querySelector('.glass').scrollTop = 0;   // open() focuses the first button, at the bottom
 }
 function renderFollow() {

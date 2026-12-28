@@ -67,6 +67,22 @@ try {
       if (id !== 'settings') assert.ok(at.close, `${view}: ${id}'s close button is in sight without scrolling`);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${view.replace(/\W+/g, '-')}-${id}.png` });
     }
+    // a setting's words have the whole row, its switch stands beside its name (at Android's biggest display size they had a 40% column: 20 short lines); a row of choices goes under the name where it has no room beside it
+    const sets = await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('settings').classList.remove('hide');
+      const q = document.getElementById('sQuality'); q.value = 'custom'; q.dispatchEvent(new Event('input'));
+      return [...document.querySelectorAll('#settings .set>label')].filter((l) => l.getClientRects().length || l.firstChild).map((l) => { const c = l.nextElementSibling, set = l.parentElement.getBoundingClientRect(), sm = l.querySelector('small'), r = document.createRange(); r.selectNode(l.firstChild);
+        const n = r.getBoundingClientRect(), b = c.getBoundingClientRect(), t = sm && sm.getBoundingClientRect(); return { say: l.firstChild.textContent, wide: t ? t.width / set.width : 1, beside: (n.right <= b.left + 1 && n.top < b.bottom && n.bottom > b.top) || (!!c.closest('#gfx') && n.bottom <= b.top + 1), whole: [...c.querySelectorAll('button')].every((k) => k.scrollWidth <= k.clientWidth), under: !t || (t.top >= n.bottom - 1 && t.top >= b.bottom - 1) }; }); });
+    assert.ok(sets.length >= 25, `${view}: ${sets.length} settings`); assert.deepEqual(sets.filter((s) => s.wide < 0.95 || !s.whole || !s.beside || !s.under), [], `${view}: settings`);
+    assert.deepEqual(await page.evaluate(cutText, '#settings .glass'), [], `${view}: settings, custom graphics`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${view.replace(/\W+/g, '-')}-custom.png` }), await page.evaluate(() => document.querySelector('[data-gfx=shadows]').scrollIntoView()), await page.screenshot({ path: `${process.env.SHOTS}/${view.replace(/\W+/g, '-')}-custom2.png` });
+    // a skater's name is never broken in the middle, also with letters twice as big
+    for (const big of [1, 2]) {
+      const nm = await page.evaluate(async (big) => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('mProf').click();
+        const { wholeName } = await import('./src/profilepage.js'), st = document.createElement('style'), h = document.querySelector('#profBody h2'); h.textContent = 'LedgeWolf66';
+        if (big > 1) st.textContent = '.pf-hero h2{font-size:48px}'; document.body.append(st); wholeName(h);
+        const r = document.createRange(); r.selectNodeContents(h); const nm = { lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, px: parseFloat(getComputedStyle(h).fontSize), long: h.classList.contains('long') }; st.remove(); return nm; }, big);
+      assert.ok(nm.lines === 1 && !nm.long && nm.px >= 15, `${view}: name ${JSON.stringify(nm)}`);
+    }
     // what is on the page is what the book says, letter for letter, and big enough to read; rows of a group are even
     const seen = await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('moves').classList.remove('hide');
       return { how: [...document.querySelectorAll('#moveList .how')].map((e) => e.textContent), px: Math.min(...[...document.querySelectorAll('#moveList .how, #moveList kbd, #moveList small')].map((e) => parseFloat(getComputedStyle(e).fontSize))),

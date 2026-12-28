@@ -72,7 +72,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { build } = await import('esbuild');
     mkdirSync('dist', { recursive: true });
     await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2022', outfile: 'dist/app.js' });
-    const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="src/main.js"></script>', '<script type="module" src="app.js"></script>');
+    const html = readFileSync('index.html', 'utf8').replace('<script type="module" src="src/main.js"></script>', '<script type="module" src="app.js"></script>').replace(/<link rel="modulepreload"[^>]*>\n/g, '');   // (one file: nothing to fetch ahead)
     writeFileSync('dist/index.html', html);
     console.log('built dist/index.html + dist/app.js');
   }

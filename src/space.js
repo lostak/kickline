@@ -89,10 +89,10 @@ export class Space {
     this.view = { lng: -40, lat: 30, zoom: 1.6, bearing: 0, pitch: 0 };
     const rnd = mulberry32(4242);
     this.stars = Array.from({ length: 420 }, () => ({ u: rnd() * 360, v: rnd(), s: rnd() < 0.08 ? 1.6 : rnd() * 0.9 + 0.3, d: 0.15 + rnd() * 0.5, tw: rnd() * 6 }));
-    this.sprites = PLANETS.map(drawPlanet);
-    this.queued = false;
-    this.resize();
-    addEventListener('resize', () => this.resize());
+    this.sprites = null;
+    this.queued = this.sized = false;
+    this.set(this.view);
+    addEventListener('resize', () => { this.sized = false; this.set(this.view); });
   }
 
   resize() {
@@ -100,7 +100,7 @@ export class Space {
     this.W = innerWidth; this.H = innerHeight;
     this.cv.width = this.W * dpr; this.cv.height = this.H * dpr;
     this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.draw();
+    this.sized = true;
   }
 
   set(view) {
@@ -110,7 +110,12 @@ export class Space {
     requestAnimationFrame(() => { this.queued = false; this.draw(); });
   }
 
+  // The sky behind the globe, in a frame of its own: a start straight into a park never waits for it.
+
   draw() {
+    if (!this.cv.clientWidth) return;                  // hidden: nobody is out there
+    if (!this.sized) this.resize();
+    this.sprites ||= PLANETS.map(drawPlanet);
     const { g, W, H, view } = this;
     g.clearRect(0, 0, W, H);
     const fade = Math.max(0, Math.min(1, (6 - view.zoom) / 2.5));

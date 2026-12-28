@@ -72,3 +72,17 @@ test('a house in a row has its cornice on the street, closed at both ends, and a
   }
   assert.ok(n > 30);
 });
+
+test('round the Mediterranean the tops have tiles over the street, or a slab: the share it says, nowhere else, on the wall and not over a neighbor', async () => {
+  const { buildingLook, planWalls } = await import('../src/facade.js'), { LIP, TILES, crownEdge, newTrim } = await import('../src/trim.js'), { builtIn } = await import('../src/region.js');
+  const pts = [{ x: 0, z: 0 }, { x: 16, z: 0 }, { x: 16, z: 12 }, { x: 0, z: 12 }], of = (climate, h) => Array.from({ length: 1500 }, (_, i) => { const b = { id: (i + 1) * 7919, h, pts, tags: { building: 'apartments' } }; return { b, look: buildingLook(b, climate) }; });
+  for (const c of ['mixed', 'paris', 'london', 'nordic', 'asia', 'dutch']) assert.ok(of(c, 15).every((q) => !q.look.lip), c);
+  for (const c of ['med', 'luso']) { const flat = of(c, 18).filter((q) => !q.look.pitched && !q.look.mansard && !q.look.front), n = (k) => flat.filter((q) => q.look.lip === k).length / flat.length; assert.ok(flat.length > 300); assert.ok(Math.abs(n('tiles') - builtIn(c).lips) < 0.06, `${c} ${n('tiles')}`); assert.ok(n('slab') > 0.1 && n('slab') < 0.4); assert.ok(of(c, 18).every((q) => !q.look.lip || !(q.look.front || q.look.pitched || q.look.mansard))); assert.ok(of(c, 30).every((q) => q.look.lip !== 'tiles') && of(c, 60).every((q) => !q.look.lip)); }
+  for (const kind of ['tiles', 'slab']) for (const row of [false, true]) {
+    const { b, look } = of('med', 18).find((q) => q.look.lip === kind), roof = 18, para = 0.8, top = 18.8, T = newTrim(), plan = planWalls(b, look, { roof, para, street: (m) => m.z < 0.01, blank: (m) => row && (m.x < 0.01 || m.x > 15.99) }), K = crownEdge(T, plan, look, b, roof, para), S = LIP[kind];
+    let out = 0, side = 0, high = 0, low = 99; for (let i = 0; i < T.pos.length; i += 3) { const [x, y, z] = T.pos.slice(i, i + 3); assert.ok([x, y, z].every(Number.isFinite)); if (y > top - 0.45) { out = Math.max(out, -z); side = Math.max(side, x - 16, -x); } high = Math.max(high, y); low = Math.min(low, y); }
+    assert.ok(Math.abs(out - S.out) < 0.01, `${kind}: ${out} m over the street`); if (row) assert.ok(side < 0.06, `${side} m into the house next door`); else assert.ok(side > S.out - 0.01, 'all round one that stands free'); assert.ok(high <= top + 0.1 && low >= roof - 0.01);
+    if (kind === 'slab') { assert.equal(K, null); continue; } assert.ok(TILES.some((t) => t.every((v, i) => Math.abs(v * 0.9 - K.col[i]) < 1e-9)));
+    const on = K.list.filter((q) => q.nz < -0.9); assert.ok(Math.abs(on.length - 16 / LIP.ends.gap) < 4, `${on.length} ends on 16 m`); for (const q of K.list) { assert.ok(q.y + q.h < top - S.thick && q.y > top - S.drop); assert.ok(q.out + S.steps[1] < S.out, 'under the tiles, not past them'); if (row) assert.ok(Math.abs(q.nx) < 0.1); }
+  }
+});

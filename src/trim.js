@@ -71,6 +71,7 @@ export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   if (para <= 0 || plan.ring.length > 40) return null;
   const top = roof + para, c = look.col, t = pick(b.id, 4), th = 0.28;
   if (simple && b.far && b.h0 === undefined && (b.crown || b.h >= 45)) { sweep(T, plan.ring, [[0.06, top - 0.4], [0.06, top], [-th, top]], [0.42, 0.43, 0.44]); return null; }      // (a tower far off, higher than anybody gets: only what shows from below)
+  if (look.lip && !simple && !b.sections) { const list = lipEdge(T, plan, look, b, top, th); sweep(T, plan.ring, [[-th, top], [-th, roof]], parapetInside(b, c)); return list; }
   const old = simple || b.sections ? null : corniceOf(look, b, roof, para);
   const pale = look.pressed === false ? (t < 0.6 ? [0.60, 0.56, 0.47] : [Math.min(0.7, c.r * 1.05), Math.min(0.68, c.g * 1.04), Math.min(0.64, c.b * 1.02)]) : t < 0.45 ? [0.60, 0.56, 0.47] : t < 0.7 ? [c.r * 0.55, c.g * 0.5, c.b * 0.48] : t < 0.85 ? [0.06, 0.10, 0.085] : [0.30, 0.30, 0.30];
   if (old) {
@@ -82,9 +83,25 @@ export function crownEdge(T, plan, look, b, roof, para, simple = false) {
   sweep(T, plan.ring, [[-th, top], [-th, roof]], parapetInside(b, c));
   return old && plan.edges ? { col: pale, list: corniceDress(plan, b, old) } : null;
 }
+// How tops are finished round the Mediterranean (look.lip): two steps of plaster with a row of tiles on them that sticks out over the street, the ends of a row of others showing under it
+// (a genoise), or a slab of concrete. LIP: m out, and high; ends: the row under it, every `gap`
+export const LIP = { tiles: { steps: [0.1, 0.21], drop: 0.36, out: 0.4, thick: 0.07, rise: 0.1 }, slab: { out: 0.45, thick: 0.2 }, ends: { gap: 0.27, w: 0.1, h: 0.1, out: 0.3 } };
+export const TILES = [[0.47, 0.2, 0.11], [0.52, 0.25, 0.14], [0.42, 0.2, 0.13], [0.5, 0.29, 0.19]];
+function lipEdge(T, plan, look, b, top, th) {
+  const on = dressed(plan), { r, g, b: bl } = look.col, all = plan.ring.every((_, i) => on(i)), run = (profile, col) => (all ? sweep(T, plan.ring, profile, col) : sweepAlong(T, plan.ring, profile, col, on));
+  if (!all) sweepAlong(T, plan.ring, COPING(top, th), [0.36, 0.37, 0.38], (i) => !on(i));
+  if (look.lip === 'slab') { const S = LIP.slab, v = 0.42 + 0.12 * pick(b.id, 5); run([[0, top - S.thick], [S.out, top - S.thick], [S.out, top], [-th, top]], [v, v * 0.98, v * 0.93]); return null; }
+  const L = LIP.tiles, E = LIP.ends, y = top - L.drop, m = (top - L.thick - y) / 2, col = TILES[Math.floor(pick(b.id, 6) * TILES.length)], pale = [Math.min(0.7, r * 1.08), Math.min(0.68, g * 1.06), Math.min(0.64, bl * 1.04)];
+  run([[0, y], [L.steps[0], y], [L.steps[0], y + m], [L.steps[1], y + m], [L.steps[1], top - L.thick]], pale); run([[L.steps[1], top - L.thick], [L.out, top - L.thick - 0.03], [L.out, top - 0.03], [0, top + L.rise], [-th, top]], col);
+  const list = []; if (b.works || !plan.edges) return null; for (const [i, e] of plan.edges.entries()) {
+    if (e.blank || !on(i) || e.l < 1.5) continue; const n = Math.max(1, Math.round((e.l - 0.2) / E.gap)), step = (e.l - 0.2) / n;
+    for (let j = 0; j <= n; j++) { const s = 0.1 + step * j; list.push({ x: e.a.x + e.tx * s + e.nx * L.steps[1], y: top - L.thick - 0.01 - E.h, z: e.a.z + e.tz * s + e.nz * L.steps[1], nx: e.nx, nz: e.nz, w: E.w, h: E.h, out: E.out - L.steps[1] }); }
+  }
+  return { col: col.map((v) => v * 0.9), list };
+}
 // Which old buildings have a cornice, and its measures: o how far it stands out, y its lower edge, top its upper one (m)
 export function corniceOf(look, b, roof, para) {
-  if (para <= 0 || b.h <= 5 || b.h >= 45 || look.style === 'industrial') return null; const top = roof + para;
+  if (para <= 0 || b.h <= 5 || b.h >= 45 || look.style === 'industrial' || look.plain) return null; const top = roof + para;
   if (look.mat !== MAT.brick && look.mat !== MAT.stone && look.mat !== MAT.boards && !(look.mat === MAT.stucco && pick(b.id, 4) < 0.5)) return null;
   return { o: 0.28 + 0.22 * pick(b.id, 5), y: top - Math.min(1.25, para + HEAD * 0.8), top };
 }
@@ -317,8 +334,8 @@ export function mansardRoof(T, plan, look, top) {
 
 // Brick chimneys with their pots, by one end of a ridge or both. Returns [{ x, y, z }], y the top of the stack.
 export function chimneys(T, slope, b, climate = 'mixed') {
-  const out = []; if (!slope || slope.gables.length < 2 || pick(b.id, 22) >= builtIn(climate).chimneys) return out;
-  const [g, h] = slope.gables.map((q) => q.apex), l = Math.hypot(h.x - g.x, h.z - g.z); if (l < 4) return out;
+  const out = []; if (!slope || (slope.gables.length < 2 && !slope.tops) || pick(b.id, 22) >= builtIn(climate).chimneys) return out;
+  const [g, h] = slope.tops || slope.gables.map((q) => q.apex), l = Math.hypot(h.x - g.x, h.z - g.z); if (l < 4) return out;
   const tx = (h.x - g.x) / l, tz = (h.z - g.z) / l, t = pick(b.id, 23), col = stackCol(b, t), y1 = g.y + 0.95, y0 = g.y - 0.9, both = l > 9 && t < 0.5;
   for (const s of both ? [0.55, l - 0.55] : [t < 0.75 ? 0.55 : l - 0.55]) {
     const cx = g.x + tx * s, cz = g.z + tz * s; block(T, cx, cz, tx, tz, 0.32, 0.5, y0, y1, col); block(T, cx, cz, tx, tz, 0.38, 0.56, y1 - 0.2, y1 - 0.08, col.map((v) => v * 0.85));
@@ -447,6 +464,27 @@ export function clearOf(plan, x, z, r) {
 }
 
 const V = (p, y) => ({ x: p.x, y, z: p.z }), len = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// How steep a hipped roof is (m up for each m in), the highest one, and how far down its eaves may come: the windows are under them
+export const HIP = { pitch: 0.64, most: 4.2, drop: 0.44, tip: 0.56, fly: 0.24 };
+// four slopes over four corners, or three where one end stands against the house next door and has a gable (hips: is the end at d-a one, the one at b-c)
+// tip: a small gable stands on each hip, that far up it (0..1), as on Japan's houses: the ridge runs on over it, FLY past it
+function hipRoof([a, b, c, d], top, over, hips, pitch = 0, tip = 0) {
+  const short = (len(b, c) + len(d, a)) / 2, long = (len(a, b) + len(c, d)) / 2, k = pitch || Math.min(HIP.pitch, HIP.most / (short / 2), HIP.drop / Math.max(over, 0.1)), rh = (k * short) / 2, inset = Math.min(short / 2, long / (hips[0] && hips[1] ? 2 : 1.25)), R = top + rh + 0.04;
+  const mid = (p, q) => ({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }), O = offsetRing([a, b, c, d], over), [A, B, C, D] = O.map((p) => V(p, top - k * over)), wA = mid(d, a), wB = mid(b, c), l = len(wA, wB) || 1, ux = (wB.x - wA.x) / l, uz = (wB.z - wA.z) / l;
+  const rA = V(hips[0] ? { x: wA.x + ux * inset, z: wA.z + uz * inset } : mid(O[3], O[0]), R), rB = V(hips[1] ? { x: wB.x - ux * inset, z: wB.z - uz * inset } : mid(O[1], O[2]), R), one = Math.hypot(rB.x - rA.x, rB.z - rA.z) < 0.02;
+  if (tip) {
+    const up = (p, r) => ({ x: p.x + (r.x - p.x) * tip, y: p.y + (r.y - p.y) * tip, z: p.z + (r.z - p.z) * tip }), HA = up(A, rA), HB = up(B, rB), HC = up(C, rB), HD = up(D, rA), fly = [hips[0] ? HIP.fly : 0, hips[1] ? HIP.fly : 0], out = (p, e) => ({ x: p.x + ux * (e ? fly[1] : -fly[0]), y: p.y, z: p.z + uz * (e ? fly[1] : -fly[0]) });
+    const pA = V(mid(HD, HA), R), pB = V(mid(HB, HC), R), qA = out(pA, 0), qB = out(pB, 1), slopes = [{ A, B, rA: HA, rB: HB, low: true }, { A: C, B: D, rA: HC, rB: HD, low: true }, { A: out(HA, 0), B: out(HB, 1), rA: qA, rB: qB, up: true }, { A: out(HC, 1), B: out(HD, 0), rA: qB, rB: qA, up: true }], gables = [], edges = [];
+    if (hips[1]) { slopes.push({ A: B, B: C, rA: HB, rB: HC, low: true }); edges.push([B, HB], [C, HC]); gables.push({ a: HB, c: HC, y0: HB.y, apex: pB }); } else gables.push({ a: b, c, y0: top, apex: V(wB, top + rh) });
+    if (hips[0]) { slopes.push({ A: D, B: A, rA: HD, rB: HA, low: true }); edges.push([D, HD], [A, HA]); gables.push({ a: HD, c: HA, y0: HA.y, apex: pA }); } else gables.push({ a: d, c: a, y0: top, apex: V(wA, top + rh) });
+    return { tris: slopes.flatMap((q) => [[q.A, q.B, q.rB], [q.A, q.rB, q.rA]]), gables, slopes, edges, pitch: k, y0: top, tops: [V(qA, top + rh), V(qB, top + rh)], ridge: top + rh, tip: true };
+  }
+  const slopes = [{ A, B, rA, rB }, { A: C, B: D, rA: rB, rB: rA }], gables = [], edges = [], tris = [];
+  if (hips[1]) { slopes.push({ A: B, B: C, rA: rB, rB }); edges.push([B, rB], [C, rB]); } else gables.push({ a: b, c, y0: top, apex: V(wB, top + rh) });
+  if (hips[0]) { slopes.push({ A: D, B: A, rA, rB: rA }); edges.push([D, rA], [A, rA]); } else gables.push({ a: d, c: a, y0: top, apex: V(wA, top + rh) });
+  for (const q of slopes) { tris.push([q.A, q.B, q.rB]); if (q.rA !== q.rB && !one) tris.push([q.A, q.rB, q.rA]); }
+  return { tris, gables, slopes, edges, pitch: k, y0: top, tops: [V(rA, top + rh), V(rB, top + rh)], ridge: top + rh };
+}
 // two slopes over four corners, the ridge along the first wall and the third, a gable on the other two
 function gableRoof([a, b, c, d], top, over) {
   const short = (len(b, c) + len(d, a)) / 2, rh = Math.min(3.4, Math.max(1.2, short * 0.36)), drop = (rh / (short / 2)) * over;      // the slope carries on past the wall
@@ -463,7 +501,7 @@ export function splitL(ring, party = null) {
   for (let k = 0; k < n; k++) { const p = P[k], q = P[(k + 1) % n], r = P[(k + 2) % n], l = len(p, q) * len(q, r); if (!l || Math.abs((q.x - p.x) * (r.x - q.x) + (q.z - p.z) * (r.z - q.z)) > 0.2 * l) return null; }      // (square corners only)
   const meet = (p, q, r, s) => { const ux = q.x - p.x, uz = q.z - p.z, vx = s.x - r.x, vz = s.z - r.z, k = ux * vz - uz * vx, t = ((r.x - p.x) * vz - (r.z - p.z) * vx) / k; return { x: p.x + ux * t, z: p.z + uz * t }; };
   const X = meet(P[5], P[0], P[2], P[3]), Y = meet(P[1], P[0], P[3], P[4]), area = (q) => len(q[0], q[1]) * len(q[1], q[2]);
-  const cuts = [{ main: [X, P[3], P[4], P[5]], wing: [P[0], P[1], P[2], X], party: [by(2), by(3), by(4), false] }, { main: [P[1], P[2], P[3], Y], wing: [Y, P[4], P[5], P[0]], party: [by(1), by(2), by(3), false] }];
+  const cuts = [{ main: [X, P[3], P[4], P[5]], wing: [P[0], P[1], P[2], X], party: [by(2), by(3), by(4), false], end: by(1) }, { main: [P[1], P[2], P[3], Y], wing: [Y, P[4], P[5], P[0]], party: [by(1), by(2), by(3), false], end: by(4) }];
   const both = (c) => ((c.party[0] && c.party[2]) || c.party[1] ? 1e6 : 0) + area(c.main);
   const best = both(cuts[0]) >= both(cuts[1]) ? cuts[0] : cuts[1];
   return len(best.wing[1], best.wing[2]) < 1.5 || len(best.wing[0], best.wing[1]) < 0.8 ? null : best;
@@ -472,17 +510,21 @@ export function splitL(ring, party = null) {
 // A pitched roof over the ring: a ridge along the long side with gable ends and an overhang on four-cornered
 // houses, two of those on an L, slopes up to a smaller flat top on other outlines that have the room, null where neither fits.
 // party: which walls stand against a neighbor; in a terrace the ridge runs on from house to house.
-// { tris: [[p, p, p]], gables: [{ a, c, y0, apex }], ridge } (p: { x, y, z }).
-export function pitchedRoof(ring, top, over = 0.32, party = null) {
+// hip: slopes down at the ends too, wherever nobody has built against them.
+// { tris: [[p, p, p]], gables: [{ a, c, y0, apex }], ridge } (p: { x, y, z }); of a hipped one also its slopes (housetrim.js slopesOf), the
+// edges between them [[low, high]] and the two ends of the ridge (tops).
+export function pitchedRoof(ring, top, over = 0.32, party = null, hip = false, pitch = 0) {
   const n = ring.length;
   if (n === 4) {
     const ends = party && (party[1] || party[3]) !== (party[0] || party[2]) ? !!(party[1] || party[3]) : len(ring[0], ring[1]) + len(ring[2], ring[3]) >= len(ring[1], ring[2]) + len(ring[3], ring[0]);
-    return gableRoof(ends ? ring : [ring[1], ring[2], ring[3], ring[0]], top, over);
+    const R = ends ? ring : [ring[1], ring[2], ring[3], ring[0]]; if (!hip) return gableRoof(R, top, over);
+    const free = [3, 1].map((i) => !(party && party[ends ? i : (i + 1) % 4])); return free[0] || free[1] ? hipRoof(R, top, over, free, pitch, hip === 'gablet' ? HIP.tip : 0) : gableRoof(R, top, over);
   }
   const L = n === 6 && splitL(ring, party); if (L) {
     // the wing's ridge carries on into the main roof, which hides its inner end
-    const R = pitchedRoof(L.main, top, over, L.party), [a, b, c, d] = L.wing, l = len(a, b) || 1, deep = Math.min(len(L.main[0], L.main[1]), len(L.main[1], L.main[2])) / 2, ex = ((a.x - b.x) / l) * deep, ez = ((a.z - b.z) / l) * deep;
-    const W = gableRoof([{ x: a.x + ex, z: a.z + ez }, b, c, { x: d.x + ex, z: d.z + ez }], top, over);
+    const R = pitchedRoof(L.main, top, over, L.party, hip), [a, b, c, d] = L.wing, l = len(a, b) || 1, deep = Math.min(len(L.main[0], L.main[1]), len(L.main[1], L.main[2])) / 2, ex = ((a.x - b.x) / l) * deep, ez = ((a.z - b.z) / l) * deep;
+    const Q = [{ x: a.x + ex, z: a.z + ez }, b, c, { x: d.x + ex, z: d.z + ez }], W = R.slopes ? hipRoof(Q, top, over, [false, !L.end], R.pitch, R.tip && !L.end ? HIP.tip : 0) : gableRoof(Q, top, over);
+    if (R.slopes && W.ridge <= R.ridge + 1e-6) return { ...R, tris: [...R.tris, ...W.tris], slopes: [...R.slopes, ...W.slopes], edges: [...R.edges, ...W.edges], gables: [...R.gables, ...W.gables.filter((g) => g.a === b)] };
     if (W.ridge <= R.ridge + 1e-6) return { tris: [...R.tris, ...W.tris], gables: [...R.gables, W.gables[0]], ridge: R.ridge };
   }
   let near = Infinity; for (let i = 0; i < n; i++) near = Math.min(near, len(ring[i], ring[(i + 1) % n]));

@@ -21,7 +21,8 @@ export const YARDS = {
   dry: { stoop: 0.3, porch: 0.4, line: [['gwall', 0.4], ['hedge', 0.6]] },
   nordic: { stoop: 0.4, porch: 0.3, line: [['hedge', 0.35], ['picket', 0.7]] },
   tropic: { stoop: 0.3, porch: 0.55, line: [['gwall', 0.6], ['hedge', 0.75]] }, africa: { stoop: 0.15, porch: 0.5, line: [['gwall', 0.7], ['hedge', 0.8]] }, isles: { stoop: 0.25, porch: 0.7, line: [['gwall', 0.75], ['hedge', 0.85]] },
-  asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] },
+  bali: { stoop: 0.1, porch: 0.6, line: [['bwall', 0.92]], shrine: 0.85 },
+  asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] }, japan: { stoop: 0.1, line: [['gwall', 0.6], ['hedge', 0.85]], walls: [['aircon', 0.34], ['pots', 0.72]] },
 };
 const BACK = 0.3;                  // from the back of the sidewalk to what stands there
 const PIECE = 4, GATE = 0.8;       // the longest piece, and half the way through to the door
@@ -82,29 +83,51 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     if (full && out_) { more++; only++; out.at(-1).more = true; }
     // a front yard: only where the house looks at its street
     const ox = -e.dz * e.side, oz = e.dx * e.side; if (back < DEEP[0] || w.nx * ox + w.nz * oz > -0.93 || !(e.r.walk && (e.side > 0 ? e.r.walk.right : e.r.walk.left))) continue;
-    const kind = (Y.line.find(([, s]) => pick(b.id, 63) < s) || [null])[0], yard = (() => { for (let t = 0.2; t < back - SIDEWALK_W; t += 0.2) if (onPath(dx + w.nx * t, dz + w.nz * t)) return t; return back - SIDEWALK_W; })(), from = yard - out_ - 0.05;      // (yard: how deep it is)
-    if (from > 0.8) { const D = out_ + from / 2 + 0.02, q = { t: 'path', x: dx + w.nx * D, z: dz + w.nz * D, yaw, d: from, k: pick(b.id, 64), ...(full ? { plain: true } : {}) }, L = clear({ ...q, d: Math.max(0.4, from - 0.6) }); if (L) { for (const v of L) note(...v); out.push(q); if (full) only++; } }
-    if (full || !kind || yard < 2.2) continue;
+    const kind = (Y.line.find(([, s]) => pick(b.id, 63) < s) || [null])[0], yard = (() => { for (let t = 0.2; t < back - SIDEWALK_W; t += 0.2) if (onPath(dx + w.nx * t, dz + w.nz * t)) return t; return back - SIDEWALK_W; })(), from = yard - out_ - 0.05; let laid = [];      // (yard: how deep it is; laid: where the path is, noted once the wall or hedge stands right beside it)
+    if (from > 0.8) { const D = out_ + from / 2 + 0.02, q = { t: 'path', x: dx + w.nx * D, z: dz + w.nz * D, yaw, d: from, k: pick(b.id, 64), ...(full ? { plain: true } : {}) }, L = clear({ ...q, d: Math.max(0.4, from - 0.6) }); if (L) { laid = L; out.push(q); if (full) only++; } }
+    if (full || !kind || yard < 2.2) { for (const v of laid) note(...v); continue; }
     const along = (p) => (p.x - e.x) * e.dx + (p.z - e.z) * e.dz, s = [along(w.a), along(w.c)].sort((a, c) => a - c), S = KIT[kind], D = e.d - yard + BACK + S.d / 2, turn = Math.atan2(ox, oz);
-    for (const [a, c] of [[s[0] - 0.4, -GATE], [GATE, s[1] + 0.4]]) {
+    const mid = ((w.nx * e.dx + w.nz * e.dz) * (e.d - D)) / -(w.nx * ox + w.nz * oz);      // (where the path crosses the line, m along from the door: a house may stand at an angle to its street)
+    const post = kind === 'bwall' ? KIT.bgate.w : 0;      // (a gate in two halves, one on each side of the path: the wall begins beside them)
+    if (post) {
+      const both = [-1, 1].map((side) => [side, mid + side * (GATE + post / 2)]).map(([side, at]) => ({ t: 'bgate', x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, k: pick(b.id, 65), s: side * e.side })), L = both.map((q) => { const v = near(q.x, q.z); return v && Math.abs(v.d - D) < 0.5 && Math.abs(g(q.x, q.z) - foot) < 0.4 && clear(q); });
+      if (L.every(Boolean)) { out.push(...both); laid.push(...L.flat()); }
+    }
+    if (post && pick(b.id, 71) < 0.6) { const at = mid + GATE + 0.15, o = D + KIT.bgate.d / 2 + 0.16, q = { t: 'offering', x: e.x + e.dx * at + ox * o, z: e.z + e.dz * at + oz * o, yaw: turn + Math.PI, k: pick(b.id, 72) }, L = clear(q); if (L) out.push(q); }
+    for (const [a, c] of [[s[0] - 0.4, mid - GATE - post], [mid + GATE + post, s[1] + 0.4]]) {
       if (c - a < 1) continue; const n = Math.ceil((c - a) / PIECE), W = (c - a) / n;
       for (let i = 0; i < n; i++) {
-        const at = a + (i + 0.5) * W, q = { t: kind, x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, w: W, k: pick(b.id, 65), col: [look.col.r, look.col.g, look.col.b] };
+        const at = a + (i + 0.5) * W, q = { t: kind, x: e.x + e.dx * at + ox * D, z: e.z + e.dz * at + oz * D, yaw: turn + Math.PI, w: W - 0.012, k: pick(b.id, 65), col: [look.col.r, look.col.g, look.col.b] };
         if (cuts && cuts[e.ri] && cuts[e.ri].some(([c0, c1, sd]) => sd === e.side && c0 < e.s + at + W / 2 + 0.6 && c1 > e.s + at - W / 2 - 0.6)) continue;
         // (the street may bend away from under it, and the ground may drop)
         if (corners(q).some((p) => { const v = near(p.x, p.z); return !v || Math.abs(v.d - v.r.hw - (D - e.r.hw)) > 0.7; }) || Math.abs(g(q.x + e.dx * W / 2, q.z + e.dz * W / 2) + g(q.x - e.dx * W / 2, q.z - e.dz * W / 2) - 2 * g(q.x, q.z)) > 0.12) continue;
-        const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q);
+        const L = clear(q); if (!L) continue; laid.push(...L); out.push(q);      // (noted when all of it stands: its pieces touch each other)
       }
+    }
+    for (const v of laid) note(...v);
+    // the shrine of the house, in a corner of the yard behind the wall
+    if (pick(b.id, 68) < (Y.shrine || 0)) for (const end of pick(b.id, 69) < 0.5 ? [0, 1] : [1, 0]) {
+      const S = KIT.shrine, at = end ? s[1] - S.w / 2 : s[0] + S.w / 2, deep = D + S.d / 2 + 0.56, q = { t: 'shrine', x: e.x + e.dx * at + ox * deep, z: e.z + e.dz * at + oz * deep, yaw: turn + Math.PI, k: pick(b.id, 65) };
+      if (Math.abs(at - mid) < GATE + S.w || deep + S.d / 2 > e.d - 0.5 || Math.max(...corners(q).map((p) => g(p.x, p.z))) - Math.min(...corners(q).map((p) => g(p.x, p.z))) > 0.15) continue; const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); break;
     }
   }
   // Flower beds and low shrubs along the walls of the houses, whichever side they are on: under the windows, not before a door
   // or where something stands already, and not on a slope that would lift one end of them off the ground
   out.push(...pads, ...behind); let n = 0;
+  const alongside = (t, b, e, i, doors) => {
+    const S = KIT[t], D = S.d / 2 + 0.05; for (const f of pick(b.id, 110 + i) < 0.5 ? [0.2, 0.75, 0.5] : [0.8, 0.3, 0.5]) {
+      const at = Math.max(S.w / 2 + 0.3, Math.min(e.l - S.w / 2 - 0.3, e.l * f)); if (doors.some((d) => Math.abs(d - at) < S.w / 2 + 0.75)) continue;
+      const q = { t, x: e.a.x + e.tx * at + e.nx * D, z: e.a.z + e.tz * at + e.nz * D, yaw: Math.atan2(e.nx, e.nz), k: pick(b.id, 90 + i * 3) }, C = corners(q).map((p) => g(p.x, p.z)); if (Math.max(...C) - Math.min(...C) > 0.12) continue;
+      const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); return true;
+    } return false;
+  };
   for (const { b, plan } of planted) for (const [i, e] of plan.edges.entries()) {
     if (n >= beds) return out;
     const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8) continue;
     const doors = plan.quads.filter((q) => q.flags & (FLAG.door | FLAG.back) && q.flags & FLAG.ground && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05).map((q) => (q.a.x - e.a.x) * e.tx + (q.a.z - e.a.z) * e.tz + (q.door + 0.5 - q.u0) * q.bay);
     // one bed on a short wall, two with a gap between them on a long one
+    // (in Japan there is hardly room for a bed: plants in pots, or an air conditioner)
+    const small = Y.walls && (Y.walls.find(([, s]) => pick(b.id, 100 + i) < s) || [null])[0]; if (small) { if (alongside(small, b, e, i, doors)) n++; continue; }
     const long = e.l - 0.8, m = long > 8 ? 2 : 1, W = Math.min(BED.most, (long - (m - 1) * 1.2) / m) * (0.7 + 0.3 * pick(b.id, 80 + i));
     for (let j = 0; j < m && n < beds; j++) {
       const at = e.l * (j + 0.5) / m; if (doors.some((d) => Math.abs(d - at) < W / 2 + 1.1)) continue;

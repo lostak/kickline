@@ -62,13 +62,15 @@ jobs:
           S=${GITHUB_SHA::7}
           cp android/build/out/Kickline-unsigned.apk android/build/out/Kickline-unsigned-$S.apk
           cp android/build/out/build.json android/build/out/build-$S.json
-          gh release upload android-ci android/build/out/Kickline-unsigned-$S.apk android/build/out/build-$S.json --clobber
-          gh release upload android-ci android/build/out/Kickline-unsigned.apk android/build/out/build.json --clobber
-          ls android/build/shots/* >/dev/null 2>&1 && gh release upload android-ci android/build/shots/* --clobber || true
+          # (GitHub answers 502 to an upload now and then: that must not fail a build that passed)
+          up() { for i in 1 2 3 4; do gh release upload android-ci "$@" --clobber && return; sleep $((i * 8)); done; return 1; }
+          up android/build/out/Kickline-unsigned-$S.apk android/build/out/build-$S.json
+          up android/build/out/Kickline-unsigned.apk android/build/out/build.json
+          ls android/build/shots/* >/dev/null 2>&1 && up android/build/shots/* || true
       - name: Screens for every variant
         if: always() && matrix.name != 'tutorial'
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: ls android/build/shots/* >/dev/null 2>&1 && gh release upload android-ci android/build/shots/* --clobber || true
+        run: ls android/build/shots/* >/dev/null 2>&1 && for i in 1 2 3 4; do gh release upload android-ci android/build/shots/* --clobber && break; sleep $((i * 8)); done || true
 
   updates:
     strategy:
@@ -121,4 +123,4 @@ jobs:
       - name: Screens
         if: always()
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: ls android/build/shots/* >/dev/null 2>&1 && gh release upload android-ci android/build/shots/* --clobber || true
+        run: ls android/build/shots/* >/dev/null 2>&1 && for i in 1 2 3 4; do gh release upload android-ci android/build/shots/* --clobber && break; sleep $((i * 8)); done || true

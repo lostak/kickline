@@ -27,12 +27,19 @@ export const KIT = {
   stoop: { w: 2, d: 1.3, h: STOOP_H, yard: true },
   porch: { w: 4, d: 2.6, h: STOOP_H, yard: true },                // (deck and steps; its roof is `top` up the wall)
   gwall: { w: 4, d: 0.24, h: 0.52, edge: true, yard: true },
+  // Bali: the wall round a family's compound, a half of its split gate, and the little house of its ancestors
+  bwall: { w: 4, d: 0.3, h: 1.46, yard: true },
+  bgate: { w: 0.66, d: 0.6, h: 2.7, yard: true },
+  offering: { w: 0.22, d: 0.22, h: 0.055, flat: true, yard: true },
+  shrine: { w: 0.95, d: 0.95, h: 2.4, yard: true },
   hedge: { w: 4, d: 0.6, h: 0.95, yard: true },
   picket: { w: 4, d: 0.09, h: 0.9, yard: true },
   fence: { w: 3.6, d: 0.1, h: 1.7, yard: true },                   // (back yards, backyards.js: boards, a shed, a washing line)
   shed: { w: 2.3, d: 1.7, h: 2.15, yard: true },
   wash: { w: 4.2, d: 0.5, h: 1.8, yard: true, flat: true },
   path: { w: 1.1, d: 3, h: 0.02, flat: true, yard: true },
+  pots: { w: 1.5, d: 0.42, h: 0.55, flat: true, yard: true },      // Japan: plants in pots along the wall, and the half of an air conditioner that stands outdoors (gardens.js)
+  aircon: { w: 0.8, d: 0.32, h: 0.6, yard: true },
   bed: { w: 3, d: 0.72, h: 0.08, flat: true, yard: true },         // (shrubs give way: you can cut a corner through one)
   // behind the buildings of the app's city (courtyards.js); parts: what of it is solid, [x, x, z, z, how high, a ledge?]
   picnic: { w: 1.8, d: 1.52, h: 0.74, parts: [[-0.9, 0.9, -0.38, 0.38, 0.74, 1], [-0.9, 0.9, -0.76, -0.5, 0.44], [-0.9, 0.9, 0.5, 0.76, 0.44]] },
@@ -102,7 +109,7 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     for (const j of js) if (Math.hypot(j.x - x, j.z - z) < JUNCTION) return false;
     note(x, z, r); out.push(q); return true;
   };
-  const asia = climate === 'asia', street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far));
+  const asia = climate === 'asia' || climate === 'japan', street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far));
   const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d);
   for (const { b } of list) {
     if (out.length >= max) break;

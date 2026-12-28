@@ -15,7 +15,7 @@ const WHITE = [0.86, 0.86, 0.84], BLACK = [0.03, 0.03, 0.035], GREEN = [0.0, 0.1
 /** How streets are signed here: { on: 'post' | 'wall', col, ink, rim } or null (Japan, Korea, China: hardly at all) */
 export function signStyle(climate, region, town = 0) {
   if (region === 'na') return { on: 'post', col: town % 10 < 8 ? GREEN : SKY, ink: WHITE };
-  if (climate === 'asia') return null;
+  if (climate === 'asia' || climate === 'japan') return null;
   if (climate === 'paris') return { on: 'wall', col: BLUE, ink: WHITE, rim: RIM };
   if (climate === 'london') return { on: 'wall', col: WHITE, ink: BLACK, rim: BLACK };
   if (climate === 'luso') return { on: 'wall', col: WHITE, ink: BLUE, rim: BLUE };

@@ -117,13 +117,14 @@ function lookOf(b, climate) {
   const own = !!col; if (!col) col = new THREE.Color(pal[hash % pal.length]);
   col = tintFor(style, col, { id: b.id, kind }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
-  const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
+  const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|half-hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
   const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
   const mat = wallMat(b.id, style, kind, paint, climate);
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
   const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 248) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
+  const two = !white && !shopfront && style === 'house' && kind !== 'garage' && h >= 5.4 && pick(b.id, 137) < (builtIn(climate).two || 0) ? twoTone(b.id, mat, col) : null;
   // An old front of dressed stone or plaster, as in the towns of Europe: a grooved ground floor, moldings, heads over the windows (stonefronts.js)
   const grand = !white && style === 'mid' && h >= 7.5 && h < 34 && kind !== 'garage' && (mat === MAT.stone || mat === MAT.stucco) && pick(b.id, 240) < (builtIn(climate).fronts || 0);
   const old = grand ? { base: !shopfront && pick(b.id, 241) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 243) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 244) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 242) < 0.7, both: pick(b.id, 245) < 0.4, gables: pick(b.id, 252) < 0.4 ? (pick(b.id, 253) < 0.5 ? 'point' : 'turns') : null } : null;
@@ -131,8 +132,18 @@ function lookOf(b, climate) {
   const prewar = !white && style === 'mid' && mat === MAT.brick && h >= 11 && h < 45 && /^(apartments|yes|shop)$/.test(kind) && pick(b.id, 240) < (builtIn(climate).prewar || 0);
   const front = grand ? old : prewar ? { base: shopfront ? null : { mat: MAT.stone, cut: pick(b.id, 241) < 0.5 ? CUT.grooved : CUT.fine, col: new THREE.Color(LIME[Math.floor(pick(b.id, 244) * LIME.length)]) }, trim: LIME[1], heads: pick(b.id, 242) < 0.55, both: false } : null;
   const cut = mat === MAT.stone ? (style !== 'house' && (grand || pick(b.id, 246) < 0.7) ? CUT.fine : 0) : grand && pick(b.id, 247) < 0.45 ? CUT.quoins : 0;
-  return { style, white, front, cut, col, shopfront, pitched: gabled, mansard, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
+  // what finishes a flat top where few have a cornice of their own (trim.js lipEdge): tiles that stick out over the street on the old ones, the roof's own slab on blocks from the sixties
+  const lips = builtIn(climate).lips || 0, lip = !lips || gabled || mansard || front || h < 5 || h >= 45 || (style !== 'mid' && style !== 'house') || kind === 'garage' ? null : h < 24 && mat !== MAT.concrete && pick(b.id, 260) < lips ? 'tiles' : h >= 11 && pick(b.id, 261) < lips ? 'slab' : null;
+  const hip = gabled && hippedRoof(b, climate), gablet = hip && style === 'house' && !/^pyramidal$/.test(b.roof || '') && pick(b.id, 211) < (builtIn(climate).gablet || 0);      // (211: what coverOf goes by, so such a roof is always of tiles)
+  return { style, white: white || two, front, cut, col, shopfront, pitched: gabled, hip, gablet, plain: !!builtIn(climate).plain, mansard, lip, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
+/** Does a pitched roof slope down at its ends too? The map's word first, else as many as in this part of the world (region.js hipped) */
+/** Japan's houses in two colors: the ground floor in siding, plaster or small tiles, darker than what is over it, or paler under a dark one */
+function twoTone(id, mat, col) {
+  const l = 0.3 * col.r + 0.6 * col.g + 0.1 * col.b, t = pick(id, 138), low = t < 0.4 ? MAT.stucco : t < 0.75 ? MAT.boards : MAT.brick, tone = pick(id, 139);
+  return { mat: low, cut: 0, col: l < 0.25 ? new THREE.Color(0.62, 0.6, 0.55) : tone < 0.4 ? new THREE.Color(0.1, 0.085, 0.075) : tone < 0.7 ? col.clone().multiplyScalar(0.55) : new THREE.Color(0.3, 0.24, 0.18) };
+}
+export const hippedRoof = (b, climate) => (/^(hipped|half-hipped|pyramidal)$/.test(b.roof || '') ? true : b.roof ? false : pick(b.id, 262) < (builtIn(climate).hipped || 0));
 const CREAM = ['#efebe0', '#e8e2d2', '#f2efe7', '#e3dac4', '#dedbd2'];
 // brick is a colour before it is anything else: red-brown walls are brick, pale ones what the region builds with
 export function wallMat(id, style, kind, col, climate = 'mixed') {
