@@ -26,9 +26,19 @@ export function skin(rows, { open = false, first = null, last = null } = {}) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
-// a tube of ellipses standing on y: rows [y, half width x, half width z, centre x, centre z], both ends closed
-export function loft(rows, seg, { low = null, high = null } = {}) {
-  const ring = ([y, rx, rz, cx = 0, cz = 0]) => Array.from({ length: seg }, (_, j) => { const a = (j / seg) * Math.PI * 2; return [cx + rx * Math.cos(a), y, cz + rz * Math.sin(a)]; });
+// rows of numbers with n - 1 more between each two, on a curve through all of them that never swings past its neighbours (Fritsch and Carlson 1980), by the first number
+export function fuller(rows, n = 2) {
+  const w = Math.max(...rows.map((r) => r.length)), R = rows.map((r) => Array.from({ length: w }, (_, c) => r[c] ?? 0)), h = R.slice(1).map((r, i) => r[0] - R[i][0]);
+  const m = Array.from({ length: w }, (_, c) => { const d = h.map((k, i) => (R[i + 1][c] - R[i][c]) / k); return R.map((_, i) => { if (i === 0) return d[0]; if (i === R.length - 1) return d[i - 1]; const a = d[i - 1], b = d[i]; if (a * b <= 0) return 0; const p = 2 * h[i] + h[i - 1], q = h[i] + 2 * h[i - 1]; return (p + q) / (p / a + q / b); }); });
+  const out = []; for (let i = 0; i + 1 < R.length; i++) for (let j = 0; j < n; j++) { const t = j / n, a = 1 + t * t * (2 * t - 3), b = t * (1 - t) ** 2, c = 1 - a, d = t * t * (t - 1); out.push(R[i].map((v, k) => (k ? a * v + b * h[i] * m[k][i] + c * R[i + 1][k] + d * h[i] * m[k][i + 1] : v + h[i] * t))); }
+  out.push(R[R.length - 1]); return out;
+}
+// how cloth bunches: `deep` metres at y, fading over `far`, `tall` a crease; it winds a little round the limb. flat: none at a joint, where two halves meet as one ball
+const flat = (y, joint) => Math.min(1, (Math.abs(y - joint) / 0.03) ** 2);
+const crease = (y, at, far, deep, tall, a, turn = 2) => deep * Math.exp(-(((y - at) / far) ** 2)) * Math.sin((y - at) / tall * Math.PI * 2 + Math.sin(a) * turn + 0.8 * Math.sin(a * 2 + 1));
+// a tube of ellipses standing on y: rows [y, half width x, half width z, centre x, centre z], both ends closed. fold(y, a): what its cloth stands out there
+export function loft(rows, seg, { low = null, high = null, fold = null } = {}) {
+  const ring = ([y, rx, rz, cx = 0, cz = 0]) => Array.from({ length: seg }, (_, j) => { const a = (j / seg) * Math.PI * 2, f = fold ? fold(y, a) : 0; return [cx + (rx + f) * Math.cos(a), y, cz + (rz + f) * Math.sin(a)]; });
   const a = rows[0], b = rows[rows.length - 1];
   return skin(rows.map(ring), { first: [a[3] || 0, low ?? a[0], a[4] || 0], last: [b[3] || 0, high ?? b[0], b[4] || 0] });
 }
@@ -101,7 +111,7 @@ function beardGeo() {
 }
 // a mouth: a thin line with its corners up
 export const smile = () => skin([-1, 1].map((d) => Array.from({ length: 5 }, (_, j) => { const u = (j / 4) * 2 - 1, y = -0.067 + 0.006 * u * u + d * 0.0024 * (1 - 0.7 * u * u), z = u * 0.027; const q = Math.asin(z / along(SKULL, y, 2)); return onSkull(y, q, 0.0022); })), { open: true });
-const dome = (r, seg = 16) => loft(r, seg);
+const dome = (r, seg = 22) => loft(fuller(r), seg);
 const HATS = {
   beanie: () => dome([[0.026, 0.112, 0.1], [0.028, 0.125, 0.113], [0.05, 0.13, 0.118], [0.074, 0.126, 0.114, -0.002], [0.079, 0.119, 0.107, -0.003], [0.11, 0.108, 0.098, -0.01], [0.138, 0.08, 0.072, -0.018], [0.154, 0.042, 0.038, -0.024]]).rotateZ(0.13),
   cap: () => join([dome([[0.034, 0.112, 0.1], [0.036, 0.124, 0.112], [0.075, 0.122, 0.11, -0.002], [0.11, 0.105, 0.095, -0.006], [0.138, 0.066, 0.06, -0.008], [0.149, 0.02, 0.02, -0.008]]).rotateZ(0.08), ball(-0.02, 0.15, 0, 0.012, 0.007, 0.012, 6, 4), brim(1), brim(-1)]),
@@ -121,7 +131,7 @@ export const TORSO = [[0.008, 0.132, 0.168], [0.012, 0.142, 0.178], [0.055, 0.14
   [0.53, 0.112, 0.196], [0.558, 0.09, 0.15, -0.002], [0.58, 0.072, 0.1, -0.004], [0.592, 0.06, 0.068, -0.004]];
 const onTorso = (y, a, out = 0) => [along(TORSO, y, 3) + (along(TORSO, y, 1) + out) * Math.cos(a), y, (along(TORSO, y, 2) + out) * Math.sin(a)];
 function hoodGeo() {
-  const n = 13, seg = 8, rows = [];
+  const n = 17, seg = 10, rows = [];
   for (let i = 0; i < n; i++) {
     const t = (i / (n - 1)) * 2 - 1, a = Math.PI + t * 2.35, k = Math.cos(t * Math.PI / 2) ** 0.7, r = 0.014 + 0.036 * k;   // k: 1 behind the neck, 0 at the throat
     const R = 0.08 + 0.022 * k, cy = 0.584 - 0.014 * k, tall = 1 + 0.45 * k, dx = Math.cos(a), dz = Math.sin(a);
@@ -135,8 +145,8 @@ const pocket = () => skin([[0.075, 0.62, 0], [0.085, 0.62, 0.012], [0.17, 0.6, 0
 const string = (s) => { const at = (y, a) => onTorso(y, a * s, 0.006), P = [at(0.43, 0.24), at(0.5, 0.26), at(0.555, 0.36)]; return skin(P.map(([x, y, z], i) => Array.from({ length: 5 }, (_, j) => { const a = (j / 5) * Math.PI * 2, r = i ? 0.004 : 0.0065; return [x + r * Math.cos(a), y, z + r * Math.sin(a)]; })), { first: P[0], last: P[2] }); };
 
 // ---- arms and hands (hanging down -y from the shoulder and from the elbow) ----
-const upperArm = () => loft([[-0.335, 0.036, 0.036], [-0.32, 0.05, 0.05], [-0.295, 0.0565, 0.0565], [-0.24, 0.056, 0.056], [-0.13, 0.062, 0.06], [-0.03, 0.068, 0.064], [0.015, 0.064, 0.06], [0.042, 0.046, 0.044]], 10, { low: -0.342, high: 0.056 });
-const foreArm = () => loft([[-0.276, 0.04, 0.037], [-0.274, 0.044, 0.04], [-0.238, 0.043, 0.04], [-0.232, 0.054, 0.05], [-0.205, 0.056, 0.053], [-0.12, 0.05, 0.048], [-0.04, 0.055, 0.054], [0.01, 0.0555, 0.0555], [0.036, 0.042, 0.042]], 10, { high: 0.05 });
+const upperArm = () => loft(fuller([[-0.335, 0.036, 0.036], [-0.32, 0.05, 0.05], [-0.295, 0.0565, 0.0565], [-0.24, 0.056, 0.056], [-0.13, 0.062, 0.06], [-0.03, 0.068, 0.064], [0.015, 0.064, 0.06], [0.042, 0.046, 0.044]], 3), 12, { low: -0.342, high: 0.056, fold: (y, a) => flat(y, -0.3) * crease(y, -0.26, 0.06, 0.003, 0.045, a) + crease(y, -0.02, 0.05, 0.0018, 0.05, a) });
+const foreArm = () => loft(fuller([[-0.276, 0.04, 0.037], [-0.274, 0.044, 0.04], [-0.238, 0.043, 0.04], [-0.232, 0.054, 0.05], [-0.205, 0.056, 0.053], [-0.12, 0.05, 0.048], [-0.04, 0.055, 0.054], [0.01, 0.0555, 0.0555], [0.036, 0.042, 0.042]], 3), 12, { high: 0.05, fold: (y, a) => (y < -0.228 ? 0 : crease(y, -0.19, 0.035, 0.003, 0.034, a) + flat(y, 0) * crease(y, -0.04, 0.05, 0.0028, 0.042, a)) });
 // a hand, thumb forward: a palm, four fingers a little curled, each its own length
 function handGeo(side) {
   const g = [loft([[-0.03, 0.036, 0.012], [-0.012, 0.041, 0.016], [0.012, 0.038, 0.018], [0.045, 0.025, 0.02]], 8)];
@@ -147,12 +157,12 @@ function handGeo(side) {
 }
 
 // ---- trousers and shoes ----
-const seat = () => loft([[-0.1, 0.06, 0.11], [-0.07, 0.1, 0.16], [-0.01, 0.124, 0.184], [0.05, 0.13, 0.17], [0.09, 0.11, 0.14]], 14, { low: -0.108 });
-const thigh = () => loft([[-0.445, 0.04, 0.04], [-0.425, 0.061, 0.061], [-0.39, 0.0715, 0.0715], [-0.34, 0.072, 0.072], [-0.2, 0.082, 0.08], [-0.06, 0.091, 0.087], [0.0, 0.088, 0.085], [0.05, 0.06, 0.06]], 12, { low: -0.455 });
-const shin = () => loft([[-0.374, 0.066, 0.066], [-0.37, 0.077, 0.077], [-0.348, 0.08, 0.08], [-0.33, 0.071, 0.071], [-0.306, 0.076, 0.076], [-0.285, 0.067, 0.067], [-0.17, 0.068, 0.068], [-0.06, 0.071, 0.071], [0.01, 0.0705, 0.0705], [0.045, 0.05, 0.05]], 12, { high: 0.06 });
+const seat = () => loft(fuller([[-0.1, 0.06, 0.11], [-0.07, 0.1, 0.16], [-0.01, 0.124, 0.184], [0.05, 0.13, 0.17], [0.09, 0.11, 0.14]], 2), 20, { low: -0.108 });
+const thigh = () => loft(fuller([[-0.445, 0.04, 0.04], [-0.425, 0.061, 0.061], [-0.39, 0.0715, 0.0715], [-0.34, 0.072, 0.072], [-0.2, 0.082, 0.08], [-0.06, 0.091, 0.087], [0.0, 0.088, 0.085], [0.05, 0.06, 0.06]], 3), 14, { low: -0.455, fold: (y, a) => flat(y, -0.4) * crease(y, -0.35, 0.07, 0.003, 0.05, a) + crease(y, -0.03, 0.07, 0.0035, 0.06, a, 3) });
+const shin = () => loft(fuller([[-0.374, 0.066, 0.066], [-0.37, 0.077, 0.077], [-0.348, 0.08, 0.08], [-0.33, 0.071, 0.071], [-0.306, 0.076, 0.076], [-0.285, 0.067, 0.067], [-0.17, 0.068, 0.068], [-0.06, 0.071, 0.071], [0.01, 0.0705, 0.0705], [0.045, 0.05, 0.05]], 3), 14, { high: 0.06, fold: (y, a) => (y < -0.365 ? 0 : crease(y, -0.3, 0.06, 0.0034, 0.04, a, 1.2) + flat(y, 0) * crease(y, -0.05, 0.06, 0.003, 0.05, a)) });
 // a shoe along z, heel to toe: [z, half width, height of the top]
 export const SHOE = [[-0.102, 0.024, 0.07], [-0.09, 0.037, 0.084], [-0.055, 0.044, 0.088], [-0.005, 0.045, 0.086], [0.03, 0.047, 0.076], [0.07, 0.051, 0.06], [0.11, 0.051, 0.05], [0.14, 0.042, 0.043], [0.157, 0.026, 0.036]];
-export const shoe = (n = 10) => skin(SHOE.map(([z, w, h]) => Array.from({ length: n }, (_, j) => { const a = Math.PI / 2 - (j / n) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), sq = (v) => Math.sign(v) * Math.abs(v) ** 0.75; return [w * sq(c), Math.max(0.016, 0.03 + (h - 0.03) * sq(s)), z]; })), { first: [0, 0.045, -0.107], last: [0, 0.027, 0.164] });
+export const shoe = (n = 10, rows = SHOE) => skin(rows.map(([z, w, h]) => Array.from({ length: n }, (_, j) => { const a = Math.PI / 2 - (j / n) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), sq = (v) => Math.sign(v) * Math.abs(v) ** 0.75; return [w * sq(c), Math.max(0.016, 0.03 + (h - 0.03) * sq(s)), z]; })), { first: [0, 0.045, -0.107], last: [0, 0.027, 0.164] });
 function soleGeo() {
   const n = SHOE.length, loop = (o, y) => [...Array.from({ length: n }, (_, i) => [SHOE[i][1] + o, y, SHOE[i][0] * 1.03]), ...Array.from({ length: n }, (_, i) => [-SHOE[n - 1 - i][1] - o, y, SHOE[n - 1 - i][0] * 1.03])];
   return skin([loop(0.002, 0), loop(0.006, 0.004), loop(0.005, 0.023), loop(-0.004, 0.026)], { first: [0, 0, 0.03] });
@@ -162,7 +172,7 @@ const laces = () => join([0.022, 0.043, 0.064, 0.085].map((z) => { const y = alo
 const made = new Map();
 const once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
 export const riderGeo = {
-  skull: () => once('skull', () => tint(join([loft(SKULL.map(([y, a, b, c]) => [y, a, b, c]), 16, { low: -0.131, high: 0.133 }), ball(-0.008, -0.008, 0.098, 0.018, 0.029, 0.01), ball(-0.008, -0.008, -0.098, 0.018, 0.029, 0.01)]), 'skin')),
+  skull: () => once('skull', () => tint(join([loft(fuller(SKULL), 20, { low: -0.131, high: 0.133 }), ball(-0.008, -0.008, 0.098, 0.018, 0.029, 0.01), ball(-0.008, -0.008, -0.098, 0.018, 0.029, 0.01)]), 'skin')),
   // nose and eyelids (skin), eye whites, brows, and all that is dark: pupils, mouth
   nose: () => once('nose', () => tint(join([nose(), under(), ...[-1, 1].map((s) => ball(EYE.x - 0.0055, EYE.y + 0.0105, s * EYE.z, 0.0135, 0.0075, 0.0215))]), 'skin')),
   whites: () => once('whites', () => tint(join([-1, 1].map((s) => ball(EYE.x - 0.0045, EYE.y, s * EYE.z, 0.0105, 0.011, 0.019))), 'pale')),
@@ -173,11 +183,11 @@ export const riderGeo = {
   hat: (k) => once(`hat${k}`, HATS[k]),
   straps: () => once('straps', () => tint(join([-1, 1].flatMap((s) => [[0.03, 0.02], [-0.045, -0.03]].map(([x, x1]) => skin([[x1 * 0.4 + 0.012, -0.132, s * 0.012], [x1 * 0.8 + 0.006, -0.1, s * 0.079], [x, 0.0, s * 0.112]].map(([X, y, z]) => (s > 0 ? [1, -1] : [-1, 1]).map((d) => [X + d * 0.006, y, z])), { open: true })))), 'ink')),
   neck: () => once('neck', () => tint(loft([[0.52, 0.05, 0.052], [0.61, 0.047, 0.048, 0.002], [0.67, 0.05, 0.05, 0.004]], 10), 'skin')),
-  hoodie: () => once('hoodie', () => join([loft(TORSO, 18), hoodGeo(), pocket()])),
+  hoodie: () => once('hoodie', () => join([loft(fuller(TORSO), 24, { fold: (y, a) => (y < 0.06 ? 0 : crease(y, 0.09, 0.05, 0.0032, 0.05, a, 2.5) + crease(y, 0.42, 0.09, 0.0022, 0.09, a, 3)) }), hoodGeo(), pocket()])),
   strings: () => once('strings', () => tint(join([string(1), string(-1)]), 'pale')),
   upperArm: () => once('upperArm', upperArm), foreArm: () => once('foreArm', foreArm), hand: (side) => once(`hand${side}`, () => tint(handGeo(side), 'skin')),
   seat: () => once('seat', seat), thigh: () => once('thigh', thigh), shin: () => once('shin', shin),
-  shoe: () => once('shoe', () => shoe()), sole: () => once('sole', () => tint(join([soleGeo(), laces()]), 'pale')),
+  shoe: () => once('shoe', () => shoe(14, fuller(SHOE))), sole: () => once('sole', () => tint(join([soleGeo(), laces()]), 'pale')),
 };
 
 // ---- where the rider looks ----

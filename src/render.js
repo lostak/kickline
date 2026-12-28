@@ -20,6 +20,7 @@ import { pathMesh, besidePaths } from './paths.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
+import { boardGeo, DECK as WOOD, TRUCK } from './board.js';
 import { Dark } from './blackout.js';
 import { Closeup } from './closeup.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
@@ -3305,26 +3306,6 @@ export function speechBubble(text, react = false) {
 }
 function disposeTag(sp) { if (sp && sp.material) { if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); } }
 
-// a popsicle deck: rounded nose and tail in plan, both ends kicked up, slight concave in the middle
-function deckGeometry() {
-  const g = new THREE.BoxGeometry(0.22, 0.022, 0.8, 4, 1, 24), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i), y = p.getY(i); const z = p.getZ(i), az = Math.abs(z);
-    if (az > 0.3) { const u = (az - 0.3) / 0.1; x *= Math.sqrt(Math.max(0, 1 - u * u * 0.85)); y += (az - 0.3) * 0.55 + u * u * 0.012; }
-    y += (Math.abs(x) / 0.11) ** 2 * 0.006 * (az < 0.3 ? 1 : 0);
-    p.setXYZ(i, x, y, z);
-  }
-  g.computeVertexNormals();
-  const top = g.groups[2], uv = g.attributes.uv;                       // the grip is one of the rider's plain colours
-  for (let i = top.start; i < top.start + top.count; i++) uv.setXY(g.index.getX(i), (TONE.ink + 0.5) / 4, 0.5);
-  return g;
-}
-const WHEEL_GEO = (() => {
-  const pts = [];
-  for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; pts.push(new THREE.Vector2(0.008 + 0.024 * Math.max(0, Math.cos(a)) ** 0.5, 0.018 * Math.sin(a))); }
-  return new THREE.LatheGeometry(pts, 14).rotateZ(Math.PI / 2);
-})();
-
 // How far a rider leans into a carve (radians, + = toward the turn centre on the +yaw side):
 // the angle that balances the turn's sideways pull (v·ω) against gravity, softened to half because
 // knees and ankles soak up the rest, and capped at 0.32 rad (18°).
@@ -3443,21 +3424,19 @@ export function buildSkater(look = {}) {
   matte.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vMapUv.x < 0.25) roughnessFactor = SKIN;'.replace('SKIN', MATTER.skin[0].toFixed(2))).replace('#include <lights_fragment_begin>', afterSun(skin('step(vMapUv.x, 0.25)'))); }; matte.customProgramCacheKey = () => 'skin';
   const deckCol = look.deck || COLORS.lime;
   const deckMat = new THREE.MeshStandardMaterial({ color: deckCol, roughness: 0.5, emissive: deckCol, emissiveIntensity: 0.15 });
-  const deck = new THREE.Mesh(deckGeometry(), [deckMat, deckMat, matte, deckMat, deckMat, deckMat]);
-  deck.position.y = 0.1; deck.castShadow = true; board.add(deck);
+  const deck = new THREE.Mesh(boardGeo.deck(), [deckMat, matte, deckMat]);            // (shapes: board.js)
+  deck.position.y = WOOD.Y; deck.castShadow = true; board.add(deck);
   const metal = matter('aluminum', { color: 0xb8bcc6 });
   const wheels = [], trucks = [];
   const wheelMat = matter('urethane', { color: 0xf4f1e8 });
-  for (const z of [-0.27, 0.27]) {
-    const bp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.08), metal); bp.position.set(0, 0.079, z); board.add(bp);
-    const kp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8), metal); kp.position.set(0, 0.06, z); board.add(kp);
+  for (const z of [-TRUCK.Z, TRUCK.Z]) {
+    const k = -Math.sign(z); for (const [geo, mat] of [[boardGeo.base(k), metal], [boardGeo.rubber(k), wheelMat]]) { const m = new THREE.Mesh(geo, mat); m.position.z = z; board.add(m); }
     // hanger + axle + wheels turn together about the kingpin when you carve
     const truck = new THREE.Group(); truck.position.set(0, 0, z); board.add(truck); trucks.push(truck);
-    const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 8).rotateZ(Math.PI / 2), metal); hg.position.set(0, 0.034, 0); truck.add(hg);
-    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.028, 0.035), metal); hb.position.set(0, 0.044, 0); hb.castShadow = true; truck.add(hb);
-    for (const x of [-0.09, 0.09]) {
-      const wh = new THREE.Mesh(WHEEL_GEO, wheelMat);
-      wh.position.set(x * 1.05, 0.03, 0); truck.add(wh); wheels.push(wh);
+    const hg = new THREE.Mesh(boardGeo.hanger(k), metal); hg.castShadow = true; truck.add(hg);
+    for (const s of [-1, 1]) {
+      const wh = new THREE.Mesh(boardGeo.wheel(), wheelMat);
+      wh.position.set(s * TRUCK.WHEEL, TRUCK.AXLE, 0); truck.add(wh); wheels.push(wh);
     }
   }
   // the deck's own half-turns: a varial or a 180 shove leaves it nose-for-tail, and it stays that way
@@ -3974,7 +3953,7 @@ export function buildSkater(look = {}) {
     void forward;
   }
   const bottomMat = matter('lacquer', { color: deckCol });
-  deck.material = [deckMat, deckMat, matte, bottomMat, deckMat, deckMat];
+  deck.material = [deckMat, matte, bottomMat];
   // gear from progress.js: { deck, wheels, hoodie, pants, hat, shoes } each { color, glow?, pattern? }
   const paint = (m, g, glow = true) => { m.color.set(g.color); if (m.emissive) { m.emissive.set(g.color); m.emissiveIntensity = glow ? (g.glow || 0) + (m === deckMat ? 0.15 : 0) : 0; } };
   function setGear(look) {
