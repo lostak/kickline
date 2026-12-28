@@ -1,6 +1,7 @@
 // The air in front of something far off takes the color of the sky behind it, not of the ground's own haze: over a lit city the
 // haze at street level is brighter than the sky, so a tower a kilometer away stood there at night as a pale block, brighter than
 // the sky round it. Here it fades into what the sky dome (render.js) has at that height, and lit windows come through it.
+import { AIR as LIT_AIR } from './airlight.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { SCATTER } from './scatter.js';
 
@@ -48,6 +49,12 @@ for (const k in THREE.ShaderLib) { const m = THREE.ShaderLib[k]; if (m.uniforms.
 THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replace('uniform vec3 fogColor;', 'uniform vec3 fogColor;\n\tuniform vec3 uHaze;');
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(/gl_FragColor\.rgb = mix\(\s*gl_FragColor\.rgb, fogColor, fogFactor\s*\);/, () => `vec3 kHaze = fogColor;${FILM_FOG}
 	gl_FragColor.rgb = mix(gl_FragColor.rgb, kHaze, fogFactor);`);
+// How far off a thing is goes along with its color, in the fourth number of the picture, which nothing else uses for things you can't see through: the light
+// in the air (airlight.js) stops there. 1: AIR.FAR m or more, and whatever says nothing (the sky). Glass and glows only ever push it up.
+THREE.ShaderChunk.dithering_fragment += `
+#if defined( OPAQUE ) && defined( USE_FOG )
+	gl_FragColor.a = min(1.0, vFogDepth * ${(1 / LIT_AIR.FAR).toFixed(6)});
+#endif`;
 /** Puts it into a lit material as it compiles. lit: what in its shader is a light of its own, a vec3 */
 export function skyFog(sh, lit = null) {
   skyUniforms(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG

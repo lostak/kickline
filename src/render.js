@@ -21,7 +21,7 @@ import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } f
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
-import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampAll, withLamps, lampHalos } from './nightlight.js';
+import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { Mirror } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
@@ -77,6 +77,7 @@ import { lampsOfArches } from './archways.js';
 import { drawOpenRoof, lampsUnder } from './openroofs.js';
 import { drawWorks } from './works.js';
 import { shareSky, filmed, HAZE } from './skyfog.js';
+import { airTexture } from './airlight.js';
 import { BOUNCE, GROUND, LAWN, ROAD, bounce } from './bounce.js';
 import { CloudMarch, VOLUME_GLSL } from './cloudmarch.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
@@ -1960,10 +1961,16 @@ export class Scene3D {
   // The sun's light that bounces off streets and walls (bounce.js): worked out a little a frame once the ground has its shade, then faded in; again when the sun has moved
   tendBounce(ms = 0) {
     const sun = this.sunOffset, w = this.world, B = this.bounced; if (!w || !sun || this.opening || (this.townSteps && this.townSteps.length)) { sunBounce(0, 0, 0); return; }
-    if (!B || B.of !== this.L) { setBounce(null); this.bounced = { of: this.L, sun: null, work: null, k: 0 }; return; }
-    if (!B.work && !this.shadeDue && (!this.isCity || !this._ao || !this._ao.work) && !(LAMPS.k.value > 0) && (!B.sun || B.sun.angleTo(sun) > BOUNCE.TURN)) { B.sun = sun.clone(); B.work = bounce(this.bouncePlace()); }
-    if (B.work) { const end = performance.now() + (ms || Math.max(2, this.share() * 0.5)); let r; do r = B.work.next(); while (!r.done && performance.now() < end); if (r.done) { B.work = null; B.done = true; setBounce(r.value); } }
+    if (!B || B.of !== this.L) { setBounce(null); if (B && B.air) B.air.dispose(); this.bounced = { of: this.L, sun: null, work: null, k: 0 }; return; }
+    if (!B.work && !this.shadeDue && (!this.isCity || !this._ao || !this._ao.work) && (!B.sun || B.sun.angleTo(sun) > BOUNCE.TURN)) { B.sun = sun.clone(); B.work = bounce(this.bouncePlace()); }
+    if (B.work) { const end = performance.now() + (ms || Math.max(2, this.share() * 0.5)); let r; do r = B.work.next(); while (!r.done && performance.now() < end); if (r.done) { B.work = null; B.done = true; setBounce(r.value); B.half = r.value.half; B.air = airTexture(r.value, B.air); } }
     if (B.done) B.k = Math.min(1, B.k + 0.02); const k = B.k * this.sun.intensity * (1 - Math.min(1, this.weather ? this.weather.grey || 0 : 0)), c = this.sun.color; sunBounce(c.r * k, c.g * k, c.b * k);
+  }
+  // The light in the air (airlight.js): the sun's between the houses, most of it when it stands low, and after dark the lamps'
+  lightAir() {
+    const A = this.post.air, B = this.bounced, u = this.sky.material.uniforms, wet = this.weather ? this.weather.grey || 0 : 0; A.tex = B && B.of === this.L && B.done ? B.air : null; if (!A.tex) return; A.half = B.half;
+    const s = this.sun, high = Math.asin(Math.max(-1, Math.min(1, u.sunDir.value.y))) * 180 / Math.PI, day = LAMPS.k.value > 0 ? 0 : rayLight(high, wet) * B.k; A.k = day * s.intensity; A.color.copy(s.color);
+    const L = lampLight(); A.lamps = this.dark ? 0 : LAMPS.k.value * B.k; A.lampTex = L.tex; A.lampBox = L.box;
   }
   // what it needs to know of the place: the heights, the trees, the color of the ground and of the walls
   bouncePlace() {
@@ -3097,7 +3104,7 @@ export class Scene3D {
   }
   // the light the god rays are made of (rays.js): the sky's own sun, at this hour and under these clouds
   sunbeams() {
-    const u = this.sky.material.uniforms, s = this.post.sun; if (!u.sunHue) return; s.dir.copy(u.sunDir.value); s.color.copy(u.sunHue.value);
+    const u = this.sky.material.uniforms, s = this.post.sun; if (!u.sunHue) return; this.lightAir(); s.dir.copy(u.sunDir.value); s.color.copy(u.sunHue.value);
     s.k = u.airK.value > 0 ? rayLight(Math.asin(Math.max(-1, Math.min(1, s.dir.y))) * 180 / Math.PI, Math.max(0, Math.min(1, u.cloud.value - 1))) : 0;
   }
   // the same light without that pass (Low, Medium, a phone that has given it up): one soft disc with beams (glare.js)

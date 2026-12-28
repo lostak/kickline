@@ -120,6 +120,8 @@ const lampSide = { tex: black, box: new THREE.Vector4(1, 0, 0, 1) }, sunSide = {
 const sideUp = () => { const s = sunSide.tex && !(LAMPS.k.value > 0) && !LAMPS.dark.value ? sunSide : lampSide; LAMPS.tex.value = s.tex; LAMPS.box.value.copy(s.box); return s === sunSide; };
 /** Once a frame: r, g, b: the sun's light, 0 when it doesn't shine. True while the bounced light is up */
 export function sunBounce(r, g, b) { const on = sideUp(); LAMPS.sun.value.setRGB(on ? r : 0, on ? g : 0, on ? b : 0); return on; }
+/** The lamps' own picture, whichever of the two is up */
+export const lampLight = () => lampSide;
 export function setBounce(f) {
   const was = sunSide.tex; if (!f) { sunSide.tex = null; if (was) was.dispose(); sunBounce(0, 0, 0); return; }
   if (was && was.image.width === f.n) { was.image.data.set(f.px); was.needsUpdate = true; } else { const t = new THREE.DataTexture(f.px, f.n, f.n, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; sunSide.tex = t; if (was) was.dispose(); }

@@ -38,7 +38,7 @@ function* spread(a, open, n, r) {
   for (let q = 0; q < 3; q++) { for (let j = 0; j < n; j++) run(s, t, j * n, 1); yield; for (let i = 0; i < n; i++) run(t, s, i, n); yield; } return s;
 }
 
-/** height(x, z), bare(x, z): with what is built and without; sun: toward it (any length); trees: as in ao.js; ground(x, z): what light it gives back [r, g, b]; buildings: wallCells. -> { px (RGBA bytes), n, half } */
+/** height(x, z), bare(x, z): with what is built and without; sun: toward it (any length); trees: as in ao.js; ground(x, z): what light it gives back [r, g, b]; buildings: wallCells. -> { px (RGBA bytes), n, half, tops, solid (m) } */
 export function* bounce({ height, bare, half, sun, trees = [], ground = () => GROUND, buildings = [] }) {
   const n = cellsOf(half), cell = 2 * half / n, h = new Float32Array(n * n), N = n * n, len = Math.hypot(sun.x, sun.y, sun.z) || 1, sx = sun.x / len, sy = Math.max(0, sun.y / len), sz = sun.z / len;
   for (let j = 0; j < n; j++) { if (j % 4 === 3) yield; for (let i = 0; i < n; i++) h[j * n + i] = height(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell); }
@@ -62,7 +62,7 @@ export function* bounce({ height, bare, half, sun, trees = [], ground = () => GR
     const e = Math.max(0.15, full[k]); let a = 0, b = 0; for (let q = 0; q < 3; q++) { const u = 0.5 * g[q][k] / e, v = 0.5 * w[q][k]; a += u; b += v; px[k * 4 + q] = Math.round(255 * Math.sqrt(Math.min(1, u + v))); } px[k * 4 + 3] = a + b > 0 ? Math.round(255 * b / (a + b)) : 0;
   }
   const edge = (k) => px.fill(0, k * 4, k * 4 + 4); for (let i = 0; i < n; i++) { edge(i); edge(N - 1 - i); edge(i * n); edge(i * n + n - 1); }
-  return { px, n, half };
+  return { px, n, half, tops, solid: h };      // (how high the shade and how high things reach: airlight.js)
 }
 
 const f = (v) => v.toFixed(2);
