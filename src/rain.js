@@ -4,6 +4,7 @@
 // it easier. Nothing here costs anything while it's dry. The timing is pure (tests/rain.accuracy.test.js); the wet look
 // goes into every lit material by way of nightlight.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { STIR_PARS, stirUniforms } from './stir.js';
 
 export const RAIN = {
   up: 9, down: 14,                       // s from the first drops to the most of it, and back to none
@@ -53,7 +54,7 @@ export async function fetchWeather(lat, lon, { ms = 5000, get = fetch } = {}) {
 
 // ---- the look: one set of values for every material ----
 export const WET = { k: { value: new THREE.Vector4(0, 0, 0, 5.2) }, hor: { value: new THREE.Color() }, top: { value: new THREE.Color() } };      // k: wet, rain, time (s), how high the lamps hang
-export const WET_HEAD = 'uniform vec4 uWet;\nuniform vec3 uWetHor;\nuniform vec3 uWetTop;\n';
+export const WET_HEAD = 'uniform vec4 uWet;\nuniform vec3 uWetHor;\nuniform vec3 uWetTop;\n' + STIR_PARS;
 // kLw: where the pixel is; kLn: how far it faces up; and the lamps' light field, to find them again in the mirror
 export const WET_BODY = `if (uWet.x > 0.0) {
   float kUp = smoothstep(0.55, 0.9, kLn), kDamp = 1.0 - uWet.x * mix(0.14, ${RAIN.damp.toFixed(2)}, kUp);
@@ -69,9 +70,11 @@ export const WET_BODY = `if (uWet.x > 0.0) {
       vec2 o = fract(q) - 0.5 - (vec2(h, fract(h * 31.0)) - 0.5) * 0.5; float r = length(o), w = r - t * 0.4;
       kD += o / max(r, 0.03) * sin(w * 45.0) * smoothstep(0.09, 0.0, abs(w)) * (1.0 - t) * kNear;
     }
-    vec3 kNr = normalize(vec3(kD.x * mix(0.03, 0.16, kPu), 1.0, kD.y * mix(0.03, 0.16, kPu))), kR = reflect(-kV, kNr); kR.y = max(kR.y, 0.03);
+    vec3 kSt = kPu > 0.05 ? kStir(kP) * kPu : vec3(0.0);      // (the puddle that somebody goes through: stir.js)
+    vec3 kNr = normalize(vec3(kD.x * mix(0.03, 0.16, kPu) - kSt.x, 1.0, kD.y * mix(0.03, 0.16, kPu) - kSt.y)), kR = reflect(-kV, kNr); kR.y = max(kR.y, 0.03);
     float kF = 0.02 + 0.98 * pow(1.0 - max(dot(kV, kNr), 0.0), 5.0), kFilm = mix(0.36 * min(kF, 0.5), 0.07 + 0.93 * kF, kPu) * uWet.x * kUp;
     vec3 kM = mix(uWetHor, uWetTop, sqrt(kR.y)) * mix(0.75, 1.0, kPu);
+    if (kSt != vec3(0.0)) { kM *= clamp(1.0 - 2.6 * dot(kSt.xy, normalize(kV.xz + 1e-4)), 0.35, 2.2); kFilm = mix(kFilm, 0.62, 0.7 * min(1.0, kSt.z * 1.6) * kUp * uWet.x); }      // (a wave's near side is dark, its far side has the bright sky low down; white where wheels cut through)
     reflectedLight.directDiffuse *= 1.0 - 0.45 * kPu; reflectedLight.indirectDiffuse *= 1.0 - 0.45 * kPu;
     if (uLampK > 0.0) {      // the lamps and the lit shop windows in it: where the mirrored look meets the height they hang at
       vec2 kH = (kP + kR.xz / kR.y * uWet.w + uLampBox.x) * uLampBox.y;
@@ -80,7 +83,13 @@ export const WET_BODY = `if (uWet.x > 0.0) {
     reflectedLight.indirectSpecular += kM * kFilm * (1.0 - 0.88 * smoothstep(1.08, 1.45, diffuseColor.g / max(diffuseColor.r, 0.004)));      // (grass drinks it)
   }
 }`;
-export const wetUniforms = (sh) => { sh.uniforms.uWet = WET.k; sh.uniforms.uWetHor = WET.hor; sh.uniforms.uWetTop = WET.top; };
+export const wetUniforms = (sh) => { sh.uniforms.uWet = WET.k; sh.uniforms.uWetHor = WET.hor; sh.uniforms.uWetTop = WET.top; stirUniforms(sh); };
+
+/** How deep in a puddle (x, z) is, 0..1, on level ground, as the shader has them (WET_BODY kPu). wet: 0..1 */
+export function puddleAt(x, z, wet) {
+  const { sin } = Math, st = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return st(0.6, 0.95, sin(x * 0.41 + 1.7 * sin(z * 0.23 + 0.6)) + sin(z * 0.37 + 1.9 * sin(x * 0.19 + 2)) + 0.5 * sin((x + z) * 0.93 + 1.3 * sin(z * 0.71))) * st(0.25, 0.8, wet);
+}
 
 /** The falling rain: streaks in a box that goes where the camera goes, each one always at its own place in the world as it falls. One draw. */
 export function rainMesh(quality = 'high') {

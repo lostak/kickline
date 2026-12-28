@@ -12,6 +12,7 @@ import { skyUniforms } from './skyfog.js';
 import { MIRROR_GLSL } from './mirror.js';
 import { TRACE, TRACE_GLSL, heightAt } from './watertrace.js';
 import { Waves } from './waves.js';
+import { STIR_PARS, stirUniforms } from './stir.js';
 
 export const SHORE = 16;            // m each side of the shoreline that the field resolves
 export const LAP = 4;               // m of bank that slopes down to the water
@@ -207,15 +208,15 @@ export function setWaterField(w) {
 }
 
 // The waves on it (waves.js): made by the wind out of their real spectrum, thousands of them, each running as fast as its length has it, laid anew as time
-// goes on. One picture for every water: a pool gets a little of them, the sea all. Layer 0 of a stack of two; layer 1 is what you stir up yourself (stir.js)
+// goes on. One picture for every water: a pool gets a little of them, the sea all. (What is stirred up in it is stir.js.)
 export const SEA = { size: [31, 7.3], wind: 5, fetch: 9000, toward: [0.8, 0.6], turn: 0.47, SWELL: 2.9, FAR: 140, SLOW: 4, EVERY: 2 };      // turn: how far the short waves are turned on their long ones, rad; SWELL: the open sea has the long ones once more, so much larger; m from which on they are laid anew only every SLOW-th picture, else every EVERY-th
 export class WaveSheet {
   constructor() {
-    const w = this.waves = new Waves(SEA), n = this.n = w.N; w.step(0); this.px = new Uint8Array(n * n * 4 * 2).fill(128); this.px.set(w.px); this.frame = 0;
-    const t = this.tex = new THREE.DataArrayTexture(this.px, n, n, 2); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    const w = this.waves = new Waves(SEA); w.step(0); this.frame = 0;
+    const t = this.tex = new THREE.DataTexture(w.px, w.N, w.N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   }
   /** Before a picture with water in it. t: s; d: m to the nearest of it that you see */
-  tick(t, d = 0) { if (this.frame++ % (d > SEA.FAR ? SEA.SLOW : SEA.EVERY)) return false; this.px.set(this.waves.step(t)); this.tex.needsUpdate = true; return true; }
+  tick(t, d = 0) { if (this.frame++ % (d > SEA.FAR ? SEA.SLOW : SEA.EVERY)) return false; this.waves.step(t); this.tex.needsUpdate = true; return true; }
 }
 /** The slope of the water at (x, z) out of the two patches, as the shader puts them together. kind: KINDS */
 export function slopeAt(waves, x, z, kind) {
@@ -232,7 +233,7 @@ export function wetSquares(w, step = 24) { const out = [], n = Math.ceil(2 * w.h
 export function wetAhead(sq, x, z, dx, dz, wide, step = 24) { let best = Infinity; for (let i = 0; i < sq.length; i += 2) { const u = sq[i] - x, v = sq[i + 1] - z, d = Math.hypot(u, v); if (d < best && (d < step || u * dx + v * dz > d * wide - step)) best = d; } return Math.max(0, best - step * 0.7); }
 
 const { sin: SI, cos: CO } = Math, g5 = (v) => v.toFixed(5), ROT = `mat2(${g5(CO(SEA.turn))}, ${g5(-SI(SEA.turn))}, ${g5(SI(SEA.turn))}, ${g5(CO(SEA.turn))})`;
-const HEAD = 'uniform sampler2D uWater;\nuniform mediump sampler2DArray uWaves;\nuniform vec4 uWaterBox;\nuniform vec2 uReach;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\nvec2 kWf = vec2(-1.0);\n#define K_WATER\n// the bed of the water, where none of the ground\'s own color is seen: nothing of it needs to be worked out\nbool kUnder(vec3 wp) { if (uWaterBox.z < 0.5) return false; kWf = textureLod(uWater, clamp((wp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999), 0.0).rg; return kWf.x > ' + (0.5 + 3 / (SHORE * 2)).toFixed(4) + '; }\n' + MIRROR_GLSL + '\n#ifdef USE_ENVMAP\n' + TRACE_GLSL + '\n#endif\n';
+const HEAD = 'uniform sampler2D uWater;\nuniform sampler2D uWaves;\nuniform vec4 uWaterBox;\nuniform vec2 uReach;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\nvec2 kWf = vec2(-1.0);\n#define K_WATER\n// the bed of the water, where none of the ground\'s own color is seen: nothing of it needs to be worked out\nbool kUnder(vec3 wp) { if (uWaterBox.z < 0.5) return false; kWf = textureLod(uWater, clamp((wp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999), 0.0).rg; return kWf.x > ' + (0.5 + 3 / (SHORE * 2)).toFixed(4) + '; }\n' + STIR_PARS + MIRROR_GLSL + '\n#ifdef USE_ENVMAP\n' + TRACE_GLSL + '\n#endif\n';
 const COLOUR = `#include <map_fragment>
 { if (uWaterBox.z > 0.5) {
     vec2 kf = kWf.x < 0.0 ? textureLod(uWater, clamp((vWp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999), 0.0).rg : kWf;
@@ -246,8 +247,9 @@ const COLOUR = `#include <map_fragment>
       if (kW > 0.0) {
         float d = distance(vWp, cameraPosition); kFar = smoothstep(25.0, 420.0, d);
         // the long waves, the short ones turned on them, and out at sea the long ones once more, larger still (a wave three times as long runs faster)
-        const mat2 kRot = ${ROT}; vec4 a = texture(uWaves, vec3(p * ${g5(1 / SEA.size[0])}, 0.0)) - 0.5, b = texture(uWaves, vec3(kRot * p * ${g5(1 / SEA.size[1])}, 0.0)) - 0.5, c = texture(uWaves, vec3(p.yx * ${g5(1 / SEA.size[0] / SEA.SWELL)} + kT * vec2(-0.008, 0.011), 0.0)) - 0.5;
+        const mat2 kRot = ${ROT}; vec4 a = texture2D(uWaves, p * ${g5(1 / SEA.size[0])}) - 0.5, b = texture2D(uWaves, kRot * p * ${g5(1 / SEA.size[1])}) - 0.5, c = texture2D(uWaves, p.yx * ${g5(1 / SEA.size[0] / SEA.SWELL)} + kT * vec2(-0.008, 0.011)) - 0.5;
         vec2 n = 2.0 * ((a.rg + c.gr * open) * uReach.x + (b.ba * kRot) * uReach.y) * (0.16 + 0.84 * sqrt(kk)) * mix(1.0, 0.6, kFar);
+        vec3 kSt = kStir(p); n += kSt.xy;                                    // (and what goes through it: stir.js)
         kWn = normalize(vec3(-n.x, 1.0, -n.y));
 #ifdef USE_MAP
         vec3 real = texture2D(map, vMapUv, 5.5).rgb;                          // the water's own colour in the photo, without its frozen waves
@@ -263,6 +265,7 @@ const COLOUR = `#include <map_fragment>
           float line = pow(0.5 + 0.5 * sin(ph), 7.0) * (1.0 - smoothstep(7.0, 13.5, ks + wob * 0.5));
           kFoam = open * clamp((line + 0.9 * (1.0 - smoothstep(0.0, 2.4, ks + run))) * smoothstep(0.35, 0.95, 1.15 - 2.4 * abs(a.g) - 2.2 * abs(b.b)), 0.0, 1.0);
         } else kFoam = 0.35 * smoothstep(0.1, 0.3, kk) * (1.0 - smoothstep(0.0, 0.5, ks)) * (1.0 - 4.0 * abs(b.b));
+        kFoam = max(kFoam, 0.6 * kSt.z);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(body, vec3(0.86, 0.9, 0.92), kFoam), kW);
       }
     }
@@ -296,7 +299,7 @@ export function withWater(mat) {
   mat.customProgramCacheKey = () => 'water|' + (own ? own.call(mat) : prev.toString());
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uWater = WATER.field; sh.uniforms.uWaves = WATER.waves; sh.uniforms.uWaterBox = WATER.box; sh.uniforms.uRing = WATER.ring; sh.uniforms.uRingAt = WATER.at; sh.uniforms.uRingLand = WATER.land; sh.uniforms.uRingTown = WATER.town; sh.uniforms.uTrace = WATER.trace; sh.uniforms.uTraceBox = WATER.traceBox; sh.uniforms.uTraceSun = WATER.sun; sh.uniforms.uTraceLit = WATER.lit; sh.uniforms.uReach = WATER.reach;
+    sh.uniforms.uWater = WATER.field; sh.uniforms.uWaves = WATER.waves; sh.uniforms.uWaterBox = WATER.box; sh.uniforms.uRing = WATER.ring; sh.uniforms.uRingAt = WATER.at; sh.uniforms.uRingLand = WATER.land; sh.uniforms.uRingTown = WATER.town; sh.uniforms.uTrace = WATER.trace; sh.uniforms.uTraceBox = WATER.traceBox; sh.uniforms.uTraceSun = WATER.sun; sh.uniforms.uTraceLit = WATER.lit; sh.uniforms.uReach = WATER.reach; stirUniforms(sh);
     if (!/varying vec3 vWp;/.test(sh.vertexShader)) {
       sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader;

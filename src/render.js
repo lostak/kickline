@@ -25,12 +25,13 @@ import { Closeup } from './closeup.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
 import { tracePlace } from './watertrace.js';
+import { Stir, STIR, SIZE as STIR_SIZE, deepAt } from './stir.js';
 import { Mirror, nearestWater } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
-import { Weather, WET, rainMesh } from './rain.js';
+import { Weather, WET, puddleAt, rainMesh } from './rain.js';
 import { Rainbow, bowOf } from './rainbow.js';
 import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
@@ -2164,9 +2165,10 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk, balls = []) { if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
+    this.stirCars = cars;
     const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
     // (each kind is made when the first of them drives here)
     const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
@@ -2975,9 +2977,28 @@ export class Scene3D {
     this.blob.material.opacity = k.opacity;
   }
 
-  splash(p) { this.drops.splash(p); }
+  splash(p) { this.drops.splash(p); if (this.stir) this.stir.plunge(p.x, p.z); }
+  // Puddles and shores near you that move (stir.js): pushed by your wheels, by whoever rides with you, by feet and tires, and by the rain
+  tendStir(now) {
+    const w = this.world, at = this.wheels, dt = Math.min(0.1, (now - (this.stirNow || now)) / 1000); this.stirNow = now; if (!w || !at || !(dt > 0)) return;
+    if (this.stirOf !== w) {
+      if (this.stir) this.stir.dispose(); this.stirOf = w; const ground = w.base ? (x, z) => w.base(x, z) : () => 0, wet = () => WET.k.value.x;
+      this.stir = new Stir((x, z) => {
+        const d = w.water ? w.water(x, z) : 0; if (d > 0) return deepAt(d, 0); const k = puddleAt(x, z, wet()); if (k <= 0.08) return 0;
+        const y = ground(x, z); return w.height(x, z) - y > 0.04 || Math.abs(ground(x + 0.5, z) - y) + Math.abs(ground(x, z + 0.5) - y) > 0.08 ? 0 : deepAt(0, k);      // (none on ledges and ramps, nor on a slope)
+      }, (x, z) => { if (w.water && w.water(x, z) > -STIR_SIZE * 0.7) return true; if (wet() < 0.3) return false; for (let i = -4; i <= 4; i += 2) for (let j = -4; j <= 4; j += 2) if (puddleAt(x + i, z + j, wet()) > 0.08) return true; return false; });
+    }
+    const s = this.stir, me = this.stirMe; if (s.near) {
+      const go = (id, x, z, yaw, up, how) => s.go(id, x, z, yaw, up, how, dt);
+      if (me) go('me', at.x, at.z, me.yaw || 0, at.y - w.height(at.x, at.z), me.walk ? STIR.FOOT : STIR.BOARD);
+      for (const g of this.stirFriends || []) { const p = g.s && g.s.pos; if (p) go('g' + g.id, p.x, p.z, g.s.yaw || 0, p.y - w.height(p.x, p.z), g.s.walk ? STIR.FOOT : STIR.BOARD); }
+      for (const [i, c] of (this.stirCars || []).entries()) go('c' + (c.id ?? i), c.x, c.z, Math.atan2(c.dx || 0, c.dz || 1), 0, c.bike || c.moped ? STIR.BIKE : STIR.CAR);
+      for (const [i, q] of (this.stirFolk || []).entries()) go('f' + (q.id ?? i), q.x, q.z, q.yaw || 0, 0, STIR.FOOT);
+    }
+    s.update(dt, at.x, at.z, WET.k.value.y);
+  }
   updateSkater(s, dt) {
-    this.wheels = s.pos;
+    this.wheels = s.pos; this.stirMe = s;
     if (this.drops.update(dt) || this.dropPts.visible) { this.dropPts.visible = this.drops.life.some((v) => v > 0); this.dropPts.geometry.attributes.position.needsUpdate = true; }
     this.skater.update(s, dt, this.world);
     this.updateBlob(s);
@@ -3005,6 +3026,7 @@ export class Scene3D {
 
   // Other skaters in a session: a rider each (in their board colour) with a floating name tag.
   updateGhosts(list, dt, world) {
+    this.stirFriends = list;
     if (!this.ghosts) this.ghosts = new Map();
     const seen = new Set();
     for (const g of list) {
@@ -3108,7 +3130,7 @@ export class Scene3D {
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
     if (WATER.box.value.z) { this.mirrorShore(); this.tendWater(); }
-    const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths();
+    const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths(); this.tendStir(now);
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;
     try {
