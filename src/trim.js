@@ -176,7 +176,7 @@ export function hoods(T, plan, b = {}) {
 export const EAVE = { half: 0.98, out: 0.95, y: 2.5, thick: 0.1, rise: 0.5, drop: 0.2, brace: 0.55, gable: 0.42, shed: 0.8, room: 0.12 };
 const SHINGLE = [[0.075, 0.07, 0.07], [0.12, 0.075, 0.055], [0.1, 0.105, 0.11]], JOINERY = [[0.78, 0.76, 0.7], [0.78, 0.76, 0.7], [0.2, 0.13, 0.085]];
 export function doorHood(T, plan, look, b) {
-  if (look.style !== 'house' || look.kind === 'garage' || b.porch || b.works) return null;
+  if (look.style !== 'house' || look.kind === 'garage' || b.porch || b.lace || b.works) return null;
   const { half: w, out, thick, rise, drop, brace, room } = EAVE, t = pick(b.id, 97); let kind = t < EAVE.gable ? 'gable' : t < EAVE.shed ? 'shed' : null; if (!kind) return null;
   const q = plan.quads.find((v) => v.flags & FLAG.door && v.flags & FLAG.ground && !(v.flags & (FLAG.blank | FLAG.back))); if (!q) return null;
   const l = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, m = (q.door + 0.5 - q.u0) * q.bay, g = q.y0 - q.v0 * q.floor, y = EAVE.y + (q.flags & FLAG.stoop ? STOOP_H : 0), most = Math.min(q.y1 - g, b.h) - room; if (m < w + 0.1 || m > l - w - 0.1) return null;
@@ -357,7 +357,7 @@ export function block(T, x, z, tx, tz, w, d, y0, y1, c) {
 // Things that hang on windows. Every spot is a real opening of the plan: middle of a bay, on a floor.
 // Returns { ac, escapes, balconies, runs, irons, toldos }: each { x, y, z, yaw }, what is as wide as its window with its width w, a sun blind with its color (canvas), a piece of a running balcony with the middle of the whole (of) too (yaw turns +z to face out of the wall), y as given below.
 export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) {
-  const out = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
+  const out = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
   const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);

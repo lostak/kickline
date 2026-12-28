@@ -407,3 +407,18 @@ test('where a street jogs into a crossing its paint stops before the jog; a real
   const back = tidyEnds([...jog].reverse(), clear); for (const [x, z] of [[6.75, 1.1], [8, 0.3], [9.7, 0], [15, 0]]) assert.equal(back(x, z), t(x, z));
   assert.equal(tidyEnds(P([[0, 0], [5, 0], [7.5, 0], [10, 0]]), clear), clear, 'straight'); assert.equal(tidyEnds(P([[0, 0], [6, 0], [8.5, 0], [11, 0], [12, 2.3], [13, 4.6]]), clear), clear, 'a bend further on'); assert.equal(tidyEnds(P([[0, 0], [6, 0], [8, 0.2], [10, 0.6]]), clear), clear, 'hardly a bend');
 });
+
+test('crosswalks never lie on each other: between two junctions close together there is one', async () => {
+  const { onEachOther, sameWalk } = await import('../src/streetscape.js');
+  // two side streets 13 m apart: the two crosswalks over the main street between them would lie on each other
+  const st = (x0, z0, x1, z1, hw, highway) => ({ pts: [0, 0.5, 1].map((t) => ({ x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t })), hw, tags: { highway } });
+  const R = [{ pts: [-60, 0, 13, 70].map((x) => ({ x, z: 0 })), hw: 5, tags: { highway: 'primary' } }, st(0, 0, 0, 60, 3.5, 'residential'), st(13, 0, 13, 60, 3.5, 'residential')];
+  const { walks, stops } = crosswalks(R, junctions(R), 'na');
+  assert.equal(walks.filter((w) => w.hw === 5).length, 3, 'over the main street: before, after, and one between'); assert.equal(walks.filter((w) => w.hw === 3.5).length, 2, 'the side streets keep theirs');
+  for (const [i, a] of walks.entries()) for (const b of walks.slice(i + 1)) assert.ok(!onEachOther(a, b), `${JSON.stringify(a)} on ${JSON.stringify(b)}`);
+  for (const s of stops) for (const w of walks) assert.ok(!onEachOther(w, { ...s }, 0.3), 'no stop line across a crosswalk');
+  for (const [i, a] of walks.entries()) for (const b of walks.slice(i + 1)) assert.ok(!sameWalk(a, b), 'one behind the other');
+  const v = (x, z, dx = 1, dz = 0) => ({ x, z, dx, dz, hw: 4 }); assert.ok(sameWalk(v(0, 0), v(6, 1, -0.95, 0.31))); assert.ok(!sameWalk(v(0, 0), v(12, 0))); assert.ok(!sameWalk(v(0, 0), v(0, 9)), 'the two halves of a wide street each have one');
+  // the measure itself: side by side is not on each other, crossed is
+  const w = (x, z, dx, dz) => ({ x, z, dx, dz, hw: 4 }); assert.ok(!onEachOther(w(0, 0, 1, 0), w(3.1, 0, 1, 0))); assert.ok(onEachOther(w(0, 0, 1, 0), w(2.5, 0, 1, 0))); assert.ok(onEachOther(w(0, 0, 1, 0), w(1, 3, 0, 1)));
+});

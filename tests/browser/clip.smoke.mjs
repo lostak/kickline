@@ -32,6 +32,14 @@ try {
       window.sent = []; window.KicklineApp = { version: () => 't', update: () => '', updateInfo: () => '{}', checkNow() {}, installNow() {}, playing() {}, lastExit: () => 'other', insets: () => '{"t":0,"r":0,"b":0,"l":0}', mediaBegin: (n, t) => { sent.push({ n, t, size: 0 }); return sent.length; }, mediaChunk: (id, b) => { sent[id - 1].size += atob(b).length; return true; }, mediaEnd: (id, share) => { sent[id - 1].share = share; return true; } };
     });
     await page.goto(`${origin}/index.html?app=android#harbor-plaza`); await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.s.grounded, null, T);
+    // a card and the button that replays a trick show at the same moment (both follow a landed trick): one never lies on the other, nor on the thumb stick
+    const apart = await page.evaluate(async () => {
+      const el = document.getElementById('unlock'), chip = document.getElementById('clipChip'), was = [el.className, el.innerHTML, el.style.transition]; el.style.transition = 'none';
+      el.innerHTML = '<small>Level up</small><b>Level 2</b><span>New gear may be waiting in your Locker</span>'; el.className = 'show level'; chip.classList.remove('hide');
+      const a = el.getBoundingClientRect(), b = chip.getBoundingClientRect(), out = { w: a.width, x: Math.min(a.right, b.right) - Math.max(a.left, b.left), y: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) };
+      chip.classList.add('hide'); [el.className, el.innerHTML, el.style.transition] = was; return out;
+    });
+    assert.ok(apart.w > 100 && Math.min(apart.x, apart.y) <= -4, `${name}: card and button apart ${JSON.stringify(apart)}`);
     if (name === 'portrait') {
       // the first grind earns a card, and card and balance bar have the same place on an upright phone: the card waits for the end of the grind
       const both = await page.evaluate(async () => {

@@ -166,28 +166,40 @@ function amid(roads, ri, p, d, hw) {
  * (dx, dz) runs along the road away from the junction and (x, z) is the crosswalk's centre.
  */
 export function crosswalks(roads, js, region = 'na', ok = () => true) {
-  const walks = [], stops = [];
-  const NA = region === 'na';
+  const found = [], NA = region === 'na';
   for (const j of js) {
     if (!j.major) continue;
     for (const a of j.arms) {
       const r = roads[a.ri], t = r.tags || {};
       if (r.hw < 2.5) continue;
       // the street being crossed: arms not running the same line as this one (its own other half)
-      const d = crossingAt(roads, j, a);
-      const room = a.dir > 0 ? a.total - a.s : a.s;
-      if (room < d + CROSSWALK_W) continue;
-      const p = pointAlong(r, a.s + a.dir * d);
-      if (!ok(p.x, p.z) || amid(roads, a.ri, p, a, r.hw)) continue;
-      const isMajor = MAJOR.test(t.highway || '');
-      walks.push({ x: p.x, z: p.z, dx: a.dx, dz: a.dz, hw: r.hw, style: NA && !isMajor ? 'lines' : 'bars' });
-      if (NA && !isMajor && !oneway(t)) {
-        const q = pointAlong(r, a.s + a.dir * (d + CROSSWALK_W / 2 + 0.9));
-        stops.push({ x: q.x, z: q.z, dx: a.dx, dz: a.dz, hw: r.hw });
-      }
+      const d = crossingAt(roads, j, a), room = (a.dir > 0 ? a.total - a.s : a.s) - CROSSWALK_W, isMajor = MAJOR.test(t.highway || '');
+      const at = (d) => { const p = pointAlong(r, a.s + a.dir * d); return room < d || !ok(p.x, p.z) || amid(roads, a.ri, p, a, r.hw) ? null : { x: p.x, z: p.z, dx: a.dx, dz: a.dz, hw: r.hw, style: NA && !isMajor ? 'lines' : 'bars' }; };
+      const w = at(d); if (w) found.push({ r, a, d, at, w, i: found.length, stop: NA && !isMajor && !oneway(t) });
     }
   }
-  return { walks, stops };
+  // where two streets meet at a sharp angle, or two junctions lie close together, two of them came to lie on each other: the one over the
+  // wider street stays, the other goes a little up its own street (at most APART m), or is left out where there is no room or it leads over the same street
+  const kept = [];
+  for (const q of found.slice().sort((p, q) => q.w.hw - p.w.hw || p.i - q.i)) {
+    if (kept.some((k) => sameWalk(k.w, q.w))) continue;
+    for (let m = 0; m <= APART; m++) { const w = m ? q.at(q.d + m) : q.w; if (!w) break; if (kept.some((k) => onEachOther(k.w, w))) continue; kept.push({ ...q, w, d: q.d + m }); break; }
+  }
+  kept.sort((p, q) => p.i - q.i); const stops = [];
+  for (const { r, a, d, w, stop } of kept) if (stop) { const q = pointAlong(r, a.s + a.dir * (d + CROSSWALK_W / 2 + 0.9)); if (!kept.some((k) => k.w !== w && onEachOther(k.w, { ...w, x: q.x, z: q.z }, 0.3))) stops.push({ x: q.x, z: q.z, dx: a.dx, dz: a.dz, hw: r.hw }); }
+  return { walks: kept.map((k) => k.w), stops };
+}
+const APART = 7;
+/** Two crosswalks over the same bit of street: one behind the other, less than 9 m apart */
+export function sameWalk(a, b) {
+  const dx = a.x - b.x, dz = a.z - b.z; if (Math.abs(a.dx * b.dx + a.dz * b.dz) < 0.85) return false;
+  return Math.abs(dx * b.dx + dz * b.dz) < 9 && Math.abs(dz * b.dx - dx * b.dz) < 0.6 * (a.hw + b.hw);
+}
+/** Does the paint of crosswalk a lie on that of b? deep: how wide b's is, m along its street */
+export function onEachOther(a, b, deep = CROSSWALK_W) {
+  const dx = a.x - b.x, dz = a.z - b.z, far = a.hw + b.hw + CROSSWALK_W; if (dx * dx + dz * dz > far * far) return false;
+  const box = (r, h) => [[r.dx, r.dz, h / 2], [-r.dz, r.dx, r.hw - 0.3]], A = box(a, CROSSWALK_W), B = box(b, deep), reach = (R, ux, uz) => Math.abs(R[0][0] * ux + R[0][1] * uz) * R[0][2] + Math.abs(R[1][0] * ux + R[1][1] * uz) * R[1][2];
+  return [...A, ...B].every(([ux, uz]) => Math.abs(dx * ux + dz * uz) < reach(A, ux, uz) + reach(B, ux, uz) - 0.02);
 }
 
 /**
