@@ -3,6 +3,7 @@
 // numbers into the trim (trim.js), from the roof as pitchedRoof made it; tests/housetrim.accuracy.test.js.
 import { quad, block } from './trim.js';
 import { MAT, pick } from './facade.js';
+import { bracket, bracketsAt, craftOf, rafters } from './craftsman.js';
 
 export const HOUSE = {
   rake: 0.2, lip: 0.05,                         // m: how deep the boards up a gable are; how thick the roof looks at its edge
@@ -12,7 +13,7 @@ export const HOUSE = {
   attic: { window: 0.42, vent: 0.78, clear: 0.16 },   // of the gables with room for it, how many have a little window up there, and with those a louvered vent; the rest a round window. m of wall left under the boards
   dormer: { half: 0.72, wall: 1.2, peak: 0.5, back: 0.5, out: 0.12, every: 5.2, share: 0.42, both: 0.25, least: 6.2 },       // m: half as wide, its wall and its gable, how far behind the wall under it, its own eaves; one for so many m; of the houses that could, how many do, and on both sides; m of roof, at least
 };
-const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick', 'dutch', 'london', 'nordic']), NO_GUTTER = new Set(['dry', 'med', 'iberia', 'luso', 'bayarea', 'africa', 'isles', 'bali']);
+const DORMERS = new Set(['mixed', 'brick', 'city', 'euro', 'paris', 'oldbrick', 'dutch', 'danish', 'london', 'nordic', 'cascadia']), NO_GUTTER = new Set(['dry', 'med', 'iberia', 'luso', 'bayarea', 'africa', 'isles', 'bali']);
 const CROWN = [[0.2, 0.12], [0.13, 0.1], [0.17, 0.09], [0.09, 0.16], [0.04, 0.14]];      // m: half as wide, high
 const inRing = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const arr = (p) => [p.x, p.y, p.z];
@@ -25,7 +26,7 @@ export function boardCol(look, id, climate = 'mixed') {
 
 /** The slopes of a pitchedRoof: [{ A, B, rA, rB, gA, gB }], A to B its eave, rA and rB above them; gA, gB: that end is a gable (its index) or -1 */
 export function slopesOf(slope) {
-  const out = [], ridge = (p) => slope.gables.findIndex((g) => Math.hypot(g.apex.x - p.x, g.apex.z - p.z) < 0.6 && Math.abs(g.apex.y - p.y) < 0.2);
+  const out = [], ridge = (p) => slope.gables.findIndex((g) => Math.hypot(g.apex.x - p.x, g.apex.z - p.z) < 0.85 && Math.abs(g.apex.y - p.y) < 0.2);
   if (slope.slopes) return slope.slopes.map((s) => ({ ...s, gA: ridge(s.rA), gB: ridge(s.rB) }));
   for (let i = 0; i + 1 < slope.tris.length; i += 2) { const [A, B, rB] = slope.tris[i], rA = slope.tris[i + 1][2]; out.push({ A, B, rA, rB, gA: slope.cap ? -1 : ridge(rA), gB: slope.cap ? -1 : ridge(rB) }); } return out;
 }
@@ -35,9 +36,9 @@ export function outdoors(A, B, ring) {
   for (let i = 0; i <= n; i++) { const t = i / n, inside = inRing(ring, A.x + (B.x - A.x) * t, A.z + (B.z - A.z) * t); if (!inside && from === null) from = t * l; if ((inside || i === n) && from !== null) { const to = inside ? ((i - 1) / n) * l : l; if (to - from > 0.6) out.push([from, to]); from = null; } } return out;
 }
 
-/** All of it for one house. ground: the height at its foot; blank(p, q): that wall stands against a neighbor's; street(mid, { nx, nz }): it looks on a street.
+/** All of it for one house. ground: the height at its foot; blank(p, q): that wall stands against a neighbor's; street(mid, { nx, nz }): it looks on a street; round: its wood on every side, not only toward the street.
  *  Adds the roofs of its dormers to slope.tris. -> what it put up: { rakes, eaves, pipes, corners, dormers: [{ x, y, z, nx, nz }], attics: [{ kind, x, y, z, w, h, g }] } */
-export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixed', blank = () => false, street = null, cover = null } = {}) {
+export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixed', blank = () => false, street = null, cover = null, round = false } = {}) {
   const H = HOUSE, ring = plan.ring, paint = boardCol(look, b.id, climate), did = { attics: [], rakes: 0, eaves: 0, pipes: 0, corners: 0, dormers: [] }, more = []; if (!slope || !slope.tris.length) return did;
   const metal = climate === 'euro' || climate === 'paris' ? [0.3, 0.31, 0.32] : paint[0] > 0.5 ? [paint[0] * 0.94, paint[1] * 0.94, paint[2] * 0.95] : paint, slopes = slopesOf(slope), closed = slope.gables.map((g) => blank(g.a, g.c)), two = pick(b.id, 43) < H.dormer.both;
   let lit = -1; const wants = DORMERS.has(climate) && look.style === 'house' && !slope.cap && pick(b.id, 41) < H.dormer.share;
@@ -98,6 +99,14 @@ export function houseTrim(T, slope, plan, look, b, { ground = 0, climate = 'mixe
     }
   });
   slope.tris.push(...more);
+  // a craftsman house: brackets under the roof at the gables, and the ends of its rafters under the eaves, where a street sees them (round the park: on every side)
+  if (!slope.cap && craftOf(b, look, climate)) {
+    const seen = (x, z, nx, nz) => round || !street || street({ x, z }, { nx, nz });
+    slope.gables.forEach((g, i) => { if (closed[i]) return; const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z), nx = -(g.c.z - g.a.z) / l, nz = (g.c.x - g.a.x) / l, s = slopes.find((s) => s.gA === i || s.gB === i); if (!s || !seen((g.a.x + g.c.x) / 2, (g.a.z + g.c.z) / 2, nx, nz)) return;
+      const p = s.gA === i ? s.rA : s.rB, over = (p.x - g.a.x) * nx + (p.z - g.a.z) * nz; for (const q of bracketsAt(g, over)) { bracket(T, q, over, paint); did.brackets = (did.brackets || 0) + 1; } });
+    slopes.forEach((s) => { if (s.up || s.low) return; const { nx, nz } = out(s), { A, B, rA } = s, l = Math.hypot(B.x - A.x, B.z - A.z), over = overOf(s, ring); if (l < 2 || !(over > 0.2 && over < 1.2) || !seen((A.x + B.x) / 2 - nx * over, (A.z + B.z) / 2 - nz * over, nx, nz)) return;
+      const k = (rA.y - A.y) / Math.abs((rA.x - A.x) * -nx + (rA.z - A.z) * -nz); for (const [t0, t1] of outdoors(A, B, ring)) if (t1 - t0 > 1) did.rafters = (did.rafters || 0) + rafters(T, { A, ux: (B.x - A.x) / l, uz: (B.z - A.z) / l, nx, nz, t0, t1, over, k }, paint); });
+  }
   // up in the gables: a little window, a louvered vent, or a round one
   if (look.style === 'house' && !slope.cap) slope.gables.forEach((g, i) => {
     if (closed[i]) return; const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z), rh = g.apex.y - g.y0, ux = (g.c.x - g.a.x) / l, uz = (g.c.z - g.a.z) / l, N = [-uz, 0, ux], cx = (g.a.x + g.c.x) / 2, cz = (g.a.z + g.c.z) / 2, t = pick(b.id, 45), kind = NO_GUTTER.has(climate) || climate === 'japan' || t >= H.attic.window && t < H.attic.vent ? 'vent' : t < H.attic.window ? 'window' : 'round';

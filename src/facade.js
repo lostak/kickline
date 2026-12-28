@@ -37,6 +37,8 @@ const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn les
 //   hw/hh: half the opening's width and height, as a share of the bay and floor, and at most in metres
 //   nx/ny: panes across and up; bar: half the width of the bars between them; set: how far the glass sits back
 //   ledge: stone lintel and sill; trim: how light the frames can be (0 dark metal .. 1 painted white); shut: wooden shutters (2: only for show, always open)
+//   rail: a window that swings: how high its leaves reach, as a share of the opening, with a light over them (0.985: they fill it); post: it has two leaves
+//   that meet in the middle (ny then counts the panes of a leaf, nx is not read). Without a rail it is an English or American one, or a plain grid of panes
 export const ROWS = [
   { name: 'house-sash', kind: 0, hw: [0.27, 0.52], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1 },
   { name: 'house-wide', kind: 0, hw: [0.35, 0.9], hh: [0.25, 0.66], nx: 3, ny: 1, bar: 0.03, set: 0.10, ledge: 1, trim: 1 },
@@ -44,20 +46,23 @@ export const ROWS = [
   { name: 'tall', kind: 0, hw: [0.2, 0.5], hh: [0.33, 1.02], nx: 1, ny: 2, bar: 0.03, set: 0.2, ledge: 1, trim: 0.6 },
   { name: 'ribbon', kind: 0, hw: [0.46, 9], hh: [0.27, 0.85], nx: 3, ny: 1, bar: 0.03, set: 0.14, ledge: 0, trim: 0 },
   { name: 'factory', kind: 0, hw: [0.4, 1.5], hh: [0.35, 1.2], nx: 5, ny: 4, bar: 0.018, set: 0.22, ledge: 1, trim: 0 },
-  { name: 'french', kind: 0, hw: [0.21, 0.56], hh: [0.37, 1.15], nx: 2, ny: 3, bar: 0.025, set: 0.2, ledge: 0, trim: 0.8 },
+  { name: 'french', kind: 0, hw: [0.21, 0.56], hh: [0.37, 1.15], nx: 2, ny: 3, bar: 0.016, set: 0.2, ledge: 0, trim: 0.8, rail: 0.985, post: 1 },
   { name: 'curtain', kind: 1, hw: [0.485, 9], hh: [0.4, 9], nx: 2, ny: 1, bar: 0.03, set: 0.04, ledge: 0, trim: 0.25 },
   { name: 'bands', kind: 1, hw: [0.52, 9], hh: [0.3, 9], nx: 2, ny: 1, bar: 0.025, set: 0.1, ledge: 0, trim: 0.1 },
   { name: 'fins', kind: 1, hw: [0.36, 9], hh: [0.52, 9], nx: 1, ny: 2, bar: 0.03, set: 0.28, ledge: 0, trim: 0.1 },
   { name: 'shop', kind: 2, hw: [0.45, 9], hh: [0.29, 9], nx: 3, ny: 1, bar: 0.035, set: 0.3, ledge: 0, trim: 0 },
   { name: 'industrial', kind: 3, hw: [0.4, 1.3], hh: [0.16, 0.5], nx: 4, ny: 1, bar: 0.025, set: 0.08, ledge: 0, trim: 0.1 },
   { name: 'garage', kind: 4, hw: [0.42, 2.4], hh: [0.4, 1.1], nx: 1, ny: 4, bar: 0.012, set: 0.12, ledge: 0, trim: 1 },
-  { name: 'casement', kind: 0, hw: [0.23, 0.6], hh: [0.33, 1.02], nx: 2, ny: 3, bar: 0.026, set: 0.18, ledge: 1, trim: 1 },
+  { name: 'casement', kind: 0, hw: [0.23, 0.6], hh: [0.33, 1.02], nx: 2, ny: 3, bar: 0.015, set: 0.16, ledge: 1, trim: 1, rail: 0.985, post: 1 },
   { name: 'small-panes', kind: 0, hw: [0.21, 0.52], hh: [0.32, 0.98], nx: 3, ny: 4, bar: 0.014, set: 0.12, ledge: 1, trim: 1 },
-  { name: 'shutters', kind: 0, hw: [0.17, 0.52], hh: [0.35, 1.1], nx: 2, ny: 3, bar: 0.025, set: 0.2, ledge: 0, trim: 0.7, shut: 1 },
+  { name: 'shutters', kind: 0, hw: [0.17, 0.52], hh: [0.35, 1.1], nx: 2, ny: 3, bar: 0.016, set: 0.2, ledge: 0, trim: 0.7, shut: 1, rail: 0.985, post: 1 },
   { name: 'lobby', kind: 1, hw: [0.47, 9], hh: [0.46, 9], nx: 3, ny: 1, bar: 0.035, set: 0.3, ledge: 0, trim: 0 },
   { name: 'sliding', kind: 0, hw: [0.4, 1.3], hh: [0.34, 1.05], nx: 2, ny: 1, bar: 0.028, set: 0.09, ledge: 0, trim: 0.35 },
   { name: 'dressed', kind: 0, hw: [0.21, 0.48], hh: [0.28, 0.74], nx: 2, ny: 2, bar: 0.022, set: 0.10, ledge: 1, trim: 1, shut: 2 },      // a sash window between painted shutters nobody ever closes
+  { name: 'cross', kind: 0, hw: [0.22, 0.58], hh: [0.33, 1.02], nx: 2, ny: 1, bar: 0.015, set: 0.14, ledge: 1, trim: 1, rail: 0.67, post: 1 },       // a post and a beam: two leaves, two small lights over them
+  { name: 'toplight', kind: 0, hw: [0.29, 0.8], hh: [0.33, 1.02], nx: 1, ny: 1, bar: 0.015, set: 0.12, ledge: 1, trim: 1, rail: 0.74 },              // the Low Countries: one big pane, a light over it
 ];
+export const swings = (row) => !!ROWS[row].rail;
 export const ROW = Object.fromEntries(ROWS.map((r, i) => [r.name, i]));
 // what the wall is made of: a layer of the wall texture each
 export const MATS = ['brick', 'stucco', 'boards', 'concrete', 'stone', 'metal', 'tile'], WALL_LAYERS = 6;      // tile: glazed squares with a painted pattern, drawn by the shader alone
@@ -194,6 +199,10 @@ export function gatesOf(id, wall, bays, street) {
 export const gateAt = (q, k) => q.row === ROW.industrial && !!(q.flags & FLAG.ground) && !(q.flags & FLAG.blank) && q.door !== 255 && !!(q.door >> (((k % 8) + 8) % 8) & 1);
 // The way out at the back of a building: a steel door in one of the bays in from the corners, where the ground is level with the floor, by a lamp, the gas meter and a
 // downpipe. at: metres from the wall's start (seen from outside, its left end)
+// A front door, m: half the opening of a house and of a block (two leaves), half as high; how high the leaf is, its frame, the middle and half the height of the light over it;
+// the band round it and how far the ledge over that stands out; the handle, the letter slot; six panels as [middle, half] from the floor; makes: up to which share
+// glass over a panel, six panels, boards, a tall narrow pane (what is left); steel: of blocks, from which share on all glass
+export const DOOR = { half: 0.5, wide: 0.85, tall: 1.18, leaf: 2.03, jamb: 0.055, light: [2.185, 0.115], band: 0.13, led: 0.18, handle: 1.03, slot: 0.87, panels: [[0.46, 0.24], [1.23, 0.31], [1.79, 0.105]], makes: [0.27, 0.62, 0.82], steel: 0.62 };
 export const BACK = { share: 0.86, half: 0.5, h: 2.2, least: 5.5, up: 0.1, down: 0.22, lamp: 0.3, meter: 1.02, pipe: 0.055 };
 export const backBay = (id, bays) => (bays < 3 ? 0 : 1 + Math.floor(pick(id, 91) * (bays - 2)));
 export const backDoorAt = (id, L) => { const bays = Math.max(1, Math.round(L / facadeRhythm(id).bay)); return (backBay(id, bays) + 0.5) * L / bays; };
@@ -681,7 +690,7 @@ flat varying vec4 vFa; flat varying vec4 vFb; flat varying vec4 vFc; flat varyin
 varying vec3 vFv; varying vec2 vFuv;
 const vec4 ROW_A[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.hw[0], r.hw[1], r.hh[0], r.hh[1]].map(f2)})`).join(', ')});
 const vec4 ROW_B[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.nx, r.ny, r.bar, r.set].map(f2)})`).join(', ')});
-const vec4 ROW_C[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.kind, r.ledge, r.trim, r.shut || 0].map(f2)})`).join(', ')});
+const vec4 ROW_C[${ROWS.length}] = vec4[${ROWS.length}](${ROWS.map((r) => `vec4(${[r.kind, r.ledge, r.trim, (r.shut || 0) + (r.post ? 4 : 0) + (r.rail || 0) * 0.5].map(f2)})`).join(', ')});
 `;
 const VERT_BODY = `#include <begin_vertex>
   { int r = int(aFa.x + 0.5); vec2 sz = aFb.xy / 32.0;
@@ -1020,7 +1029,7 @@ const FRAG_COLOR = `
       else kCy = kSz.y * 0.22;
     } else if (kKind == 4.0) { kCy = kO.y - kSz.y * 0.5; kRoll = 2.0; if (kCell.y > 0.5) kO = vec2(0.0); }
     else if (kLobby) { kO.y = 2.44; kCy = -0.12; }
-    else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kBack || kLedge > 0.5 && vFw.w > 0.9 ? 0.5 : 0.85, kBack ? ${f2(BACK.h / 2)} : 1.18); kCy = kO.y + kStep - kSz.y * 0.5; kNxy = vec2(1.0); kSet = kBack ? 0.14 : 0.35;
+    else if (kGround && kCell.y < 0.5 && abs(kCell.x - vFa.w) < 0.5) { kDoor = 1.0; kO = vec2(kBack || kLedge > 0.5 && vFw.w > 0.9 ? ${f2(DOOR.half)} : ${f2(DOOR.wide)}, kBack ? ${f2(BACK.h / 2)} : ${f2(DOOR.tall)}); kCy = kO.y + kStep - kSz.y * 0.5; kNxy = vec2(1.0); kSet = kBack ? 0.14 : 0.35;
       if (kCut > 1.5 && kCut < 2.5 && !kBack) { kGate = true; kO = min(vec2(${f2(GATE.half)}, ${f2(GATE.tall)}), vec2(kSz.x * 0.5 - ${f2(GATE.side)}, (kSz.y - kStep - ${f2(GATE.over)}) * 0.5)); kO.y = max(kO.y, ${f2(GATE.low)}); kCy = kO.y + kStep - kSz.y * 0.5; kSet = ${f2(GATE.set)}; } }
     vec2 kQ = kP - vec2(0.0, kCy);
     // brick likes an arch: the upper half of the opening, and what is over it, bends down to the sides
@@ -1046,7 +1055,7 @@ const FRAG_COLOR = `
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;
     vec3 kC = kCol, kG = kGlow; float kGl = 0.0;
     // shutters: folded back against the wall either side, or closed over the glass
-    float kShutR = kShop > 0.5 || kDoor > 0.5 ? 0.0 : min(1.0, vFx.w), kShow = step(1.5, vFx.w), kShutC = ${f2(SHUT_CLOSED)} * (1.0 - kShow), kClosed = kShutR * step(kR2, kShutC); vec3 kLeaf = vec3(0.0);
+    float kShutR = kShop > 0.5 || kDoor > 0.5 || kShort ? 0.0 : min(1.0, mod(floor(vFx.w), 4.0)), kShow = step(1.5, mod(floor(vFx.w), 4.0)), kShutC = ${f2(SHUT_CLOSED)} * (1.0 - kShow), kClosed = kShutR * step(kR2, kShutC); vec3 kLeaf = vec3(0.0);
     if (kShutR > 0.5) {
       float h = fract(kSeed * 13.7); kLeaf = h < 0.3 ? vec3(0.045, 0.11, 0.075) : h < 0.5 ? vec3(0.12, 0.062, 0.03) : h < 0.68 ? vec3(0.13, 0.19, 0.23) : h < 0.84 ? vec3(0.42, 0.41, 0.36) : vec3(0.16, 0.22, 0.17);
       if (kShow > 0.5) kLeaf = h < 0.34 ? vec3(0.018, 0.02, 0.022) : h < 0.56 ? vec3(0.02, 0.055, 0.035) : h < 0.76 ? vec3(0.022, 0.04, 0.085) : h < 0.9 ? vec3(0.14, 0.022, 0.018) : vec3(0.09, 0.12, 0.14);
@@ -1063,6 +1072,10 @@ const FRAG_COLOR = `
         kC *= 1.0 - 0.16 * fBox(kQ + vec2(0.0, kO.y + 0.75), vec2(kO.x * 0.9, 0.55), vec2(0.35, 0.7)) * kStr;
         kC = mix(kC, stone * (0.92 + 0.12 * kWea), max(sill, lint)); kBump = mix(kBump, vec2(0.0, 0.25 * sill), max(sill, lint)); kRough = mix(kRough, 0.8, max(sill, lint));
         if (vFw.w > 0.9) kC = mix(kC, kTrim, fBox(kQ, kO + 0.09, kFw) * (1.0 - sill));       // a painted surround
+      }
+      if (kDoor > 0.5 && !kGate && !kBack && kKind == 0.0 && kEdge.x < 0.2 && kEdge.y < 0.36 && kQ.y > -kO.y - kFw.y) {      // a front door has a frame of stone or painted wood round it, and a ledge over that throws its shade
+        vec3 stone = (vFw.w > 0.9 ? kTrim : mix(vFc.rgb, vec3(0.62, 0.58, 0.50), 0.75)) * (0.92 + 0.12 * kWea); float y = kQ.y - kO.y, band = fBox(kQ - vec2(0.0, 0.07), kO + vec2(${f2(DOOR.band)}, 0.07), kFw), led = fBox(vec2(kQ.x, y - 0.185), vec2(kO.x + ${f2(DOOR.led)}, 0.045), kFw);
+        kC *= 1.0 - 0.3 * fBox(kQ - vec2(0.0, 0.03), kO + vec2(0.17, 0.06), kFw + 0.06); kC = mix(kC, stone * (1.0 - 0.4 * smoothstep(0.05, 0.14, y)), band); kC = mix(kC, stone * 1.05, led); kBump *= 1.0 - max(band, led); kRough = mix(kRough, 0.8, max(band, led));
       }
       if (vFa.y > 5.5 && kShop < 0.5 && kRoll < 0.5 && kEdge.x < 0.2 && kEdge.y < 0.25) { float fr = fBox(kQ, kO + 0.15, kFw); kC = mix(kC, vec3(0.60, 0.57, 0.50) * (0.88 + 0.16 * kStr), fr); kRough = mix(kRough, 0.8, fr); kBump *= 1.0 - fr; }      // tiles stop at a frame of limestone
       if (kGate && kEdge.x < ${f2(GATE.band)} && kEdge.y < 0.34) {               // the band of stone round a street door, and its key
@@ -1086,17 +1099,42 @@ const FRAG_COLOR = `
           in3 = pc * (kRoll > 1.5 ? 1.0 - 0.45 * smoothstep(0.9, 1.0, rib) : 0.72 + 0.4 * rib) * (0.85 + 0.25 * kWea); kRough = mix(kRough, 0.5, open_);
         } else {
           vec2 g01 = q / kO * 0.5 + 0.5;
-          float bars = max(fBars(g01.x, kNxy.x, 2.0 * kO.x, kBar, kFw.x), fBars(g01.y, kNxy.y, 2.0 * kO.y, kBar, kFw.y));
+          float bars, kRail = kShop > 0.5 || kDoor > 0.5 || kShort || kLobby ? 0.0 : fract(vFx.w) * 2.0, kMeet = 0.0;
+          if (kRail > 0.0) {                                               // leaves that swing: the stiles where they meet, the beam under the light on top, thin bars in the leaves
+            float y = q.y - (2.0 * kRail - 1.0) * kO.y; bars = clamp(0.5 - (abs(y) - 0.042) / kFw.y, 0.0, 1.0);
+            if (vFx.w > 3.5) { bars = max(bars, clamp(0.5 - (abs(q.x) - 0.05) / kFw.x, 0.0, 1.0)); kMeet = y < 0.0 ? clamp(0.5 - (abs(q.x) - 0.005) / kFw.x, 0.0, 1.0) * min(1.0, 0.01 / kFw.x) : 0.0; }
+            if (y < 0.0) bars = max(bars, fBars(g01.y / kRail, kNxy.y, 2.0 * kO.y * kRail, kBar, kFw.y));
+          } else bars = max(fBars(g01.x, kNxy.x, 2.0 * kO.x, kBar, kFw.x), fBars(g01.y, kNxy.y, 2.0 * kO.y, kBar, kFw.y));
           bars = max(bars, 1.0 - fBox(q, kO - (kKind == 1.0 ? 0.03 : 0.065), kFw));
-          vec3 frame = kTrim;
+          vec3 frame = kTrim * (1.0 - 0.6 * kMeet);
           if (kLobby) {                                                    // a rail right across at door height; at the entrance two pairs of glass doors, their handles bright
             float up = kM.y; bars = max(bars, clamp(0.5 - (abs(up - 2.62) - 0.05) / kFw.y, 0.0, 1.0)); frame = vec3(0.10, 0.105, 0.11);
             if (abs(kCell.x - vFa.w) < 0.5 && up < 2.62) { float x = abs(abs(q.x) - 0.95); bars = max(bars * step(1.86, abs(q.x)), max(clamp(0.5 - (abs(x - 0.9) - 0.04) / kFw.x, 0.0, 1.0), max(clamp(0.5 - (x - 0.022) / kFw.x, 0.0, 1.0), step(up, 0.12)))); float hd = fBox(vec2(x - 0.1, up - 1.1), vec2(0.018, 0.32), kFw); bars = max(bars, hd); frame = mix(frame, vec3(0.6), hd); }
           }
           if (kDoor > 0.5 && kShop < 0.5) {                                // a front door: painted leaf, glass in its upper half
-            frame = kR2 < 0.25 ? vec3(0.16, 0.02, 0.02) : kR2 < 0.5 ? vec3(0.02, 0.05, 0.09) : kR2 < 0.75 ? vec3(0.02, 0.07, 0.045) : vec3(0.13, 0.065, 0.03);
-            vec2 pn = vec2(kO.x > 0.7 ? abs(q.x) - 0.42 : q.x, q.y - 0.25); bars = 1.0 - fBox(pn, vec2(kO.x > 0.7 ? 0.26 : 0.28, 0.62), kFw);
-            frame *= 1.0 - 0.5 * (fBox(vec2(pn.x, q.y + 0.78), vec2(0.28, 0.24), kFw) - fBox(vec2(pn.x, q.y + 0.78), vec2(0.25, 0.21), kFw));
+            // its make: glass over two panels, six panels, boards with a little window, flat with a tall narrow pane, and for a block now and then all glass in a steel frame
+            float kMake = fract(kSeed * 11.3), up = q.y + kO.y, x = q.x, w = kO.x - ${f2(DOOR.jamb)}; bool two = kO.x > 0.7, glassy = two && kMake > ${f2(DOOR.steel)}; if (two) { x = abs(q.x) - kO.x * 0.5; w = kO.x * 0.5 - 0.03; }
+            float ln = 1.0, sh = 1.0, hue = fract(kSeed * 29.7); float side = two ? -x : kR1 < 0.5 ? x : -x;      // (side: from the hinges, less than 0, to the lock; two leaves lock where they meet)
+            frame = hue < 0.16 ? vec3(0.17, 0.018, 0.018) : hue < 0.32 ? vec3(0.018, 0.04, 0.09) : hue < 0.46 ? vec3(0.015, 0.06, 0.038) : hue < 0.6 ? vec3(0.15, 0.072, 0.03) : hue < 0.72 ? vec3(0.02, 0.021, 0.023) : hue < 0.82 ? vec3(0.055, 0.13, 0.15) : hue < 0.91 ? vec3(0.52, 0.51, 0.47) : vec3(0.36, 0.2, 0.03);
+            bars = 1.0;
+            if (glassy) { frame = hue < 0.5 ? vec3(0.035, 0.037, 0.04) : vec3(0.3, 0.31, 0.32); bars = 1.0 - fBox(vec2(x, up - 1.06), vec2(w - 0.075, 0.9), kFw); }
+            else if (kMake < ${f2(DOOR.makes[0])}) {
+              bars = 1.0 - fBox(vec2(x, up - 1.42), vec2(w - 0.13, 0.46), kFw); vec2 z = vec2(x, up - 0.5), h = vec2(w - 0.13, 0.26);
+              ln = fBox(z, h, kFw); sh = fBox(z, h - 0.03, kFw);
+            } else if (kMake < ${f2(DOOR.makes[1])}) {
+              float row = up < 0.82 ? 0.0 : up < 1.6 ? 1.0 : 2.0; vec2 h = vec2(w * 0.5 - 0.085, row < 0.5 ? ${f2(DOOR.panels[0][1])} : row < 1.5 ? ${f2(DOOR.panels[1][1])} : ${f2(DOOR.panels[2][1])}), z = vec2(abs(x) - w * 0.5 + 0.02, up - (row < 0.5 ? ${f2(DOOR.panels[0][0])} : row < 1.5 ? ${f2(DOOR.panels[1][0])} : ${f2(DOOR.panels[2][0])}));
+              ln = fBox(z, h, kFw); sh = fBox(z, h - 0.028, kFw); if (row > 1.5 && kR3 < 0.45) bars = 1.0 - sh;
+            } else if (kMake < ${f2(DOOR.makes[2])}) {
+              frame *= 1.0 - 0.55 * clamp(0.5 - (abs(fract((x + w) / 0.115) - 0.5) * 0.115 - 0.004) / kFw.x, 0.0, 1.0) * min(1.0, 0.009 / kFw.x); bars = 1.0 - fBox(vec2(x, up - 1.58), vec2(0.13, 0.15), kFw);
+            } else bars = 1.0 - fBox(vec2(side + w * 0.28, up - 1.12), vec2(0.065, 0.72), kFw);
+            frame *= (1.0 - 0.5 * (ln - sh)) * (0.93 + 0.14 * kWea); frame *= 1.0 - 0.7 * clamp(0.5 - (abs(two ? q.x : 1.0) - 0.006) / kFw.x, 0.0, 1.0) * min(1.0, 0.012 / kFw.x);
+            float brass = step(0.45, kR2); vec3 metal = brass > 0.5 ? vec3(0.5, 0.35, 0.11) : vec3(0.42, 0.43, 0.44);
+            float hd = max(fBox(vec2(side - w + 0.075, up - ${f2(DOOR.handle)}), vec2(0.02, 0.085), kFw), fBox(vec2(side - w + 0.12, up - 1.05), vec2(0.06, 0.011), kFw)); if (glassy) hd = fBox(vec2(side - w + 0.1, up - 1.1), vec2(0.015, 0.3), kFw);
+            if (kMake > ${f2(DOOR.makes[0])} && kMake < ${f2(DOOR.makes[1])}) hd = max(hd, fBox(vec2(x, up - ${f2(DOOR.slot)}), vec2(0.12, 0.022), kFw));      // (the letters go in there)
+            frame = mix(frame, metal, hd); bars = max(bars, hd);
+            float jamb = 1.0 - fBox(vec2(q.x, up - ${f2(DOOR.leaf / 2)}), vec2(kO.x - ${f2(DOOR.jamb)}, ${f2(DOOR.leaf / 2)}), kFw), top = fBox(vec2(q.x, up - ${f2(DOOR.light[0])}), vec2(kO.x - ${f2(DOOR.jamb)}, ${f2(DOOR.light[1])}), kFw) * step(0.2, fract(kSeed * 5.9));      // the frame it hangs in, and the light over it
+            if (two) top *= 1.0 - clamp(0.5 - (abs(q.x) - 0.02) / kFw.x, 0.0, 1.0);
+            frame = mix(frame, glassy ? frame : kTrim, jamb); bars = mix(bars, 1.0 - top, jamb); if (up < 0.035) { frame = vec3(0.2, 0.19, 0.175); bars = 1.0; }
             if (kGate) {                                                   // two leaves with three panels each, glass with bars like a fan over them
               float leafy = kO.y * 2.0 - ${f2(GATE.fan)}, up = q.y + kO.y, w = kO.x * 0.5, x = abs(q.x) - w, a = atan(q.x, max(up - leafy, 0.01)); vec2 pw = vec2(w - 0.13, 0.0);
               frame = kR2 < 0.3 ? vec3(0.10, 0.045, 0.018) : kR2 < 0.5 ? vec3(0.018, 0.05, 0.032) : kR2 < 0.68 ? vec3(0.02, 0.045, 0.085) : kR2 < 0.85 ? vec3(0.17, 0.085, 0.035) : vec3(0.13, 0.016, 0.016);
@@ -1183,16 +1221,17 @@ const FRAG_SPEC = `#include <lights_physical_fragment>
   // glass gives back the sky, more so the flatter you look along it, and below its roofs the other side of the street:
   // walls with windows of their own, in the sun when this side is in the shade. No two panes hang quite true
   float kSees = 1.0;
-  if (kGlass > 0.003) { vec3 kN3 = vec3(-vFt.y, 0.0, vFt.x); kN3 *= -sign(dot(vFv, kN3)); vec3 kV3 = normalize(vFv);
+  if (kGlass > 0.003) { vec2 kHalf = floor((vFuv - kCell) * 2.0); if (kKind == 0.0 && fract(vFx.w) > 0.0) kHalf = vec2(vFx.w > 3.5 ? kHalf.x : 0.0, step(0.5 + (4.0 * fract(vFx.w) - 1.0) * vFw.y / vFb.y, vFuv.y - kCell.y));      // (a leaf is one pane, the light over it another)
+    vec3 kN3 = vec3(-vFt.y, 0.0, vFt.x); kN3 *= -sign(dot(vFv, kN3)); vec3 kV3 = normalize(vFv);
     float kFr = pow(1.0 - clamp(-dot(kV3, kN3), 0.0, 1.0), 5.0);
     #ifdef FACADE_LITE
     // (each sash hangs a little out of true: one shows the sky, the one beside it a roof across the street)
-    float kHang = fH(kCell + floor((vFuv - kCell) * 2.0) * 0.5 + kSeed * 37.0) - 0.5; vec3 kR = reflect(kV3, kN3); bool kSheer = kKind == 1.0 && !kLobby; kHang *= kSheer ? 0.0 : 1.0 - smoothstep(0.10, 0.30, max(kFw.x, kFw.y));      // (not where a pane is a speck)
+    float kHang = fH(kCell + kHalf * 0.5 + kSeed * 37.0) - 0.5; vec3 kR = reflect(kV3, kN3); bool kSheer = kKind == 1.0 && !kLobby; kHang *= kSheer ? 0.0 : 1.0 - smoothstep(0.10, 0.30, max(kFw.x, kFw.y));      // (not where a pane is a speck)
     kR.y += kHang * 0.09;
     float kAz = atan(kR.z, kR.x) * 7.0 + kHang * 0.3, kRoofs = 0.10 + 0.22 * fH(vec2(floor(kAz), 5.0));
     float kSky = mix(kSheer ? 0.22 : 0.30, 1.0, smoothstep(kRoofs - 0.02, kRoofs + 0.02, kR.y)), kGive = 1.0;
     #else
-    vec2 kPane = kCell + floor((vFuv - kCell) * 2.0) * 0.5 + kSeed * 37.0, kHang = (fract(fH(kPane) * vec2(1.0, 57.0)) - 0.5) * (kKind == 0.0 ? 0.014 : kKind == 1.0 && !kLobby ? 0.01 : 0.004) + vec2(0.0018, 0.0014) * sin(kM.yx * vec2(1.9, 2.6) + kSeed * 40.0);
+    vec2 kPane = kCell + kHalf * 0.5 + kSeed * 37.0, kHang = (fract(fH(kPane) * vec2(1.0, 57.0)) - 0.5) * (kKind == 0.0 ? 0.014 : kKind == 1.0 && !kLobby ? 0.01 : 0.004) + vec2(0.0018, 0.0014) * sin(kM.yx * vec2(1.9, 2.6) + kSeed * 40.0);
     vec3 kNg = normalize(kN3 + vec3(vFt.x * kHang.x, kHang.y, vFt.y * kHang.x)), kR = reflect(kV3, kNg);
     float kWide = ${f2(GLASS_STREET)} + 8.0 * fract(kSeed * 5.7), kGo = kWide / max(dot(kR, kN3), 0.04); vec2 kHit = vec2(kM.x + dot(kR.xz, vFt.xy) * kGo, kM.y + kR.y * kGo);
     float kLot = kHit.x / 13.0 + kSeed * 19.0, kNo = fH(vec2(floor(kLot), 3.0 + floor(kSeed * 50.0))), kTop = kKind == 1.0 ? 14.0 + 34.0 * kNo : 7.0 + 3.4 * floor(kNo * 4.0);

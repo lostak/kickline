@@ -48,7 +48,7 @@ export function orielWalls(list) {
     const { q } = w, side = Math.hypot(O.run, O.out), P = outline(w), zero = w.y0 - w.low * q.floor; n += 3;
     for (let i = 0; i < 3; i++) {
       const a = P[i], c = P[i + 1], l = Math.hypot(c.x - a.x, c.z - a.z), u = (n - 3 + i) % 240;
-      out.push({ a, c, y0: w.y0, y1: w.y1, u0: u, u1: u + 1, v0: w.low, v1: (w.y1 - zero) / q.floor, nx: -(c.z - a.z) / l, nz: (c.x - a.x) / l, row: SHUT.has(q.row) ? ROW['house-sash'] : q.row,      // (no room for shutters)
+      out.push({ a, c, y0: w.y0, y1: w.y1, u0: u, u1: u + 1, v0: w.low, v1: (w.y1 - zero) / q.floor, nx: -(c.z - a.z) / l, nz: (c.x - a.x) / l, row: q.row === ROW.shutters ? ROW.casement : q.row === ROW.dressed ? ROW['house-sash'] : q.row,      // (no room for shutters)
         bay: i === 1 ? 2 * w.front : side, floor: q.floor, bays: 254, floors: q.floors, flags: 0, door: 255 });
     }
   }

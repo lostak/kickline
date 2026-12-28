@@ -157,8 +157,10 @@ try {
   // the round: same countdown, same standings, the HUD tag shows your place
   // (the lines the Doubles went into end here: on a slow machine they were banked in the middle of the round)
   for (const p of [A, B]) await k(p, () => window.__kickline.combo.bail());
+  // (everything the tag says is written down: on a slow machine a look at each picture can miss the five seconds of the countdown)
+  await k(B, () => { const el = document.getElementById('crewTag'); window.__said = []; new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); });
   await A.click('#ptyStart');
-  await B.waitForFunction(() => /Points starts in [1-5]/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
+  await B.waitForFunction(() => window.__said.some((t) => /Points starts in [1-5]/.test(t)), null, { timeout: 180000, polling: 200 });
   await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await k(A, () => window.__kickline.crew.bank({ label: 'Kickflip + 50-50 Grind', value: 1200, names: ['Kickflip', '50-50 Grind'] }));

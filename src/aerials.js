@@ -7,8 +7,8 @@ import { clearOf, hasBands, newTrim, quad } from './trim.js';
 
 // aerial: of the homes; roof: flat roofs with dishes on them; wall: of the free places between two windows, those with a dish
 const HOW = {
-  mixed: [0.1, 0.16, 0.008], brick: [0.1, 0.16, 0.008], city: [0.06, 0.16, 0.006], bayarea: [0.08, 0.1, 0.004], dry: [0.12, 0.4, 0.012],
-  oldbrick: [0.7, 0.1, 0.035], london: [0.7, 0.12, 0.035], dutch: [0.25, 0.06, 0.02], euro: [0.35, 0.1, 0.02], nordic: [0.3, 0.08, 0.015], paris: [0.6, 0.06, 0],
+  mixed: [0.1, 0.16, 0.008], brick: [0.1, 0.16, 0.008], city: [0.06, 0.16, 0.006], bayarea: [0.08, 0.1, 0.004], cascadia: [0.08, 0.14, 0.008], dry: [0.12, 0.4, 0.012],
+  oldbrick: [0.7, 0.1, 0.035], london: [0.7, 0.12, 0.035], dutch: [0.25, 0.06, 0.02], danish: [0.35, 0.06, 0.02], euro: [0.35, 0.1, 0.02], nordic: [0.3, 0.08, 0.015], paris: [0.6, 0.06, 0],
   med: [0.75, 0.4, 0.02], iberia: [0.8, 0.25, 0.015], luso: [0.7, 0.25, 0.02], japan: [0.7, 0.03, 0.02], asia: [0.12, 0.06, 0.02],
   tropic: [0.35, 0.4, 0.012], africa: [0.3, 0.7, 0.03], isles: [0.35, 0.4, 0.02], bali: [0.2, 0.35, 0.01], aus: [0.6, 0.12, 0.008], nz: [0.55, 0.1, 0.02],
 };

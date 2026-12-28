@@ -6,6 +6,7 @@ import { stoopParts, porchParts, PORCH, KIT } from './dressing.js';
 import { COURT } from './courtyards.js';
 import { PAINTED, SHAPES, inkMatter } from './closeup.js';
 import { clothe, put } from './matter.js';
+import { pier } from './craftsman.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
@@ -125,6 +126,7 @@ const DRAW = {
       const [a, b, c, e] = p.box, x = (a + b) / 2, z = (c + e) / 2, w = b - a, d = e - c;
       if (p.what === 'deck') { P.box(x, -deep, z - 0.03, w - 0.06, h - 0.06 + deep, d - 0.06, trim.map((v) => v * 0.45)); P.box(x, h - 0.06, z, w, 0.06, d, deck, { under: true }); }
       else if (p.what === 'step') P.box(x, -deep, z, w, p.h + deep, d, deck.map((v) => v * 0.95));
+      else if (p.what === 'post' && q.craft) pier(P, p.box, h, y0 - 0.1, q.craft, trim);
       else if (p.what === 'post') { P.box(x, h, z, w, y0 - h - 0.1, d, trim); P.box(x, h, z, w + 0.05, 0.12, d + 0.05, trim); }
       else {
         // a railing: top and bottom bars, and thin uprights with air between them

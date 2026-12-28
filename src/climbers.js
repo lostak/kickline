@@ -7,7 +7,7 @@ import { hasBands } from './trim.js';
 
 // of the homes: ivy, bougainvillea
 const HOW = {
-  mixed: [0.03, 0], brick: [0.05, 0], city: [0.2, 0], bayarea: [0.03, 0.04], dry: [0, 0.1], oldbrick: [0.09, 0], london: [0.09, 0], dutch: [0.08, 0], euro: [0.08, 0], nordic: [0.05, 0], paris: [0.05, 0],
+  mixed: [0.03, 0], brick: [0.05, 0], city: [0.2, 0], bayarea: [0.03, 0.04], cascadia: [0.08, 0], dry: [0, 0.1], oldbrick: [0.09, 0], london: [0.09, 0], dutch: [0.08, 0], danish: [0.08, 0], euro: [0.08, 0], nordic: [0.05, 0], paris: [0.05, 0],
   med: [0.03, 0.11], iberia: [0.02, 0.11], luso: [0.02, 0.12], japan: [0.03, 0], asia: [0.03, 0], tropic: [0, 0.1], africa: [0, 0.12], isles: [0, 0.12], bali: [0, 0.14], aus: [0.02, 0.06], nz: [0.04, 0.02],
 };
 export const shareOf = (climate) => { const [ivy, flowers] = HOW[climate] || HOW.mixed; return { ivy, flowers }; };

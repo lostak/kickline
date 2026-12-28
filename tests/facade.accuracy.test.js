@@ -263,3 +263,16 @@ test('ground floors have iron bars before their windows where people put them up
   // which house has them goes by its own number: about the share asked for (kSeed is a byte)
   let n = 0; for (let i = 0; i < 256; i++) n += (i / 255 * 7.7) % 1 < 0.7 ? 1 : 0; assert.ok(Math.abs(n / 256 - 0.7) < 0.06, `${n / 256}`);
 });
+
+test('a front door has the measures of a real one, and what is on it finds room', async () => {
+  const { DOOR: D, PORCH, facadeRhythm, ROWS, opening } = await import('../src/facade.js');
+  assert.ok(D.leaf >= 1.98 && D.leaf <= 2.1); assert.ok(D.handle >= 0.9 && D.handle <= 1.1, 'a hand finds the handle'); assert.ok(D.slot >= 0.7 && D.slot <= 1.7);
+  for (const half of [D.half - D.jamb, D.wide / 2 - 0.03]) assert.ok(2 * half >= 0.75 && 2 * half <= 1, `a leaf is ${2 * half} m wide`);
+  // six panels: one over the other with wood between them, the letter slot on that wood; the light sits over the leaf, inside the opening
+  D.panels.forEach(([m, h], i) => { assert.ok(m - h > (i ? D.panels[i - 1][0] + D.panels[i - 1][1] + 0.06 : 0.15), `panel ${i}`); assert.ok(m + h < D.leaf - 0.06); assert.ok(Math.abs(m - D.slot) > h + 0.02, 'letters go through wood'); });
+  assert.ok(D.light[0] - D.light[1] >= D.leaf + 0.03 && D.light[0] + D.light[1] <= 2 * D.tall - 0.05);
+  assert.ok(D.makes.every((m, i) => m > (D.makes[i - 1] || 0.1) && m < 0.95)); assert.ok(1 - D.steel > 0.2);
+  // the band and the ledge round it end before the lamp beside it, and before the next window
+  assert.ok(PORCH.off - 0.085 > D.led, `${PORCH.off}`);
+  for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => { if (r.kind !== 0 || r.name === 'ribbon') return; const half = r.ledge && r.trim > 0.9 ? D.half : D.wide; assert.ok(half + D.led < bay - opening(i, bay, floor).hw, `${r.name} ${bay}`); }); }
+});
