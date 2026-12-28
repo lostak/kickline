@@ -4,11 +4,14 @@
 // the same yards to everyone. Pure (tests/gardens.accuracy.test.js); dressview.js draws them, dressing.js makes them solid.
 import { buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
 import { MANSARD } from './trim.js';
+import { terraceOf } from './downunder.js';
 import { KIT, CLEAR, PORCH, corners, streetNear } from './dressing.js';
 import { LANE } from './people.js';
 import { SIDEWALK_W } from './streets.js';
 import { makeBlocker } from './canopy.js';
+import { coverOf } from './rooftiles.js';
 
+// wide: porches run along the whole front; lace: those with a fringe of cast iron under the roof (downunder.js);
 // stoop: share of the doors near the street that have one; porch: of the houses with room for one; the rest: what stands along a front yard, as [kind, share up to]
 export const YARDS = {
   brick: { stoop: 0.8, porch: 0.6, line: [['picket', 0.2], ['hedge', 0.45], ['gwall', 0.6]] },
@@ -21,6 +24,7 @@ export const YARDS = {
   dry: { stoop: 0.3, porch: 0.4, line: [['gwall', 0.4], ['hedge', 0.6]] },
   nordic: { stoop: 0.4, porch: 0.3, line: [['hedge', 0.35], ['picket', 0.7]] },
   tropic: { stoop: 0.3, porch: 0.35, line: [['muro', 0.62], ['gwall', 0.82], ['hedge', 0.9]] }, africa: { stoop: 0.15, porch: 0.4, line: [['muro', 0.55], ['gwall', 0.8], ['hedge', 0.88]] }, isles: { stoop: 0.25, porch: 0.7, line: [['muro', 0.3], ['gwall', 0.8], ['hedge', 0.88]] },
+  aus: { stoop: 0.25, porch: 0.7, wide: true, lace: 0.6, line: [['gwall', 0.36], ['picket', 0.6], ['hedge', 0.82]] }, nz: { stoop: 0.35, porch: 0.65, wide: true, lace: 0.35, line: [['picket', 0.36], ['hedge', 0.7], ['gwall', 0.8]] },
   bali: { stoop: 0.1, porch: 0.6, line: [['bwall', 0.92]], shrine: 0.85 },
   asia: { stoop: 0.1, line: [['gwall', 0.55], ['hedge', 0.8]] }, japan: { stoop: 0.1, line: [['gwall', 0.6], ['hedge', 0.85]], walls: [['aircon', 0.34], ['pots', 0.72]] },
 };
@@ -30,6 +34,12 @@ const PIECE = 4, GATE = 0.8;       // the longest piece, and half the way throug
 export const REAR = { bins: 0.6, dumpster: 0.55, pallets: 0.85, door: 0.98, wall: 0.16, most: 90 };
 export const BED = { share: 0.6, least: 1.8, most: 5.2 };      // of the walls of houses; m
 const REACH = 4;                   // m a wall higher than you goes on beyond the house, to meet the neighbor's halfway
+export const LEVEL = { over: 0.4, under: 0.62, most: 5 };      // a porch where the ground slopes: m the ground may stand over the foot of the house, and lie under it; the most steps
+// How many steps there are down from a porch whose corners stand at the heights G, at a house with its foot at y; 0: it is too steep for one
+export function stepsDown(q, G, y, g) {
+  if (Math.max(...G) - y > LEVEL.over || y - Math.min(...G) > LEVEL.under) return 0; const c = Math.cos(q.yaw), s = Math.sin(q.yaw), rise = STOOP_H / 3; let n = 2;
+  for (; n <= LEVEL.most; n++) { const z = KIT.porch.d / 2 + (n - 2) * PORCH.tread + 0.15, a = q.door || 0, at = g(q.x + a * c + z * s, q.z - a * s + z * c); if (y + STOOP_H - n * rise - at < rise + 0.1) return n; } return 0;
+}
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
 /** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. slabs: how many back doors get one, the nearest first; fronts: how many houses past `max` still get their porch or stoop. */
@@ -77,10 +87,12 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
     // the ground at the door has to be where the walls start, or the steps wouldn't meet it
     let foot = Infinity; for (const p of plan.ring) foot = Math.min(foot, g(p.x, p.z)); let out_ = 0;
     // a porch as wide as the house has room for, the steps at the door; its roof goes under the floor above
-    const pw = Math.min(l - 0.3, 3.3 + 3.2 * pick(b.id, 66)), top = Math.min(plan.floor, b.h) - 0.05;
-    if (front && look.style === 'house' && pick(b.id, 67) < (Y.porch || 0) && pw >= 3 && top >= STOOP_H + PORCH.room && back - SIDEWALK_W > KIT.porch.d + 0.7) {
-      const at = Math.max(pw / 2 + 0.15, Math.min(l - pw / 2 - 0.15, m)), D = KIT.porch.d / 2 + 0.01, q = { t: 'porch', x: w.a.x + tx * at + w.nx * D, z: w.a.z + tz * at + w.nz * D, yaw, w: pw, door: (m - at) * (tx * w.nz - tz * w.nx), top, k: pick(b.id, 62), col: [look.col.r, look.col.g, look.col.b] };
-      const L = Math.abs(q.door) < pw / 2 - PORCH.steps / 2 - 0.1 && corners(q).every((p) => Math.abs(g(p.x, p.z) - foot) < 0.12) && clear(q); if (L) { for (const v of L) note(...v); out.push(q); b.stoop = b.porch = true; out_ = KIT.porch.d; }
+    const pw = Y.wide ? Math.min(l - 0.3, 9.5) : Math.min(l - 0.3, 3.3 + 3.2 * pick(b.id, 66)), top = Math.min(plan.floor, b.h) - 0.05;
+    if (front && look.style === 'house' && pick(b.id, 67) < (Y.porch || 0) && !(Y.lace && terraceOf(plan, look, b, climate)) && pw >= 3 && top >= STOOP_H + PORCH.room && back - SIDEWALK_W > KIT.porch.d + 0.7) {
+      const at = Math.max(pw / 2 + 0.15, Math.min(l - pw / 2 - 0.15, m)), D = KIT.porch.d / 2 + 0.01, q = { t: 'porch', x: w.a.x + tx * at + w.nx * D, z: w.a.z + tz * at + w.nz * D, yaw, w: pw, door: (m - at) * (tx * w.nz - tz * w.nx), top, k: pick(b.id, 62), col: [look.col.r, look.col.g, look.col.b], ...(Y.wide && { iron: coverOf(b, climate).kind === 'metal' ? coverOf(b, climate).col : [0.2, 0.21, 0.2], lace: pick(b.id, 68) < Y.lace }) };
+      const G = corners(q).map((p) => g(p.x, p.z)), flat = G.every((v) => Math.abs(v - foot) < 0.12), steps = flat ? 2 : plan.base ? 0 : stepsDown(q, G, at0, g), out2 = KIT.porch.d + (steps - 2) * PORCH.tread, fits = steps && back - SIDEWALK_W > out2 + 0.7;
+      if (!flat && fits) Object.assign(q, { y: at0, drop: Math.max(0, at0 - Math.min(...G, g(q.x + w.nx * (out2 - D) + tx * (m - at), q.z + w.nz * (out2 - D) + tz * (m - at)))), steps });      // (level on its slope, with as many steps as it takes)
+      const L = Math.abs(q.door) < pw / 2 - PORCH.steps / 2 - 0.1 && fits && clear(q); if (L) { for (const v of L) note(...v); out.push(q); b.stoop = b.porch = true; out_ = out2; }
     }
     if (front && !out_ && pick(b.id, 61) < Y.stoop && plan.floor > STOOP_H + 2.45 && Math.abs(g(dx + w.nx, dz + w.nz) - foot) < 0.1) {
       const q = { t: 'stoop', x: dx + w.nx * (KIT.stoop.d / 2 + 0.01), z: dz + w.nz * (KIT.stoop.d / 2 + 0.01), yaw, w: look.style === 'house' ? 2 : 2.7, k: pick(b.id, 62), col: [look.col.r, look.col.g, look.col.b] }, L = clear(q);

@@ -1,7 +1,9 @@
 // What buildings are like around here: which part of the world a park is in (climateOf), and for each part the colours,
 // walls, windows and balconies its streets are known for. Broad boxes on a map and a fair guess: a building whose
 // map data says its color keeps it. Used by facade.js (walls), trim.js (what hangs on them) and render.js.
-//   dry      stucco in light colors: US Southwest, Mexico, the Middle East, North Africa, Australia
+//   dry      stucco in light colors: US Southwest, Mexico, the Middle East, North Africa
+//   aus      Australia: red, brown and cream brick, boards, roofs of terracotta and of iron sheets, verandas with iron lace, awnings over the sidewalk
+//   nz       New Zealand: as aus, and most houses of white boards under iron
 //   med      Mediterranean Europe: painted plaster, tall windows with shutters, iron balconies, tiled roofs
 //   iberia   Spain: as med, a little iron balcony at every window of the old blocks, sun blinds of canvas over those of the flats
 //   luso     Portugal: as med, and half the fronts are covered in glazed tiles with a pattern
@@ -24,7 +26,7 @@ const BOXES = [
   ['luso', 36.9, 42.2, -9.6, -6.6],
   ['iberia', 35.95, 43.85, -9.4, -1.8], ['iberia', 36.5, 42.7, -1.8, 0.7], ['iberia', 40, 42.45, 0.7, 3.4], ['iberia', 38.6, 40.2, 1, 4.4],
   ['bayarea', 37.4, 38.05, -122.6, -122.0], ['dry', 22, 38, -125, -95], ['dry', 14, 32, -118, -86],
-  ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['dry', -40, -10, 112, 155],
+  ['med', 34.5, 44, -10, 30], ['dry', 12, 38, 30, 60], ['dry', 14, 34.5, -18, 30], ['aus', -44, -10.6, 112, 155], ['nz', -47.6, -34, 166, 179],
   ['brick', 38, 48, -95, -66],
   ['nordic', 58.6, 71.5, 4, 32], ['nordic', 57.5, 58.6, 5, 24], ['nordic', 63, 67, -25, -13],
   ['euro', 52.2, 52.8, 12.8, 14], ['oldbrick', 50, 59.5, -11, 2], ['dutch', 51, 53.7, 3.2, 7.1], ['oldbrick', 51, 57.5, 2, 15], ['euro', 42, 71.5, -5, 32],
@@ -108,6 +110,7 @@ export const CLIMATE_PALETTES = {
 //   bars: houses with iron bars before the windows of the ground floor
 //   flat: houses with a flat roof; tanks: flat roofs with a water tank on them (watertanks.js)
 //   fronts: old fronts of stone or plaster with a grooved ground floor, moldings and heads over the windows (stonefronts.js)
+//   lace: houses of two storeys with a veranda upstairs; shelf: shops with a flat awning over the sidewalk (downunder.js)
 //   gabled: pitched roofs on blocks of up to four storeys (houses have them everywhere); chimneys: on pitched roofs
 const NORTH_AMERICA = { shed: 0.75, red: true, escapes: 0.7, hung: 0.5, bands: 0, ac: 'window', mansard: 0, gabled: 0 };
 export const BUILT = {
@@ -184,9 +187,18 @@ BUILT.japan = { ...BUILT.asia, flat: 0.12, two: 0.42, gablet: 0.3, veranda: 0.6,
 CLIMATE_PALETTES.bayarea = { ...CLIMATE_PALETTES.dry, house: ['#ece6d8', '#f2eee4', '#cfd8d6', '#b9cbd0', '#e8d9b0', '#d9c0b0', '#c4d0ba', '#e3d6bd', '#a9bac0', '#dcc5a0', '#c9b6c4', '#8fa39c'], apartments: ['#e9e3d4', '#d6c8ac', '#c2cdca', '#e3d2b0', '#cdbfae', '#b4c0b6', '#dcc3b0', '#efe9dc', '#a8b4ba'] };
 BUILT.bayarea = { ...NORTH_AMERICA, chimneys: 0.2, oriels: 0.62, blocks: 0.5, walls: { house: [['boards', 0.6], ['stucco', 1]], mid: [['stucco', 0.55], ['boards', 1]], work: [['stucco', 0.5], ['concrete', 1]] },
   rows: { house: ['house-sash', 'house-wide', 'house-sash', 'pair'], mid: ['pair', 'tall', 'house-sash', 'pair', 'ribbon'] } };      // (no shutters: hardly a house there has them)
+// Australia: brick of every clay, boards in pale paint, sandstone for what is public; low flats of three storeys in brick
+CLIMATE_PALETTES.aus = {
+  house: ['#9c5b47', '#8a4f3f', '#a86a52', '#cdb58a', '#c4a87c', '#efece2', '#e6e1d3', '#dcd8cc', '#c9ced0', '#b9c3bc', '#d8cdb4', '#8d9497'], apartments: ['#9a5a46', '#8c5040', '#b08363', '#c9b088', '#a9957a', '#e4dfd2', '#d3cdbf', '#b7b2a7', '#7c4a3c'],
+  shop: ['#e2dac8', '#cfc3aa', '#a5614c', '#b9c2bd', '#d6c49c', '#8e5243', '#ece7da'], office: ['#d2cec4', '#b8bcbc', '#cfae7a', '#dcd6c6', '#a5aaac'], civic: ['#cfae7a', '#c5a26f', '#d8bc8c', '#a5614c'],
+};
+BUILT.aus = { shed: 0.3, red: true, escapes: 0, hung: 0.6, bands: 0.35, ac: 'wall', mansard: 0, gabled: 0.4, chimneys: 0.4, oriels: 0.1, blocks: 0.4, flat: 0.08, lace: 0.7, shelf: 0.85,
+  walls: { house: [['brick', 0.36], ['boards', 0.76], ['stucco', 1]], mid: [['brick', 0.55], ['stucco', 0.92], ['concrete', 1]], work: [['stone', 0.6], ['concrete', 1]] }, rows: { house: ['casement', 'house-wide', 'house-sash'], mid: ['sliding', 'pair', 'french', 'house-wide', 'sliding'] } };
+CLIMATE_PALETTES.nz = { ...CLIMATE_PALETTES.aus, house: ['#f0ede3', '#eae6da', '#f3f1ea', '#dfe0da', '#cfd6d6', '#d9d3bf', '#b9c4bd', '#e6dcc0', '#9aa5a8', '#c9b89a', '#7f8a86', '#9c5b47'], apartments: ['#e4dfd2', '#d3cdbf', '#c4c6c2', '#b7b2a7', '#9a5a46', '#dcd4c0'] };
+BUILT.nz = { ...BUILT.aus, lace: 0.45, bands: 0.25, walls: { house: [['brick', 0.06], ['boards', 0.84], ['stucco', 1]], mid: [['brick', 0.2], ['stucco', 0.7], ['concrete', 1]], work: [['stone', 0.4], ['concrete', 1]] }, rows: { house: ['house-sash', 'casement', 'house-wide'], mid: ['pair', 'sliding', 'house-wide'] } };
 // hipped: of the pitched roofs, the share that slopes down at its ends too; eave: how far they reach out over the walls (eaves.js), m
 for (const [k, [hipped, eave]] of Object.entries({ mixed: [0.28], brick: [0.22], city: [0.2], bayarea: [0.4], dry: [0.45, 0.5], med: [0.4, 0.45], iberia: [0.4, 0.45], luso: [0.55, 0.45], euro: [0.4], paris: [0.3], oldbrick: [0.38], dutch: [0.3], london: [0.4],
-  nordic: [0.18, 0.4], asia: [0.55, 0.55], japan: [0.62, 0.55], tropic: [0.5, 0.55], africa: [0.5, 0.5], isles: [0.72, 0.75], bali: [0.9, 0.85] })) Object.assign(BUILT[k], { hipped, eave });
+  nordic: [0.18, 0.4], asia: [0.55, 0.55], japan: [0.62, 0.55], tropic: [0.5, 0.55], africa: [0.5, 0.5], isles: [0.72, 0.75], bali: [0.9, 0.85], aus: [0.62, 0.45], nz: [0.5, 0.4] })) Object.assign(BUILT[k], { hipped, eave });
 export const builtIn = (climate) => BUILT[climate] || BUILT.mixed;
 
 // How tall a building is when the map only gives its outline: storeys by the region and the size of its footprint

@@ -17,7 +17,8 @@ const pick = (list, k) => list[Math.floor((((k % 1) + 1) % 1) * list.length)];
 export const newBatch = () => ({ pos: [], nor: [], col: [], idx: [], bushes: [] });       // bushes: leaves.js grows leaves over the ones near you
 
 // one thing's own axes: x along the wall, y up, z out to the street
-function pen(T, q, ground) {
+function pen(T, q, land) {
+  const ground = q.y === undefined ? land : () => q.y;      // (what stands level on a slope)
   const c = Math.cos(q.yaw), s = Math.sin(q.yaw);
   const face = (P, n, col) => {
     const o = T.pos.length / 3;
@@ -119,10 +120,11 @@ const DRAW = {
   },
   porch(P, k, q) {
     const trim = k < 0.65 ? PALE : k < 0.85 ? q.col.map((v) => v * 0.9 + 0.05) : WOOD, deck = k * 5 % 1 < 0.5 ? [0.27, 0.27, 0.27] : [0.3, 0.2, 0.13], h = KIT.porch.h, w0 = q.w || KIT.porch.w, W = w0 / 2, z0 = -KIT.porch.d / 2, front = KIT.porch.d / 2 - 0.6, y1 = q.top || h + PORCH.room, y0 = y1 - PORCH.drop;
+    const deep = q.y === undefined ? 0 : q.drop + 0.12;      // (on a slope it goes down to the lowest ground under it)
     for (const p of porchParts(q)) {
       const [a, b, c, e] = p.box, x = (a + b) / 2, z = (c + e) / 2, w = b - a, d = e - c;
-      if (p.what === 'deck') { P.box(x, 0, z - 0.03, w - 0.06, h - 0.06, d - 0.06, trim.map((v) => v * 0.45)); P.box(x, h - 0.06, z, w, 0.06, d, deck, { under: true }); }
-      else if (p.what === 'step') P.box(x, 0, z, w, p.h, d, deck.map((v) => v * 0.95));
+      if (p.what === 'deck') { P.box(x, -deep, z - 0.03, w - 0.06, h - 0.06 + deep, d - 0.06, trim.map((v) => v * 0.45)); P.box(x, h - 0.06, z, w, 0.06, d, deck, { under: true }); }
+      else if (p.what === 'step') P.box(x, -deep, z, w, p.h + deep, d, deck.map((v) => v * 0.95));
       else if (p.what === 'post') { P.box(x, h, z, w, y0 - h - 0.1, d, trim); P.box(x, h, z, w + 0.05, 0.12, d + 0.05, trim); }
       else {
         // a railing: top and bottom bars, and thin uprights with air between them
@@ -132,9 +134,11 @@ const DRAW = {
     }
     // the beam on the posts and the roof over it, falling to the front, a little past the edge all round
     P.box(0, y0 - 0.12, front - 0.13, w0 - 0.06, 0.16, 0.16, trim, { under: true });
-    const X = W + 0.12, zf = front + 0.2, tar = k * 9 % 1 < 0.5 ? [0.075, 0.07, 0.07] : [0.12, 0.075, 0.055], t = 0.1, yf = y0 - 0.02, n = Math.hypot(y1 - yf, zf - z0), N = [0, (zf - z0) / n, (y1 - yf) / n];
+    const X = W + 0.12, zf = front + 0.2, tar = q.iron || (k * 9 % 1 < 0.5 ? [0.075, 0.07, 0.07] : [0.12, 0.075, 0.055]), t = 0.1, yf = y0 - 0.02, n = Math.hypot(y1 - yf, zf - z0), N = [0, (zf - z0) / n, (y1 - yf) / n];
     P.face([[-X, yf + t, zf], [X, yf + t, zf], [X, y1, z0], [-X, y1, z0]], N, tar); P.face([[-X, y1 - t, z0], [X, y1 - t, z0], [X, yf, zf], [-X, yf, zf]], N.map((v) => -v), trim.map((v) => v * 0.6)); P.face([[-X, yf, zf], [X, yf, zf], [X, yf + t, zf], [-X, yf + t, zf]], [0, 0, 1], trim);
     P.face([[X, yf, zf], [X, y1 - t, z0], [X, y1, z0], [X, yf + t, zf]], [1, 0, 0], trim); P.face([[-X, y1 - t, z0], [-X, yf, zf], [-X, yf + t, zf], [-X, y1, z0]], [-1, 0, 0], trim);
+    // iron cast like lace, hanging from the beam (downunder.js)
+    if (q.lace) { const n = Math.round((w0 - 0.2) / 0.25), s = (w0 - 0.2) / n, y = y0 - 0.12, zl = front - 0.06; P.box(0, y - 0.13, zl, w0 - 0.2, 0.018, 0.012, trim); for (let i = 0; i < n; i++) { const a = -(w0 - 0.2) / 2 + i * s, m = a + s / 2, e = a + s; for (const [p, r] of [[[a, y], [a, y - 0.17]], [[a, y - 0.15], [m, y - 0.29]], [[m, y - 0.29], [e, y - 0.15]], [[a, y], [m, y - 0.12]], [[m, y - 0.12], [e, y]]]) P.bar(p, r, 0.02, trim, zl); } }
     // something to sit on: a chair or a swing's worth of bench by the wall, on the wider side of the door
     if (w0 > 4.2 && k * 13 % 1 < 0.6) { const s = (q.door || 0) > 0 ? -1 : 1, x = s * (W - 1.0), z = z0 + 0.42; P.box(x, h + 0.38, z, 1.1, 0.06, 0.48, WOOD, { under: true }); P.box(x, h + 0.44, z - 0.24, 1.1, 0.5, 0.05, WOOD); for (const i of [-0.5, 0.5]) P.box(x + i, h, z, 0.06, 0.4, 0.42, WOOD); }
   },

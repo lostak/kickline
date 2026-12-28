@@ -10,7 +10,7 @@ const HOW = {
   mixed: [0.1, 0.16, 0.008], brick: [0.1, 0.16, 0.008], city: [0.06, 0.16, 0.006], bayarea: [0.08, 0.1, 0.004], dry: [0.12, 0.4, 0.012],
   oldbrick: [0.7, 0.1, 0.035], london: [0.7, 0.12, 0.035], dutch: [0.25, 0.06, 0.02], euro: [0.35, 0.1, 0.02], nordic: [0.3, 0.08, 0.015], paris: [0.6, 0.06, 0],
   med: [0.75, 0.4, 0.02], iberia: [0.8, 0.25, 0.015], luso: [0.7, 0.25, 0.02], japan: [0.7, 0.03, 0.02], asia: [0.12, 0.06, 0.02],
-  tropic: [0.35, 0.4, 0.012], africa: [0.3, 0.7, 0.03], isles: [0.35, 0.4, 0.02], bali: [0.2, 0.35, 0.01],
+  tropic: [0.35, 0.4, 0.012], africa: [0.3, 0.7, 0.03], isles: [0.35, 0.4, 0.02], bali: [0.2, 0.35, 0.01], aus: [0.6, 0.12, 0.008], nz: [0.55, 0.1, 0.02],
 };
 export const howMany = (climate) => { const [aerial, roof, wall] = HOW[climate] || HOW.mixed; return { aerial, roof, wall }; };
 export const DISH = { r: [0.3, 0.42], out: 0.4, pier: 0.78, high: 30, sees: 0.45, clear: 0.75, post: 1.05, most: 4 };      // m; out: from the wall to its middle; pier: wall between two windows, at least; sees: how squarely its wall must look at the satellites

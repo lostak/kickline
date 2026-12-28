@@ -218,7 +218,7 @@ export function featureHeight(f, x, z) {
     }
     case 'poly': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
-      return pointInPolyXZ(x, z, f.pts) ? f.h : null;
+      if (!pointInPolyXZ(x, z, f.pts)) return null; return f.y === undefined ? f.h : Math.max(0, f.y - f.land(x, z));      // (y: its top is level, whatever the land does under it)
     }
     case 'surface': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;

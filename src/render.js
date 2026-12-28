@@ -72,6 +72,7 @@ import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
 import { builtIn } from './region.js';
 import { Soup } from './soup.js';
 import { veranda } from './verandas.js';
+import { terraceOf, terrace, laceShape, shelves } from './downunder.js';
 import { eaveOf, roomRound } from './eaves.js';
 import { CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
@@ -1092,7 +1093,7 @@ export class Scene3D {
       this.buildFurniture(level.geo);
       // the small things on the sidewalks go up a share a frame once you are in (raiseTown): no wait for them
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
-      this.buildStreetBits(level.geo);
+      (this.townSteps || (this.townSteps = [])).unshift(() => this.buildStreetBits(level.geo)); this.townDue = true;      // (a tenth of what the town takes in one go, so it has a turn of its own: in prepare, or right before the first picture: no street is ever seen without its sidewalks)
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) this.lieOfLand(level.geo.surround); if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
@@ -1302,6 +1303,7 @@ export class Scene3D {
   // is part of every lit program's key, so compiling before it would compile everything twice.
   prepare(maxMs = 1500) {
     const t0 = performance.now();
+    if (this.townDue && this.townSteps && this.townSteps.length) { this.raiseTown(); this.townDue = false; }      // (the sidewalks: what they are drawn with has to be among it)
     this.bakeDue();
     let p;
     // (a shader for the canvas is not the one for High's own picture: ask for the one the frames will use, or
@@ -1665,7 +1667,7 @@ export class Scene3D {
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads), gap = roomRound(geo.buildings);
     const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
@@ -1722,13 +1724,15 @@ export class Scene3D {
       if (up) { for (const y of unfinished(T, up, roof)) pushSlab(T, offsetRing(plan.ring, -0.25), y); mastInto(T, up, roof); this.cranes.push({ ...up, at: mastTop(up, roof) }); }
       if (b.works) { drawWorks(T, b.works, roof + para); if (b.works.net) (this.nets || (this.nets = [])).push({ w: b.works, top: roof + para }); }
       if (look.front && !up) { belts(T, plan, look, b, { ground: gy, lowest: land, skip: hasBands(plan, look, b, geo.climate) }); }
-      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); awnings(T, plan, b);
-      const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }) : [];
+      shopLedge(T, plan); entrances(T, plan, b); hoods(T, plan, b); const over = shelves(T, plan, b, street, { climate: geo.climate, roof }); if (!over.length) awnings(T, plan, b);
+      const H = hangings(plan, look, b, { ground: gy, climate: geo.climate }), blades = plan.units.length ? bladesOf(plan, look, b, { climate: geo.climate, roof, hung: H, lowest: land }).filter((q) => !over.some((o) => q.y0 < o.y + 0.5)) : [];
       for (const q of blades) { drawBlades(signs[meshOf(q)], [q]); this.signs.push({ kind: q.kind, x: q.x, z: q.z, y0: q.y0, y1: q.y1, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz }); }
       bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate, clear: blades.filter((q) => q.kind === 'tower') });
       veranda(T, plan, look, b, { ground: gy, climate: geo.climate });
+      const front = terraceOf(plan, look, b, geo.climate); b.lace = !!front;
+      if (front) { const E = plan.edges, i = E.findIndex((e) => e.a.x === front.q.a.x && e.a.z === front.q.a.z), n = E.length; H.laces = terrace(T, front, look, b, { ground: gy, shut: (k) => i >= 0 && !!E[(i + (k ? 1 : n - 1)) % n].blank }); }
       if (look.style === 'house') late.push([b, look, plan]);      // (the roof over its door and the boxes under its windows)
-      const air = { ground: gy, roof: !slope ? roof : slope.cap ? slope.capY : null, inset: !slope ? 0 : steep ? 2.2 : 1.6, ridge: slope && !slope.cap ? slope.tops || slope.gables.map((g) => g.apex) : [], stacks: stack, taken: [], hung: [...blades, ...H.escapes, ...H.balconies, ...H.runs, ...H.irons, ...H.toldos] };
+      const air = { ground: gy, roof: !slope ? roof : slope.cap ? slope.capY : null, inset: !slope ? 0 : steep ? 2.2 : 1.6, ridge: slope && !slope.cap ? slope.tops || slope.gables.map((g) => g.apex) : [], stacks: stack, taken: [], hung: [...blades, ...H.escapes, ...H.balconies, ...H.runs, ...H.irons, ...H.toldos, ...H.laces] };
       if (!up && !b.ridden) (this.airDue || (this.airDue = [])).push([b, look, plan, air]);      // (aerials.js, last of all)
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
@@ -1814,7 +1818,8 @@ export class Scene3D {
     const mat = trimMaterial();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), wide = new THREE.Vector3(), low = this.settings && tier(this.settings, 'houses') === 'low';
     const blinds = nearest(hung.toldos, low ? 240 : 800);
-    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['runs', hung.runs, runShape, low ? 260 : 700, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false], ['irons', hung.irons, ironShape, low ? 480 : 1600, true], ...[...new Set(blinds.map((q) => q.canvas))].map((c) => ['toldos', blinds.filter((q) => q.canvas === c), () => toldoShape(c), 1e9, true])]) {
+    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['runs', hung.runs, runShape, low ? 260 : 700, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false], ['irons', hung.irons, ironShape, low ? 480 : 1600, true], ...[false, true].map((dark) => ['laces', hung.laces.filter((o) => o.dark === dark), () => laceShape(dark, low), low ? 160 : 320, false]),      // (its floor and roof throw the shadow: the lace is thinner than the shadow map can draw)
+      ...[...new Set(blinds.map((q) => q.canvas))].map((c) => ['toldos', blinds.filter((q) => q.canvas === c), () => toldoShape(c), 1e9, true])]) {
       const all = nearest(list, max); if (!all.length) continue;
       const M = new THREE.InstancedMesh(trimGeometry(shape()), mat, all.length); M.name = name;
       all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), o.w ? wide.set(o.w, 1, 1) : one)));

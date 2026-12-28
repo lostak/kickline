@@ -8,7 +8,7 @@ import { hasBands } from './trim.js';
 // of the homes: ivy, bougainvillea
 const HOW = {
   mixed: [0.03, 0], brick: [0.05, 0], city: [0.2, 0], bayarea: [0.03, 0.04], dry: [0, 0.1], oldbrick: [0.09, 0], london: [0.09, 0], dutch: [0.08, 0], euro: [0.08, 0], nordic: [0.05, 0], paris: [0.05, 0],
-  med: [0.03, 0.11], iberia: [0.02, 0.11], luso: [0.02, 0.12], japan: [0.03, 0], asia: [0.03, 0], tropic: [0, 0.1], africa: [0, 0.12], isles: [0, 0.12], bali: [0, 0.14],
+  med: [0.03, 0.11], iberia: [0.02, 0.11], luso: [0.02, 0.12], japan: [0.03, 0], asia: [0.03, 0], tropic: [0, 0.1], africa: [0, 0.12], isles: [0, 0.12], bali: [0, 0.14], aus: [0.02, 0.06], nz: [0.04, 0.02],
 };
 export const shareOf = (climate) => { const [ivy, flowers] = HOW[climate] || HOW.mixed; return { ivy, flowers }; };
 export const CLIMB = { cell: 0.36, high: 13, bloom: 6.5, end: 0.35, top: 0.35, off: 0.1, door: 0.45, out: 0.05, thick: 0.15, edge: 0.55, down: 0.4, least: 3.5 };      // m: the net's squares; the highest it gets, and one in flower; kept free at the ends of a wall, under its top, round a window, round a door; how far its edge and its thickest stand off the wall; over how much of the way from its edge it gets thick; into the ground; m2 of wall, at least

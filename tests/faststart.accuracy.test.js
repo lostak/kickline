@@ -98,3 +98,10 @@ test('the locker and the far landmarks are not part of the start: nothing the pa
   for (const n of ['garage.js', 'landmarks.js', 'landmarkview.js']) assert.ok(!seen.has(path.resolve('src', n)), n);
   assert.ok(seen.has(path.resolve('src/physics.js')) && seen.has(path.resolve('src/progress.js')));
 });
+
+test('the sidewalks of a real town have a turn of their own, and it comes before the first picture', async () => {
+  const src = (await import('node:fs')).readFileSync('src/render.js', 'utf8'), set = src.slice(src.indexOf('\n  setLevel(level) {'), src.indexOf('\n  updateSky('));
+  assert.match(set, /unshift\(\(\) => this\.buildStreetBits\(level\.geo\)\); this\.townDue = true;/); assert.ok(set.indexOf('this.townDue = false') < set.indexOf('this.townDue = true'));
+  const draw = src.match(/if \(this\.townSteps && this\.townSteps\.length\) \{ if \(this\.townDue\) this\.raiseTown\(\); this\.townDue = true; \}/); assert.ok(draw, 'due: done at the next picture');
+  const made = src.slice(src.indexOf('\n  prepare(maxMs'), src.indexOf('compileAsync(this.scene, this.camera); } catch')); assert.match(made, /if \(this\.townDue && this\.townSteps && this\.townSteps\.length\) \{ this\.raiseTown\(\); this\.townDue = false; \}/, 'and before the shaders are made, or the first picture would have to wait for theirs');
+});

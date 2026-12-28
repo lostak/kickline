@@ -90,7 +90,7 @@ test('solid as drawn: three even steps, low walls either side, and a path is onl
 
 test('a porch: one deck, steps at the door, posts up to the roof, railings with the way in left open; all of it on the wall it belongs to', () => {
   let n = 0; for (const [id, L] of PLACES) for (const q of L.yards) if (q.t === 'porch') {
-    n++; const P = porchParts(q), of = (w) => P.filter((p) => p.what === w), W = q.w / 2, s = [q.door - PORCH.steps / 2, q.door + PORCH.steps / 2]; assert.ok(q.w >= 3 && q.w <= 6.6 && s[0] > -W && s[1] < W, `${id}: steps past the end of it`);
+    n++; const P = porchParts(q), of = (w) => P.filter((p) => p.what === w), W = q.w / 2, s = [q.door - PORCH.steps / 2, q.door + PORCH.steps / 2]; assert.ok(q.w >= 3 && q.w <= (q.iron ? 9.5 : 6.6) && s[0] > -W && s[1] < W, `${id}: steps past the end of it`);
     for (const p of P) assert.ok(p.box[0] >= -W - 1e-9 && p.box[1] <= W + 1e-9 && p.box[2] >= -KIT.porch.d / 2 - 1e-9 && p.box[3] <= KIT.porch.d / 2 + 1e-9); assert.deepEqual(of('step').map((p) => +(p.h / STOOP_H).toFixed(3)), [0.667, 0.333]);
     for (const p of of('post')) { assert.ok(p.h >= STOOP_H + 2.1 && p.h < q.top); assert.ok(p.box[1] <= s[0] + 1e-9 || p.box[0] >= s[1] - 1e-9 || Math.abs(p.box[0]) > W - 0.3, 'a post in the way in'); }
     // nobody walks into a railing at the top of the steps; no gap a railing should have closed is left at the front

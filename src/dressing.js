@@ -56,7 +56,7 @@ export const KIT = {
   court: { w: 14, d: 10.6, h: 0.03, flat: true, yard: true },      // (paint on the ground)
   chips: { w: 10.4, d: 7, h: 0.03, flat: true, yard: true },
 };
-export const PORCH = { steps: 1.5, room: 2.42, post: 0.15, rail: 0.85, drop: 0.3 };      // m: how wide the steps are; the least from the deck up to the roof at the wall; how thick the posts; how high the railing; how far the roof falls
+export const PORCH = { steps: 1.5, room: 2.42, post: 0.15, rail: 0.85, drop: 0.3, tread: 0.3 };      // m: how wide the steps are; the least from the deck up to the roof at the wall; how thick the posts; how high the railing; how far the roof falls
 export const CHEEK = 0.24;                // the low walls either side of a stoop
 export const CLEAR = 0.56;                // metres kept free each side of where people walk
 const FRONT = ['cafe', 'cafe', 'cafe', 'bench', 'planter', 'board', 'stand'], CURB = ['rack', 'rack', 'news', 'planter', 'mail'];
@@ -169,7 +169,7 @@ export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
     if (q.t === 'stoop') { for (const p of stoopParts(q)) { features.push(Object.assign(polyFeature(p.pts, q.up + p.h, 'yard'), { thing: 'stoop' })); if (p.edge) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [p.pts[0], p.pts[3]].map((v) => [v.x, g(v.x, v.z) + q.up + p.h, v.z]) }); } continue; }
     if (q.t === 'porch') {
       for (const p of porchParts(q)) {
-        features.push(Object.assign(polyFeature(p.pts, q.up + p.h, 'yard'), { thing: 'porch' })); const y = (v) => [v.x, g(v.x, v.z) + q.up + p.h, v.z];
+        const level = q.y !== undefined, f = polyFeature(p.pts, q.up + p.h + (level ? q.drop : 0), 'yard'); features.push(Object.assign(f, { thing: 'porch' }, level && { y: q.y + q.up + p.h, land: g })); const y = (v) => [v.x, (level ? q.y : g(v.x, v.z)) + q.up + p.h, v.z];
         if (p.edge) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [p.pts[3], p.pts[2]].map(y) });
       } continue;
     }
@@ -198,9 +198,10 @@ export function stoopParts(q) {
 
 // A porch in its solid parts: the deck (a ledge along its front, either side of the steps), two steps down from it, the posts, and railings between them (z: out from the wall)
 export function porchParts(q) {
-  const { d, h } = KIT.porch, { steps, post, rail } = PORCH, w = q.w || KIT.porch.w, c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c }), W = w / 2, z0 = -d / 2, z1 = d / 2, tread = 0.3, front = z1 - 2 * tread, D = q.door || 0, s0 = D - steps / 2, s1 = D + steps / 2;
+  const { d, h } = KIT.porch, { steps, post, rail, tread } = PORCH, w = q.w || KIT.porch.w, c = Math.cos(q.yaw), s = Math.sin(q.yaw), P = (a, b) => ({ x: q.x + a * c + b * s, z: q.z - a * s + b * c }), W = w / 2, z0 = -d / 2, z1 = d / 2, front = z1 - 2 * tread, D = q.door || 0, s0 = D - steps / 2, s1 = D + steps / 2;
   const part = (what, x0, x1, a, b, top, edge = false) => ({ what, pts: [P(x0, a), P(x1, a), P(x1, b), P(x0, b)], h: top, edge, box: [x0, x1, a, b] });
   const out = [part('deck', -W, W, z0, front, h), part('step', s0, s1, front, front + tread, (h * 2) / 3), part('step', s0, s1, front + tread, z1, h / 3)], y = (q.top || h + PORCH.room) - PORCH.drop, pz = front - 0.06 - post;
+  for (let i = 2; i < (q.steps || 2); i++) out.push(part('step', s0, s1, z1 + (i - 2) * tread, z1 + (i - 1) * tread, h - ((i + 1) * h) / 3));      // (more of them down a slope)
   // the posts: at the corners, and either side of the steps where those aren't at a corner anyway
   const X = [-W + 0.05, W - 0.05 - post]; if (s0 - post > -W + 0.7) X.push(s0 - post); if (s1 + post < W - 0.7) X.push(s1); X.sort((a, b) => a - b);
   for (const x of X) out.push(part('post', x, x + post, pz, pz + post, y));
