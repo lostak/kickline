@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { MATTER, WEAR, SMEAR, byInk, clothe, matter, matterful, ofParts, worn } from '../src/matter.js';
+import { MATTER, WEAR, SMEAR, byInk, clothe, matter, matterful, ofParts, worn, wornOf } from '../src/matter.js';
 import { bikeGeometry } from '../src/bikeview.js';
 import { scooterGeometry } from '../src/scooterview.js';
 import { dressMeshes } from '../src/dressview.js';
@@ -24,10 +24,11 @@ test('only metal is metal: nothing that is not has a colored shine, and every nu
 });
 
 test('matter(): three\'s material with those numbers; what is asked for wins; what moves does not wear', () => {
-  const a = matter('paint', { color: 0x2f4a36 }); near(a.roughness, 0.42, 1e-9, 'paint'); assert.equal(a.metalness, 0); assert.equal(a.defines.KWEAR, '0.120'); assert.equal(a.defines.STANDARD, '', 'what three put there stays');
-  assert.equal(matter('ply', { roughness: 0.62 }).roughness, 0.62); assert.equal(matter('paint', {}, false).defines.KWEAR, undefined); assert.equal(matter('rubber').defines.KWEAR, undefined);
+  const a = matter('paint', { color: 0x2f4a36 }); const [rough, wear] = wornOf(a.roughness); near(rough, 0.42, 1e-9, 'paint'); near(wear, 0.12, 1e-9, 'its wear goes along in the same number'); assert.equal(a.metalness, 0); assert.equal(a.defines.STANDARD, '', 'what three put there stays');
+  near(wornOf(matter('ply', { roughness: 0.62 }).roughness)[0], 0.62, 1e-9); assert.equal(matter('paint', {}, false).roughness, 0.42); assert.equal(matter('rubber').roughness, 0.9); assert.deepEqual(wornOf(1), [1, 0]); near(worn(worn(a, 0.1), 0.05).roughness, 10.42, 1e-9, 'said twice, the last counts');
+  for (const k in MATTER) assert.deepEqual(matter(k).defines, { STANDARD: '' }, k + ': no program of its own');
   assert.throws(() => matter('cheese'), /no such matter/);
-  const p = ofParts(worn(new THREE.MeshStandardMaterial(), 0.1)); assert.deepEqual(Object.keys(p.defines).sort(), ['KPARTS', 'KWEAR', 'STANDARD']);
+  const p = ofParts(worn(new THREE.MeshStandardMaterial(), 0.1)); assert.deepEqual(Object.keys(p.defines).sort(), ['KPARTS', 'STANDARD']);
 });
 
 test('byInk(): the same color darker or lighter is the same stuff, another color is not', () => {
@@ -83,8 +84,8 @@ test('smears: as much up as down, never more than one, gone past 15 m, and long 
 test('the chunks: nothing for a material that asks for nothing but metal without a sky, and no texture read anywhere', () => {
   const C = { uv_pars_vertex: 'A', uv_vertex: 'B', uv_pars_fragment: 'C', roughnessmap_fragment: 'D', metalnessmap_fragment: 'E' }, M = matterful(C);
   const plain = (s, on = []) => { const out = []; let skip = 0; for (const l of s.split('\n')) { if (/^#ifn?def/.test(l)) { const [w, k] = l.split(' '); if (skip || (w === '#ifdef') !== on.includes(k)) skip++; else out.push(''); if (!skip) continue; } else if (l.startsWith('#endif')) { if (skip) skip--; continue; } if (!skip && l.trim()) out.push(l); } return out.filter(Boolean).join('\n'); };
-  for (const k in C) assert.equal(plain(M[k], ['USE_ENVMAP']), C[k], k);
-  assert.match(plain(M.metalnessmap_fragment), /metalnessFactor \*= 0\.40/); assert.match(plain(M.roughnessmap_fragment, ['KPARTS']), /roughnessFactor = vMatter\.x/); assert.match(plain(M.roughnessmap_fragment, ['KWEAR']), /kSmear/);
+  for (const k in C) if (k !== 'roughnessmap_fragment') assert.equal(plain(M[k], ['USE_ENVMAP']), C[k], k);      // (a roughness under 2 has no wear in it: 0 is taken off, and nothing worked out)
+  assert.match(plain(M.metalnessmap_fragment), /metalnessFactor \*= 0\.40/); assert.match(plain(M.roughnessmap_fragment, ['KPARTS']), /roughnessFactor = vMatter\.x/); assert.match(plain(M.roughnessmap_fragment), /floor\( roughness \* 0\.5 \)[^]*0\.01 \* kWorn[^]*kSmear/); assert.match(M.roughnessmap_pars_fragment, /float kSmear/);
   for (const k in M) assert.ok(!/texture|sampler/.test(M[k]), k);
-  assert.ok(THREE.ShaderChunk.roughnessmap_fragment.includes('KWEAR') && THREE.ShaderChunk.uv_vertex.includes('vMatter'), 'three has them');
+  assert.ok(THREE.ShaderChunk.roughnessmap_fragment.includes('kWorn') && THREE.ShaderChunk.uv_vertex.includes('vMatter'), 'three has them');
 });

@@ -25,8 +25,11 @@ export function matter(kind, o = {}, wear = true) {
   const k = MATTER[kind]; if (!k) throw new Error('no such matter: ' + kind);
   return worn(new THREE.MeshStandardMaterial({ roughness: k[0], metalness: k[1], ...o }), wear ? k[2] : 0);
 }
-/** The same material, wearing: by up to `much` rougher here and smoother there */
-export function worn(mat, much) { if (much > 0) mat.defines = { ...mat.defines, KWEAR: much.toFixed(3) }; return mat; }
+/** The same material, wearing: by up to `much` rougher here and smoother there. It goes along in the roughness itself (2 for each hundredth), not as a define:
+ *  a define would be another program for every amount, and those are what opening the game waits for */
+export function worn(mat, much) { const k = Math.round(Math.max(0, much) * 100); mat.roughness = mat.roughness % 2 + 2 * k; return mat; }
+/** ... and out again: [how rough, how much of it wears] */
+export const wornOf = (r) => [r % 2, Math.floor(r / 2) / 100];
 /** The same material, for a shape with stuffs on its corners (clothe). A corner that says nothing (0) is what the material is */
 export function ofParts(mat) { mat.defines = { ...mat.defines, KPARTS: '' }; return mat; }
 /** Says for each corner of g what it is: kindAt(i) a name in MATTER, or null */
@@ -40,19 +43,22 @@ export const byInk = (inks) => (r, g, b) => { for (const [R, G, B, kind] of inks
 
 // smears, -1 to 1: long soft ones across each other, no two alike for as far as you see them
 export const SMEAR = `float kSmear(vec3 p) { vec3 q = p * vec3(${WEAR.SIZE.map((v) => v.toFixed(1)).join(', ')}); return sin(q.x + 2.3 * sin(q.y * 1.7 + q.z)) * sin(q.z * 1.3 + 1.9 * sin(q.x * 0.9 + q.y * 2.1)); }`;
-/** three's chunks with the above in them: nothing changes for a material that has neither define, but metal on Low */
+/** three's chunks with the above in them: nothing changes for a material that has neither, but metal on Low */
 export function matterful(C) {
   return {
     uv_pars_vertex: C.uv_pars_vertex + '\n#ifdef KPARTS\n\tattribute vec2 aMatter;\n\tvarying vec2 vMatter;\n#endif\n',
     uv_vertex: C.uv_vertex + '\n#ifdef KPARTS\n\tvMatter = aMatter;\n#endif\n',
-    uv_pars_fragment: C.uv_pars_fragment + `\n#ifdef KPARTS\n\tvarying vec2 vMatter;\n#endif\n#ifdef KWEAR\n${SMEAR}\n#endif\n`,
+    uv_pars_fragment: C.uv_pars_fragment + `\n#ifdef KPARTS\n\tvarying vec2 vMatter;\n#endif\n`,
+    roughnessmap_pars_fragment: C.roughnessmap_pars_fragment + `\n${SMEAR}\n`,
     roughnessmap_fragment: C.roughnessmap_fragment + `
+	float kWorn = floor( roughness * 0.5 ); roughnessFactor -= 2.0 * kWorn;
 #ifdef KPARTS
 	if ( vMatter.x > 0.002 ) roughnessFactor = vMatter.x;
 #endif
-#ifdef KWEAR
-	{ float kOff = length( vViewPosition ); if ( kOff < ${WEAR.NEAR[1].toFixed(1)} ) roughnessFactor = clamp( roughnessFactor + float( KWEAR ) * ( 1.0 - smoothstep( ${WEAR.NEAR.map((v) => v.toFixed(1)).join(', ')}, kOff ) ) * kSmear( ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz + cameraPosition ), ${WEAR.LEAST.toFixed(2)}, 1.0 ); }
-#endif
+	if ( kWorn > 0.0 ) {
+		float kOff = length( vViewPosition );
+		if ( kOff < ${WEAR.NEAR[1].toFixed(1)} ) roughnessFactor = clamp( roughnessFactor + 0.01 * kWorn * ( 1.0 - smoothstep( ${WEAR.NEAR.map((v) => v.toFixed(1)).join(', ')}, kOff ) ) * kSmear( ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz + cameraPosition ), ${WEAR.LEAST.toFixed(2)}, 1.0 );
+	}
 `,
     metalnessmap_fragment: C.metalnessmap_fragment + `
 #ifdef KPARTS
