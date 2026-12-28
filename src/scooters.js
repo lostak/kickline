@@ -4,13 +4,13 @@
 // one is one of the people (moped.js, peopleview.js). Nothing is imported here: carkinds.js needs it before anything else is there. Pure, no DOM, no three (tests/scooters.accuracy.test.js); scooterview.js draws them.
 export const SCOOTER = { len: 1.78, wid: 0.68, h: 1.06, seat: 0.78 };       // m; wid: over the bars, h: to the bars
 // of a hundred parking places in use, how many have a row of scooters in them (region.js climates; none anywhere else)
-export const ROWS = { isles: 0.55, bali: 0.6, med: 0.3, tropic: 0.22, paris: 0.18, luso: 0.14, asia: 0.14, japan: 0.1, africa: 0.1 };
+export const ROWS = { isles: 0.55, bali: 0.6, med: 0.3, iberia: 0.3, tropic: 0.22, paris: 0.18, luso: 0.14, asia: 0.14, japan: 0.1, africa: 0.1 };
 export const ROW = { len: 5.2, wid: 1.9, h: 0.9, apart: 0.86, least: 3, most: 6, slant: [0.1, 0.34], stand: 0.13 };     // m; slant: how far they stand from square to the curb, rad; stand: how far one leans on its side stand, rad
 export const PAINTS = ['#e8e8e4', '#e8e8e4', '#16181b', '#16181b', '#2a2d31', '#8f9499', '#9b1b1f', '#1f3f7a', '#5f8f86', '#c9b98f', '#c2571b', '#24513a'];
 
 // Of the cars that drive there, how many are scooters. Everybody in a session works a moving car's looks out from one shared seed, so the
 // seed (carkinds.js) says which of these it is: SHARES[RIDDEN[climate]]
-export const SHARES = [0.1, 0.2, 0.32, 0.6], RIDDEN = { isles: 3, bali: 3, med: 2, tropic: 1, paris: 0, luso: 0, asia: 0, japan: 0, africa: 0 };
+export const SHARES = [0.1, 0.2, 0.32, 0.6], RIDDEN = { isles: 3, bali: 3, med: 2, iberia: 1, tropic: 1, paris: 0, luso: 0, asia: 0, japan: 0, africa: 0 };
 // How somebody sits on one: m, on the scooter, z ahead, y up from the street, for somebody 1.75 tall. grip: [z, y, to the side]; foot: where the ankle is, on
 // the floor or (down) on the street, `out` to the side; tilt: at most this far over in a bend, rad
 export const SEAT = { hip: [-0.2, 0.89], lean: 0.18, grip: [0.275, 1.035, 0.3], foot: [0.13, 0.43], down: { foot: [-0.07, 0.075], out: 0.17 }, tilt: 0.42 };

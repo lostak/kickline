@@ -54,7 +54,7 @@ test('regional walls: stucco places get light walls, brick places mostly brick, 
   const THREE = await import('../vendor/three.module.min.js');
   const where = { 'San Francisco': [37.77, -122.42], 'Los Angeles': [34.04, -118.45], Phoenix: [33.45, -112.07], Barcelona: [41.39, 2.17], Sydney: [-33.87, 151.21], Dubai: [25.2, 55.27],
     Boston: [42.36, -71.06], Chicago: [41.88, -87.63], London: [51.51, -0.13], Amsterdam: [52.37, 4.9], Tokyo: [35.68, 139.69], 'São Paulo': [-23.55, -46.63], Seattle: [47.61, -122.33] };
-  const want = { 'San Francisco': 'bayarea', 'Los Angeles': 'dry', Phoenix: 'dry', Barcelona: 'med', Sydney: 'dry', Dubai: 'dry', Boston: 'brick', Chicago: 'brick', London: 'london', Amsterdam: 'dutch', Tokyo: 'japan', 'São Paulo': 'tropic', Seattle: 'mixed' };
+  const want = { 'San Francisco': 'bayarea', 'Los Angeles': 'dry', Phoenix: 'dry', Barcelona: 'iberia', Sydney: 'dry', Dubai: 'dry', Boston: 'brick', Chicago: 'brick', London: 'london', Amsterdam: 'dutch', Tokyo: 'japan', 'São Paulo': 'tropic', Seattle: 'mixed' };
   for (const [k, [la, lo]] of Object.entries(where)) assert.equal(climateOf(la, lo), want[k], k);
   const brickish = (c) => { const hsl = {}; c.getHSL(hsl); return hsl.h < 0.08 && hsl.s > 0.3 && hsl.l < 0.55; };
   const redBrick = (c) => { const hsl = {}; c.getHSL(hsl, THREE.SRGBColorSpace); return hsl.h < 0.09 && hsl.s > 0.17 && hsl.l < 0.62; };      // (ochre and apricot plaster is lighter)

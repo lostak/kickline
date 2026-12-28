@@ -44,7 +44,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const errors = [];
 const k = (page, fn, arg) => page.evaluate(fn, arg);
 async function open(ctx, hash, name) {
-  const page = await ctx.newPage(); page.setDefaultTimeout(90000);      // (two games at once on a slow machine: a click waits for a frame)
+  const page = await ctx.newPage(); page.setDefaultTimeout(180000);      // (two games at once on a slow machine: a click waits for a frame)
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
@@ -243,7 +243,8 @@ try {
   const t0 = await itOf(A); assert.equal((await itOf(B)).it, t0.it); const [I, U] = t0.it === t0.me ? [A, B] : [B, A]; await I.waitForFunction(() => window.__kickline.s.pace > 1, null, { timeout: 180000 }); assert.equal((await itOf(U)).pace, 1);
   await stand(U, 0); await stand(I, 14); await I.waitForFunction(() => /You're it · \S.* · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 }); await U.waitForFunction(() => / is it · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
   if (process.env.TAG_SHOT) { await stand(I, 5); await U.waitForTimeout(800); await U.screenshot({ path: process.env.TAG_SHOT.replace('.', '-u.') }); await I.screenshot({ path: process.env.TAG_SHOT.replace('.', '-i.') }); await stand(I, 14); await I.waitForTimeout(3500); }
-  assert.ok(await k(U, () => { const v = window.__kickline.scene.scene.getObjectByName('tag'); return v && v.visible && v.children[1].visible; }), 'an arrow over whoever is it');
+  // (an arrow over whoever is it; waited for, as a slow machine may not have heard of them for a moment, and then nobody knows where to put it)
+  await U.waitForFunction(() => { const v = window.__kickline.scene.scene.getObjectByName('tag'); return !!v && v.visible && v.children[1].visible; }, null, { timeout: 180000 });
   await stand(I, 1, 30); for (const p of [I, U]) await p.waitForFunction((was) => window.__kickline.crew.party.round.tag.it !== was, t0.it, { timeout: 180000 });
   await U.waitForFunction(() => window.__said.some((t) => /got you. You're it$/.test(t)), null, { timeout: 180000 }); assert.ok((await k(I, () => window.__said)).some((t) => /^Got \S.*\. Go!$/.test(t))); await U.waitForFunction(() => /head start|You're it/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
   for (const p of [A, B]) await k(p, () => clearInterval(window.__stand)); await I.waitForFunction(() => /^Tag .* s free$/.test(document.getElementById('crewTag').textContent), null, { timeout: 180000 });
@@ -334,7 +335,7 @@ try {
   // (three games drawn in software on one small machine: the newest once got no turn at all for a minute and was taken for
   // gone. The first two draw a picture every 1.5 s from here on; everything else in them goes on as ever)
   for (const p of [A, B]) await k(p, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let last = -1e9; S.render = (...a) => { const t = performance.now(); if (t - last > 1500) { last = t; draw(...a); } }; });
-  const C = await ctx.newPage(); C.setDefaultTimeout(90000);
+  const C = await ctx.newPage(); C.setDefaultTimeout(180000);
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
   await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD
   await C.setViewportSize({ width: 412, height: 923 });

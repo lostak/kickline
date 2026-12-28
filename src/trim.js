@@ -3,6 +3,7 @@
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
 import { clearFloor, MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening, shopFloor } from './facade.js';
 import { builtIn } from './region.js';
+import { CANVAS, IRON, TOLDO, canvasOf, hasIrons, letDown } from './toldos.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
 export { newTrim };
@@ -354,14 +355,15 @@ export function block(T, x, z, tx, tz, w, d, y0, y1, c) {
 }
 
 // Things that hang on windows. Every spot is a real opening of the plan: middle of a bay, on a floor.
-// Returns { ac, escapes, balconies, runs }: each { x, y, z, yaw }, a piece of a running balcony with its width w and the middle of the whole (of) too (yaw turns +z to face out of the wall), y as given below.
+// Returns { ac, escapes, balconies, runs, irons, toldos }: each { x, y, z, yaw }, what is as wide as its window with its width w, a sun blind with its color (canvas), a piece of a running balcony with the middle of the whole (of) too (yaw turns +z to face out of the wall), y as given below.
 export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) {
-  const out = { ac: [], escapes: [], balconies: [], runs: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
+  const out = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [] }, homes = look.kind === 'apartments' || look.kind === 'shop' || look.kind === 'yes' || look.kind === 'house';
   if (!homes || look.style === 'tower' || look.style === 'industrial' || !plan.floors) return out;
   const y0 = ground + plan.base, F = plan.floor, seenEsc = new Set();
   const B = builtIn(climate), tall = [ROW.french, ROW.ribbon, ROW.shutters, ROW.casement].includes(look.row);
   const esc = look.mat === MAT.brick && plan.floors >= 3 && plan.floors <= 8 && pick(b.id, 9) < B.escapes && !b.oriels && !b.sections;
   const banded = hasBands(plan, look, b, climate), balc = !esc && !banded && look.style === 'mid' && !b.oriels && (b.sections ? pick(b.id, 10) < 0.7 : tall && pick(b.id, 10) < B.hung);
+  const irons = !esc && !banded && tall && hasIrons(b, look, B), canvas = banded ? -1 : canvasOf(b, look, B);
   const rows = plan.floors - low0(plan), paris = B.mansard > 0;                                                  // (Paris: a balcony right across the second floor and the top one)
   for (const q of plan.quads) {
     if (q.flags & FLAG.blank || q.row !== look.row || behindWorks(b, q) || (q.v0 > 0.01 && !plan.base) || (plan.base && q.flags & FLAG.ground)) continue;
@@ -372,14 +374,16 @@ export function hangings(plan, look, b, { ground = 0, climate = 'mixed' } = {}) 
     const low = plan.base ? Math.max(0, Math.round(q.v0)) : 1;                                                    // nothing over the pavement at street level
     let stair = -1;
     if (esc && spots.length >= 2 && l >= 7 && !seenEsc.size) { stair = Math.floor(spots.length / 2); seenEsc.add(q); for (let f = low; f < plan.floors; f++) out.escapes.push(at(spots[stair][1], f, F / 2 - o.hh - 0.12)); }
-    if (balc && B.runs && rows >= 4 && l >= RUN.least) {      // along the whole front, in pieces a window wide, with one across at either end, or on into the next wall where the outline has a point in the middle of a straight front
+    const of = at(l / 2, 0, 0);      // (a wall has all of its small balconies and blinds, or none: nearest)
+    if (canvas >= 0) for (const [k, s] of spots) for (let f = low; f < plan.floors; f++) if (letDown(b, k, f)) out.toldos.push({ ...at(s, f, F / 2 + o.hh + TOLDO.over), w: o.hw * 2 + TOLDO.side * 2, canvas, of });
+    if (irons) { for (const [, s] of spots) for (let f = low; f < plan.floors; f++) out.irons.push({ ...at(s, f, F / 2 - o.hh - 0.08), w: Math.min(q.bay - 0.12, o.hw * 2 + IRON.side * 2), of }); } else if (balc && B.runs && rows >= 4 && l >= RUN.least) {      // along the whole front, in pieces a window wide, with one across at either end, or on into the next wall where the outline has a point in the middle of a straight front
       const E = plan.edges, j = E.findIndex((e) => e.a.x === a.x && e.a.z === a.z), on = (e) => !!e && !e.blank && e.l >= RUN.least && e.tx * tx + e.tz * tz > 0.995, m = E.length, more = [j >= 0 && on(E[(j + m - 1) % m]), j >= 0 && on(E[(j + 1) % m])], s0 = more[0] ? 0 : RUN.short, s1 = more[1] ? l : l - RUN.short, n = Math.max(1, Math.round((s1 - s0) / q.bay)), w = (s1 - s0) / n;
       for (const f of new Set([low + 1, plan.floors - 1])) if (f < plan.floors && (f === low + 1 || rows > 4)) {
         const y = F / 2 - o.hh - 0.1, of = at(l / 2, f, y); for (let i = 0; i < n; i++) out.runs.push({ ...at(s0 + w * (i + 0.5), f, y), w, of });
         for (const e of [-1, 1]) { if (more[e < 0 ? 0 : 1]) continue; const p = at(e < 0 ? s0 + RUN.deep : s1 - RUN.deep, f, y); out.runs.push({ x: p.x + (q.nx * RUN.deep) / 2, y: p.y, z: p.z + (q.nz * RUN.deep) / 2, yaw: Math.atan2(tx * e, tz * e), w: RUN.deep, of }); }
       }
     } else if (balc && spots.length >= 2) spots.forEach(([k, s], i) => { if (paris || (i + (b.id % 2)) % 2 === 0) for (let f = low; f < plan.floors; f++) if (!paris || rows < 4 || f === low + 1 || f === plan.floors - 1) out.balconies.push(at(s, f, F / 2 - o.hh - 0.1)); });
-    if (B.ac === 'wall' && !banded) spots.forEach(([k, s], i) => {                                                // the outdoor half, on the wall below the window
+    if (B.ac === 'wall' && !banded && !irons) spots.forEach(([k, s], i) => {                                                // the outdoor half, on the wall below the window
       for (let f = low; f < plan.floors; f++) if ((!balc || (i + (b.id % 2)) % 2) && pick(b.id * 13 + k * 101 + f, 11) < 0.12) out.ac.push(at(s, f, Math.max(0.05, F / 2 - o.hh - 0.3)));
     });
     if (B.ac === 'window' && !balc && (look.row === ROW.pair || look.row === ROW.tall || look.row === ROW['house-sash'])) spots.forEach(([k, s], i) => {
@@ -416,6 +420,21 @@ export function runShape() {
   const slab = [0.62, 0.6, 0.55], iron = [0.05, 0.05, 0.055], D = RUN.deep, L = [[0, 0, D / 2, 1, 0.13, D, slab, 'strip'], [0, -0.11, D / 2 - 0.08, 1, 0.09, D - 0.16, slab, 'front'], [0, 1.0, D - 0.04, 1, 0.05, 0.05, iron, 'strip'], [0, 0.2, D - 0.04, 1, 0.025, 0.02, iron, 'front'], [0, 0.84, D - 0.04, 1, 0.025, 0.02, iron, 'front']];
   for (let i = 0; i < 8; i++) L.push([-0.5 + (i + 0.5) / 8, 0.53, D - 0.04, 0.014, 0.92, 0.024, iron, 'front']);
   return boxes(L);
+}
+/** The little iron balcony of an old Spanish block (toldos.js) one meter wide, to be stretched to its window */
+export function ironShape() {
+  const slab = [0.5, 0.47, 0.41], iron = [0.05, 0.05, 0.055], D = IRON.deep, H = IRON.high, L = [[0, 0, D / 2, 1, 0.09, D, slab], [0, H, D - 0.02, 1, 0.045, 0.045, iron, 'strip'], [0, 0.16, D - 0.02, 1, 0.022, 0.02, iron, 'front']];
+  for (let i = 0; i < IRON.bars; i++) L.push([-0.49 + (0.98 * i) / (IRON.bars - 1), H / 2, D - 0.02, 0.016, H - 0.06, 0.02, iron, 'front']);
+  for (const s of [-1, 1]) { L.push([s * 0.49, H, D / 2, 0.02, 0.04, D, iron]); for (const z of [0.12, 0.27]) L.push([s * 0.49, H / 2, z, 0.013, H - 0.06, 0.02, iron, 'post']); }
+  return boxes(L);
+}
+/** A sun blind let down over a window, one meter wide: its canvas seen from above and from below, the strip along its edge, the two arms. y = 0 is where it leaves the wall */
+export function toldoShape(canvas) {
+  const T = newTrim(), c = CANVAS[canvas][0], dim = c.map((v) => v * 0.6), { deep: D, drop: H, frill: h } = TOLDO, l = Math.hypot(D, H), up = [0, D / l, H / l], z0 = 0.03, arm = [0.45, 0.45, 0.44];
+  const sheet = [[-0.5, -H, D], [0.5, -H, D], [0.5, 0, z0], [-0.5, 0, z0]], edge = [[-0.5, -H - h, D], [0.5, -H - h, D], [0.5, -H, D], [-0.5, -H, D]];
+  quad(T, sheet, up, c); quad(T, sheet.slice().reverse(), up.map((v) => -v), dim); quad(T, edge, [0, 0, 1], c.map((v) => v * 0.9)); quad(T, edge.slice().reverse(), [0, 0, -1], dim);
+  const A = boxes([[-0.485, -H + 0.01, D / 2, 0.014, 0.025, D, arm], [0.485, -H + 0.01, D / 2, 0.014, 0.025, D, arm]]), o = T.pos.length / 3; T.pos.push(...A.pos); T.nor.push(...A.nor); T.col.push(...A.col); T.idx.push(...A.idx.map((i) => i + o));
+  return T;
 }
 /** Those nearest to the middle, at most so many: a running balcony whole or not at all */
 export function nearest(list, max) {

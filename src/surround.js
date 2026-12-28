@@ -62,7 +62,23 @@ export function surroundFromTiles(tiles, frame, { R, skip = () => false, max = 6
   }
   for (const m of more) add(m.geometry.slice(0, -1).map((g) => frame.toLocal(g.lat, g.lon)), m.height || 5, 0, null);
   list.sort((a, b) => a.d - b.d);
-  return list.slice(0, max);
+  return settle(list).slice(0, max);
+}
+/** Upper parts of towers that nothing stands under (the map knows the part and forgot what carries it) go down to what there is, or to the street.
+    list: nearest first. A tower's part that hangs 60 m up in the air is seen from everywhere */
+export const SETTLE = { from: 9, slack: 3, held: 0.25, near: 160 };
+export function settle(list) {
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i]; if (!(b.h0 > SETTLE.from)) continue;
+    let cx = 0, cz = 0; for (const p of b.pts) { cx += p.x; cz += p.z; } cx /= b.pts.length; cz /= b.pts.length;
+    const at = [{ x: cx, z: cz }, ...b.pts.map((p) => ({ x: p.x + (cx - p.x) * 0.2, z: p.z + (cz - p.z) * 0.2 }))], top = new Float64Array(at.length);
+    const under = (o) => { if (o === b || o.h0 >= b.h0 || o.h <= 0) return; const q = o.pts[0]; if (Math.abs(q.x - cx) > SETTLE.near || Math.abs(q.z - cz) > SETTLE.near) return; for (let k = 0; k < at.length; k++) if (o.h > top[k] && inside(at[k].x, at[k].z, o.pts)) top[k] = o.h; };
+    for (let j = i - 1; j >= 0 && b.d - list[j].d < SETTLE.near; j--) under(list[j]);
+    for (let j = i + 1; j < list.length && list[j].d - b.d < SETTLE.near; j++) under(list[j]);
+    let held = 0, hi = 0; for (const t of top) { if (t >= b.h0 - SETTLE.slack) held++; hi = Math.max(hi, t); }
+    if (held < at.length * SETTLE.held) b.h0 = Math.max(0, Math.min(b.h0, hi - 1));
+  }
+  return list;
 }
 
 // Trees scattered inside mapped woods and parks (OpenMapTiles landcover/landuse/park layers), deterministic.

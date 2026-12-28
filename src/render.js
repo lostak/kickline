@@ -130,7 +130,7 @@ import { bladeGeometry, bladeMaterial } from './bladeview.js';
 import { belts, gables, headsOf, trimOf } from './stonefronts.js';
 import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
 import { PADS } from './region.js';
-import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, nearest, acShape } from './trim.js';
+import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, ironShape, toldoShape, nearest, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -1552,6 +1552,15 @@ export class Scene3D {
     let r; for (;;) { const end = performance.now() + 5; do r = work.next(); while (!r.done && performance.now() < end); if (r.done) break; await new Promise((ok) => setTimeout(ok, 12)); if (this.L !== L) return 0; }
     if (!r.value) return 0; const up = (this.landOff || 0) - 0.8; this.hillAt = (x, z) => land.at(x, z) + up; const n = await this.raiseHills(r.value, up); if (n && this.farRing && !S.water) this.farRing.visible = false; return n;
   }
+  /** The towers you know the city by, farther off than the map's own houses (landmarks.js). frame: the place's own (geo.js); grids: as for addHills, if they came; tall: the other tall ones, { from, blocks } */
+  async addLandmarks(S, frame, grids = [], tall = null) {
+    const L = this.L, land = S.land && !this.world.far ? landOf([S.land, ...grids]) : null, up = this.landOff || 0, flat = this.rimLevel();
+    // (their shapes come over the net only now: the town is up without them)
+    const [{ inSight, skylineOf, tallInSight }, { landmarksMesh }] = await Promise.all([import('./landmarks.js'), import('./landmarkview.js')]); if (this.L !== L) return 0;
+    const ground = land ? (x, z) => land.at(x, z) + up : () => flat, Q = inSight(frame.toLocal, S.R, ground), sky = skylineOf(tall ? [...Q, ...tallInSight(tall.blocks, tall.from, frame.toLocal, frame.rot, S.R, ground)] : Q, frame.rot); this.landmarks = Q; if (!sky) return 0;
+    const m = landmarksMesh(sky, S.R * 1.02, WINDOW_GLOW); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
+    L.add(m); return Q.length;
+  }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
   // how long a frame may work on what can wait, ms: more where frames take long anyway, or it would never arrive there
   share() { const now = performance.now(), v = Math.min(40, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
@@ -1648,7 +1657,7 @@ export class Scene3D {
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads), gap = roomRound(geo.buildings);
     const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
@@ -1789,7 +1798,8 @@ export class Scene3D {
   buildHung(hung, gear) {
     const mat = trimMaterial();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), wide = new THREE.Vector3(), low = this.settings && tier(this.settings, 'houses') === 'low';
-    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['runs', hung.runs, runShape, low ? 260 : 700, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
+    const blinds = nearest(hung.toldos, low ? 240 : 800);
+    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['runs', hung.runs, runShape, low ? 260 : 700, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false], ['irons', hung.irons, ironShape, low ? 480 : 1600, true], ...[...new Set(blinds.map((q) => q.canvas))].map((c) => ['toldos', blinds.filter((q) => q.canvas === c), () => toldoShape(c), 1e9, true])]) {
       const all = nearest(list, max); if (!all.length) continue;
       const M = new THREE.InstancedMesh(trimGeometry(shape()), mat, all.length); M.name = name;
       all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), o.w ? wide.set(o.w, 1, 1) : one)));

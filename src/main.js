@@ -623,10 +623,17 @@ async function skatePlace(p, mode) {
 }
 $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').classList.add('hide'); if (g.view !== 'play') globeUp(); };
 
+// The tall buildings round the hand-picked park you are at, if it is one (landmarks.js): a small file of its own
+async function loadTall(F, signal) {
+  const f = FEATURED.find((p) => { const q = F.toLocal(p.lat, p.lon); return Math.hypot(q.x, q.z) < 700; }); if (!f) return null;
+  try { if ((await import('./landmarks.js')).LOW.has(f.id)) return null; const r = await fetch(new URL(`../data/skylines/${f.id}.json`, import.meta.url), { signal }); const blocks = r.ok ? await r.json() : null; return Array.isArray(blocks) && blocks.length ? { from: f, blocks } : null; } catch { return null; }
+}
 // The hills and mountains round a real place (hills.js), last of all: nothing waits for them
 async function farHills(mine, S, signal) {
-  if (!S.land || !mine.geo.frame) return; const far = await Promise.all(HEIGHTS.slice(1).map((l) => loadLand(mine.geo.frame, l.R, { ...l, signal }).catch(() => null)));
+  const F = mine.geo.frame; if (!F) return; const tall = loadTall(F, signal), marks = async (grids) => { const T = await tall; if (level === mine && !signal.aborted) await scene.addLandmarks(S, F, grids, T).catch((e) => console.warn('landmarks', e)); };
+  if (!S.land) return marks([]); const far = await Promise.all(HEIGHTS.slice(1).map((l) => loadLand(F, l.R, { ...l, signal }).catch(() => null)));
   if (level === mine && !signal.aborted) await scene.addHills(S, far, new Date().getMonth() + 1).catch((e) => console.warn('hills', e));
+  await marks(far);
 }
 
 // (a town of its own, made.js, takes a moment: then this returns a promise)

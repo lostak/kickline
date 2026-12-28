@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decode, rings, ringArea } from '../src/mvt.js';
-import { surroundFromTiles, tilesFor, treesFromTiles } from '../src/surround.js';
+import { settle, surroundFromTiles, tilesFor, treesFromTiles } from '../src/surround.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
 
 // ---- a tiny MVT encoder, just for tests ----
@@ -70,13 +70,26 @@ test('surround: buildings land in the local frame, skip the roamable box, neares
   const out = surroundFromTiles([{ ...k, layers: L }], fr, { R: 2000, skip: (x, z) => Math.abs(x) < 50 && Math.abs(z) < 50 });
   assert.equal(out.length, 1);
   const b = out[0];
-  assert.equal(b.h, 40); assert.equal(b.h0, 10);
+  assert.equal(b.h, 40); assert.equal(b.h0, 0, 'nothing carries it: it stands on the ground');
   assert.ok(b.pts.every((p) => p.x > 50), 'east of the park');
   assert.ok(b.d > 100 && b.d < 1000, `distance ${b.d}`);
   assert.match(b.colour, /^#[0-9a-f]{6}$/);
   const all = surroundFromTiles([{ ...k, layers: L }], fr, { R: 2000 });
   assert.equal(all.length, 2); assert.ok(all[0].d < all[1].d);
   assert.equal(surroundFromTiles([{ ...k, layers: L }], fr, { R: 2000, max: 1 }).length, 1);
+});
+
+test('no part of a tower hangs in the air: it rests on what is under it, else it goes down to it', () => {
+  const sq = (x, z, s, h, h0 = 0) => { const pts = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([a, b]) => ({ x: x + a, z: z + b })); return { pts, h, h0, d: Math.hypot(x, z) }; };
+  const run = (...l) => settle(l.sort((a, b) => a.d - b.d)); let top;
+  run(top = sq(300, 0, 10, 200, 60)); assert.equal(top.h0, 0, 'nothing at all under it');
+  run(top = sq(300, 0, 10, 200, 60), sq(302, 3, 25, 60)); assert.equal(top.h0, 60, 'on its podium');
+  run(top = sq(300, 0, 10, 200, 60), sq(302, 3, 25, 58)); assert.equal(top.h0, 60, 'a podium measured a little low still carries it');
+  run(top = sq(300, 0, 10, 200, 60), sq(302, 3, 25, 20)); assert.equal(top.h0, 19, 'down to the low house under it');
+  run(top = sq(300, 0, 10, 200, 60), sq(360, 0, 25, 60)); assert.equal(top.h0, 0, 'the house beside it carries nothing');
+  const three = [sq(300, 0, 20, 40), sq(301, 0, 15, 90, 40), sq(302, 0, 10, 160, 90)]; run(...three); assert.deepEqual(three.map((b) => b.h0), [0, 40, 90], 'a tower in three steps');
+  run(top = sq(300, 0, 10, 12, 4)); assert.equal(top.h0, 4, 'a passage under a house is left alone');
+  const wide = sq(300, 0, 30, 120, 30); run(wide, sq(285, 0, 25, 30)); assert.equal(wide.h0, 30, 'half of it carried: an overhang');
 });
 
 test('trees: scattered inside mapped woods, none in the roamable circle', () => {
