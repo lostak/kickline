@@ -201,7 +201,8 @@ try {
   const id = (p) => k(p, () => window.__kickline.crew.party.me.id), ana = await id(A), bo = await id(B), owner = (p) => k(p, () => [...window.__kickline.crew.party.owned().values()].map((o) => [o.id, o.pts]));
   await line(A, 900); await B.waitForFunction(() => window.__kickline.crew.party.owned().size === 1, null, { timeout: 180000 });
   for (const p of [A, B]) { assert.deepEqual(await owner(p), [[ana, 900]]); assert.equal(await paint(p), ana, 'painted in her colour'); }
-  await k(B, (id) => window.__kickline.crew.onEdge(window.__kickline.level.world.rails[id]), rail); assert.match((await k(B, () => window.__said)).at(-1), /'s\. Beat 900$/);
+  // (the round's clock may have the next word already on a slow machine: any line since then)
+  const heard = await k(B, (id) => { const n = window.__said.length; window.__kickline.crew.onEdge(window.__kickline.level.world.rails[id]); return n; }, rail), lines = (await k(B, () => window.__said)).slice(heard); assert.ok(lines.some((t) => /'s\. Beat 900$/.test(t)), JSON.stringify(lines));
   await line(B, 700); assert.deepEqual(await owner(B), [[ana, 900]], 'a smaller line takes nothing');
   await line(B, 1500); await A.waitForFunction((bo) => [...window.__kickline.crew.party.owned().values()][0].id === bo, bo, { timeout: 180000 });
   for (const p of [A, B]) { assert.deepEqual(await owner(p), [[bo, 1500]]); assert.equal(await paint(p), bo); }

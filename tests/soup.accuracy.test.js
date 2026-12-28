@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { Soup } from '../src/soup.js';
-import { canopyTrees, canopyTreesSoon } from '../src/place.js';
+import { canopyTrees, canopyTreesSoon, SLOW } from '../src/place.js';
 import { World } from '../src/world.js';
 
 test('packed triangles are the ones put in, with the normals three.js would give them, however many there are', () => {
@@ -25,6 +25,8 @@ test('the trees in the photo are the same read in short turns, and no turn holds
   const once = canopyTrees(lvl, imagery, R, data); assert.ok(once.length > 300, `${once.length} trees`);
   let clock = 0, rests = 0, at = 0, most = 0; const soon = await canopyTreesSoon(lvl, imagery, R, { pixels: data, ms: 5, now: () => (clock += 1), rest: async () => { rests++; most = Math.max(most, clock - at); at = clock; } });
   assert.deepEqual(soon, once); assert.ok(rests > 100, `${rests} turns`); assert.ok(most <= 9);
+  // (frames of 20 ms: still 5 a turn; of 100: 25, a fifth of the time; of a second: never more than SLOW)
+  for (const [frame, want] of [[20, 5], [100, 25], [1000, SLOW]]) { let c = 0, from = 0, turns = 0, long = 0; const l = await canopyTreesSoon(lvl, imagery, R, { pixels: data, ms: 5, now: () => (c += 0.5), rest: async () => { turns++; if (turns > 1) long = Math.max(long, c - from); c += frame; from = c; } }); assert.deepEqual(l, once); assert.ok(long > want * 0.8 && long <= want + 2.5, `frames of ${frame}: ${long} ms a turn`); }
   // (the longest piece between two places to stop, in real time: a small part of the whole)
   const real = []; let t = performance.now(); const t0 = t; await canopyTreesSoon(lvl, imagery, R, { pixels: data, ms: 0, rest: async () => { const n = performance.now(); real.push(n - t); t = n; } }); const all = performance.now() - t0; real.sort((a, b) => b - a); assert.ok(real[2] < all * 0.25, `${real[2]} of ${all} ms`);
   assert.deepEqual(await canopyTreesSoon({ ...lvl, buildings: null }, imagery, R, { pixels: data }), [], 'a photo that cannot be read: no trees, no error');

@@ -26,7 +26,7 @@ import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
 import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
-import { dressStreets, dressSolids, streetNear } from './dressing.js';
+import { dressStreets, dressSolids, streetNear, treeStops } from './dressing.js';
 import { frontYards } from './gardens.js';
 import { backYards } from './backyards.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
@@ -83,6 +83,13 @@ export const SHED = { most: 30, asia: 18, big: 40 };
 export function shedAlone(t, pts, area, climate, corners) {
   return (t.building || 'yes') === 'yes' && !t.height && !t['building:levels'] && !t.shop && !t.amenity && !t.office && area < (climate === 'asia' || climate === 'japan' ? SHED.asia : SHED.most) && !pts.some((p) => corners.has(cornerKey(p)));
 }
+// The same for what the map does name: public toilets, a kiosk, a transformer house, a guard's cabin. One story, whatever a house there has
+export function littleOne(t, pts, area, corners) {
+  return !t.height && !t['building:levels'] && !t['building:min_level'] && area < SHED.most && (/^(kiosk|service|toilets|guardhouse|hut|bunker|transformer_tower|retail|public|civic)$/.test(t.building) || /^(toilets|kiosk|fast_food|parking_entrance|recycling|bicycle_rental|bicycle_parking|telephone|fountain)$/.test(t.amenity || '') || t.tourism === 'information' || t.power === 'substation' || !!t.shop) && !pts.some((p) => corners.has(cornerKey(p)));
+}
+// What is no wider than a pillar and taller than a room is one, or a chimney: no windows in it (under a raised building, facade.js)
+export const PIER = { most: 12, high: 4.5 };
+export const isPier = (t, area, h) => (t.man_made === 'chimney' && area < 80) || ((t.amenity === 'fountain' || /^(memorial|monument)$/.test(t.building || t.historic)) && area < SHED.most) || (buildingKind(t) === 'yes' && !t.amenity && area < PIER.most && h > PIER.high);
 export const cornerKey = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`;
 
 // A building the map says nothing about, low, large and deep: a warehouse or a workshop. As a house it was a hundred meters of clapboard
@@ -225,10 +232,10 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const roof = openRoof(t, pts, el.id); if (roof) { open.push(roof); continue; }       // (you ride under it)
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
-      const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed ? { building: 'shed' } : t, area, el.id, climate);
+      const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed || littleOne(t, pts, area, corners) ? { building: 'shed' } : t, area, el.id, climate);
       if (isSite(t) && area >= SITE.least) { sites.push({ pts, h, id: el.id }); extra.push(polyFeature(pts, h)); continue; }      // (still going up: solid, but nobody's house yet)
       const h0 = raisedBy(t, h);
-      buildings.push({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
+      buildings.push({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), ...(!shed && isPier(t, area, h) && { pier: true }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });
@@ -516,9 +523,9 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // with the same photo (nothing to swap). Started on the quick photo: the same wait, or a sharp one landing
   // while the park is being built would have its trees read before you can skate after all
   const deferTrees = sharp && treesAfter;
-  const trees = sharp && !deferTrees ? mapped.concat(canopyTrees(lvl, imagery, radius)) : imagery ? mapped : lvl.trees;
-  const later = deferTrees ? Promise.resolve(treesAfter).then(async () => ({ imagery, trees: await canopyTreesSoon(lvl, imagery, radius) })).catch(() => null)
-    : imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(async ([full]) => (full ? { imagery: full, trees: await canopyTreesSoon(lvl, full, radius) } : null)).catch(() => null) : null;
+  const trees = sharp && !deferTrees ? mapped.concat(canopyTrees({ ...lvl, dressing }, imagery, radius)) : imagery ? mapped : lvl.trees;
+  const later = deferTrees ? Promise.resolve(treesAfter).then(async () => ({ imagery, trees: await canopyTreesSoon({ ...lvl, dressing }, imagery, radius) })).catch(() => null)
+    : imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(async ([full]) => (full ? { imagery: full, trees: await canopyTreesSoon({ ...lvl, dressing }, full, radius) } : null)).catch(() => null) : null;
   return { ...lvl, trees, signs, dressing, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
@@ -559,10 +566,12 @@ function inRow(list, others, roads) {
   return out;
 }
 export function canopyTrees(...o) { const g = treesInPhoto(...o); for (let r; ; ) if ((r = g.next()).done) return r.value; }
+export const SLOW = 40;
 /** The same without holding up a frame: ms of work at a time, then a turn for everything else */
 export async function canopyTreesSoon(lvl, imagery, radius, { pixels = null, ms = 5, rest = () => new Promise((r) => setTimeout(r)), now = () => performance.now() } = {}) {
   const g = treesInPhoto(lvl, imagery, radius, pixels);
-  for (let t = now(); ; ) { const r = g.next(); if (r.done) return r.value; if (now() - t > ms) { await rest(); t = now(); } }
+  // (where frames take long, a turn takes a fifth of one, SLOW ms at most: at ms a frame the streets of a slow phone stood bare for half a minute)
+  for (let t = now(), turn = ms; ; ) { const r = g.next(); if (r.done) return r.value; const n = now(); if (n - t > turn) { await rest(); t = now(); turn = Math.max(ms, Math.min(SLOW, (t - n) / 4)); } }
 }
 function* treesInPhoto(lvl, imagery, radius, pixels = null) {
   try {
@@ -583,7 +592,10 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
     const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null });
-    yield; return inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
+    yield; const out = inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
+    // (none on a garden path, in a bus shelter, before a gate or on somebody's doorstep)
+    yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z)) free.push(out[i]); }
+    return free;
   } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
 }
 

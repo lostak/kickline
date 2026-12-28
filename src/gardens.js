@@ -45,6 +45,7 @@ export function stepsDown(q, G, y, g) {
 const DEEP = [4.7, 14];            // how far a house with a front yard stands from its curb
 
 export const LEAST = [2.4, 0.4];      // a front fence, hedge or low wall stands only when this much of it can: m, and of the length of the front
+export const LONE = 4;      // m: ... and this much when all of it is on one side of the garden path
 /** As dressStreets; paths: mapped footpaths (paths.js), kept free: a yard ends where one runs past the house; taken: what already stands there ({ t, x, z, yaw }). Marks a building with a stoop (`b.stoop`), so its door is drawn at the top of it. slabs: how many back doors get one, the nearest first; fronts: how many houses past `max` still get their porch or stoop. */
 export function frontYards({ buildings = [], roads = [], cuts = null, ok = () => true, keep = [], taken = [], paths = [], climate = 'mixed', base = null, reach = 200, max = 160, walks = 140, beds = 110, slabs = 90, fronts = 45 } = {}) {
   const out = [], near = streetNear(roads), street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far)), Y = YARDS[climate] || YARDS.mixed, g = base || (() => 0);
@@ -135,7 +136,7 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       }
     }
     // (trees, poles and drives leave some fronts with a piece or two that closes nothing off: rather none than that)
-    if (!tall) { const up = out.slice(first), whole = runs.reduce((v, [a, c]) => v + Math.max(0, c - a), 0), stand = up.reduce((v, q) => v + q.w, 0); if (up.length && (stand < LEAST[0] || stand < whole * LEAST[1])) { out.length = first; laid.length = noted; } }
+    if (!tall) { const up = out.slice(first), whole = runs.reduce((v, [a, c]) => v + Math.max(0, c - a), 0), stand = up.reduce((v, q) => v + q.w, 0); if (up.length && (stand < LEAST[0] || stand < whole * LEAST[1] || (stand < LONE && (stands[0] > mid || stands[1] < mid)))) { out.length = first; laid.length = noted; } }
     // and it turns the corner, back to the front of the house (between two walled yards: once)
     if (tall && stands[0] < stands[1]) for (const end of [0, 1]) {
       const at = stands[end] + (end ? -0.1 : 0.1), from = D + S.d / 2, L_ = e.d - from; if (L_ < 1 || (end ? at < way[1] : at > way[0])) continue;

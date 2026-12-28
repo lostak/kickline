@@ -36,8 +36,10 @@ export function cornersOf(pts) {
  * An open roof from the map's tags and outline, or null when it is a building with walls: { id, pts, kind, y, top, col }: y its underside and
  * top its upper edge, m over the ground. kind: 'fuel' (over gas pumps), 'gable' (a shelter with a pitched roof on wooden posts), 'flat'
  */
+// (a bus shelter or a hut in a park the map calls a building; without this it stood there three stories high, with windows)
+const waiting = (t, A) => (t.amenity === 'shelter' || t.building === 'shelter' || !!t.shelter_type) && !/^(basic_hut|weather_shelter)$/.test(t.shelter_type || '') && A <= 200 && num(t.height) < 6 && num(t['building:levels']) < 2;
 export function openRoof(t, pts, id = 0) {
-  const ring = cornersOf(pts), A = area(ring), h = num(t.height), up = h > 0 ? raisedBy(t, h) : 0, roof = /^(roof|canopy|carport)$/.test(t.building); if (ring.length < 3 || A < 3 || A > OPEN.most) return null;
+  const ring = cornersOf(pts), A = area(ring), h = num(t.height), up = h > 0 ? raisedBy(t, h) : 0, roof = /^(roof|canopy|carport)$/.test(t.building) || waiting(t, A); if (ring.length < 3 || A < 3 || A > OPEN.most) return null;
   if (!roof && !(up && h - up <= OPEN.thin)) return null; if (/^(dome|onion|round)$/.test(t['roof:shape'] || '') && A > 400) return null;
   const fuel = t.amenity === 'fuel', thick = up ? Math.max(0.2, h - up) : fuel ? 0.95 : A < 40 ? 0.18 : A < 400 ? 0.32 : 0.5;
   const usual = fuel ? 5.6 : A < 16 ? 2.6 : A < 60 ? 3.1 : A < 250 ? 3.9 : A < 1200 ? 5.2 : 7.2, lv = num(t['building:levels']), top = Math.max(OPEN.low + thick, h > 1.5 ? h : lv > 1 ? lv * 3.2 : usual), y = top - thick;
