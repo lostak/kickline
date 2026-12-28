@@ -59,7 +59,7 @@ import { flipAngles, isPlant } from './tricks.js';
 import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
 import { elbowRoom, easeRoom } from './elbowroom.js';
-import { pointInPoly } from './geo.js';
+import { pointInPoly, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
 import { hillsMesh, horizon, landOf, layHills } from './hills.js';
@@ -74,7 +74,7 @@ import { Soup } from './soup.js';
 import { veranda } from './verandas.js';
 import { terraceOf, terrace, laceShape, shelves } from './downunder.js';
 import { eaveOf, roomRound } from './eaves.js';
-import { CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { ROW, FLAG, CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -120,6 +120,7 @@ import { yardGLSL } from './yard.js';
 import { DAYLIT_GLSL, SUMMER_GLSL, greensMask } from './daylit.js';
 import { InView } from './inview.js';
 import { weld } from './weld.js';
+import { SCONCE, sconceGlass, sconceHead, sconceIron } from './walllamps.js';
 import { streetCorners } from './streetcorners.js';
 import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
@@ -258,14 +259,18 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
   return c;
 }
 `;
-function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null) {      // (pave: how the sidewalks are laid here, localpave.js)
+// (the edge as sharp as a pixel, or 10 cm; what is built stands over that)
+const POURED_GLSL = `float kPoured = vConc; if (vConc < ${FLOORED.toFixed(3)}) { float kw = max(fwidth(vConc) * 0.7, ${(FLOORED * 0.05 / EDGE_REACH).toFixed(5)}); kPoured = ${FLOORED.toFixed(3)} * smoothstep(${(FLOORED / 2).toFixed(3)} - kw, ${(FLOORED / 2).toFixed(3)} + kw, vConc); }\n`;
+function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null, floor = false) {      // (pave: how the sidewalks are laid here, localpave.js; floor: the share of concrete is a park's floor, geo.js pouredFloor)
+  const share = floor ? 'kPoured' : 'vConc';
   mat.userData.kBase = base;
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
-  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (walk ? 'walk' + (pave || '') + (verge === null ? '' : 'verge' + verge.toFixed(2)) : '');
+  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (floor ? 'floor' : '') + (walk ? 'walk' + (pave || '') + (verge === null ? '' : 'verge' + verge.toFixed(2)) : '');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
-    sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? 'if (vConc > 0.001) ' : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? 'vConc' : '1.0'});`);
+    sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? `if (${share} > 0.001) ` : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? share : '1.0'});`);
+    if (floor) sh.fragmentShader = sh.fragmentShader.replace('void main() {', `void main() {\n${POURED_GLSL}`);
     if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) diffuseColor.rgb = kVerge(diffuseColor.rgb, vWp.xz, vWalk.xy);'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : lawnGLSL(verge)) + '\nvoid main() {'); }
   };
   return mat;
@@ -681,7 +686,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
         c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
         // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
-        float near = (1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition))) * (1.0 - vConc);
+        float near = (1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition))) * (1.0 - kPoured);
         if (near > 0.002) {
           // what it is, by its color: green is grass, brown or yellow is earth, gray is paved. How much of each, by patches of its own
           vec2 p = vWp.xz; float green = smoothstep(0.012, 0.05, c0.g - max(c0.r, c0.b) * 0.92), light = dot(c0, vec3(0.3, 0.59, 0.11)), warm = smoothstep(0.4, 0.66, (c0.r - c0.b) / (light + 0.02)) * (1.0 - green), gray = 1.0 - green - warm;
@@ -700,7 +705,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
         }
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
         float pv = laid.x, pw = max(fwidth(pv), 0.02);
-        pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - vConc);
+        pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - kPoured);
         if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, ${own ? 'kFront(vWp.xz)' : 'kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn)'}, pv); kRelief *= 1.0 - pv; }`);
   };
   return mat;
@@ -1086,7 +1091,7 @@ export class Scene3D {
       this.buildBridges(level.geo);
       this.buildRailways(level.geo);
       this.buildTrees(level.geo);
-      this.buildLamps(level.geo);
+      this.buildLamps(level.geo); this.buildSconces(level.geo);
       this.buildLampLight(level.geo);
       this.buildCars(level.geo);
       this.buildTraffic(level.geo);
@@ -1432,10 +1437,10 @@ export class Scene3D {
       tex = this.imageryTex(geo.imagery.canvas, 8);
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
-    concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc');
+    concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc', false, null, null, true);
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, grain(geo.roads)); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
-    const poly = geo.poly && geo.poly.length > 2 ? geo.poly : null, box = poly && polyFeature(poly, 0), inPark = (x, z) => poly && x >= box.bx0 && x <= box.bx1 && z >= box.bz0 && z <= box.bz1 && pointInPoly(x, z, poly);
+    const floor = pouredFloor(geo.poly);
     const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
@@ -1453,7 +1458,7 @@ export class Scene3D {
     }), tileAt = (i, j) => (i < -N || j < -N || i >= N || j >= N ? null : tiles[(i + N) * 2 * N + j + N]);
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const tile = tileAt(i, j); if (!tile) continue; const { x0, z0, dug, built, lid, res } = tile, under = !built && !lid && laid.any(x0, z0, T);
-      const n = Math.round(T / res) + 1, base = pos.length / 3;
+      const n = Math.round(T / res) + 1, base = pos.length / 3, floored = floor(x0, z0, T);
       // Heights first, with a row more all round where nothing is built: which way the ground faces is then read off
       // the points on either side (up: what stands on the land there). Asked five times a point, it was half of a level's building time.
       const bare = !built && !lid && !dug.length && w.base && w.bareIn(x0 - res, z0 - res, x0 + T + res, z0 + T + res) ? w.base : null, m = n + 2, Y = new Float64Array(m * m), up = built ? new Uint8Array(m * m) : null, rim = built || lid ? 1 : 0;
@@ -1467,7 +1472,7 @@ export class Scene3D {
         const e = close ? 0.05 : res, nx = close && !dug.length ? hb(x - e, z) - hb(x + e, z) : Y[k - m] - Y[k + m], nz = close && !dug.length ? hb(x, z - e) - hb(x, z + e) : Y[k - 1] - Y[k + 1], l = Math.hypot(nx, 2 * e, nz);
         nor.push(nx / l, (2 * e) / l, nz / l);
         const t = uvOf(x, z); uv.push(t[0], t[1]);
-        conc.push(built && up[k] ? 1 : inPark(x, z) ? 0.6 : 0);
+        conc.push(built && up[k] ? 1 : floored(x, z));
       }
       hemTile(pos, base, n, [tileAt(i - 1, j), tileAt(i + 1, j), tileAt(i, j - 1), tileAt(i, j + 1)].map((q) => (q ? Math.round(T / q.res) + 1 : n)));
       // the flat of a finely cut tile, most of it, in big triangles
@@ -1493,7 +1498,7 @@ export class Scene3D {
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = true;
     this.L.add(m); this.groundMesh = m; m.renderOrder = GROUND_ORDER;
     // (for the banks, once the water is known: which points are a tile's, and what else a point of the ground has)
-    this.groundPlan = { tileAt, N, idx: lean.idx, uvOf, conc: (x, z) => (inPark(x, z) ? 0.6 : 0), under: (x, z) => laid.on(x, z) };
+    this.groundPlan = { tileAt, N, idx: lean.idx, uvOf, conc: (x, z) => floor(x, z)(x, z), under: (x, z) => laid.on(x, z) };
     if (w.water && geo.surround && geo.surround.water) this.settleGround(geo.surround.water);
     // a big skirt so the world doesn't end in a cliff
     const S = geo.surround, inner = S && S.imagery ? S.R * 0.995 : w.size * 0.98;
@@ -1667,10 +1672,11 @@ export class Scene3D {
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
+    this.fronts = [];
     const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads), gap = roomRound(geo.buildings);
-    const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
+    const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).concat(geo.sconces || []).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
     for (const b of geo.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
@@ -1696,6 +1702,7 @@ export class Scene3D {
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
       if (plans.has(b)) plans.set(b, plan);
+      if (!up) for (const q of plan.quads) if (q.row === ROW.shop || (q.row === ROW.lobby && q.flags & FLAG.ground)) this.fronts.push({ a: q.a, c: q.c, nx: q.nx, nz: q.nz, lobby: q.row === ROW.lobby });      // (what lights the sidewalk at night: nightlight.js)
       const bows = up ? [] : orielsOf(plan, look, b, { climate: geo.climate, roof, eave: slope ? ORIEL.under : 0, steep, ground: land }); b.oriels = bows.length ? bows : null;
       const parts = up || bows.length ? [] : sectionsOf(plan, look, b, { climate: geo.climate, roof, para, flat: !slope && !steep, ground: land }); b.sections = parts.length ? parts : null;
       if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink, cut: CUT.fine * (ink.mat === MAT.stone) }, b.id); sectionTrim(T, parts, ink, roof); }
@@ -1759,6 +1766,7 @@ export class Scene3D {
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
     // the names of the streets, with the small signs: no draw of their own. (not over a shop's sign that is there already)
+    for (const q of geo.sconces || []) { const P = plans.get(q.house), y = P ? plaqueHeight(P, q) : null, g = w.height(q.x + q.ax * 0.8, q.z + q.az * 0.8, true); q.at = Math.max(y == null ? g + q.y : y + SCONCE.over, g + 3.1); }
     const S = geo.nameplates; this.streetSigns = !(S && S.boards.length) ? 0 : drawStreetSigns(signs.signArms, S, OWN + (S.after || 0), (x, z) => w.height(x, z, true), (q) => (plans.get(q.house) ? plaqueHeight(plans.get(q.house), q) : null), (q, y) => q.wall && this.signs.some((v) => v.nx * q.nx + v.nz * q.nz > 0.7 && Math.hypot(v.x - q.x, v.z - q.z) < q.w / 2 + 0.3 && v.y1 > y - 0.3 && v.y0 < y + 0.3));
     if (this.signs.length || this.streetSigns) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; if (this.signs.length) this.L.add(m); else this.signsLate = m; } }      // (a town without shops: one more kind of program, made once you are in: hearths)
     const tm = trimMaterial();
@@ -2152,13 +2160,19 @@ export class Scene3D {
     const M = new THREE.Mesh(trimGeometry(T), trimMaterial()); M.name = 'poles'; M.receiveShadow = true; M.castShadow = !low; this.L.add(M);
     this.wires = () => wiresOf(powerLines(geo, P), foot, (b) => (w.base ? Math.min(...b.pts.map((p) => w.base(p.x, p.z))) : 0), (x, z) => (w.base ? w.base(x, z) : 0)); return wood;
   }
+  // The lanterns on the walls of lanes too narrow for a pole (walllamps.js), hung where the wall turned out to have room (buildBuildings: q.at)
+  buildSconces(geo) {
+    const S = (geo.sconces || []).filter((q) => q.at != null); if (!S.length) return; const glass = this.lampGlass || (this.lampGlass = new THREE.MeshStandardMaterial({ color: 0xd8d6cc, roughness: 0.3, emissive: 0xffd9a0, emissiveIntensity: this.mood && this.mood !== 'day' ? 2.2 : 0.05 }));
+    const I = new THREE.InstancedMesh(sconceIron(mergeParts), matter('galvanized', { color: 0x24272a }), S.length), G = new THREE.InstancedMesh(sconceGlass(), glass, S.length), m = new THREE.Matrix4(), t = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    S.forEach((q, i) => { m.compose(new THREE.Vector3(q.x, q.at, q.z), t.setFromAxisAngle(up, Math.atan2(q.ax, q.az)), one); I.setMatrixAt(i, m); G.setMatrixAt(i, m); }); I.computeBoundingSphere(); G.computeBoundingSphere(); I.name = 'sconces'; I.receiveShadow = true; this.L.add(I, G);
+  }
   // What the lamps light (nightlight.js): the light field every material reads, and a glow round each head.
   buildLampLight(geo) {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0), O = (geo.out && geo.out.lamps) || [], all = L.concat(O);      // (out: beyond the edge, outskirts.js)
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
-    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length ? () => lightField({ lamps: all.concat(under), buildings: (geo.buildings || []).concat((geo.out && geo.out.shops) || []), ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
-    this.halos = lampHalos(all.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })));
+    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length || (this.fronts || []).length || (geo.sconces || []).length ? () => lightField({ lamps: all.concat(under, geo.sconces || []), buildings: (geo.out && geo.out.shops) || [], fronts: this.fronts || [], ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
+    this.halos = lampHalos(all.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })).concat((geo.sconces || []).filter((q) => q.at != null).map(sconceHead)));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
   }

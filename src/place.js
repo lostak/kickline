@@ -32,7 +32,9 @@ import { backYards } from './backyards.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
 import { chooseMurals } from './murals.js';
 import { giveShops, shopsFromTiles } from './shops.js';
-import { streetSigns } from './streetsigns.js';
+import { streetSigns, wallsOf } from './streetsigns.js';
+import { LANTERNS, wallLamps } from './walllamps.js';
+import { headOf } from './dynamo.js';
 import { stopsOf } from './tomare.js';
 import { stopsFromTiles, inBay } from './bus.js';
 import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
@@ -286,8 +288,10 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, c.row ? 'scooters' : 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   // the names of the streets at their corners
-  const nameplates = streetSigns({ roads: streets.roads, js, traffic, buildings, climate, region, reach: RAD - 10, town: Math.abs(Math.round(lat * 4) * 31 + Math.round(lon * 4) * 17),
+  const { walls, ...nameplates } = streetSigns({ roads: streets.roads, js, traffic, buildings, climate, region, reach: RAD - 10, town: Math.abs(Math.round(lat * 4) * 31 + Math.round(lon * 4) * 17),
     ok: (x, z) => { const p = { x, z }; return Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) && aside(p) === p && ![...lamps, ...traffic.signals, ...traffic.signs].some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7); } });
+  // where no pole found room, a lantern on a house
+  const sconces = LANTERNS.has(climate) ? wallLamps({ roads: streets.roads, heads: lamps.map(headOf).concat(floods), walls: walls || wallsOf(buildings, climate), reach: Math.min(230, RAD - 12), ok: (x, z) => !inPark(x, z) && !bHit(x, z) }) : [];
   const nameposts = nameplates.posts.filter((q) => q.own); for (const q of nameposts) post(q.x, q.z, 2.6);
   const box = (x, z, r, h) => extra.push(polyFeature([{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], h, 'furniture'));
   stands(furniture.hydrants); stands(furniture.bins);
@@ -334,7 +338,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

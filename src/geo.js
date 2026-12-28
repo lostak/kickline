@@ -63,6 +63,22 @@ export function pointInPoly(x, z, p) {
   }
   return ins;
 }
+
+// The concrete floor of a park has a straight edge: a corner of the ground's mesh carries how far it lies from that edge (POURED
+// well inside, 0 well outside, half of it on the edge), and the shader cuts it there (render.js kPoured). In or out alone gave teeth
+// as wide as the mesh.
+export const POURED = 0.6, EDGE_REACH = 8;
+/** tile(x0, z0, T) -> (x, z) -> 0..POURED for the points of that square; with no poly, 0 everywhere */
+export function pouredFloor(poly) {
+  if (!poly || poly.length < 3) return () => () => 0;
+  const sides = poly.map((a, i) => { const b = poly[(i + 1) % poly.length], dx = b.x - a.x, dz = b.z - a.z; return { a, dx, dz, l2: dx * dx + dz * dz || 1 }; });
+  const far = (s, x, z) => { const t = Math.max(0, Math.min(1, ((x - s.a.x) * s.dx + (z - s.a.z) * s.dz) / s.l2)); return Math.hypot(x - s.a.x - t * s.dx, z - s.a.z - t * s.dz); };
+  return (x0, z0, T = 0) => {
+    const cx = x0 + T / 2, cz = z0 + T / 2, near = sides.filter((s) => far(s, cx, cz) < EDGE_REACH + T * 0.71);
+    if (!near.length) { const all = pointInPoly(cx, cz, poly) ? POURED : 0; return () => all; }
+    return (x, z) => { let d = EDGE_REACH; for (const s of near) d = Math.min(d, far(s, x, z)); return POURED * (0.5 + (pointInPoly(x, z, poly) ? 0.5 : -0.5) * d / EDGE_REACH); };
+  };
+}
 export function convexHull(pts) {
   const p = pts.slice().sort((a, b) => a.x - b.x || a.z - b.z);
   if (p.length < 3) return p;

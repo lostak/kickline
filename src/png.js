@@ -30,20 +30,25 @@ export async function decodePNG(buf) {
   let o = 0; for (const a of idat) { z.set(a, o); o += a.length; }
   const raw = await inflate(z);
   const stride = W * ch, px = new Uint8Array(H * stride);
+  // (a loop for each filter: which one it is, and whether there is a row above or a pixel to the left, was asked again for every byte)
   for (let y = 0; y < H; y++) {
-    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const a = x >= ch ? px[dst + x - ch] : 0, up = y ? px[dst - stride + x] : 0, c = x >= ch && y ? px[dst - stride + x - ch] : 0;
-      let v = raw[src + x];
-      if (f === 1) v += a; else if (f === 2) v += up; else if (f === 3) v += (a + up) >> 1;
-      else if (f === 4) { const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? up : c; }
-      px[dst + x] = v & 255;
+    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride, top = dst - stride;
+    if (f === 0 || (f === 2 && !y)) { px.set(raw.subarray(src, src + stride), dst); continue; }
+    if (f === 2) { for (let x = 0; x < stride; x++) px[dst + x] = raw[src + x] + px[top + x]; continue; }
+    if (f === 1 || (f === 4 && !y)) { px.set(raw.subarray(src, src + ch), dst); for (let x = ch; x < stride; x++) px[dst + x] = raw[src + x] + px[dst + x - ch]; continue; }
+    if (f === 3) { for (let x = 0; x < stride; x++) px[dst + x] = raw[src + x] + (((x >= ch ? px[dst + x - ch] : 0) + (y ? px[top + x] : 0)) >> 1); continue; }
+    if (f !== 4) { px.set(raw.subarray(src, src + stride), dst); continue; }
+    for (let x = 0; x < ch; x++) px[dst + x] = raw[src + x] + px[top + x];
+    for (let x = ch; x < stride; x++) {
+      const a = px[dst + x - ch], up = px[top + x], c = px[top + x - ch], da = up - c, db = a - c, pa = da < 0 ? -da : da, pb = db < 0 ? -db : db, dc = da + db, pc = dc < 0 ? -dc : dc;
+      px[dst + x] = raw[src + x] + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c);
     }
   }
+  if (ctype === 6) return { width: W, height: H, rgba: px };
   const rgba = new Uint8Array(W * H * 4);
   for (let i = 0; i < W * H; i++) {
     const s = i * ch, d = i * 4;
-    if (ctype === 2 || ctype === 6) { rgba[d] = px[s]; rgba[d + 1] = px[s + 1]; rgba[d + 2] = px[s + 2]; rgba[d + 3] = ctype === 6 ? px[s + 3] : 255; }
+    if (ctype === 2) { rgba[d] = px[s]; rgba[d + 1] = px[s + 1]; rgba[d + 2] = px[s + 2]; rgba[d + 3] = 255; }
     else if (ctype === 3) { const k = px[s] * 3; rgba[d] = pal[k]; rgba[d + 1] = pal[k + 1]; rgba[d + 2] = pal[k + 2]; rgba[d + 3] = trns && px[s] < trns.length ? trns[px[s]] : 255; }
     else { rgba[d] = rgba[d + 1] = rgba[d + 2] = px[s]; rgba[d + 3] = ctype === 4 ? px[s + 1] : 255; }
   }
@@ -55,18 +60,17 @@ export async function decodePNG(buf) {
 // phone-speed CPU): the median lies between the neighbours' min and max, so a height with
 // max - tol <= v <= min + tol is within tol of it whatever it is: no sort needed. Same output.
 export function despike(vals, w, h, tol = 60) {
-  const out = Float32Array.from(vals), nb = [];
+  // (the least and the most of three by three: of three in each row first, then of three rows. The height itself may be among them, that
+  // changes nothing: it is never more than tol from itself)
+  const out = Float32Array.from(vals), nb = [], n = w * h, los = new Float32Array(n), his = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0, k = y * w; x < w; x++, k++) {
+    const v = vals[k], a = x ? vals[k - 1] : v, b = x < w - 1 ? vals[k + 1] : v;
+    let lo = v, hi = v; if (a < lo) lo = a; else if (a > hi) hi = a; if (b < lo) lo = b; else if (b > hi) hi = b; los[k] = lo; his[k] = hi;
+  }
   let fixed = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const v = vals[y * w + x];
-    let lo = Infinity, hi = -Infinity;
-    for (let dy = -1; dy <= 1; dy++) {
-      const yy = y + dy; if (yy < 0 || yy >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        const xx = x + dx; if ((!dx && !dy) || xx < 0 || xx >= w) continue;
-        const n = vals[yy * w + xx]; if (n < lo) lo = n; if (n > hi) hi = n;
-      }
-    }
+    const k = y * w + x, v = vals[k], a = y ? k - w : k, b = y < h - 1 ? k + w : k;
+    let lo = los[k], hi = his[k]; if (los[a] < lo) lo = los[a]; if (los[b] < lo) lo = los[b]; if (his[a] > hi) hi = his[a]; if (his[b] > hi) hi = his[b];
     if (v >= hi - tol && v <= lo + tol) continue;
     nb.length = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {

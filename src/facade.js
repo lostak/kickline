@@ -670,6 +670,8 @@ export const FACADE_LITE = { value: false };          // Low quality: rooms behi
 export const FACADE_FAR_PX = 2;
 export const FACADE_AVG_BRIGHT = 0.775;
 export const LATE = { share: 0.34, on: 2.1, off: 0.433 };   // of a far tower's stretches of floor, how many have their lights on; how bright those are, and the others
+// Offices go home: of a glass tower's rooms, how many are lit; its stretches of floor far away, as LATE says it for the rest: a few bright ones, the others nearly dark
+export const OFFICE = { on: 0.21, share: 0.22, bright: 3.6, off: 0.267 };
 export const FACADE_AVG_ON = 0.36 * FACADE_AVG_BRIGHT;
 export const FACADE_ROOM = 0.24;                    // what the bars, blinds, furniture and far corners leave of a lit window's light
 
@@ -1040,7 +1042,7 @@ const FRAG_COLOR = `
     float kNear = kO.x < 0.01 ? 0.0 : smoothstep(${f2(FACADE_FAR_PX)}, ${f2(FACADE_FAR_PX * 2.5)}, kPx * (kKind == 1.0 ? 0.6 : 1.0));
     float kShare = min(1.0, 2.0 * kO.x / kSz.x) * min(1.0, 2.0 * kO.y / kSz.y) * step(kRoll, 0.5);
     float kBright = 0.55 + 0.45 * kR2; vec2 kPick = kKind == 1.0 ? vec2(floor(kCell.x / 3.0), kCell.y) : kCell;   // offices light up by the room
-    float kLit = kShop > 0.5 || kLobby ? 0.8 : step(0.64, fH(kPick + kSeed * 199.0 + 17.0)) * kBright;
+    float kLit = kShop > 0.5 || kLobby ? 0.8 : step(kKind == 1.0 ? ${f2(1 - OFFICE.on)} : 0.64, fH(kPick + kSeed * 199.0 + 17.0)) * kBright;
     vec3 kTint = kKind == 1.0 ? (kSeed < 0.3 ? vec3(0.055, 0.085, 0.12) : kSeed < 0.55 ? vec3(0.05, 0.095, 0.095) : kSeed < 0.75 ? vec3(0.11, 0.09, 0.065) : vec3(0.10, 0.11, 0.125)) : vec3(0.045, 0.055, 0.065);
     vec3 kWarm = mix(vec3(1.0, 0.70, 0.40), vec3(0.95, 0.92, 0.82), kKind == 1.0 ? 0.75 : step(0.8, kR3));
     kWarm *= kKind == 1.0 ? 0.42 : 0.62;                                  // (offices keep fewer lamps on than their glass would show)
@@ -1048,8 +1050,9 @@ const FRAG_COLOR = `
     float kPatch = mix(1.0, 0.6 + 0.8 * fH(floor(kCell / vec2(5.0, 2.0)) + kSeed * 83.0), smoothstep(2.0, 5.0, kPx * 2.0));
     // (and where its windows are too narrow to tell apart a tower still shows its floors: a stretch of one with the lights on, one gone home)
     if (uGlow > 0.01) {
-      float kFl = kSz.y / kFw.y, kAt = floor(kCell.x / 6.0 + 3.0 * fH(vec2(kCell.y, kSeed * 31.0))), kWho = fH(vec2(kAt, kCell.y) + kSeed * 47.0), kOn = step(${f2(1 - LATE.share)}, kWho), kSee = smoothstep(2.2, 4.2, kFl);
-      kPatch = mix(kPatch, mix(${f2(LATE.off)}, ${f2(LATE.on)} * (0.7 + 0.6 * fH(vec2(kCell.y, kAt) + kSeed * 11.0)), kOn), kSee); kWarm *= mix(vec3(1.0), fract(kWho * 37.0) < 0.6 ? vec3(1.12, 0.97, 0.72) : vec3(0.9, 1.0, 1.12), kSee);
+      float kFl = kSz.y / kFw.y, kAt = floor(kCell.x / 6.0 + 3.0 * fH(vec2(kCell.y, kSeed * 31.0))), kWho = fH(vec2(kAt, kCell.y) + kSeed * 47.0), kOn = step(kKind == 1.0 ? ${f2(1 - OFFICE.share)} : ${f2(1 - LATE.share)}, kWho), kSee = smoothstep(2.2, 4.2, kFl);
+      kPatch = mix(kPatch, mix(kKind == 1.0 ? ${f2(OFFICE.off)} : ${f2(LATE.off)}, (kKind == 1.0 ? ${f2(OFFICE.bright)} : ${f2(LATE.on)}) * (0.7 + 0.6 * fH(vec2(kCell.y, kAt) + kSeed * 11.0)), kOn), kSee); kWarm *= mix(vec3(1.0), fract(kWho * 37.0) < 0.6 ? vec3(1.12, 0.97, 0.72) : vec3(0.9, 1.0, 1.12), kSee);
+      if (kKind == 1.0) kPatch *= ${f2(OFFICE.on / 0.36)} * mix(1.0, 0.5 + fH(kCell + kSeed * 23.0), smoothstep(1.6, 3.2, kSz.x / kFw.x));      // (and a room is not its neighbor)
       kPatch *= mix(1.0, step(abs(kQ.y), kO.y) * kSz.y / max(0.1, 2.0 * kO.y), smoothstep(3.0, 5.0, kFl) * step(2.0 * kO.y, kSz.y));      // (dark between one floor's windows and the next)
     }
     vec3 kFarGlow = kShare * uGlow * ${f2(FACADE_AVG_ON)} * ${f2(FACADE_ROOM)} * (kShop > 0.5 ? 2.0 : kKind == 1.0 ? 2.2 : 1.0) * kPatch * kWarm;

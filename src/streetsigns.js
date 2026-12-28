@@ -43,20 +43,20 @@ const wide = (name, [h, least, most]) => Math.max(least, Math.min(most, nameShar
  * `top`, how high its post must be. ok(x, z): where a post may stand. ground: the land, for walls on a slope
  */
 export function streetSigns({ roads, js, traffic, buildings = [], climate = 'mixed', region = 'world', town = 0, ok = () => true, reach = Infinity }) {
-  const style = signStyle(climate, region, town), names = [], posts = [], boards = [], slot = new Map(); if (!style) return { names, posts, boards, style };
+  const style = signStyle(climate, region, town), names = [], posts = [], boards = [], slot = new Map(); let found = null; if (!style) return { names, posts, boards, style };
   const nameOf = (ri) => { const t = roads[ri].tags || {}; return t.name && !/^(motorway|trunk_link|motorway_link)$/.test(t.highway || '') ? streetName(t.name, region) : null; };
   const use = (n) => { if (!slot.has(n)) { if (names.length >= SIGNS_AT.names) return -1; slot.set(n, names.length); names.push(n); } return slot.get(n); };
   // (a stop sign says so)
   if (style.on === 'post') for (const s of traffic.signs) { const name = use(STOP); boards.push({ x: s.x + s.fx * 0.08, z: s.z + s.fz * 0.08, gx: s.x, gz: s.z, y: 2.2, tx: s.fz, tz: -s.fx, nx: s.fx, nz: s.fz, w: 0.76, h: 0.76, name, two: false, stop: true }); }
   const J = js.map((j) => ({ j, d: Math.hypot(j.x, j.z) })).filter((q) => q.d < reach).sort((p, q) => p.d - q.d);
   if (style.on === 'wall') {
-    const walls = wallsOf(buildings, climate);
+    const walls = wallsOf(buildings, climate); found = walls;
     for (const { j } of J) for (const a of j.arms) for (const side of [1, -1]) {
       if (boards.length >= SIGNS_AT.plaques) break; const n = nameOf(a.ri); if (!n || !crossedWidth(roads, j, a) || (side < 0) === !!(a.ri + Math.round(j.x) & 1)) continue;      // (on one side of the street)
       const q = onWall(walls, roads, j, a, side, wide(n, SIGNS_AT.plaque)); if (!q || boards.some((b) => Math.hypot(b.x - q.x, b.z - q.z) < 1.4)) continue;
       const name = use(n); if (name >= 0) boards.push({ ...q, h: SIGNS_AT.plaque[0], name });
     }
-    return { names, posts, boards, style };
+    return { names, posts, boards, style, walls: found };
   }
   for (const { j } of J) {
     const arms = [], by = (dx, dz) => arms.find((a) => Math.abs(a.dx * dx + a.dz * dz) > 0.94); for (const a of j.arms) { const n = nameOf(a.ri); if (n && !arms.some((q) => q.n === n) && !by(a.dx, a.dz)) arms.push({ n, dx: a.dx, dz: a.dz }); } if (!arms.length) continue;
@@ -85,7 +85,7 @@ export function streetSigns({ roads, js, traffic, buildings = [], climate = 'mix
 }
 
 // The walls a plaque can hang on, by 24 m squares: those of buildings that stand on the ground and are tall enough
-function wallsOf(buildings, climate) {
+export function wallsOf(buildings, climate) {
   const grid = new Map(), key = (x, z) => Math.floor(x / 24) * 65536 + Math.floor(z / 24);
   for (const b of buildings) {
     if (b.far || b.h0 > 0 || b.h < 4 || b.pts.length < 3 || b.kind === 'garage') continue; let A = 0; b.pts.forEach((p, i) => { const q = b.pts[(i + 1) % b.pts.length]; A += p.x * q.z - q.x * p.z; }); const s = A > 0 ? 1 : -1; let up = 0;

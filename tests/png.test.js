@@ -49,3 +49,20 @@ test('despike: a 256 m bit-flip spike is removed, real slopes stay', () => {
   assert.ok(Math.abs(v[2 * w + 3] - (1600 + 24)) <= 8);
   assert.equal(v[0], 1600); assert.equal(v[w - 1], 1640);
 });
+
+// every kind of row and of color, against pixels known beforehand (a loop of its own for each filter, Dec 28 2026)
+test('all five filters give back the pixels that went in, for every kind of color', async () => {
+  const { deflateSync } = await import('node:zlib'); let s = 9; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); return Buffer.concat([l, Buffer.from(t), d, Buffer.alloc(4)]); };
+  for (const [ct, ch] of [[0, 1], [2, 3], [4, 2], [6, 4]]) for (const [W, H] of [[1, 1], [1, 11], [13, 40]]) for (let first = 0; first < 5; first++) {
+    const n = W * ch, px = Uint8Array.from({ length: n * H }, (_, i) => (rnd() < 0.5 ? rnd() * 256 : i * 3) & 255), raw = Buffer.alloc((n + 1) * H), at = (x, y) => (x < 0 || y < 0 ? 0 : px[y * n + x]);
+    for (let y = 0; y < H; y++) { const f = (y + first) % 5; raw[y * (n + 1)] = f; for (let x = 0; x < n; x++) {
+      const a = at(x - ch, y), b = at(x, y - 1), c = at(x - ch, y - 1), p = a + b - c, near = [a, b, c].reduce((m, v) => (Math.abs(p - v) < Math.abs(p - m) ? v : m));
+      raw[y * (n + 1) + 1 + x] = (at(x, y) - [0, a, b, (a + b) >> 1, near][f]) & 255;
+    } }
+    const ih = Buffer.alloc(13); ih.writeUInt32BE(W, 0); ih.writeUInt32BE(H, 4); ih[8] = 8; ih[9] = ct;
+    const got = await decodePNG(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+    const want = Uint8Array.from({ length: W * H * 4 }, (_, i) => { const o = (i >> 2) * ch, k = i & 3; return ct === 6 ? px[o + k] : ct === 2 ? (k < 3 ? px[o + k] : 255) : k < 3 ? px[o] : ct === 4 ? px[o + 1] : 255; });
+    assert.deepEqual([...got.rgba], [...want], `color ${ct}, ${W} x ${H}, first filter ${first}`);
+  }
+});
