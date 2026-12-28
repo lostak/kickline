@@ -60,11 +60,14 @@ test('no key hint is written outside controls.js: toasts and hints in the source
 });
 
 // Bradley, Dec 25 2026: "Check every page, popup and tip and make sure it is applicable to the context of the device."
+// Windows lists a file as "story\\ui.js", so the names in SAID never matched there
+const slashes = (f) => f.replaceAll('\\', '/');
 test('every string in the sources and the page: keys and the mouse are named only where a phone gets its own words', () => {
   const root = new URL('../', import.meta.url), bad = [];
   // what they hold is said for the phone by touchInput() or a touch: twin, checked above; ui.js's is a style sheet
   const SAID = new Set(['controls.js', 'tricks.js', 'tutorial.js', 'story/ui.js']);
-  for (const f of readdirSync(new URL('src/', root), { recursive: true })) {
+  for (const name of readdirSync(new URL('src/', root), { recursive: true })) {
+    const f = slashes(name);
     if (!f.endsWith('.js') || SAID.has(f)) continue;
     for (const l of literals(readFileSync(new URL('src/' + f, root), 'utf8'))) { const w = / /.test(l.text) && offPhone(l.text); if (w) bad.push(`${f}:${l.line} [${w}] ${l.text.slice(0, 100)}`); }
   }
@@ -73,7 +76,7 @@ test('every string in the sources and the page: keys and the mouse are named onl
     const said = line.replace(/ title="([^"]*)"/g, (m, t) => ` title="${titled(t, { touch: true })}"`).replace(/<button id="t\w+"[^>]*>\w+<kbd>\w<\/kbd>/g, '');   // (a tool's key is not drawn on a phone)
     const w = offPhone(said) || [...said.matchAll(/(?:title|placeholder|aria-label)="([^"]*)"/g)].map((m) => offPhone(m[1])).find(Boolean); if (w) bad.push(`index.html:${i + 1} [${w}]`);
   });
-  assert.deepEqual(bad, []);
+  assert.deepEqual(bad, []); assert.ok(SAID.has(slashes('story\\ui.js')) && SAID.has(slashes('story/ui.js')), 'the same file on Windows and Linux');
   for (const m of html.matchAll(/data-say="(\w+)"/g)) assert.ok(MESSAGES.includes(m[1]), `data-say="${m[1]}" has words`);
   assert.equal([...html.matchAll(/data-say="/g)].length, 5);
   assert.match(html, /body\.touch #tools kbd\{display:none\}/);
