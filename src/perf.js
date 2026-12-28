@@ -12,6 +12,7 @@ export const FIT = {
   WAIT: [60, 300],             // s before a step that failed is tried again (then every 300)
   GRACE: 1.5,                  // s after a start or a pause that count for nothing (things are still loading)
   START: { desk: 3.7e6, touch: 1.2e6 },   // pixels a device we know nothing about starts with
+  AGAIN: 35,                   // s until a device at a crawl is asked again whether less sharpness helps; twice as long after each no
   CRAWL: 250,                  // ms: frames longer than this, one after the other, are no longer hitches
   FLOOR: 330,                  // never fewer lines than this
   DAYS: 14,                    // how long the device remembers where it settled
@@ -64,7 +65,7 @@ export class Fit {
     const isLate = ms > beat * FIT.LATE, k = Math.min(0.25, 0.05 * Math.max(1, ms / beat));   // (by time: at 10 fps a frame says more)
     this.late += ((isLate ? 1 : 0) - this.late) * k;
     if (crawl) this.ema = this.ema < FIT.CRAWL ? ms : (this.ema + ms) / 2; else this.ema += (Math.min(ms, FIT.CRAWL) - this.ema) * k;      // (a dozen such frames is all there is to go by)
-    this.held = Math.max(0, this.held - dt);
+    this.held = Math.max(0, this.held - (crawl ? ms / 1000 : dt));      // (by the clock: at a frame every three seconds sixty counted ones are three minutes)
     if (this.trial > 0) {
       this.trial -= dt;
       if (this.late > FIT.FAIL) return this.back();
@@ -83,7 +84,11 @@ export class Fit {
       // 30 (a phone saving power) or the processor is the slow one; a poorer picture helps with neither.
       if (this.from != null && this.slowT > 2.5) {
         const to = this.from; this.from = null;
-        if (this.ema > this.fromMs * 0.92) { this.held = 60; this.futile++; return this.go(to); }
+        if (this.ema > this.fromMs * 0.92) {
+          // (at a crawl the verdict may be about a town still being built, not about the drawing: asked again sooner, then ever later. Such
+          // a device needs the help most: a frame that takes 5 s has its app closed by Android)
+          this.held = crawl ? Math.min(240, FIT.AGAIN * 2 ** this.futile) : 60; this.futile++; return this.go(to);
+        }
       }
     }
     if (this.easyT > 2) this.from = null;
@@ -104,8 +109,17 @@ export class Fit {
 // Battery: behind a menu the world holds still (only clouds drift, and other skaters if there are
 // any), so the scene is drawn at IDLE_FPS instead of the screen's 60-165 Hz.
 export const IDLE_FPS = 15;
-export function shouldDraw(now, lastDraw, idle, fps = IDLE_FPS) {
-  return !idle || now - lastDraw >= 1000 / fps - 1;          // 1 ms slack: 60 Hz gives exactly 15
+// busy: how long the last picture kept the device from its next one, ms (class Busy). Where that is long, the world behind a menu takes a
+// quarter of the time at most: the list you are reading scrolls, and Android doesn't close the app for a screen that waits seconds.
+export const SHARE = 4, HEAVY = 60, STILLEST = 20000;
+export function shouldDraw(now, lastDraw, idle, fps = IDLE_FPS, busy = 0) {
+  return !idle || now - lastDraw >= (busy > HEAVY ? Math.min(STILLEST, busy * SHARE) : 1000 / fps - 1);          // 1 ms slack: 60 Hz gives exactly 15
+}
+/** The longest wait between two calls since the last picture: what drawing it cost, also where the graphics chip is a frame or two behind. */
+export class Busy {
+  constructor() { this.ms = 0; }
+  tick(gap) { if (gap > this.ms) this.ms = gap; return this.ms; }
+  drawn() { this.ms = 0; }
 }
 
 // Battery: a frame-rate cap. Phones with 90-120 Hz screens otherwise draw every refresh, doubling the

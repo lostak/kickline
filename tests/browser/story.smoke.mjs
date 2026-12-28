@@ -45,8 +45,8 @@ async function open(view, url, errs, asked) {
   await p.goto(BASE + url); await start();
   return { c, p, start };
 }
-const until = async (p, f, a) => {
-  try { return await p.waitForFunction(f, a, { timeout: +process.env.WAIT || 60000 }); } catch (e) {
+const until = async (p, f, a, ms = 60000) => {
+  try { return await p.waitForFunction(f, a, { timeout: Math.max(ms, +process.env.WAIT || 0) }); } catch (e) {
     const S = await p.evaluate(() => { const S = __kickline.story; return JSON.stringify({ on: S.on, view: __kickline.g.view, fading: S.fading, count: S.count, card: S.card, cine: S.cine && [S.cine.i, S.cine.t], talk: S.talk && [S.talk.who, S.talk.i, S.talk.n], run: S.run && [S.run.m.id, S.run.i, S.run.t], modal: [...document.querySelectorAll('.modal:not(.hide)')].map((m) => m.id) }); });
     throw new Error('waited for ' + f + ' ' + S);
   }
@@ -223,7 +223,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   await p.evaluate(() => document.getElementById('stCineSkip').click()); await until(p, () => !document.getElementById('stResult').classList.contains('hide')); await shot('eight-end'); assert.match(await p.textContent('#stResBtns button'), /Chapter Nine/); await p.tap('#stResBtns button');
   // Chapter Nine: Pim's camera gets what you really skate, and the sheet on the lot shows it
   await until(p, () => !!__kickline.story.cine && __kickline.story.cine.i === 0 && __kickline.story.cine.t > 1 && !__kickline.story.fading); await shot('nine-opening'); await p.evaluate(() => document.getElementById('stCineSkip').click()); await settled(p);
-  await p.evaluate(() => { window.__draw = 1e9; const S = __kickline.story; S.start(S.log.find('hold-it-steady')); }); await until(p, () => !!__kickline.story.run.live && __kickline.story.run.t > 0.5);
+  await p.evaluate(() => { window.__draw = 1e9; const S = __kickline.story; S.start(S.log.find('hold-it-steady')); }); await until(p, () => !!__kickline.story.run.live && __kickline.story.run.t > 0.5, null, 180000);      // (every frame drawn from here: seconds each on GitHub's slowest machines)
   await p.evaluate(() => { const S = __kickline.story; window.__on = setInterval(() => { const q = S.run && S.run.rider(), s = S.d.s(); if (!q) return; s.pos.x = q.x - Math.sin(q.yaw) * 6; s.pos.z = q.z - Math.cos(q.yaw) * 6; s.pos.y = S.world.height(s.pos.x, s.pos.z); s.yaw = q.yaw; }, 40); }); await until(p, () => __kickline.story.reel.pics('dess').length >= 4);
   const got = await p.evaluate(() => { clearInterval(window.__on); window.__draw = 0; const P = __kickline.story.reel.pics('dess'), look = (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lo = 255, hi = 0, sum = 0; for (let i = 0; i < d.length; i += 4) { lo = Math.min(lo, d[i + 1]); hi = Math.max(hi, d[i + 1]); sum += d[i + 1]; } return [c.width, c.height, hi - lo, sum]; }, a = look(P[0]), b = look(P.at(-1)); return { a, moved: a[3] !== b[3] }; });
   assert.deepEqual(got.a.slice(0, 2), [192, 108]); assert.ok(got.a[2] > 90 && got.moved, 'real pictures of it ' + JSON.stringify(got)); await p.evaluate(() => __kickline.story.quit()); await settled(p);

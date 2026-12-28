@@ -47,6 +47,22 @@ export function realHalfWidth(t, region) {
 /** Are these stairs out in the open, on the land itself? Not down to a station, up to a footbridge, or inside a building: their handrails would stand in the street above or below */
 export const openStairs = (t) => (t.tunnel || 'no') === 'no' && (t.bridge || 'no') === 'no' && (t.indoor || 'no') === 'no' && t.location !== 'underground' && !(parseFloat(t.layer) || 0) && (!t.level || /^\s*0\s*$/.test(t.level));
 
+/** The longest stretch of a line that is clear of what blocked(p) says, looked at every quarter meter; [] where less than a meter is left */
+export function clearRun(pts, blocked) {
+  let best = [], most = 1, run = [], len = 0; const end = () => { if (len >= most) { best = run; most = len; } run = []; len = 0; };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(l / 0.25));
+    for (let k = i > 1 ? 1 : 0; k <= n; k++) {
+      const p = { x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n }; if (blocked(p)) { end(); continue; }
+      if (run.length) len += l / n; if (run.length > 1 && !run[run.length - 1].bend) run.pop(); run.push(k === n || !run.length ? { ...p, bend: true } : p);
+    }
+  }
+  end(); return best.map(({ x, z }) => ({ x, z }));
+}
+
+/** m: how wide a flight of stairs is */
+export const stairWidth = (t) => Math.min(8, parseFloat(t.width) || 2.4);
+
 // Which sides of a road have a sidewalk. OSM: sidewalk=both|left|right|no|separate (left/right
 // relative to the way's direction). Untagged roads get both, footways mapped apart (separate) too.
 export function sidewalkSides(t) {
@@ -160,7 +176,7 @@ function segDist(p, a, b) {
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
 export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [], region = null, back = null }) {
-  const features = [], rails = [], solids = [];
+  const features = [], rails = [], solids = [], stairs = [];
   const count = { nose: 0, bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
   const local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
@@ -445,11 +461,11 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   };
   for (const el of around) {
     const t = el.tags || {};
-    // Stairs: handrails down both sides.
+    // Stairs: handrails down both sides, treads between them (render.js buildStreetBits)
     if (t.highway === 'steps' && el.type === 'way') {
-      const pts = local(el);
-      if (!openStairs(t) || pts.length < 2 || pts.slice(1).some((p, i) => roadAt({ x: (p.x + pts[i].x) / 2, z: (p.z + pts[i].z) / 2 }, -1, -0.3) >= 0) || !pts.every(inside) || pts.some((p) => inPark(p.x, p.z))) continue;
-      const hw = Math.min(4, (parseFloat(t.width) || 2.4) / 2) + 0.1;
+      const pts = openStairs(t) ? clearRun(local(el), (p) => roadAt(p, -1, -1.6) >= 0) : [];      // (the map draws them from the middle of one street to the middle of the next)
+      if (pts.length < 2 || !pts.every(inside) || pts.some((p) => inPark(p.x, p.z))) continue;
+      const hw = stairWidth(t) / 2 + 0.1; stairs.push({ pts, width: hw * 2 });
       for (const side of [-1, 1]) {
         if (count.rail >= LIMITS.rail) break;
         const off = pts.map((p, i) => {
@@ -492,13 +508,13 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       count.bench++;
     }
   }
-  return { features, rails, solids, count, roads, cuts, gores, middles: slits.lines };
+  return { features, rails, solids, stairs, count, roads, cuts, gores, middles: slits.lines };
 }
 
 // Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
 // of the house, clear of the junction ramps. Returns per road [[s0, s1, side], ...] in arc length.
 const HOUSE = /^(house|detached|semidetached_house|terrace|bungalow|residential|garage|garages|yes)$/;
-export const DRIVEWAY_W = 3;
+export const DRIVEWAY_W = 3, FRONT_YARD = 2.5;      // m; the least between the sidewalk and a house with a drive
 export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true, ways = []) {
   const cuts = roads.map(() => []);
   const segs = [];
@@ -540,6 +556,8 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     // the house must face the street: its nearest wall within a front yard of it
     const wall = Math.min(...pts.map((p) => { const g = best.g, dx = g.b.x - g.a.x, dz = g.b.z - g.a.z; return Math.abs(-dz * (p.x - g.a.x) + dx * (p.z - g.a.z)) / (g.L || 1); }));
     if (wall > r.hw + SIDEWALK_W + 14 || best.u <= 0.02 || best.u >= 0.98) continue;
+    // a house that stands at the sidewalk (a row in Bordeaux, a brick front in Philadelphia) has nowhere to drive to, unless it is a garage
+    if (wall < r.hw + SIDEWALK_W + FRONT_YARD && !/^garages?$/.test(t.building)) continue;
     const s = best.g.s + best.g.L * best.u;
     const span = [s - DRIVEWAY_W / 2, s + DRIVEWAY_W / 2, best.side];
     const clash = (q) => Math.min(q[1], span[1]) - Math.max(q[0], span[0]) > -4;      // keep 4 m apart

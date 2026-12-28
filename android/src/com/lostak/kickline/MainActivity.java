@@ -305,8 +305,8 @@ public class MainActivity extends Activity {
     // every 10 s: view, spot, tutorial step, frames drawn since the last report, GL context state.
     void runSelfTest() {
         new Handler(Looper.getMainLooper()).postDelayed(() -> web.evaluateJavascript(
-            "(function(){if(window.__klTest)return;window.__klTest=1;var k=window.__kickline,frames=0,t0=Date.now();"
-            + "(function f(){frames++;requestAnimationFrame(f)})();"
+            "(function(){if(window.__klTest)return;window.__klTest=1;var k=window.__kickline,frames=0,longest=0,lastF=performance.now(),t0=Date.now();"
+            + "(function f(){var n=performance.now();frames++;longest=Math.max(longest,Math.round(n-lastF));lastF=n;requestAnimationFrame(f)})();"
             + "var key=function(c,down){window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code:c,key:c,bubbles:true}))};"
             + "var tut=document.getElementById('wTut');if(tut&&tut.offsetParent){tut.click()}"
             // story mode (spot "story"): skip the opening, talk to Pim, take the first mission, then skate it
@@ -325,7 +325,7 @@ public class MainActivity extends Activity {
             + "story:(function(S){return S&&S.on?S.cine?'opening':S.run?S.run.m.id:S.talk?'talk':'roam':null})(k&&k.story),"
             + "land:k&&k.scene&&k.scene.hills?k.scene.hills.geometry.instanceCount:0,"
             + "nat:window.__klInsets||null,hudTop:(function(e){return e&&e.offsetParent?Math.round(e.getBoundingClientRect().top):null})(document.querySelector('#hud .tl')),"
-            + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null}));frames=0};"
+            + "speed:k&&k.s?Math.round(Math.hypot(k.s.vel?k.s.vel.x:0,k.s.vel?k.s.vel.z:0)*3.6):null,longest:longest,pr:k&&k.scene&&k.scene.rung?k.scene.rung.pr:null}));frames=longest=0};"
             // after the ride: the sheets you read, one every 15 s, each measured (KLREAD) and then photographed by emulator-check.sh
             + "var read=function(btn,id,to){document.querySelectorAll('.modal').forEach(function(m){m.classList.add('hide')});document.getElementById(btn).click();"
             + "var g=document.querySelector('#'+id+' .glass'),B=g.getBoundingClientRect(),top=g.scrollTop,cut=[],n=0;"
@@ -334,6 +334,12 @@ public class MainActivity extends Activity {
             + "if(to){var h=[].filter.call(g.querySelectorAll('h3'),function(e){return e.textContent==to})[0];if(h)g.scrollTop+=h.getBoundingClientRect().top-B.top-20}"
             + "setTimeout(function(){console.log('KLREAD '+JSON.stringify({id:id,at:to||'top',texts:n,top:top,side:g.scrollWidth-g.clientWidth,cut:cut}))},3000)};"
             + "setTimeout(function(){read('tMoves','moves')},150000);setTimeout(function(){read('tMoves','moves','Stance')},165000);setTimeout(function(){read('tHelp','help')},180000);"
+            // the desert, begun on Low: Medium is chosen in Settings while you ride. How many graphics programs that made between two frames, and the longest
+            // wait (KLGFX): all at once it stood still for seconds (Bradley, Dec 27 2026: "changing the settings ... freezes the whole site")
+            + "if(k&&k.level&&k.level.spot&&k.level.spot.id=='dryfork')setTimeout(function(){var P=WebGL2RenderingContext.prototype,L=P.linkProgram,n=0,most=0,all=0,slow=0,fr=0,t=performance.now(),b=t,on=1;"
+            + "P.linkProgram=function(p){n++;all++;most=Math.max(most,n);return L.call(this,p)};(function f(){var w=performance.now();slow=Math.max(slow,w-t);t=w;n=0;fr++;if(on)requestAnimationFrame(f)})();"
+            + "var q=document.getElementById('sQuality'),was=k.scene.renderer.shadowMap.enabled;q.value='medium';q.dispatchEvent(new Event('input',{bubbles:true}));var held=!!k.scene.swap;"
+            + "var i=setInterval(function(){if(k.scene.swap)return;clearInterval(i);on=0;P.linkProgram=L;console.log('KLGFX '+JSON.stringify({was:was,held:held,now:k.scene.renderer.shadowMap.enabled,all:all,most:most,frames:fr,longest:Math.round(slow),ms:Math.round(performance.now()-b),lost:k.scene.renderer.getContext().isContextLost()}))},500)},130000);"
             + "rep();setInterval(rep,10000)})()", null), 4000);
     }
 

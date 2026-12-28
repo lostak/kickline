@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { shopKind, signName, shopsFromTiles, giveShops, madeUp, stockOf, STOCK, SHOPS, OWN, BLANK } from '../src/shops.js';
+import { CITY_SIGNS } from '../src/citynames.js';
 import { planWalls, buildingLook, signRows, stockRow, SHEET, SIGNS, ROW, SHOP_BAY, SHOP_H, FLAG, opening, TRANSOM, unsunk, clearFloor, SUNK } from '../src/facade.js';
 import { dressStreets } from '../src/dressing.js';
 import { makeFrame } from '../src/geo.js';
@@ -114,7 +115,7 @@ test('where the map knows the shops, no made-up name stands among them', () => {
 
 test('a front the map draws in pieces still has one doorstep and one line of signs', () => {
   const b = { id: 51, h: 13, kind: 'shop', pts: [{ x: 0, z: 8 }, { x: 7, z: 8.02 }, { x: 13, z: 8 }, { x: 24, z: 8 }, { x: 24, z: 20 }, { x: 0, z: 20 }] };
-  const p = planWalls(b, buildingLook(b), { street: toStreet, lift: (m) => m.x * 0.1 }), S = p.quads.filter((q) => q.row === ROW.shop); assert.ok(S.length > 1);
+  const p = planWalls(b, buildingLook(b), { street: toStreet, lift: (m) => 0.96 + m.x * 0.02 }), S = p.quads.filter((q) => q.row === ROW.shop); assert.ok(S.length > 1);
   assert.equal(new Set(S.map((q) => q.y0.toFixed(6))).size, 1); assert.ok(Math.abs(S[0].y0 - 1.2) < 0.02, `${S[0].y0}`);
 });
 
@@ -159,7 +160,7 @@ test('only the names that show are painted: none of the game\'s own where the ma
     const few = Array.from({ length: SHOPS.KNOWN - 1 }, (_, i) => `Few ${i}`), many = Array.from({ length: 12 }, (_, i) => `Real ${i}`), now = () => Promise.resolve();
     await useSigns(many, now); assert.deepEqual(said, many); assert.deepEqual(SIGN_GRID.value.toArray(), SHEET.slice(0, 2)); const real = SIGN_SHEET.value; let gone = 0; real.addEventListener('dispose', () => gone++);
     const [C, R, cw, ch] = SHEET, line = (slot) => real.image.data[((R - 1 - Math.floor(slot / C)) * ch + 5) * C * cw + (slot % C) * cw + 5]; assert.equal(line(0), 0); assert.equal(line(OWN + 3), 9);
-    said = []; ownSigns(); assert.deepEqual(said, SIGNS); assert.deepEqual(SIGN_GRID.value.toArray(), OWN_SHEET); assert.equal(gone, 1, 'the other sheet is let go'); const own = SIGN_SHEET.value;
+    said = []; ownSigns(); assert.deepEqual(said, [...SIGNS, ...CITY_SIGNS]); assert.deepEqual(SIGN_GRID.value.toArray(), OWN_SHEET); assert.equal(gone, 1, 'the other sheet is let go'); const own = SIGN_SHEET.value;
     said = []; await useSigns(few, now); assert.deepEqual(said, [...SIGNS, ...few], 'a map with hardly any shops keeps the game\'s own beside them');
     // nobody waits: blank boards at once, the names later, and never those of a place you have left
     const waits = [], slow = () => new Promise((r) => waits.push(r)), first = useSigns(many, slow), blank = SIGN_SHEET.value; assert.equal(blank.image.width, 1); assert.equal(blank.image.data[0], 0); assert.equal(SIGN_STOCK.value.image.data[OWN], stockOf(many[0]));

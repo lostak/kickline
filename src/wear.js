@@ -69,9 +69,9 @@ export function paintWear(x) {
   box('patch', (w, h) => patch(w, h, 202)); box('patch2', (w, h) => patch(w, h, 188));
   // a crack goes on its way, wandering, with short ones off it; the tar over it is a hand's width
   const crack = (w, h, forks) => {
-    const line = (P, wide) => { for (const [k, v, a] of [[2, 140, 0.35], [1, 88, 0.85]]) { x.beginPath(); for (const p of P) x.lineTo(...p); x.strokeStyle = g(v, a); x.lineWidth = wide * k; x.stroke(); } }, P = []; x.lineCap = x.lineJoin = 'round';
-    for (let a = 14, b = h / 2, t = 0; a < w - 14; a += 5 + R() * 8) { t = t * 0.75 + (R() - 0.5) * 9 - (b - h / 2) * 0.05; b += t; P.push([a, b]); } line(P, 4);
-    for (let k = 0; k < forks; k++) { let [a, b] = P[Math.floor(P.length * (0.15 + 0.7 * (k + R() * 0.6) / forks))]; const s2 = k & 1 ? 1 : -1, F = [[a, b]]; while (F.length < 9 && b > 14 && b < h - 14) { a += 3 + R() * 7; b += s2 * (2 + R() * 7); F.push([a, b]); } line(F, 2.6); }
+    const line = (P, wide) => { for (const [k, v, a] of [[2, 168, 0.35], [1, 124, 0.85]]) { x.beginPath(); for (const p of P) x.lineTo(...p); x.strokeStyle = g(v, a); x.lineWidth = wide * k; x.stroke(); } }, P = []; x.lineCap = x.lineJoin = 'round';
+    for (let a = 14, b = h / 2, t = 0; a < w - 14; a += 5 + R() * 8) { t = t * 0.75 + (R() - 0.5) * 9 - (b - h / 2) * 0.05; b += t; P.push([a, b]); } line(P, 3.4);
+    for (let k = 0; k < forks; k++) { let [a, b] = P[Math.floor(P.length * (0.15 + 0.7 * (k + R() * 0.6) / forks))]; const s2 = k & 1 ? 1 : -1, F = [[a, b]]; while (F.length < 9 && b > 14 && b < h - 14) { a += 3 + R() * 7; b += s2 * (2 + R() * 7); F.push([a, b]); } line(F, 2.2); }
   };
   box('crack', (w, h) => crack(w, h, 4)); box('crack2', (w, h) => crack(w, h, 1));
   box('skid', (w, h) => { for (const y of [0.17, 0.83]) for (let i = 0; i < 190; i++) { const u = i / 190, k = Math.min(1, u * 1.3) * Math.min(1, (1 - u) * 9) * 0.3 * (0.7 + 0.3 * R()); x.fillStyle = `rgba(20,20,24,${k.toFixed(3)})`; for (const d of [-6, 1, 8]) x.fillRect(10 + u * (w - 26), h * y + d - 3 + Math.sin(u * 3) * 3, 3.2, 5); } });

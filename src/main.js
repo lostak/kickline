@@ -7,7 +7,7 @@ import { HILL } from './hill.js';
 import { Dynamo } from './dynamo.js';
 import { cleanMix, markOf, mixNow, mixOf, pictureOf, sameWorld, tier } from './graphics.js';
 import { GraphicsPanel } from './graphicspanel.js';
-import { Fit, rungs, startRung, sameRung, shouldDraw, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
+import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
@@ -577,14 +577,14 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, poly: lv.poly, streets: lv.streets, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, poly: lv.poly, streets: lv.streets, stairs: lv.stairs, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, nameplates: { ...lv.nameplates, after: lv.signs.length }, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
     await new Promise((r) => setTimeout(r, 30));
-    useSigns(lv.signs, afterwards(firstFrame));      // the real shops' names, painted a few at a time once you are in
+    useSigns(lv.signs, afterwards(firstFrame), lv.nameplates.names);      // the real shops' names, painted a few at a time once you are in
     scene.setLevel(level);
     await new Promise((r) => setTimeout(r));         // (building the park and its shaders are two waits, not one long one)
     if (ctrl.signal.aborted) return;
@@ -666,7 +666,7 @@ async function openMade(town, mode) {
     const key = 'city:' + town.id, { world, spot, frame, lat, lon, ...geo } = lv; prog.visit(key);
     const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
     say('Pouring concrete…', 70); await turn();
-    let drawn; useSigns(lv.signs, afterwards(new Promise((r) => { drawn = r; }))); level = next; scene.setLevel(level); say(town.last || 'Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen)
+    let drawn; useSigns(lv.signs, afterwards(new Promise((r) => { drawn = r; })), lv.nameplates.names); level = next; scene.setLevel(level); say(town.last || 'Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen)
     await scene.prepare(); if (off()) return;
     startSpot(level.spot, mode); g.onDrawn = drawn;
     crew.arrived({ key, name: town.name, lat: 0, lon: 0, spot: town.id }, mode); sw.check(6000);
@@ -1500,6 +1500,7 @@ const gfx = new GraphicsPanel($('gfx'), {
   waits: () => !!scene.builtWith && !sameWorld(scene.builtWith, mixNow(settings)), canApply: () => !!opened && !(story && story.on) && !(maker && maker.on) && g.mode !== 'daily',
   apply: () => { closeAll(); reopen(); }, fps: () => (g.view === 'play' ? rate.fps : 0),
 });
+scene.onSwap = (on) => $('sMaking').classList.toggle('hide', !on);
 /** The same place once more, built with the graphics you have now, and you where you were */
 async function reopen() {
   if (!opened || !s) return; const at = { x: s.pos.x, y: s.pos.y, z: s.pos.z, yaw: s.yaw }, key = level.key; await opened.again();
@@ -2004,7 +2005,7 @@ resize();
 
 const DT = 1 / 120;
 const stepClock = new FixedClock(DT);
-let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false;
+let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false; const busy = new Busy();
 const cap = new FrameCap(), autoCap = new AutoCap();
 const rate = { ms: 0, fps: 0 };         // how fast it has been going while you skate, for the settings
 let autoFps = 0, strained = false;
@@ -2088,19 +2089,20 @@ function frame(now) {
     raceTick(); tagTick(); keepTick(); bingoTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
-    const idle = modal && alone;
+    const idle = modal && alone && !scene.swap;                                 // (another picture is being made ready: a few programs a frame)
     const auto = settings.fpsCap === 'auto';
     const capFps = auto ? autoFps : Number(settings.fpsCap) || 0;
-    if (idle ? shouldDraw(now, lastDraw, true) : cap.ok(now, capFps)) {
+    busy.tick(raw);
+    if (idle ? shouldDraw(now, lastDraw, true, undefined, busy.ms) : cap.ok(now, capFps)) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
-      const measured = steady && !modal && !document.hidden;
+      const measured = steady && !modal && !document.hidden && !scene.swap;
       if (measured) { const ms = Math.min(500, now - lastDraw); rate.ms = rate.ms ? rate.ms * 0.96 + ms * 0.04 : ms; rate.fps = 1000 / rate.ms; }
       if (!measured) fit.rest();
       else if (settings.autoRes !== false && !scene.picture.fixed) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
       if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
       else autoCap.light(raw);
-      tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal;
+      tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal; busy.drawn();
       if (story && story.on) story.shoot(scene.renderer.domElement);
       if (clipper && clipper.on && g.replay) clipper.frame(g.replay.t, g.replay.end);
       if (g.onDrawn && g.view === 'play') { const f = g.onDrawn; g.onDrawn = null; setTimeout(f, 0); }

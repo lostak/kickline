@@ -123,8 +123,9 @@ export class Post {
     u.strength.value = this.bloom ? k.strength : 0;
     u.sat.value = this.grade ? k.sat : 1; u.vig.value = this.grade ? 0.22 : 0;
   }
-  // build the passes' own shaders ahead of the first frame
-  warm() { for (const m of [this.bright, this.blur, this.ray, this.comp]) { this.quad.material = m; this.r.setRenderTarget(m === this.comp ? null : this.a1); this.r.compile(this.qs, this.qc); } }
+  // the passes' own shaders, one at a time (swap.js), or all ahead of the first frame
+  makers() { return [this.bright, this.blur, this.ray, this.comp].map((m) => () => { const R = this.r, was = R.getRenderTarget(); this.quad.material = m; R.setRenderTarget(m === this.comp ? null : this.a1); try { R.compile(this.qs, this.qc); } finally { R.setRenderTarget(was); } return m; }); }
+  warm() { for (const f of this.makers()) f(); }
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.qc); }
   render(scene, camera) {
     const r = this.r;

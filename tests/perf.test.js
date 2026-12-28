@@ -114,3 +114,16 @@ test('it starts where this device settled last time; a new one starts within its
 test('the beat: 60 on fast screens, the screen itself at 50 Hz, never 30', () => {
   assert.equal(beatOf(8.3), 16.7); assert.equal(beatOf(20), 20); assert.equal(beatOf(33.3), 21); assert.equal(beatOf(undefined), 16.7);
 });
+
+test('a town still being built is no verdict: a device at a crawl is asked again, by the clock, and then keeps what helps', () => {
+  // as measured on GitHub's emulator, Dec 27 2026: the drawing takes 0.5 s and 2.5 s more for the pixels of the full picture; for the first 45 s
+  // the town being built takes ever more of each frame. Less sharpness was tried at 24 s, seemed no help, and the full picture stayed for three minutes
+  const L = rungs({ w: 412, h: 915, dpr: 2.6, steady: true }), f = new Fit(L, 0), full = costOf(L[0]); let t = 0, sharp = 0;
+  while (t < 180) { const ms = 500 + 2500 * costOf(f.rung) / full + (t < 45 ? 1000 + t * 120 : 0); f.sample(ms); t += ms / 1000; if (t > 90 && f.at === 0) sharp += ms / 1000; }
+  assert.equal(f.futile, 1, 'it is fooled once'); assert.equal(sharp, 0, `${sharp} s at the full picture after the first minute and a half`);
+  assert.ok(costOf(f.rung) < full * 0.4, `still at rung ${f.at} of ${L.length}`);
+});
+test('where less sharpness never helps it is asked ever more seldom, and the picture is the full one most of the time', () => {
+  const f = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1); let t = 0, sharp = 0; for (; t < 900; t += 2.5) { f.sample(2500); if (f.at === 1) sharp += 2.5; }
+  assert.ok(sharp / t > 0.75, `${(sharp / t).toFixed(2)} of the time`); assert.ok(f.futile >= 3 && f.futile <= 7, `asked ${f.futile} times in 15 minutes`);
+});

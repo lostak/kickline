@@ -109,7 +109,7 @@ export const UNDER_ROAD = 0.1, ROAD_BEND = 0.03;
 // is this within `pad` m of the edge of a road?
 export const alongRoads = (roads = [], pad = 5) => makeBlocker({ segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad }))) });
 export function roadbed(roads = [], base = null) {
-  const seg = (pad) => roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad })));
+  const seg = (pad) => roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + (r.bare ? Math.min(0, pad) : pad) })));      // (bare: stairs, without sidewalks)
   const on = makeBlocker({ segs: seg(-0.3) }), by = makeBlocker({ segs: seg(5) }), under = makeBlocker({ segs: seg(1.5) });
   const any = (x0, z0, T) => by(x0 + T / 2, z0 + T / 2) || by(x0 + 0.5, z0 + 0.5) || by(x0 + T - 0.5, z0 + 0.5) || by(x0 + 0.5, z0 + T - 0.5) || by(x0 + T - 0.5, z0 + T - 0.5);
   // the triangle size a tile needs: `res`, halved until no edge or diagonal under a street or its sidewalks is further than ROAD_BEND from the land at its middle (the bank beside them, streetgrade.js, may bend as it likes)

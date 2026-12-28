@@ -8,6 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { skyFog } from './skyfog.js';
 import { LAMPS } from './nightlight.js';
 import { BLANK, SHOPS, madeUp, stockOf } from './shops.js';
+import { CITY_SIGNS } from './citynames.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 import { glassOdds, MASONRY } from './skyline.js';
 
@@ -25,6 +26,9 @@ const PALETTES = {
 export const LOBBY_H = 5.2;                               // the ground floor of a tall building: a glass hall as high as a floor and a half
 export const BAY = 3.2, SHOP_H = 4.2, SHOP_BAY = 5.2;
 export const LOFT = 2.1, TRANSOM = 4.9;                  // m: no storey is lower; a shop with a ceiling this high has small windows over its sign, not a blank wall
+// A row of shops on a steep street steps down with it. m: a front with less than `flat` between its ends has one doorstep, a step holds the shops
+// within `in` of each other, one buried deeper than `deep` (no room for it under the roof) is walled up
+export const STEP = { flat: 0.7, in: 0.6, deep: 0.9, tall: 0.75 };
 export const HEAD = 0.45;                                 // wall kept clear of windows under the roof line
 const CORNER = Math.cos((25 * Math.PI) / 180);            // walls that turn less than this read as one front
 
@@ -122,7 +126,7 @@ function lookOf(b, climate) {
   const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 248) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
   // An old front of dressed stone or plaster, as in the towns of Europe: a grooved ground floor, moldings, heads over the windows (stonefronts.js)
   const grand = !white && style === 'mid' && h >= 7.5 && h < 34 && kind !== 'garage' && (mat === MAT.stone || mat === MAT.stucco) && pick(b.id, 240) < (builtIn(climate).fronts || 0);
-  const old = grand ? { base: !shopfront && pick(b.id, 241) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 243) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 244) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 242) < 0.7, both: pick(b.id, 245) < 0.4 } : null;
+  const old = grand ? { base: !shopfront && pick(b.id, 241) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 243) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 244) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 242) < 0.7, both: pick(b.id, 245) < 0.4, gables: pick(b.id, 252) < 0.4 ? (pick(b.id, 253) < 0.5 ? 'point' : 'turns') : null } : null;
   // An apartment house of before the war, as in New York: brick, on a ground floor of pale limestone, with a molding of the same over it
   const prewar = !white && style === 'mid' && mat === MAT.brick && h >= 11 && h < 45 && /^(apartments|yes|shop)$/.test(kind) && pick(b.id, 240) < (builtIn(climate).prewar || 0);
   const front = grand ? old : prewar ? { base: shopfront ? null : { mat: MAT.stone, cut: pick(b.id, 241) < 0.5 ? CUT.grooved : CUT.fine, col: new THREE.Color(LIME[Math.floor(pick(b.id, 244) * LIME.length)]) }, trim: LIME[1], heads: pick(b.id, 242) < 0.55, both: false } : null;
@@ -264,13 +268,41 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
     const door = doorOf && doorOf.ch === ch ? bays >> 1 : look.row === ROW.industrial && !shop ? gatesOf(b.id || 0, chains.indexOf(ch), bays, ch.some((e) => e.street && !e.blank)) : 255;
     const back = backOf === ch[0], exit = back ? exitAt : 255, rear = back ? FLAG.back : 0;
     let at = 0, up_ = 0, wide = 0; const row = shop && !b.shops ? madeUp((b.id || 0) * 8 + chains.indexOf(ch), sbays, SIGNS) : (named && named.get(ch)) || null;
-    // one doorstep for the whole front, however many corners the map gives it
+    // one doorstep for the whole front, however many corners the map gives it; on a steep street, steps
     if (lift && shop) { for (const e of ch) if (e.street) { up_ += e.l * lift({ x: (e.a.x + e.c.x) / 2, z: (e.a.z + e.c.z) / 2 }, e); wide += e.l; } up_ = wide ? up_ / wide : 0; }
+    const least = SHOP_H + (split ? 0.3 : -0.4), steps = lift && shop && wide ? stepsOf(ch, sbay, sbays, lift, roof - ground - least) : null;
     for (const e of ch) {
-      const put = (y0, y1, zero, row, by, fl, nb, nf, flags, dr = 255) => quads.push({ a: e.a, c: e.c, y0, y1, u0: at / by, u1: (at + e.l) / by, v0: (y0 - zero) / fl, v1: (y1 - zero) / fl, nx: e.nx, nz: e.nz, row, bay: by, floor: fl, bays: Math.min(254, nb), floors: Math.min(255, nf), flags, door: dr, ...(e.paint ? { paint: true } : null) });
+      const on = (s) => (s < 1e-6 ? e.a : s > e.l - 1e-6 ? e.c : { x: e.a.x + e.tx * s, z: e.a.z + e.tz * s });
+      const put = (y0, y1, zero, row, by, fl, nb, nf, flags, dr = 255, s0 = 0, s1 = e.l) => quads.push({ a: on(s0), c: on(s1), y0, y1, u0: (at + s0) / by, u1: (at + s1) / by, v0: (y0 - zero) / fl, v1: (y1 - zero) / fl, nx: e.nx, nz: e.nz, row, bay: by, floor: fl, bays: Math.min(254, nb), floors: Math.min(255, nf), flags, door: dr, ...(e.paint ? { paint: true } : null) });
       const no = narrow || e.blank ? FLAG.blank : 0, front = shop && e.street && !no && (trade || !!row);
+      if (front && steps) {
+        // each step: plain wall down to the street, its shops, and over them the floors all the steps share, from the first one clear of
+        // the shop. What is left between is glass over the sign, as shops on a hill have it
+        const list = [], z = ground + SHOP_H, hh = opening(look.row, bay, up.floor).hh;
+        for (let i = Math.floor(at / sbay + 1e-6), j; i < sbays && i * sbay < at + e.l - 0.01; i = j) {
+          j = i + 1; while (j < sbays && steps[j] === steps[i] && j * sbay < at + e.l - 0.01) j++;
+          const s0 = Math.max(0, i * sbay - at), s1 = Math.min(e.l, j * sbay - at);
+          if (steps[i] === null) { list.push({ y: top, none: true }); put(ground - foot, top, ground, look.row, bay, SHOP_H, bays, 1, FLAG.blank, 255, s0, s1); continue; }
+          const g0 = ground + steps[i], k = split ? Math.max(0, Math.ceil((steps[i] + 0.12 - up.floor / 2 + hh) / up.floor)) : 0, over = split && k < up.n, y = over ? Math.max(g0 + SHOP_H, z + k * up.floor) : top, tall = over ? y - g0 - SHOP_H >= STEP.tall : true;
+          const high = !tall ? SHOP_H : over ? y - g0 : Math.max(SHOP_H, roof - g0 - HEAD), y1 = tall ? y : g0 + SHOP_H, f0 = steps[i] ? 0 : foot;
+          if (!f0) put(ground - foot, g0, ground, look.row, bay, SHOP_H, bays, 1, FLAG.blank, 255, s0, s1);
+          for (let q = i; q < j; q++) { const p0 = Math.max(0, q * sbay - at), p1 = Math.min(e.l, (q + 1) * sbay - at); quads.push({ a: on(p0), c: on(p1), y0: g0 - f0, y1, u0: (at + p0) / sbay, u1: (at + p1) / sbay, v0: -f0 / high, v1: (y1 - g0) / high, nx: e.nx, nz: e.nz, row: ROW.shop, bay: sbay, floor: high, bays: Math.min(254, sbays), floors: 1, flags: FLAG.ground, door: row && row[q] ? row[q].slot : b.shops ? BLANK : 255 }); }
+          if (y > y1) put(y1, y, z, look.row, bay, up.floor, bays, up.n, FLAG.blank, 255, s0, s1);
+          list.push({ y, s0, s1 });
+        }
+        units.push({ e, at, bay: sbay, bays: sbays, shops: row || [], y: ground + Math.max(0, ...steps.filter((v) => v !== null)), ys: steps.map((v) => (v === null ? null : ground + v)) });
+        if (split) {
+          const all = list.filter((q) => !q.none).reduce((m, q) => Math.max(m, q.y), -Infinity);
+          for (const q of list) if (!q.none && q.y < all - 1e-6) {               // (a window the next step cuts is not built)
+            const w0 = Math.ceil((at + q.s0) / bay - 1e-6) * bay - at, w1 = Math.floor((at + q.s1) / bay + 1e-6) * bay - at, y1 = Math.min(all, top), bare = (s0, s1) => { if (s1 - s0 > 0.01) put(q.y, y1, z, look.row, bay, up.floor, bays, up.n, FLAG.blank, 255, s0, s1); };
+            if (w1 - w0 < bay - 0.01) bare(q.s0, q.s1); else { bare(q.s0, Math.max(q.s0, w0)); put(q.y, y1, z, look.row, bay, up.floor, bays, up.n, no, 255, Math.max(0, w0), Math.min(e.l, w1)); bare(Math.min(q.s1, w1), q.s1); }
+          }
+          const run = list.filter((q) => !q.none); if (all < top - 1e-6 && run.length) for (const q of run.length === list.length ? [{ s0: 0, s1: e.l }] : run) put(all, top, z, look.row, bay, up.floor, bays, up.n, no, 255, q.s0, q.s1);
+        }
+        at += e.l; continue;
+      }
       if (front) {
-        const g0 = up_ > 0.4 && roof - ground - up_ > SHOP_H + (split ? 0.3 : -0.4) ? ground + up_ : ground, two = split && roof - g0 > SHOP_H + HEAD + LOFT, y1 = two ? g0 + SHOP_H : top;      // (two: there is room for a floor over this shop, as high as the street is here)
+        const g0 = up_ > 0.4 && roof - ground - up_ > least ? ground + up_ : ground, two = split && roof - g0 > SHOP_H + HEAD + LOFT, y1 = two ? g0 + SHOP_H : top;      // (two: there is room for a floor over this shop, as high as the street is here)
         if (g0 > ground) put(ground - foot, g0, ground, look.row, bay, SHOP_H, bays, 1, FLAG.blank);
         const f0 = g0 > ground ? 0 : foot, high = two ? SHOP_H : Math.max(SHOP_H, roof - g0 - HEAD);
         // a wall quad a bay: `door` says which name (a shop's own door is drawn by the shader)
@@ -306,6 +338,25 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   }
   return { ring, edges: E, quads, units, floors: up.n, floor: up.floor, base };
 }
+
+// The doorsteps of a row of shops on a steep street: how far over the lowest corner each bay of the front has its floor (null: no room for a shop
+// there), or null where one doorstep will do. most: the highest there can be one
+function stepsOf(ch, bay, bays, lift, most) {
+  const land = []; let k = 0, at = 0;
+  for (let i = 0; i < bays; i++) {
+    const s = (i + 0.5) * bay; while (k < ch.length - 1 && s > at + ch[k].l) at += ch[k++].l;
+    const e = ch[k], t = Math.min(e.l, s - at); land.push(lift({ x: e.a.x + e.tx * t, z: e.a.z + e.tz * t }, e));
+  }
+  if (Math.max(...land) - Math.min(...land) < STEP.flat) return null;
+  const out = [];
+  for (let i = 0, j; i < bays; i = j) {
+    let lo = land[i], hi = land[i], sum = land[i]; j = i + 1; while (j < bays && Math.max(hi, land[j]) - Math.min(lo, land[j]) <= STEP.in) { lo = Math.min(lo, land[j]); hi = Math.max(hi, land[j]); sum += land[j++]; }
+    const mean = sum / (j - i), up = Math.min(mean, most); for (let q = i; q < j; q++) out.push(mean - up > STEP.deep || most < 0 ? null : up > 0.1 ? Math.round(up * 1000) / 1000 : 0);
+  }
+  return out;
+}
+/** The height of the floor of shop i in a row (null: there is none) */
+export const shopFloor = (u, i) => (u.ys ? u.ys[i] : u.y);
 
 // How far over its lowest corner a house on a slope has its ground floor: level with the sidewalk before its front wall,
 // or the lower windows and the door would be under the street. Never so far that less than STOREY is left standing over it.
@@ -527,43 +578,46 @@ export const SIGNS = ['CORNER DELI', 'PRESS FLIP CAFE', 'TAILOR & SON', 'NINE LI
   'ART GALLERY', 'GOLDEN CRUST BAKERY', 'FURNITURE', 'MIDTOWN BODEGA', 'JEWELER', 'SECOND ACT VINTAGE', 'CURB DECKS'];
 const SIGN_FACES = ['900 46px "Arial Black", Impact, sans-serif', '700 46px Georgia, serif', '700 44px "Trebuchet MS", sans-serif', 'italic 700 48px Georgia, serif', '600 42px "Courier New", monospace'];
 const NONE = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat); NONE.needsUpdate = true;       // boards with nothing on them yet
-export const SIGN_SHEET = { value: NONE }, OWN_SHEET = [4, 16], SIGN_GRID = { value: new THREE.Vector2(...OWN_SHEET) };       // the sheet every wall reads, and how many names across and down
+export const SIGN_SHEET = { value: NONE }, OWN_SHEET = [4, 20], SIGN_GRID = { value: new THREE.Vector2(...OWN_SHEET) };       // the sheet every wall reads, and how many names across and down
 let signTex = null;
 // what each name on the sheet sells (shops.js STOCK), a texel a name: 256 of them, since a wall has a byte for its name
 export const SIGN_STOCK = { value: null };
 export const stockRow = (names, stock = []) => { const px = new Uint8Array(256); [...SIGNS, ...names].forEach((n, i) => { px[i] = i < SIGNS.length ? stockOf(n) : stock[i - SIGNS.length] ?? stockOf(n); }); return px; };
 function setStock(names) { const t = SIGN_STOCK.value || (SIGN_STOCK.value = new THREE.DataTexture(new Uint8Array(256), 256, 1, THREE.RedFormat)); t.image.data.set(stockRow(names, names.stock)); t.needsUpdate = true; }
 const signData = (px, w, h) => { const t = new THREE.DataTexture(px, w, h, THREE.RedFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
-// names -> the sheet's pixels, a row of names a step (each yield is a place to let a frame through). null: an empty place
-export function* signRows(names, cols, rows, cw = 512, ch = 64) {
+// names -> the sheet's pixels, a row of names a step (each yield is a place to let a frame through). null: an empty place; plain: from
+// there on they are the names of streets (streetsigns.js), all in one plain face
+const STREET_FACE = '700 46px "Arial Narrow", "Roboto Condensed", Arial, Roboto, sans-serif';
+export function* signRows(names, cols, rows, cw = 512, ch = 64, plain = Infinity) {
   const W = cols * cw, H = rows * ch, px = new Uint8Array(W * H), c = document.createElement('canvas'); c.width = W; c.height = ch;
   const x = c.getContext('2d', { willReadFrequently: true }); x.textAlign = 'center'; x.textBaseline = 'middle';
   for (let r = 0; r * cols < names.length; r++) {
     if (!names.slice(r * cols, (r + 1) * cols).some(Boolean)) continue;
     x.fillStyle = '#000'; x.fillRect(0, 0, W, ch); x.fillStyle = '#fff';
-    for (let i = 0; i < cols && r * cols + i < names.length; i++) { const k = r * cols + i; if (!names[k]) continue; x.font = SIGN_FACES[(k * 3) % SIGN_FACES.length].replace(/\d+px/, (v) => Math.round(parseInt(v, 10) * ch / 64) + 'px'); x.fillText(names[k], (i + 0.5) * cw, ch * 0.53, cw * 0.918); }
+    for (let i = 0; i < cols && r * cols + i < names.length; i++) { const k = r * cols + i; if (!names[k]) continue; x.font = (k >= plain ? STREET_FACE : SIGN_FACES[(k * 3) % SIGN_FACES.length]).replace(/\d+px/, (v) => Math.round(parseInt(v, 10) * ch / 64) + 'px'); x.fillText(names[k], (i + 0.5) * cw, ch * 0.53, cw * 0.918); }
     const d = x.getImageData(0, 0, W, ch); if (d && d.data) for (let j = 0, q = 0, from = d.data; j < ch; j++) for (let o = (H - 1 - r * ch - j) * W, end = o + W; o < end; o++, q += 4) px[o] = from[q];
     yield r;
   }
   return px;
 }
+const ownRows = () => signRows([...SIGNS, ...CITY_SIGNS], ...OWN_SHEET, 512, 64, SIGNS.length);
 export function signTexture(px = null) {
   if (signTex) return signTex;
-  for (let r, g = signRows(SIGNS, ...OWN_SHEET); !px; ) { r = g.next(); if (r.done) px = r.value; }
+  for (let r, g = ownRows(); !px; ) { r = g.next(); if (r.done) px = r.value; }
   return (signTex = signData(px, OWN_SHEET[0] * 512, OWN_SHEET[1] * 64));
 }
 // A map's own shop names (shops.js giveShops), after the game's: the sheet for that map. The boards are blank until it is
 // painted (the windows know at once what they sell); `later` says when the next row may be, from the first one on, so that
-// nobody waits for names: main.js paints them once you are in. No names: the game's own sheet.
+// nobody waits for names: main.js paints them once you are in. No names: the game's own sheet. streets: those of the streets, after the shops'.
 export const SHEET = [5, 42, 400, 48];          // names across and down, and the pixels of each
-export async function useSigns(names, later = () => new Promise((ok) => setTimeout(ok, 0))) {
-  const own = !(names && names.length); if (own && signTex) return ownSigns();
-  hangSigns(NONE, OWN_SHEET, names || []); const mine = hung;
+export async function useSigns(names, later = () => new Promise((ok) => setTimeout(ok, 0)), streets = []) {
+  const own = !(names && names.length) && !streets.length; names = names || []; if (own && signTex) return ownSigns();
+  hangSigns(NONE, OWN_SHEET, names); const mine = hung, all = own ? [] : [...(names.length >= SHOPS.KNOWN ? SIGNS.map(() => null) : SIGNS), ...names, ...streets], sheet = [SHEET[0], Math.max(SHEET[1], Math.ceil(all.length / SHEET[0])), SHEET[2], SHEET[3]];
   // (where the map knows its shops, giveShops leaves none of the game's own on a front: nobody waits for those)
-  const g = own ? signRows(SIGNS, ...OWN_SHEET) : signRows([...(names.length >= SHOPS.KNOWN ? SIGNS.map(() => null) : SIGNS), ...names], ...SHEET); let r;
+  const g = own ? ownRows() : signRows(all, ...sheet, SIGNS.length + names.length); let r;
   for (;;) { await later(); if (mine !== hung) return; r = g.next(); if (r.done) break; }      // (another place has opened)
   if (own) { signTexture(r.value); return ownSigns(); }
-  hangSigns(signData(r.value, SHEET[0] * SHEET[2], SHEET[1] * SHEET[3]), SHEET, names);
+  hangSigns(signData(r.value, sheet[0] * sheet[2], sheet[1] * sheet[3]), sheet, names);
 }
 let hung = 0;
 function hangSigns(next, grid, names) { const old = SIGN_SHEET.value; hung++; setStock(names); SIGN_SHEET.value = next; SIGN_GRID.value.set(grid[0], grid[1]); if (old !== next && old !== signTex && old !== NONE) old.dispose(); }

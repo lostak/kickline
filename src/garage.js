@@ -326,7 +326,14 @@ export class Garage {
     this.renderStations(); this.renderPanel();   // lay the HUD out first: the camera frames the space it leaves
     this.resize();
     this.go(station, true);
+    if (this.warm === undefined) this.warmUp();
     if (!this.running) { this.running = true; this.last = performance.now(); requestAnimationFrame(this.frame); }
+  }
+  // The first time: the room's programs are built beside the page (KHR_parallel_shader_compile), and it fades in when they are there. The lists and
+  // buttons work meanwhile; drawn at once, everything stood still until the last one was done
+  warmUp(maxMs = 4000) {
+    this.warm = false; this.canvas.style.opacity = 0; const up = () => { if (this.warm) return; this.warm = true; this.canvas.style.transition = 'opacity .25s'; this.canvas.style.opacity = 1; };
+    try { this.renderer.compileAsync(this.scene, this.camera).then(up, up); } catch { up(); } setTimeout(up, maxMs);
   }
   isOpen() { return !this.root.classList.contains('hide'); }
 
@@ -860,7 +867,7 @@ export class Garage {
     if (document.hidden) return;
     const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;   // rAF time can trail the open() stamp: never step backwards
     this.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.warm) this.renderer.render(this.scene, this.camera); else this.scene.updateMatrixWorld(), this.camera.updateMatrixWorld();      // (a tap finds things by where they are)
   };
   update(dt) {
     const C = this.cam;

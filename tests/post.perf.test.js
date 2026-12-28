@@ -87,7 +87,7 @@ test('a scene drawn smaller goes up to the canvas in the last pass; without the 
 
 test('the scene follows what the device can hold: pixels drawn, canvas, edge samples, glow', async () => {
   const { Scene3D } = await import('../src/render.js');
-  let pr = 2; const got = {}, sc = { prCap: 2, canvasAA: false, settings: { quality: 'high' }, renderer: { getPixelRatio: () => pr, setPixelRatio: (v) => { pr = v; } }, fitPost: Scene3D.prototype.fitPost,
+  let pr = 2; const got = {}, sc = { prCap: 2, canvasAA: false, settings: { quality: 'high' }, renderer: { getPixelRatio: () => pr, setPixelRatio: (v) => { pr = v; } }, fitPost: Scene3D.prototype.fitPost, tunePost: Scene3D.prototype.tunePost, wantsPost: Scene3D.prototype.wantsPost,
     post: { setSamples: (n, small) => Object.assign(got, { n, small }), use: (o) => Object.assign(got, o), dispose() {} } };
   const set = (r) => Scene3D.prototype.setRung.call(sc, r), drawn = () => +(pr * got.scale).toFixed(3);
   set(null); assert.deepEqual([pr, drawn(), got.n, got.small, got.bloom], [2, 2, 4, false, true]);

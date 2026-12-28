@@ -91,4 +91,17 @@ good = len(R) >= 3 and all(r['texts'] > 40 and not r['cut'] and r['side'] <= 1 a
 sys.exit(0 if good else 1)
 PY
 fi
+# other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
+if [ "$NAME" = desert ]; then
+  for i in $(seq 1 70); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGFX {.*}' > /tmp/gfx.txt; [ -s /tmp/gfx.txt ] && break; sleep 3; done
+  sleep 6; timeout 20 adb exec-out screencap -p > "$S/$NAME-medium.png" || true
+  cat /tmp/gfx.txt
+  python3 - /tmp/gfx.txt <<'PY' || { echo "FAIL: changing the graphics while playing"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and not d['was'] and d['held'] and d['now'] and not d['lost'] and d['all'] > 12 and d['most'] <= 12 else 1)
+PY
+  [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
+fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

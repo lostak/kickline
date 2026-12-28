@@ -68,7 +68,8 @@ import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
-import { drawBay } from './bayview.js';
+import { drawBay, stepTreads } from './bayview.js';
+const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
 import { drawDesert } from './desertview.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
@@ -108,11 +109,13 @@ import { inCurb } from './streets.js';
 import { netMesh } from './netting.js';
 import { SKIN_GLSL, skinTexture } from './leafskin.js';
 import { bladesOf, drawBlades, meshOf, newBlades } from './blades.js';
+import { drawStreetSigns, plaqueHeight } from './streetsigns.js';
+import { OWN } from './shops.js';
 import { bladeGeometry, bladeMaterial } from './bladeview.js';
-import { belts, headsOf, trimOf } from './stonefronts.js';
+import { belts, gables, headsOf, trimOf } from './stonefronts.js';
 import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
 import { PADS } from './region.js';
-import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, acShape } from './trim.js';
+import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, nearest, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
 import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
@@ -128,6 +131,8 @@ import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
+import { Swap, sameKind } from './swap.js';
+import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -698,7 +703,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = 'attribute vec3 gutter;\nvarying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGut = gutter;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
-    sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n' + (stone ? roadGLSL(pave) : '')).replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'varying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n' + CURB_GLSL + '\n' + EDGE_GLSL + '\n' + (stone ? roadGLSL(pave) : '')).replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 p = vWp.xz; float lat = abs(vRd.x); vec3 c;
         ${stone ? 'float kind = floor(vGut.x * 0.01 + 0.0005), hw = vGut.x - kind * 100.0; if (kind > 0.5) c = kRoadway(kind, vRd, p); else {' : '{'}
           float m = kN(p * 3.1) * 0.45 + kN(p * 0.7) * 0.35 + kN(p * 0.11) * 0.2;
@@ -707,7 +712,7 @@ function asphaltMaterial(mat, stone = false, pave = null) {
           float track = smoothstep(0.6, 0.0, abs(lat - 1.6)) * 0.05; c -= track;
           float pch = smoothstep(0.62, 0.7, kN(p * 0.05 + 11.0)); c = mix(c, c * 0.78, pch);
         }
-        if ((vRd.x < 0.0 ? vGut.y : vGut.z) > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y);
+        float side = vRd.x < 0.0 ? vGut.y : vGut.z; if (side > 0.0) c = kGutter(c, p, ${stone ? 'hw' : 'vGut.x'} - lat, vRd.y); else if (kIsBare(side)) c = kBareEdge(c, p, ${stone ? 'hw' : 'vGut.x'} - lat);
         diffuseColor.rgb = c; }`);
   };
   return mat;
@@ -963,24 +968,51 @@ export class Scene3D {
 
   // how light the picture is at this hour, and how much brighter or darker you want it
   expose(k) { this.light = k; this.renderer.toneMappingExposure = k * (this.picture ? this.picture.bright : 1); }
-  applySettings(st) {
+  // What nearly every graphics program depends on: a shadow map, the sky in it, the last pass, plainer fronts. this.pic: as it is drawn now.
+  // (noShadows, noEnv, prMax: the Android app's checks of what a graphics card can take)
+  kindFor(st, P) { return { shadows: P.shadows && !st.noShadows, env: P.reflect && !st.noEnv, post: this.wantsPost(st, P), lite: tier(st, 'houses') === 'low' }; }
+  wantsPost(st, P) { return P.pass || !this.canvasAA || (!!st.mix && P.samples !== 4); }
+  dress(k) {
+    this.renderer.shadowMap.enabled = this.sun.castShadow = k.shadows; FACADE_LITE.value = k.lite; if (!this.sky) return;
+    this.scene.environment = k.env && this.envRT ? this.envRT.texture : null; this.hemi.visible = this.rim.visible = k.env;
+  }
+  // Whatever can be changed at once is. Another kind of picture is made ready beside this one while you skate (swap.js). fresh: the place is new
+  applySettings(st, fresh = false) {
     const light = this.heldMood || st.cityMood; if (this.byHand && light && this.mood !== light) { this.settings = st; this.setMood(light); }
-    const P = pictureOf(st, window.devicePixelRatio || 1); this.picture = P; FACADE_LITE.value = tier(st, 'houses') === 'low';
-    const pr = Math.min(P.cap, st.prMax || 9);
-    const shadows = P.shadows && !st.noShadows, envOff = !P.reflect || !!st.noEnv;   // noShadows/noEnv/prMax: Android app GPU checks
-    this.prCap = pr;
-    this.renderer.shadowMap.enabled = shadows;
-    this.paintShade();
-    if (this.sky && envOff !== !this.scene.environment) this.bakeEnvironment();
-    this.fitPost(); this.expose(this.light || 1.05);
-    this.sun.castShadow = shadows;
-    if (this.sky && this.realPlace !== undefined) this.updateSky(true);
+    const P = pictureOf(st, window.devicePixelRatio || 1), to = this.kindFor(st, P); this.picture = P; this.settings = st; this.prCap = Math.min(P.cap, st.prMax || 9);
     const ms = P.shadowMap;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
-    this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    if (!this.pic || fresh || !this.L || this.opening) this.wear(to, true);
+    else if (!(this.swap && sameKind(this.swap.to, to))) { this.dropSwap(); if (!sameKind(this.pic, to)) this.startSwap(to); }
+    this.paintShade(); this.fitPost(); this.expose(this.light || 1.05);
+    if (this.sky && this.realPlace !== undefined) this.updateSky(true);
     this.camera.fov = st.fov; this.camera.updateProjectionMatrix();
-    this.settings = st; this.softEdges();
+    this.softEdges();
     if (this.gateGroup) this.gateGroup.visible = st.beacons;
+  }
+  startSwap(to) {
+    let post = this.post; if (to.post && !post) { try { post = new Post(this.renderer); this.tunePost(post); } catch (e) { post = null; } }
+    const as = (f) => { this.dress(to); try { f(); } finally { this.dress(this.pic); } }, mine = to.post && post;
+    this.swap = new Swap(this.renderer, { as, scene: this.scene, camera: this.camera, target: mine ? post.main : null, sun: to.shadows && !this.pic.shadows ? this.sun : null, more: mine && post !== this.post ? post.makers() : [] });
+    this.swap.to = to; this.swap.post = mine && post !== this.post ? post : null; if (this.onSwap) this.onSwap(true);
+  }
+  dropSwap() {
+    const S = this.swap; if (!S) return; this.swap = null; if (S.post) S.post.dispose(); if (!this.pic.shadows && this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } if (this.onSwap) this.onSwap(false);
+  }
+  // once a frame, before it is drawn
+  tendSwap() {
+    const S = this.swap; if (S.to.env && !(this.envRT && this.envGood) && S.sky !== 'done') {        // the picture of the sky it reflects, first: its largest program on the side too, then all of it in a frame of its own
+      try { if (!S.sky) { S.sky = this.skyProgram(); return; } if (!S.sky.isReady()) return; this.paintEnvironment(); } catch (e) { /* (then without) */ } S.sky = 'done'; return;
+    }
+    if (!S.step()) return; const post = S.post; S.post = null; this.dropSwap();
+    if (post) { this.post = post; } this.wear(S.to); this.paintShade(); this.fitPost(); this.expose(this.light || 1.05); this.softEdges();
+  }
+  // from now on the picture is of this kind. all: look at every program again, whatever has changed
+  wear(k, all = false) {
+    const was = this.pic; if (this.swap) this.dropSwap(); this.pic = k; const bake = this.sky && k.env !== !!this.scene.environment; this.dress(k); if (bake) this.envDue = true;      // (if it has been painted since the sky last changed, it is as good as new)
+   
+    if (k.shadows && !(was && was.shadows) && this.shadowCache) this.shadowCache.invalidate();
+    if (all || !sameKind(was, k)) this.scene.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.needsUpdate = true; });
   }
 
   resize(w, h) {
@@ -1002,7 +1034,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.signsLate = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.sky.material.uniforms.uCloudsAt.value.z = 0;
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -1034,7 +1066,7 @@ export class Scene3D {
     } else {
       this.blocks = level.blocks || cityBlocks(level.world); this.crowned = [];
       this.ao = this.cityAO(level.world);
-      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null;
+      this.townLit = !!level.town; this.townWays = level.town ? level.town.roads : null; this.townOpen = level.town ? level.town.open : null; this.townNames = level.town ? level.town.nameplates : null;
       this.buildGround();
       this.buildCity();
       if (level.town) this.buildTown(level.town);
@@ -1047,7 +1079,7 @@ export class Scene3D {
     if (level.geo || level.town) lampAll(this.L);
     // real places get the real sun (sun.js) for where and when you are, unless Settings says always day
     this.realPlace = level.geo && Number.isFinite(level.lat) && Number.isFinite(level.lon) ? { lat: level.lat, lon: level.lon, rot: level.geo.rot || 0 } : null;
-    this.applySettings(this.settings);
+    this.applySettings(this.settings, true);
     this.opening = false;
   }
 
@@ -1226,7 +1258,7 @@ export class Scene3D {
   // Asking only marks it due: the bake itself runs in the next render(), so the start-up mood, the
   // settings and the real sky of a park link (all before the first frame) cost one bake, not three,
   // and none at all while the game is still starting (the scene isn't drawn until you skate).
-  bakeEnvironment() { this.envDue = true; }
+  bakeEnvironment() { this.envDue = true; this.envGood = false; }
   // Compile the level's shaders before its first frame. With KHR_parallel_shader_compile (most phone
   // browsers) the driver compiles them on its own threads while the loading screen stays live, instead
   // of the first frame stalling on ~25 programs one after another. Capped, so a slow driver never holds
@@ -1261,26 +1293,34 @@ export class Scene3D {
   bakeEnvironmentNow() {
     this.envBakes = (this.envBakes || 0) + 1;
     if (this.hemiBase) this.hemi.intensity = this.hemiBase; softHue(this.sky.material.uniforms.mid.value, this.rim.color);
-    const bare = !!this.settings && (!pictureOf(this.settings).reflect || !!this.settings.noEnv); if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
+    const bare = !!this.pic && !this.pic.env; if (!bare && this.bareLight) this.probe.sh.zero(); this.bareLight = bare; this.hemi.visible = this.rim.visible = !bare; if (bare) { this.scene.environment = null; this.skyLight(); return; }
     try {
-      if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
-      const es = new THREE.Scene();
-      const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
-      es.add(sky);
-      // a dim ground half, so reflections below the horizon aren't sky-blue
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: { day: 0x6f6a60, golden: 0x6a5140 }[this.mood] ?? 0x2a2230 }));
-      ground.position.y = -40; es.add(ground);
-      const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = cloud > 1 ? cloud : 0; su.stars.value = 0;
-      const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
-      su.cloud.value = cloud; su.stars.value = stars;
-      ground.geometry.dispose(); ground.material.dispose();
-      if (this.envRT) this.envRT.dispose();
-      this.envRT = rt;
-      this.scene.environment = rt.texture;
+      if (!(this.envRT && this.envGood)) this.paintEnvironment();
+      this.scene.environment = this.envRT.texture;
       this.nineDue = true;
       this.scene.environmentIntensity = this.mood === 'day' ? 0.2 : 0.26;
       if (this.hemiBase) this.hemi.intensity = this.hemiBase * ENV_HEMI;
     } catch (e) { this.scene.environment = null; }
+  }
+  // the sky's own program for that picture, started beside the game
+  skyProgram() {
+    const R = this.renderer, was = R.getRenderTarget(), t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }), es = new THREE.Scene(); es.add(new THREE.Mesh(this.sky.geometry, this.sky.material)); R.setRenderTarget(t);
+    try { R.compile(es, this.camera); return R.properties.get(this.sky.material).currentProgram; } finally { R.setRenderTarget(was); t.dispose(); }
+  }
+  paintEnvironment() {
+    if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    const es = new THREE.Scene();
+    const sky = new THREE.Mesh(this.sky.geometry, this.sky.material);
+    es.add(sky);
+    // a dim ground half, so reflections below the horizon aren't sky-blue
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: { day: 0x6f6a60, golden: 0x6a5140 }[this.mood] ?? 0x2a2230 }));
+    ground.position.y = -40; es.add(ground);
+    const su = this.sky.material.uniforms, cloud = su.cloud.value, stars = su.stars.value; su.cloud.value = cloud > 1 ? cloud : 0; su.stars.value = 0;
+    const rt = this.pmrem.fromScene(es, 0.03, 1, 2000);
+    su.cloud.value = cloud; su.stars.value = stars;
+    ground.geometry.dispose(); ground.material.dispose();
+    if (this.envRT) this.envRT.dispose();
+    this.envRT = rt; this.envGood = true;
   }
 
   // The sharp photo arrived after the quick one (place.js loadImageryQuick): same extent and uv, so only
@@ -1361,7 +1401,7 @@ export class Scene3D {
     const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
-    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed(geo.roads, w.base);
+    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed((geo.roads || []).concat((!geo.steps && geo.stairs || []).map((f) => ({ pts: f.pts, hw: f.width / 2, bare: true }))), w.base);
     // (a concrete river is drawn along its own shape, washmesh.js, and the land cut off along the top of it)
     const pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl'), washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
     // how finely each tile is cut, and why (null: none there, the skirt covers beyond the edge)
@@ -1459,7 +1499,7 @@ export class Scene3D {
     this.buildSurround(S);
     if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths, this.paveKind); this.parkTrees(S.paths); }
     lampAll(this.L);
-    this.applySettings(this.settings);
+    this.applySettings(this.settings, true);
   }
 
   // The real land round a real place (hills.js), as high as the ground at the rim
@@ -1570,9 +1610,10 @@ export class Scene3D {
   buildBuildings(geo) {
     if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads);
+    const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
     const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
     for (const b of geo.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
@@ -1592,6 +1633,7 @@ export class Scene3D {
       let slope = look.pitched && !up ? pitchedRoof(ring, roof, 0.32, stair >= 0 ? ring.map((_, i) => i === stair) : alone && (ring.length === 4 || ring.length === 6) ? ring.map((p, i) => wall(p, ring[(i + 1) % ring.length])) : null) : null; const para = slope || steep || b.ridden ? 0 : parapetOf(b, { ...look, pitched: false });
       const gy = floorOf(b, look, ring, roof - y0, street, w.base), up0 = gy - y0, land = w.base && !b.far ? (x, z) => w.base(x, z) : null;
       const plan = planWalls(b, look, { ground: gy, foot: 1 + up0, roof, para, blank: alone, street: b.far ? null : street, lift: w.base && !b.far ? (m, e) => Math.max(0, w.base(m.x + e.nx * 1.2, m.z + e.nz * 1.2) - y0) : null, level: w.base && !b.far ? (x, z) => w.base(x, z) - gy : null });
+      if (plans.has(b)) plans.set(b, plan);
       const bows = up ? [] : orielsOf(plan, look, b, { climate: geo.climate, roof, eave: slope ? ORIEL.under : 0, steep, ground: land }); b.oriels = bows.length ? bows : null;
       const parts = up || bows.length ? [] : sectionsOf(plan, look, b, { climate: geo.climate, roof, para, flat: !slope && !steep, ground: land }); b.sections = parts.length ? parts : null;
       if (parts.length) { const ink = inkOf(look, b.id, geo.climate); pushPlan(W, sectionWalls(parts), { ...look, ...ink, cut: CUT.fine * (ink.mat === MAT.stone) }, b.id); sectionTrim(T, parts, ink, roof); }
@@ -1601,7 +1643,7 @@ export class Scene3D {
       pushPlan(W, unsunk(low.length || bare.length ? plan.quads.filter((q) => !q.white && !q.paint) : plan.quads, land), look, b.id);
       if (low.length) { pushPlan(W, unsunk(low, land), { ...look, ...foot }, b.id); if (look.white) whiteBand(T, plan, look, gy); }
       if (b.mural) { pushPlan(W, bare, { ...look, cut: 0, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
-      if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); }      // (before its cornice: they are nearer, and there is a limit)
+      if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); gables(T, look, heads, trimOf(look, b.id)); }      // (before its cornice: they are nearer, and there is a limit)
       const steps = slope && stair >= 0 ? slope.gables.find((g) => Math.hypot(g.a.x - ring[stair].x, g.a.z - ring[stair].z) < 0.01) : null; if (steps) { drawBack(slope.tris, steps); pushPlan(W, stepWalls(steps, b.id).map((q) => ({ ...q, row: look.row })), look, b.id); stepTrim(T, steps, [look.col.r, look.col.g, look.col.b], b.id); }
       if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: steps ? (p, q) => (p === steps.a && q === steps.c) || (alone && wall(p, q)) : alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
@@ -1649,7 +1691,9 @@ export class Scene3D {
     if (late.length) this.roofsDue = { at: 0, list: late, tiles: new Map(), far: new Map(), reach: geo.climate === 'city' ? LIFE.city : LIFE.reach };
     const walls = wallMesh(W, facadeMaterial());
     if (walls) { walls.name = 'walls'; walls.castShadow = walls.receiveShadow = true; this.L.add(walls); }
-    if (this.signs.length) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; this.L.add(m); } }
+    // the names of the streets, with the small signs: no draw of their own. (not over a shop's sign that is there already)
+    const S = geo.nameplates; this.streetSigns = !(S && S.boards.length) ? 0 : drawStreetSigns(signs.signArms, S, OWN + (S.after || 0), (x, z) => w.height(x, z, true), (q) => (plans.get(q.house) ? plaqueHeight(plans.get(q.house), q) : null), (q, y) => q.wall && this.signs.some((v) => v.nx * q.nx + v.nz * q.nz > 0.7 && Math.hypot(v.x - q.x, v.z - q.z) < q.w / 2 + 0.3 && v.y1 > y - 0.3 && v.y0 < y + 0.3));
+    if (this.signs.length || this.streetSigns) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; if (this.signs.length) this.L.add(m); else this.signsLate = m; } }      // (a town without shops: one more kind of program, made once you are in: hearths)
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
@@ -1705,12 +1749,11 @@ export class Scene3D {
   // (a material of their own: one shared by repeated and plain meshes is looked up again at every switch)
   buildHung(hung, gear) {
     const mat = trimMaterial();
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), low = this.settings && tier(this.settings, 'houses') === 'low';
-    const near = (a) => (a.length > 0 ? a.slice().sort((c, d) => c.x * c.x + c.z * c.z - d.x * d.x - d.z * d.z) : a);
-    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
-      const all = near(list).slice(0, max); if (!all.length) continue;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), wide = new THREE.Vector3(), low = this.settings && tier(this.settings, 'houses') === 'low';
+    for (const [name, list, shape, max, shade] of [['escapes', hung.escapes, escapeShape, low ? 60 : 140, true], ['balconies', hung.balconies, balconyShape, low ? 100 : 260, true], ['runs', hung.runs, runShape, low ? 260 : 700, true], ['windowUnits', hung.ac, acShape, low ? 150 : 400, false]]) {
+      const all = nearest(list, max); if (!all.length) continue;
       const M = new THREE.InstancedMesh(trimGeometry(shape()), mat, all.length); M.name = name;
-      all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), one)));
+      all.forEach((o, i) => M.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q.setFromAxisAngle(up, o.yaw), o.w ? wide.set(o.w, 1, 1) : one)));
       M.castShadow = shade; M.receiveShadow = true; this.L.add(M);
     }
     const water = gear.filter((o) => o.kind === 'tank'); gear = gear.filter((o) => o.kind !== 'tank');
@@ -2225,13 +2268,14 @@ export class Scene3D {
   buildTraffic(geo) {
     this.signalTick = null;
     const T = geo.traffic;
-    if (!T || !(T.signals.length + T.signs.length)) return;
+    const own = geo.nameplates && geo.buildings && geo.buildings.length ? geo.nameplates.posts.filter((q) => q.own) : [];
+    if (!T || !(T.signals.length + T.signs.length + own.length)) return;
     const w = this.world;
-    const metal = new THREE.MeshStandardMaterial({ color: 0x5d6166, metalness: 0.55, roughness: 0.5 });
-    const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.map((q) => ({ ...q, h: 2.5 })));
+    const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f93, metalness: 0.3, roughness: 0.55 });      // (galvanized)
+    const posts = T.signals.map((q) => ({ ...q, h: 6 })).concat(T.signs.concat(own).map((q) => ({ ...q, h: q.top || 2.5 })));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     const P = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.08, 1, 8, 1, true).translate(0, 0.5, 0), metal, posts.length);
-    posts.forEach((p, i) => { m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true) - 0.05, p.z), q.identity(), new THREE.Vector3(1, p.h + 0.05, 1)); P.setMatrixAt(i, m); });
+    posts.forEach((p, i) => { m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true) - 0.05, p.z), q.identity(), new THREE.Vector3(p.h > 3 ? 1 : 0.55, p.h + 0.05, p.h > 3 ? 1 : 0.55)); P.setMatrixAt(i, m); });
     P.computeBoundingSphere(); P.castShadow = true; this.L.add(P);
     if (T.signals.length) {
       const N = T.signals.length;
@@ -2268,14 +2312,6 @@ export class Scene3D {
       };
       this.signalTick(Date.now());
       this.signalLens = lens; lens.userData.live = true;
-    }
-    if (T.signs.length) {
-      const plate = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8), new THREE.MeshStandardMaterial({ color: 0xb3121a, roughness: 0.5 }), T.signs.length);
-      T.signs.forEach((s, i) => {
-        q.setFromAxisAngle(up, Math.atan2(s.fx, s.fz));
-        m.compose(new THREE.Vector3(s.x + s.fx * 0.07, w.height(s.x, s.z, true) + 2.2, s.z + s.fz * 0.07), q, one); plate.setMatrixAt(i, m);
-      });
-      plate.computeBoundingSphere(); plate.castShadow = true; this.L.add(plate);
     }
   }
 
@@ -2338,20 +2374,20 @@ export class Scene3D {
     const js = geo.junctions || junctions(roads);
     const inJunction = junctionClear(js, roads);
     const round = cornersOf(geo, roads, js, w.size), kinds = roads.map((r) => laidAs(r.tags, geo.pave)), stone = kinds.some(Boolean), under = yields(roads, kinds), lines = roads.map((rd, ri) => cutLine(densify(rd.pts, 2.5), under[ri])), covers = coversOf(roads, kinds, lines);
+    const others = onOthers(roads);
     for (const [ri, rd] of roads.entries()) {
       const { pts: line, skip } = lines[ri], kind = kinds[ri], cover = covers[ri], lift = ROAD_LIFT - (skip || cover ? YIELD.lower : 0), gutter = round.gutters.get(ri) || rd.gutter;
       if (line.length < 2 || line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const nrm = sideways(line), clear = tidyEnds(line, inJunction);
+      const nrm = sideways(line), clear = tidyEnds(line, inJunction), curbed = kind || (rd.back && rd.back.lined) || (gutter && (gutter.left.length || gutter.right.length));      // (a curb on one side only: the other half of a wide street lies there)
       // five vertices across (every ~2 m) so the asphalt follows the slope like the ground does
       const base = pos.length / 3, ACROSS = [-1, -0.5, 0, 0.5, 1], C = ACROSS.length;
       let along = 0;
       line.forEach((p, i) => {
         if (i) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
-        const gl = gutter ? inCurb(gutter.left, along) : -99, gr = gutter ? inCurb(gutter.right, along) : -99;
+        const meets = curbed || inJunction(p.x, p.z), bare = (sd) => meets || others(ri, p.x + nrm[i][0] * rd.hw * sd, p.z + nrm[i][1] * rd.hw * sd) ? NONE : BARE, gl = curbed ? curbAt(inCurb(gutter && gutter.left, along)) : bare(-1), gr = curbed ? curbAt(inCurb(gutter && gutter.right, along)) : bare(1);      // (no curb: roadedge.js)
         for (const sd of ACROSS) {
-          gut.push(rd.hw + 100 * kind, gl, gr);
-          const o = (rd.back ? rd.hw + BACK.strip : rd.hw) * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
-          pos.push(x, yb(x, z) + lift, z); uv.push(o, along);
+          const half = rd.back ? rd.hw + BACK.strip : rd.hw, o = half * sd, x = p.x + nrm[i][0] * o, z = p.z + nrm[i][1] * o;
+          pos.push(x, yb(x, z) + lift, z); uv.push(o, along); gut.push(half + 100 * kind, gl, gr);
         }
       });
       const corner = (k) => [pos[k * 3], pos[k * 3 + 2], pos[k * 3 + 1], uv[k * 2], uv[k * 2 + 1], gut[k * 3], gut[k * 3 + 1], gut[k * 3 + 2]];
@@ -2681,8 +2717,8 @@ export class Scene3D {
 
   // Street curbs, ledges, walls and benches: one mesh that follows the real ground.
   buildStreetBits(geo) {
-    if (!geo.streets || !geo.streets.length) return;
-    const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
+    if (!(geo.streets && geo.streets.length) && !(geo.stairs && geo.stairs.length)) return;
+    const w = this.world, set = () => ({ pos: [], col: [], conc: [], walk: [] }), flat = set(), tall = set(), climb = set(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
     const shade = { sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
     let cc = 0, lie = null;
     const tri = (a, b, c, cl) => { to.pos.push(...a, ...b, ...c); for (const p of [a, b, c]) { to.col.push(...cl); to.conc.push(cc); if (lie) to.walk.push((p[0] - lie.x) * lie.nx + (p[2] - lie.z) * lie.nz, (p[0] - lie.x) * lie.dx + (p[2] - lie.z) * lie.dz + lie.s, lie.lawn ? 2 : 1); else to.walk.push(0, 0, 0); } };
@@ -2704,6 +2740,14 @@ export class Scene3D {
         tri(bot[i], bot[j], top[j], dark); tri(bot[i], top[j], top[i], dark);
       }
     }
+    // stairs the map has out in the open: their treads, down the slope between the handrails (a made town's: bayview.js)
+    for (const f of (!geo.steps && geo.stairs) || []) for (const { x, z, y, d, yaw } of stepTreads(f.pts, (x, z) => w.natural(x, z))) {
+      const sx = Math.sin(yaw), cx = Math.cos(yaw), P = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([i, j]) => [x + (cx * i * f.width + sx * j * d) / 2, z + (cx * j * d - sx * i * f.width) / 2]), land = P.map((p) => w.natural(p[0], p[1]));
+      // level, as high as the land at its highest corner, or the grass would show through. Where the land hardly falls it is a path, and lies on it
+      const level = Math.max(y, ...land) + 0.015, up = P.map((p, i) => [p[0], d > STAIR_PATH ? land[i] + 0.05 : level, p[1]]), low = up.map((p) => [p[0], p[1] - 0.45, p[2]]), cl = shade.step, dark = cl.map((v) => v * 0.8);
+      to = climb; cc = 0; lie = null; tri(up[0], up[1], up[2], cl); tri(up[0], up[2], up[3], cl); const back = land[0] + land[3] > land[1] + land[2] ? 3 : 1;      // (the face toward the next step up is buried in it)
+      for (let i = 0; i < 4; i++) { if (i === back) continue; const j = (i + 1) % 4; tri(low[i], low[j], up[j], dark); tri(low[i], up[j], up[i], dark); }
+    }
     // the blocks beyond the edge: sidewalks along their streets (outskirts.js; what lies inside: buildOuterGround)
     for (const { x0, x1, z0, z1 } of geo.out && geo.out.pads ? outerWalks(geo.out, geo.roads) : []) { to = flat; cc = 1; const y = ROAD_LIFT + 0.07, [a, b, c, d] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]; tri(a, b, c, shade.sidewalk); tri(a, c, d, shade.sidewalk); }
     // round the corners: flush with the street
@@ -2716,13 +2760,13 @@ export class Scene3D {
       }
     }
     const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
-    for (const q of [flat, tall]) {
+    for (const q of [flat, tall, climb]) {
       if (!q.pos.length) continue; const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(q.col, 3));
       g.setAttribute('conc', new THREE.Float32BufferAttribute(q.conc, 1)); g.setAttribute('walk', new THREE.Float32BufferAttribute(q.walk, 3));
       g.computeVertexNormals();
-      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
+      const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; this.L.add(m);
     }
   }
 
@@ -2826,7 +2870,7 @@ export class Scene3D {
     const blocks = this.blocks || cityBlocks(w);
     this.cityMat = null;
     const all = [...blocks.near, ...blocks.ring], R = rooftops(all); all.push(...ridden(w));
-    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
+    this.buildBuildings({ buildings: all, crowns: R.crowns, peaks: R.peaks, slopes: R.slopes, tips: R.tips, climate: 'city', imagery: null, roads: this.townWays, open: this.townOpen, nameplates: this.townNames, tanks: true, paints: rampArt(w.spots.filter((q) => !WOOD_KINDS.has(q.kind)).flatMap((q) => q.features)) });
     if (R.masts.length) {
       const M = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.45, 1, 6), new THREE.MeshStandardMaterial({ color: 0x8b9299, roughness: 0.5 }), R.masts.length);
       R.masts.forEach(([x, y, z, h], i) => M.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + h / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))));
@@ -2977,6 +3021,7 @@ export class Scene3D {
   }
 
   render() {
+    if (this.swap) this.tendSwap();
     if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
@@ -3031,6 +3076,7 @@ export class Scene3D {
     this.tendClouds(); this.tendSky();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
+    if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }
     if (this.perched) this.perched.update(this.camera.position.x, this.camera.position.z);
     if (this.ledges && !(this.opening || (this.townSteps && this.townSteps.length))) {
       const L = this.L, v = new Brackets(this.ledges, trimMaterial(), tier(this.settings, 'houses')); this.ledges = null; if (!L) return; lampAll(v.mesh); this.compileLate([v.mesh]).then(() => { if (this.L === L) { L.add(v.mesh); this.brackets = v; } });
@@ -3082,19 +3128,21 @@ export class Scene3D {
     this.envRT = null; this.pmrem = null; if (this.skyNine) { this.skyNine.turn++; this.skyNine = null; } if (!this.bareLight) this.probe.sh.zero();
     const sh = this.sun.shadow; if (sh.map) { sh.map.dispose(); sh.map = null; }
     this.shadowCache.dispose(); this.shadowCache.checks = 4;
-    this.bakeEnvironment(); this.applySettings(this.settings);
+    this.bakeEnvironment(); this.applySettings(this.settings, true);
   }
   // the last pass: High's glow and colours, and what brings a scene drawn at fewer pixels up to the canvas crisply
   fitPost() {
-    const r = this.rung, P = this.picture || pictureOf(this.settings), own = !!this.settings.mix, want = P.pass || !this.canvasAA || (own && P.samples !== 4), cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
-    if (want && !this.post) { try { this.post = new Post(this.renderer); if (this.mood) this.post.setMood(this.mood); } catch (e) { this.post = null; } }
+    const r = this.rung, P = this.picture || pictureOf(this.settings), want = this.pic ? this.pic.post : this.wantsPost(this.settings, P), cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
+    if (want && !this.post) { try { this.post = new Post(this.renderer); } catch (e) { this.post = null; } }
     else if (!want && this.post) { this.post.dispose(); this.post = null; }
     const pr = this.post ? (this.settings.steadyGL ? cap : Math.min(cap, draw * UPSCALE.MOST)) : draw;
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) this.renderer.setPixelRatio(pr);
-    if (this.post) {
-      this.post.setSamples(Math.min(P.samples, r && r.msaa ? r.msaa : 4), !!r && r.msaa === 2);
-      this.post.use({ scale: draw / this.renderer.getPixelRatio(), bloom: P.glow && !(r && !r.bloom), grade: P.color, rays: P.pass && P.beams && !(r && !r.bloom) });
-    }
+    if (this.post) this.tunePost(this.post, draw); if (this.swap && this.swap.post) this.tunePost(this.swap.post, draw);
+  }
+  tunePost(post, draw = this.renderer.getPixelRatio()) {
+    const r = this.rung, P = this.picture || pictureOf(this.settings); if (this.mood && post.mood !== this.mood) post.setMood(this.mood);
+    post.setSamples(Math.min(P.samples, r && r.msaa ? r.msaa : 4), !!r && r.msaa === 2);
+    post.use({ scale: draw / this.renderer.getPixelRatio(), bloom: P.glow && !(r && !r.bloom), grade: P.color, rays: P.pass && P.beams && !(r && !r.bloom) });
   }
 
   // ground point under a screen position (for the map)

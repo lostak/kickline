@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import * as F from '../src/facade.js';
 import { newTrim, mansardRoof, hangings } from '../src/trim.js';
 import { BUILT } from '../src/region.js';
-import { FRONT, beltsOf, belts, headsOf, trimOf } from '../src/stonefronts.js';
+import { FRONT, beltsOf, belts, gables, headsOf, trimOf } from '../src/stonefronts.js';
 
 const rect = (x, z, w, d) => [{ x: x - w / 2, z: z - d / 2 }, { x: x + w / 2, z: z - d / 2 }, { x: x + w / 2, z: z + d / 2 }, { x: x - w / 2, z: z + d / 2 }];
 const street = (m, e) => e.nz < -0.5, ids = [...Array(400)].map((_, i) => (i + 1) * 104729);
@@ -91,4 +91,17 @@ test('a wall in two pieces still counts once: every window in a Paris roof is th
     const h = hangings(plan, look, b, { climate }), w = hangings(whole, look, b, { climate }); for (const k of ['ac', 'balconies', 'escapes']) { const at = (L) => L.map((v) => [v.x, v.y, v.z].map((c) => +c.toFixed(4)).join()).sort(); assert.deepEqual(at(h[k]), at(w[k]), k); hung += h[k].length; }
   }
   assert.ok(n > 20 && hung > 500, `${n} ${hung}`);
+});
+
+test('some grand houses have small gables on the heads of their best floor: on the head, clear of the window over it, facing out', () => {
+  let n = 0, round = 0, houses = 0, grand = 0; for (const climate of ['paris', 'euro', 'london', 'nordic']) for (let id = 1; id < 260; id++) {
+    const { b, look, plan } = made(id, climate); if (!look.front || !look.front.heads) continue; grand++; const heads = headsOf(plan, look, b, 1.5), T = newTrim(), got = gables(T, look, heads, [0.6, 0.6, 0.55]); if (!look.front.gables) { assert.equal(got, 0); continue; } if (!got) continue; houses++; n += got;
+    const at = (i) => [T.pos[i * 3], T.pos[i * 3 + 1], T.pos[i * 3 + 2]], best = heads.filter((q) => q.first); let top = -Infinity;
+    for (let i = 0; i < T.idx.length; i += 3) {
+      const [p, q, r] = [0, 1, 2].map((k) => at(T.idx[i + k])), u = q.map((v, k) => v - p[k]), v = r.map((w, k) => w - p[k]), c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], m = T.idx[i] * 3; if (Math.hypot(...c) < 1e-7) continue;
+      assert.ok(c[0] * T.nor[m] + c[1] * T.nor[m + 1] + c[2] * T.nor[m + 2] > 0, 'it faces the way it says'); top = Math.max(top, p[1], q[1], r[1]);
+    }
+    const h = best[0], foot = h.y + h.h; assert.ok(Math.min(...T.pos.filter((_, i) => i % 3 === 1)) >= foot - 1e-6); assert.ok(top - foot >= FRONT.gable.least - 1e-6 && top <= h.y - FRONT.head.up + h.room - FRONT.gable.clear + 1e-6, `${(top - foot).toFixed(2)} m high`); if (look.front.gables === 'turns') round++;
+  }
+  assert.ok(houses > grand * 0.15 && houses < grand * 0.5, `${houses} of ${grand}`); assert.ok(round > 10 && n > 200);
 });
