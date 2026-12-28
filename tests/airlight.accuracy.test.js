@@ -31,6 +31,7 @@ test('the shader walks the same way as the sum tested here', () => {
 });
 test('things tell how far off they are, in the measure the light goes by; what one can see through does not', () => {
   const c = THREE.ShaderChunk.dithering_fragment, m = c.match(/#if defined\( OPAQUE \)[^\n]*\n\s*gl_FragColor\.a = min\(1\.0, vFogDepth \* ([\d.]+)\);/); assert.ok(m); near(+m[1] * AIR.FAR, 1, 1e-3);
+  assert.match(c, /#if defined\( OPAQUE \)[^\n]*!defined\( TONE_MAPPING \)/, 'only into the picture the light is laid on: on the way straight to the screen it would let the page behind shine through');
   assert.ok(!/gl_FragColor\.a\s*=/.test(fs.readFileSync(new URL('../src/post.js', import.meta.url), 'utf8')));
 });
 test('the picture of the heights: right to a hundredth or so, used again when it fits, and made anew when not', () => {

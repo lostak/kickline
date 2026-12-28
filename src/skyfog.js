@@ -50,9 +50,10 @@ THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replac
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(/gl_FragColor\.rgb = mix\(\s*gl_FragColor\.rgb, fogColor, fogFactor\s*\);/, () => `vec3 kHaze = fogColor;${FILM_FOG}
 	gl_FragColor.rgb = mix(gl_FragColor.rgb, kHaze, fogFactor);`);
 // How far off a thing is goes along with its color, in the fourth number of the picture, which nothing else uses for things you can't see through: the light
-// in the air (airlight.js) stops there. 1: AIR.FAR m or more, and whatever says nothing (the sky). Glass and glows only ever push it up.
+// in the air (airlight.js) stops there. (Never on the way straight to the screen, where the same number lets the page behind shine through: there the tone is
+// mapped at once.) 1: AIR.FAR m or more, and whatever says nothing (the sky). Glass and glows only ever push it up.
 THREE.ShaderChunk.dithering_fragment += `
-#if defined( OPAQUE ) && defined( USE_FOG )
+#if defined( OPAQUE ) && defined( USE_FOG ) && !defined( TONE_MAPPING )
 	gl_FragColor.a = min(1.0, vFogDepth * ${(1 / LIT_AIR.FAR).toFixed(6)});
 #endif`;
 /** Puts it into a lit material as it compiles. lit: what in its shader is a light of its own, a vec3 */
