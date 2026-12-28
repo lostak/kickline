@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { LAND, LANDMARKS, TALL, blockShape, inSight, raise, skylineOf, tallInSight } from '../src/landmarks.js';
+import { LAND, LANDMARKS, LOW, TALL, blockShape, inSight, raise, skylineOf, tallInSight } from '../src/landmarks.js';
 import { VIEW, landmarksMesh } from '../src/landmarkview.js';
 import { HILLS, sunk } from '../src/hills.js';
 import { makeFrame } from '../src/geo.js';
@@ -46,10 +46,10 @@ test('never among the houses the map gives, never past the edge of sight, and th
 });
 
 test('the other tall buildings round every hand-picked park: real numbers, off the landmarks, each park its own file', () => {
-  const files = readdirSync(new URL('../data/skylines/', import.meta.url)); let all = 0, bytes = 0; assert.deepEqual(files.sort(), FEATURED.map((f) => f.id + '.json').sort());
-  for (const f of FEATURED) {
+  const files = readdirSync(new URL('../data/skylines/', import.meta.url)); let all = 0, bytes = 0; assert.deepEqual(files.sort(), FEATURED.filter((f) => !LOW.has(f.id)).map((f) => f.id + '.json').sort());
+  for (const f of FEATURED) { if (LOW.has(f.id)) continue;
     const text = readFileSync(new URL(`../data/skylines/${f.id}.json`, import.meta.url), 'utf8'), B = JSON.parse(text), F = makeFrame(f.lat, f.lon), marks = LANDMARKS.map((q) => F.toLocal(q.lat, q.lon)); all += B.length; bytes = Math.max(bytes, text.length); assert.ok(B.length <= TALL.most + TALL.close);
-    for (const b of B) { const d = Math.hypot(b[0], b[1]); assert.ok(b.length === 6 && b.every(Number.isInteger), f.id); assert.ok(d > TALL.near - 2 && d < TALL.reach + 2 && b[5] >= TALL.least && b[5] < 650 && b[2] >= 4 && b[3] >= 4 && b[2] <= 110 && b[3] <= 110, `${f.id} ${b}`); assert.ok(!marks.some((m) => Math.hypot(m.x - b[0], m.z - b[1]) < 73), `${f.id}: ${b} is a landmark`); }
+    assert.ok(B.length > 0, f.id); for (const b of B) { const d = Math.hypot(b[0], b[1]); assert.ok(b.length === 6 && b.every(Number.isInteger), f.id); assert.ok(d > TALL.near - 2 && d < TALL.reach + 2 && b[5] >= TALL.least && b[5] < 650 && b[2] >= 4 && b[3] >= 4 && b[2] <= 110 && b[3] <= 110, `${f.id} ${b}`); assert.ok(!marks.some((m) => Math.hypot(m.x - b[0], m.z - b[1]) < 73), `${f.id}: ${b} is a landmark`); }
   }
   assert.ok(all > 3500 && bytes < 9000, `${all} blocks, ${bytes} bytes at most`);
   // Manhattan from Pier 62: most of it lies to the east, and nothing stands in the river's middle to the west within a kilometer and a half

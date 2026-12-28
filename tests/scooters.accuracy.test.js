@@ -19,7 +19,7 @@ const road = (id, hw, pts, tags = { highway: 'residential' }) => ({ id, hw, tags
 const R = Array.from({ length: 30 }, (_, i) => road(i, 5, [[-200, i * 40], [200, i * 40]]));
 
 test('rows of scooters stand where people ride them, as many as the table says, and nowhere else', () => {
-  for (const [where, lat, lon] of [['bali', -8.66, 115.13], ['isles', -6.2, 106.8], ['med', 41.38, 2.17], ['med', 41.9, 12.5], ['tropic', -22.87, -43.34], ['paris', 48.84, 2.38], ['luso', 38.71, -9.14], ['japan', 35.66, 139.7], ['asia', 37.57, 126.98], ['africa', 9.01, 38.76]]) { assert.equal(climateOf(lat, lon), where); assert.ok(ROWS[where] > 0); }
+  for (const [where, lat, lon] of [['bali', -8.66, 115.13], ['isles', -6.2, 106.8], ['iberia', 41.38, 2.17], ['med', 41.9, 12.5], ['tropic', -22.87, -43.34], ['paris', 48.84, 2.38], ['luso', 38.71, -9.14], ['japan', 35.66, 139.7], ['asia', 37.57, 126.98], ['africa', 9.01, 38.76]]) { assert.equal(climateOf(lat, lon), where); assert.ok(ROWS[where] > 0); }
   for (const c of Object.keys(ROWS)) assert.ok(BUILT[c], `${c} is a region`);
   for (const [climate, share] of Object.entries(ROWS)) { const C = parkedCars(R, [], { climate, max: 9999 }), rows = C.filter((c) => c.row).length; assert.ok(C.length > 1500); assert.ok(Math.abs(rows / C.length - share) < 0.035, `${climate}: ${rows} of ${C.length}`); }
   for (const c of ['', 'mixed', 'london', 'nordic']) assert.ok(parkedCars(R, [], { climate: c }).every((q) => !q.row));

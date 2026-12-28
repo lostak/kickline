@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { decode } from '../src/mvt.js';
 import { FEATURED } from '../src/featured.js';
 import { makeFrame } from '../src/geo.js';
-import { LANDMARKS, TALL } from '../src/landmarks.js';
+import { LANDMARKS, LOW, TALL } from '../src/landmarks.js';
 
 const DIR = new URL('../data/skylines/', import.meta.url), Z = 14, only = process.argv.slice(2);
 const get = (u, n = 3) => new Promise((ok) => execFile('curl', ['-s', '-f', '-m', '40', '--compressed', '-A', 'kickline-tools', u], { maxBuffer: 1e8, encoding: 'buffer' }, (e, b) => (e ? (n > 1 ? setTimeout(() => ok(get(u, n - 1)), 800) : ok(null)) : ok(b))));
@@ -36,5 +36,5 @@ for (const f of FEATURED) {
   found.sort((a, b) => b[5] - a[5]); const kept = []; for (const b of found) { const c = kept.find((k) => Math.hypot(k[0] - b[0], k[1] - b[1]) < Math.max(k[2], k[3], b[2], b[3])); if (c && (b[2] * b[3] < c[2] * c[3] * 1.5 || kept.filter((k) => Math.hypot(k[0] - b[0], k[1] - b[1]) < 40).length > 1)) continue; kept.push(b); }
   kept.sort((a, b) => b[5] / Math.hypot(b[0], b[1]) - a[5] / Math.hypot(a[0], a[1]));
   const far = (b) => Math.hypot(b[0], b[1]) >= TALL.wide, list = [...kept.filter((b) => !far(b)).slice(0, TALL.close), ...kept.filter(far).slice(0, TALL.most)].map(([x, z, w, d, t, h]) => [Math.round(x), Math.round(z), Math.round(w), Math.round(d), Math.round(((t * 180) / Math.PI + 360) % 90 === 0 ? 0 : (t * 180) / Math.PI), Math.round(h)]);
-  console.log(f.id, f.city, found.length, '->', list.length, lost ? `(${lost} tiles lost)` : ''); if (!lost) writeFileSync(new URL(f.id + '.json', DIR), JSON.stringify(list) + '\n');
+  console.log(f.id, f.city, found.length, '->', list.length, lost ? `(${lost} tiles lost)` : ''); if (!lost && !list.length !== LOW.has(f.id)) console.log('  ' + f.id + ': set right LOW in src/landmarks.js'); if (!lost && list.length) writeFileSync(new URL(f.id + '.json', DIR), JSON.stringify(list) + '\n');
 }

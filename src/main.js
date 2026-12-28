@@ -626,7 +626,7 @@ $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').
 // The tall buildings round the hand-picked park you are at, if it is one (landmarks.js): a small file of its own
 async function loadTall(F, signal) {
   const f = FEATURED.find((p) => { const q = F.toLocal(p.lat, p.lon); return Math.hypot(q.x, q.z) < 700; }); if (!f) return null;
-  try { const r = await fetch(new URL(`../data/skylines/${f.id}.json`, import.meta.url), { signal }); const blocks = r.ok ? await r.json() : null; return Array.isArray(blocks) && blocks.length ? { from: f, blocks } : null; } catch { return null; }
+  try { if ((await import('./landmarks.js')).LOW.has(f.id)) return null; const r = await fetch(new URL(`../data/skylines/${f.id}.json`, import.meta.url), { signal }); const blocks = r.ok ? await r.json() : null; return Array.isArray(blocks) && blocks.length ? { from: f, blocks } : null; } catch { return null; }
 }
 // The hills and mountains round a real place (hills.js), last of all: nothing waits for them
 async function farHills(mine, S, signal) {

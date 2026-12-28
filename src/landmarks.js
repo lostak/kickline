@@ -14,6 +14,8 @@ export const LAND = {
 
 /** The other tall ones round a hand-picked park (data/skylines/, scripts/bake-skylines.mjs): from near to reach m off, least m high at least and that part of their distance; most of them past the wide view's own houses, and close nearer by, where a phone's end sooner */
 export const TALL = { near: 800, wide: 1300, reach: 6500, least: 45, rise: 0.0125, most: 200, close: 90 };
+/** The hand-picked parks with nothing tall round them: they have no file (scripts/bake-skylines.mjs) */
+export const LOW = new Set(['blackpearl', 'canggu', 'kona', 'lincoln', 'livi', 'taghazout']);
 
 // what they are made of (linear light): [r, g, b], share of its windows lit at night, floodlight
 const M = {
