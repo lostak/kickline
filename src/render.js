@@ -23,6 +23,7 @@ import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { boardGeo, DECK as WOOD, TRUCK } from './board.js';
 import { Dark } from './blackout.js';
 import { Closeup } from './closeup.js';
+import { WHEELS } from './carwheel.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
 import { tracePlace } from './watertrace.js';
@@ -2141,7 +2142,7 @@ export class Scene3D {
   growCars() {
     if (!warmCars()) return; this.carsDue = false; if (this.carList && !this.nearCars) this.shadeCars(); const near = this.carKit().near, reach = CAR_NEAR[tier(this.settings, 'street')];
     if (this.traffic && !this.traffic.close) for (const o of this.traffic.wear({ ...near(MOVING.near), reach })) lampAll(o);
-    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach, reach < FEW.reach ? FEW : null)); for (const o of [v.body, v.dark]) lampAll(o); }
+    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach, reach < FEW.reach ? FEW : null, WHEELS.CARS[tier(this.settings, 'street')])); for (const o of [v.body, v.dark, v.wheels]) if (o) lampAll(o); }
   }
   // Dark under the parked cars too, like the moving ones: without it they stood a hand's breadth over the street
   shadeCars() {
