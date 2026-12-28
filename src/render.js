@@ -2981,6 +2981,7 @@ export class Scene3D {
   splash(p) { this.drops.splash(p); if (this.stir) this.stir.plunge(p.x, p.z); }
   // Puddles and shores near you that move (stir.js): pushed by your wheels, by whoever rides with you, by feet and tires, and by the rain
   tendStir(now) {
+    if (!this.picture.reflect && (this.stirSkip = !this.stirSkip)) return;      // (every other picture will do where the water shows no reflections: the time adds up)
     const w = this.world, at = this.wheels, dt = Math.min(0.1, (now - (this.stirNow || now)) / 1000); this.stirNow = now; if (!w || !at || !(dt > 0)) return;
     if (this.stirOf !== w) {
       if (this.stir) this.stir.dispose(); this.stirOf = w; const ground = w.base ? (x, z) => w.base(x, z) : () => 0, wet = () => WET.k.value.x;
