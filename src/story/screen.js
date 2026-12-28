@@ -2,6 +2,7 @@
 // while it is getting it, what it sees. Drawn as a picture on a cloth that hangs, five times a second and only while you can see it.
 import * as THREE from '../../vendor/three.module.min.js';
 import { REEL } from './reel.js';
+import { matter } from '../matter.js';
 
 export const SHEET = { x: 75.5, z: 188.6, w: 9, h: 5.06, foot: 1.35, see: 90 };
 const CW = 384, CH = 216;
@@ -15,7 +16,7 @@ export function snap(canvas, box = null) {
 }
 export class Sheet {
   constructor(world) {
-    const g = (this.root = new THREE.Group()), y = world.height(SHEET.x, SHEET.z), pole = new THREE.CylinderGeometry(0.06, 0.07, SHEET.h + SHEET.foot + 0.5, 10), steel = new THREE.MeshStandardMaterial({ color: 0x8b8f98, roughness: 0.5 });
+    const g = (this.root = new THREE.Group()), y = world.height(SHEET.x, SHEET.z), pole = new THREE.CylinderGeometry(0.06, 0.07, SHEET.h + SHEET.foot + 0.5, 10), steel = matter('galvanized', { color: 0x8b8f98 });
     for (const s of [-1, 1]) { const m = new THREE.Mesh(pole, steel); m.position.set(s * (SHEET.w / 2 + 0.22), (SHEET.h + SHEET.foot + 0.5) / 2, 0); m.castShadow = true; g.add(m); }
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, SHEET.w + 0.6, 8).rotateZ(Math.PI / 2), steel); bar.position.y = SHEET.h + SHEET.foot + 0.1; g.add(bar);
     this.cv = document.createElement('canvas'); this.cv.width = CW; this.cv.height = CH; this.x = this.cv.getContext('2d', { alpha: false });

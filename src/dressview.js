@@ -4,7 +4,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { stoopParts, porchParts, PORCH, KIT } from './dressing.js';
 import { COURT } from './courtyards.js';
-import { SHAPES } from './closeup.js';
+import { PAINTED, SHAPES, inkMatter } from './closeup.js';
+import { clothe, put } from './matter.js';
 
 export const TILE = 64;                  // metres: a square's side
 const WOOD = [0.24, 0.12, 0.055], IRON = [0.035, 0.036, 0.04], STONE = [0.42, 0.40, 0.36], LEAF = [0.045, 0.105, 0.03], SOIL = [0.05, 0.035, 0.025], STEEL = [0.36, 0.37, 0.39];
@@ -328,6 +329,7 @@ export function dressMeshes(items, ground, mat, part, of, bushes = null) {
     if (bushes) bushes.push(...T.bushes);
     const n = T.nor, nor = new Int8Array(n.length / 3 * 4); for (let i = 0, j = 0; i < n.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(n[i + c] * 127);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3)); g.setIndex(T.idx);
+    clothe(g, (i) => inkMatter(T.col[i * 3], T.col[i * 3 + 1], T.col[i * 3 + 2])); for (const q of T.close) if (PAINTED.has(q.t)) for (let i = q.from; i < q.to; i++) if (!g.attributes.aMatter.array[i * 2]) put(g.attributes.aMatter.array, i, 'paint');
     const m = new THREE.Mesh(g, mat); m.castShadow = throws; m.receiveShadow = true; m.name = 'dressing'; if (T.close.length) m.userData.close = T.close; return m;
   });
   return lies.length ? [...make(items.filter((q) => !LIES.has(q.t)), true), ...make(lies, false)] : make(items, true);
