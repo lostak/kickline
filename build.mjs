@@ -44,7 +44,7 @@ export function buildPortal(out = join(ROOT, 'dist-portal'), { portal = 'crazyga
   cpSync(join(root, 'src'), join(out, 'src'), { recursive: true }); for (const f of listFiles(join(out, 'src'))) if (f.path.endsWith('.js')) { const p = join(out, 'src', f.path); writeFileSync(p, bare(readFileSync(p, 'utf8'))); }
   mkdirSync(join(out, 'vendor'), { recursive: true });
   for (const f of ['three.module.min.js', 'supabase.js', 'supabase.LICENSE', 'fonts', 'maplibre-gl.js', 'maplibre-gl.css', 'maplibre-LICENSE.txt']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
-  for (const d of ['places', 'imagery']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });
+  for (const d of ['places', 'imagery', 'skylines']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });
   for (const f of existsSync(join(out, 'data/places')) ? listFiles(join(out, 'data/places')) : []) { const p = join(out, 'data/places', f.path); writeFileSync(p, JSON.stringify(slimPlace(JSON.parse(readFileSync(p, 'utf8'))))); }
   mkdirSync(join(out, 'data'), { recursive: true });
   writeFileSync(join(out, 'data', 'parks.json'), '[]'); writeFileSync(join(out, 'data', 'cities.json'), '[]');

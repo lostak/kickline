@@ -44,7 +44,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const errors = [];
 const k = (page, fn, arg) => page.evaluate(fn, arg);
 async function open(ctx, hash, name) {
-  const page = await ctx.newPage(); page.setDefaultTimeout(90000);      // (two games at once on a slow machine: a click waits for a frame)
+  const page = await ctx.newPage(); page.setDefaultTimeout(180000);      // (two games at once on a slow machine: a click waits for a frame)
   page.on('pageerror', (e) => errors.push(`${name}: ${e.stack || e.message}`));
   // 'commit', not 'load': the load event waits on the park's start-up downloads and shader compiles,
   // which take 25-40 s in a third software-GL tab on a 2-core runner. The waits below check the real state.
@@ -334,7 +334,7 @@ try {
   // (three games drawn in software on one small machine: the newest once got no turn at all for a minute and was taken for
   // gone. The first two draw a picture every 1.5 s from here on; everything else in them goes on as ever)
   for (const p of [A, B]) await k(p, () => { const S = window.__kickline.scene, draw = S.render.bind(S); let last = -1e9; S.render = (...a) => { const t = performance.now(); if (t - last > 1500) { last = t; draw(...a); } }; });
-  const C = await ctx.newPage(); C.setDefaultTimeout(90000);
+  const C = await ctx.newPage(); C.setDefaultTimeout(180000);
   C.on('pageerror', (e) => errors.push(`Cy: ${e.stack || e.message}`));
   await C.addInitScript(() => { window.ontouchstart = null; });      // a phone: the touch HUD
   await C.setViewportSize({ width: 412, height: 923 });

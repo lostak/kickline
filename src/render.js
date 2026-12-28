@@ -1552,6 +1552,15 @@ export class Scene3D {
     let r; for (;;) { const end = performance.now() + 5; do r = work.next(); while (!r.done && performance.now() < end); if (r.done) break; await new Promise((ok) => setTimeout(ok, 12)); if (this.L !== L) return 0; }
     if (!r.value) return 0; const up = (this.landOff || 0) - 0.8; this.hillAt = (x, z) => land.at(x, z) + up; const n = await this.raiseHills(r.value, up); if (n && this.farRing && !S.water) this.farRing.visible = false; return n;
   }
+  /** The towers you know the city by, farther off than the map's own houses (landmarks.js). frame: the place's own (geo.js); grids: as for addHills, if they came; tall: the other tall ones, { from, blocks } */
+  async addLandmarks(S, frame, grids = [], tall = null) {
+    const L = this.L, land = S.land && !this.world.far ? landOf([S.land, ...grids]) : null, up = this.landOff || 0, flat = this.rimLevel();
+    // (their shapes come over the net only now: the town is up without them)
+    const [{ inSight, skylineOf, tallInSight }, { landmarksMesh }] = await Promise.all([import('./landmarks.js'), import('./landmarkview.js')]); if (this.L !== L) return 0;
+    const ground = land ? (x, z) => land.at(x, z) + up : () => flat, Q = inSight(frame.toLocal, S.R, ground), sky = skylineOf(tall ? [...Q, ...tallInSight(tall.blocks, tall.from, frame.toLocal, frame.rot, S.R, ground)] : Q, frame.rot); this.landmarks = Q; if (!sky) return 0;
+    const m = landmarksMesh(sky, S.R * 1.02, WINDOW_GLOW); await this.compileLate([m]).catch(() => {}); if (this.L !== L) { m.geometry.dispose(); m.material.dispose(); return 0; }
+    L.add(m); return Q.length;
+  }
   // The same for a place we made up (madeland.js), whose land the rain has yet to shape: a little each frame, last of all
   // how long a frame may work on what can wait, ms: more where frames take long anyway, or it would never arrive there
   share() { const now = performance.now(), v = Math.min(40, Math.max(3.5, 0.08 * (now - (this.shareAt || now)))); this.shareAt = now; return v; }
