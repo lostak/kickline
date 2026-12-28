@@ -58,10 +58,11 @@ try {
       const p = await phone(browser, { noGL: true }); await p.page.waitForFunction(() => !document.getElementById('gone').classList.contains('hide'), null, WAIT); assert.equal(await p.note(), 'Waiting for the graphics');
       await p.page.evaluate(() => localStorage.removeItem('noGL')); await p.play(); assert.equal(await p.note(), null); await p.ctx.close();
     },
-    async () => {      // a real crash of the graphics process (a browser of its own): the browser gives them back, the page goes on
-      const p = await phone(other); await p.play(); const cdp = await other.newBrowserCDPSession(); await cdp.send('Browser.crashGpuProcess').catch(() => {});
-      await p.page.waitForFunction(() => JSON.parse(localStorage.getItem('kickline.settings')).quality === 'medium' && !window.__kickline.scene.renderer.getContext().isContextLost(), null, WAIT);
-      await p.page.waitForTimeout(3500); assert.equal(await p.note(), null, 'no note left behind'); assert.equal(await p.page.evaluate(() => window.__kickline.g.view), 'play'); await p.ctx.close();
+    async () => {      // a real crash of the graphics process (a browser of its own). Chrome gives them back, but with every canvas of the page
+      // emptied (the floor of Harbor Plaza came back black): the page opens the place anew, a step lower, with its textures drawn again
+      const p = await phone(other, { hash: '#harbor-plaza' }); await p.play(); const cdp = await other.newBrowserCDPSession(), nav = p.page.waitForEvent('framenavigated', WAIT); await cdp.send('Browser.crashGpuProcess').catch(() => {});
+      await nav; await p.play(); assert.equal((await p.get('settings')).quality, 'medium'); assert.equal(await p.note(), null, 'no note left behind'); assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'harbor-plaza');
+      assert.equal(await p.page.evaluate(() => window.__kickline.scene.renderer.getContext().isContextLost()), false); await p.ctx.close();
     },
   ];
   for (let i = 0; i < checks.length; i += 2) await Promise.all(checks.slice(i, i + 2).map((f) => f()));

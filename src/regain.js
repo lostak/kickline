@@ -16,13 +16,13 @@ export function words({ phone = false, waited = 0, again = false, start = false 
   return { title: start ? 'Waiting for the graphics' : 'Getting the picture back', text: `${start ? `Your browser gives Kickline no 3D graphics right now.` : `Your ${whose}'s graphics stopped for a moment. This is not your connection.`} Kickline opens ${start ? '' : 'this place again '}by itself, in two minutes at most.`, button: null };
 }
 
-// Waits for the graphics. show(words) draws the note, reload() opens the page again; back() ends the wait when the
-// browser gave them back by itself. A page nobody looks at doesn't ask: browsers keep the graphics from those.
+// Waits for the graphics. show(words) draws the note, reload() opens the page again; stop() ends the wait when the
+// browser gave them back by itself; again: it stops asking, and only a button goes on. A page nobody looks at doesn't ask: browsers keep the graphics from those.
 export function regain({ show, reload, phone = false, again = false, start = false, ask = hasGL, hidden = () => globalThis.document?.hidden, later = setTimeout, stop = clearTimeout }) {
   let waited = 0, t = 0, over = false, shown = '';
   const say = () => { const w = words({ phone, waited, again, start }); if (w.title !== shown) { shown = w.title; show(w); } };
   const turn = (ms) => { t = later(() => { if (over) return; if (hidden()) return turn(EVERY); waited += ms; say(); if (!again && ask()) { over = true; return reload(); } if (!again) turn(EVERY); }, ms); };
   if (start) say();
   turn(start ? EVERY : GRACE);
-  return { back() { over = true; stop(t); show(null); }, get over() { return over; } };
+  return { again, stop() { over = true; stop(t); }, get over() { return over; } };
 }

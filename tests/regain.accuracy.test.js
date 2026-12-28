@@ -7,11 +7,11 @@ import { shyGPU, shyStart, riskyGPU } from '../src/appmode.js';
 function run({ open = Infinity, until = 200000, hide = () => false, backAt = null, ...o }) {
   let now = 0, id = 0, q = []; const asked = [], notes = [], opened = [];
   const w = regain({ show: (x) => notes.push([now, x && x.title]), reload: () => opened.push(now), ask: () => { asked.push(now); return now >= open; }, hidden: () => hide(now), later: (f, ms) => { q.push({ f, at: now + ms, id: ++id }); return id; }, stop: (k) => { q = q.filter((x) => x.id !== k); }, ...o });
-  while (q.length) { q.sort((a, b) => a.at - b.at); if (backAt !== null && q[0].at > backAt) { now = backAt; backAt = null; w.back(); continue; } const x = q.shift(); if (x.at > until) break; now = x.at; x.f(); }
+  while (q.length) { q.sort((a, b) => a.at - b.at); if (backAt !== null && q[0].at > backAt) { now = backAt; backAt = null; w.stop(); continue; } const x = q.shift(); if (x.at > until) break; now = x.at; x.f(); }
   return { asked, notes, opened, w };
 }
-test('the browser gives the graphics back by itself: no note, no new page', () => {
-  const r = run({ backAt: 1200, open: 0 }); assert.deepEqual(r.asked, []); assert.deepEqual(r.opened, []); assert.deepEqual(r.notes, [[1200, null]]);
+test('the browser gives the graphics back by itself: no note, and nothing more is asked', () => {
+  const r = run({ backAt: 1200, open: 0 }); assert.deepEqual(r.asked, []); assert.deepEqual(r.opened, []); assert.deepEqual(r.notes, []); assert.equal(r.w.over, true);
 });
 test('it refuses for 118 s: a note after 3 s, and the place opens again within one turn of the end, once', () => {
   const r = run({ open: 118000 }); assert.deepEqual(r.notes, [[GRACE, 'Getting the picture back']]); assert.equal(r.opened.length, 1); assert.ok(r.opened[0] >= 118000 && r.opened[0] <= 118000 + EVERY, `${r.opened}`); assert.equal(r.w.over, true);
