@@ -1,6 +1,7 @@
 // Skate feel, what you see and hear: the board pops off its tail, the rider leans into carves, the
 // camera thumps on landings and backs off with speed, wheels and grinds sound like what they're on.
 // Measured on the real skater model (render.js) and the real Sound class with a fake WebAudio.
+import { boardGeo } from '../src/board.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
@@ -69,7 +70,7 @@ test('pop curve: nose snaps up in 0.06 s, back level by 0.32 s', () => {
 
 function deckEnds(sk) {
   let deck = null;
-  sk.parts.board.traverse((m) => { if (!deck && m.geometry && m.geometry.type === 'BoxGeometry' && m.position.y === 0.1) deck = m; });
+  sk.parts.board.traverse((m) => { if (!deck && m.geometry && m.geometry === boardGeo.deck()) deck = m; });
   const nose = deck.localToWorld(new THREE.Vector3(0, -0.011, 0.4)), tail = deck.localToWorld(new THREE.Vector3(0, -0.011, -0.4));
   return { nose, tail };
 }
