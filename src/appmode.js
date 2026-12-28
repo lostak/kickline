@@ -65,6 +65,14 @@ export const APP_Q = 4;
 // Imagination PowerVR (the Pixel 10's Tensor G5 and others): the driver crashes while taking down Vulkan
 // pipelines, still so in summer 2026, and it takes the whole app with it.
 export const riskyGPU = (name) => !name || /powervr|imagination|\bimg\b/i.test(name);
+// The website on such a phone (Dec 28 2026, a Pixel 10 in Chrome: white after 8 seconds at Dean Lane): it takes the
+// app's precautions. A browser that hides the name of its chip is left alone, unlike in the app.
+export const shyGPU = (name) => !!name && riskyGPU(name);
+// ... and starts it on Medium, once, unless the player picked High
+export function shyStart(settings) {
+  const s = settings || {}; if (s.shy) return {};
+  return { shy: 1, highV: 1, ...(s.quality === 'high' && !s.picked ? { quality: 'medium', mix: null } : {}) };
+}
 export function gpuName(doc = globalThis.document) {
   try {
     const gl = doc.createElement('canvas').getContext('webgl2'); if (!gl) return '';

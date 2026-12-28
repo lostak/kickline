@@ -279,6 +279,7 @@
 <link rel="modulepreload" href="src/rank.js">
 <link rel="modulepreload" href="src/linequeue.js">
 <link rel="modulepreload" href="src/appupdate.js">
+<link rel="modulepreload" href="src/regain.js">
 <link rel="modulepreload" href="src/profilepage.js">
 <link rel="modulepreload" href="src/cardturns.js">
 <link rel="modulepreload" href="src/main.js">
@@ -303,6 +304,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 .hide{display:none!important}
 /* loading */
+#gone{position:fixed;inset:0;display:grid;place-items:center;z-index:60;text-align:center;padding:24px;background:radial-gradient(120% 80% at 50% 100%,#f08a5d 0,#4a3a7a 35%,#0f1433 70%)}#gone.hide{display:none}#gone>div{max-width:340px}#gone p{margin:10px 0 18px;line-height:1.5;text-wrap:balance}#gone .bar{overflow:hidden}#gone .bar.hide{display:none}#gone .bar i{width:35%;animation:gone 1.8s ease-in-out infinite alternate}@keyframes gone{to{margin-left:65%}}@media(prefers-reduced-motion:reduce){#gone .bar i{animation:none;width:100%}}
 #load{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(120% 80% at 50% 100%,#f08a5d 0,#4a3a7a 35%,#0f1433 70%);z-index:50;text-align:center}
 #load h1{font-size:clamp(44px,9vw,84px);letter-spacing:.02em}
 #load p{color:var(--dim);margin:8px 0 0}
@@ -657,6 +659,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 <body>
 <canvas id="c"></canvas>
 
+<div id="gone" class="hide" role="alert"><div><h2></h2><p></p><div class="bar"><i></i></div><button class="btn go hide"></button></div></div>
 <div id="load"><div><h1>Kick<span style="color:var(--lime)">line</span></h1><p>Loading the globe…</p><div class="bar"><i id="loadbar"></i></div></div></div>
 
 <canvas id="space" aria-hidden="true"></canvas>
