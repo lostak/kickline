@@ -6,6 +6,7 @@
 // one texture read a pixel however many hundred lamps there are, on any quality, and nothing at all by
 // day (the shader skips it while the lamps are off). Ground, curbs, walls, cars, trees and riders all
 // pick up the same pools of light, and lose it above the lamp heads.
+import { SHADE_HEAD, shadeUniforms } from './cloudshade.js';
 import { withTops } from './suntops.js';
 import { HEADS, HEADS_BODY, HEADS_HEAD } from './headlights.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -173,9 +174,9 @@ export function withLamps(mat) {
   const sig = own ? null : 'lamps|' + prev.toString() + JSON.stringify(mat.userData.kBase || null);
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r); withTops(sh);
-    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uSunB = LAMPS.sun; sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
+    sh.uniforms.uLampTex = LAMPS.tex; sh.uniforms.uLampK = LAMPS.k; sh.uniforms.uLampBox = LAMPS.box; sh.uniforms.uBeam = LAMPS.beam; sh.uniforms.uBeamDir = LAMPS.dir; sh.uniforms.uSunB = LAMPS.sun; shadeUniforms(sh); sh.uniforms.uHeadTex = HEADS.tex; sh.uniforms.uHeadBox = HEADS.box; sh.uniforms.uHeadY = HEADS.y0; sh.uniforms.uHeadLit = HEADS.lit;
     const wet = !!mat.isMeshStandardMaterial; if (wet) wetUniforms(sh);              // (leaves only get darker with the sky: rain.js)
-    sh.fragmentShader = (sh.fragmentShader.includes('uKAO') ? '#define KGROUND\n' : '') + HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
+    sh.fragmentShader = (sh.fragmentShader.includes('uKAO') ? '#define KGROUND\n' : '') + SHADE_HEAD + HEAD + (wet ? WET_HEAD : '') + sh.fragmentShader.replace('#include <lights_fragment_end>', BODY(wet));
   };
   mat.customProgramCacheKey = () => (own ? 'lamps|' + own.call(mat) : sig);
   return mat;

@@ -76,8 +76,10 @@ try {
   await wait(page, () => { const s = window.__kickline.s; return (s.grind && s.grind.post && s.grind.turn > 3.2) || s.bail > 0 || s.pos.z < post.z - 1.5; });
   const E = await page.evaluate(() => { const k = window.__kickline, s = k.s, r = { grind: s.grind && s.grind.name, top: s.pos.y - k.world.height(s.pos.x + 1, s.pos.z), at: Math.hypot(s.pos.x - post.x, s.pos.z - post.z), meter: !!document.querySelector('#balance, #bal, .balance'), aim: k.chase ? k.chase.aim.x : null, arrow: k.scene.arrow.material.opacity }; return r; });
   assert.equal(E.grind, 'Natas Spin', JSON.stringify(E)); assert.ok(E.at < 0.01 && E.top > 0.5, JSON.stringify(E)); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/natas.png` });
+  // (nobody steers here, and pictures come slowly on a crowded machine: the balance is held until the jump off, which is what this looks at)
+  await page.evaluate(() => { window.off = false; drive((s) => { if (s.grind && !off) s.grind.bal = 0; return off || !s.grind; }); });
   await wait(page, () => { const s = window.__kickline.s; return !s.grind || s.grind.turn > 6.6; }); // (off the way you came, where there is room: on a slow machine it was whichever way, a wall's too)
-  await page.evaluate(() => { let k = 0; drive((s) => { if (k === 0) { key('Space', true); k = 1; } else if (k === 1 && s.prevOllie && Math.cos(s.yaw) * (s.switchStance ? -1 : 1) > 0.8) { window.face = s.yaw; key('Space', false); k = 2; } return k === 2 || s.bail > 0 || !s.grind; }); });
+  await page.evaluate(() => { let k = 0; drive((s) => { if (k === 0) { key('Space', true); k = 1; } else if (k === 1 && s.prevOllie && Math.cos(s.yaw) * (s.switchStance ? -1 : 1) > 0.8) { window.face = s.yaw; key('Space', false); k = 2; window.off = true; } return k === 2 || s.bail > 0 || !s.grind; }); });
   await wait(page, () => !window.__kickline.s.grind); const F = await page.evaluate(() => { const k = window.__kickline; return { bail: k.s.bail, tricks: k.combo.tricks.map((t) => t.name), last: k.combo.feed[0] && k.combo.feed[0].names, book: !!k.prog.d.book['Natas Spin'] }; });
   assert.ok(F.bail <= 0 && [...F.tricks, ...(F.last || [])].some((n) => /^Natas Spin \d+$/.test(n)), JSON.stringify(F));
   // flatland: a manual, a handstand, round on two wheels, and out; then off your feet onto the board in the air

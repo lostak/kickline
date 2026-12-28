@@ -348,6 +348,8 @@ export function carHeight(world, x, z, q = null) {
   const known = !!q && Number.isFinite(q.y), t = world.tops(x, z, known ? q.y : q && q.up ? Infinity : undefined);
   return t === null || t < g || (known && t - q.y > 0.5) ? g : t;
 }
+/** The same for wheels that are drawn `lift` over it, as high as a street lies on the land (trafficview.js LIFT): a deck is drawn where it is, with no street on it */
+export function wheelHeight(world, x, z, q, lift) { const h = carHeight(world, x, z, q); return world.tops ? h - Math.min(lift, Math.max(0, h - world.height(x, z, true))) : h; }
 
 // One deck: its centreline, half-width, the top at each vertex and the clearance under it; at(s) gives
 // any point along it (position, sideways normal, heights).

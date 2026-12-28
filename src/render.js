@@ -23,6 +23,8 @@ import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { boardGeo, DECK as WOOD, TRUCK } from './board.js';
 import { Dark } from './blackout.js';
 import { Closeup } from './closeup.js';
+import { WHEELS } from './carwheel.js';
+import { Skin, standOn } from './surface.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
 import { tracePlace } from './watertrace.js';
@@ -84,6 +86,7 @@ import { shareSky, filmed, HAZE } from './skyfog.js';
 import { airTexture } from './airlight.js';
 import { BOUNCE, GROUND, LAWN, ROAD, bounce } from './bounce.js';
 import { CloudMarch, VOLUME_GLSL } from './cloudmarch.js';
+import { CloudShade, SHADE, goodStart, strength as cloudShade } from './cloudshade.js';
 import { CLOUD_GLSL, Clouds, DRIFT, SIZE as CLOUDS, due as cloudsDue } from './clouds.js';
 import { rayLight } from './rays.js';
 import { TOPS, layTops } from './suntops.js';
@@ -129,7 +132,7 @@ import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
-import { bridgeDeckGeometry, carHeight, DECK_T } from './bridges.js';
+import { bridgeDeckGeometry, wheelHeight, DECK_T } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
@@ -1047,7 +1050,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.signsLate = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -1165,7 +1168,7 @@ export class Scene3D {
   // The sky as it would be without a cloud in it, and the weather over that (rain.js): greyer, dimmer, closer.
   keepSky() {
     const u = this.sky.material.uniforms, f = this.scene.fog, c = (v) => v.value.clone();
-    this.clearSky = { top: c(u.top), mid: c(u.mid), hor: c(u.hor), lit: c(u.cloudLit), haze: c(u.haze), cloud: u.cloud.value, air: u.airK ? u.airK.value : 0, stars: u.stars.value, moon: u.moonPh.value.z, fog: f.color.clone(), near: f.near, far: f.far, hemi: this.hemi.color.clone(), hemiI: this.hemiBase, sunI: this.sun.intensity };
+    this.clearSky = { top: c(u.top), mid: c(u.mid), hor: c(u.hor), lit: c(u.cloudLit), haze: c(u.haze), cloud: u.cloud.value, air: u.airK ? u.airK.value : 0, stars: u.stars.value, moon: u.moonPh.value.z, fog: f.color.clone(), near: f.near, far: f.far, hemi: this.hemi.color.clone(), hemiI: this.hemiBase, sunI: this.sun.intensity === this.sunLeft ? this.sunFull : this.sun.intensity };
     this.greyed = false; this.lampNow = this.lampBase; this.greyOver();
   }
   greyOver() {
@@ -2011,6 +2014,16 @@ export class Scene3D {
     if (u.cloud.value >= 2) return; const q = tier(this.settings, 'clouds'), now = performance.now(), dt = Math.min(0.1, (now - (this.marchedAt || now)) / 1000); this.marchedAt = now;
     if (this.march && this.march.tier !== q) this.flatClouds(); (this.march || (this.march = new CloudMarch(q))).tend(this.renderer, u, dt);
   }
+  // their shadows (cloudshade.js). Every ride begins in the sun, in a new place too, and at another time of day
+  cloudStart(u) {
+    const o = this.cloudClock || (this.cloudClock = { of: null, t: 0, sun: new THREE.Vector3() }), d = u.sunDir.value, on = u.cloud.value > 0 && d.y > SHADE.LOW[0];
+    if (this.L && on && (o.of !== this.L || o.sun.dot(d) < 0.98)) { o.of = this.L; o.t = goodStart(d, u.cloud.value) - performance.now() / 1000; } o.sun.copy(d); return o.t;
+  }
+  // the sun is as strong as what gets through over you; what knows where it is goes by its own spot. Whoever sets the sun sets all of it: that is seen by its being another number than was left here
+  dimSun(u) {
+    const s = this.sun, C = this.cloudShade || (this.cloudShade = new CloudShade()), q = this.shadeAt || this.camera.position; if (s.intensity !== this.sunLeft) this.sunFull = s.intensity;
+    s.intensity = this.sunLeft = this.sunFull * C.tick(u.time.value, u.sunDir.value, u.cloud.value, cloudShade(u.sunDir.value.y, u.cloud.value, LAMPS.k.value > 0), q.x, q.z);
+  }
   flatClouds() { const u = this.sky.material.uniforms; u.uCloudsAt.value.z = 0; u.uVolK.value.set(0, 0); if (this.march) { this.march.dispose(); this.march = null; }
   }
   // the even part of the sky's light as nine numbers, each time its picture has been painted (skynine.js)
@@ -2141,7 +2154,7 @@ export class Scene3D {
   growCars() {
     if (!warmCars()) return; this.carsDue = false; if (this.carList && !this.nearCars) this.shadeCars(); const near = this.carKit().near, reach = CAR_NEAR[tier(this.settings, 'street')];
     if (this.traffic && !this.traffic.close) for (const o of this.traffic.wear({ ...near(MOVING.near), reach })) lampAll(o);
-    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach, reach < FEW.reach ? FEW : null)); for (const o of [v.body, v.dark]) lampAll(o); }
+    if (this.carList && !this.nearCars) { const v = (this.nearCars = new NearCars(this.L, near(CAR_RANGE.near), this.carList, reach, reach < FEW.reach ? FEW : null, WHEELS.CARS[tier(this.settings, 'street')])); for (const o of [v.body, v.dark, v.wheels]) if (o) lampAll(o); }
   }
   // Dark under the parked cars too, like the moving ones: without it they stood a hand's breadth over the street
   shadeCars() {
@@ -2149,7 +2162,7 @@ export class Scene3D {
     for (const c of this.carList.concat(this.scootList || [])) quads[(c.x >= 0 ? 1 : 0) + (c.z >= 0 ? 2 : 0)].push(c);
     for (const list of quads) {
       if (!list.length) continue; const U = new THREE.InstancedMesh(flat, shade, list.length);
-      list.forEach((c, i) => { at.setFromMatrixPosition(c.m); U.setMatrixAt(i, m.copy(c.m).scale(k.set(UNDER.wid, 1 / c.h, UNDER.len)).setPosition(at.x, at.y + LIFT + UNDER.up, at.z)); });
+      list.forEach((c, i) => { at.setFromMatrixPosition(c.m); U.setMatrixAt(i, m.copy(c.m).scale(k.set(UNDER.wid, 1 / c.h, UNDER.len)).setPosition(at.x, at.y + UNDER.up, at.z)); });
       U.computeBoundingSphere(); U.renderOrder = 4; U.name = 'underCars'; this.L.add(U);
     }
   }
@@ -2165,13 +2178,13 @@ export class Scene3D {
     if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
     const v = this.birds = new BirdView(max), L = this.L; lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
   }
-  groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => this.world.height(x, z), (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
+  groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => { const h = this.world.height(x, z), S = this.world.skin; return S ? h + S.over(x, z, h) : h; }, (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
   drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
     this.stirCars = cars;
-    const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => carHeight(this.world, x, z, q)), night);
+    const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => wheelHeight(this.world, x, z, q, LIFT)), night);
     // (each kind is made when the first of them drives here)
     const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
     if (this.bikes || (cars.length && cars[cars.length - 1].bike)) { if (!this.bikes) this.bikes = made(new BikeView({ fine })); const on = mounted(cars, dt, left); this.bikes.update(on, night, this.camera.position); if (this.bikes.ready) this.riding = on; }
@@ -2203,7 +2216,7 @@ export class Scene3D {
     const S = all.flatMap((c) => c.row || []), under = []; if (S.length) {
       const M = scooterMaterial(), m = new THREE.Matrix4(), col = new THREE.Color(); for (const box of [false, true]) {
         const list = S.filter((q) => q.box === box); if (!list.length) continue; const o = new THREE.InstancedMesh(scooterGeometry(!low, box), M, list.length);
-        list.forEach((q, i) => { const T = carStand({ ...q, len: SCOOTER.len, wid: 0.5 }, (x, z) => w.height(x, z, true)); o.setMatrixAt(i, scooterAt(m, q, T.y, T.up)); o.setColorAt(i, col.setStyle(q.colour)); under.push({ x: q.x, z: q.z, h: 1, m: scooterAt(new THREE.Matrix4(), { ...q, lean: 0 }, T.y, T.up).scale(new THREE.Vector3(0.44, 1, 1.5)) }); });
+        list.forEach((q, i) => { const T = carStand({ ...q, len: SCOOTER.len, wid: 0.5 }, (x, z) => w.height(x, z, true)); o.setMatrixAt(i, scooterAt(m, q, T.y + LIFT, T.up)); o.setColorAt(i, col.setStyle(q.colour)); under.push({ x: q.x, z: q.z, h: 1, m: scooterAt(new THREE.Matrix4(), { ...q, lean: 0 }, T.y + LIFT, T.up).scale(new THREE.Vector3(0.44, 1, 1.5)) }); });
         o.computeBoundingSphere(); o.castShadow = !low; o.receiveShadow = true; o.name = 'parkedCars'; o.userData.stiff = true; this.L.add(o);
       }
     }
@@ -2217,7 +2230,7 @@ export class Scene3D {
       const B = new THREE.InstancedMesh(g.body, paint, list.length), D = new THREE.InstancedMesh(g.dark, dark, list.length);
       list.forEach((c, i) => {
         const S = carStand(c, (x, z) => w.height(x, z, true)); up.fromArray(S.up); ahead.fromArray(S.ahead);
-        m.makeBasis(side.crossVectors(up, ahead).normalize(), up, ahead).scale(k.set(c.wid, c.h, c.len)).setPosition(c.x, S.y, c.z);
+        m.makeBasis(side.crossVectors(up, ahead).normalize(), up, ahead).scale(k.set(c.wid, c.h, c.len)).setPosition(c.x, S.y + LIFT, c.z);      // (on the street's surface, like those that drive)
         B.setMatrixAt(i, m); D.setMatrixAt(i, m);
         B.setColorAt(i, col.setStyle(c.colour)); near.push({ x: c.x, z: c.z, h: c.h, m: m.clone(), colour: c.colour });
       });
@@ -2252,7 +2265,7 @@ export class Scene3D {
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }));
       m.receiveShadow = true; m.name = 'railBed';
-      this.L.add(m);
+      this.L.add(m); (this.skins || (this.skins = [])).push(m);
     }
     if (sp.length) {
       const g = new THREE.BufferGeometry();
@@ -2313,6 +2326,8 @@ export class Scene3D {
   }
   // a street plaza in a real park (plaza.js)
   buildPlaza() { const P = this.world.plaza, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }      // (with what the trees keep off it: it was the one ground without shadows on Low, and without dark corners anywhere)
+  // what lies over the land and is ridden on, as high as it is drawn (surface.js): one mesh a picture, once the place stands
+  tendSkin() { const o = this.skins && this.skins.shift(), g = o && o.geometry, w = this.world; if (g && w) (w.skin || (w.skin = new Skin())).add(g.attributes.position.array, g.index && g.index.array, (w.size || 250) + 20); }
   raiseTown() {
     const had = this.L.children.length;
     this.townSteps.shift()();
@@ -2515,7 +2530,7 @@ export class Scene3D {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     withAO(asphaltMaterial(mat, stone, geo.pave), this.ao, true);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'road';
-    this.L.add(m);
+    this.L.add(m); (this.skins || (this.skins = [])).push(m);
     for (const [c, arr] of Object.entries(mk)) {
       if (!arr.length) continue;
       const mg = new THREE.BufferGeometry();
@@ -2553,7 +2568,7 @@ export class Scene3D {
         { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kGrit(p, 60.0, kWide(p)) - 0.5) * 0.1; }`);
     };
     mat.customProgramCacheKey = () => 'paths'; withAO(mat, this.ao, true);
-    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'paths'; this.L.add(m);
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'paths'; this.L.add(m); (this.skins || (this.skins = [])).push(m);
   }
 
   buildFootprint(geo) {
@@ -2971,9 +2986,9 @@ export class Scene3D {
     const on = !this.renderer.shadowMap.enabled && this.world && s;
     this.blob.visible = !!on;
     if (!on) return;
-    const gy = this.world.height(s.pos.x, s.pos.z, false, s.pos.y), up = Math.max(0, s.pos.y - gy);
+    const gy = this.world.height(s.pos.x, s.pos.z, false, s.pos.y), up = Math.max(0, s.pos.y - gy), skin = this.world.skin ? this.world.skin.over(s.pos.x, s.pos.z, gy) : 0;
     const k = blobSize(up);
-    this.blob.position.set(s.pos.x, gy + 0.02, s.pos.z);
+    this.blob.position.set(s.pos.x, gy + skin + 0.02, s.pos.z);
     this.blob.scale.set(k.size, 1, k.size * 1.3);
     const [sx, sz] = lieUnder((x, z) => this.world.height(x, z, false, s.pos.y), s.pos.x, s.pos.z); this.blob.quaternion.setFromUnitVectors(UP, BANK.set(-sx, 1, -sz).normalize()).multiply(TURNED.setFromAxisAngle(UP, s.yaw || 0));      // (flat on a bank, or half of it is under it)
     this.blob.material.opacity = k.opacity;
@@ -3099,7 +3114,7 @@ export class Scene3D {
     if (!this.ghosts) return [];
     return [...this.ghosts.entries()].filter(([id, gh]) => id[0] !== '~' && gh.sk.root.visible !== false).map(([id, gh]) => { const p = gh.sk.root.position; return { id, name: gh.name, color: gh.color, pos: { x: p.x, y: p.y + 1.0, z: p.z }, tag: { x: p.x, y: p.y + 2.3, z: p.z } }; });
   }
-  followShadow(p) {
+  followShadow(p) { this.shadeAt = p;
     const o = this.sunOffset || new THREE.Vector3(-80, 40, -30), sc = this.sun.shadow.camera;
     const step = ((sc.right - sc.left) / (this.sun.shadow.mapSize.x || 2048)) * SNAP_TEXELS;
     const q = snapShadow(p, o, step);
@@ -3126,7 +3141,7 @@ export class Scene3D {
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
-    if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000; this.sky.position.copy(this.camera.position); }
+    if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000 + this.cloudStart(u); this.sky.position.copy(this.camera.position); this.dimSun(u); }
     this.paintShade();
     if (this.side.visible) sideLight(this.rim, this.side);
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
@@ -3164,6 +3179,7 @@ export class Scene3D {
   }
   hearths() {
     this.tendClouds(); this.tendSky(); this.tendBounce();
+    if (this.skins && this.skins.length && !(this.opening || (this.townSteps && this.townSteps.length))) this.tendSkin();
     if (typeof this.wires === 'function') { if (!(this.opening || (this.townSteps && this.townSteps.length))) this.wires = this.wires(); }      // (two frames for it)
     else if (this.wires) { const L = this.L, W = this.wires, m = wireMesh(W, tier(this.settings, 'street') === 'low' ? 4 : 6), rows = perchRows(W), v = rows.length ? new Perched(rows) : null, all = v ? [m, v.mesh] : [m]; this.wires = null; if (v) lampAll(v.mesh); if (L) this.compileLate(all).then(() => { if (this.L === L) { L.add(...all); this.perched = v; } }); }
     if (this.signsLate && !(this.opening || (this.townSteps && this.townSteps.length))) { const m = this.signsLate, L = this.L; this.signsLate = null; lampAll(m); this.compileLate([m]).then(() => { if (L && this.L === L) L.add(m); }); }
@@ -3393,7 +3409,7 @@ export function stepSlam(sl, dt, world, g = 12.5) {
     sl.v.y -= g * h;
     sl.p.x += sl.v.x * h; sl.p.y += sl.v.y * h; sl.p.z += sl.v.z * h;
     sl.rx += sl.wx * h; sl.ry += sl.wy * h;
-    const gy = world.height(sl.p.x, sl.p.z, false, sl.p.y) + 0.03;
+    const ground = world.height(sl.p.x, sl.p.z, false, sl.p.y), gy = ground + (world.skin ? world.skin.over(sl.p.x, sl.p.z, ground) : 0) + 0.03;
     if (sl.v.y > 0 && sl.p.y < gy - 0.05) sl.p.y = gy;             // thrown up a slope: never inside it
     if (sl.p.y < gy && sl.v.y <= 0) {
       sl.p.y = gy;
@@ -3589,8 +3605,9 @@ export function buildSkater(look = {}) {
   const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
   const roomAt = { x: 0, z: 0 }, roomTo = { x: 0, z: 0 };
+  const stand = { up: 0, x: NaN, z: NaN };
   function update(s, dt, world) {
-    root.position.set(s.pos.x, s.pos.y, s.pos.z);
+    root.position.set(s.pos.x, s.pos.y + standOn(stand, s, dt, world), s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
     const n = s.wallride ? wallUp(s.wallride.w) : s.grounded && !s.grind && !s.walk ? rideNormal(world, s.pos.x, s.pos.z) : { x: 0, y: 1, z: 0 };
@@ -3977,7 +3994,7 @@ export function buildSkater(look = {}) {
     if (look.hair || look.hat) { hair.visible = cut !== 'none'; if (hair.visible) hair.geometry = riderGeo.hair(cut, hatOn); }     // flat under a hat
   }
   function startSlam(s) {
-    root.position.set(s.pos.x, s.pos.y, s.pos.z); root.updateMatrixWorld(true);
+    root.position.set(s.pos.x, s.pos.y + stand.up, s.pos.z); root.updateMatrixWorld(true);
     const p = board.getWorldPosition(new THREE.Vector3());
     const hv = Math.hypot(s.vel.x, s.vel.z), fw = Math.sin(s.yaw) * s.vel.x + Math.cos(s.yaw) * s.vel.z;
     // the board keeps going (a bit faster than you: your feet kicked it), up off the ground, spinning
