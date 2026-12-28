@@ -111,6 +111,12 @@ export function buildingLook(b, climate = 'mixed') {
   if (was && was.climate === climate && was.h === b.h && was.id === b.id && was.kind === b.kind && was.colour === b.colour && was.roof === b.roof && was.shops === shops) return was.look;
   const look = lookOf(b, climate); looks.set(b, { climate, h: b.h, id: b.id, kind: b.kind, colour: b.colour, roof: b.roof, shops, look }); return look;
 }
+// A low shop, office or school of some size is no house: no walls of boards, no windows with sashes and frames, and no flower beds (gardens.js)
+export const WORK = { least: 400, brick: ['#8a4a38', '#7c4435', '#9a5a44', '#a8765a', '#6f4438'], pale: ['#d9d2c3', '#c9c4b8', '#e4dfd3', '#b9b2a4', '#cfc3ae'] };
+function bigWork(b, kind, style) {
+  if (style !== 'house' || !/^(shop|office|civic)$/.test(kind) || !b.pts) return false;
+  let a = 0; for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) a += b.pts[j].x * b.pts[i].z - b.pts[i].x * b.pts[j].z; return Math.abs(a) / 2 >= WORK.least;
+}
 function lookOf(b, climate) {
   const kind = b.kind || 'yes', h = b.h, hash = colorHash(b.id);
   let style = styleOf(h);
@@ -125,7 +131,8 @@ function lookOf(b, climate) {
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|half-hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
   const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
-  const mat = wallMat(b.id, style, kind, paint, climate);
+  const big = bigWork(b, kind, style); let mat = wallMat(b.id, style, kind, paint, climate);
+  if (big && mat === MAT.boards) { const q = pick(b.id, 270); mat = q < 0.45 ? MAT.stucco : q < 0.75 ? MAT.brick : MAT.concrete; if (!own) col = new THREE.Color((mat === MAT.brick ? WORK.brick : WORK.pale)[Math.floor(pick(b.id, 271) * 5)]); }
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
@@ -141,7 +148,7 @@ function lookOf(b, climate) {
   // what finishes a flat top where few have a cornice of their own (trim.js lipEdge): tiles that stick out over the street on the old ones, the roof's own slab on blocks from the sixties
   const lips = builtIn(climate).lips || 0, lip = !lips || gabled || mansard || front || h < 5 || h >= 45 || (style !== 'mid' && style !== 'house') || kind === 'garage' ? null : h < 24 && mat !== MAT.concrete && pick(b.id, 260) < lips ? 'tiles' : h >= 11 && pick(b.id, 261) < lips ? 'slab' : null;
   const hip = gabled && hippedRoof(b, climate), gablet = hip && style === 'house' && !/^pyramidal$/.test(b.roof || '') && pick(b.id, 211) < (builtIn(climate).gablet || 0);      // (211: what coverOf goes by, so such a roof is always of tiles)
-  return { style, white: white || two, front, cut, col, shopfront, pitched: gabled, hip, gablet, plain: !!builtIn(climate).plain, mansard, lip, kind, mat, row: rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
+  return { style, white: white || two, front, cut, col, shopfront, pitched: gabled, hip, gablet, plain: !!builtIn(climate).plain, mansard, lip, kind, big, mat, row: big && mat !== MAT.stone ? ROW[['pair', 'ribbon', 'tall'][Math.floor(pick(b.id, 2) * 3)]] : rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
 /** Does a pitched roof slope down at its ends too? The map's word first, else as many as in this part of the world (region.js hipped) */
 /** Japan's houses in two colors: the ground floor in siding, plaster or small tiles, darker than what is over it, or paler under a dark one */

@@ -2,7 +2,7 @@
 // across the front of it, a path to it between hedges, low walls or a picket fence along the sidewalk. Which, depends on where in the world it is
 // (region.js). Stoops and walls are solid and grind like any ledge; nothing narrows the sidewalk. The same map gives
 // the same yards to everyone. Pure (tests/gardens.accuracy.test.js); dressview.js draws them, dressing.js makes them solid.
-import { buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide, pick, FLAG, STOOP_H } from './facade.js';
+import { buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide, pick, FLAG, ROW, STOOP_H } from './facade.js';
 import { MANSARD } from './trim.js';
 import { terraceOf } from './downunder.js';
 import { PIER, craftOf, stoneOf } from './craftsman.js';
@@ -161,9 +161,11 @@ export function frontYards({ buildings = [], roads = [], cuts = null, ok = () =>
       const L = clear(q); if (!L) continue; for (const v of L) note(...v); out.push(q); return true;
     } return false;
   };
+  // (not in front of a shop window, nor round a supermarket)
+  const onShops = (b, plan, e) => buildingLook(b, climate).big || plan.quads.some((q) => q.row === ROW.shop && Math.abs(q.nx - e.nx) + Math.abs(q.nz - e.nz) < 0.01 && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05);
   for (const { b, plan } of planted) for (const [i, e] of plan.edges.entries()) {
     if (n >= beds) return out;
-    const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8) continue;
+    const k = pick(b.id, 70 + i); if (k > BED.share || e.l < BED.least + 0.8 || onShops(b, plan, e)) continue;
     const doors = plan.quads.filter((q) => q.flags & (FLAG.door | FLAG.back) && q.flags & FLAG.ground && Math.abs((q.a.x - e.a.x) * e.nx + (q.a.z - e.a.z) * e.nz) < 0.05).map((q) => (q.a.x - e.a.x) * e.tx + (q.a.z - e.a.z) * e.tz + (q.door + 0.5 - q.u0) * q.bay);
     // one bed on a short wall, two with a gap between them on a long one
     // (in Japan there is hardly room for a bed: plants in pots, or an air conditioner)
