@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { frontYards, BED, REAR, YARDS, LEAST } from '../src/gardens.js';
+import { frontYards, BED, REAR, YARDS, LEAST, LONE } from '../src/gardens.js';
 import { KIT, CLEAR, PORCH, corners, dressSolids, stoopParts, porchParts, streetNear } from '../src/dressing.js';
 import { dressTiles } from '../src/dressview.js';
 import { FLAG, STOOP_H, buildingLook, planWalls, floorOf, wallRing, neighbours, streetSide } from '../src/facade.js';
@@ -178,7 +178,7 @@ test('a wall, hedge or fence longer than one piece stands from the gate to the e
 test('no piece of front fence, hedge or low wall stands alone: a front has a good part of its line, or none', () => {
   let runs = 0; for (const [id, L] of PLACES) {
     const Y = L.yards.filter((q) => ['gwall', 'hedge', 'picket'].includes(q.t) && !q.side), seen = new Set();
-    for (const a of Y) { if (seen.has(a)) continue; const S = [a]; seen.add(a); for (const s of S) for (const o of Y) if (!seen.has(o) && o.t === s.t && Math.abs(o.yaw - a.yaw) < 1e-9 && Math.hypot(o.x - s.x, o.z - s.z) < 14) { seen.add(o); S.push(o); } runs++; assert.ok(S.reduce((v, q) => v + q.w, 0) >= LEAST[0] - 0.05, `${id}: ${a.t} at ${a.x.toFixed(0)}, ${a.z.toFixed(0)}`); }
+    for (const a of Y) { if (seen.has(a)) continue; const S = [a]; seen.add(a); for (const s of S) for (const o of Y) if (!seen.has(o) && o.t === s.t && Math.abs(o.yaw - a.yaw) < 1e-9 && Math.hypot(o.x - s.x, o.z - s.z) < 14) { seen.add(o); S.push(o); } runs++; { const dx = Math.cos(a.yaw), dz = -Math.sin(a.yaw), on = S.map((q) => (q.x - a.x) * dx + (q.z - a.z) * dz), W = S.reduce((v, q) => v + q.w, 0), span = Math.max(...on.map((o, i) => o + S[i].w / 2)) - Math.min(...on.map((o, i) => o - S[i].w / 2)); if (span - W < 0.6) assert.ok(W >= LONE - 0.05, `${id}: ${W.toFixed(1)} m of ${a.t} alone at ${a.x.toFixed(0)}, ${a.z.toFixed(0)}`); } assert.ok(S.reduce((v, q) => v + q.w, 0) >= LEAST[0] - 0.05, `${id}: ${a.t} at ${a.x.toFixed(0)}, ${a.z.toFixed(0)}`); }
   }
   assert.ok(runs > 30, `${runs}`);
 });
