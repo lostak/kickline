@@ -1093,7 +1093,7 @@ export class Scene3D {
       this.buildFurniture(level.geo);
       // the small things on the sidewalks go up a share a frame once you are in (raiseTown): no wait for them
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
-      (this.townSteps || (this.townSteps = [])).unshift(() => this.buildStreetBits(level.geo)); this.townDue = true;      // (a tenth of what the town takes in one go, so it has a turn of its own: right before the first picture, no street is ever seen without its sidewalks)
+      (this.townSteps || (this.townSteps = [])).unshift(() => this.buildStreetBits(level.geo)); this.townDue = true;      // (a tenth of what the town takes in one go, so it has a turn of its own: in prepare, or right before the first picture: no street is ever seen without its sidewalks)
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) this.lieOfLand(level.geo.surround); if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
       this.buildFootprint(level.geo);
@@ -1303,6 +1303,7 @@ export class Scene3D {
   // is part of every lit program's key, so compiling before it would compile everything twice.
   prepare(maxMs = 1500) {
     const t0 = performance.now();
+    if (this.townDue && this.townSteps && this.townSteps.length) { this.raiseTown(); this.townDue = false; }      // (the sidewalks: what they are drawn with has to be among it)
     this.bakeDue();
     let p;
     // (a shader for the canvas is not the one for High's own picture: ask for the one the frames will use, or
