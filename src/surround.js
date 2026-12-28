@@ -158,10 +158,14 @@ export function treesFromTiles(tiles, frame, { R, skip = () => false, max = 3000
 let tpl = null;
 async function tileTemplate(signal) {
   if (tpl) return tpl;
+  if (asked) { await asked; if (tpl) return tpl; }
   const j = await fetchT(TILEJSON, signal, 8000).then((r) => r.json());
   tpl = j.tiles[0];
   return tpl;
 }
+// Where the map's tiles are, asked for before it is known which: a round trip less, and the line to their server is open
+let asked = null;
+export function warmTiles() { if (!tpl && !asked) asked = tileTemplate().catch(() => null).then(() => { asked = null; }); }
 async function fetchT(url, signal, ms) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
   const stop = () => c.abort(); if (signal) signal.addEventListener('abort', stop);

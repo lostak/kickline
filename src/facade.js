@@ -11,6 +11,7 @@ import { BLANK, SHOPS, madeUp, stockOf } from './shops.js';
 import { CITY_SIGNS } from './citynames.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 import { glassOdds, MASONRY } from './skyline.js';
+import { spare } from './spare.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -567,7 +568,7 @@ function* wallLayers() {                                 // (a layer at a time, 
 }
 let wallTex = null, making = null;
 // Gets the textures ready while a map is still downloading, a slice at a time; whoever needs them sooner finishes the job
-export function warmFacade(later = (f) => setTimeout(f, 0)) {
+export function warmFacade(later = spare) {
   if (wallTex) return;
   making = making || wallLayers();
   const r = making.next(); if (r.done) wallTexture(r.value);

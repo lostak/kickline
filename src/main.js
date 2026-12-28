@@ -1,4 +1,5 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
+import { spare } from './spare.js';
 import { paveOf } from './localpave.js';
 import { busPaint } from './buslanes.js';
 import { platesOf } from './plates.js';
@@ -209,7 +210,7 @@ $('loadbar').style.width = '35%';
 const placeOpts = () => { const lite = coarse || tier(settings, 'ground') === 'low'; return { imageryZoom: tier(settings, 'ground') === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
 // where a portal player starts, unless a link says otherwise; the web game starts on the globe
 const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
-{ const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id }); }
+{ const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id, far: true }); }
 
 const scene = new Scene3D($('c'), settings);
 // the app: a lost GPU context reloads into the same spot one quality step lower (appmode.stepDown)
@@ -2121,7 +2122,9 @@ function frame(now) {
 renderKeys();
 bindSettings();
 drawOffer();
-if (LAND || location.hash.length > 1) setTimeout(renderPanel, 200); else renderPanel();      // (a link goes straight to its place: the list of spots can wait)
+// (a link goes straight to its place: the list of spots waits until that has come up)
+const listSpots = () => { if ($('loading').classList.contains('hide')) spare(renderPanel); else setTimeout(listSpots, 700); };
+if (LAND || location.hash.length > 1) setTimeout(listSpots, 200); else renderPanel();
 $('load').remove();
 $('map').classList.remove('hide');
 fromHash();

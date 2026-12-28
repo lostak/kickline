@@ -4,7 +4,7 @@ import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
-import { fetchSurroundTiles, surroundFrom, roadsFromTiles, greensFromTiles } from './surround.js';
+import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
@@ -111,11 +111,8 @@ function waysOnLand(around, local, region) {
   return out;
 }
 
-// Pure assembly step (no network), so it can be tested with fixture data.
-// carve: concrete rivers (world.js wash) dug into it, which its bridges go over
-export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
-  const RAD = radius; around = plainHouses(around);
-  // frame aligned to the park's long axis
+// Where a park lies: a frame along its long axis, and its outline in it
+export function layOf({ lat, lon, ring }) {
   const f0 = makeFrame(lat, lon, 0);
   let poly0 = ring.length > 2 ? ring.map((p) => f0.toLocal(p.lat, p.lon)) : null;
   const rect0 = poly0 ? minAreaRect(poly0) : { ang: 0 };
@@ -125,7 +122,13 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   let poly = ring.length > 2 ? ring.map((p) => frame.toLocal(p.lat, p.lon)) : null;
   // tiny or missing footprint: improvise a 40 × 28 m plaza at the point
   if (!poly || polyArea(poly) < 120) poly = [{ x: -20, z: -14 }, { x: 20, z: -14 }, { x: 20, z: 14 }, { x: -20, z: 14 }];
-  const footprintReal = ring.length > 2 && polyArea(ring.map((p) => frame.toLocal(p.lat, p.lon))) >= 120;
+  return { frame, poly, real: ring.length > 2 && polyArea(ring.map((p) => frame.toLocal(p.lat, p.lon))) >= 120 };
+}
+// Pure assembly step (no network), so it can be tested with fixture data.
+// carve: concrete rivers (world.js wash) dug into it, which its bridges go over
+export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
+  const RAD = radius; around = plainHouses(around);
+  const { frame, poly, real: footprintReal } = layOf({ lat, lon, ring });
   const rect = inscribedRect(poly);
   const seed = hashStr(id || `${lat.toFixed(5)},${lon.toFixed(5)}`);
 
@@ -362,22 +365,22 @@ const distM = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.
 // at the very top of main.js, so the downloads overlap the game starting up (scene, shaders, menus).
 // A featured or indexed park is centred within ~half its size of its pin (PIN_SLACK); a clicked point
 // can be up to the search radius away.
-export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, bake = null, quick = true } = {}) {
+export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, bake = null, quick = true, far = false } = {}) {      // far: the view beyond is wanted too
   if (bake) loadBaked(bake).catch(() => {});        // shared with loadPlace's own call while in flight
   // portal builds: the park's baked photo instead of tiles (the image goes into the HTTP cache)
   if (bake && !imageryUrl()) photoMeta(bake).then((m) => { if (m) prefetch([String(new URL('../data/imagery/' + bake + '.jpg', import.meta.url))], signal, 'high'); });
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 0;
   const slack = id || bake ? PIN_SLACK : 150;
-  let n = 0;
+  let n = 0; if (far) warmTiles();
   if (quick) n += prefetch(quickTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'high');
-  n += prefetch(terrainTilesNear(lat, lon, radius + 20, slack), signal, 'high');
+  n += prefetch(terrainTilesNear(lat, lon, radius + 20, slack), signal, 'high', true);
   n += prefetch(imageryTilesNear(lat, lon, radius + 10, imageryZoom, maxTexture, slack).map((t) => t.url), signal, 'low');
   return n;
 }
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, quick = true, treesAfter = null } = opts;
   // the park lookup (or the bake download) takes a moment: start on the tiles the park is sure to need
-  warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick });
+  warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick, far: surroundR > radius });
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
   if (bake) progress('Finding the park in OpenStreetMap');
   const baked = bake ? await loadBaked(bake, { signal }) : null;
@@ -398,7 +401,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const keep = (e) => { if (signal && signal.aborted) throw e; return null; };
   // the frame and footprint depend only on the park outline, so learn them now (no network)
   let args = { id: parkId, name: parkName, lat: c.lat, lon: c.lon, ring: found.ring, parkTags: found.park ? found.park.tags : {}, around: [], terrain: null, lidar: null, radius };
-  const pre = assembleLevel(args);
+  const pre = layOf(args);
   const frame = pre.frame;
   const xs = pre.poly.map((p) => p.x), zs = pre.poly.map((p) => p.z);
   // the early query covers the park if it's within the slack of the pin; else ask around the park itself
@@ -413,8 +416,10 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const quickP = quick && !photoP ? loadImageryQuick(frame, radius + 10, imageryZoom, signal, maxTexture).catch(keep) : null;
   const imageryP = photoP || loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
   const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
-  const farP = surroundR > radius ? loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536).catch(keep) : null;
-  const landP = surroundR > radius ? loadLand(frame, HEIGHTS[0].R, { ...HEIGHTS[0], signal }).catch(() => null) : null;      // the lie of the land round it (hills.js)
+  // (the view beyond comes last anyway: it waits for the first photo of the park, or it would share the link with what you are waiting for)
+  const after = quickP || imageryP;
+  const farP = surroundR > radius ? after.then(() => loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536)).catch(keep) : null;
+  const landP = surroundR > radius ? after.then(() => loadLand(frame, HEIGHTS[0].R, { ...HEIGHTS[0], signal })).catch(() => null) : null;      // the lie of the land round it (hills.js)
   // houses the map doesn't have (whole towns of them, morehouses.js): asked for where streets of homes have none, and waited for a moment.
   // A featured park has its own baked in; only those for the view beyond are asked for then
   const farR = surroundR > radius ? Math.min(surroundR, MORE.far) : 0;
@@ -441,7 +446,17 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   progress('Satellite imagery');
   // skate on the quick photo if the sharp one is still coming (QUICK_GRACE ms more is worth waiting
   // for); the sharp photo and the trees read from it follow in `later`
-  const imagery = await pickImagery(imageryP, quickP, QUICK_GRACE);
+  const photo = pickImagery(imageryP, quickP, QUICK_GRACE);
+  // the shops by name, from the same tiles (they are nearly always here by now), and what stands outside them
+  let signs = [], dressing = null;
+  const furnish = (tiles) => {
+    let stops = [], walks = tilesP ? null : [];
+    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); }
+    dressing = lvl.dress(stops, walks);
+  };
+  // (a tenth of the wait for a park: with the map's own houses and streets there it is done while the photo is on its way, if the tiles are in)
+  if (tilesP && near && lvl.roads.length) { const tiles = await Promise.race([tilesP, photo.then(() => null, () => null)]); if (tiles && !(signal && signal.aborted)) furnish(tiles); }
+  const imagery = await photo;
   if (signal && signal.aborted) throw new Error('aborted');
   let surround = null, tileBuildings = [];
   if (surroundP && !near) {
@@ -476,14 +491,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     }
   }
   if (surround && surround.water) floodWorld(lvl.world, surround.water);
-  // the shops by name, from the same tiles (they are nearly always here by now), and what stands outside them
-  let signs = [], stops = [], walks = tilesP ? null : [];
-  if (tilesP) {
-    let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt);
+  if (!dressing) {
+    let tt; const tiles = tilesP && await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt);
     if (signal && signal.aborted) throw new Error('aborted');
-    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); }
+    furnish(tiles);
   }
-  const dressing = lvl.dress(stops, walks);
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), lvl.roads);
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the

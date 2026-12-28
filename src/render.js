@@ -145,6 +145,7 @@ import { spotMesh, spotMaterial } from './spotview.js';
 import { isNatas } from './natas.js';
 import { FLAT_POSE, SWING_RATE } from './flatland.js';
 import { NearCars, NEAR as CAR_NEAR, FEW, RANGE as CAR_RANGE, MOVING, handOver as carHandOver, carShape, carMaterial, platesHere, LAMP, busMaterials, warmCars, MOVES as CAR_MOVES, indexed, softNormals } from './carview.js';
+import { spare } from './spare.js';
 import { ShadowCache, castAside, snapShadow, SNAP_TEXELS } from './shadowcache.js';
 import { Swap, sameKind } from './swap.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
@@ -988,11 +989,11 @@ export class Scene3D {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(COLORS.fog, 90, 520);
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2000);
-    this.weather = new Weather(); this.lampBase = 0; this.figure = null; this.wearing = {};      // (figure: get skater(); wearing: what it is to put on)
+    this.weather = new Weather(); this.lampBase = 0; this.figure = null; this.newFigure = null; this.wearing = {};      // (figure: get skater(); wearing: what it is to put on)
     this.build();
     this.L = null;
     this.cells = new Cells(); this.closeup = new Closeup();
-    setTimeout(warmFacade, 60);
+    setTimeout(() => spare(() => warmFacade()), 60);
     castAside(this.sun); this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
     if (settings && settings.shadowCopy) { this.shadowCache.byDraw = settings.shadowCopy === 'draw'; this.shadowCache.enabled = settings.shadowCopy !== 'off'; }
@@ -2231,7 +2232,7 @@ export class Scene3D {
 
   // What every place is made of and none of them changes, made while the first one is still on its way (main.js), a piece at a
   // time: nobody waits for it then. Whatever isn't ready is made when it is asked for.
-  warm(next = (f) => setTimeout(f, 12)) {
+  warm(next = spare) {
     const low = tier(this.settings, 'street') === 'low', todo = [() => farCrown('broad'), () => farCrown('pine'), () => madeOnce('cars' + low, () => carGeometry(low))];
     const go = () => { const f = todo.shift(); if (f) { f(); next(go); } }; next(go);
   }
@@ -2682,7 +2683,7 @@ export class Scene3D {
     // the soft light from the side: as much of it as a light from there gives flat ground, half as much again toward it (skyprobe.js withPlain gives Low the same). It was a second
     // sun, worked out in full for every pixel, mirror image and all, which was then left out
     this.side = new THREE.HemisphereLight(0xffffff, 0x000000, 1); this.side.position.copy(RIM); s.add(this.side);
-    setTimeout(() => this.skater, 90);      // (the rider is put together once the loading screen is up, at the latest for the first place: a sixth of the work before it)
+    setTimeout(() => spare(() => { this.warmSkater(); spare(() => this.skater); }), 90);      // (the rider is put together once the loading screen is up, at the latest for the first place: a sixth of the work before it)
     // grind sparks: one pooled Points draw, additive, never allocates while skating
     this.sparks = new SparkPool();
     const sg = new THREE.BufferGeometry();
@@ -3071,9 +3072,10 @@ export class Scene3D {
   }
 
   setHeading(v) { this.headingA = v; }
+  warmSkater() { if (!this.figure && !this.newFigure) this.newFigure = buildSkater(); }      // (in two turns, while there is time: this, and what is left of `skater`)
   /** The rider you are, made at the first call for it */
   get skater() {
-    if (this.figure) return this.figure; const K = this.figure = buildSkater(), { color, look } = this.wearing;
+    if (this.figure) return this.figure; this.warmSkater(); const K = this.figure = this.newFigure; this.newFigure = null; const { color, look } = this.wearing;
     lampAll(K.root); fuse(K.root); if (color !== undefined) K.setColor(color); if (look) K.setGear(look); this.scene.add(K.root); return K;
   }
   setBoardColor(c) { this.wearing.color = c; if (this.figure) this.figure.setColor(c); }
