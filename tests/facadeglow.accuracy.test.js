@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROWS, opening, glassShare, FACADE_AVG_ON, FACADE_AVG_BRIGHT, FACADE_FAR_PX, LATE } from '../src/facade.js';
+import { ROWS, opening, glassShare, FACADE_AVG_ON, FACADE_AVG_BRIGHT, FACADE_FAR_PX, LATE, OFFICE } from '../src/facade.js';
 
 test('glass share is the opening\'s part of its bay and floor, for every kind of front', () => {
   ROWS.forEach((r, i) => {
@@ -37,4 +37,10 @@ test('the facade shader fades the per-window pick by on-screen window size', () 
 
 test('a far tower lit floor by floor is as bright as one lit evenly', () => {
   assert.ok(Math.abs(LATE.share * LATE.on + (1 - LATE.share) * LATE.off - 1) < 0.005); assert.ok(LATE.on * FACADE_AVG_ON < FACADE_AVG_BRIGHT, 'never brighter than with every window on');
+});
+
+test('at night a glass tower is mostly dark, with a few bright floors, and as bright from afar as from near by', () => {
+  const O = OFFICE, near = O.on * FACADE_AVG_BRIGHT, lit = O.on / 0.36; assert.ok(O.on > 0.15 && O.on < 0.3);
+  assert.ok(Math.abs(O.share * O.bright + (1 - O.share) * O.off - 1) < 0.005); assert.ok(Math.abs(FACADE_AVG_ON * lit - near) < 1e-9);
+  assert.ok(O.bright * FACADE_AVG_ON * lit < FACADE_AVG_BRIGHT, 'never brighter than with every window on'); assert.ok(O.bright / O.off > 10 && O.off * lit < LATE.off / 2, 'dark floors are dark');
 });

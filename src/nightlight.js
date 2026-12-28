@@ -52,7 +52,19 @@ export function shopGlow(buildings, step = 5) {
   return out;
 }
 
-const sourceOf = (l) => ({ x: l.x + (l.ax || 0) * ARM, z: l.z + (l.az || 0) * ARM, h: l.h, k: l.flood ? 0.62 : 1, col: l.flood ? WHITE : WARM });
+/** The same from the shop windows as they are planned (facade.js), also those under flats and offices: a light every 3 m, over the sidewalk. A shop has lamps of its own
+    color. fronts: [{ a, c, nx, nz, lobby }], a and c the ends of a stretch of glass, n the way it looks */
+export const FRONT = { step: 3, out: 1.4, h: 2.4, k: 0.44, lobby: 0.6 };
+const LIGHTS = [[1.0, 0.8, 0.55], [1.0, 0.74, 0.45], [1.0, 0.9, 0.74], [0.95, 0.95, 0.9]];
+export function frontGlow(fronts) {
+  const out = []; for (const f of fronts) {
+    const L = Math.hypot(f.c.x - f.a.x, f.c.z - f.a.z), n = Math.round(L / FRONT.step); if (L < 1.2) continue; const col = LIGHTS[Math.abs(Math.floor(f.a.x * 1.7 + f.a.z * 2.3)) % LIGHTS.length];
+    for (let i = 0; i < Math.max(1, n); i++) { const t = (i + 0.5) / Math.max(1, n); out.push({ x: f.a.x + (f.c.x - f.a.x) * t + f.nx * FRONT.out, z: f.a.z + (f.c.z - f.a.z) * t + f.nz * FRONT.out, h: FRONT.h, k: FRONT.k * Math.min(1, L / FRONT.step) * (f.lobby ? FRONT.lobby : 1), col }); }
+  }
+  return out;
+}
+
+const sourceOf = (l) => ({ x: l.x + (l.ax || 0) * (l.arm || ARM), z: l.z + (l.az || 0) * (l.arm || ARM), h: l.h, k: l.k || (l.flood ? 0.62 : 1), col: l.flood ? WHITE : WARM });
 // one light's pool, added up into the field. -> the cells it reached
 function shine(acc, N, half, cell, s) {
   const R = REACH * s.h;
@@ -77,9 +89,9 @@ const byte = (v) => Math.round(255 * Math.sqrt(Math.min(1, v)));
 // far above it a pixel is on a hillside. The border is black: outside the field there is no lamp light.
 /** How far the field goes and how fine it is: half as it is for the place itself, more where lamps stand beyond its edge (then in more, equal steps) */
 export const fieldFor = (half, beyond = []) => { const far = beyond.reduce((m, l) => Math.max(m, Math.abs(l.x) + 24, Math.abs(l.z) + 24), half); return { half: far, N: far > half ? Math.min(768, Math.ceil(512 * far / half / 64) * 64) : 512 }; };
-export function lightField({ lamps = [], buildings = [], half, N = 512, base = () => 0 }) {
+export function lightField({ lamps = [], buildings = [], fronts = [], half, N = 512, base = () => 0 }) {
   const px = new Uint8Array(N * N * 4), acc = new Float32Array(N * N * 3), cell = (2 * half) / N;
-  for (const s of lamps.map(sourceOf).concat(shopGlow(buildings))) shine(acc, N, half, cell, s);
+  for (const s of lamps.map(sourceOf).concat(shopGlow(buildings), frontGlow(fronts))) shine(acc, N, half, cell, s);
   // ground heights on a coarse grid (terrain is smooth), spread over the field
   const G = 33, gh = new Float32Array(G * G);
   let y0 = Infinity, y1 = -Infinity;
