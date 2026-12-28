@@ -23,8 +23,9 @@ import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
 import { Closeup } from './closeup.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
-import { WATER, setWaterField, withWater, LAP } from './water.js';
-import { Mirror } from './mirror.js';
+import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
+import { tracePlace } from './watertrace.js';
+import { Mirror, nearestWater } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
@@ -1479,6 +1480,15 @@ export class Scene3D {
     if (this.farRing) this.farRing.position.y = sea - 0.6;
   }
 
+  // the waves go on while you see any water; and once the place stands, the map that its rays are followed over is drawn, a little a frame (watertrace.js; not on Low)
+  tendWater(ms = 1.5) {
+    const c = this.camera, d = c.getWorldDirection(this.waterV || (this.waterV = new THREE.Vector3())), l = Math.hypot(d.x, d.z), half = Math.atan(Math.tan(c.fov * Math.PI / 360) * Math.max(1, c.aspect)) + 0.1;
+    const far = WATER.squares ? wetAhead(WATER.squares, c.position.x, c.position.z, d.x / (l || 1), d.z / (l || 1), l > 0.5 ? Math.cos(Math.min(1.5, half / l)) : -1) : 0; if (far < 1500) WATER.sheet.tick(WATER.box.value.w, far);
+    const S = this.geoNow && this.geoNow.surround, B = this.bounced, q = this.sun, k = q.intensity * (1 - Math.min(1, this.weather ? this.weather.grey || 0 : 0)) / Math.PI; WATER.sun.value.setRGB(q.color.r * k, q.color.g * k, q.color.b * k); const h = this.hemi, m = h.intensity * 0.85 / Math.PI, a = 0.17, g = WINDOW_GLOW.value * 0.05, L = WATER.sun.value; WATER.lit.value.setRGB(h.color.r * m + L.r * a + g, h.color.g * m + L.g * a + g * 0.7, h.color.b * m + L.b * a + g * 0.35);      // (in the shade: the sky's, and what the sunny side of the street throws back)
+    if (!S || !S.water || !B || !B.done || B.of !== this.L || B.work || !this.picture.reflect) return;
+    if (this.traceOf !== S.water) { this.traceOf = S.water; const n = nearestWater(S.water.depth, 0, 0), y = n && S.water.level(n.x, n.z); this.tracing = y == null ? null : tracePlace(this.bouncePlace(), y); }
+    if (!this.tracing) return; const end = performance.now() + ms; let r; do r = this.tracing.next(); while (!r.done && performance.now() < end); if (r.done) { this.tracing = null; setTrace(r.value); }
+  }
   /** What stands round the water, for the mirror in it (mirror.js), seen from its edge nearest to the camera */
   mirrorShore() {
     const S = this.geoNow && this.geoNow.surround; if (!S || !S.water) return; const M = this.mirror || (this.mirror = new Mirror(WATER)), w = this.world, R = w.size * 0.98, now = performance.now(), c = this.camera.position;
@@ -1976,7 +1986,7 @@ export class Scene3D {
   // what it needs to know of the place: the heights, the trees, the color of the ground and of the walls
   bouncePlace() {
     const w = this.world, geo = this.geoNow, half = w.size, list = geo ? geo.buildings : this.blocks ? this.blocks.near : [], climate = geo ? geo.climate : 'city';
-    const buildings = list.map((b) => { const c = buildingLook(b, climate).col; return { pts: b.pts, rgb: [c.r, c.g, c.b] }; }), height = geo || !this.blocks ? (x, z) => w.height(x, z) : withBuildings(w.bare || ((x, z) => w.height(x, z)), this.blocks.near);
+    const buildings = list.map((b) => { const c = buildingLook(b, climate).col; return { pts: b.pts, rgb: [c.r, c.g, c.b], top: b.h && !(b.h0 > 0) && b.pts.length ? (w.base ? w.base(b.pts[0].x, b.pts[0].z) : 0) + b.h : -1e9 }; }), height = geo || !this.blocks ? (x, z) => w.height(x, z) : withBuildings(w.bare || ((x, z) => w.height(x, z)), this.blocks.near);
     let ground = () => GROUND; const lots = !geo && w.lots, n = 128, at = (v) => Math.max(0, Math.min(n - 1, Math.floor((v + half) / (2 * half) * n)));
     if (geo && geo.imagery) try {
       const c = document.createElement('canvas'), I = geo.imagery; c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }), P = (x, z) => { const t = I.uv(x, z); return [t[0] * I.canvas.width, (1 - t[1]) * I.canvas.height]; }, a = P(-half, -half), b = P(half, half); g.drawImage(I.canvas, a[0], a[1], b[0] - a[0], b[1] - a[1], 0, 0, n, n);
@@ -3094,7 +3104,7 @@ export class Scene3D {
     if (this.bareLight && this.skyMore) { const h = this.hemi, r = this.rim, c = h.color, g = h.groundColor, i = h.intensity; this.probe.sh.fromArray(withPlain(this.skyMore, [c.r * i, c.g * i, c.b * i], [g.r * i, g.g * i, g.b * i], [r.color.r * r.intensity, r.color.g * r.intensity, r.color.b * r.intensity], SIDE, this.probeSum || (this.probeSum = new Float32Array(27)))); }
     if (this.people) this.people.cull(this.camera, this.cells.unseen);
     if (this.hills && this.hills.visible) layHills(this.hills, this.camera, this.cells.unseen);
-    if (WATER.box.value.z) this.mirrorShore();
+    if (WATER.box.value.z) { this.mirrorShore(); this.tendWater(); }
     const now = performance.now(); this.glow(Math.min(0.1, (now - (this.glowAt || now)) / 1000)); this.glowAt = now; this.hearths();
     // everything is placed once, for the shadows and the picture alike (three would walk the tree again for each)
     this.scene.updateMatrixWorld(); this.scene.matrixWorldAutoUpdate = false;

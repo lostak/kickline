@@ -10,6 +10,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { lonToPx, latToPx, pxToLon, pxToLat, pointInPoly } from './geo.js';
 import { skyUniforms } from './skyfog.js';
 import { MIRROR_GLSL } from './mirror.js';
+import { TRACE, TRACE_GLSL, heightAt } from './watertrace.js';
+import { Waves } from './waves.js';
 
 export const SHORE = 16;            // m each side of the shoreline that the field resolves
 export const LAP = 4;               // m of bank that slopes down to the water
@@ -187,43 +189,50 @@ export const WATER = {
   field: { value: dryTex }, waves: { value: null }, box: { value: new THREE.Vector4(1, 0.5, 0, 0) },     // half, 1/(2*half), on, time
   // what stands round the shore, for the mirror in it (mirror.js): the ring, where it was seen from, and the light on the land and on the town
   ring: { value: null }, at: { value: new THREE.Vector4() }, land: { value: new THREE.Color() }, town: { value: new THREE.Color() },
+  // and the map its rays are followed over (watertrace.js): half, 1 / (2 half), whether there is one; reach: how steep the two patches of waves are
+  trace: { value: dryTex }, traceBox: { value: new THREE.Vector4(1, 0.5, 0, 0) }, sun: { value: new THREE.Color() }, lit: { value: new THREE.Color() }, reach: { value: new THREE.Vector2(0.4, 0.4) }, sheet: null,
 };
+/** m: { px, n, half } or null */
+export function setTrace(m) {
+  if (WATER.trace.value !== dryTex) WATER.trace.value.dispose(); WATER.trace.value = dryTex; WATER.traceBox.value.set(1, 0.5, 0, 0); if (!m) return;
+  const t = new THREE.DataTexture(m.px, m.n, m.n, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; WATER.trace.value = t; let top = 0; for (let k = 3; k < m.px.length; k += 4) if (m.px[k] > top) top = m.px[k]; WATER.traceBox.value.set(m.half, 1 / (2 * m.half), 1, heightAt(top));
+}
 export function setWaterField(w) {
   if (WATER.field.value !== dryTex) WATER.field.value.dispose();
-  if (!w) { WATER.field.value = dryTex; WATER.box.value.z = 0; return; }
-  if (!WATER.waves.value) WATER.waves.value = waveTexture();
+  setTrace(null); if (!w) { WATER.field.value = dryTex; WATER.box.value.z = 0; WATER.squares = null; return; } WATER.squares = wetSquares(w);
+  waveSheet();
   const t = new THREE.DataTexture(w.px, w.N, w.N, THREE.RGFormat);
   t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
   WATER.field.value = t; WATER.box.value.set(w.half, 1 / (2 * w.half), 1, WATER.box.value.w);
 }
 
-// A small tileable patch of ripples (sum of waves that all fit the tile): RG slope, B height, A foam lace.
-export function wavePatch(N = 128) {
-  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const W = [], F = [];
-  for (let i = 0; i < 26; i++) { const k = 1 + i * 0.42, a = 0.6 + (rnd() - 0.5) * 2.4; W.push([Math.round(Math.cos(a) * k), Math.round(Math.sin(a) * k) || 1, rnd() * 6.283, 1 / (0.6 + k)]); }
-  for (let i = 0; i < 22; i++) { const k = 3 + rnd() * 9, a = rnd() * 6.283; F.push([Math.round(Math.cos(a) * k) || 1, Math.round(Math.sin(a) * k), rnd() * 6.283]); }
-  // (every wave fits the patch a whole number of times, so along it a wave only ever takes N values: look
-  // them up, wave by wave, instead of two million sines)
-  const px = new Uint8Array(N * N * 4), T = (2 * Math.PI) / N, V = new Float64Array(N), sum = () => new Float64Array(N * N), h = sum(), dx = sum(), dz = sum(), f = sum();
-  const add = (a, b, value, to) => {
-    for (let q = 0; q < N; q++) V[q] = value(q * T);
-    const step = ((a % N) + N) % N;
-    for (let j = 0, o = 0; j < N; j++) for (let i = 0, q = (((b * j) % N) + N) % N; i < N; i++, o++) { to[o] += V[q]; q += step; if (q >= N) q -= N; }
-  };
-  for (const [a, b, p, m] of W) { add(a, b, (q) => m * Math.sin(q + p), h); add(a, b, (q) => a * m * Math.cos(q + p), dx); add(a, b, (q) => b * m * Math.cos(q + p), dz); }
-  for (const [a, b, p] of F) add(a, b, (q) => Math.sin(q + p), f);
-  const B = (v) => Math.round(Math.max(0, Math.min(1, v * 0.5 + 0.5)) * 255);
-  for (let k = 0; k < N * N; k++) { const o = k * 4; px[o] = B(dx[k] / 9); px[o + 1] = B(dz[k] / 9); px[o + 2] = B(h[k] / 4); px[o + 3] = B(1 - Math.abs(f[k]) / 3.2); }
-  return { px, N };
+// The waves on it (waves.js): made by the wind out of their real spectrum, thousands of them, each running as fast as its length has it, laid anew as time
+// goes on. One picture for every water: a pool gets a little of them, the sea all. Layer 0 of a stack of two; layer 1 is what you stir up yourself (stir.js)
+export const SEA = { size: [31, 7.3], wind: 5, fetch: 9000, toward: [0.8, 0.6], turn: 0.47, SWELL: 2.9, FAR: 140, SLOW: 4, EVERY: 2 };      // turn: how far the short waves are turned on their long ones, rad; SWELL: the open sea has the long ones once more, so much larger; m from which on they are laid anew only every SLOW-th picture, else every EVERY-th
+export class WaveSheet {
+  constructor() {
+    const w = this.waves = new Waves(SEA), n = this.n = w.N; w.step(0); this.px = new Uint8Array(n * n * 4 * 2).fill(128); this.px.set(w.px); this.frame = 0;
+    const t = this.tex = new THREE.DataArrayTexture(this.px, n, n, 2); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  }
+  /** Before a picture with water in it. t: s; d: m to the nearest of it that you see */
+  tick(t, d = 0) { if (this.frame++ % (d > SEA.FAR ? SEA.SLOW : SEA.EVERY)) return false; this.px.set(this.waves.step(t)); this.tex.needsUpdate = true; return true; }
 }
-function waveTexture() {
-  const p = wavePatch(), t = new THREE.DataTexture(p.px, p.N, p.N);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
+/** The slope of the water at (x, z) out of the two patches, as the shader puts them together. kind: KINDS */
+export function slopeAt(waves, x, z, kind) {
+  const { px, N, reach, size } = waves, at = (u, v, o) => { const m = (a) => ((Math.floor(a * N) % N) + N) % N, k = (m(v) * N + m(u)) * 4 + o; return [px[k] / 127.5 - 1, px[k + 1] / 127.5 - 1]; }, c = Math.cos(SEA.turn), s = Math.sin(SEA.turn);
+  const a = at(x / size[0], z / size[0], 0), b = at((c * x + s * z) / size[1], (-s * x + c * z) / size[1], 2), k = rough(kind); return [(a[0] * reach[0] + (c * b[0] - s * b[1]) * reach[1]) * k, (a[1] * reach[0] + (s * b[0] + c * b[1]) * reach[1]) * k];
 }
+/** How much of the wind's waves a water has: a pool hardly any, a dock is sheltered, the sea has them all */
+export const rough = (kind) => 0.16 + 0.84 * Math.sqrt(kind);
+export const waveSheet = () => { if (!WATER.sheet) { WATER.sheet = new WaveSheet(); WATER.waves.value = WATER.sheet.tex; WATER.reach.value.set(...WATER.sheet.waves.reach); } return WATER.sheet; };
 
-const HEAD = 'uniform sampler2D uWater;\nuniform sampler2D uWaves;\nuniform vec4 uWaterBox;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\n' + MIRROR_GLSL + '\n';
+/** Coarse squares of water, `step` m each: [x, z, x, z...], to tell whether any of it is in the picture */
+export function wetSquares(w, step = 24) { const out = [], n = Math.ceil(2 * w.half / step); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = -w.half + (i + 0.5) * step, z = -w.half + (j + 0.5) * step; if (w.depth(x, z) > -step * 0.7) out.push(x, z); } return new Float32Array(out); }
+/** m to the nearest of them ahead of you, Infinity if none is. (x, z): you; (dx, dz): the way you look, level; wide: cosine of half of what you see */
+export function wetAhead(sq, x, z, dx, dz, wide, step = 24) { let best = Infinity; for (let i = 0; i < sq.length; i += 2) { const u = sq[i] - x, v = sq[i + 1] - z, d = Math.hypot(u, v); if (d < best && (d < step || u * dx + v * dz > d * wide - step)) best = d; } return Math.max(0, best - step * 0.7); }
+
+const { sin: SI, cos: CO } = Math, g5 = (v) => v.toFixed(5), ROT = `mat2(${g5(CO(SEA.turn))}, ${g5(-SI(SEA.turn))}, ${g5(SI(SEA.turn))}, ${g5(CO(SEA.turn))})`;
+const HEAD = 'uniform sampler2D uWater;\nuniform mediump sampler2DArray uWaves;\nuniform vec4 uWaterBox;\nuniform vec2 uReach;\nfloat kW = 0.0, kFoam = 0.0, kFar = 0.0;\nvec3 kWn = vec3(0.0, 1.0, 0.0);\n' + MIRROR_GLSL + '\n#ifdef USE_ENVMAP\n' + TRACE_GLSL + '\n#endif\n';
 const COLOUR = `#include <map_fragment>
 { if (uWaterBox.z > 0.5) {
     vec2 kf = texture2D(uWater, clamp((vWp.xz + uWaterBox.x) * uWaterBox.y, 0.001, 0.999)).rg;
@@ -236,9 +245,9 @@ const COLOUR = `#include <map_fragment>
       diffuseColor.rgb *= 1.0 - 0.32 * open * smoothstep(-4.5, -0.5, ks) * (1.0 - kW);              // wet sand
       if (kW > 0.0) {
         float d = distance(vWp, cameraPosition); kFar = smoothstep(25.0, 420.0, d);
-        vec4 a = texture2D(uWaves, p * 0.043 + kT * vec2(0.011, 0.016)), b = texture2D(uWaves, p.yx * 0.137 + kT * vec2(-0.031, 0.022)), c = texture2D(uWaves, p * 0.011 + kT * vec2(-0.004, 0.006));
-        vec2 n = (a.rg - 0.5) * 0.9 + (b.rg - 0.5) * 0.7 + (c.rg - 0.5) * (0.4 + 0.8 * open);
-        n *= mix(0.1, 0.42, sqrt(kk)) * mix(1.0, 0.6, kFar);
+        // the long waves, the short ones turned on them, and out at sea the long ones once more, larger still (a wave three times as long runs faster)
+        const mat2 kRot = ${ROT}; vec4 a = texture(uWaves, vec3(p * ${g5(1 / SEA.size[0])}, 0.0)) - 0.5, b = texture(uWaves, vec3(kRot * p * ${g5(1 / SEA.size[1])}, 0.0)) - 0.5, c = texture(uWaves, vec3(p.yx * ${g5(1 / SEA.size[0] / SEA.SWELL)} + kT * vec2(-0.008, 0.011), 0.0)) - 0.5;
+        vec2 n = 2.0 * ((a.rg + c.gr * open) * uReach.x + (b.ba * kRot) * uReach.y) * (0.16 + 0.84 * sqrt(kk)) * mix(1.0, 0.6, kFar);
         kWn = normalize(vec3(-n.x, 1.0, -n.y));
 #ifdef USE_MAP
         vec3 real = texture2D(map, vMapUv, 5.5).rgb;                          // the water's own colour in the photo, without its frozen waves
@@ -247,13 +256,13 @@ const COLOUR = `#include <map_fragment>
 #endif
         vec3 deep = kk < 0.1 ? vec3(0.04, 0.42, 0.5) : mix(vec3(0.05, 0.075, 0.06), vec3(0.01, 0.065, 0.085), open);
         vec3 body = mix(real, deep, mix(0.35, 0.75, smoothstep(0.0, 13.0, ks)));
-        body *= 0.92 + 0.3 * (c.b - 0.5) + 0.2 * (a.b - 0.5);
+        body *= 0.92 + 0.3 * c.r + 0.2 * a.r;
         if (open > 0.0) {
           // breakers rolling in: lines of lace that follow the shore, plus the wash at the very edge
-          float wob = (c.b - 0.5) * 9.0 + (a.b - 0.5) * 3.0, ph = ks * 0.52 + kT * 0.62 + wob;
+          float wob = c.r * 9.0 + a.r * 3.0, ph = ks * 0.52 + kT * 0.62 + wob;
           float line = pow(0.5 + 0.5 * sin(ph), 7.0) * (1.0 - smoothstep(7.0, 13.5, ks + wob * 0.5));
-          kFoam = open * clamp((line + 0.9 * (1.0 - smoothstep(0.0, 2.4, ks + run))) * smoothstep(0.35, 0.95, a.a * 0.6 + b.a * 0.55), 0.0, 1.0);
-        } else kFoam = 0.35 * smoothstep(0.1, 0.3, kk) * (1.0 - smoothstep(0.0, 0.5, ks)) * b.a;
+          kFoam = open * clamp((line + 0.9 * (1.0 - smoothstep(0.0, 2.4, ks + run))) * smoothstep(0.35, 0.95, 1.15 - 2.4 * abs(a.g) - 2.2 * abs(b.b)), 0.0, 1.0);
+        } else kFoam = 0.35 * smoothstep(0.1, 0.3, kk) * (1.0 - smoothstep(0.0, 0.5, ks)) * (1.0 - 4.0 * abs(b.b));
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(body, vec3(0.86, 0.9, 0.92), kFoam), kW);
       }
     }
@@ -267,10 +276,18 @@ if (kW > 0.0) {
   vec3 kV = normalize(cameraPosition - vWp), kR = reflect(-kV, kWn);
   float kF = 0.02 + 0.98 * pow(1.0 - max(dot(kV, kWn), 0.0), 5.0);
   float kUp = sqrt(kR.y * kR.y + 0.008) + 0.04 * kFar, kSun = dot(kR, uSkySunDir);      // (far off you see the sides of the waves that face you: they mirror higher up)
-  vec3 kSky = kSkyAt(kUp, kSun), kLine = kSkyline(vWp, kR.xz);
+  vec3 kSky = kSkyAt(kUp, kSun);
+  float kNigh = 0.0; vec4 kMet = vec4(0.0);
+#ifdef USE_ENVMAP
+  // what stands round it is met by the ray itself; the ring has only what is beyond that
+  if (uTraceBox.z > 0.0) { float kD = distance(vWp, cameraPosition); kNigh = 1.0 - smoothstep(${TRACE.SEEN.map((v) => v.toFixed(1)).join(', ')}, kD); if (kNigh > 0.0 && kF > 0.028) { kMet = kTrace(vWp, normalize(vec3(kR.x, max(kR.y, 0.02) + 0.05 * kFar, kR.z)), uSkySunDir); kMet.a *= kNigh; } }
+#endif
   // the hills and the houses over there, paler the farther they are, with an edge the ripples blur
-  float kHid = 1.0 - smoothstep(-0.1, 0.1, kUp - kLine.x);
-  if (kHid > 0.0 && kLine.x > 0.002) kSky = mix(kSky, mix(kSkyAt(0.03, kSun), mix(uRingLand, uRingTown, kLine.z), exp(-0.00045 / max(kLine.y, 1e-5))), kHid * smoothstep(0.0, 0.04, kLine.x));
+  if (kMet.a < 1.0) { vec3 kLine = kSkyline(vWp, kR.xz); float kHid = (1.0 - smoothstep(-0.1, 0.1, kUp - kLine.x)) * (1.0 - kNigh * smoothstep(${(1 / TRACE.FADE[1]).toFixed(5)}, ${(1 / TRACE.FADE[0]).toFixed(5)}, kLine.y));
+  if (kHid > 0.0 && kLine.x > 0.002) kSky = mix(kSky, mix(kSkyAt(0.03, kSun), mix(uRingLand, uRingTown, kLine.z), exp(-0.00045 / max(kLine.y, 1e-5))), kHid * smoothstep(0.0, 0.04, kLine.x)); }
+#ifdef USE_ENVMAP
+  kSky = mix(kSky, kMet.rgb, kMet.a);
+#endif
   reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, kSky * kF * mix(1.0, 0.62, kFar) * (1.0 - kFoam), kW);
 }`;
 // Teach a ground material to draw water (nothing happens until setWaterField has some).
@@ -279,7 +296,7 @@ export function withWater(mat) {
   mat.customProgramCacheKey = () => 'water|' + (own ? own.call(mat) : prev.toString());
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    sh.uniforms.uWater = WATER.field; sh.uniforms.uWaves = WATER.waves; sh.uniforms.uWaterBox = WATER.box; sh.uniforms.uRing = WATER.ring; sh.uniforms.uRingAt = WATER.at; sh.uniforms.uRingLand = WATER.land; sh.uniforms.uRingTown = WATER.town;
+    sh.uniforms.uWater = WATER.field; sh.uniforms.uWaves = WATER.waves; sh.uniforms.uWaterBox = WATER.box; sh.uniforms.uRing = WATER.ring; sh.uniforms.uRingAt = WATER.at; sh.uniforms.uRingLand = WATER.land; sh.uniforms.uRingTown = WATER.town; sh.uniforms.uTrace = WATER.trace; sh.uniforms.uTraceBox = WATER.traceBox; sh.uniforms.uTraceSun = WATER.sun; sh.uniforms.uTraceLit = WATER.lit; sh.uniforms.uReach = WATER.reach;
     if (!/varying vec3 vWp;/.test(sh.vertexShader)) {
       sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader;
