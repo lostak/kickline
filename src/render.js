@@ -21,6 +21,7 @@ import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } f
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { Dark } from './blackout.js';
+import { Closeup } from './closeup.js';
 import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
 import { WATER, setWaterField, withWater, LAP } from './water.js';
 import { Mirror } from './mirror.js';
@@ -963,7 +964,7 @@ export class Scene3D {
     this.weather = new Weather(); this.lampBase = 0;
     this.build();
     this.L = null;
-    this.cells = new Cells();
+    this.cells = new Cells(); this.closeup = new Closeup();
     setTimeout(warmFacade, 60);
     castAside(this.sun); this.shadowCache = new ShadowCache(this.renderer, this.scene, this.camera, this.sun, () => this.L);
     // depth-texture copies (the cache's blits) are a risk on some phone GPU drivers: the Android app copies by drawing
@@ -2065,7 +2066,7 @@ export class Scene3D {
         H.setMatrixAt(i, m); const k = steel.indexOf(l); if (k >= 0) P.setMatrixAt(k, m);      // (a wooden pole has its own shape)
       });
       P.count = steel.length; P.computeBoundingSphere(); H.computeBoundingSphere();
-      P.castShadow = !low; P.receiveShadow = true;
+      P.castShadow = !low; P.receiveShadow = true; P.userData.close = 'lamp';
       if (steel.length) this.L.add(P); this.L.add(H);
     }
   }
@@ -2251,15 +2252,15 @@ export class Scene3D {
     if (!F) return;
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-    const put = (list, geom, mat) => {
+    const put = (close, list, geom, mat) => {
       if (!list.length) return;
       const I = new THREE.InstancedMesh(geom, mat, list.length);
       list.forEach((p, i) => { q.setFromAxisAngle(up, ((p.x * 7.3 + p.z * 3.1) % 6.28)); m.compose(new THREE.Vector3(p.x, w.height(p.x, p.z, true), p.z), q, one); I.setMatrixAt(i, m); });
-      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true; I.name = 'furniture';
+      I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true; I.name = 'furniture'; I.userData.close = close;
       this.L.add(I);
     };
-    put(F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
-    put(F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
+    put('hydrant', F.hydrants, hydrantGeometry(low), new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.55, metalness: 0.2 }));
+    put('bin', F.bins, new THREE.CylinderGeometry(0.3, 0.27, 0.95, low ? 8 : 12).translate(0, 0.475, 0), new THREE.MeshStandardMaterial({ color: 0x2f4a36, roughness: 0.6, metalness: 0.3 }));
   }
 
   // Kickline City's streets (citystreets.js), drawn by the same builders as a real place's. One kind of thing per
@@ -3083,6 +3084,7 @@ export class Scene3D {
     SKY_K.value = this.scene.environment ? ENV_SKY : 1;
     this.camera.updateMatrixWorld();      // (what is in the picture is worked out from here on)
     if (this.traffic) this.traffic.lightUp(this.camera.position, this.camera.getWorldDirection(this.lookWay || (this.lookWay = new THREE.Vector3()))); else HEADS.box.value.w = 0;
+    this.closeup.watch(this.L, this.camera.position, this.dressGround || (this.dressGround = (x, z) => (this.world.base ? this.world.base(x, z) : 0)), tier(this.settings, 'street'), lampAll);
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
