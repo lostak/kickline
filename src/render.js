@@ -685,7 +685,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
 // The ground between the app city's streets and houses, by its plan (lots.js): lawns, courtyards, car parks.
 function lotsMaterial(plan, relief = true) {
   const tex = new THREE.DataTexture(plan.px, plan.n, plan.n, THREE.RGBAFormat);
-  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 2; tex.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
   mat.userData.lots = tex; 
   mat.addEventListener('dispose', () => tex.dispose());
@@ -1366,7 +1366,7 @@ export class Scene3D {
   // green, the parks and woods of the map (daylit.js)
   pavingTex(geo) {
     const n = 1024, tex = new THREE.DataTexture(new Uint8Array(n * n * 2), n, n, THREE.RGFormat);
-    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 2; tex.needsUpdate = true;
     return { tex, R: this.world.size, n, geo };
   }
   // A few turns' work, behind the loading screen while the shaders compile (prepare); and again once the footpaths are known

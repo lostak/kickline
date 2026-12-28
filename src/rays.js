@@ -24,7 +24,7 @@ export function walk(open, px, py, sx, sy, aspect = 1) {
 const total = Array.from({ length: RAYS.STEPS }, (_, i) => RAYS.DECAY ** i).reduce((a, b) => a + b, 0);
 export const RAY_FRAG = `uniform sampler2D tex; uniform vec2 sun; uniform float aspect; uniform float on; varying vec2 vUv; ${SPECK_GLSL} ${AIR_GLSL}
 void main() {
-  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec4 air = kAir(vUv, j, uAirK.z > 0.0 ? texture2D(tex, vUv).a : 1.0); if (on <= 0.0) { gl_FragColor = vec4(0.0, air.x, 0.0, 1.0); if (uAirK.y > 0.0) gl_FragColor.rgb = air.yzw; return; }
+  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec4 air = kAir(vUv, j, uAirK.z > 0.0 ? textureLod(tex, vUv, 0.0).a : 1.0); if (on <= 0.0) { gl_FragColor = vec4(0.0, air.x, 0.0, 1.0); if (uAirK.y > 0.0) gl_FragColor.rgb = air.yzw; return; }
   vec2 d = (sun - vUv) * ${(RAYS.REACH / RAYS.STEPS).toFixed(5)};
   // each pixel starts a little way along, all of them different: the looks don't line up in bands (blurred out afterwards)
   vec2 at = vUv + d * j;
