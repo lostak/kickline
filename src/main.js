@@ -80,7 +80,8 @@ import { CallSheet, clipSounds } from './clip.js';
 import { parkRank } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
-import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName } from './appmode.js';
+import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
+import { regain } from './regain.js';
 import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
 import { CARD, CardTurns } from './cardturns.js';
 
@@ -110,7 +111,13 @@ if (PORTAL) {
 
 // Kickline Offline (the Android app): Kickline City only, no globe (appmode.js)
 const APP = isApp();
-const keptGL = APP ? keepPrograms() : null;     // Pixel 10 GPU driver workaround (appmode.keepPrograms)
+const coarse = matchMedia('(pointer:coarse)').matches;
+// the website on a phone whose graphics driver is known to crash; its chip is asked for once (another browser version asks again)
+const SHY = !APP && coarse && shyGPU((() => {
+  const had = store.get('gpu', null); if (had && had.ua === navigator.userAgent) return had.name;
+  const name = gpuName(); if (name) store.set('gpu', { ua: navigator.userAgent, name }); return name;
+})());
+const keptGL = APP || SHY ? keepPrograms() : null;     // Pixel 10 GPU driver workaround (appmode.keepPrograms)
 if (APP) window.__klKept = keptGL;
 // the app's menu shows its version and the last graphics reset, if any (so a crash report is one glance)
 function appInfo() {
@@ -161,7 +168,6 @@ if (APP) {
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
   const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
 }
-const coarse = matchMedia('(pointer:coarse)').matches;
 const settings = store.get('settings', { units: 'kmh', quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
 // the app (WebView on phone GPUs): the kept sun shadows are copied by drawing, not by depth blits (shadowcache.js;
 // a test can ask for &sc=blit or &sc=off), and the graphics are asked for few changes while you skate (steadyGL)
@@ -183,6 +189,7 @@ if (APP) {
   store.set('settings', settings);
   if (urlQuality() && !recovered) { settings.quality = urlQuality(); settings.mix = null; }       // (the emulator check asks for one)
 }
+if (SHY) { settings.shadowCopy = 'draw'; settings.steadyGL = true; Object.assign(settings, shyStart(settings)); store.set('settings', settings); }
 if (settings.mix) settings.mix = cleanMix(settings.mix, settings.quality);       // (your own graphics: graphics.js)
 if (settings.realSun === undefined) settings.realSun = true;
 if (!settings.weather) settings.weather = 'live';
@@ -211,7 +218,19 @@ const placeOpts = () => { const lite = coarse || tier(settings, 'ground') === 'l
 const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
 { const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id, far: true }); }
 
-const scene = new Scene3D($('c'), settings);
+// no picture: a note over everything, for as long as it lasts (regain.js)
+let gone = null;
+const goneNote = (w) => {
+  $('gone').classList.toggle('hide', !w); if (!w) return;
+  $('gone').querySelector('h2').textContent = w.title; $('gone').querySelector('p').textContent = w.text;
+  const b = $('gone').querySelector('button'); b.classList.toggle('hide', !w.button); b.textContent = w.button || ''; b.onclick = () => location.reload(); $('gone').querySelector('.bar').classList.toggle('hide', !!w.button);
+};
+let scene;
+// (a page opened while the browser refuses 3D: it waits, and starts anew as soon as it may)
+try { scene = new Scene3D($('c'), settings); } catch (e) {
+  console.error('Kickline: no graphics at the start', e && e.message || e);
+  regain({ show: goneNote, reload: () => location.reload(), phone: coarse, start: true }); await new Promise(() => {});
+}
 // the app: a lost GPU context reloads into the same spot one quality step lower (appmode.stepDown)
 if (APP) $('c').addEventListener('webglcontextlost', (e) => {
   e.preventDefault(); stillDrawing(false);
@@ -230,11 +249,22 @@ if (APP) $('c').addEventListener('webglcontextlost', (e) => {
 });
 
 // a browser gives the graphics back by itself after such a loss: draw what was only kept on the card again,
-// and on a phone go on one step lower, as the app does
-if (!APP) $('c').addEventListener('webglcontextrestored', () => {
-  if (coarse && settings.quality !== 'low') { settings.quality = stepDown(settings.quality); settings.mix = null; store.set('settings', settings); $('sQuality').value = settings.quality; gfx.draw(); }
-  scene.regained(); refit();
-});
+// and on a phone go on one step lower, as the app does. When it doesn't, the page opens the same place again (regain.js)
+if (!APP) {
+  const lower = () => {
+    const from = settings.quality, to = stepDown(from); if (!coarse || to === from) return;
+    settings.quality = to; settings.mix = null; $('sQuality').value = to; store.set('settings', settings); store.set('gpuLost', { at: Date.now(), from, to, spot: location.hash.slice(1) || null, kept: keptGL });
+  };
+  $('c').addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); if (gone && !gone.over) return;
+    const L = lossLog(store.get('gpuLosses', [])); store.set('gpuLosses', L.list);
+    gone = regain({ show: goneNote, reload: () => { lower(); location.reload(); }, phone: coarse, again: L.giveUp });
+  });
+  $('c').addEventListener('webglcontextrestored', () => {
+    if (gone) { gone.back(); gone = null; }
+    lower(); gfx.draw(); scene.regained(); refit();
+  });
+}
 
 // crew: profile, live sessions and ghost riders
 const crew = new Crew({
@@ -1486,7 +1516,7 @@ function open(id) { const m = $(id); m.classList.remove('hide'); const b = m.que
 function closeAll() { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); }
 function toggle(id) { $(id).classList.contains('hide') ? (closeAll(), open(id)) : closeAll(); }
 // A menu, a map or a card is open: you hang where you are, and carry on at the same speed when it closes
-const paused = () => anyModal() || $('tools').classList.contains('more');
+const paused = () => !!gone || anyModal() || $('tools').classList.contains('more');
 function anyModal() { return [...document.querySelectorAll('.modal')].some((m) => !m.classList.contains('hide')); }
 document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.hasAttribute('data-close')) { m.classList.add('hide'); if (m.id === 'result') showGlobe(); } }));
 

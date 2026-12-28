@@ -37,7 +37,7 @@ test('portal detection: the build flag or ?portal=crazygames, nothing else', () 
 
 test('save keys that follow the player: progress yes, device settings no', () => {
   for (const k of ['kickline.progress', 'kickline.stats', 'kickline.tutorial', 'kl-profile', 'kl-lines', 'kickline.locker']) assert.equal(isSaveKey(k), true, k);
-  for (const k of ['kickline.settings', 'kickline.sw', 'kickline.gpuLost', 'kickline.gpuLosses', 'kickline.mesh', 'kickline.openRegion', 'other', 'sb-auth', '', null]) assert.equal(isSaveKey(k), false, String(k));
+  for (const k of ['kickline.settings', 'kickline.sw', 'kickline.gpuLost', 'kickline.gpuLosses', 'kickline.gpu', 'kickline.mesh', 'kickline.openRegion', 'other', 'sb-auth', '', null]) assert.equal(isSaveKey(k), false, String(k));
 });
 
 test('portal usernames become valid skater names', () => {
