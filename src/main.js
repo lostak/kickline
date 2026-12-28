@@ -248,8 +248,9 @@ if (APP) $('c').addEventListener('webglcontextlost', (e) => {
   setTimeout(() => location.reload(), 600);
 });
 
-// a browser gives the graphics back by itself after such a loss: draw what was only kept on the card again,
-// and on a phone go on one step lower, as the app does. When it doesn't, the page opens the same place again (regain.js)
+// the website: a browser gives the graphics back after such a loss, but not what was drawn for them: it empties every
+// canvas of the page, so textures made from one come back black (Dec 28 2026, the floor of Harbor Plaza). So the page
+// opens the same place anew, on a phone one step lower, as the app does: at once, or once it may again (regain.js)
 if (!APP) {
   const lower = () => {
     const from = settings.quality, to = stepDown(from); if (!coarse || to === from) return;
@@ -260,10 +261,7 @@ if (!APP) {
     const L = lossLog(store.get('gpuLosses', [])); store.set('gpuLosses', L.list);
     gone = regain({ show: goneNote, reload: () => { lower(); location.reload(); }, phone: coarse, again: L.giveUp });
   });
-  $('c').addEventListener('webglcontextrestored', () => {
-    if (gone) { gone.back(); gone = null; }
-    lower(); gfx.draw(); scene.regained(); refit();
-  });
+  $('c').addEventListener('webglcontextrestored', () => { if (gone && !gone.over && !gone.again) { gone.stop(); lower(); location.reload(); } });
 }
 
 // crew: profile, live sessions and ghost riders

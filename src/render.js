@@ -3300,15 +3300,6 @@ export class Scene3D {
   setRung(r) { this.rung = r || null; this.fitPost(); if (this.softEdges) this.softEdges(); }
   // (shadows that soften with distance, penumbra.js: on High, until a device needs the time)
   softEdges() { if (this.sun) this.sun.shadow.radius = this.picture && this.picture.soft && !(this.rung && ((this.picture.pass && !this.rung.bloom) || this.rung.pr < 1)) ? -1 : 1; }      // (a device that has begun to give up sharpness gets three's own)
-  // the browser lost the graphics card and got it back: textures and shaders come back by themselves, pictures
-  // drawn on the card (sky reflections, shadows, bloom) have to be drawn again
-  regained() {
-    if (this.post) { this.post.dispose(); this.post = null; }
-    this.envRT = null; this.pmrem = null; if (this.skyNine) { this.skyNine.turn++; this.skyNine = null; } if (!this.bareLight) this.probe.sh.zero();
-    const sh = this.sun.shadow; if (sh.map) { sh.map.dispose(); sh.map = null; }
-    this.shadowCache.dispose(); this.shadowCache.checks = 4;
-    this.bakeEnvironment(); this.applySettings(this.settings, true);
-  }
   // the last pass: High's glow and colours, and what brings a scene drawn at fewer pixels up to the canvas crisply
   fitPost() {
     const r = this.rung, P = this.picture || pictureOf(this.settings), want = this.pic ? this.pic.post : this.wantsPost(this.settings, P), cap = this.prCap || 1, draw = r ? Math.min(cap, r.pr) : cap;
