@@ -1,6 +1,6 @@
 // The game's code without its comments and without the blanks it does not need, for a build that players download (build.mjs --portal). Reads the
-// code letter by letter: what stands in a string, a template or a pattern stays as it is (tests/portal.accuracy.test.js reads both versions
-// as JavaScript and compares them, whole).
+// code letter by letter: what stands in a string, a template or a pattern stays as it is, but for the comments in a shader's text
+// (tests/portal.accuracy.test.js reads both versions as JavaScript and compares them, whole).
 
 // after one of these a slash starts a pattern, not a division
 const BEFORE = /(?:^|[^\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await)$/;
@@ -9,9 +9,13 @@ const opens = (out) => { let i = out.length - 1; while (i >= 0 && /\s/.test(out[
 // a blank between these has to stay: two words, or two signs that would make another one (a - -b, a / /x/)
 const WORD = /[\w$\u0080-\uffff]/, SIGN = /[+\-/]/, apart = (a, b) => (WORD.test(a) && WORD.test(b)) || (SIGN.test(a) && SIGN.test(b));
 
+// a shader's text, and the notes in it: "// " after a blank, to the end of the line. (A note with something put into it stays, and so does a mark like //LOCAL)
+const SHADER = /\b(?:float|vec[234]|gl_\w+)\b/, NOTE = /[ \t]*(?<=[ \t\n])\/\/ [^\n]*(?=\n)/g, LAST = /[ \t]*(?<=[ \t\n])\/\/ [^\n]*$/;
+const shader = (text, ends) => { if (!SHADER.test(text)) return text; const t = text.replace(NOTE, ''); return ends ? t.replace(LAST, '') : t; };
+
 export function bare(js) {
   let out = '', i = 0; const n = js.length, deep = [];      // deep: per template we are inside a ${ } of, how many { are open in it
-  const template = () => { while (i < n) { const c = js[i]; if (c === '\\') { out += c + js[i + 1]; i += 2; } else if (c === '`') { out += c; i++; return; } else if (c === '$' && js[i + 1] === '{') { out += '${'; i += 2; deep.push(0); return; } else { out += c; i++; } } };
+  const template = () => { let t = ''; while (i < n) { const c = js[i]; if (c === '\\') { t += c + js[i + 1]; i += 2; } else if (c === '`') { out += shader(t, true) + c; i++; return; } else if (c === '$' && js[i + 1] === '{') { out += shader(t, false) + '${'; i += 2; deep.push(0); return; } else { t += c; i++; } } };
   // the line so far has nothing on it: its blanks go, and so does the line if nothing follows
   const blank = () => /(?:^|\n)[ \t]*$/.test(out.slice(-80));
   while (i < n) {

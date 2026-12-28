@@ -15,8 +15,9 @@ test('puddles lie where the shader draws them, and dry up', () => {
 });
 const ride = (S, how, v, { from = 0, n = 60, up = 0, id = 'me' } = {}) => { let hit = 0; for (let i = 0; i < n; i++) { const z = from + v * i / 60; if (S.go(id, 0, z, 0, up, how, 1 / 60)) hit++; S.update(1 / 60, 0, z); } return hit; };
 test('a board leaves a wake, a car a bigger one, someone standing still or in the air none', () => {
-  const high = (how, v, o) => { const S = new Stir(() => 0.05, () => true); for (let i = 0; i < 30; i++) S.update(1 / 60, 0, 0); let most = 0; for (let i = 0; i < 50; i++) { S.go('me', 0, v * i / 60, 0, o || 0, how, 1 / 60); S.update(1 / 60, 0, v * i / 60); most = Math.max(most, S.sim.high); } S.dispose(); return most; };
-  const board = high(STIR.BOARD, 3), car = high(STIR.CAR, 6); assert.ok(board > 0.004, `${board}`); assert.ok(car > board, `${car}`); assert.equal(high(STIR.BOARD, 0), 0); assert.equal(high(STIR.BOARD, 3, 0.4), 0);
+  // the water that is moved, summed up while going through it
+  const moved = (how, v, o) => { const S = new Stir(() => 0.05, () => true); for (let i = 0; i < 30; i++) S.update(1 / 60, 0, 0); let all = 0; for (let i = 0; i < 50; i++) { S.go('me', 0, v * i / 60, 0, o || 0, how, 1 / 60); S.update(1 / 60, 0, v * i / 60); for (const e of S.sim.e) all += Math.abs(e); } S.dispose(); return all; };
+  const board = moved(STIR.BOARD, 3), car = moved(STIR.CAR, 3); assert.ok(board > 1, `${board}`); assert.ok(car > board * 1.3, `${car} against ${board}`); assert.equal(moved(STIR.BOARD, 0), 0); assert.equal(moved(STIR.BOARD, 3, 0.4), 0);
 });
 test('nothing is worked out where there is no water; it shows while there is, and is gone after', () => {
   let water = false, asked = 0; const S = new Stir(() => { asked++; return 0.05; }, () => water); ride(S, STIR.BOARD, 3); assert.equal(asked, 0); assert.equal(STIR_U.at.value.w, 0); const none = STIR_U.tex.value;

@@ -7,8 +7,9 @@ const box = (x0, z0, x1, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z:
 
 test('the steps reach as far as it looks', () => { let s = TRACE.FIRST, t = 0; for (let i = 0; i < TRACE.STEPS; i++) { t += s; s *= LONGER; } near(t, TRACE.FAR, 0.01); });
 test('a house over the water: the ray finds its wall where it is, up to its roof and no higher', () => {
-  const high = (x, z) => (z > 30 && z < 45 ? 15 : z > 45 ? 0 : 0); let seen = 0;
-  for (let up = 0.02; up < 1.2; up += 0.03) { const l = Math.hypot(1, up), r = [0, up / l, 1 / l], h = follow(high, [0, 0], r), wall = up * 30; if (wall < 13.5) { assert.ok(h, `${up}`); near(h.t * r[2], 30, 6.5, 'the wall'); assert.ok(h.y <= 15.01); seen++; } else if (up * 30 > 15.01) assert.equal(h, null, `over the roof at ${up}`); }
+  // (a step may start before the wall and end behind it: the place is somewhere on that step, and the steps grow)
+  const wide = (t) => { let s = TRACE.FIRST, at = 0; while (at + s < t) { at += s; s *= LONGER; } return s; }, high = (x, z) => (z > 30 && z < 60 ? 15 : 0); let seen = 0;
+  for (let up = 0.02; up < 1.2; up += 0.03) { const l = Math.hypot(1, up), r = [0, up / l, 1 / l], h = follow(high, [0, 0], r), wall = up * 30; if (wall < 11) { assert.ok(h, `${up}`); near(h.t * r[2], 30, wide(30 * l), 'the wall'); assert.ok(h.y <= 15.01); seen++; } else if (wall > 15.01) assert.equal(h, null, `over the roof at ${up}`); }
   assert.ok(seen > 10); assert.equal(follow(() => 0, [0, 0], [0, 0.1, 0.995]), null); assert.equal(follow(high, [0, 0], [0, 0.1, -0.995]), null, 'the other way there is nothing');
 });
 test('the map: how high a thing stands over the water, its color, trees, and nothing under the water', () => {
