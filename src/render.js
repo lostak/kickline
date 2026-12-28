@@ -66,7 +66,7 @@ import { hillsMesh, horizon, landOf, layHills } from './hills.js';
 import { landSpec, madeLand, lieOf } from './madeland.js';
 import { BANDS } from './desertview.js';
 import { SHELTER, shelter, shine } from './shelter.js';
-import { realSky } from './sun.js';
+import { realSky, skyVector } from './sun.js';
 import { inkOf, sectionTrim, sectionWalls, sectionsOf } from './blockfronts.js';
 import { orielsOf, orielWalls, orielTrim, dressOf, ORIEL } from './oriels.js';
 import { builtIn } from './region.js';
@@ -757,6 +757,12 @@ export function hemTile(pos, base, n, beside) {
     for (let b = 1; b < n - 1; b++) { const t = (b % c) / c; if (t) { const b0 = b - b % c; pos[at(b)] = pos[at(b0)] * (1 - t) + pos[at(b0 + c)] * t; } }
   });
 }
+// how many heights are taken along the town's edge: on a hillside 64, one every 39 m, left the ground outside up to 4 m off
+export const RIM_POINTS = 256;
+/** The rings of the ground outside: close together at the town's edge, where you see how it meets the streets, and wider farther out. pos: a flat ring's points; r0, r1: its radii */
+export function spreadRings(pos, r0, r1) {
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), d = Math.hypot(x, z), t = Math.max(0, Math.min(1, (d - r0) / (r1 - r0))), k = (r0 + (r1 - r0) * t ** 1.4) / d; pos.setX(i, x * k); pos.setZ(i, z * k); }
+}
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
 /** The soft light from the side, rim: { color, intensity }, as three's light of two halves */
@@ -1062,7 +1068,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
@@ -1528,7 +1534,7 @@ export class Scene3D {
     if (S.water && this.world.water) { setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
     const drop = (o) => { if (!o) return; this.L.remove(o); o.traverse((p) => p.geometry.dispose()); o.material.dispose(); };
     drop(this.skyline); this.skyline = null;
-    if (S.imagery && this.farRing) {
+    if ((S.imagery || this.land) && this.farRing) {
       const y = this.farRing.position.y; drop(this.farRing);
       const far = new THREE.Mesh(new THREE.RingGeometry(S.R * 0.995, 2500, 96, 1).rotateX(-Math.PI / 2), withWater(new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 })));
       far.position.y = y; this.L.add(far); this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
@@ -1593,7 +1599,7 @@ export class Scene3D {
   rimLevel() { return this.rimOf().y; }
   rimOf() {
     if (this.rimYs) return this.rimYs;
-    const w = this.world, N = 64, hs = [];
+    const w = this.world, N = RIM_POINTS, hs = [];
     for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, x = Math.cos(a) * w.size * 0.99, z = Math.sin(a) * w.size * 0.99; hs.push(w.base ? w.base(x, z) : 0); }
     const land = w.water ? hs.filter((h, i) => { const a = (i / N) * Math.PI * 2; return w.water(Math.cos(a) * w.size, Math.sin(a) * w.size) < 0; }) : hs;
     const s = (land.length ? land : hs).slice().sort((a, b) => a - b);
@@ -1667,11 +1673,16 @@ export class Scene3D {
       let y0 = Infinity;
       for (const p of ring) y0 = Math.min(y0, w.base ? w.base(p.x, p.z) : 0);
       const look = buildingLook(b, geo.climate), up = raw.get(b), steep = look.mansard && !b.far && !up && mansardFits(ring), roof = y0 + b.h - (steep ? MANSARD : 0);
-      if (!up && !(b.h0 > 0)) this.solid.push({ pts: ring, top: roof });
+      if (!up && (!(b.h0 > 0) || b.on)) this.solid.push({ pts: ring, top: roof });
       if (b.h0 > 0 && !b.far) {
         // begins over the street: its walls from there up, a ceiling under it, and nothing that belongs on the ground
         const low = y0 + b.h0, para = parapetOf(b, { ...look, pitched: false }), plan = planWalls(b, look, { ground: y0, roof, para, blank: against(b), street: () => false }); plan.quads = cutBelow(plan.quads, low);
-        pushPlan(W, plan.quads, look, b.id); pushFlat(flats, offsetRing(plan.ring, -0.2), roof, uvOf, ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)]); crownEdge(T, plan, look, b, roof, para, true); pushSlab(O, plan.ring, low, [look.col.r, look.col.g, look.col.b].map((v) => 0.3 + v * 0.5), true);
+        pushPlan(W, plan.quads, look, b.id); pushFlat(flats, offsetRing(plan.ring, -0.2), roof, uvOf, ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)]); crownEdge(T, plan, look, b, roof, para, !b.on);
+        if (b.on) {      // (a tower on its base, podium.js: no ceiling under it, and all that hangs on it or stands on its roof)
+          const H = hangings(plan, look, b, { ground: y0, climate: geo.climate }), taken = []; for (const k in hung) for (const q of H[k]) if (q.y > low + 0.4) hung[k].push(q);
+          for (const q of roofGear(b, plan, roof)) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); } late.push([b, look, plan, taken, roof]); continue;
+        }
+        pushSlab(O, plan.ring, low, [look.col.r, look.col.g, look.col.b].map((v) => 0.3 + v * 0.5), true);
         for (const q of b.posts || []) block(T, q.x, q.z, 1, 0, q.r, q.r, q.y - 0.3, q.top, [0.42, 0.41, 0.39]);
         for (const q of b.lamps || []) pushSlab(O, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, d]) => ({ x: q.x + q.tx * s * 0.6 - q.tz * d * 0.13, z: q.z + q.tz * s * 0.6 + q.tx * d * 0.13 })), low - 0.03, [2.95, 2.88, 2.7], true); continue;
       }
@@ -1692,7 +1703,7 @@ export class Scene3D {
       if (b.mural) { pushPlan(W, bare, { ...look, cut: 0, col: PRIMER }, b.id); const q = muralQuad(b, plan, { ground: y0, roof, para }); if (q) murals.push({ ...q, art: b.mural.art }); }
       if (look.front && !up && !b.far) { const heads = headsOf(plan, look, b, gy); if (heads.length) (this.ledges || (this.ledges = [])).push(bracketGroup({ col: trimOf(look, b.id), list: heads })); gables(T, look, heads, trimOf(look, b.id)); }      // (before its cornice: they are nearer, and there is a limit)
       const steps = slope && stair >= 0 ? slope.gables.find((g) => Math.hypot(g.a.x - ring[stair].x, g.a.z - ring[stair].z) < 0.01) : null; if (steps) { drawBack(slope.tris, steps); pushPlan(W, stepWalls(steps, b.id).map((q) => ({ ...q, row: look.row })), look, b.id); stepTrim(T, steps, [look.col.r, look.col.g, look.col.b], b.id); }
-      if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: steps ? (p, q) => (p === steps.a && q === steps.c) || (alone && wall(p, q)) : alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); (this.stacks || (this.stacks = [])).push(...chimneys(T, slope, b, geo.climate)); }
+      let stack = []; if (steep) slope = mansardRoof(T, plan, look, roof); else if (!b.far) { if (slope) houseTrim(T, slope, plan, look, b, { ground: gy, climate: geo.climate, blank: steps ? (p, q) => (p === steps.a && q === steps.c) || (alone && wall(p, q)) : alone ? wall : undefined, street, cover: coverOf(b, geo.climate) }); stack = chimneys(T, slope, b, geo.climate); (this.stacks || (this.stacks = [])).push(...stack); }
       if (!up && look.style === 'industrial') shedTrim(T, plan, look, b, { ground: gy, roof, lite: tier(this.settings, 'houses') === 'low' });
       const cover = slope ? coverOf(b, steep ? 'paris' : geo.climate) : null, col = steep ? [0.13, 0.115, 0.105] : slope ? cover.col : ROOF_COLS[Math.floor(pick(b.id, 17) * ROOF_COLS.length)];
       if (slope) {
@@ -1715,10 +1726,12 @@ export class Scene3D {
       bandBalconies(T, plan, look, b, { ground: gy, climate: geo.climate, clear: blades.filter((q) => q.kind === 'tower') });
       veranda(T, plan, look, b, { ground: gy, climate: geo.climate });
       if (look.style === 'house') late.push([b, look, plan]);      // (the roof over its door and the boxes under its windows)
+      const air = { ground: gy, roof: !slope ? roof : slope.cap ? slope.capY : null, inset: !slope ? 0 : steep ? 2.2 : 1.6, ridge: slope && !slope.cap ? slope.tops || slope.gables.map((g) => g.apex) : [], stacks: stack, taken: [], hung: [...blades, ...H.escapes, ...H.balconies, ...H.runs, ...H.irons, ...H.toldos] };
+      if (!up && !b.ridden) (this.airDue || (this.airDue = [])).push([b, look, plan, air]);      // (aerials.js, last of all)
       for (const k in hung) for (const q of H[k]) hung[k].push(q);
       const tank = !slope && !up && !b.ridden && geo.tanks ? tankOn(b, plan.ring, roof) : null; if (tank) tanks.push(tank);
       if (!slope && !up && !b.ridden) {
-        const taken = tank ? [tank] : [], water = b.works || up || b.ridden || b.far ? null : waterTank(b, plan, roof, geo.climate, taken); if (water) { gear.push({ ...water, kind: 'tank' }); taken.push(water); }
+        const taken = air.taken = tank ? [tank] : [], water = b.works || up || b.ridden || b.far ? null : waterTank(b, plan, roof, geo.climate, taken); if (water) { gear.push({ ...water, kind: 'tank' }); taken.push(water); }
         for (const q of water && look.style === 'house' ? [] : roofGear(b, plan, roof)) if ((!water || Math.hypot(q.x - water.x, q.z - water.z) > water.r + Math.hypot(q.w, q.d) / 2) && (!tank || Math.hypot(q.x - tank.x, q.z - tank.z) > tank.r + Math.hypot(q.w, q.d) / 2)) { gear.push(q); taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) / 2 }); }
         if (!steep && !b.works && !(b.h0 > 0)) late.push([b, look, plan, taken, roof]);
       }
@@ -1820,18 +1833,20 @@ export class Scene3D {
   // Real buildings out to ~1 km (OpenFreeMap footprints + heights) on low-res aerial ground. Scenery only.
   buildSurround(S) {
     const w = this.world, y0 = this.rimLevel(), gy = (x, z) => this.farGround(x, z);
-    if (S.imagery) {
+    // (also where the photo did not come: the houses out there stand on the real land, and a flat sheet would cover the streets down in the valley)
+    if (S.imagery || this.land) {
       // finer where there's water to level; the water carries on at the height it has in the level
-      const wet = S.water, g = new THREE.RingGeometry(w.size * 0.98, S.R, wet ? 192 : 128, wet || this.land ? 24 : 12).rotateX(-Math.PI / 2);
+      const wet = S.water, g = new THREE.RingGeometry(w.size * 0.98, S.R, this.land ? 256 : wet ? 192 : 128, this.land ? 32 : wet ? 24 : 12).rotateX(-Math.PI / 2);
       const p = g.attributes.position, uv = g.attributes.uv;
-      for (let i = 0; i < p.count; i++) { const u = S.imagery.uv(p.getX(i), p.getZ(i)); uv.setXY(i, u[0], u[1]); }
+      if (this.land) spreadRings(p, w.size * 0.98, S.R);
+      if (S.imagery) for (let i = 0; i < p.count; i++) { const u = S.imagery.uv(p.getX(i), p.getZ(i)); uv.setXY(i, u[0], u[1]); }
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), z = p.getZ(i), l = wet && wet.depth(x, z) > -2 ? wet.level(x, z) : null;
         p.setY(i, l != null ? l - 0.02 : gy(x, z) - 0.05);
       }
       g.computeVertexNormals();
-      const t = this.imageryTex(S.imagery.canvas, 4);
-      const m = new THREE.Mesh(g, withWater(new THREE.MeshStandardMaterial({ map: t, roughness: 1 })));
+      const look = S.imagery ? { map: this.imageryTex(S.imagery.canvas, 4) } : { color: 0x7d8a6a };
+      const m = new THREE.Mesh(g, withWater(new THREE.MeshStandardMaterial({ ...look, roughness: 1 })));
       m.receiveShadow = true; m.renderOrder = GROUND_ORDER + 1; this.L.add(m);
     }
 
@@ -3199,6 +3214,16 @@ export class Scene3D {
     const list = D.roofGlow; if (!list || !list.length) return; const v = this.dark ? 0 : WINDOW_GLOW.value; list[0].material.color.setScalar(Math.min(1, v / 1.4));
     for (const m of list) { const b = m.geometry.boundingSphere; m.visible = v >= LIT.least && b.center.distanceTo(c) < b.radius + LIT.far; }
   }
+  // what climbs the walls (climbers.js), aerials and satellite dishes (aerials.js), fetched only now, and a few houses a frame
+  putUpAerials() {
+    const list = this.airDue, L = this.L; this.airDue = null; if (!list.length || !L) return; const G = this.geoNow || {}, P = this.realPlace, lat = P ? P.lat : 40;
+    Promise.all([import('./aerials.js'), import('./aerialview.js'), import('./climbers.js'), import('./climberview.js')]).then(async ([A, V, C, W]) => {
+      const south = skyVector(0, 180, P ? P.rot : 0), sky = A.toSatellites(lat, { x: south.x, z: south.z }), got = { aerials: [], dishes: [] }, green = [], tower = (Math.abs(Math.round(lat * 50)) % 63) / 10; let t = performance.now();
+      for (const [b, look, plan, air] of list) { const o = { ...air, busy: air.hung.length ? A.hangsOn(air.hung) : false, climate: G.climate || 'city', sky, tower }, c = C.climberOn(b, look, plan, o), q = A.aerialsOn(b, look, plan, c ? { ...o, busy: true } : o); if (c) green.push(c); got.aerials.push(...q.aerials); got.dishes.push(...q.dishes); if (performance.now() - t > 2) { await new Promise((ok) => setTimeout(ok, 16)); if (this.L !== L) return; t = performance.now(); } }
+      const v = new V.Aerials(got, sky.up, trimMaterial(), trimGeometry, tier(this.settings, 'houses')), leaves = W.climberMeshes(green), all = [v.group, ...leaves]; for (const o of all) lampAll(o); await this.compileLate(all); if (this.L !== L) return;
+      L.add(...all); this.tv = { aerials: got.aerials, dishes: got.dishes, green, update: (x, z) => { if (v.update(x, z)) W.lookAt(leaves, x, z); } };
+    }).catch((e) => console.warn('aerials', e));
+  }
   hearths() {
     this.tendClouds(); this.tendSky(); this.tendBounce();
     if (this.skins && this.skins.length && !(this.opening || (this.townSteps && this.townSteps.length))) this.tendSkin();
@@ -3221,7 +3246,7 @@ export class Scene3D {
         const [b, look, plan, taken, roof] = Q.list[Q.at]; n++;
         const tile = (x, z) => { const k = `${Math.floor(x / LIFE.tile)}:${Math.floor(z / LIFE.tile)}`; if (!Q.tiles.has(k)) { Q.tiles.set(k, newTrim()); Q.far.set(k, newTrim()); } return k; };
         if (!taken) { const { x, z } = plan.ring[0], k = tile(x, z), T = Q.tiles.get(k); if (doorHood(T, plan, look, b)) doorHood(Q.far.get(k), plan, look, b); flowerBoxes(T, plan, look, b, this.world.base ? (x, z) => this.world.base(x, z) : null); continue; }
-        const q = lifeOn(b, look, plan, taken, Q.reach); if (!q) continue; n += 3;
+        const q = lifeOn(b, look, plan, taken, Q.reach); if (!q) continue; n += 3; taken.push({ x: q.x, z: q.z, r: Math.hypot(q.w, q.d) });
         const k = tile(q.x, q.z); drawLife(Q.tiles.get(k), q, roof); drawFar(Q.far.get(k), q, roof); if (q.lit) { const G = Q.glow || (Q.glow = new Map()); if (!G.has(k)) G.set(k, newTrim()); drawGlow(G.get(k), q, roof); }
       }
       if (Q.at >= Q.list.length) {
@@ -3236,6 +3261,8 @@ export class Scene3D {
       }
     }
     this.lightRoofs();
+    if (this.airDue && !this.roofsDue && !(this.opening || (this.townSteps && this.townSteps.length))) this.putUpAerials();
+    if (this.tv) this.tv.update(this.camera.position.x, this.camera.position.z);
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);

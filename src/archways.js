@@ -81,7 +81,7 @@ export function cutArchways(buildings, ways, ground = () => 0) {
 export function restRaised(buildings, roads = []) {
   const stand = buildings.filter((b) => !b.h0 && !b.far).map((b) => ({ b, x0: Math.min(...b.pts.map((p) => p.x)), x1: Math.max(...b.pts.map((p) => p.x)), z0: Math.min(...b.pts.map((p) => p.z)), z1: Math.max(...b.pts.map((p) => p.z)) }));
   for (const b of buildings) {
-    if (!b.h0 || b.arch || b.far) continue; const ring = wallRing(b.pts), n = ring.length, low = b.h0 - 3; const on = []; let all = 0;
+    if (!b.h0 || b.arch || b.on || b.far) continue; const ring = wallRing(b.pts), n = ring.length, low = b.h0 - 3; const on = []; let all = 0;
     for (let i = 0; i < n; i++) { const p = ring[i], q = ring[(i + 1) % n], l = Math.hypot(q.x - p.x, q.z - p.z), nx = -(q.z - p.z) / l, nz = (q.x - p.x) / l, m = Math.max(1, Math.round(l / 3)); for (let k = 0; k < m; k++) { const t = (k + 0.5) / m, x = p.x + (q.x - p.x) * t, z = p.z + (q.z - p.z) * t; all++; if ([-0.6, 0.9].some((o) => stand.some((s) => { const X = x + nx * o, Z = z + nz * o; return s.b.h >= low && X > s.x0 && X < s.x1 && Z > s.z0 && Z < s.z1 && inside({ x: X, z: Z }, s.b.pts); }))) on.push({ x, z }); } }
     // (a bridge between two of them rests on its ends)
     b.held = on.length / all; const far = (l, u, v) => l.reduce((m, p) => Math.max(m, p.x * u + p.z * v), -Infinity) + l.reduce((m, p) => Math.max(m, -p.x * u - p.z * v), -Infinity), wide = Math.max(far(ring, 1, 0), far(ring, 0, 1)), ends = on.length > 1 && Math.max(far(on, 1, 0), far(on, 0, 1)) > wide * 0.7; if (ends) b.held = 1;
