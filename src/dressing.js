@@ -210,3 +210,29 @@ export function porchParts(q) {
   for (const x of [X[0], X[X.length - 1]]) out.push(part('rail', x + post / 2 - 0.03, x + post / 2 + 0.03, z0, pz, h + rail));
   return out;
 }
+
+// Where no tree read from a photo may stand, as (x, z) => boolean: in anything put out on the street, on a garden path, before a gate, a porch
+// or the steps up to a door (IN_FRONT m), nor before a door in the wall itself. (The photo shows a crown; whose doorstep its trunk is on nobody can see.)
+export const IN_FRONT = 2.5;
+export function treeStops({ dressing = [], buildings = [], roads = [], climate = 'mixed' } = {}) {
+  const C = 8, items = new Map(), homes = new Map(), put = (m, x0, x1, z0, z1, v) => { for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) { const k = i * 65536 + j, l = m.get(k); if (l) l.push(v); else m.set(k, [v]); } };
+  for (const q of dressing || []) {
+    const K = KIT[q.t] || {}, w = (q.w || K.w || 1) / 2 + 0.2, d = (q.d || K.d || 0.5) / 2, r = Math.hypot(w, d + IN_FRONT);
+    put(items, q.x - r, q.x + r, q.z - r, q.z + r, { x: q.x, z: q.z, s: Math.sin(q.yaw || 0), c: Math.cos(q.yaw || 0), w, back: -d - 0.2, front: d + (/^(portao|bgate|porch|stoop)$/.test(q.t) ? IN_FRONT : 0.2) });
+  }
+  for (const b of buildings || []) if (!b.far) { const X = b.pts.map((p) => p.x), Z = b.pts.map((p) => p.z); put(homes, Math.min(...X) - 2, Math.max(...X) + 2, Math.min(...Z) - 2, Math.max(...Z) + 2, b); }
+  const doors = new Map(); let blank = null, street = null;
+  const doorsOf = (b) => {      // (only the houses with a tree beside them are asked)
+    let l = doors.get(b); if (l) return l; blank = blank || neighbours(buildings.filter((q) => !q.far)); street = street || streetSide(roads || []); l = [];
+    for (const q of planWalls(b, buildingLook(b, climate), { blank: blank(b), street }).quads) if (q.flags & (FLAG.door | FLAG.back) && q.flags & FLAG.ground) {
+      const L = Math.hypot(q.c.x - q.a.x, q.c.z - q.a.z) || 1, tx = (q.c.x - q.a.x) / L, tz = (q.c.z - q.a.z) / L, at = (q.door + 0.5 - q.u0) * q.bay; l.push({ x: q.a.x + tx * at, z: q.a.z + tz * at, nx: q.nx, nz: q.nz });
+    }
+    doors.set(b, l); return l;
+  };
+  return (x, z) => {
+    const k = Math.floor(x / C) * 65536 + Math.floor(z / C);
+    for (const q of items.get(k) || []) { const dx = x - q.x, dz = z - q.z, out = dx * q.s + dz * q.c; if (out > q.back && out < q.front && Math.abs(dx * q.c - dz * q.s) < q.w) return true; }
+    for (const b of homes.get(k) || []) for (const d of doorsOf(b)) { const dx = x - d.x, dz = z - d.z, out = dx * d.nx + dz * d.nz; if (out > -0.2 && out < 1.8 && Math.abs(dx * d.nz - dz * d.nx) < 0.75) return true; }
+    return false;
+  };
+}

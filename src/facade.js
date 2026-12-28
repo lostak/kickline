@@ -248,7 +248,7 @@ export function planWalls(b, look, { ground = 0, roof = ground + b.h, para = 0, 
   const E = ring.map((a, i) => {
     const c = ring[(i + 1) % n], dx = c.x - a.x, dz = c.z - a.z, l = Math.hypot(dx, dz) || 1;
     const e = { a, c, l, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l }, mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
-    e.paint = !!(b.mural && b.mural.i === i); e.blank = e.paint || !!(blank && blank(mid, e)); e.street = !street || street(mid, e);      // (a painted wall has no windows: murals.js)
+    e.paint = !!(b.mural && b.mural.i === i); e.blank = e.paint || !!b.pier || !!(blank && blank(mid, e)); e.street = !street || street(mid, e);      // (a painted wall has no windows: murals.js)
     return e;
   });
   // a garage has its door in one wall, the one the drive comes to: the one that looks at b.face (where its drive meets the street) if that is known, else toward the nearest street, the narrow side rather than the long one

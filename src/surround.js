@@ -182,7 +182,9 @@ export async function fetchSurroundTiles(frame, R, signal) {
   const t = await tileTemplate(signal);
   return Promise.all(tilesFor(frame, R).map(async (k) => {
     try {
-      const buf = await (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
+      // (lost once, asked for once more: without it a whole district has no houses. Not after a long wait)
+      const at = Date.now(), get = async () => (await fetchT(t.replace('{z}', k.z).replace('{x}', k.x).replace('{y}', k.y), signal, 15000)).arrayBuffer();
+      const buf = await get().catch(async (e) => { if ((signal && signal.aborted) || Date.now() - at > 5000) throw e; await new Promise((r) => setTimeout(r, 350)); return get(); });
       return { ...k, layers: decode(buf, ['building', 'landcover', 'landuse', 'park', 'transportation', 'water', 'poi']) };
     } catch (e) { if (signal && signal.aborted) throw e; return { ...k, layers: {} }; }
   }));

@@ -286,6 +286,19 @@ function loadImage(url, signal, ms = 12000, priority = null) {
     img.src = url;
   });
 }
+// One square of a photo, however weak the connection: asked for, asked for once more, and then the part of the coarser square (UP zooms above, at most)
+// that covers it. A square that never came used to stay flat gray, and no trees were read there. load(z, x, y) -> image; draw(image, sx, sy, size): what
+// part of it, in its own pixels. Says how much coarser than asked it is, or null when nothing came
+// (nobody waits longer for a photo than LAST ms in all; one that took ages to fail is not asked for again, the smaller coarse ones are)
+export const AGAIN = 350, UP = 3, FIRST = 12000, LAST = 17000;
+export async function sureTile(z, x, y, load, draw, { signal = null, wait = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => performance.now(), size = 256 } = {}) {
+  const t0 = now(), left = () => t0 + LAST - now();
+  for (let up = 0; up <= Math.min(UP, z); up++) for (let k = 0; k < (up ? 1 : 2); k++) {
+    if (signal && signal.aborted) return null; if (k && now() - t0 > FIRST / 2) continue; if (k) await wait(AGAIN); if (left() < 500) return null;
+    try { const img = await load(z - up, x >> up, y >> up, Math.min(FIRST, left())), n = 1 << up, s = size / n; if (signal && signal.aborted) return null; draw(img, (x % n) * s, (y % n) * s, s); return up; } catch (e) { /* the next way */ }
+  }
+  return null;
+}
 const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 // Terrain heights (metres above sea level) on a grid around the frame origin.
@@ -501,9 +514,8 @@ export async function loadImagery(frame, R, maxZoom, signal, progress = () => {}
   let done = 0, ok = 0;
   const jobs = [];
   for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
-    jobs.push(loadImage(tileUrl(url, z, tx, ty), signal)
-      .then((img) => { g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256); ok++; })
-      .catch(() => {})
+    jobs.push(sureTile(z, tx, ty, (a, b, c, ms) => loadImage(tileUrl(url, a, b, c), signal, ms), (img, x, y, s) => g.drawImage(img, x, y, s, s, (tx - tx0) * 256, (ty - ty0) * 256, 256, 256), { signal })
+      .then((up) => { if (up !== null) ok++; })
       .finally(() => { done++; progress(`Satellite imagery ${Math.round((done / total) * 100)}%`); }));
   }
   await Promise.all(jobs);
@@ -533,7 +545,7 @@ export async function loadImageryQuick(frame, R, maxZoom, signal, maxPx = 4096, 
   let ok = 0;
   const jobs = [];
   for (const [lx, ly] of quickTiles(tx0, tx1, ty0, ty1, k)) {
-    jobs.push(loadImage(tileUrl(url, zl, lx, ly), signal, 12000, 'high').then((img) => { g.drawImage(img, lx * 256 - X0, ly * 256 - Y0); ok++; }).catch(() => {}));
+    jobs.push(sureTile(zl, lx, ly, (a, b, c, ms) => loadImage(tileUrl(url, a, b, c), signal, ms, 'high'), (img, x, y, s) => g.drawImage(img, x, y, s, s, lx * 256 - X0, ly * 256 - Y0, 256, 256), { signal }).then((up) => { if (up !== null) ok++; }));
   }
   await Promise.all(jobs);
   if (!ok) return null;
