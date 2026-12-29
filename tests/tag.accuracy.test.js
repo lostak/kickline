@@ -62,7 +62,8 @@ const same = (a) => assert.equal(new Set(a.map((x) => JSON.stringify(x))).size, 
 
 test('stopped early: the same whole seconds on every phone, though the news took a moment longer to reach one', async () => {
   const G = await party(); G.L.startRound(); G.part(); G.go(ROUND_LEAD + 9000); G.P.kai.round.start += 40; while (G.L.roundState().elapsed % 1000) G.go(250);
-  const el = G.L.roundState().elapsed; G.L.endRound(); assert.ok(Math.abs(G.P.kai.round.end - G.P.kai.round.start - el) >= 40, 'its own clock says a second less'); G.go(GRACE + 1000);
+  const el = G.L.roundState().elapsed; G.L.endRound(); const K = G.P.kai.round; assert.equal(K.end - K.start, el, 'as long as the leader had it, wherever it starts');
+  K.end -= 40; assert.ok(Math.floor((K.end - K.start) / 1000) < el / 1000, 'and with an end that is off, its own clock says a second less'); G.go(GRACE + 1000);
   const T = G.all.map((p) => p.results().map((r) => [r.id, r.value]).sort()); same(T); assert.equal(Math.max(...T[0].map((r) => r[1])), el / 1000);
 });
 
