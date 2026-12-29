@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Party, rankRows, successor, parsePartyHash, cleanOpts, cleanPlace, needsRound, lengthLabel, partyRoom, partyParkRoom,
-  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS, SKEW_AGE, SKEW_STEP, BACK_FRESH, skewSample,
+  PARTY_MAX, LENGTHS, MODES, DEFAULT_OPTS, ROUND_LEAD, GRACE, JOIN_WAIT, BEAT_MS, SKEW_AGE, SKEW_STEP, BACK_FRESH, skewSample, STEER_MIN,
 } from '../src/net/party.js';
 
 // An in-memory room hub: presence lists and broadcast, delivered synchronously, per room.
@@ -531,4 +531,36 @@ test('two-way clock links: a stale answer is not used, and junk in sk is ignored
   assert.deepEqual(p.skewTable(), { a: 900 });
   c.tick(BACK_FRESH + 1);
   assert.deepEqual(p.skewTable(), {});
+});
+
+// Bo hears Ana at once, Ana hears Bo 0.6 s late (her tab is busy): he takes her clock for 0.3 s off and calls
+// the start that much too early. The river stood 2 m apart on two screens for the whole race (Dec 28 2026).
+for (const [name, slowA, slowB, first] of [['too early', 0, 600, -300], ['too late', 600, 0, 300]]) {
+  test(`round clock: a start put ${name} by a one-sided link is put right once the clocks agree, also when the round is on`, async () => {
+    const h = hub(), c = clocks(), a = await party(h, c, 'a', 'Ana', { create: true }), b = await party(h, c, 'b', 'Bo', { code: a.code, off: -42000 });
+    // (slow: what a says takes slowA to b, what b says takes slowB to a)
+    let sa = slowA, sb = slowB; const slow = (p, ms) => { const send = p.t.send; p.t.send = (m) => { const d = ms(); c.tick(d); send(m); c.tick(-d); }; };
+    slow(a, () => sa); slow(b, () => sb); for (const p of [a, b]) { p.skews.clear(); p.backs.clear(); }
+    a.setPlace(PARK); a.setOpts({ mode: 'points', minutes: 2 }); b.sendHi(); a.sendHi(); b.sendHi(); a.broadcast();
+    a.startRound(); const off = () => Math.round(b.round.start + 42000 - a.round.start), end = () => Math.round(b.round.end + 42000 - a.round.end);
+    assert.equal(off(), first); assert.equal(end(), first); assert.equal(Math.round(b.errorOf('a')), 300, 'and he knows how far off he may be');
+    c.tick(ROUND_LEAD + 1000); assert.equal(b.roundState().phase, 'live');
+    sa = sb = 0; b.sendHi(); let was = off(), n = 0;
+    while (off() && n++ < 20) { a.broadcast(); const now = off(); assert.ok(Math.abs(now) < Math.abs(was), 'nearer with every copy'); assert.ok(Math.abs(now - was) <= Math.max(STEER_MIN, Math.abs(was) / 4) + 1, 'and never in one jump'); assert.equal(b.roundState().phase, 'live'); was = now; c.tick(BEAT_MS); }
+    assert.equal(off(), 0); assert.equal(end(), 0); assert.ok(n <= 6, `${n} copies`);
+    // slow again: it stays where it is
+    sa = 900; sb = 300; b.sendHi(); a.broadcast(); assert.equal(off(), 0); assert.equal(end(), 0);
+    a.endRound(); assert.equal(end(), 0, 'stopped at the same moment');
+  });
+}
+
+test('round clock: in the countdown a surer copy moves the start at once, and never from live back into the countdown', async () => {
+  const c = clocks(), p = new Party({ send() {}, onMessage() {}, onPeers() {}, join: async () => {}, leave() {} }, { id: 'b', name: 'Bo' }, { timers: false, now: c.at() }), t = c.t;
+  const wire = (startIn) => ({ id: 'r1', startIn, endIn: startIn + 60000, len: 60000, by: 'Ana', mode: 'points', minutes: 1 });
+  p.takeRound(wire(5000), t, true, 300); p.takeRound(wire(5200), t, true, 20); assert.equal(p.round.start, t + 5200); assert.equal(p.round.end, t + 65200);
+  p.takeRound(wire(4000), t, true, 250); assert.equal(p.round.start, t + 5200, 'a less sure one changes nothing');
+  c.tick(5210); p.takeRound(wire(5500), t, true, 5); assert.equal(p.round.start, t + 5210); assert.equal(p.roundState().phase, 'live');
+  c.tick(500); for (let i = 0; i < 6; i++) p.takeRound(wire(5500), t, true, 5); assert.equal(p.round.start, t + 5500); assert.equal(p.round.end, t + 65500);
+  // somebody's clock was set an hour on: what I had can't be true any more
+  p.takeRound(wire(5500 - 3600000), t, true, 40); assert.equal(p.round.start, t + 5500 - 3600000);
 });

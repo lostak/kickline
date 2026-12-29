@@ -7,7 +7,8 @@
 // Wire messages on the party room (all carry `from` via the transport):
 //   state  { st: { v, leader, place, opts, round } }   leader only; round times are RELATIVE
 //          (startIn / endIn ms from when it was sent), so device clocks never need to agree;
-//          members keep the earliest start/end any copy gives (the quickest delivery is the truest)
+//          members go by the copy whose sender's clock they knew best (errorOf), and before they
+//          know it both ways by the earliest (the quickest delivery is the truest)
 //   hi     { at, score? }                             everyone, on change and every beat
 //   score  { round, pts, best, n, own?, race?, falls? }      cumulative totals for this round (idempotent); own: my line on each edge (own.js)
 //   skate  { round, n, k, kind, trick }                a go in a Game of S.K.A.T.E. (skate.js), to the leader, who keeps the game
@@ -62,6 +63,7 @@ export const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
 export const SKEW_AGE = 0.005;
 export const BACK_FRESH = 60000;
 export const SKEW_STEP = 10000;
+export const STEER_MIN = 60;         // a round that is on is moved at least this much a copy, ms (Party.steer)
 export function skewSample(cur, sample, now) {
   if (!Number.isFinite(sample)) return cur;
   if (!cur) return { min: sample, at: now };
@@ -548,6 +550,12 @@ export class Party {
     if (!b || now - b.at > BACK_FRESH || -b.min > k.min) return k.min;   // none, old, or impossible (trips < 0)
     return Math.max(-b.min, Math.min(k.min, (k.min - b.min) / 2));
   }
+  // how far off that can be, ms: half of what the quickest trip there and the quickest trip back took
+  // together (Infinity while only one direction is known, or their answer is old)
+  errorOf(from, now = this.now()) {
+    const k = this.skews.get(from), b = this.backs.get(from);
+    return !k || !b || now - b.at > BACK_FRESH || -b.min > k.min ? Infinity : (k.min + b.min) / 2;
+  }
   takeState(st, from, sent) {
     const cur = this.state;
     // only the leader speaks for the party (or the old leader, handing over)
@@ -556,7 +564,7 @@ export class Party {
     // I'm here, so I lead on with the place, options and round I had (everyone takes the higher
     // version). If they already moved the party on, I follow instead.
     if (cur && cur.leader === this.me.id && st.took === this.me.id && st.leader !== this.me.id && this.joined && Number(st.v) === cur.v + 1) {
-      if (st.round && this.round && String(st.round.id) === this.round.id) this.takeRound(st.round, sent);    // (a game of S.K.A.T.E. went on without me)
+      if (st.round && this.round && String(st.round.id) === this.round.id) this.takeRound(st.round, sent, false, this.errorOf(from));    // (a game of S.K.A.T.E. went on without me)
       this.state = { ...cur, v: cur.v + 1 }; this.bump({ took: null });
       return;
     }
@@ -576,7 +584,7 @@ export class Party {
     this.heard = this.now();
     this.state = { v: Number(st.v) || 1, leader: st.leader, place: cleanPlace(st.place), opts: cleanOpts(st.opts), round: null, took: typeof st.took === 'string' ? st.took : null };
     if (placeMoved && this.at !== null && (!this.state.place || this.at !== this.state.place.seq)) this.at = null;
-    this.takeRound(st.round, sent, true);
+    this.takeRound(st.round, sent, true, this.errorOf(from));
     if (leaderChanged) this.onChange('leader');
     if (placeMoved) this.onChange('place');
     if (optsChanged) this.onChange('opts');
@@ -584,9 +592,9 @@ export class Party {
   }
   // truth: from the leader I follow, whose game replaces mine whatever it says (counting versions isn't enough:
   // two who led at once can each have counted a different go under the same number)
-  takeRound(w, sent, truth = false) {
+  takeRound(w, sent, truth = false, err = Infinity) {
     const now = this.now(), base = sent == null ? now : sent;   // base: when the leader sent it, on my clock
-    const game = w && w.game ? cleanGame(w.game) : null, due = game && w.dueIn != null && Number.isFinite(Number(w.dueIn)) ? base + Number(w.dueIn) : null;
+    const game = w && w.game ? cleanGame(w.game) : null; let due = game && w.dueIn != null && Number.isFinite(Number(w.dueIn)) ? base + Number(w.dueIn) : null;
     const tag = w && w.mode === 'tag' ? cleanTag(w.tag) : null; if (w && w.mode === 'tag' && !tag) return;
     const keep = w && w.mode === 'keep' ? cleanKeep(w.keep) : null; if (w && w.mode === 'keep' && !keep) return;
     const route = w && w.mode === 'race' ? cleanRoute(w.route) : null; if (w && w.mode === 'race' && !route) return;      // (a race without its way round is none)
@@ -596,6 +604,7 @@ export class Party {
     if (!this.round || this.round.id !== w.id) {
       const start = base + (Number(w.startIn) || 0);
       this.setRound({ id: String(w.id), start, end: w.endIn == null ? null : base + Number(w.endIn), by: String(w.by || 'Leader').slice(0, 16), mode: cleanOpts({ mode: w.mode }).mode, minutes: dur ? dur / 60000 : 0, ...(route && { route }), ...(card && { card }), ...(tag && { tag }), ...(keep && { keep }) });
+      this.round.aim = start; this.round.err = err;
       if (game) { this.round.game = game; this.round.due = due; }
       this.round.len = cleanLen(w);
       // joined after a round already finished: show it as over, without announcing a result
@@ -604,21 +613,35 @@ export class Party {
       return;
     }
     // same round, heard again (the leader repeats it every beat). Each copy says "starts/ends in X
-    // ms" as of when it was SENT, so the later one arrives, the later it puts the clock: the copy
-    // that came through quickest is the truest. Keep the earliest start and end seen, so a first
-    // copy that sat in a busy tab or a slow link for a while is corrected by the next quick one.
-    const r = this.round; r.len = cleanLen(w) ?? r.len; if (tag && r.tag) this.setTag(tag); if (keep && truth) this.keepTake(keep);
+    // ms" as of when it was SENT. The start follows the best copy (steer); the end, and a turn's end,
+    // are kept as far from the start as the leader has them, so they are put right along with it.
+    const from0 = w.startIn == null ? NaN : Number(w.startIn), tied = Number.isFinite(from0); if (tied) this.steer(base + from0, err, now);
+    const r = this.round; if (tied && due != null) due = r.start + Number(w.dueIn) - from0;
+    r.len = cleanLen(w) ?? r.len; if (tag && r.tag) this.setTag(tag); if (keep && truth) this.keepTake(keep);
     if (game && r.game) {
       if (truth ? JSON.stringify(game) !== JSON.stringify(cleanGame(r.game)) : game.v > r.game.v) { r.game = game; r.due = due; this.onChange('skate'); }
       else if (game.v === r.game.v && due != null && r.due != null && due < r.due) r.due = due;      // a quicker copy
     }
-    if (w.startIn != null && now < r.start) { const st = base + Number(w.startIn); if (Number.isFinite(st) && st < r.start) r.start = st; }
     if (w.endIn != null) {
-      const end = base + Number(w.endIn);
+      const end = tied ? r.start + Number(w.endIn) - from0 : base + Number(w.endIn);
       if (!Number.isFinite(end)) return;
       if (r.end == null || end < r.end - 1000) { r.end = end; this.onChange('round'); }   // the leader stopped the clock
       else if (end < r.end) r.end = end;                                                   // a quicker copy: a few ms truer
     }
+  }
+  // A copy puts the start of this round at `st`, give or take `err`. Two clocks are often known badly when
+  // a round is called (a busy tab: 0.6 s one way, nothing back, so 0.3 s off, and early as easily as late) and
+  // well a few seconds later. So a surer copy wins, whichever way it points; also one that can't be true along
+  // with mine (somebody's clock was set). With nothing known both ways: the earliest, until it's on.
+  // In the countdown it moves at once. Once it's on, a bit with each copy: the river would jump.
+  steer(st, err, now) {
+    const r = this.round; if (r.ended) return;
+    const aim = r.aim ?? r.start, was = r.err ?? 0, known = err < Infinity;
+    if (err < was || (known && Math.abs(st - aim) > err + was + 1000) || (!known && was === Infinity && now < r.start && st < aim)) { r.aim = st; r.err = err; }
+    const d = (r.aim ?? r.start) - r.start; if (!d) return;
+    const live = now >= r.start, most = live && Math.abs(d) <= 1000 ? Math.max(STEER_MIN, Math.abs(d) / 4) : Infinity;
+    let to = r.start + Math.max(-most, Math.min(most, d)); if (live) to = Math.min(to, now);      // (never back into the countdown)
+    const by = to - r.start; r.start = to; if (r.end != null) r.end += by; if (r.due != null) r.due += by;
   }
   setRound(r) {
     this.goes = null; this.missing = null;
