@@ -11,6 +11,10 @@ import { pack } from './scripts/pack.mjs';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 export const SDK_TAG = '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>';
 
+// (CrazyGames, requirements/gameplay: text is 11 px or more)
+export const MIN_TEXT = 11;
+export const readable = (html) => html.replace(/(font(?:-size)?:[^;{}"]*?)(?<![\d.])(\d+(?:\.\d+)?)px/g, (all, before, n) => (Number(n) < MIN_TEXT ? `${before}${MIN_TEXT}px` : all));
+
 // index.html for a portal: no Google Fonts (self-hosted copies in vendor/fonts), the globe's library left
 // for when the globe opens (globe.js loads it), no "Loading the globe" on the way into a map, the
 // portal flag (src/portal.js) and the portal's SDK script in <head>, as its docs ask.
@@ -21,7 +25,7 @@ export function portalHtml(html, portal = 'crazygames') {
   cut(/<link rel="stylesheet" href="vendor\/maplibre-gl\.css">\s*/, 'the globe stylesheet');
   cut(/<script>if \(!location\.hash[^\n]*maplibre-gl\.js[^\n]*<\/script>\s*/, 'the globe preload');
   if (!html.includes('<p>Loading the globe…</p>')) throw new Error('portal build: loading line missing');
-  html = html.replace('<p>Loading the globe…</p>', '<p>Loading…</p>');
+  html = readable(html.replace('<p>Loading the globe…</p>', '<p>Loading…</p>\n<p style="font-size:12px">In a session or party, others see your skater name. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy notice</a></p>'));
   const flag = `<script>window.KL_PORTAL = ${JSON.stringify(portal)};</script>\n${SDK_TAG}\n`;
   if (!html.includes('<link href="vendor/fonts/fonts.css" rel="stylesheet">')) throw new Error('portal build: fonts.css link missing');
   return html.replace('<link href="vendor/fonts/fonts.css" rel="stylesheet">', '<link href="vendor/fonts/fonts.css" rel="stylesheet">\n' + flag);
@@ -43,6 +47,7 @@ export function buildPortal(out = join(ROOT, 'dist-portal'), { portal = 'crazyga
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   pack(out, { root, page: (html) => portalHtml(html, portal) });      // the code in some 30 files, and the page that asks for them
+  cpSync(join(root, 'privacy.html'), join(out, 'privacy.html'));
   mkdirSync(join(out, 'vendor'), { recursive: true });
   for (const f of ['supabase.js', 'supabase.LICENSE', 'fonts', 'maplibre-gl.js', 'maplibre-gl.css', 'maplibre-LICENSE.txt']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
   for (const d of ['places', 'imagery', 'skylines']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });

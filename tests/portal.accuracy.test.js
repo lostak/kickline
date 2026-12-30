@@ -16,7 +16,10 @@ import { FEATURED } from '../src/featured.js';
 import { createWorld } from '../src/world.js';
 import { createSkater, placeSkater, step, emptyInput } from '../src/physics.js';
 import { msg } from '../src/controls.js';
-import { bare, portalHtml, buildPortal, listFiles, SDK_TAG } from '../build.mjs';
+import { bare, portalHtml, buildPortal, listFiles, SDK_TAG, readable } from '../build.mjs';
+import { rude, cleanName, cleanMap, cleanIn, filterWords } from '../src/wordfilter.js';
+import { Session, chatRule, mayChat, QUICK } from '../src/net/session.js';
+import { guestName as GUEST } from '../src/net/online.js';
 
 const loc = (search = '', href = 'https://lostak.github.io/kickline/' + search) => ({ search, href, protocol: 'https:' });
 
@@ -340,4 +343,42 @@ test('open globe: a baked photo lands exactly on its park', () => {
   const m = 111195;   // metres a degree
   assert.ok(Math.abs((ne[0] - nw[0]) * m * Math.cos((lat * Math.PI) / 180) - 1200) < 3, '1,200 m wide');
   assert.ok(Math.abs((nw[1] - sw[1]) * m - 1200) < 3, '1,200 m tall');
+});
+
+// ---- names and words from other players (src/wordfilter.js) ----
+test('rude names are caught, also spelled round; names that only hold the letters are not', () => {
+  const r13 = (s) => s.replace(/[a-z]/gi, (c) => String.fromCharCode((c.charCodeAt(0) - (c < 'a' ? 65 : 97) + 13) % 26 + (c < 'a' ? 65 : 97)));
+  for (const n of ['ShpxLbh', 'fu1gurnq', 'n55ubyr', 's h p x', 'Ovt_Qvpx', 'o1gpu99', 'Shhhpx', 'AnmvObl', 'nff', 'XXX']) assert.equal(rude(r13(n)), true, n);
+  for (const n of ['Class', 'Cockpit', 'Dickens', 'Scunthorpe', 'Peacock', 'Saltwater', 'Swank', 'Miyashita Park', 'Pakistan', 'PushIt', 'Shenanigans', 'Titan 717', '1.4666', 'Nigeria', '', null, undefined]) assert.equal(rude(n), false, String(n));
+  for (let i = 0; i < 2000; i++) assert.equal(rude(GUEST()), false);
+});
+test('the filter: off it hands on the very same thing; on it cleans names and lines, and leaves the rest', () => {
+  const bad = 'Fuvgurnq'.replace(/[a-z]/gi, (c) => String.fromCharCode((c.charCodeAt(0) - (c < 'a' ? 65 : 97) + 13) % 26 + (c < 'a' ? 65 : 97))), list = [{ id: 'a', name: bad, look: 'x' }, { id: 'b', name: 'Bo' }];
+  filterWords(false); assert.equal(cleanIn(list), list); assert.equal(cleanName(bad), bad); assert.equal(cleanMap(bad), bad);
+  filterWords(true);
+  try {
+    assert.deepEqual(cleanIn(list, 'Rider'), [{ id: 'a', name: 'Rider', look: 'x' }, { id: 'b', name: 'Bo' }]); assert.equal(list[0].name, bad, 'what came in is not written on');
+    const m = { type: 'combo', text: 'Kickflip', pts: 100 }; assert.equal(cleanIn(m), m, 'nothing to clean: nothing copied');
+    assert.deepEqual(cleanIn({ type: 'x', text: bad, players: [{ name: bad }] }, 'Rider'), { type: 'x', text: '***', players: [{ name: 'Rider' }] });
+    assert.equal(cleanMap(`${bad} Trail`), 'S*** Trail'); assert.equal(cleanMap('Dyke Trail'), 'Dyke Trail'); assert.equal(cleanMap(''), '');
+  } finally { filterWords(false); }
+});
+
+test('a portal session: only the set phrases go out and come in, and none at all when the portal says no chat', () => {
+  const sent = [], t = { onMessage() {}, onPeers() {}, send: (m) => sent.push(m) }, s = new Session(t, { id: 'me', name: 'Me' }, { parkKey: 'p' }); s.joined = true;
+  const lines = () => s.feed.filter((f) => f.chat).map((f) => f.text);
+  s.chat('hello there'); s.receive({ type: 'chat', text: 'hi yourself' }, 'x'); assert.deepEqual(lines().sort(), ['hello there', 'hi yourself'], 'the web game: free text');
+  try {
+    s.feed.length = 0; sent.length = 0; chatRule.set = true;
+    s.chat('hello there'); s.receive({ type: 'chat', text: 'call me at 555' }, 'x'); assert.deepEqual([lines(), sent], [[], []]);
+    s.chat(QUICK[0]); s.receive({ type: 'chat', text: QUICK[1] }, 'x'); assert.deepEqual(lines().sort(), [QUICK[0], QUICK[1]].sort()); assert.equal(sent.length, 1);
+    chatRule.off = true; assert.equal(mayChat(QUICK[0]), false);
+  } finally { chatRule.set = chatRule.off = false; }
+});
+test('a portal page: no text under 11 px, the privacy notice is in the build and linked before the game starts', () => {
+  assert.equal(readable('a{font-size:8px}b{font:700 10.5px/1.1 X}c{font-size:clamp(9px,2vw,14px)}d{width:9px;font-size:12px}'), 'a{font-size:11px}b{font:700 11px/1.1 X}c{font-size:clamp(11px,2vw,14px)}d{width:9px;font-size:12px}');
+  const html = portalHtml(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
+  const small = [...html.matchAll(/font(?:-size)?:[^;{}"]*?(?<![\d.])(\d+(?:\.\d+)?)px/g)].filter((m) => Number(m[1]) < 11); assert.deepEqual(small.map((m) => m[0]), []);
+  const load = html.slice(html.indexOf('<div id="load">'), html.indexOf('<canvas id="space"')); assert.match(load, /href="privacy\.html"/);
+  const notice = readFileSync(new URL('../privacy.html', import.meta.url), 'utf8'); for (const w of ['Supabase', 'IP', 'CrazyGames', 'issues']) assert.ok(notice.includes(w), w);
 });

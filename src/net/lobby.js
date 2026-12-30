@@ -3,6 +3,7 @@
 // up there with the park they're at. Private sessions and parties never do. Everyone else only
 // listens (no presence of their own), so the room costs a presence message when someone starts or
 // stops skating an open session, nothing while they ride.
+import { cleanIn } from '../wordfilter.js';
 export const LOBBY_ROOM = 'lobby-v1';
 export const LIVE_MAX = 6;
 
@@ -36,7 +37,7 @@ export class Lobby {
   constructor(transport, { onChange } = {}) {
     this.t = transport; this.onChange = onChange || (() => {});
     this.list = []; this.spot = null; this.me = null; this.joined = false;
-    transport.onPeers((l) => { this.list = l; this.onChange(); });
+    transport.onPeers((l) => { this.list = cleanIn(l, 'Skater'); this.onChange(); });
     transport.onMessage(() => {});
   }
   async start(me) {

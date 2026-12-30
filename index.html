@@ -289,6 +289,7 @@
 <link rel="modulepreload" href="src/spotbest.js">
 <link rel="modulepreload" href="src/net/doubles.js">
 <link rel="modulepreload" href="src/net/mesh.js">
+<link rel="modulepreload" href="src/wordfilter.js">
 <link rel="modulepreload" href="src/net/session.js">
 <link rel="modulepreload" href="src/net/online.js">
 <link rel="modulepreload" href="src/net/transport.js">
@@ -735,7 +736,7 @@ i.tr{border-radius:6px!important;background:#3a3f55;clip-path:polygon(20% 0,80% 
 @media (max-width:760px),(max-height:520px){.appmode #panel{max-height:72vh}}
 /* game portal builds (src/portal.js): featured parks + Kickline City, no place search; no text selection or callouts on phones (CrazyGames mobile rule) */
 #brand .portal{display:none}.portal #brand .portal{display:block}.portal #brand .web{display:none}
-.portal #search,.portal #hint{display:none!important}
+.portal #search,.portal #hint{display:none!important}body:not(.portal) .onlyportal{display:none!important}
 body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}body.portal input{-webkit-user-select:text;user-select:text}
 </style>
 </head>
@@ -939,6 +940,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <label for="sCars">Street life<small>Cars and people on the real streets, and the locals at the park. Cars stop for lights and brake for you; hang on to a bumper for a tow.</small></label><input type="checkbox" id="sCars">
     <label for="sMoon">Moon gravity<small>Fun mode: about a third of the gravity. Huge, floaty airs.</small></label><input type="checkbox" id="sMoon">
   </div>
+  <p class="onlyportal" style="color:var(--dim);font-size:13px">Skaters in your session or party see your name and how you skate. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy notice</a></p>
   <div class="row"><button class="btn go" data-close>Done</button></div>
 </div></div>
 
