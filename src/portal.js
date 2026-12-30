@@ -10,6 +10,8 @@
 //     is painted from open data too (openmap.js).
 //   - it opens already skating, on a fun map (LANDING); the web game opens on the globe. CrazyGames:
 //     "Games should land new users in gameplay immediately."
+//   - no free text between players, only the set phrases (they can't be moderated here), and other players' names
+//     and words pass through src/wordfilter.js.
 //   - no Google or email sign-in (portals allow only their own login); progress goes in the portal's
 //     save (crazysdk.js mirrors our localStorage keys into it).
 // Open data that allows it stays: AWS Terrarium terrain, OpenFreeMap vector tiles (OSM, ODbL), USGS

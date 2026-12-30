@@ -546,7 +546,7 @@ export class Crew {
       ${full && this.info.invite ? `<div class="invite"><input id="invIn" readonly value="${esc(this.inviteLink())}" aria-label="Invite link"><button class="btn" id="invCopy" data-label="Copy">Copy</button>${navigator.share ? '<button class="btn" id="invShare">Share</button>' : ''}</div>` : ''}
       <div class="sec">Feed</div>
       <div class="crew-list" style="max-height:180px;overflow:auto">${this.session.feed.slice(0, 12).map((f) => `<div><b>${esc(f.name)}</b> ${esc(f.text)}${f.pts ? ` <span style="margin-left:auto;color:var(--lime)">+${f.pts.toLocaleString()}</span>` : ''}</div>`).join('') || '<p style="font-size:13px;color:var(--dim)">Land something.</p>'}</div>
-      <div class="invite"><input id="chatIn" maxlength="140" placeholder="Say something"><button class="btn" id="chatGo">Send</button></div>
+      ${this.portal ? (this.portal.chatOff ? '' : `<div class="reacts">${QUICK.map((q) => `<button class="btn" data-say="${esc(q)}">${esc(q)}</button>`).join('')}</div>`) : '<div class="invite"><input id="chatIn" maxlength="140" placeholder="Say something"><button class="btn" id="chatGo">Send</button></div>'}
       ${full ? '<div class="row"><button class="btn" id="leaveS">Leave session</button></div>' : ''}`;
   }
   bindLive(body) {
@@ -555,7 +555,8 @@ export class Crew {
     body.querySelectorAll('[data-react]').forEach((bt) => { bt.onclick = () => { this.session.react(bt.dataset.react); this.render(); }; });
     body.querySelectorAll('[data-goto]').forEach((bt) => { bt.onclick = () => this.goTo(bt.dataset.goto); });
     body.querySelectorAll('[data-watch]').forEach((bt) => { bt.onclick = () => this.watch(bt.dataset.watch); });
-    $('chatGo').onclick = () => { const v = $('chatIn').value.trim(); if (v) { this.session.chat(v); $('chatIn').value = ''; } };
+    body.querySelectorAll('[data-say]').forEach((bt) => { bt.onclick = () => { this.quickSay(bt.dataset.say); this.render(); }; });
+    if ($('chatGo')) $('chatGo').onclick = () => { const v = $('chatIn').value.trim(); if (v) { this.session.chat(v); $('chatIn').value = ''; } };
     if ($('invShare')) $('invShare').onclick = () => navigator.share({ title: 'Kickline', text: this.info.place.name ? `Skate ${this.info.place.name} with me on Kickline` : 'Skate with me on Kickline', url: this.inviteLink() }).catch(() => {});
     if ($('invCopy')) $('invCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(this.inviteLink()); e.target.textContent = 'Copied'; } catch { $('invIn').select(); } };
   }

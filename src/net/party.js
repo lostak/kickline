@@ -13,6 +13,7 @@
 //   score  { round, pts, best, n, own?, race?, falls? }      cumulative totals for this round (idempotent); own: my line on each edge (own.js)
 //   skate  { round, n, k, kind, trick }                a go in a Game of S.K.A.T.E. (skate.js), to the leader, who keeps the game
 import { makeInvite } from './session.js';
+import { cleanIn } from '../wordfilter.js';
 import { claim, mergeClaims, owners, spotsOf } from './own.js';
 import { RACE_DRY, wetRace } from '../outrun.js';
 import { newKeep, heard, cleanKeep, leftOf } from './keep.js';
@@ -191,6 +192,7 @@ export class Party {
   get opts() { return this.state ? this.state.opts : { ...DEFAULT_OPTS }; }
 
   syncPeers(list) {
+    list = cleanIn(list, 'Skater');
     const ids = new Set(list.map((p) => p.id));
     let changed = false;
     for (const id of [...this.peers.keys()]) if (!ids.has(id)) { this.peers.delete(id); changed = true; }
@@ -504,6 +506,7 @@ export class Party {
 
   // ---- receiving ----
   receive(m, from) {
+    m = cleanIn(m, 'Skater');
     if (!m || !from || from === this.me.id) return;
     const now = this.now();
     this.lastFrom.set(from, now);

@@ -64,6 +64,8 @@ import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
 import { photoCredit } from './bakedphoto.js';
 import { CrazySDK } from './crazysdk.js';
+import { filterWords } from './wordfilter.js';
+import { chatRule } from './net/session.js';
 import { route, submitFor } from './keys.js';
 import { keepTaps } from './taps.js';
 import { landing, facing } from './teleport.js';
@@ -99,7 +101,7 @@ const NET = setNetPolicy(policyFor(PORTAL));
 const cg = new CrazySDK();
 let adMute = false;                                  // a portal ad is playing: sound off
 if (PORTAL) {
-  document.body.classList.add('portal');
+  document.body.classList.add('portal'); filterWords(true);
   await cg.init();
   try { cg.mirror(localStorage); } catch { /* storage off */ }   // the portal's cloud save first, before any save is read
   setLinkMaker((h) => cg.inviteLinkSync({ kl: h }));
@@ -410,11 +412,11 @@ if (PORTAL) {
   sound.wake = (v) => wake(v && !quiet()); sound.enabled = (v) => en(v && !quiet());
   cg.onSettings(() => {
     sound.enabled(settings.sound);
-    if (crew.portal) { crew.portal.chatOff = cg.disableChat; const bar = $('reactBar'); if (bar) delete bar.dataset.bound; crew.renderReactBar(); }
+    chatRule.off = cg.disableChat; if (crew.portal) { crew.portal.chatOff = cg.disableChat; const bar = $('reactBar'); if (bar) delete bar.dataset.bound; crew.renderReactBar(); }
   });
   // featured parks (baked map data) and Kickline City are all a portal build can load
   crew.spotOk = (key) => !!key && (key.startsWith('city:') || !!featured(key));
-  crew.portal = { user: null, chatOff: cg.disableChat };
+  crew.portal = { user: null, chatOff: cg.disableChat }; chatRule.set = true; chatRule.off = cg.disableChat;
   const named = () => cg.username().then(async (u) => {
     const n = portalSkaterName(u), b = await crew.ready;
     crew.portal.user = n;

@@ -3,6 +3,7 @@
 //   CloudBackend  - Supabase, once config.js has the project URL and anon key
 import { SUPABASE_URL, SUPABASE_ANON_KEY, online } from './config.js';
 import { makeInvite } from './session.js';
+import { cleanName } from '../wordfilter.js';
 
 export const NAME_RE = /^[A-Za-z0-9_-]{3,16}$/;
 export const COLORS = ['#c8ff2e', '#58c4ff', '#ff5a36', '#ffb36b', '#b78cff', '#ff6fb5', '#3ee6b0', '#f4f1e8'];
@@ -175,7 +176,7 @@ export class CloudBackend extends LocalBackend {
     const seen = new Set(), out = [];
     for (const r of data || []) {
       if (seen.has(r.user_id)) continue; seen.add(r.user_id);
-      out.push({ user: r.user_id, name: r.profiles ? r.profiles.skater_name : 'Skater', color: r.profiles ? r.profiles.board_color : '#ffffff', value: r.score, you: !!this.user && r.user_id === this.user.id });
+      out.push({ user: r.user_id, name: r.profiles ? cleanName(r.profiles.skater_name, 'Skater') : 'Skater', color: r.profiles ? r.profiles.board_color : '#ffffff', value: r.score, you: !!this.user && r.user_id === this.user.id });
       if (out.length >= 10) break;
     }
     return out;
