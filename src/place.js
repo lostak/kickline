@@ -47,7 +47,7 @@ import { stopsOf } from './tomare.js';
 import { stopsFromTiles, inBay } from './bus.js';
 import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
-import { crossingsOf, gatesOf, keepsLeft, trainsAt } from './trainlines.js';
+import { crossingsOf, gatesOf, keepsLeft, trainsAt, waitsOf } from './trainlines.js';
 import { findStart, goodStart } from './startspot.js';
 import { tracedAt } from './traced.js';
 import { styleAt } from './plaza.js';
@@ -379,7 +379,7 @@ const lookIn = (inside) => findStart(world, park.start, { bounds: [park.bounds[0
   world.ceiling = raisedCeiling(buildings, base || (() => 0), world.ceiling);
   // what the shops and houses put out on the sidewalk (dressing.js), once it is known what they are: call it once, at
   // the end. Solid like the rest. Returns the list, for the drawing
-  const dress = (stops = [], paths = [], open = [], more = null) => {        // open: squares nobody fences in, { x, z, r }; more(items): what else to put out
+  const dress = (stops = [], paths = [], open = [], more = null) => { stops = [...waitsOf(lines, drivesLeft(lat, lon)), ...stops];        // open: squares nobody fences in, { x, z, r }; more(items): what else to put out
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
     if (paths && lanes.length) paths = [...paths, ...lanes]; const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z) && !laneHit(x, z) && !lotHit(x, z) && !courtHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(nameposts, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
     chooseMurals(buildings, { roads: streets.roads, climate, max: 7, reach: RAD - 6, shy: 0.6 });

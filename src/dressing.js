@@ -24,6 +24,7 @@ export const KIT = {
   vend: { w: 1.02, d: 0.72, h: 1.83 },           // a drinks machine, lit after dark (dressview.js)
   busstop: { w: 0.16, d: 0.12, h: 2.75 },       // the pole with the sign
   shelter: { w: 3.4, d: 0.8, h: 2.4 },
+  platform: { w: 28, d: 2.4, h: 0.24, edge: true },   // a tram's, beside tracks of its own; +z to the track. It brings its own w and d
   // front doors and yards (gardens.js). An item may bring its own w or d. flat: nothing to bump into
   stoop: { w: 2, d: 1.3, h: STOOP_H, yard: true },
   porch: { w: 4, d: 2.6, h: STOOP_H, yard: true },                // (deck and steps; its roof is `top` up the wall)
@@ -114,6 +115,8 @@ export function streetNear(roads, reach = 22, cell = 24) {
  * stops: where buses stop ({ x, z }, bus.js), as near to it as there is room; left: they drive on the left.
  * keep: other things standing about ({ x, z, r }). Returns [{ t, x, z, yaw, k (0..1, its own fixed number) }].
  */
+const PLATFORM = { gap: 1.33, slope: 1.5 };      // m from the middle of the track to its edge; of ramp at either end
+const TRAM_REACH = 6.4;      // m from the middle of a tram's track to the curb people get on from, at most
 export function dressStreets({ buildings = [], roads = [], js = [], cuts = null, ok = () => true, keep = [], region = 'na', climate = 'mixed', reach = 200, max = 240, stops = [], left = false } = {}) {
   const out = [], near = streetNear(roads), taken = new Map(), cell = 4, key = (i, j) => i * 65536 + j;
   const note = (x, z, r) => { const k = key(Math.floor(x / cell), Math.floor(z / cell)); if (!taken.has(k)) taken.set(k, []); taken.get(k).push({ x, z, r }); };
@@ -127,6 +130,16 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     for (const p of P) { if (!ok(p.x, p.z)) return false; const e = near(p.x, p.z); if (e) { const c = e.d - e.r.hw; if (c < 0.1 || Math.abs(c - (e.r.back ? BACK.foot : LANE)) < CLEAR) return false; } }
     for (const j of js) if (Math.hypot(j.x - x, j.z - z) < JUNCTION) return false;
     note(x, z, r); out.push(q); return true;
+  };
+  // beside tracks of their own: a platform as long and wide as there is room for, with the stop and its shelter on it
+  const platformAt = (p) => {
+    for (const w of [30, 22, 15]) { if (p.room < w / 2 + 2) continue; const L = Array.from({ length: 9 }, (_, i) => p.lat((i / 8 - 0.5) * w)), far = Math.max(...L); if (far - Math.min(...L) > 0.3) continue;
+      for (const d of [3, 2.3, 1.6]) {
+        const at = (u, v) => ({ x: p.x + p.gx * u + p.ox * (far + PLATFORM.gap + v), z: p.z + p.gz * u + p.oz * (far + PLATFORM.gap + v) }), n = Math.round(w / 1.5); let fine = true;
+        for (let i = 0; i <= n && fine; i++) for (const v of [0.45, d / 2, d]) { const q = at((i / n - 0.5) * w, v), e = near(q.x, q.z); if (!ok(q.x, q.z) || (e && e.d - e.r.hw < 0.08) || clash(q.x, q.z, 0.45)) { fine = false; break; } }
+        if (!fine) continue; const yaw = Math.atan2(p.ox, p.oz), k = pick(Math.round(p.x * 7 + p.z), 53), on = KIT.platform.h, m = at(0, d / 2); out.push({ t: 'platform', ...m, yaw: yaw + Math.PI, k, w, d }); for (let i = 0; i <= n; i++) { const q = at((i / n - 0.5) * w, d / 2); note(q.x, q.z, d / 2); }
+        const pole = { t: 'busstop', ...at(1.9, 0.42), yaw, k, left, tram: true, shelter: null, on }; out.push(pole); if (d > 2.9) { pole.shelter = 2.6; out.push({ t: 'shelter', ...at(1.9 - 2.6, d - 0.5), yaw: yaw + Math.PI, k: 0.5, on }); } return;
+      } }
   };
   const asia = climate === 'asia' || climate === 'japan', street = streetSide(roads), against = neighbours(buildings.filter((b) => !b.far));
   const list = buildings.map((b) => { let x = 0, z = 0; for (const p of b.pts) { x += p.x / b.pts.length; z += p.z / b.pts.length; } return { b, d: Math.hypot(x, z) }; }).filter((q) => q.d < reach && !q.b.far && q.b.h > 2.5 && !(q.b.h0 > 0)).sort((p, q) => p.d - q.d);
@@ -161,12 +174,15 @@ export function dressStreets({ buildings = [], roads = [], js = [], cuts = null,
     }
   }
   // the bus stops the map knows: a pole at the curb, up to a bus's length from the dot, and a shelter where the sidewalk has room behind it
+  // (and where a tram stops in the street, one by its doors on the side people get on: trainlines.js waitsOf)
   for (const p of stops) {
-    if (Math.hypot(p.x, p.z) > reach) continue; const r = near(p.x, p.z); if (!r || r.d - r.r.hw > 12 || r.r.hw < NARROW) continue;
-    const way = /^(yes|1)$/.test((r.r.tags || {}).oneway || '') || r.d < 1 ? (left ? -1 : 1) : r.side, ox = -r.dz * way, oz = r.dx * way; if (!(r.r.walk && (way > 0 ? r.r.walk.right : r.r.walk.left))) continue;
+    if (Math.hypot(p.x, p.z) > reach) continue; const r = near(p.x, p.z);
+    if (p.tram) { const c = r ? r.r.hw - ((p.x - r.x) * p.ox + (p.z - r.z) * p.oz) : 0, side = r && (p.oz * r.dx - p.ox * r.dz > 0 ? 'right' : 'left'); if (!r || !(r.r.walk && r.r.walk[side]) || Math.abs(r.dx * p.gx + r.dz * p.gz) < 0.94 || c < 1.4 || c > TRAM_REACH) { platformAt(p); continue; } }
+    if (!r || r.d - r.r.hw > 12 || r.r.hw < NARROW) continue;
+    const way = p.tram ? (p.oz * r.dx - p.ox * r.dz > 0 ? 1 : -1) : /^(yes|1)$/.test((r.r.tags || {}).oneway || '') || r.d < 1 ? (left ? -1 : 1) : r.side, ox = -r.dz * way, oz = r.dx * way; if (!(r.r.walk && (way > 0 ? r.r.walk.right : r.r.walk.left))) continue;
     const go = left ? -way : way, dx = r.dx * go, dz = r.dz * go, yaw = Math.atan2(ox, oz), D = r.r.hw + CURB_GAP + KIT.busstop.d / 2;       // (dx, dz: the way the buses go on that side)
-    if (out.some((q) => q.t === 'busstop' && Math.hypot(q.x - p.x, q.z - p.z) < 25 && Math.sin(q.yaw) * ox + Math.cos(q.yaw) * oz > 0)) continue;
-    for (const m of [0, 3, -3, 6, -6, 9, -9]) { const x = r.x + dx * m, z = r.z + dz * m; if (!put('busstop', x + ox * D, z + oz * D, yaw, pick(Math.round(p.x * 7 + p.z), 53))) continue; const pole = out[out.length - 1]; pole.left = left; pole.shelter = null; const E = r.r.hw + LANE + CLEAR + 0.02 + KIT.shelter.d / 2; for (const b of [2.6, 4.2, -2.6]) if (put('shelter', x + ox * E - dx * b, z + oz * E - dz * b, yaw + Math.PI, 0.5)) { pole.shelter = b; break; } break; }
+    if (out.some((q) => q.t === 'busstop' && Math.hypot(q.x - p.x, q.z - p.z) < (!!q.tram === !!p.tram ? 25 : 8) && Math.sin(q.yaw) * ox + Math.cos(q.yaw) * oz > 0)) continue;
+    for (const m of p.tram ? [1.9, 1.2, 2.6, 0.5, 3.4] : [0, 3, -3, 6, -6, 9, -9]) { const x = r.x + dx * m, z = r.z + dz * m; if (!put('busstop', x + ox * D, z + oz * D, yaw, pick(Math.round(p.x * 7 + p.z), 53))) continue; const pole = out[out.length - 1]; pole.left = left; pole.shelter = null; if (p.tram) pole.tram = true; const E = r.r.hw + LANE + CLEAR + 0.02 + KIT.shelter.d / 2; for (const b of [2.6, 4.2, -2.6]) if (put('shelter', x + ox * E - dx * b, z + oz * E - dz * b, yaw + Math.PI, 0.5)) { pole.shelter = b; break; } break; }
   }
   return out;
 }
@@ -181,7 +197,7 @@ export function footing(items, height, bare) {
 export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
   const features = [], rails = [], g = base || (() => 0);
   for (const q of items) {
-    const K = KIT[q.t], C = corners(q); if (K.flat) continue; q.up = Math.max(...C.map((p) => lift(p.x, p.z)), lift(q.x, q.z));
+    const K = KIT[q.t], C = corners(q); if (K.flat) continue; q.up = Math.max(...C.map((p) => lift(p.x, p.z)), lift(q.x, q.z)) + (q.on || 0);
     if (q.t === 'stoop') { for (const p of stoopParts(q)) { features.push(Object.assign(polyFeature(p.pts, q.up + p.h, 'yard'), { thing: 'stoop' })); if (p.edge) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [p.pts[0], p.pts[3]].map((v) => [v.x, g(v.x, v.z) + q.up + p.h, v.z]) }); } continue; }
     if (q.t === 'porch') {
       for (const p of porchParts(q)) {
@@ -200,6 +216,7 @@ export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
       continue;
     }
     const h = q.up + (q.tall || K.h); features.push(Object.assign(polyFeature(C, h, K.yard ? 'yard' : 'furniture'), { thing: q.t }));
+    if (q.t === 'platform') for (const s of [-1, 1]) { const e = (q.w / 2) * s, o = e + PLATFORM.slope * s; features.push({ ...turned(wedge(Math.min(e, o), Math.max(e, o), -q.d / 2, q.d / 2, 'x', s < 0 ? 0 : K.h, s < 0 ? K.h : 0), q.x, q.z, -q.yaw), street: true, lift: q.up }); }
     if (K.edge) for (const [a, b] of [[C[2], C[3]], [C[0], C[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + h, p.z]) });
   }
   return { features, rails };

@@ -3,7 +3,7 @@
 // stops being in the middle of a street). Which way they run on two tracks side by side goes by the country, and what runs
 // there by what the map says: freight behind a diesel, an electric train, a short light rail car.
 // Pure. trains.js moves them, trainview.js draws them. tests/trainlines.accuracy.test.js.
-import { KINDS, dueAt, railLine } from './trains.js';
+import { KINDS, along, dueAt, railLine, waysOf } from './trains.js';
 import { BED_H, RAIL_H, TRAM_LIFT, crossingTest } from './rails.js';
 const YARD = /^(yard|siding|spur|crossover)$/, RAIL = { rail: 'rail', light_rail: 'light', subway: 'metro', narrow_gauge: 'light', tram: 'tram', monorail: null };
 export const LINES = { most: 3, trams: 4, halt: 9, join: 2.2, bend: 0.42, near: 330, edge: 0.84, short: 260, pair: 7.5 };
@@ -69,6 +69,8 @@ export function haltsOn(lines, stops) {
   const trams = lines.filter((l) => l.kind === 'tram'); for (const p of stops) { const q = trams.map((l) => near(l, p)), d = Math.min(...q.map((o) => o.d)); if (d <= LINES.halt) trams.forEach((l, i) => { if (q[i].d < d + 1.2) (l.halts || (l.halts = [])).push(q[i].s); }); }
   return lines;
 }
+/** Where people wait for them: [{ x, z (on the track), gx, gz (the way that tram goes), ox, oz (to the side its doors open), room: m of track before and after, lat(u): how far over to that side the track is u m further on }]; left: where they drive on the left */
+export const waitsOf = (lines, left = false) => lines.flatMap((l) => (l.kind !== 'tram' ? [] : (l.halts || []).flatMap((s) => waysOf(l).map((way) => { const p = along(l, s), k = way ? -1 : 1, gx = p.dx * k, gz = p.dz * k, o = left ? -1 : 1; const ox = -gz * o, oz = gx * o; return { x: p.x, z: p.z, gx, gz, ox, oz, tram: true, room: Math.min(s, l.len - s), lat: (u) => { const q = along(l, s + u * k); return (q.x - p.x) * ox + (q.z - p.z) * oz; } }; }))));
 const wiredBy = (t, kind) => (t.electrified ? /contact_line|^yes$/.test(t.electrified) && kind !== 'metro' : kind === 'light' || kind === 'tram');
 /** Where streets cross the tracks on the ground: [{ x, z, dx, dz (along the street), hw, tracks: [{ line, s, off }], from, to }]: tracks side by side are one crossing, which reaches from..to m along the street. line: its number in lines */
 export function crossingsOf(lines, roads, { R = 380, raised = () => false } = {}) {

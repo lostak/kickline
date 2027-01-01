@@ -371,9 +371,15 @@ const DRAW = {
     const W = q.w / 2, D = q.d / 2, c = [0.2, 0.125, 0.07], n = 7, m = 5; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const x0 = -W + i * q.w / n, z0 = -D + j * q.d / m, s = 0.86 + 0.28 * ((k * 97 * (i * 5 + j + 1)) % 1); P.face([[x0, 0.025, z0 + q.d / m], [x0 + q.w / n, 0.025, z0 + q.d / m], [x0 + q.w / n, 0.025, z0], [x0, 0.025, z0]], [0, 1, 0], c.map((v) => v * s)); }
     for (const s of [-1, 1]) { P.box(0, 0, s * (D - 0.05), q.w, 0.07, 0.1, WOOD); P.box(s * (W - 0.05), 0, 0, 0.1, 0.07, q.d - 0.2, WOOD); }
   },
+  // a tram's platform: slabs, a pale edge over the track, the ribbed yellow strip behind it, and a ramp at either end
+  platform(P, k, q) {
+    const h = KIT.platform.h, n = Math.round(q.w / 2), l = q.w / n, D = q.d / 2, slab = [0.36, 0.355, 0.34], pale = [0.66, 0.65, 0.62], rib = [0.62, 0.43, 0.06], R = 1.5;
+    for (let i = 0; i < n; i++) { const x = -q.w / 2 + (i + 0.5) * l, c = slab.map((v) => v * (0.93 + 0.14 * ((k * 53 + i * 0.37) % 1))); P.box(x, 0, -0.15, l, h, q.d - 0.3, c); P.box(x, 0, D - 0.15, l, h, 0.3, pale); P.face([[x - l / 2, h + 0.006, D - 0.42], [x + l / 2, h + 0.006, D - 0.42], [x + l / 2, h + 0.006, D - 0.74], [x - l / 2, h + 0.006, D - 0.74]], [0, 1, 0], rib); }
+    for (const s of [-1, 1]) { const e = (q.w / 2) * s, o = e + R * s, t = Math.hypot(R, h), up = [(h * s) / t, R / t, 0], f = s > 0 ? [[e, h, D], [o, 0.01, D], [o, 0.01, -D], [e, h, -D]] : [[o, 0.01, D], [e, h, D], [e, h, -D], [o, 0.01, -D]]; P.face(f, up, slab); for (const z of [D, -D]) P.face((z > 0) === (s > 0) ? [[e, 0, z], [o, 0, z], [e, h, z]] : [[o, 0, z], [e, 0, z], [e, h, z]], [0, 0, Math.sign(z)], slab.map((v) => v * 0.85)); }
+  },
   // a pole with the sign: a bus from the side, white on blue
-  busstop(P) {
-    const blue = [0.012, 0.07, 0.3], white = [0.7, 0.7, 0.68]; P.box(0, 0, 0, 0.06, 2.75, 0.06, STEEL); P.box(0, 2.1, 0.32, 0.03, 0.62, 0.5, blue); P.box(0, 1.15, 0, 0.05, 0.42, 0.24, white);
+  busstop(P, k, q) {
+    const blue = q && q.tram ? [0.3, 0.012, 0.02] : [0.012, 0.07, 0.3], white = [0.7, 0.7, 0.68]; P.box(0, 0, 0, 0.06, 2.75, 0.06, STEEL); P.box(0, 2.1, 0.32, 0.03, 0.62, 0.5, blue); P.box(0, 1.15, 0, 0.05, 0.42, 0.24, white);
     for (const s of [-1, 1]) { const f = (z0, y0, z1, y1, c, o = 0.019) => P.face(s > 0 ? [[o, y0, z1], [o, y0, z0], [o, y1, z0], [o, y1, z1]] : [[-o, y0, z0], [-o, y0, z1], [-o, y1, z1], [-o, y1, z0]], [s, 0, 0], c); f(0.13, 2.33, 0.51, 2.6, white); f(0.16, 2.44, 0.48, 2.55, blue, 0.022); for (const z of [0.22, 0.42]) f(z - 0.035, 2.28, z + 0.035, 2.35, white, 0.021); f(0.13, 2.16, 0.51, 2.2, white); }
   },
   // Clear glass at the back: you look through it, so what is drawn is what you see of real glass: its frame, and the
