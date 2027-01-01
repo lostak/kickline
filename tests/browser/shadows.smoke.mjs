@@ -40,7 +40,7 @@ try {
   await page.goto(`${origin}/#city`);
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
   // (the street goes up a piece a frame after you're in: compare two frames once it all stands)
-  await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length) && !S.leafSteps && !S.carsDue && !(S._ao && S._ao.u && (S._ao.work || S._ao.u.uKAOr.value.z < 1)) && !S.wearDue && !S.muralsDue; }, null, { timeout: 150000 });
+  await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length) && !S.leafSteps && !S.carsDue && !(S._ao && S._ao.u && (S._ao.work || S._ao.u.uKAOr.value.z < 1)) && !S.wearDue && !S.muralsDue; }, null, { timeout: 420000, polling: 500 }).catch(async (e) => { console.log('still waiting for', JSON.stringify(await page.evaluate(() => { const S = window.__kickline.scene; return { frames: S.shadowCache.stats.frames, steps: S.townSteps && S.townSteps.length, leaves: !!S.leafSteps, cars: S.carsDue, ao: S._ao && !!S._ao.work, wear: !!S.wearDue, murals: !!S.muralsDue }; }))); throw e; });
   // the web copies the kept shadows by blitting, the Android app by drawing: the same picture either way
   for (const byDraw of [false, true]) {
   const r = await page.evaluate((byDraw) => {

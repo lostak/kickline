@@ -95,9 +95,6 @@ import { drawBay, stepTreads } from './bayview.js';
 const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
 import { drawDesert } from './desertview.js';
 import { lightFor } from './maplight.js';
-import { drawWard } from './wardview.js';
-import { drawTrains } from './trainview.js';
-import { drawGates } from './gateview.js';
 import { CLOCK, trainClock } from './trains.js';
 import { gateAt } from './trainlines.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
@@ -1598,7 +1595,7 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'none') return; if (level.geo.view === 'ward') { this.view = drawWard(this.L, this.world, level.geo.ward, { low: tier(this.settings, 'hills') === 'low' }); return; } if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
+    if (level.geo.view === 'none') return; if (level.geo.view === 'ward') { this.view = level.geo.drawView(this.L, this.world, level.geo.ward, { low: tier(this.settings, 'hills') === 'low' }); return; } if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
     const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
     this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
     if (this.farRing) this.farRing.position.y = sea - 0.6;
@@ -2399,8 +2396,9 @@ export class Scene3D {
   }
 
   // the trains of a real place (trainview.js) and the barriers of its crossings (gateview.js): once everything stands
-  putOnRails() {
+  async putOnRails() {
     const { lines, crossings, gates, horns } = this.trainsDue, L = this.L, low = tier(this.settings, 'street') === 'low', onRoad = crossingTest(this.geoNow.roads || []); this.trainsDue = null; if (!L) return;
+    let views; try { views = await Promise.all([import('./trainview.js'), crossings.length ? import('./gateview.js') : {}]); } catch { return; } const [{ drawTrains }, { drawGates }] = views; if (this.L !== L) return;      // (fetched where there are any)
     const T = drawTrains(lines, { low, mast: (x, z) => !onRoad(x, z, 1) }), G = crossings.length ? drawGates(gates, (x, z) => (this.world.base ? this.world.base(x, z) : 0), { na: horns }) : null, all = [...T.root.children, ...(G ? G.root.children : [])];
     for (const o of [T.root, G && G.root]) if (o) lampAll(keepsSnow(o, SNOW.on.car)); this.compileLate(all).then(() => { if (this.L !== L) return; L.add(T.root); if (G) L.add(G.root); this.trains = { ...T, gates: G, lines, crossings }; });
   }

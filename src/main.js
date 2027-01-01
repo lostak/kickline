@@ -1942,8 +1942,12 @@ renderLevelChip();
 
 // ---------------- HUD ----------------
 let toastTimer = 0;
+// (two pieces of good news at once, such as a new trick over a new gap: one after the other, so that both can be read)
+const NEWS = { each: 1100, wait: 2 }; let toastNext = 0, toastUp = { at: -1e9, good: false, msg: '' }; const toastLater = [];
 function toast(msg, cls = '', ms = 1500) {
-  const t = $('toast'); t.textContent = msg; t.className = cls; t.style.opacity = 1;
+  const now = performance.now(), good = cls === 'good', next = (d) => { clearTimeout(toastNext); toastNext = setTimeout(() => { const q = toastLater.shift(); if (q) toast(...q); }, d); };
+  if (good && toastUp.good && now - toastUp.at < NEWS.each) { if (msg !== toastUp.msg && toastLater.length < NEWS.wait) toastLater.push([msg, cls, ms]); return next(toastUp.at + NEWS.each - now + 1); }
+  const t = $('toast'); t.textContent = msg; t.className = cls; t.style.opacity = 1; toastUp = { at: now, good, msg }; if (toastLater.length) next(NEWS.each);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.opacity = 0; }, ms);
 }
 function clock(t) { const m = Math.floor(t / 60), sec = t - m * 60; return `${m}:${sec.toFixed(2).padStart(5, '0')}`; }

@@ -21,6 +21,7 @@ export const CLEAR = (layer) => Math.min(14, 5.2 + 2.4 * (Math.max(1, layer) - 1
 export const GRADE = 0.08;           // a viaduct's rise from its free ends (8 %)
 export const ABUT = 3.5;             // the step at an overpass's free end (the embankment it lands on)
 export const EMB_GRADE = 0.07;       // the approach embankment's slope beyond the free end
+export const TRAIN_ROOM = 4.9;       // m from the top of a railway's deck to the underside of one over it
 export const CLEAR_MIN = 4.2;        // lower than this under the deck: solid, not something to ride under
 export const PASS = 3;               // ...and under a plain crossing, where nothing but you goes through
 const room = (d) => (d.over ? CLEAR_MIN : PASS);
@@ -159,6 +160,7 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     return n;
   };
   const decks = [], piers = [], solids = [];
+  const tracksUp = ways.filter((w) => w.kind === 'rail'), above = (w, r) => w.line.some((p) => Math.hypot(p.x, p.z) < radius && r.line.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < w.hw + 1));
   for (const net of nets.values()) {
     const nn = [...new Set(net.flatMap((w) => [w.a, w.b]))];
     // (stairs that join no bridge, and climb nothing as the land lies here: what they led up to isn't there)
@@ -170,7 +172,8 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     // (stairs that no bridge joins lie on their slope)
     const over = !net.every((w) => w.stairs) && net.some((w) => below.some((g) => crossesLine(w.raw, g)) || (poly && crossesLine(w.raw, [...poly, poly[0]]))
       || (poly && w.line.some((p) => inPoly(p.x, p.z, poly))) || blds.some((b) => crossesLine(w.raw, [...b, b[0]])));
-    const C = Math.max(...net.map((w) => CLEAR(w.layer)));
+    // (and where it lies over a railway on a bridge of its own, as the upper deck of Manhattan Bridge does, a train fits in between)
+    const C = Math.max(...net.map((w) => CLEAR(w.layer)), ...net.flatMap((w) => tracksUp.filter((r) => r.layer < w.layer && above(w, r)).map((r) => CLEAR(r.layer) + DECK_T.rail + TRAIN_ROOM)));
     const of = Math.min(...net.map((w) => +w.id || 0));      // (one name for the whole bridge: its railings are one color)
     // 4. distance (along the network) from every node to each free end: Dijkstra per free end
     const dist = free.map((f) => {
