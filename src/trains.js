@@ -44,6 +44,8 @@ export function timeAt(line, way, s) {
   const T = line.T || TRAIN, v = T.speed, plan = planOf(line, way); let lost = 0; if (plan) for (const q of plan.at) { if (s <= q.p - plan.b) break; if (s < q.p) { const x = (v - Math.sqrt(Math.max(0, v * v - 2 * T.pull * (s - q.p + plan.b)))) / T.pull; return q.t0 + x; } if (s < q.p + plan.b) return q.t2 + Math.sqrt((2 * (s - q.p)) / T.pull); lost += T.dwell + v / T.pull; }
   return s / v + lost;
 }
+/** s it goes on standing where it is, 0 while it moves */
+export function standsAt(line, t, way = 0) { const q = roundOf(line, way), u = nowAt(q, t), plan = planOf(line, way), at = plan && u <= q.run ? plan.at.find((p) => u >= p.t1 && u < p.t2) : null; return at ? at.t2 - u : 0; }
 const nowAt = (q, t) => (((t - q.shift) % q.every) + q.every) % q.every;
 /** How far along the line the nose of train `way` is at t seconds, or null while it is off the map. Never both at the same place at the same time of every round: the second comes 23 s after */
 export function noseAt(line, t, way = 0) { const q = roundOf(line, way), u = nowAt(q, t); return u > q.run ? null : runAt(line, way, u).s; }
@@ -71,6 +73,15 @@ export function nearTrain(line, t, x, z) { let d = Infinity; for (const way of w
 /** The cars near (x, z) as drive.js hitCar wants them */
 export function solidCars(lines, t, x, z, reach = 30) {
   const out = []; for (const line of lines) { const T = line.T || TRAIN; for (const way of waysOf(line)) { const v = paceAt(line, t, way); for (const c of carsAt(line, t, way)) if (Math.abs(c.x - x) < reach && Math.abs(c.z - z) < reach) out.push({ train: true, tram: line.kind === 'tram', x: c.x, z: c.z, y: c.y, dx: Math.sin(c.yaw), dz: Math.cos(c.yaw), v, len: T.len * c.k + T.gap, wid: T.wide, h: T.tall }); } }
+  return out;
+}
+/** The middle car of every tram on the way, as riders.js wants a bus: people get on and off there. keep: a Map that holds them from one moment to the next, so that somebody aboard stays aboard */
+export function tramCabs(lines, t, keep = new Map()) {
+  const out = []; lines.forEach((line, i) => { if (line.kind !== 'tram' || !line.halts || !line.halts.length) return; const T = line.T || TRAIN; for (const way of waysOf(line)) {
+    const key = i * 2 + way, n = noseAt(line, t, way), mid = n === null ? null : n - longOf(T) / 2; if (mid === null || mid < T.len / 2 || mid > line.len - T.len / 2) { keep.delete(key); continue; }
+    const w = T.bogie || 2.6, s = (v) => (way ? line.len - v : v), a = along(line, s(mid + T.len / 2 - w)), b = along(line, s(mid - T.len / 2 + w)), l = Math.hypot(a.x - b.x, a.z - b.z) || 1, c = keep.get(key) || { bus: true, tram: true }; keep.set(key, c);
+    out.push(Object.assign(c, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, dx: (a.x - b.x) / l, dz: (a.z - b.z) / l, v: paceAt(line, t, way), dwell: standsAt(line, t, way), len: T.len, wid: T.wide, h: T.tall }));
+  } });
   return out;
 }
 /** Seconds until a train is at `s` m of the line (0 while it goes by), and until its last car is past; the next one of either way */

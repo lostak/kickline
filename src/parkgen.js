@@ -1,6 +1,7 @@
 // Builds a skate spot on a real footprint: measured/mapped features first, improvised ones only to fill the gaps.
 // Pure and deterministic: the same inputs and seed always give the same park.
 import { plaza, bowlPlan } from './plaza.js';
+import { buildTraced } from './traced.js';
 import { box, wedge, bowl, quarter, poolShape, poolCoping, POOL_SHAPES, pool, polyPart, polyFeature, turned, turnPt } from './world.js';
 import { rng } from './daily.js';
 import { minAreaRect } from './geo.js';
@@ -73,6 +74,11 @@ export function buildPark(opt) {
   const X0 = rect.cx - rect.w / 2, X1 = rect.cx + rect.w / 2, Z0 = rect.cz - rect.d / 2, Z1 = rect.cz + rect.d / 2;
   const features = [], rails = [], occ = [], placed = [], solids = [];
   const notes = [];
+  // a famous park traced from above is built as it is, whatever else is known about it (traced.js)
+  if (opt.traced) {
+    const t = buildTraced(opt.traced); notes.push('Laid out like the real park, traced from above');
+    return { features: t.features, rails: t.rails, gates: t.gates, start: t.start || { x: (t.bounds[0] + t.bounds[1]) / 2, z: (t.bounds[2] + t.bounds[3]) / 2, yaw: Math.PI / 2, speed: 2 }, quality: 'mapped', notes, placed: t.placed, solids: t.solids, traced: true, paint: t.paint, bounds: t.bounds, center: [(t.bounds[0] + t.bounds[1]) / 2, (t.bounds[2] + t.bounds[3]) / 2] };
+  }
   const blocked = opt.blocked || (() => false);       // e.g. measured LiDAR relief
   const free = (x0, x1, z0, z1, pad = 1.6) => {
     if (x0 < X0 || x1 > X1 || z0 < Z0 || z1 > Z1) return false;

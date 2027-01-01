@@ -9,7 +9,7 @@ import { Interp } from './net/state.js';
 import { rng } from './daily.js';
 import { pointInPoly } from './geo.js';
 
-export const LC = { n: 3, lite: 2, runs: 6, dt: 1 / 120, film: 1 / 30, longest: 17, shortest: 5.5, home: 2.2, slot: 24, apart: 1.5, ahead: 1.9, seeds: 120, near: 45, cheer: 1500, walk: 1.25 };
+export const LC = { n: 3, lite: 2, runs: 6, dt: 1 / 120, film: 1 / 30, longest: 17, shortest: 5.5, home: 2.2, slot: 24, apart: 1.5, ahead: 1.9, seeds: 120, near: 45, cheer: 1500, walk: 1.25, round: 20, stroll: 10 };
 const NAMES = ['Theo', 'Mika', 'Dre', 'Sunny', 'Paz', 'Ines', 'Koji', 'Lou', 'Remy', 'Bo', 'Nia', 'Vik', 'Tess', 'Omar', 'Cleo', 'Jun'];
 const DECKS = ['#e5484d', '#f2a33a', '#3aa675', '#4d7cf3', '#9a6bd6', '#e2c14b', '#2fb5c4', '#e07aa8'];
 const CHEERS = [['Nice!', 'Yep!', 'Clean.', 'Ayy!'], ['Yeeew!', 'So good!', 'Sick!', 'Oh!'], ['No way!!', 'WHAT?!', 'Legend!', 'Did you see that?!']];
@@ -51,6 +51,8 @@ export class Go {
   constructor(world, at, things, seed, { inside = () => true } = {}) {
     Object.assign(this, { world, at, things, inside, r: rng(seed), t: 0, next: 0, frames: [], done: false, why: '', did: 0, stuck: 0, look: 0, turn: 0, was: 0, charge: 0, hold: 0.9, plan: null, airT: 0 });
     this.s = createSkater(world, at); placeSkater(world, this.s, { ...at, speed: 0 }); const r = this.r, n = 2 + (r() * 2.2 | 0); this.list = [];
+    // (in a big park they skate the part they stand at: from the far end nobody is back in time)
+    const by = things.filter((q) => Math.hypot(q.x - at.x, q.z - at.z) < LC.round); if (by.length > 5) things = this.things = by;
     for (let i = 0; i < n; i++) this.list.push(things.length && r() < 0.78 ? { ...things[r() * things.length | 0], side: r() < 0.5 ? 1 : -1, back: 4.5 + r() * 3, v: 4.6 + r() * 2.2, early: 0.2 + r() * 0.14 } : this.flat(r));
     this.goal = this.list.shift(); this.phase = 0;
   }
@@ -62,6 +64,7 @@ export class Go {
     for (let t = 0.4; t <= far; t += 0.4) { const x = s.pos.x + ux * t, z = s.pos.z + uz * t, a1 = W.height(x + uz * 0.28, z - ux * 0.28), b1 = W.height(x - uz * 0.28, z + ux * 0.28); if (Math.abs(a1 - l) > 0.16 || Math.abs(b1 - r) > 0.16 || !this.inside(x + ux, z + uz)) return t - 0.4; l = a1; r = b1; }
     return far;
   }
+  walkable(way) { const { world: W, s, at } = this; let was = s.pos.y; for (let t = 0.5; t < way; t += 0.5) { const h = W.height(s.pos.x + ((at.x - s.pos.x) * t) / way, s.pos.z + ((at.z - s.pos.z) * t) / way); if (Math.abs(h - was) > 0.1) return false; was = h; } return true; }
   // steer for a place, round what is in the way (round: how far ahead it looks for that)
   head(i, x, z, v, round = 5) {
     const s = this.s, sp = Math.hypot(s.vel.x, s.vel.z), h = sp > 0.6 ? Math.atan2(s.vel.x, s.vel.z) : s.yaw; let way = Math.atan2(x - s.pos.x, z - s.pos.z);
@@ -79,8 +82,16 @@ export class Go {
     const { s, r, world: W } = this, D = LC.dt, i = emptyInput(), sp = Math.hypot(s.vel.x, s.vel.z), g = this.goal;
     if (s.grounded && !s.grind && !s.lip) {
       this.airT = 0;
-      if (!g) { // back to the others, and stop
-        const far = this.head(i, this.at.x, this.at.z, 9); const v = clamp((Math.hypot(this.at.x - s.pos.x, this.at.z - s.pos.z) - 0.5) * 0.85, 0, 5); i.push = i.push && sp < v; i.brake = sp > v + 0.25;
+      // down in a pool: pump from wall to wall until there is speed enough, then over the coping on the side they came from
+      const low = s.pos.y < -0.35 ? s.pos.y : 0;
+      if (low && !(g && (g.lip || this.phase === 1))) {
+        const a = Math.atan2((g || this.at).x - s.pos.x, (g || this.at).z - s.pos.z);
+        i.push = true; i.brake = false; i.steer = sp < 0.8 ? 0 : clamp(-2.4 * wrapAngle(a - Math.atan2(s.vel.x, s.vel.z)), -1, 1);
+        if (s.vel.y > 0.6 && low > -0.9 && !this.charge) { this.pop(i, 0.1); this.leave = true; }
+      } else if (!g) { // back to the others, and stop
+        // (near enough and nothing in between: they step off and walk the rest)
+        const way = Math.hypot(this.at.x - s.pos.x, this.at.z - s.pos.z); if (way < LC.stroll && this.did && this.t > LC.shortest && this.t + way / LC.walk < LC.slot - 4 && this.walkable(way)) { i.brake = true; if (sp < 0.5) return this.end(''); }
+        const far = i.brake ? way : this.head(i, this.at.x, this.at.z, 9); if (!i.brake) { const v = clamp((Math.hypot(this.at.x - s.pos.x, this.at.z - s.pos.z) - 0.5) * 0.85, 0, 5); i.push = i.push && sp < v; i.brake = sp > v + 0.25; }
         if (far < LC.home && sp < 1.6) return this.end(this.did ? '' : 'nothing done');
       } else if (g.flat) { if (this.head(i, g.x, g.z, g.v) < 5 && sp > 2.4 && !this.charge) { this.pop(i, 0.16 + r() * 0.14); this.trick(0.85); this.goal = null; this.leave = true; } }
       else if (g.lip) { const d = this.head(i, g.x, g.z, g.v + 1, Math.hypot(g.x - s.pos.x, g.z - s.pos.z) > 6 ? 4 : 0); if (d < 0.7 || (d < 3 && s.pos.y > g.y - 0.3)) { this.leave = true; this.goal = null; this.plan = r() < 0.5 ? { grab: 'ndulr'[r() * 5 | 0], at: 0.05 } : null; } }

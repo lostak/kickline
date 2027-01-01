@@ -66,7 +66,7 @@ import { Hangout, HANG } from './hangout.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint, dressSolids } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
-import { dueAt, solidCars, trainClock } from './trains.js';
+import { dueAt, solidCars, trainClock, tramCabs } from './trains.js';
 import { GATE, TRAM, gateAt, stopsOf } from './trainlines.js';
 import { HORN, RailEar } from './railsound.js';
 import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, pushOff, stillNear, softly, loudness } from './drive.js';
@@ -1327,7 +1327,7 @@ function driveCars(dt, inp) {
   if (!cars) {
     if (g.sessionT < 1.2) return;
     const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), trams: ((geo.trains && geo.trains.lines) || []).filter((l) => l.kind === 'tram'), signals: T.signals, signs: T.marks ? T.signs.concat(T.marks.map((q) => ({ x: q.x, z: q.z, fx: q.dx, fz: q.dz }))) : T.signs });
-    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
+    cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !q.tram && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
   }
@@ -1348,7 +1348,7 @@ function driveCars(dt, inp) {
   }
   if (boss != null) { live.st = ses.street; ses.street.step(dt, tick); return meetStreet(dt, inp, ses.street.cars, ses.street.folk); }
   const shut = gatesShut();
-  folk.step(dt, { shut: shut.tracks, t: now, riders: tow ? riders.slice(1) : riders, cars: pieceBlocks().length ? cars.cars.concat(pieceBlocks()) : cars.cars, focus: s.pos });
+  folk.step(dt, { shut: shut.tracks, t: now, riders: tow ? riders.slice(1) : riders, cars: cars.cars.concat(pieceBlocks(), tramsNow(L)), focus: s.pos });
   // cars give way to whoever is on the crossing
   cars.step(dt, { t: now, riders: riders.concat(folk.crossing().map((w) => ({ x: w.x, z: w.z, vx: w.dx * w.v, vz: w.dz * w.v, walking: true })), shut.stops), focus: s.pos });
   if (ses) ses.shareStreet(cars.cars, folk.folk, [cars.seed, folk.seed], live.since, tick);
@@ -1410,9 +1410,12 @@ function runInto(h) {
   if (rel < 1.6 || softly(off, h)) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
   const what = c.tram ? 'tram' : c.train ? 'train' : c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
+// the trams as the people at their stops know them: one door each
+const cabs = new Map(); let cabsOf = null;
+function tramsNow(L) { const T = trainsHere(); if (!T || L !== level) return []; if (cabsOf !== L) { cabs.clear(); cabsOf = L; } return tramCabs(T.lines, trainClock(), cabs); }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {
-  const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop' && q.t !== 'path').map(footprint) });
+  const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop' && q.t !== 'platform' && q.t !== 'path').map(footprint) });
   return { poles, free: (x, z) => !solid(x, z) };
 }
 // Locals (locals.js): a few skaters who hang out at the park, take turns on it and cheer a good line. Filmed a little a frame once you skate

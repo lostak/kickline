@@ -1,0 +1,118 @@
+// The famous parks traced from above (src/traced.js, src/tracings.js): everything where the photo has it, whichever way
+// the park's own frame is turned, as high and as deep as it says, drawn the way it rides, and with a good place to start.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PLACES } from '../src/tracings.js';
+import { smooth, pairs, tracedAt, buildTraced, paintOf, RISE } from '../src/traced.js';
+import { featureBox, featureHeight, polySdf, poolSdf, rim, rimSide, World } from '../src/world.js';
+import { rampFaces, isRamp, RAMP } from '../src/rampshape.js';
+import { makeFrame, pointInPoly } from '../src/geo.js';
+import { unpackPlace } from '../src/baked.js';
+import { ringOf } from '../src/geodata.js';
+import { assembleLevel } from '../src/place.js';
+import { goodStart } from '../src/startspot.js';
+
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a}, not ${b}`), levels = new Map();
+const level = (id) => {
+  if (levels.has(id)) return levels.get(id);
+  const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), l = assembleLevel({ id: `${d.park.type}/${d.park.id}`, name: id, lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: d.radius });
+  levels.set(id, l); return l;
+};
+
+test('a smooth curve goes through every point it was given, in short steps, closed or not', () => {
+  const P = pairs('0,0 4,1 6,5 2,7');
+  for (const loop of [true, false]) {
+    const c = smooth(P, loop); for (const p of P) assert.ok(c.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1e-6), 'a point left out');
+    for (let i = loop ? 0 : 1; i < c.length; i++) { const a = c[(i + c.length - 1) % c.length]; assert.ok(Math.hypot(c[i].x - a.x, c[i].z - a.z) < 1.1, 'a long step'); }
+  }
+});
+
+test('a quarter pipe along a curve: flat ground at its foot, its height at the lip, the deck on the left going along it', () => {
+  // (going east: north is left)
+  const f = rim(pairs('-5,0 0,0 5,0'), { H: 1.5, R: 2, deck: 1 }); near(f.L, Math.sqrt(4 - 0.25), 1e-9, 'its run');
+  near(featureHeight(f, 0, 0.001), 1.5, 0.01, 'the lip'); near(featureHeight(f, 1, -0.9), 1.5, 1e-9, 'the deck'); near(featureHeight(f, 0, f.L - 0.001), 0, 1e-3, 'the foot'); near(featureHeight(f, -2, f.L - 1), 2 - Math.sqrt(3), 1e-6, 'a meter up it');
+  for (const [x, z] of [[0, -1.01], [0, f.L + 0.01], [5.2, 0.5], [-5.2, 0.5]]) assert.equal(featureHeight(f, x, z), null, `nothing at ${x}, ${z}`);
+  const b = rim(pairs('-5,0 5,0'), { H: 1, run: 2, deck: 0.5 }); near(featureHeight(b, 0, 1), 0.5, 1e-9, 'halfway up a bank');
+  // round a bend the lip is where it was drawn, on both sides of it
+  const c = rim(smooth(pairs('0,0 4,-1 7,-4 8,-8')), { H: 1.2, R: 1.8, deck: 1 }); for (const p of c.pts.slice(1, -1)) near(featureHeight(c, p.x, p.z), 1.2, 0.02, 'the lip in the bend');
+  assert.ok(rimSide(c, 3, -3) > 0 && rimSide(c, 7, -1) < 0, 'the deck inside the bend, left of the way it goes');
+});
+
+test('what is drawn of them is what you ride', () => {
+  let n = 0;
+  for (const T of PLACES) for (const f of buildTraced(T).features) {
+    if (!isRamp(f) || f.type !== 'rim') continue;
+    const mid = (a, b, k) => a + (b - a) * k, c = [0, 0]; f.pts.forEach((p) => { c[0] += p.x / f.pts.length; c[1] += p.z / f.pts.length; });
+    for (const F of rampFaces(f)) { if (F.wall) continue; for (let i = 0; i < F.idx.length; i += 3) {
+      const t = [0, 1, 2].map((k) => F.pts[F.idx[i + k]]), m = [0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3), h = featureHeight(f, m[0], m[2]); if (h === null) continue; near(m[1] - RAMP.up, h, 0.07, `${T.id}: a face of it`); n++;
+    } }
+  }
+  assert.ok(n > 1500, `${n} faces looked at`);
+});
+
+test('the same spot on the earth, whichever way the frame is turned', () => {
+  const T = PLACES.find((p) => p.id === 'venice'), q = pairs(T.parts[0].pool)[0];
+  for (const [dx, dz, rot] of [[0, 0, 0], [12, -7, 0.9], [-20, 4, -1.9]]) {
+    const f0 = makeFrame(T.at[0], T.at[1], 0), g = f0.toGeo(dx, dz), f = makeFrame(g.lat, g.lon, rot), t = tracedAt(f); assert.equal(t.id, 'venice');
+    const at = f.toGeo(t.put(q.x, q.z).x, t.put(q.x, q.z).z), want = f0.toGeo(q.x, (q.z * 110540) / 111320); near(at.lat, want.lat, 2e-7, 'how far north'); near(at.lon, want.lon, 2e-7, 'how far east');
+    const built = buildTraced(t).features.find((k) => k.type === 'pool'), P = built.parts[0].pts[0]; near(Math.hypot(P.x - t.put(q.x, q.z).x, P.z - t.put(q.x, q.z).z), 0, 1e-6, 'its coping');
+    // and straight things turn with it
+    const plain = buildTraced({ ...T, put: undefined, turn: undefined }), turned = buildTraced(t); plain.rails.forEach((r, i) => r.pts.forEach((p, k) => { const w = t.put(p[0], p[2]), o = turned.rails[i].pts[k]; near(Math.hypot(o[0] - w.x, o[2] - w.z), 0, 0.12, `rail ${i}`); near(o[1], p[1], 1e-9, 'its height'); }));
+  }
+  assert.equal(tracedAt(makeFrame(34.2, -118.4, 0)), null, 'nowhere near one');
+});
+
+test('pools are as deep as traced, never run into one another, and the floor is smooth', () => {
+  for (const T of PLACES) {
+    const t = buildTraced(T), pools = t.features.filter((f) => f.type === 'pool'), w = new World([{ id: 's', features: t.features, rails: t.rails }], { size: 120 });
+    pools.forEach((f, i) => {
+      let most = 0; for (let x = f.bx0; x < f.bx1; x += 0.5) for (let z = f.bz0; z < f.bz1; z += 0.5) most = Math.max(most, -(featureHeight(f, x, z) ?? 0)); const want = Math.max(...f.nodes.map((n) => n.D)); near(most, want, 0.35, `${T.id} pool ${i}: how deep`);
+      for (const n of f.nodes) assert.ok(poolSdf(f, n.x, n.z) < -0.8, `${T.id} pool ${i}: a depth marked outside it at ${n.x}, ${n.z}`);
+      for (const g of pools) if (g !== f) for (const p of f.parts[0].pts) assert.ok(poolSdf(g, p.x, p.z) > 0.6, `${T.id}: pool ${i} runs into another at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
+      // (nothing but the pool in the pool)
+      for (const g of t.features) if (g.type !== 'pool') { const b = featureBox(g); for (const p of g.pts || [{ x: (b[0] + b[1]) / 2, z: (b[2] + b[3]) / 2 }]) assert.ok(poolSdf(f, p.x, p.z) > 0, `${T.id}: a ${g.type} ${g.kind || ''} stands in pool ${i} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`); }
+    });
+    // steps are an ollie high, each of them
+    for (const q of T.parts) if (q.steps && !q.h) near(RISE, 0.155, 0.03, 'a step');
+    assert.ok(w.rails.length > 1, T.id);
+  }
+});
+
+test('looking only at the legs of an outline that can be nearest changes no number', () => {
+  let n = 0; for (const T of PLACES) for (const f of buildTraced(T).features) {
+    if (f.type === 'pool') { for (let i = 0; i < 400; i++) { const x = f.bx0 + ((i * 0.754877) % 1) * (f.bx1 - f.bx0), z = f.bz0 + ((i * 0.56984) % 1) * (f.bz1 - f.bz0); near(poolSdf(f, x, z), polySdf(f.parts[0].pts, x, z), 1e-9, `${T.id}: from the coping at ${x}, ${z}`); n++; } }
+    if (f.type === 'rim') for (let i = 0; i < 200; i++) { const x = f.bx0 + ((i * 0.754877) % 1) * (f.bx1 - f.bx0), z = f.bz0 + ((i * 0.56984) % 1) * (f.bz1 - f.bz0), d = rimSide(f, x, z); if (d === null) continue; let least = Infinity; const P = f.pts, m = f.loop ? P.length : P.length - 1; for (let k = 0; k < m; k++) { const a = P[k], b = P[(k + 1) % P.length], ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez))); least = Math.min(least, Math.hypot(x - a.x - ex * t, z - a.z - ez * t)); } near(Math.abs(d), least, 1e-9, `${T.id}: from a lip`); n++; }
+  }
+  assert.ok(n > 10000, `${n} looked at`);
+});
+
+test('each of them is built at its own park, on the park, with room to push off', () => {
+  for (const T of PLACES) {
+    const { spot, world, poly } = level(T.id); assert.match(spot.blurb, /traced from above/, T.id); assert.equal(spot.features.length, buildTraced(T).features.length, `${T.id}: nothing made up beside it`);
+    const rails = spot.rails.slice(0, buildTraced(T).rails.length), all = rails.flatMap((r) => r.pts), off = all.filter((p) => !pointInPoly(p[0], p[2], poly)).length; assert.ok(off / all.length < 0.12, `${T.id}: ${off} of ${all.length} points of its lips and ledges are off the park`);
+    assert.ok(goodStart(world, spot.start), `${T.id}: the start ${JSON.stringify(spot.start)}`); assert.ok(pointInPoly(spot.start.x, spot.start.z, poly), `${T.id}: starts on the park`); if (T.id !== 'ballard') near(world.height(spot.start.x, spot.start.z), 0, 1.1, `${T.id}: up on the deck`);      // (Ballard is one big bowl with a path round it)
+    // no house on top of it
+    for (const r of rails) { const p = r.pts[r.pts.length >> 1]; assert.ok(world.height(p[0], p[2]) < 3.7, `${T.id}: something ${world.height(p[0], p[2]).toFixed(1)} m high on a ${r.kind}`); }
+  }
+});
+
+test('the other parks are as they were', () => { for (const id of ['macba', 'southbank', 'fdr']) assert.doesNotMatch(level(id).spot.blurb, /traced/, id); });
+
+test('paint lies where the photo has it: whole pools, every other tile of a checkerboard, and only on the park', () => {
+  const area = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
+  // a board of 8 x 6 m in tiles of 2 m: 12 tiles, half of them; tiles cut off by the edge stay inside it
+  const P = paintOf({ parts: [], paint: [{ check: '0,0 8,6', from: '0,0', tile: 2, c: '#000' }] }); assert.equal(P.length, 6); near(P.reduce((s, q) => s + area(q.pts), 0), 24, 1e-9, 'half of it');
+  for (const a of P) for (const b of P) if (a !== b) assert.ok(Math.abs(a.pts[0].x - b.pts[0].x) + Math.abs(a.pts[0].z - b.pts[0].z) >= 4 - 1e-9, 'two that touch along a side');
+  for (const q of paintOf({ parts: [], paint: [{ check: '-3,-1 4,6', from: '0.5,0.5', tile: 1.7, c: '#000' }] })) for (const p of q.pts) assert.ok(p.x >= -3 && p.x <= 4 && p.z >= -1 && p.z <= 6, 'over the edge');
+  near(area(paintOf({ parts: [], paint: [{ disc: '3,4 2', c: '#000' }] })[0].pts), Math.PI * 4, 0.15, 'a round one');
+  let n = 0; for (const T of PLACES) {
+    if (!T.paint) continue; n++; const { spot } = level(T.id), poly = spot.footprint || spot.poly; assert.equal(spot.paint.length > 0, true, T.id);
+    for (const q of T.paint) assert.ok(q.c === null || /^#[0-9a-f]{6}$/.test(q.c), `${T.id}: ${q.c}`);
+    // a painted pool is the pool: its paint ends at the lip
+    const pools = spot.features.filter((f) => f.type === 'pool'), own = T.parts.filter((q) => q.pool); let i = -1;
+    for (const q of T.paint) if (q.pool !== undefined) { i++; const at = spot.paint.filter((s) => s.pts.length > 30)[i], f = pools[own.indexOf(own[q.pool])]; for (const p of at.pts) near(poolSdf(f, p.x, p.z), 0, 0.12, `${T.id}: paint past the lip`); }
+    if (poly) { const c = spot.paint.map((q) => ({ x: q.pts.reduce((s, p) => s + p.x, 0) / q.pts.length, z: q.pts.reduce((s, p) => s + p.z, 0) / q.pts.length })); assert.ok(c.filter((p) => pointInPoly(p.x, p.z, poly)).length > c.length * 0.8, `${T.id}: paint off the park`); }
+  }
+  assert.equal(n, PLACES.filter((T) => T.paint).length); assert.ok(n >= 6); assert.equal(level('venice').spot.paint, undefined, 'bare concrete stays bare');
+});
