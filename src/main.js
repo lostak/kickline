@@ -521,7 +521,7 @@ function overTick(dt) {
   if (what === 'over') return endOver();
   if (what === 'star') { toast(`${'★'.repeat(R.stars)} ${clockText(R.t)}`, 'good', 2400); sound.goal(); }
   else if (what === 'faster') toast(`Clock speed ×${R.speed.toFixed(2).replace(/0$/, '')}`, '', 1600);
-  else if (what === 'buzzer') { toast('Time! Land it and you keep going', 'bad', 2400); sound.count(true); }
+  else if (what === 'buzzer') { toast('Time! Land it', 'bad', 2400); sound.count(true); }
   else if (R.left > 0 && R.left < 5 && Math.ceil(R.left) < sec) sound.count(false);
   overHUD();
 }

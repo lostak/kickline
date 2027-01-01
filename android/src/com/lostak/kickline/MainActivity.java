@@ -367,7 +367,11 @@ public class MainActivity extends Activity {
             // then the gap hunt (KLGAP): its card, the book, one tapped, drawn in the air from its run-up, and cleared
             + "function gap(){var Q=function(s){return document.querySelector(s)},o={};Q('#rMap').click();setTimeout(function(){o.card=Q('#gapCard').textContent;Q('#gapCard [data-gaps]').click();o.n=document.querySelectorAll('#gapList [data-gap]').length;Q('[data-gap=\"rooftops/alley-one\"]').click();"
             + "setTimeout(function(){var h=k.g.hunt,l=h&&h.line,p=k.s.pos;o.view=k.g.view;o.mode=Q('#hMode').textContent;o.marks=k.scene.gapMarks?k.scene.gapMarks.children.length:0;if(l){var put=function(i){p.x=l[i];p.y=l[i+1];p.z=l[i+2]};put(0);k.handle([{type:'launch'}]);put(3);k.handle([{type:'land',air:{popped:true,flips:[],grabs:[],spin:0,t:0.8},height:1,impact:2}])}"
-            + "o.toast=Q('#toast').textContent;o.book=k.prog.d.gaps;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLGAP '+JSON.stringify(o))},24000)},3000)}"
+            + "o.toast=Q('#toast').textContent;o.book=k.prog.d.gaps;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLGAP '+JSON.stringify(o));setTimeout(over,16000)},24000)},3000)}"
+            // then Overtime (KLOVER) on the same map, from More: a trick winds the clock up, it runs out, the card comes
+            + "function over(){var Q=function(s){return document.querySelector(s)},o={};Q('#tOver').click();setTimeout(function(){var R=k.g.over&&k.g.over.run;if(!R){console.log('KLOVER {}');return}o.mode=Q('#hMode').textContent;o.ran=R.t;k.combo.hold=true;var was=R.left;"
+            + "k.handle([{type:'land',air:{popped:true,flips:['Kickflip'],grabs:[],spin:0,t:0.7},height:0.8,impact:2}]);o.won=R.left-was;o.pop=Q('#otPop').textContent;o.clock=Q('#timer').textContent;setTimeout(function(){k.combo.hold=false;k.combo.bail();R.t=61;R.left=0.02;"
+            + "setTimeout(function(){o.card=!Q('#result').classList.contains('hide');o.title=Q('#rTitle').textContent;o.score=Q('#rScore').textContent;o.kept=k.prog.d.overtime;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLOVER '+JSON.stringify(o))},6000)},9000)},6000)}"
             + "rep();setInterval(rep,10000)})()", null); }, 4000);
     }
 

@@ -146,6 +146,15 @@ T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and 'named gaps to find' in d['card'] and d['n'] >= 55 and d['view'] == 'play' and d['mode'].startswith('Gap hunt') and d['marks'] == 2 and d['toast'].startswith('New gap: First Alley') and d['book'] == {'rooftops': ['alley-one']} and not d['lost'] else 1)
 PY
+  # and Overtime: a trick puts seconds on the clock, it runs out, and the card says how long it lasted
+  for i in $(seq 1 16); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLOVER' && break; [ "$i" = 5 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-over.png" || true; }; sleep 5; done
+  timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLOVER {.*}' > /tmp/over.txt; cat /tmp/over.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-over-end.png" || true
+  python3 - /tmp/over.txt <<'PY' || { echo "FAIL: Overtime"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['mode'] == 'Overtime' and d['ran'] > 0.5 and 1 < d['won'] < 4.1 and d['pop'].startswith('+') and d['card'] and d['title'] == 'Overtime · Rooftop Run' and d['score'] == '1:01' and d['kept'] == {'rooftops': 61} and not d['lost'] else 1)
+PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }
