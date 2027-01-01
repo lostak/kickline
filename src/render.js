@@ -1168,6 +1168,7 @@ export class Scene3D {
       // in one go it was the longest the loading screen ever stood still, and no street is ever seen without its sidewalks
       const must = [() => this.buildTrees(level.geo), dress, level.geo.surround && (() => this.buildSurround(level.geo.surround)), () => this.buildRoads(level.geo), () => { this.buildBridges(level.geo); this.buildRailways(level.geo); this.buildRails(); }, () => this.buildStreetBits(level.geo)].filter(Boolean);
       this.townSteps = [...must, ...(this.townSteps || [])]; this.townMust = must.length; this.townDue = true;
+      if (this.byHand) this.townSteps.push(() => this.setLamps(this.lampBase));        // (the light of a made map was set before its lamps stood, and no sun goes down to ask for theirs)
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) { this.lieOfLand(level.geo.surround); this.reach = seenFrom(level.geo.surround); } else this.buildSkyline(level.geo);      // (how far you see is part of the light, which is set before the houses out there stand)
       this.buildFootprint(level.geo);
