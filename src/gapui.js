@@ -16,3 +16,5 @@ export function gapSays(q, S, fresh) {
   if (!fresh) return `${q.name} +${fmt(q.points)}`; const n = S.at(q.map).length, all = GAPS[q.map].length;
   return S.found >= S.total ? `${q.name}. That was the last gap of all ${S.total}!` : n >= all ? `${q.name}. Every gap on this map is yours!` : `New gap: ${q.name} · ${n} of ${all} here`;
 }
+/** The gaps of these maps for the map you tap on (areamap.js): where each goes from and to. lines: gaplines.js LINES; have: progress `gaps` */
+export const gapsOnMap = (maps, lines, have = {}) => maps.flatMap((m) => GAPS[m].filter((q) => lines[m] && lines[m][q.id]).map((q) => { const l = lines[m][q.id]; return { id: q.id, name: q.name, from: [l[0], l[2]], to: [l[3], l[5]], found: (have[m] || []).includes(q.id) }; }));

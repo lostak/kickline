@@ -1157,7 +1157,6 @@ export class Scene3D {
       this.ao = openGround(level.world.size); this.shade = null; this.crowned = []; this.shadeDue = true;
       this.buildGeoGround(level.geo); this.buildPlaza();
       const dress = this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo, true);
-      this.buildTrees(level.geo);
       this.buildLamps(level.geo); this.buildSconces(level.geo);
       this.buildLampLight(level.geo);
       this.buildCars(level.geo);
@@ -1167,7 +1166,7 @@ export class Scene3D {
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
       // All of this is there before the first picture, but in turns (prepare, or one after the other right before that picture):
       // in one go it was the longest the loading screen ever stood still, and no street is ever seen without its sidewalks
-      const must = [dress, level.geo.surround && (() => this.buildSurround(level.geo.surround)), () => this.buildRoads(level.geo), () => { this.buildBridges(level.geo); this.buildRailways(level.geo); this.buildRails(); }, () => this.buildStreetBits(level.geo)].filter(Boolean);
+      const must = [() => this.buildTrees(level.geo), dress, level.geo.surround && (() => this.buildSurround(level.geo.surround)), () => this.buildRoads(level.geo), () => { this.buildBridges(level.geo); this.buildRailways(level.geo); this.buildRails(); }, () => this.buildStreetBits(level.geo)].filter(Boolean);
       this.townSteps = [...must, ...(this.townSteps || [])]; this.townMust = must.length; this.townDue = true;
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) { this.lieOfLand(level.geo.surround); this.reach = seenFrom(level.geo.surround); } else this.buildSkyline(level.geo);      // (how far you see is part of the light, which is set before the houses out there stand)

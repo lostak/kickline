@@ -30,8 +30,8 @@ import { moveListHTML, keyListHTML } from './moveview.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
-import { CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
-import { gapCard, gapList, gapSays } from './gapui.js';
+import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
+import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
 import { overCard, overList, overResult, clockFace, runLines, runMini } from './overtimeui.js';
 import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.js';
@@ -1496,8 +1496,12 @@ function openArea() {
   closeAll(); stopReplay(); open('area');
   $('areaTitle').textContent = level.key === 'city' ? 'Kickline City' : level.spot.name || level.name;
   areaNote();
-  const show = () => area.open({ world: level.world, geo: level.geo, town: level.town, spot: level.spot, city: level.key === 'city', me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, riders: crew.session ? scene.ghostSpots() : [], mark: g.check, found: prog.d.pockets });
+  let hereGaps = [];
+  const show = () => area.open({ world: level.world, geo: level.geo, town: level.town, spot: level.spot, city: level.key === 'city', me: { x: s.pos.x, z: s.pos.z, yaw: s.yaw }, riders: crew.session ? scene.ghostSpots() : [], mark: g.check, found: prog.d.pockets, gaps: hereGaps, feet: UNITS.feet });
   show();
+  // the named gaps of this map, when the jumps over them are loaded
+  const maps = !g.daily && !duel && byHand() ? (level.key === 'city' ? CITY_GAPS : [level.made]).filter((m) => GAPS[m]) : [];
+  if (maps.length) import('./gaplines.js').then(({ LINES }) => { hereGaps = gapsOnMap(maps, LINES, prog.d.gaps); if (!$('area').classList.contains('hide')) show(); }).catch(() => {});
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!$('area').classList.contains('hide')) area.soon(); });
 }
 function teleportTo(x, z) {
@@ -2344,8 +2348,7 @@ bindSettings();
 drawOffer(); drawSaver();
 // (a link goes straight to its place: the list of spots waits until that has come up)
 const listSpots = () => { if (!$('loading').classList.contains('hide')) { setTimeout(listSpots, 700); return; } spare(renderPanel); };
-if (LAND || location.hash.length > 1) setTimeout(listSpots, 200); else renderPanel();
-growSplatEarly();
+if (LAND || location.hash.length > 1) setTimeout(listSpots, 200); else { renderPanel(); growSplatEarly(); }      // (a link's own place needs every moment there is)
 const readyLocker = () => { if (g.view === 'play' && $('loading').classList.contains('hide')) spare(theGarage); else setTimeout(readyLocker, 2000); };
 setTimeout(readyLocker, 4000);
 $('load').remove();

@@ -37,3 +37,10 @@ test('what you read: names only once found, a hint and a way there before', () =
 test('the line in the air goes from one end to the other, over the top', () => {
   for (const [m, q] of all) { const l = LINES[m][q.id], P = arcOf(l), e = P[P.length - 1]; assert.ok(Math.hypot(P[0][0] - l[0], P[0][2] - l[2]) < 1e-9 && Math.abs(P[0][1] - l[1] - 0.3) < 0.02, q.name); assert.ok(Math.hypot(e[0] - l[3], e[2] - l[5]) < 1e-9 && Math.abs(e[1] - l[4] - 0.3) < 0.02, q.name); assert.ok(P.every((p) => p.every(Number.isFinite)) && Math.max(...P.map((p) => p[1])) <= Math.max(l[6], l[1], l[4]) + 0.56); }
 });
+
+test('on the map you tap, every gap of the place lies where its jump was ridden, and only the ones in your book have their name', async () => {
+  const { gapsOnMap } = await import('../src/gapui.js'), { LINES: L } = await import('../src/gaplines.js'), M = Object.keys(GAPS), all = gapsOnMap(M, L, { rooftops: ['alley-one'] });
+  assert.equal(all.length, gapTotal()); assert.deepEqual(all.filter((q) => q.found).map((q) => q.id), ['alley-one']);
+  for (const m of M) { const here = gapsOnMap([m], L); assert.equal(here.length, GAPS[m].length); for (const q of here) { const l = L[m][q.id], far = Math.hypot(q.to[0] - q.from[0], q.to[1] - q.from[1]); assert.deepEqual([...q.from, ...q.to], [l[0], l[2], l[3], l[5]]); assert.ok(far > 1 && far < 60, `${q.id} ${far}`); } }
+  assert.deepEqual(gapsOnMap(['nowhere'].filter((m) => GAPS[m]), L), []);
+});
