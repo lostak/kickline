@@ -64,7 +64,7 @@ import { Birds, birdMax, BIRDS } from './birds.js';
 import { footNet, pavement, People, bump } from './people.js';
 import { Hangout, HANG } from './hangout.js';
 import { makeBlocker } from './canopy.js';
-import { corners as footprint } from './dressing.js';
+import { corners as footprint, dressSolids } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
 import { dueAt, solidCars, trainClock } from './trains.js';
 import { GATE, TRAM, gateAt, stopsOf } from './trainlines.js';
@@ -752,10 +752,10 @@ async function skatePlace(p, mode) {
       });
     }
     // the neighbourhood arrives after you've started skating
-    if (!lv.surroundP) { level.geo.settled = true; if (lv.surround) farHills(level, lv.surround, ctrl.signal); }
+    if (!lv.surroundP) { level.geo.settled = true; if (lv.surround) { farHills(level, lv.surround, ctrl.signal); layBeach(level, lv.surround); } }
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) { floodWorld(mine.world, S.water); thinPiers(mine, S.water); } scene.addSurround(S); farHills(mine, S, ctrl.signal); } });
+      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) { floodWorld(mine.world, S.water); thinPiers(mine, S.water); } scene.addSurround(S); farHills(mine, S, ctrl.signal); layBeach(mine, S); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -1276,12 +1276,26 @@ function readInput(dt = 0) {
   });
 })();
 
+// ---------------- the beach (beach.js) ----------------
+// Planned once the sand and the sea of a place are known; then it fills and empties with the month, the weather and the light.
+async function layBeach(mine, S) {
+  if (!S.water || !S.beaches || !S.beaches.length) return; const [B] = await Promise.all([import('./beach.js'), import('./beachview.js')]), geo = mine.geo, lite = tier(settings, 'life') === 'low'; if (level !== mine) return;
+  const plan = B.planBeach(S.beaches, { depth: S.water.depth, free: B.roomOn(makeBlocker, { ...geo, paths: S.paths }), ...(lite && { reach: BEACH_LITE.reach, most: BEACH_LITE.most }) }); if (!plan.length) return;
+  const own = geo.dressing || []; for (const f of dressSolids(plan.filter((q) => q.t === 'guardtower'), { base: mine.world.base }).features) mine.world.add(f); geo.beach = { B, plan, own, full: -1, at: 0 };
+}
+const BEACH_LITE = { reach: 130, most: 40 };
+function tendBeach(now) {
+  const b = level.geo && level.geo.beach; if (!b || now < b.at) return; b.at = now + 4000; const w = scene.weather || {};
+  const full = Math.ceil(b.B.crowd({ lat: level.lat, date: new Date(), temp: settings.weather === 'live' && sky.live ? sky.live.temp : null, rain: Math.max(w.rain || 0, w.snow || 0, w.lie || 0), dark: scene.lampBase > 0.5 }) * 4) / 4; if (full === b.full) return;
+  b.full = full; const items = b.B.beachNow(b.plan, full); level.geo.dressing = b.own.concat(items); scene.buildBeach(items);
+}
+
 // ---------------- weather (rain.js) ----------------
 // What is up there now: Settings, the real place's own weather, or a shower passing through the city.
 let sky = { level: null, at: 0, live: null, asked: 0 };
 function tickWeather(dt) {
   const L = level; if (!L) return; const how = settings.weather, real = !!L.geo && Number.isFinite(L.lat) && Number.isFinite(L.lon) && NET.weather !== false, now = performance.now();
-  const fresh = sky.level !== L; if (fresh) sky = { level: L, at: 0, live: null, asked: -1e9 }; sky.at += dt;
+  tendBeach(now); const fresh = sky.level !== L; if (fresh) sky = { level: L, at: 0, live: null, asked: -1e9 }; sky.at += dt;
   if (how === 'live' && real && now - sky.asked > RAIN.ask && !document.hidden) {
     sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then((w) => { if (!w) return; me.live = w; if (sky === me && g.view === 'play' && !/Open-Meteo/.test($('attrib').textContent)) $('attrib').insertAdjacentHTML('beforeend', ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>'); });
   }
@@ -2430,4 +2444,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { replays, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

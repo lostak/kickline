@@ -59,6 +59,8 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - `src/radio/` Kickline Radio: four stations of original music, written and played by the game itself in a worker, by the clock, following how you ride
 - `src/tramshape.js` trams in the streets of real cities, each in its city's color (`src/trains.js` moves them, with their stops)
 - `src/boats.js` the way boats take over a place's real water, and where each is by the clock · `src/boatview.js` what they look like
+- `src/pillarpaint.js` paintings round the columns of the bridges that stand over a park: which ones, and the eight wraps
+- `src/beach.js` life on the real beaches: who is there on a day like this, and where the parasols, chairs and lifeguard towers stand · `src/beachview.js` what they look like
 - `src/edit.js` a replay cut into shots, with seven cameras, slow motion and the shapes of the video · `src/studio.js` the editor's panel
 - `src/areamap.js` the map of where you are (tap a point to go there) · `src/teleport.js` where you land · `src/story/been.js` the ground you have covered in story mode
 

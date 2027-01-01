@@ -138,6 +138,10 @@ try {
     return { key: k.level.key, baked: im && im.baked, w: im && im.canvas.width, u, v, roads: k.level.geo.roads.length, attrib: document.getElementById('attrib').textContent };
   });
   assert.equal(lv.key, 'fdr');
+  // FDR lies under I-95: the columns round it are painted (pillarpaint.js), each on its own column
+  await page.waitForFunction(() => { const m = window.__kickline.scene.pillars; return m && m.parent && m.visible; }, null, { timeout: 300000 });
+  const paint = await page.evaluate(() => { const K = window.__kickline, S = K.scene, n = (S.pierSides + 1) * 2, p = S.pillars.geometry.attributes.position, B = K.level.geo.bridges.piers; let off = 0, count = p.count / n; for (let i = 0; i < p.count; i++) off = Math.max(off, Math.min(...B.map((q) => Math.abs(Math.hypot(q.x - p.getX(i), q.z - p.getZ(i)) - q.r)))); return { count, off }; });
+  assert.ok(paint.count >= 8 && paint.off < 0.02, `painted columns: ${JSON.stringify(paint)}`);
   assert.deepEqual(lv.baked, { source: 'test', attribution: 'Imagery: Test card (public domain)', licence: 'Public domain', date: '2026-12-20' }, 'the baked photo, not tiles');
   assert.equal(lv.w, 256);
   assert.ok(lv.u > 0.3 && lv.u < 0.7 && lv.v > 0.3 && lv.v < 0.7, `park centre near the photo centre: ${lv.u}, ${lv.v}`);

@@ -45,8 +45,6 @@ import { SparkPool } from './sparks.js';
 import { Marks, markMesh } from './marks.js';
 import { underDecks, underColor } from './underdeck.js';
 import { skatedSteps, skatedMesh, spotRails } from './skated.js';
-import { PAINT, paintPark, paintGeometry, paintSheet } from './parkpaint.js';
-import { PILLAR, paintPillars, pillarGeometry, wrapSheet } from './pillarpaint.js';
 import { Weather, WET, puddleAt, rainMesh } from './rain.js';
 import { SNOW, SNOWY, keepsSnow, snowMesh } from './snow.js';
 import { Rainbow, bowOf } from './rainbow.js';
@@ -1165,7 +1163,7 @@ export class Scene3D {
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.boats = this.boatWork = null; this.boatsDue = !!(level.geo && level.geo.surround && level.geo.surround.water && Number.isFinite(level.lat)); this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
-    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = this.beach = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -2504,6 +2502,11 @@ export class Scene3D {
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
   buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = ofParts(litTrim()), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
+  // ... and what people have brought to the beach today (beach.js): made anew when they come or go
+  buildBeach(items) {
+    for (const m of this.beach || []) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); } const w = this.world; this.dressed = this.geoNow.dressing; this.walkY = null;
+    this.beach = items.length ? dressMeshes(items, (x, z) => (w.base ? w.base(x, z) : 0), ofParts(litTrim()), 0, 1, null, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined) : []; for (const m of this.beach) { m.name = 'beach'; this.L.add(m); }
+  }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
@@ -2800,18 +2803,21 @@ export class Scene3D {
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
     const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
-    this.hangPaint(paintPark(R, h, { ok, boxes: WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')) })); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
+    const sides = WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')); import('./parkpaint.js').then((M) => { if (this.world === w) this.hangPaint(M, M.paintPark(R, h, { ok, boxes: sides })); }).catch(() => {}); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
   }
 
   // Spray paint on the walls of a park (parkpaint.js): one mesh, lit as the wall is
-  hangPaint(list) {
+  hangPaint({ PAINT, paintGeometry, paintSheet }, list) {
     if (!list.length) return; const { pos, uv, idx } = paintGeometry(list), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     this.sprayed('park paint', g, PAINT, paintSheet);
   }
   // ... and round the columns of the bridge over it (pillarpaint.js), on the ground that is drawn
   hangPillars() {
     const geo = this.geoNow, w = this.world, ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0), B = geo && geo.bridges, old = this.pillars; this.pillars = null; if (old) { this.L.remove(old); old.geometry.dispose(); } if (!B || !B.piers || !B.piers.length || !geo.poly) return;
-    const list = paintPillars(B.piers, geo.poly, ground, { ok: (x, z) => !(w.water && w.water(x, z) > -0.3) }); if (!list.length) return;
+    import('./pillarpaint.js').then((M) => { if (this.geoNow === geo && !this.pillars) this.paintPiers(M, geo, ground); }).catch(() => {});
+  }
+  paintPiers({ PILLAR, paintPillars, pillarGeometry, wrapSheet }, geo, ground) {
+    const w = this.world, B = geo.bridges, list = paintPillars(B.piers, geo.poly, ground, { ok: (x, z) => !(w.water && w.water(x, z) > -0.3) }); if (!list.length) return;
     const { pos, nor, uv, idx } = pillarGeometry(list, this.pierSides), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); this.pillars = this.sprayed('pillar paint', g, PILLAR, wrapSheet);
   }
   sprayed(name, g, S, sheet) {

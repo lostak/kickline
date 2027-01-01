@@ -34,7 +34,7 @@ test('it comes and goes: grey first, then drops, then wet; the ground dries long
 
 test('asking for the weather: the place to about a kilometer and nothing else; no answer is no weather', async () => {
   let url = ''; const ok = (current) => async (u) => { url = u; return { ok: true, json: async () => ({ current }) }; };
-  assert.deepEqual(await fetchWeather(39.75931, -104.98765, { get: ok({ weather_code: 61, cloud_cover: 88 }) }), { code: 61, cloud: 88, depth: 0 }); assert.equal(url, 'https://api.open-meteo.com/v1/forecast?latitude=39.76&longitude=-104.99&current=weather_code,cloud_cover,snow_depth');
+  assert.deepEqual(await fetchWeather(39.75931, -104.98765, { get: ok({ weather_code: 61, cloud_cover: 88 }) }), { code: 61, cloud: 88, depth: 0, temp: null }); assert.equal(url, 'https://api.open-meteo.com/v1/forecast?latitude=39.76&longitude=-104.99&current=weather_code,cloud_cover,snow_depth,temperature_2m');
   assert.equal(await fetchWeather(1, 2, { get: ok({}) }), null); assert.equal(await fetchWeather(1, 2, { get: async () => ({ ok: false }) }), null); assert.equal(await fetchWeather(1, 2, { get: async () => { throw new Error('offline'); } }), null);
   assert.equal(await fetchWeather(1, 2, { ms: 20, get: (u, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('late')))) }), null);
   assert.equal(policyFor(null).weather, true); assert.equal(policyFor('crazygames').weather, false); const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); assert.match(main, /open-meteo\.com\/" target="_blank" rel="noopener">Open-Meteo/, 'credited');

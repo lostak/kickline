@@ -9,7 +9,7 @@ import { pitchesOf, courtThings, playThings, courtFloor, fencesOf } from './pitc
 import { lotsOf, lanesOf, baysOf, carsIn, cornersOf } from './carparks.js';
 import { builtOf } from './built.js';
 import { onSquare, squaresFromTiles } from './squares.js';
-import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles } from './surround.js';
+import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles, beachesFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight, ledgeRails } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
@@ -56,6 +56,7 @@ import { settleTrees, CURB_OFF } from './treeroom.js';
 import { besideCuts } from './curbroom.js';
 import { junctions, streetLamps, parkedCars, standing, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
+const BEACH_R = 260;      // m: sand as far as this (beach.js)
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
 export const RADIUS_LITE = 260;     // phones: a smaller neighbourhood keeps memory and build time down
 export const PIN_SLACK = 80;        // m between an indexed park's pin (its bounding-box centre) and its outline's centroid
@@ -512,7 +513,8 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, more: more && farR ? more : [] }) : null;
       const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
       const paths = tiles ? placePaths(lvl, tiles, { radius, water }) : [];
-      return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths, land } : null;
+      const beaches = water ? beachesFromTiles(tiles, frame, BEACH_R) : [];
+      return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths, land, beaches } : null;
     }).catch(() => null);
   }
   progress('Satellite imagery');
