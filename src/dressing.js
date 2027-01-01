@@ -191,7 +191,7 @@ export function dressSolids(items, { base = null, lift = () => 0 } = {}) {
       if (K.chute) { const { x, z0, z1, h0, h1 } = K.chute; features.push({ ...turned(wedge(-x, x, z0, z1, 'z', h0, h1), q.x, q.z, -q.yaw), street: true, lift: q.up }); }
       continue;
     }
-    const h = q.up + K.h; features.push(Object.assign(polyFeature(C, h, K.yard ? 'yard' : 'furniture'), { thing: q.t }));
+    const h = q.up + (q.tall || K.h); features.push(Object.assign(polyFeature(C, h, K.yard ? 'yard' : 'furniture'), { thing: q.t }));
     if (K.edge) for (const [a, b] of [[C[2], C[3]], [C[0], C[1]]]) rails.push({ kind: 'ledge', street: true, hidden: true, pts: [a, b].map((p) => [p.x, g(p.x, p.z) + h, p.z]) });
   }
   return { features, rails };

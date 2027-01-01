@@ -4,6 +4,7 @@ import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
+import { diamondsOf, infieldOf } from './diamonds.js';
 import { pitchesOf, courtThings, playThings, courtFloor, fencesOf } from './pitches.js';
 import { lotsOf, lanesOf, baysOf, carsIn, cornersOf } from './carparks.js';
 import { builtOf } from './built.js';
@@ -32,7 +33,7 @@ import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
 import { footpaths } from './paths.js';
 import { waterFromTiles, waterField, floodWorld } from './water.js';
-import { dressStreets, dressSolids, streetNear, treeStops } from './dressing.js';
+import { KIT, dressStreets, dressSolids, streetNear, treeStops } from './dressing.js';
 import { frontYards } from './gardens.js';
 import { backYards } from './backyards.js';
 import { chooseWorks, worksPosts, worksAt, worksSolids, worksCeiling } from './works.js';
@@ -387,7 +388,15 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, carparks: { lots, lanes, bays }, pitches, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  // ball diamonds (diamonds.js), once there is a photo to find them on: what stands there goes to the other things (items)
+  let onInfield = () => false; const sandlots = (look, items, paths = []) => {
+    if (!(pitches.fields || []).length) return []; const no = makeBlocker({ polys: lots.map((l) => l.pts), segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
+    const list = pitches.diamonds = diamondsOf(pitches.fields, look, { R: RAD - 8, stop: (x, z) => Math.hypot(x, z) > RAD - 8 || inPark(x, z) || bHit(x, z) || laneHit(x, z) || no(x, z) || courtHit(x, z), walk: (x, z) => (paths || []).some((w) => nearWay(w, x, z, w.hw + 0.3)) }); if (!list.length) return list;
+    onInfield = makeBlocker({ polys: list.map(infieldOf) }); const out = trees.filter((t) => onInfield(t.x, t.z)); if (out.length) trees.splice(0, trees.length, ...trees.filter((t) => !out.includes(t)));
+    const near = items.filter((q) => !KIT[q.t].flat), put = list.flatMap((d) => d.stands).filter((q) => !trees.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 1.2) && !near.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 2)); items.push(...put);
+    const S = dressSolids(put, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) }); for (const f of S.features) world.add(f); world.addRails(S.rails); pitches.wire = put.filter((q) => q.t === 'chainlink'); return list;
+  };
+  return { world, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -501,11 +510,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // for); the sharp photo and the trees read from it follow in `later`
   const photo = pickImagery(imageryP, quickP, QUICK_GRACE);
   // the shops by name, from the same tiles (they are nearly always here by now), and what stands outside them
-  let signs = [], dressing = null;
+  let signs = [], dressing = null, walkways = null;
   const furnish = (tiles) => {
     let stops = [], walks = tilesP ? null : [];
     if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); lvl.squares = squaresFromTiles(tiles, lvl.frame, radius); }
-    dressing = lvl.dress(stops, walks);
+    walkways = walks; dressing = lvl.dress(stops, walks);
   };
   // (a tenth of the wait for a park: with the map's own houses and streets there it is done while the photo is on its way, if the tiles are in)
   if (tilesP && near && lvl.roads.length) { const tiles = await Promise.race([tilesP, photo.then(() => null, () => null)]); if (tiles && !(signal && signal.aborted)) furnish(tiles); }
@@ -549,6 +558,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     if (signal && signal.aborted) throw new Error('aborted');
     furnish(tiles);
   }
+  if (imagery && dressing) try { lvl.sandlots((ring) => photoOver(imagery, ring), dressing, walkways || []); } catch (e) { console.error('diamonds', e.stack || e); }
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), lvl.roads);
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
@@ -578,6 +588,14 @@ export function placeWater(lvl, tiles, { R, radius }) {
 // Footpaths and promenades around the park (paths.js)
 export function placePaths(lvl, tiles, { radius, water = null }) {
   try { return footpaths(tiles, lvl.frame, { R: radius - 6, poly: lvl.poly, buildings: lvl.buildings, roads: lvl.roads, depth: water ? water.depth : undefined }); } catch (e) { console.error('paths', e.stack || e); return []; }
+}
+
+// what reads the photo over a piece of ground, about a point every `cell` m: (x, z) -> [r, g, b] or null
+export function photoOver(I, ring, cell = 0.9) {
+  const W = I.canvas.width, H = I.canvas.height, P = (x, z) => { const t = I.uv(x, z); return [t[0] * W, (1 - t[1]) * H]; }, xs = ring.map((p) => p.x), zs = ring.map((p) => p.z), box = [[Math.min(...xs), Math.min(...zs)], [Math.max(...xs), Math.min(...zs)], [Math.max(...xs), Math.max(...zs)], [Math.min(...xs), Math.max(...zs)]].map(([x, z]) => P(x, z));
+  const u = box.map((p) => p[0]), v = box.map((p) => p[1]), x0 = Math.min(...u), y0 = Math.min(...v), w = Math.max(...u) - x0, h = Math.max(...v) - y0; if (!(w > 4 && h > 4)) return null; const n = Math.min(192, Math.ceil(Math.hypot(box[0][0] - box[2][0], box[0][1] - box[2][1]) * (I.mpp || 0.5) / cell)), c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'medium'; g.drawImage(I.canvas, x0, y0, w, h, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data;
+  return (x, z) => { const [a, b] = P(x, z), i = Math.floor(((a - x0) / w) * n), j = Math.floor(((b - y0) / h) * n), o = (j * n + i) * 4; return i < 0 || j < 0 || i >= n || j >= n || d[o + 3] < 250 ? null : [d[o], d[o + 1], d[o + 2]]; };
 }
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).

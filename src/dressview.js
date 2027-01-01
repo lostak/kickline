@@ -348,7 +348,7 @@ const DRAW = {
   },
   // on the courts and fields of the real map (pitches.js): cords of a net between two lists of points, seen from both sides
   chainlink(P, k, q) {
-    const W = q.w / 2, c = k < 0.5 ? [0.02, 0.07, 0.045] : [0.3, 0.31, 0.32]; for (const s of [-1, 1]) P.box(s * W, 0, 0, 0.06, 3, 0.06, c); P.box(0, 2.95, 0, q.w, 0.045, 0.045, c, { under: true }); P.box(0, 0.04, 0, q.w, 0.03, 0.03, c, { under: true });
+    const W = q.w / 2, c = k < 0.5 ? [0.02, 0.07, 0.045] : [0.3, 0.31, 0.32]; const T = q.tall || 3; for (const s of [-1, 1]) P.box(s * W, 0, 0, 0.06, T, 0.06, c); for (let y = T; y > 1; y -= 3) P.box(0, y - 0.05, 0, q.w, 0.045, 0.045, c, { under: true }); P.box(0, 0.04, 0, q.w, 0.03, 0.03, c, { under: true });
   },
   tennisnet(P, k, q) { lowNet(P, q.w / 2, 1.07, 0.914); },
   pickleballnet(P) { lowNet(P, 3.35, 0.914, 0.864); },

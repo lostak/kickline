@@ -20,6 +20,7 @@ import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { makeBlocker } from './canopy.js';
 import { asphalt, linesOf } from './carparks.js';
+import { dirtOf, chalkOf, infieldOf, KINDS as BALL_KINDS } from './diamonds.js';
 import { courtFloor, courtLines, courtColors, seenOn } from './pitches.js';
 import { SQUARE, squareMask, squareEdges, onSquare } from './squares.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD, LAND_BEND } from './paving.js';
@@ -2081,7 +2082,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q })), ...((geo.pitches && geo.pitches.diamonds) || []).filter((d) => !BALL_KINDS[d.kind].grass).map((d) => ({ pts: infieldOf(d) }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -2652,7 +2653,7 @@ export class Scene3D {
       const C = geo.carparks; for (const T of asphalt(C.lots, C.lanes)) { const n = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.006, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); } idx.push(n, n + 1, n + 2); }
       for (const q of linesOf(C.bays.filter((b) => !b.loose))) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.01, p.z]); mk.white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
     }
-    if (geo.pitches && geo.pitches.courts.length) this.layCourts(geo, mk.white, yb);
+    if (geo.pitches && (geo.pitches.courts.length || (geo.pitches.diamonds || []).length)) this.layCourts(geo, mk.white, yb);
     // the line between two halves that touch, where neither has a curb: like any other wide street's
     for (const [a, b] of geo.middles || []) {
       if (inJunction((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
@@ -2697,7 +2698,7 @@ export class Scene3D {
 
   // Courts and fields (pitches.js): the hard ones in the colors the photo shows, all with their lines
   layCourts(geo, white, yb) {
-    const list = (geo.pitches && geo.pitches.courts) || []; if (!list.length) return; const I = geo.imagery, pos = [], col = [], idx = []; let g = null; const S = 64, px = document.createElement('canvas'); px.width = px.height = S;
+    const list = geo.pitches.courts, balls = geo.pitches.diamonds || []; const I = geo.imagery, pos = [], col = [], idx = []; let g = null; const S = 64, px = document.createElement('canvas'); px.width = px.height = S;
     const read = (c) => { try { const R = Math.hypot(c.l, c.w) / 2 + 3, W = I.canvas.width, H = I.canvas.height, P = (x, z) => { const t = I.uv(x, z); return [t[0] * W, (1 - t[1]) * H]; }, E = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => P(c.x + i * R, c.z + k * R)), x0 = Math.min(...E.map((e) => e[0])), x1 = Math.max(...E.map((e) => e[0])), y0 = Math.min(...E.map((e) => e[1])), y1 = Math.max(...E.map((e) => e[1]));
       g ||= px.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, S, S); g.drawImage(I.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, S, S); const d = g.getImageData(0, 0, S, S).data; return (x, z) => { const [u, v] = P(x, z), i = Math.floor(((u - x0) / (x1 - x0)) * S), j = Math.floor(((v - y0) / (y1 - y0)) * S), o = (j * S + i) * 4; return i < 0 || j < 0 || i >= S || j >= S || d[o + 3] < 250 ? null : [d[o], d[o + 1], d[o + 2]]; }; } catch { return null; } };
     for (const c of list) {
@@ -2705,9 +2706,15 @@ export class Scene3D {
       if (!c.paint) continue; const seen = I && read(c), C = courtColors(c, seen && seenOn(c, seen));
       courtFloor(c).forEach(({ part, q }, n) => { for (const T of asphalt([{ pts: q }], [], 3)) { const k = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004 + Math.min(n, 2) * 0.005, v.z); col.push(...C[part]); } idx.push(k, k + 1, k + 2); } });
     }
+    for (const d of balls) {      // (ball diamonds: the dirt in its own color, spot by spot a little as the photo has it)
+      for (const q of chalkOf(d)) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.014, p.z]); white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
+      const reach = 2 * d.R + 4, mid = infieldOf(d).reduce((s, p) => ({ x: s.x + p.x / 40, z: s.z + p.z / 40 }), { x: 0, z: 0 }), seen = I && read({ ...mid, l: reach * 0.71, w: reach * 0.71 }), all = dirtOf(d), lin = (v) => (v / 255) ** 2.2;
+      const spots = seen ? all.flatMap((r) => r.map((p) => seen(mid.x + (p.x - mid.x) * 0.8, mid.z + (p.z - mid.z) * 0.8))).filter(Boolean).sort((a, b) => a[0] - b[0]) : [], tone = spots.length > 8 ? spots[Math.floor(spots.length * 0.6)].map(lin) : [0.36, 0.2, 0.11];
+      for (const r of all) for (const T of asphalt([{ pts: r }], [], 3)) { const k = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004, v.z); const q = seen && seen(v.x, v.z), f = q && Math.abs(q[0] / 255 - tone[0] ** 0.4545) < 0.22 ? 0.4 : 0; col.push(...tone.map((t, i) => t + (f ? (lin(q[i]) - t) * f : 0))); } idx.push(k, k + 1, k + 2); }
+    }
     if (!pos.length) return; const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx); G.computeVertexNormals();
     const m = new THREE.Mesh(G, this.laidMaterial(-3)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'courts'; this.L.add(m);
-    this.hangWire(geo.pitches.fences || [], yb);
+    this.hangWire([...(geo.pitches.fences || []), ...(geo.pitches.wire || [])], yb);
   }
 
   // The wire of the fences round tennis courts (pitches.js fencesOf; their posts are items of dressing.js): one see-through mesh, which the distance thins to a haze
@@ -2715,7 +2722,7 @@ export class Scene3D {
     if (!fences.length) return; const pos = [], uv = [], nor = [], col = [], idx = [];
     for (const f of fences) {
       const c = Math.cos(f.yaw), s = -Math.sin(f.yaw), y = yb(f.x, f.z), n = pos.length / 3, W = f.w / 2, t = f.k < 0.5 ? [0.03, 0.1, 0.06] : [0.42, 0.43, 0.44];
-      for (const [e, h] of [[-1, 0.04], [1, 0.04], [1, 2.96], [-1, 2.96]]) { pos.push(f.x + c * e * W, y + h, f.z + s * e * W); nor.push(-s, 0, c); uv.push((e * W) / WIRE_M, h / WIRE_M); col.push(...t); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      const top = (f.tall || 3) - 0.04; for (const [e, h] of [[-1, 0.04], [1, 0.04], [1, top], [-1, top]]) { pos.push(f.x + c * e * W, y + h, f.z + s * e * W); nor.push(-s, 0, c); uv.push((e * W) / WIRE_M, h / WIRE_M); col.push(...t); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx);
     const m = new THREE.Mesh(G, new THREE.MeshStandardMaterial({ map: wireTexture(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.6 })); m.name = 'wire'; m.renderOrder = 3; this.L.add(m);
