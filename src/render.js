@@ -3404,9 +3404,9 @@ export class Scene3D {
       let gh = this.ghosts.get(g.id);
       if (!gh) {
         const sk = buildSkater({ deck: g.color || 0x58c4ff, hoodie: 0x3a4a8a });
-        const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
+        const tag = g.quiet ? null : nameTag(g.name || 'Skater', g.color || '#58c4ff');      // (a local has no name over their head)
         keepsSnow(sk.root, SNOW.on.none); lampAll(sk.root); fuse(sk.root);
-        sk.root.add(tag); tag.position.set(0, 2.3, 0);
+        if (tag) { sk.root.add(tag); tag.position.set(0, 2.3, 0); }
         this.scene.add(sk.root);
         gh = { sk, tag, name: g.name, color: g.color || '#58c4ff' };
         this.ghosts.set(g.id, gh);
@@ -3414,7 +3414,7 @@ export class Scene3D {
       // a rider we've heard nothing from for a while (STALE_MS): the tag fades and says so, so a
       // frozen rider reads as "their connection", not as someone standing still
       const lag = !!g.lagging;
-      if ((g.name && g.name !== gh.name) || lag !== !!gh.lag) {
+      if (gh.tag && ((g.name && g.name !== gh.name) || lag !== !!gh.lag)) {
         gh.sk.root.remove(gh.tag); disposeTag(gh.tag);
         gh.name = g.name || gh.name; gh.lag = lag;
         gh.tag = nameTag(gh.name || 'Skater', g.color || '#58c4ff', lag); gh.sk.root.add(gh.tag); gh.tag.position.set(0, 2.3, 0);
@@ -3434,10 +3434,13 @@ export class Scene3D {
         gh.bubble.scale.set(gh.bubble.userData.w * k, gh.bubble.userData.h * k, 1);
         gh.bubble.position.set(0, 2.75 + 0.15 * pop, 0);
       }
+      if (g.quiet) { const far = Math.hypot(g.s.pos.x - this.camera.position.x, g.s.pos.z - this.camera.position.z) > 110; gh.sk.root.visible = !far; if (far) continue; }
       gh.sk.update({ ...g.s, time: performance.now() / 1000 }, dt, world || this.world);
     }
     for (const [id, gh] of this.ghosts) if (!seen.has(id)) { this.scene.remove(gh.sk.root); disposeFused(gh.sk.root); disposeTag(gh.tag); disposeTag(gh.bubble); this.ghosts.delete(id); }
   }
+  /** Would somebody standing at (x, y, z) be in the picture? */
+  inPicture(x, y, z) { const v = (this.probeAt || (this.probeAt = new THREE.Vector3())).set(x, y, z).project(this.camera); return v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.15; }
   clearGhosts() { if (this.ghosts) { for (const gh of this.ghosts.values()) { this.scene.remove(gh.sk.root); disposeFused(gh.sk.root); } this.ghosts.clear(); } }
 
   pulse(t) {

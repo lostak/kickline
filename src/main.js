@@ -1068,6 +1068,7 @@ function banked(res) {
   if (!res) return;
   sheet.push(g.time, { bank: res.value });
   sound.bank();
+  if (locals && locals.out) { const n = locals.cheer(res.value, s.pos, trainClock()); if (n) sound.tails(n); }
   crew.bank(res);
   prog.combo(res.value, { label: res.label, count: res.count, park: level && (level.spot ? level.spot.name : level.name) });
   const f = $('feed');
@@ -1413,6 +1414,23 @@ function runInto(h) {
 function waiting(geo) {
   const D = geo.dressing || [], poles = D.filter((q) => q.t === 'busstop'), solid = makeBlocker({ polys: D.filter((q) => q.t !== 'shelter' && q.t !== 'busstop' && q.t !== 'path').map(footprint) });
   return { poles, free: (x, z) => !solid(x, z) };
+}
+// Locals (locals.js): a few skaters who hang out at the park, take turns on it and cheer a good line. Filmed a little a frame once you skate
+let locals = null, localsMod = null;
+function localsTick(dt, at) {
+  const L = level, sp = L && L.spot, want = settings.traffic !== false && g.view === 'play' && g.mode === 'free' && sp && sp.bounds && !tut && !duel && !maker.on && !g.hunt && !g.over && !(story && story.on) && !(crew.session && crew.session.peers && crew.session.peers.size > 3);
+  if (!want) { if (locals) locals.out = 0; return null; }
+  const key = `${L.key}:${sp.id || sp.name}|${L.world.rails.length}`;                        // (somebody built something: they skate it again)
+  if (!locals || locals.world !== L.world || locals.key !== key) {
+    if (g.sessionT < 2.5) return null;
+    if (!localsMod) { localsMod = import('./locals.js').then((m) => { localsMod = m; }).catch(() => {}); return null; } if (localsMod.then) return null;
+    locals = new localsMod.Locals({ world: L.world, spot: sp, poly: L.geo && L.geo.poly, seed: localsMod.Locals.seedOf(sp.id || sp.name), n: tier(settings, 'life') === 'low' ? localsMod.LC.lite : localsMod.LC.n }); locals.key = key; locals.out = 0; locals.since = g.sessionT;
+  }
+  if (!locals.n) return null;
+  if (dt) locals.work(1.6); const t = trainClock(), list = locals.list(t, dt, at.pos);
+  // they turn up one by one, where you aren't looking
+  const next = list[locals.out]; if (next && g.sessionT - locals.since > locals.out * 0.5) { const p = next.s.pos; if (g.sessionT - locals.since > 25 || Math.hypot(p.x - at.pos.x, p.z - at.pos.z) > 32 || !scene.inPicture(p.x, p.y + 1, p.z)) locals.out++; }
+  return locals.out ? list.slice(0, locals.out) : null;
 }
 // Pigeons: on open ground off the streets, up when somebody rides or drives at them (birds.js)
 let birds = null;
@@ -2401,7 +2419,8 @@ function frame(now) {
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
     crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || has('KeyW', 'ArrowUp', 'Space'));
-    if (!crew.session && (crew.extra || liner.drawn)) scene.updateGhosts(crew.extra ? [crew.extra] : [], still ? 0 : dt, level.world); liner.drawn = !!crew.extra;
+    const also = crew.also = localsTick(still ? 0 : dt, view);
+    if (!crew.session && (crew.extra || also || liner.drawn)) scene.updateGhosts([...(crew.extra ? [crew.extra] : []), ...(also || [])], still ? 0 : dt, level.world); liner.drawn = !!(crew.extra || also);
     if (crew.session && crew.session.friends && !liner.can()) crew.session.shareLine(liner.mine());
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
     raceTick(); tagTick(); keepTick(); bingoTick(); if (river.tick(still ? 0 : dt, race.wet)) { race.out = race.id; toast('The river got you', 'bad', 2600); } riderEdges(now);
@@ -2444,4 +2463,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
