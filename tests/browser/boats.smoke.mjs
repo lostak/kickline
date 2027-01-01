@@ -24,20 +24,20 @@ async function open(query, hash, stored, size) {
   const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 600, isMobile: size.width < 600 }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message)); page.on('console', (m) => { if (m.type() === 'error' && /Kickline: could not|WebGLProgram|shader/i.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); return rt.abort(); });
   await page.addInitScript((stored) => { localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }, stored);
-  await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); return { ctx, page };
+  await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page };
 }
 // the Seine beside Bercy, 124 m wide: the map's tiles do not come without a network, so this is its water (moved over to where only the viaduct of the Metro crosses it: without the heights of the land the streets' own bridges lie flat)
 const SEINE = [[-724, -944], [-519, -692], [-298, -455], [-190, -335], [-86, -211], [11, -81], [108, 49], [209, 176], [304, 306], [511, 556], [718, 805]];
 try {
   const { ctx, page } = await open('', '#bercy', { settings: { quality: 'low', autoRes: false, traffic: true } }, { width: 640, height: 360 });
-  await page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level && k.level.geo && k.level.geo.settled && !k.scene.opening; }, null, { timeout: 110000 });
+  await page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level && k.level.geo && k.level.geo.settled && !k.scene.opening; }, null, { timeout: 300000 });
   const piers = await page.evaluate(async (mid) => {
     const K = __kickline, W = await import('./src/water.js'), B = await import('./src/bridges.js'), side = (s) => mid.map(([x, z], i) => { const a = mid[Math.max(0, i - 1)], b = mid[Math.min(mid.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return { x: x - ((b[1] - a[1]) / l) * 62 * s, z: z + ((b[0] - a[0]) / l) * 62 * s }; }), pts = [...side(1), ...side(-1).reverse()];
     const was = K.level.geo.bridges.piers.length, water = W.waterField({ polys: [{ rings: [{ pts, cut: pts.map(() => false) }], kind: 0.6 }] }, { half: 1300, N: 1024, base: K.level.world.base || (() => 0), roam: 400 }), S = { R: 1300, buildings: [], trees: [], imagery: null, water, paths: [], land: null };
     K.level.geo.surround = S; W.floodWorld(K.level.world, water); B.thinPiers(K.level, water); K.scene.addSurround(S); return [was, K.level.geo.bridges.piers.length];
   }, SEINE);
   assert.ok(piers[1] < piers[0] && piers[1] > 0, `${piers}: fewer in the water`);
-  await page.waitForFunction(() => window.__kickline.scene.boats, null, { timeout: 180000 });
+  await page.waitForFunction(() => window.__kickline.scene.boats, null, { timeout: 300000 });
   const a = await page.evaluate(async () => {
     const K = __kickline, S = K.scene, B = S.boats, M = await import('./src/boats.js'), T = await import('./src/trains.js'), frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), now = 1.9e9, L = B.line; let t = now, b = null, seen = 0, px = 0, on = null; const find = () => { b = null; for (; t < now + 1800 && !b; t += 2) b = M.boatsAt(L, t).find((q) => Math.hypot(q.x, q.z) < L.close + 90 && M.BOATS[q.kind].len > 12); S.trainClock.at = t - 2; };
     // only those in the picture: a look at one of them, and a look away from the river

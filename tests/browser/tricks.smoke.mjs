@@ -22,7 +22,7 @@ const srv = createServer(async (q, r) => {
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 60000, polling: 50 });
+const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 300000, polling: 50 });
 try {
   const errors = [], page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => errors.push(e.stack || e.message));

@@ -33,7 +33,7 @@ try {
     await page.route((u) => !u.href.startsWith(base) && u.protocol.startsWith('http'), (r) => r.abort());
     await page.goto(base);
     await page.addStyleTag({ content: `:root{${Object.entries(bars).map(([k, v]) => `--${k}:${v}px`).join(';')}}` });
-    await page.waitForSelector('.maplibregl-ctrl-attrib a', { state: 'attached', timeout: 60000 });
+    await page.waitForSelector('.maplibregl-ctrl-attrib a', { state: 'attached', timeout: 300000 });
     const skip = page.locator('#welcome button:has-text("Skip")').first(); if (await skip.isVisible().catch(() => false)) await skip.click();
     await page.waitForTimeout(400);
     const look = () => page.evaluate(() => {

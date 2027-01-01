@@ -140,7 +140,8 @@ export class Sound {
   cars(v) { this.set('cars', Math.min(0.3, v * 0.3)); const f = this.carsF; if (f && this.ctx) f.frequency.setTargetAtTime(150 + 420 * Math.min(1, v), this.ctx.currentTime, 0.12); }
   bell() { for (const t of [0, 0.13]) for (const [f, v] of [[2350, 0.05], [3720, 0.025]]) this.tone(f, 0.5, v, 'sine', t); }        // a bike's: two quick rings
   // railsound.js RailEar: a train going by, its wheels on the joints, the bell of a crossing, its horn
-  train({ roll, knocks, bell, horn }, tune = []) {
+  train({ roll, knocks, bell, horn, gong }, tune = []) {
+    if (gong) for (const at of [0, 0.24]) for (const [q, v] of [[640, 1], [1610, 0.5], [2730, 0.22]]) this.tone(q, 0.7, gong * v, 'sine', at);      // (a tram's: ding ding)
     this.set('train', Math.min(0.55, roll * 0.6)); const f = this.trainF; if (f && this.ctx) f.frequency.setTargetAtTime(90 + 360 * Math.min(1, roll), this.ctx.currentTime, 0.2);
     for (const v of knocks) for (const t of [0, 0.11, 0.36, 0.47]) { this.burst(420, 'bandpass', 0.06, v, t); this.burst(130, 'lowpass', 0.09, v, t); }
     if (bell) for (const [q, v] of [[1180, 1], [2410, 0.35]]) this.tone(q, 0.32, bell * v, 'sine');

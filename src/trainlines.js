@@ -5,8 +5,8 @@
 // Pure. trains.js moves them, trainview.js draws them. tests/trainlines.accuracy.test.js.
 import { KINDS, dueAt, railLine } from './trains.js';
 import { BED_H, RAIL_H, TRAM_LIFT, crossingTest } from './rails.js';
-const YARD = /^(yard|siding|spur|crossover)$/, RAIL = { rail: 'rail', light_rail: 'light', subway: 'metro', narrow_gauge: 'light', monorail: null };
-export const LINES = { most: 3, join: 2.2, bend: 0.42, near: 330, edge: 0.84, short: 260, pair: 7.5 };
+const YARD = /^(yard|siding|spur|crossover)$/, RAIL = { rail: 'rail', light_rail: 'light', subway: 'metro', narrow_gauge: 'light', tram: 'tram', monorail: null };
+export const LINES = { most: 3, trams: 4, halt: 9, join: 2.2, bend: 0.42, near: 330, edge: 0.84, short: 260, pair: 7.5 };
 /** What runs on a way with these tags, or null: nothing. na: in North America */
 export function runsOn(t, na = false) {
   const k = t && RAIL[t.railway]; if (!k || (t.tunnel && t.tunnel !== 'no') || YARD.test(t.service || '') || t.usage === 'tourism' || /^(abandoned|disused|razed)$/.test(t.railway)) return null;
@@ -35,15 +35,15 @@ export function across(line, R) {
 function spread(pts, step) { const out = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(hyp(a, b) / step)); for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n }); } return out; }
 const middle = (pts) => pts.reduce((m, p) => (Math.hypot(p.x, p.z) < Math.hypot(m.x, m.z) ? p : m));
 /** Heights of a line: top(x, z): the land or a deck there. Trains don't follow every bump: smoothed over 30 m, but never under what they stand on by more than a hand */
-function level(pts, top, ids) { const y = pts.map((p) => top(p.x, p.z, ids)), n = y.length, W = 4; let q = y; for (let pass = 0; pass < 2; pass++) q = q.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - W); k <= Math.min(n - 1, i + W); k++) { s += q[k]; c++; } return s / c; }); return pts.map((p, i) => ({ ...p, y: Math.max(q[i], y[i] - 0.12) })); }
+function level(pts, top, ids, kind) { const y = pts.map((p) => top(p.x, p.z, ids, kind)), n = y.length, W = 4; let q = y; for (let pass = 0; pass < 2; pass++) q = q.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - W); k <= Math.min(n - 1, i + W); k++) { s += q[k]; c++; } return s / c; }); return pts.map((p, i) => ({ ...p, y: Math.max(q[i], y[i] - 0.12) })); }
 /** ways: as joinWays takes them; top(x, z, ids): how high the rails lie (ids: the ways of the line, as text); left(kind): trains keep left here. -> [{ pts: [{ x, z, y }], kind, back (runs from its end to its start), both (one track for both ways), out (the side with no other track: 1 left of it, -1 right), wired, d }] the nearest first */
 export function trainLines(ways, { R = 400, top = () => 0, left = () => false, most = LINES.most } = {}) {
-  const L = joinWays(ways).map((l) => ({ ...l, pts: across(l, R) })).filter((l) => l.pts).map((l) => { const m = middle(spread(l.pts, 8)); return { ...l, m, d: Math.hypot(m.x, m.z) }; }).filter((l) => l.d < Math.min(LINES.near, R * 0.84)).sort((a, b) => a.d - b.d || a.ids[0] - b.ids[0]).slice(0, most);
+  const L = joinWays(ways).map((l) => ({ ...l, pts: across(l, R) })).filter((l) => l.pts).map((l) => { const m = middle(spread(l.pts, 8)); return { ...l, m, d: Math.hypot(m.x, m.z) }; }).filter((l) => l.d < Math.min(LINES.near, R * 0.84)).sort((a, b) => a.d - b.d || a.ids[0] - b.ids[0]).filter((l, i, all) => all.slice(0, i).filter((q) => (q.kind === 'tram') === (l.kind === 'tram')).length < (l.kind === 'tram' ? LINES.trams : most));
   return L.map((l) => {
     const pts = spread(l.pts, 8), i = Math.max(1, Math.min(pts.length - 2, pts.findIndex((p) => hyp(p, l.m) < 4.1))), a = pts[i - 1], b = pts[i + 1], len = hyp(a, b) || 1, nx = (b.z - a.z) / len, nz = -(b.x - a.x) / len;      // (n: to the left of the way it was drawn)
     let side = 0, near = LINES.pair; for (const o of L) if (o !== l) for (const q of spread(o.pts, 4)) { const d = hyp(q, pts[i]); if (d < near) { near = d; side = Math.sign((q.x - pts[i].x) * nx + (q.z - pts[i].z) * nz); } }
     // the other track is on its left: it runs on the right, as it is
-    return { pts: level(pts, top, new Set(l.ids.map(String))), out: side ? -side : 1, kind: l.kind, wired: l.wired, ids: l.ids, d: l.d, both: !side, back: side ? (side > 0) === !!left(l.kind) : false };
+    return { pts: level(pts, top, new Set(l.ids.map(String)), l.kind), out: side ? -side : 1, kind: l.kind, wired: l.wired, ids: l.ids, d: l.d, both: !side && l.kind !== 'tram', back: side ? (side > 0) === !!left(l.kind) : false };
   });
 }
 
@@ -53,17 +53,23 @@ export const keepsLeft = (kind, lat, lon, cars) => cars || (kind === 'train' && 
 /** One line for trains.js out of one of trainLines */
 export function runLine(l) { const line = railLine(l.pts), id = l.ids[0] % 1e6; return { ...line, T: KINDS[l.kind], kind: l.kind, ways: l.both ? [0, 1] : [l.back ? 1 : 0], both: l.both, phase: ((id * 0.61803) % 1 + 1) % 1, id, ids: l.ids, wired: l.wired, out: l.out }; }
 /** The trains of a real place. around: the map's elements; local(el): its points in m; decks: bridges.js; base(x, z): the land; roads: streets.js */
-export function trainsAt({ around = [], local, decks = [], base = () => 0, roads = [], R = 400, na = false, left = () => false } = {}) {
+export function trainsAt({ around = [], local, decks = [], base = () => 0, roads = [], R = 400, na = false, left = () => false, at = null } = {}) {
   const ways = []; for (const el of around) { const kind = el.type === 'way' && el.tags && runsOn(el.tags, na); if (!kind) continue; const pts = local(el); if (pts && pts.length > 1) ways.push({ id: el.id, kind, pts, wired: wiredBy(el.tags, kind) }); }
-  if (!ways.length) return [];
+  if (!ways.length) return []; const stops = around.filter((el) => el.type === 'node' && el.tags && el.tags.railway === 'tram_stop').flatMap((el) => local({ ...el, geometry: el.geometry || [{ lat: el.lat, lon: el.lon }] }) || []);
   const over = decks.filter((d) => d.kind === 'rail' && d.line && d.line.length > 1 && d.at), onRoad = crossingTest(roads), key = (d) => String(d.id).split(/[a-z]/)[0];
-  const top = (x, z, ids) => {
+  const top = (x, z, ids, kind) => {
     let y = -Infinity; for (const d of over) { if (!ids.has(key(d))) continue; for (let i = 1; i < d.line.length; i++) { const a = d.line[i - 1], b = d.line[i], ux = b.x - a.x, uz = b.z - a.z, l2 = ux * ux + uz * uz || 1, t = Math.max(0, Math.min(1, ((x - a.x) * ux + (z - a.z) * uz) / l2)); if (Math.hypot(a.x + ux * t - x, a.z + uz * t - z) < 1.2) y = Math.max(y, d.at(d.s[i - 1] + t * (d.s[i] - d.s[i - 1])).top + BED_H + RAIL_H); } }
-    return y > -Infinity ? y : base(x, z) + (onRoad(x, z) ? TRAM_LIFT : BED_H + RAIL_H);
+    return y > -Infinity ? y : base(x, z) + (kind === 'tram' || onRoad(x, z) ? TRAM_LIFT : BED_H + RAIL_H);
   };
-  return trainLines(ways, { R, top, left }).map(runLine);
+  return haltsOn(trainLines(ways, { R, top, left }).map(runLine).map((l) => (l.kind === 'tram' ? { ...l, where: at } : l)), stops);
 }
-const wiredBy = (t, kind) => (t.electrified ? /contact_line|^yes$/.test(t.electrified) && kind !== 'metro' : kind === 'light');
+/** Where the trams of a line stop: at the map's tram stops on its track, or beside it (one between two tracks is for both) */
+export function haltsOn(lines, stops) {
+  const near = (l, p) => { let best = { d: Infinity, s: 0 }; for (let i = 1; i < l.pts.length; i++) { const a = l.pts[i - 1], b = l.pts[i], vx = b.x - a.x, vz = b.z - a.z, k = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.z - a.z) * vz) / (vx * vx + vz * vz || 1))), d = Math.hypot(a.x + vx * k - p.x, a.z + vz * k - p.z); if (d < best.d) best = { d, s: l.at[i - 1] + k * (l.at[i] - l.at[i - 1]) }; } return best; };
+  const trams = lines.filter((l) => l.kind === 'tram'); for (const p of stops) { const q = trams.map((l) => near(l, p)), d = Math.min(...q.map((o) => o.d)); if (d <= LINES.halt) trams.forEach((l, i) => { if (q[i].d < d + 1.2) (l.halts || (l.halts = [])).push(q[i].s); }); }
+  return lines;
+}
+const wiredBy = (t, kind) => (t.electrified ? /contact_line|^yes$/.test(t.electrified) && kind !== 'metro' : kind === 'light' || kind === 'tram');
 /** Where streets cross the tracks on the ground: [{ x, z, dx, dz (along the street), hw, tracks: [{ line, s, off }], from, to }]: tracks side by side are one crossing, which reaches from..to m along the street. line: its number in lines */
 export function crossingsOf(lines, roads, { R = 380, raised = () => false } = {}) {
   const hits = [];
@@ -83,6 +89,8 @@ export function crossingsOf(lines, roads, { R = 380, raised = () => false } = {}
 }
 const clear = (q, c) => (3.6 + c.hw * Math.sqrt(1 - q.sin * q.sin)) / q.sin;
 const nameOf = (r) => (r.tags && r.tags.name) || '';
+// trams have no barriers: who drives or walks there waits this long before one comes
+export const TRAM = { stop: 6, foot: 4 };
 export const GATE = { warn: 15, fall: 10, down: 5, rise: 5, stop: 12, foot: 2.6 };
 /** How a crossing stands at t seconds: { flash, down: 0 up .. 1 across the street, in: s until the next train } */
 export function gateAt(c, lines, t) {

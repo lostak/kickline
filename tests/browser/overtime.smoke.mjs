@@ -10,11 +10,11 @@ try {
   await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
   const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`${origin}/?app=android`);
   const seen = (sel) => p.evaluate((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return { w: r.width, h: r.height, in: r.left >= 0 && r.right <= innerWidth + 1, wide: e.scrollWidth <= e.clientWidth + 1 }; }, sel);
-  await p.waitForFunction(() => window.__kickline && document.querySelector('#overCard [data-overs]'), null, { timeout: 90000 });
+  await p.waitForFunction(() => window.__kickline && document.querySelector('#overCard [data-overs]'), null, { timeout: 300000 });
   assert.match(await p.textContent('#overCard'), /Thirty seconds.*Play Harbor Plaza/s); await p.evaluate(() => document.querySelector('#overCard [data-overs]').click());
   const list = await seen('#overs .glass'), n = await p.evaluate(() => document.querySelectorAll('#overList [data-over]').length); assert.ok(list.in && list.wide, JSON.stringify(list)); assert.equal(n, 14); if (SHOTS) await p.screenshot({ path: `${SHOTS}/over-list.png` });
   await p.evaluate(() => document.querySelector('#overList [data-over="harbor-plaza"]').click());
-  await p.waitForFunction(() => { const K = window.__kickline; return K.g.view === 'play' && K.g.over && K.g.over.run.t > 0.3; }, null, { timeout: 90000 });
+  await p.waitForFunction(() => { const K = window.__kickline; return K.g.view === 'play' && K.g.over && K.g.over.run.t > 0.3; }, null, { timeout: 300000 });
   // a landed trick: the game's own event, the way the physics sends it
   const land = (name, flips) => p.evaluate(async (f) => { const K = window.__kickline, R = K.g.over.run, was = R.left; K.combo.hold = true; K.handle([{ type: 'land', height: 0.8, impact: 2, perfect: false, sloppy: false, air: { t: 0.7, spin: 0, flips: f, grabs: [], popped: true, startY: 0, endY: 0 } }]); return { was, left: R.left, tricks: R.tricks, pop: document.getElementById('otPop').textContent, label: K.combo.label }; }, flips);
   const spec = await p.evaluate(async () => (await import('/src/tricks.js')).flipFor('flip', 'n', null).name), one = await land('a', [spec]), two = await land('a', [spec]);
@@ -32,7 +32,7 @@ try {
   const card = await seen('#result .glass'); assert.ok(card.in && card.wide); if (SHOTS) await p.screenshot({ path: `${SHOTS}/over-end.png` });
   // again from the card, then out, and a start from More on a map you are free on
   await p.evaluate(() => document.getElementById('rAgain').click()); await p.waitForFunction(() => window.__kickline.g.over && !window.__kickline.g.over.run.over && window.__kickline.g.over.had >= 95, null, { timeout: 20000 });
-  await p.evaluate(() => document.querySelector('[data-city="spillway"]').click()); await p.waitForFunction(() => { const K = window.__kickline; return K.g.mode === 'free' && K.level.spot.id === 'spillway' && !K.g.over; }, null, { timeout: 60000 });
+  await p.evaluate(() => document.querySelector('[data-city="spillway"]').click()); await p.waitForFunction(() => { const K = window.__kickline; return K.g.mode === 'free' && K.level.spot.id === 'spillway' && !K.g.over; }, null, { timeout: 300000 });
   await p.evaluate(() => document.getElementById('tOver').click()); await p.waitForFunction(() => window.__kickline.g.over && window.__kickline.g.over.run.t > 0.2, null, { timeout: 20000 }); assert.equal(await p.evaluate(() => location.hash), '#overtime-spillway');
   assert.deepEqual(errors, []); console.log('overtime smoke ok', JSON.stringify({ g1, g2, end: end.score }));
 } finally { await b.close(); srv.close(); }

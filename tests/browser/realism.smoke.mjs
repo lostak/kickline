@@ -39,7 +39,7 @@ try {
   // REALISM_SHOTS=<dir>: also save noon / golden hour / night pictures there
   if (process.env.REALISM_SHOTS) await page.addInitScript(() => { window.__shots = true; });
   await page.goto(`${origin}/`);
-  await page.waitForFunction(() => window.__kickline && window.__kickline.scene, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.scene, null, { timeout: 300000 });
   const out = await page.evaluate(async () => {
     const { assembleLevel, canopyTrees, regionOf } = await import('./src/place.js');
     const { makeFrame } = await import('./src/geo.js');

@@ -20,8 +20,8 @@ const one = (pts, o = {}) => runLine({ pts: pts.flatMap(([x, z], i) => (i ? [1, 
 
 test('what runs on which track', () => {
   assert.equal(runsOn(rail, true), 'freight'); assert.equal(runsOn(rail, false), 'train'); assert.equal(runsOn({ ...rail, usage: 'industrial' }), 'freight'); assert.equal(runsOn({ ...rail, electrified: 'contact_line' }, true), 'train'); assert.equal(runsOn({ ...rail, operator: 'Amtrak' }, true), 'train');
-  assert.equal(runsOn({ railway: 'subway' }), 'metro'); assert.equal(runsOn({ railway: 'light_rail' }), 'light');
-  for (const t of [{ ...rail, tunnel: 'yes' }, { ...rail, service: 'yard' }, { ...rail, service: 'siding' }, { railway: 'tram' }, { railway: 'disused' }, { railway: 'abandoned' }, { railway: 'platform' }, { highway: 'primary' }, null]) assert.equal(runsOn(t), null, JSON.stringify(t));
+  assert.equal(runsOn({ railway: 'subway' }), 'metro'); assert.equal(runsOn({ railway: 'light_rail' }), 'light'); assert.equal(runsOn({ railway: 'tram' }), 'tram');
+  for (const t of [{ ...rail, tunnel: 'yes' }, { ...rail, service: 'yard' }, { ...rail, service: 'siding' }, { railway: 'tram', service: 'crossover' }, { railway: 'disused' }, { railway: 'abandoned' }, { railway: 'platform' }, { highway: 'primary' }, null]) assert.equal(runsOn(t), null, JSON.stringify(t));
 });
 test('pieces of track become one line, straight on at a switch, each piece in one line only', () => {
   const L = joinWays([{ id: 1, kind: 'train', pts: P([-400, 0], [0, 0]) }, { id: 2, kind: 'train', pts: P([400, 1], [0, 0]) }, { id: 3, kind: 'train', pts: P([0, 0], [200, 90], [300, 300]) }, { id: 4, kind: 'train', pts: P([-400, 40], [-500, 40]) }]);

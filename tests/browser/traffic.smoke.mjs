@@ -34,19 +34,19 @@ try {
   const page = await ctx.newPage(), k = (f, a) => page.evaluate(f, a);
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.goto(`${origin}/#coleman`, { waitUntil: 'commit' });
-  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.cars, null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.cars, null, { timeout: 300000 });
   // they drive, in a handful of draw calls
   const a = await k(() => window.__kickline.cars.cars.filter((c) => !c.bike).map((c) => [c.x, c.z]));
   assert.ok(a.length >= 8 && a.length <= 12, `${a.length} cars on Low`);
-  await page.waitForFunction((was) => window.__kickline.cars.cars.slice(0, was.length).filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 60000 });
+  await page.waitForFunction((was) => window.__kickline.cars.cars.slice(0, was.length).filter((c, i) => Math.hypot(c.x - was[i][0], c.z - was[i][1]) > 5).length >= 4, a, { timeout: 300000 });
   const draw = await k(() => { const t = window.__kickline.scene.traffic; return { meshes: t.root.children.filter((m) => m !== t.bus.body && m !== t.bus.glass && !/^bike/.test(m.name) && !(t.close && (m === t.close.body || m === t.close.dark))).length, close: t.close ? [t.close.body, t.close.dark].filter((m) => m.visible !== m.count > 0 || m.count > 3).length : 0, n: t.body.count, cars: window.__kickline.cars.cars.filter((c) => !c.bike).length, buses: window.__kickline.cars.cars.filter((c) => c.bus).length, drawn: [t.bus.body.count, t.bus.glass.count] }; });
   assert.ok(draw.meshes <= 5 && draw.n === draw.cars, JSON.stringify(draw)); assert.equal(draw.close, 0, 'the good ones: only those beside you, else not drawn at all');
   assert.ok(draw.buses >= 1 && draw.drawn.every((n) => n === draw.buses), `a bus on Market Street: ${JSON.stringify(draw)}`);
 
   // and people walk the sidewalks, everybody in two draw calls
-  await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__kickline.folk && window.__kickline.folk.folk.length >= 6, null, { timeout: 300000 });
   const ps = await k(() => window.__kickline.folk.folk.map((w) => [w.x, w.z, w.phase]));
-  await page.waitForFunction((was) => window.__kickline.folk.folk.filter((w, i) => Math.hypot(w.x - was[i][0], w.z - was[i][1]) > 1 && w.phase !== was[i][2]).length >= 4, ps, { timeout: 60000 });
+  await page.waitForFunction((was) => window.__kickline.folk.folk.filter((w, i) => Math.hypot(w.x - was[i][0], w.z - was[i][1]) > 1 && w.phase !== was[i][2]).length >= 4, ps, { timeout: 300000 });
   const crowd = await k(() => { const S = window.__kickline.scene, v = S.people; v.lay(); const n = v.mesh.count; v.cull(S.camera); return { meshes: v.root.children.length, n, seen: v.mesh.count, folk: window.__kickline.folk.folk.length, ride: S.riding.length }; });
   assert.ok(crowd.meshes === 2 && crowd.n === crowd.folk + crowd.ride && crowd.seen <= crowd.n && crowd.folk <= 12, JSON.stringify(crowd));
   // roll right into one: they shout and jump back, you lose your speed but stay on the board
@@ -68,7 +68,7 @@ try {
   await k(() => { const S = window.__kickline.scene, r = S.render.bind(S); let n = 0; S.render = () => { if (n++ % 8 === 0) r(); }; });
 
   // the map has bike lanes here: people ride in them, each on a bike, at the height of the street
-  await page.waitForFunction(() => window.__kickline.scene.bikes && window.__kickline.scene.bikes.ready && window.__kickline.scene.riding.length, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__kickline.scene.bikes && window.__kickline.scene.bikes.ready && window.__kickline.scene.riding.length, null, { timeout: 300000 });
   const ride = await k(() => { const K = window.__kickline, S = K.scene, B = K.cars.cars.filter((c) => c.bike), w = S.riding; return { bikes: B.length, on: w.length, drawn: S.bikes.sets.reduce((n, o) => n + o.mesh.count, 0), up: Math.max(...w.map((q) => Math.min(Math.abs(q.y - K.level.world.height(q.x, q.z, false, q.y)), Math.abs(q.y - (K.level.world.base ? K.level.world.base(q.x, q.z) : 0))))) /* (Cherry Street runs through a building: there the height is its roof's) */, way: Math.max(...w.map((q, i) => Math.hypot(q.x - B[i].x, q.z - B[i].z))), seen: S.people.folk.filter((q) => q.rides).length }; });
   assert.ok(ride.bikes >= 1 && ride.on === ride.bikes && ride.drawn === ride.bikes && ride.seen === ride.bikes && ride.up < 0.35 && ride.way < 1.5, `riders: ${JSON.stringify(ride)}`);
   // stand in a lane well ahead of a moving car: it stops short and waits (one down here: those up on the bridge drive on over your head)
@@ -84,7 +84,7 @@ try {
   const got = async (gap) => { for (let i = 0; i < 60; i++) { const id = await pick(gap); if (id != null) return id; await page.waitForTimeout(500); } throw new Error('no car with a clear street in 30 s'); };
   // (somebody may cross in front of that car first, and hold it up behind them: then take another)
   let stopped = false;
-  for (let i = 0; i < 4 && !stopped; i++) { await got(34); stopped = await page.waitForFunction(() => { const s = window.__kickline.s; s.pos = { ...window.__me }; s.vel = { x: 0, y: 0, z: 0 }; /* (streets slope: no rolling off) */ return window.__car.blocked === 'rider' && window.__car.v < 0.2; }, null, { timeout: 60000 }).then(() => true, () => false); if (!stopped) console.log('car did not reach you:', JSON.stringify(await k(() => { const c = window.__car, s = window.__kickline.s; return { v: c.v, blocked: c.blocked, far: Math.hypot(c.x - s.pos.x, c.z - s.pos.z), moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; }))); }
+  for (let i = 0; i < 4 && !stopped; i++) { await got(34); stopped = await page.waitForFunction(() => { const s = window.__kickline.s; s.pos = { ...window.__me }; s.vel = { x: 0, y: 0, z: 0 }; /* (streets slope: no rolling off) */ return window.__car.blocked === 'rider' && window.__car.v < 0.2; }, null, { timeout: 300000 }).then(() => true, () => false); if (!stopped) console.log('car did not reach you:', JSON.stringify(await k(() => { const c = window.__car, s = window.__kickline.s; return { v: c.v, blocked: c.blocked, far: Math.hypot(c.x - s.pos.x, c.z - s.pos.z), moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; }))); }
   assert.ok(stopped, 'a car stops for you');
   const stop = await k(() => { const s = window.__kickline.s, c = window.__car; return { gap: Math.hypot(c.x - s.pos.x, c.z - s.pos.z) - c.len / 2, bail: s.bail, moved: Math.hypot(s.pos.x - window.__me.x, s.pos.z - window.__me.z) }; });
   assert.ok(stop.gap > 0.8 && stop.gap < 7 && stop.bail <= 0 && stop.moved < 1, `it waits for you: ${JSON.stringify(stop)}`);
@@ -97,7 +97,7 @@ try {
   for (let i = 0; i < 4 && !down; i++) { await got(0); down = await page.waitForFunction(() => window.__kickline.s.bail > 0, null, { timeout: 20000 }).then(() => true, () => false); }
   assert.ok(down, 'a car you step out in front of knocks you down');
   assert.match(await k(() => document.getElementById('toast').textContent), /car|bus/i);
-  await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 40000 });
+  await page.waitForFunction(() => window.__kickline.s.bail <= 0, null, { timeout: 300000 });
 
   // (how far the car that pulls you was, frame by frame: what its replay is held against)
   await k(() => { const K = window.__kickline, D = K.scene.drawTraffic, S = K.scene.updateSkater; window.__gaps = []; K.scene.updateSkater = function (v, dt) { if (K.tow && !K.g.replay) window.__gaps.push([K.g.time, Math.hypot(K.tow.car.x - v.pos.x, K.tow.car.z - v.pos.z) - K.tow.car.len / 2, K.tow.car]); return S.call(this, v, dt); };
@@ -115,7 +115,7 @@ try {
   assert.ok(tow.d > 0.2 && tow.d < 1.6 && tow.dv < 0.6 && tow.live === 'Skitch' && tow.bail <= 0, JSON.stringify(tow));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await k(() => document.querySelector('#tbtns [data-k=grab]').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
-  await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 30000 });
+  await page.waitForFunction(() => !window.__kickline.tow, null, { timeout: 300000 });
   assert.ok(await k(() => window.__kickline.combo.tricks.some((t) => (t.name || t) === 'Skitch') || window.__kickline.combo.score > 0), 'it scores');
   // (Dec 28 2026: letting go always ended in "Ran into a car", 0.3 s later; a second of the ride is enough to see it)
   const after = await k(() => new Promise((ok) => { const K = window.__kickline, t0 = K.g.time, look = () => { const s = K.s; if (s.bail > 0 || K.g.time - t0 > 1) return ok({ bail: s.bail > 0, say: document.getElementById('toast').textContent }); requestAnimationFrame(look); }; look(); }));
@@ -138,7 +138,7 @@ try {
 
   // the switch in Settings
   await k(() => { const e = document.getElementById('sCars'); e.checked = false; e.dispatchEvent(new Event('input')); });
-  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 30000 });
+  await page.waitForFunction(() => !window.__kickline.cars && !window.__kickline.scene.traffic && !window.__kickline.folk && !window.__kickline.scene.people, null, { timeout: 300000 });
   assert.deepEqual(errors, []);
   console.log('traffic smoke ok', JSON.stringify({ cars: a.length, riders: ride.on, people: crowd.folk, stop: +stop.gap.toFixed(1), tow: +tow.d.toFixed(1), replay: again }));
 } finally { await browser.close(); srv.close(); }

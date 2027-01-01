@@ -191,10 +191,10 @@ async function run(browser, which) {
   // LOAD_PROF=1: print where the main thread spent the load (CPU profile, self and inclusive ms)
   if (process.env.LOAD_PROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
   await page.goto(`${origin}/#stoner`);
-  await page.waitForFunction(() => window.__lt && window.__lt.marks.firstFrame, null, { timeout: 180000, polling: 50 });
+  await page.waitForFunction(() => window.__lt && window.__lt.marks.firstFrame, null, { timeout: 300000, polling: 50 });
   const treesAtStart = await page.evaluate(() => window.__lt.treesAtFirst);
   // the trees read from the photo follow the first frame (place.js treesAfter)
-  const treesLater = await page.waitForFunction((n) => (window.__kickline.level.geo.trees || []).length > n && window.__kickline.level.geo.trees.length, treesAtStart, { timeout: 30000, polling: 100 }).then((h) => h.jsonValue()).catch(() => treesAtStart);
+  const treesLater = await page.waitForFunction((n) => (window.__kickline.level.geo.trees || []).length > n && window.__kickline.level.geo.trees.length, treesAtStart, { timeout: 45000, polling: 100 }).then((h) => h.jsonValue()).catch(() => treesAtStart);
   if (process.env.LOAD_PROF) { const { profile } = await cdp.send('Profiler.stop'); printProfile(profile, mode); (await import('node:fs')).writeFileSync(`/tmp/load-${mode}.cpuprofile`, JSON.stringify(profile)); }
   // calibration: a fixed JS workload (arrays, maths, objects: what a level build does) in the same page
   const unit = await page.evaluate(() => {

@@ -66,8 +66,8 @@ import { Hangout, HANG } from './hangout.js';
 import { makeBlocker } from './canopy.js';
 import { corners as footprint } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
-import { solidCars, trainClock } from './trains.js';
-import { GATE, gateAt, stopsOf } from './trainlines.js';
+import { dueAt, solidCars, trainClock } from './trains.js';
+import { GATE, TRAM, gateAt, stopsOf } from './trainlines.js';
 import { HORN, RailEar } from './railsound.js';
 import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, pushOff, stillNear, softly, loudness } from './drive.js';
 import { HEIGHTS } from './hills.js';
@@ -1311,7 +1311,7 @@ function driveCars(dt, inp) {
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
-    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.marks ? T.signs.concat(T.marks.map((q) => ({ x: q.x, z: q.z, fx: q.dx, fz: q.dz }))) : T.signs });
+    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), trams: ((geo.trains && geo.trains.lines) || []).filter((l) => l.kind === 'tram'), signals: T.signals, signs: T.marks ? T.signs.concat(T.marks.map((q) => ({ x: q.x, z: q.z, fx: q.dx, fz: q.dz }))) : T.signs });
     cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
@@ -1344,6 +1344,8 @@ let ear = null;
 const trainsHere = () => { const geo = level && (level.geo || level.town), T = geo && geo.trains; return T && settings.traffic !== false ? T : null; };
 function gatesShut() {      // (who stops for it, and the tracks nobody walks onto)
   const T = trainsHere(), stops = [], tracks = []; if (T && T.crossings.length) { const t = trainClock(); T.crossings.forEach((c, i) => { const g = gateAt(c, T.lines, t); if (!g.flash || g.in > GATE.stop) return; stops.push(...T.gates[i].flatMap(stopsOf)); for (const q of c.tracks) tracks.push({ x: c.x + c.dx * q.off, z: c.z + c.dz * q.off, nx: c.dx, nz: c.dz }); }); }
+  // (where a street crosses a tram's track nothing comes down: they look, and wait for it)
+  if (T && T.trams && T.trams.length) { const t = trainClock(); for (const c of T.trams) { const d = c.tracks.map((q) => dueAt(T.lines[q.line], t, q.s)).filter((q) => q.gone > 0), soon = Math.min(Infinity, ...d.map((q) => q.in)); if (soon < TRAM.stop) stops.push(...c.gates.flatMap(stopsOf)); if (soon < TRAM.foot) for (const q of c.tracks) tracks.push({ x: c.x + c.dx * q.off, z: c.z + c.dz * q.off, nx: c.dx, nz: c.dz }); } }
   return { stops, tracks };
 }
 let boatsHeard = null;      // (until when)
@@ -1391,7 +1393,7 @@ function runInto(h) {
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6 || softly(off, h)) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
-  const what = c.train ? 'train' : c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+  const what = c.tram ? 'tram' : c.train ? 'train' : c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {

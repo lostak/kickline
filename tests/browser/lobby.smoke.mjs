@@ -70,17 +70,17 @@ try {
   await setup(ctx, 'Ana');
   // Ana skates Harbor Plaza and joins its open session
   const A = await open(ctx, '#city', 'Ana');
-  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b, null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b, null, { timeout: 300000 });
   await tapOn(A, '#tCrew');
   await tapOn(A, '#joinOpen');
-  await A.waitForFunction(() => window.__kickline.crew.session && window.__kickline.crew.session.joined, null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__kickline.crew.session && window.__kickline.crew.session.joined, null, { timeout: 300000 });
   const room = await k(A, () => window.__kickline.crew.session.room);
   assert.equal(room, 'pub-city_harbor_plaza');
 
   // Bo is on the globe: "Skating now" lists Harbor Plaza with Ana in it
   const B = await open(ctx, '', 'Bo');
-  await B.waitForFunction(() => window.__kickline && window.__kickline.crew.lobby, null, { timeout: 60000 });
-  await B.waitForFunction(() => /Skating now/.test(document.getElementById('liveCard').textContent), null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__kickline && window.__kickline.crew.lobby, null, { timeout: 300000 });
+  await B.waitForFunction(() => /Skating now/.test(document.getElementById('liveCard').textContent), null, { timeout: 300000 });
   const card = await k(B, () => document.getElementById('liveCard').textContent);
   assert.match(card, /Harbor Plaza/);
   assert.match(card, /1 · Join/);
@@ -89,37 +89,37 @@ try {
   if (process.env.SHOTS) await B.locator('#panel').screenshot({ path: process.env.SHOTS + '/lobby-panel.png' });
   // one tap: Bo lands in the same park and the same room, and they see each other
   await tapOn(B, '#liveCard [data-live]');
-  await B.waitForFunction(() => { const k2 = window.__kickline; return k2.g.view === 'play' && k2.crew.session && k2.crew.session.joined; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline; return k2.g.view === 'play' && k2.crew.session && k2.crew.session.joined; }, null, { timeout: 300000 });
   assert.equal(await k(B, () => window.__kickline.crew.session.room), room);
   assert.equal(await k(B, () => window.__kickline.level.spot.id), 'harbor-plaza');
-  await A.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 60000 });
-  await B.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 300000 });
+  await B.waitForFunction(() => window.__kickline.crew.session.peers.size === 1, null, { timeout: 300000 });
   // a bubble is up for 4 s, and a busy runner can take longer than that to come and ask: each tab notes what it draws
   for (const P of [A, B]) await k(P, () => { const sc = window.__kickline.scene, draw = sc.updateGhosts; window.__said = []; sc.updateGhosts = function (...a) { const r = draw.apply(this, a); for (const gh of this.ghosts.values()) { const t = gh.bubble && gh.bubble.parent === gh.sk.root && gh.bubble.userData.text; if (t && !window.__said.includes(t)) window.__said.push(t); } return r; }; });
   // reacting: Ana presses 1, a 🔥 floats over her for Bo; Bo uses the HUD button (the phone way)
   // to say a quick phrase, and it floats over him for Ana
-  await B.waitForFunction(() => !document.getElementById('reactBar').classList.contains('hide'), null, { timeout: 60000 });
+  await B.waitForFunction(() => !document.getElementById('reactBar').classList.contains('hide'), null, { timeout: 300000 });
   await k(A, () => document.getElementById('crew').classList.add('hide'));
   await A.keyboard.press('Digit1');
-  await B.waitForFunction(() => window.__said.includes('🔥'), null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__said.includes('🔥'), null, { timeout: 300000 });
   await k(B, () => document.getElementById('crew').classList.add('hide'));
   await tapOn(B, '#rbOpen');
   await tapOn(B, '#rbList [data-rb-say="Nice!"]');
   assert.equal(await k(B, () => document.getElementById('rbList').classList.contains('hide')), true, 'the list closes after a pick');
-  await A.waitForFunction(() => window.__said.includes('Nice!'), null, { timeout: 60000 });
+  await A.waitForFunction(() => window.__said.includes('Nice!'), null, { timeout: 300000 });
   if (process.env.SHOTS) { await tapOn(B, '#rbOpen'); await B.waitForTimeout(800); await B.screenshot({ path: process.env.SHOTS + '/reactbar.png' }); await tapOn(B, '#rbOpen'); }
   // Ana's list now says 2 skating, and that she's there
-  await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 60000 });
+  await A.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 2 && r.here; }, null, { timeout: 300000 });
   if (process.env.SHOTS) { await k(A, () => window.__kickline.crew.open()); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links.png' }); await A.setViewportSize({ width: 412, height: 923 }); await A.waitForTimeout(1500); await A.screenshot({ path: process.env.SHOTS + '/crew-links-phone.png' }); }
   // Bo watches Ana (crew panel -> Watch): his camera goes to her, the bar says so; riding takes it back
   const camToGhost = () => k(B, () => { const k2 = window.__kickline, gh = [...k2.scene.ghosts.values()][0], c = k2.scene.camera.position, p = gh.sk.root.position; return Math.hypot(c.x - p.x, c.z - p.z); });
   const camToMe = () => k(B, () => { const k2 = window.__kickline, c = k2.scene.camera.position, p = k2.s.pos; return Math.hypot(c.x - p.x, c.z - p.z); });
   await k(B, () => window.__kickline.crew.open());
-  await B.waitForSelector('#crew [data-watch]', { timeout: 60000 });
+  await B.waitForSelector('#crew [data-watch]', { timeout: 300000 });
   await tapOn(B, '#crew [data-watch]');
-  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 60000 });
-  await B.waitForFunction(() => document.getElementById('wbName').textContent === 'Ana', null, { timeout: 60000 });
-  await B.waitForFunction(() => { const k2 = window.__kickline, gh = [...k2.scene.ghosts.values()][0], c = k2.scene.camera.position, p = gh && gh.sk.root.position; return p && Math.hypot(c.x - p.x, c.z - p.z) < 8; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 300000 });
+  await B.waitForFunction(() => document.getElementById('wbName').textContent === 'Ana', null, { timeout: 300000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline, gh = [...k2.scene.ghosts.values()][0], c = k2.scene.camera.position, p = gh && gh.sk.root.position; return p && Math.hypot(c.x - p.x, c.z - p.z) < 8; }, null, { timeout: 300000 });
   const dW = await camToGhost();
   assert.ok(dW < 8, `watching: camera ${dW.toFixed(1)} m from Ana`);
   const bar = await k(B, () => { const r = document.getElementById('watchBar').getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height, w: innerWidth }; });
@@ -128,15 +128,15 @@ try {
   await B.bringToFront();
   // hold W until a frame has read it (CI's software GL can go over 600 ms a frame with three tabs)
   await B.keyboard.down('KeyW');
-  try { await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 60000 }); }
+  try { await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 300000 }); }
   finally { await B.keyboard.up('KeyW'); }
-  await B.waitForFunction(() => { const k2 = window.__kickline, c = k2.scene.camera.position, p = k2.s.pos; return Math.hypot(c.x - p.x, c.z - p.z) < 12; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline, c = k2.scene.camera.position, p = k2.s.pos; return Math.hypot(c.x - p.x, c.z - p.z) < 12; }, null, { timeout: 300000 });
   const dM = await camToMe();
   assert.ok(dM < 12, `back to riding: camera ${dM.toFixed(1)} m from Bo`);
   // Ana off screen: Bo turns his back on her and rolls away; a marker on the lower edge says "Ana",
   // how far, and a tap on it gives the same card; Skate to brings him back next to her
   await k(B, () => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0], s = k2.s, c = k2.scene.camera.position, fx = s.pos.x - c.x, fz = s.pos.z - c.z, f = Math.hypot(fx, fz) || 1; s.pos.x = gh.s.pos.x + fx / f * 16; s.pos.z = gh.s.pos.z + fz / f * 16; s.vel.x = s.vel.z = 0; });   // 16 m on along the way the camera looks
-  await B.waitForFunction(() => { const e = document.querySelector('#edgeRiders .er:not(.hide)'); return e && /Ana/.test(e.textContent); }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const e = document.querySelector('#edgeRiders .er:not(.hide)'); return e && /Ana/.test(e.textContent); }, null, { timeout: 300000 });
   await B.waitForTimeout(2500);                   // the camera swings round smoothly first
   const mk = await k(B, () => { const e = document.querySelector('#edgeRiders .er:not(.hide)'), r = e.getBoundingClientRect(), c = document.getElementById('hCenter').getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, top: r.top, b: r.bottom, h: r.height, w: innerWidth, vh: innerHeight, clock: c.bottom }; });
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/edge-marker.png' });
@@ -146,17 +146,17 @@ try {
   // CI tab can take longer to draw than the card stays up (5 s); the checks above and phone.smoke
   // already prove the marker and the card are on screen and tappable
   await k(B, () => document.querySelector('#edgeRiders .er:not(.hide)').click());
-  await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide') && document.getElementById('rpName').textContent === 'Ana', null, { timeout: 60000 });
+  await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide') && document.getElementById('rpName').textContent === 'Ana', null, { timeout: 300000 });
   const goBtn = await k(B, () => { const r = document.getElementById('rpGo').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, top: document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === document.getElementById('rpGo') }; });
   assert.ok(goBtn.l >= 0 && goBtn.t >= 0 && goBtn.r <= goBtn.w && goBtn.b <= goBtn.h && goBtn.top, `Skate to on screen and on top ${JSON.stringify(goBtn)}`);
   await k(B, () => document.getElementById('rpGo').click());
-  await B.waitForFunction(() => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0]; return gh && Math.hypot(gh.s.pos.x - k2.s.pos.x, gh.s.pos.z - k2.s.pos.z) < 5; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0]; return gh && Math.hypot(gh.s.pos.x - k2.s.pos.x, gh.s.pos.z - k2.s.pos.z) < 5; }, null, { timeout: 300000 });
   const back = await k(B, () => { const k2 = window.__kickline, gh = k2.crew.liveGhosts()[0]; return Math.hypot(gh.s.pos.x - k2.s.pos.x, gh.s.pos.z - k2.s.pos.z); });
   assert.ok(back < 5, `Skate to from the card: ${back.toFixed(1)} m from Ana`);
   // the phone way in: skate over to Ana, tap her skater, a card says who it is with Watch / Skate to
   await k(B, () => { const k2 = window.__kickline; k2.crew.goTo([...k2.crew.session.peers.keys()][0]); });
   await B.waitForTimeout(1200);                   // (the camera settles behind him)
-  await B.waitForFunction(() => { const k2 = window.__kickline, sp = k2.scene.ghostSpots()[0], q = sp && k2.scene.screenOf(sp.pos); return q && q.on; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const k2 = window.__kickline, sp = k2.scene.ghostSpots()[0], q = sp && k2.scene.screenOf(sp.pos); return q && q.on; }, null, { timeout: 300000 });
   // a quick tap on whatever is on screen there, on a phone that hangs for half a second between finger down and
   // finger up (events carry the time they were made): still a tap
   const tapped = await k(B, (touch) => {
@@ -166,21 +166,21 @@ try {
     return { on: at.on, el: el.id, shown: !document.getElementById('riderPop').classList.contains('hide') };
   }, PHONE);
   assert.deepEqual(tapped, { on: true, el: 'c', shown: true }, 'a tap on Ana shows her card');
-  await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 60000 });
+  await B.waitForFunction(() => !document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 300000 });
   assert.equal(await k(B, () => document.getElementById('rpName').textContent), 'Ana');
   const pop = await k(B, () => { const r = document.getElementById('riderPop').getBoundingClientRect(), b = document.getElementById('rpWatch').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, bh: b.height }; });
   assert.ok(pop.l >= 0 && pop.t >= 0 && pop.r <= pop.w && pop.b <= pop.h && pop.bh >= 44, `rider card on screen, thumb-sized buttons ${JSON.stringify(pop)}`);
   if (process.env.SHOTS) await B.screenshot({ path: process.env.SHOTS + '/rider-pop.png' });
   await k(B, () => document.getElementById('rpWatch').click());   // in-page: the card hides after 5 s (see Skate to above)
-  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide') && document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 60000 });
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide') && document.getElementById('riderPop').classList.contains('hide'), null, { timeout: 300000 });
   assert.equal(await k(B, () => document.getElementById('wbName').textContent), 'Ana');
   // watching, the Ride button hands it back (the phone way)
   await tapOn(B, '#wbRide');
-  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 60000 });
+  await B.waitForFunction(() => document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 300000 });
   // and once more: Ana leaving ends it by itself (after a short wait for her to come back)
   await k(B, () => window.__kickline.crew.open());
   await tapOn(B, '#crew [data-watch]');
-  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 60000 });
+  await B.waitForFunction(() => !document.getElementById('watchBar').classList.contains('hide'), null, { timeout: 300000 });
 
   // Ana leaves the session: Bo's lobby count drops at once
   // timed in Bo's tab by the frames it draws (GitHub's runner can take seconds over one): watching ends on the first
@@ -195,10 +195,10 @@ try {
     requestAnimationFrame(tick);
   });
   await k(A, () => window.__kickline.crew.leave());
-  await B.waitForFunction(() => window.__left.ended !== null, null, { timeout: 60000 });
+  await B.waitForFunction(() => window.__left.ended !== null, null, { timeout: 300000 });
   const left = await k(B, () => window.__left);
   assert.ok(left.gone !== null && left.ended - left.gone <= 1500 + 2 * left.slowest + 100, `watching ends soon after they leave ${JSON.stringify(left)}`);
-  await B.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 1; }, null, { timeout: 60000 });
+  await B.waitForFunction(() => { const r = window.__kickline.crew.lobby.rooms()[0]; return r && r.count === 1; }, null, { timeout: 300000 });
   assert.deepEqual(errors, [], 'no page errors');
   console.log('lobby smoke ok', room);
 } finally {

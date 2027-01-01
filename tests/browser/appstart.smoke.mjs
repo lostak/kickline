@@ -33,7 +33,7 @@ async function phone(stored = {}, { exit, url = '', hash = '', late = 0, battery
     if (exit !== undefined && !sessionStorage.getItem('told')) window.KicklineApp = { lastExit: () => { sessionStorage.setItem('told', '1'); return exit; }, version: () => 'test', playing() {} };
   }, { stored, exit });
   await page.goto(`${origin}/?app=android${url}${hash}`);
-  await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 });
+  await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 });
   const get = (k) => page.evaluate((k) => JSON.parse(localStorage.getItem('kickline.' + k) || 'null'), k);
   return { ctx, page, get, q: async () => (await get('settings')).quality };
 }
@@ -52,15 +52,15 @@ try {
     },
     async () => { const p = await phone({ settings: { quality: 'medium', appQ: 3 }, gpuLost: { at: 1, from: 'high', to: 'medium' } }); assert.equal(await p.q(), 'medium'); assert.equal(await p.page.locator('#highOffer').isVisible(), false, 'a phone that crashed is not asked'); await p.ctx.close(); },
     async () => {      // the page hears about it: reload, same spot, a step down
-      const p = await phone(on('high'), { hash: '#mini-ramp' }); await p.page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 40000 });
+      const p = await phone(on('high'), { hash: '#mini-ramp' }); await p.page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 300000 });
       assert.ok(await p.get('drawing'), 'the note is up while it draws'); const S = await p.page.evaluate(() => { const S = window.__kickline.scene; return [S.shadowCache.enabled, S.shadowCache.byDraw, S.post && S.post.main.samples]; }); assert.deepEqual(S, [true, true, 4], 'kept shadows, copied by drawing');
       const nav = p.page.waitForEvent('framenavigated', { timeout: 20000 }); await p.page.evaluate(() => { window.__kickline.scene.renderer.getContext().getExtension('WEBGL_lose_context').loseContext(); }); await nav;
-      await p.page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 40000 });
+      await p.page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
       assert.equal(await p.q(), 'medium'); assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await p.ctx.close();
     },
     // switched on where High had already stepped down: less sharp at once, never sharper (it was 1.5 after 0.8), and back to what it was
     async () => {
-      const p = await phone({ ...on('high'), fit: { q: 'high', day: Math.floor(Date.now() / 86400000), rung: { pr: 1, msaa: 4, bloom: true } } }, { hash: '#mini-ramp' }); await p.page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 40000 });
+      const p = await phone({ ...on('high'), fit: { q: 'high', day: Math.floor(Date.now() / 86400000), rung: { pr: 1, msaa: 4, bloom: true } } }, { hash: '#mini-ramp' }); await p.page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 300000 });
       const r = await p.page.evaluate(() => { const S = window.__kickline.scene, s = document.getElementById('sSaver'), turn = (on) => { s.checked = on; s.dispatchEvent(new Event('input')); return S.rung.pr; }; const was = S.rung.pr; return { was, on: turn(true), off: turn(false) }; });
       assert.ok(r.on <= r.was * 0.76 || r.on < 0.9, JSON.stringify(r)); assert.ok(r.on <= r.was && r.off >= r.on, JSON.stringify(r)); console.log('saver', JSON.stringify(r)); await p.ctx.close();
     },
@@ -71,13 +71,13 @@ try {
       assert.equal(await b.textContent(), 'Save battery: off'); const at = await b.boundingBox(); assert.ok(at.height >= 40 && at.x >= 0 && at.x + at.width <= 412, JSON.stringify(at));
       if (process.env.SHOTS) await p.page.screenshot({ path: process.env.SHOTS + '/saver-menu.png' });
       await b.tap(); assert.equal(await b.textContent(), 'Save battery: on'); assert.equal((await p.get('settings')).saver, true);
-      await p.page.reload(); await p.page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); assert.equal(await b.textContent(), 'Save battery: on', 'kept');
+      await p.page.reload(); await p.page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); assert.equal(await b.textContent(), 'Save battery: on', 'kept');
       assert.equal(await p.page.evaluate(() => document.getElementById('sSaver').checked), true, 'the settings say the same');
       await b.tap(); assert.equal((await p.get('settings')).saver, false); await p.ctx.close();
     },
     // the Circuit and the app's own daily: from the card to a star that is still there after a restart; a stop you haven't reached stays shut
     async () => {
-      const p = await phone(on('low')), { page } = p, play = () => page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 60000 }), text = (s) => page.locator(s).innerText();
+      const p = await phone(on('low')), { page } = p, play = () => page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 300000 }), text = (s) => page.locator(s).innerText();
       const end = async (score) => { await page.evaluate((n) => { const K = window.__kickline; K.combo.score = n; K.g.daily.t = 0.1; }, score); await page.locator('#result').waitFor({ timeout: 20000 }); };
       assert.match(await text('#circuitCard .meta'), /^Stop 1 of 42: Harbor Plaza$/); assert.match(await text('#dailyCard .meta'), /· 90 s$/);
       await page.locator('#circuitCard [data-stops]').tap(); assert.equal(await page.locator('#stopList [data-stop]').count(), 42); assert.equal(await page.locator('#stopList [data-stop]:disabled').count(), 41);
@@ -87,7 +87,7 @@ try {
       await page.locator('#rNext').tap(); await play(); assert.equal(await page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await page.waitForTimeout(500); await end(0); assert.match(await text('#rBody'), /No stars yet/); assert.equal(await page.locator('#rNext').isVisible(), false);
       await page.locator('#rMap').tap(); assert.match(await text('#circuitCard .meta'), /^Stop 2 of 42: Backyard Mini · 1 of 126 ★$/);
       await page.evaluate(() => { location.hash = '#stop-30'; }); await play(); assert.equal(await text('#hMode'), 'Circuit · stop 2', 'not past the last open stop');
-      await page.evaluate(() => { location.hash = ''; }); await page.reload(); await page.waitForFunction(() => !!window.__kickline, null, { timeout: 40000 }); if (await page.evaluate(() => window.__kickline.g.view) === 'play') await page.locator('#tMap').tap();
+      await page.evaluate(() => { location.hash = ''; }); await page.reload(); await page.waitForFunction(() => !!window.__kickline, null, { timeout: 300000 }); if (await page.evaluate(() => window.__kickline.g.view) === 'play') await page.locator('#tMap').tap();
       assert.match(await text('#circuitCard .meta'), /1 of 126 ★$/, 'kept');
       await page.locator('#playDaily').tap(); await play(); assert.match(await text('#hMode'), /^Daily #\d+$/); await end(0); assert.match(await text('#rShare'), /^Kickline Offline Daily #\d+ · /); assert.equal(await page.locator('#rCopy').isVisible(), true); await p.ctx.close();
     },

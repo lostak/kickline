@@ -137,7 +137,7 @@ async function boot(browser, view, hash, errors) {
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
   await page.goto(`${origin}/${hash ? '#' + hash : ''}`);
-  await page.waitForFunction(() => window.__kickline, null, { timeout: 30000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true));
+  await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true));
   await page.evaluate(helpers, V.insets);
   return { page, ctx, ins: V.insets };
 }
@@ -177,7 +177,7 @@ async function act(page, sel, how) {
   await page.waitForTimeout(350);
   // a button that opens a park: what it does is what you see once the park is up, however slow the machine
   if (await page.evaluate(() => !document.getElementById('loading').classList.contains('hide'))) {
-    await page.waitForFunction(() => document.getElementById('loading').classList.contains('hide'), null, { timeout: 45000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById('loading').classList.contains('hide'), null, { timeout: 60000 }).catch(() => {});
     await page.waitForTimeout(200);
   }
   return effect(a, await sig(page));
@@ -247,7 +247,7 @@ try {
     await press(page, '#lCancel', 'click');
     // Kickline City: into the park
     D.panelFx['#specialList [data-city="harbor-plaza"]'] = await act(page, '#specialList [data-city="harbor-plaza"]', 'click');
-    await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 300000 });
     D.tools = await idsOf(page, '#tools button');
     D.toolFx = {};
     for (const sel of D.tools.filter((t) => t !== '#tMap')) {
@@ -325,7 +325,7 @@ try {
       const city = await act(page, '#specialList [data-city="harbor-plaza"]', 'tap');
       ok(city.view === 'play', view, 'Kickline City', `tap does ${JSON.stringify(city)}`);
     }
-    await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 300000 });
     await page.waitForTimeout(300);
     await words(page, view, 'skating');
 

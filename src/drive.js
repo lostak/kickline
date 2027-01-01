@@ -65,7 +65,12 @@ export function turnPath(a, b, big = false) {
   return out;
 }
 
-export function roadNet(roads, { R = 390, left = false, signals = [], signs = [] } = {}) {
+// how many meters of a lane lie on a track: closer than half a tram, half a car and a hand
+function onTrack(tr, trams) {
+  let m = 0; for (let s = 1; s < tr.len; s += 2) { const p = at(tr, s); if (trams.some((l) => l.pts.some((b, i) => { const a = l.pts[i - 1]; if (!a || Math.abs(a.x - p.x) > 14 || Math.abs(a.z - p.z) > 14) return false; const vx = b.x - a.x, vz = b.z - a.z, k = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.z - a.z) * vz) / (vx * vx + vz * vz || 1))); return Math.hypot(a.x + vx * k - p.x, a.z + vz * k - p.z) < 2.4; }))) m += 2; } return m;
+}
+// trams: lines { pts } of those that run in the street. Where a lane lies on their track it is theirs alone (they go by the clock and wait for nobody)
+export function roadNet(roads, { R = 390, left = false, signals = [], signs = [], trams = [] } = {}) {
   // drivable streets, cut where they leave the map
   const ways = [];
   for (const r of roads || []) {
@@ -128,6 +133,7 @@ export function roadNet(roads, { R = 390, left = false, signals = [], signs = []
       if (pair.length > 1) { pair[0].rev = pair[1]; pair[1].rev = pair[0]; }
     }
   }
+  if (trams.length) for (const a of arcs) if (a.live && onTrack(a.tr, trams) > 12) { a.live = false; a.trams = true; }
   // no dead ends: a car only enters a street it can drive out of
   for (let again = true; again;) { again = false; for (const a of arcs) if (a.live && !a.to.edge && !a.to.out.some((b) => b.live && b !== a.rev)) { a.live = false; again = true; } }
   for (let again = true; again;) { again = false; for (const a of bikes) if (a.live && !a.to.edge && !a.to.rideOut.some((b) => b.live && b !== a.rev)) { a.live = false; again = true; } }
