@@ -6,7 +6,7 @@ import { createCity } from '../src/citystreets.js';
 import { ChaseCam } from '../src/camera.js';
 import { World, polyFeature } from '../src/world.js';
 import { landing, roomAt, onMap, REACH } from '../src/teleport.js';
-import { MapView, photoTransform } from '../src/areamap.js';
+import { MapView, photoTransform, scaleBar } from '../src/areamap.js';
 import { Been, beenFrom, canJump } from '../src/story/been.js';
 import { BOOK } from '../src/story/book.js';
 import { Run, StoryLog, freshSave } from '../src/story/engine.js';
@@ -89,4 +89,10 @@ test('story: no jumping through a race, gates or a clock; anything else is fine'
   const run = (st) => new Run({ stages: [st] });
   assert.ok(canJump(null)); assert.ok(canJump(run({ type: 'talk', who: 'pim' }))); assert.ok(canJump(run({ type: 'trick', list: ['@flip'] }))); assert.ok(canJump(run({ type: 'go', to: [0, 0], r: 4 })));
   for (const st of [{ type: 'gates', pts: [[0, 0]] }, { type: 'race', start: { x: 0, z: 0, yaw: 0 }, pts: [[0, 0], [9, 0]], rival: { who: 'ines', v: 6 } }, { type: 'get', items: [[0, 0]], time: 30 }]) assert.ok(!canJump(run(st)), st.type);
+});
+
+test('the bar in the corner of the map is as long as it says, in meters or in feet, whatever the zoom', () => {
+  for (const feet of [false, true]) for (const k of [0.3, 0.9, 1.7, 4, 11]) {
+    const b = scaleBar(k, feet), n = parseInt(b.text, 10); assert.ok(Math.abs(b.px / k - n * (feet ? 0.3048 : 1)) < 1e-9, b.text); assert.match(b.text, feet ? / ft$/ : / m$/); assert.ok(b.px > 56, `${b.text} ${b.px}`); assert.ok(b.px < 190 || n === (feet ? 30 : 10), `${b.text} ${b.px}`);
+  }
 });

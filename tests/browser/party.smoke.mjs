@@ -58,7 +58,7 @@ async function open(ctx, hash, name) {
   const click = page.click.bind(page); page.click = async (sel, o) => {
     for (let i = 0; ; i++) {
       try { return await click(sel, { timeout: i < 2 ? 60000 : 180000, ...o }); } catch (e) {
-        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling/.test(e.message) || /performing click|intercepts/.test(e.message)) throw e;
+        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling|visible, enabled and stable\s*$/.test(e.message.replace(/\x1b\[\d+m/g, '').trim()) || /performing click|intercepts/.test(e.message)) throw e;
         console.log(`(${name}: ${sel} stalled before the click, once more)`); await page.bringToFront();
       }
     }
@@ -145,10 +145,11 @@ try {
   // Doubles: a trick each, side by side and within a moment, goes into both lines and floats over the friend
   await k(B, () => { const K = window.__kickline, id = [...K.crew.session.peers.keys()][0], g = K.crew.liveGhosts().find((q) => q.id === id); Object.assign(K.s.pos, { x: g.s.pos.x + 2, y: g.s.pos.y, z: g.s.pos.z }); });
   await A.waitForFunction(() => { const K = window.__kickline; return K.crew.liveGhosts().some((g) => Math.hypot(g.s.pos.x - K.s.pos.x, g.s.pos.z - K.s.pos.z) < 6); }, null, { timeout: 180000 });
-  for (const p of [A, B]) await k(p, () => { const K = window.__kickline; K.was = K.prog.stat('doubles') || 0; K.got = []; const f = K.crew.onDoubles; K.crew.onDoubles = (h) => { f(h); K.got.push([h.name, h.who, h.same, document.getElementById('toast').textContent, K.crew.session.peers.get(h.id).bubble.text, K.combo.tricks.some((t) => t.name === 'Doubles') || !!K.s.bail, K.prog.stat('doubles')]); K.crew.onDoubles = f; }; });
+  for (const p of [A, B]) await k(p, () => { const K = window.__kickline; K.was = K.prog.stat('doubles') || 0; K.got = []; K.told = []; const T = document.getElementById('toast'); new MutationObserver(() => K.told.push(T.textContent)).observe(T, { childList: true, characterData: true, subtree: true }); const f = K.crew.onDoubles; K.crew.onDoubles = (h) => { f(h); K.got.push([h.name, h.who, h.same, document.getElementById('toast').textContent, K.crew.session.peers.get(h.id).bubble.text, K.combo.tricks.some((t) => t.name === 'Doubles') || !!K.s.bail, K.prog.stat('doubles')]); K.crew.onDoubles = f; }; });
   // (each lands one every 0.6 s until it has happened: these tabs draw 2 or 3 pictures a second)
   await Promise.all([A, B].map((p) => k(p, () => { const K = window.__kickline, i = setInterval(() => { if (K.got.length) return clearInterval(i); K.crew.land('Kickflip', K.s.pos); }, 600); })));
-  for (const p of [A, B]) { await p.waitForFunction(() => window.__kickline.got.length, null, { timeout: 30000 }); const [name, who, same, toast, bubble, inLine, stat] = await k(p, () => window.__kickline.got[0]); assert.equal(name, 'Doubles'); assert.ok(same && inLine && stat >= 1, JSON.stringify([same, inLine, stat])); assert.equal(toast.startsWith(`Doubles with ${who}: the same trick! +`), true, toast); assert.equal(bubble, 'Doubles! Kickflip'); }
+  for (const p of [A, B]) { await p.waitForFunction(() => window.__kickline.got.length, null, { timeout: 30000 }); const [name, who, same, , bubble, inLine, stat] = await k(p, () => window.__kickline.got[0]); assert.equal(name, 'Doubles'); assert.ok(same && inLine && stat >= 1, JSON.stringify([same, inLine, stat])); await p.waitForFunction((w) => window.__kickline.told.some((t) => t.startsWith(w)), `Doubles with ${who}: the same trick! +`, { timeout: 30000 });      // (two pieces of good news at once come one after the other)
+    assert.equal(bubble, 'Doubles! Kickflip'); }
 
   // a high five: rolling along side by side, a hand each, and both phones count it
   for (const [p, off] of [[A, 0], [B, 1.2]]) await k(p, (off) => { const K = window.__kickline, st = K.level.spot.start, x = st.x + off, z = st.z; K.combo.bail(); window.__pin = setInterval(() => { Object.assign(K.s.pos, { x, y: K.level.world.height(x, z), z }); Object.assign(K.s.vel, { x: 0, y: 0, z: 2 }); K.s.bail = 0; }, 8); }, off);
@@ -169,9 +170,10 @@ try {
   // (the lines the Doubles went into end here: on a slow machine they were banked in the middle of the round)
   for (const p of [A, B]) await k(p, () => window.__kickline.combo.bail());
   // (everything the tag says is written down: on a slow machine a look at each picture can miss the five seconds of the countdown)
-  await k(B, () => { const el = document.getElementById('crewTag'); window.__said = []; new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); });
+  await k(B, () => { const el = document.getElementById('crewTag'); window.__said = []; new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); let was = performance.now(); window.__gap = 0; (function turn() { const t = performance.now(); window.__gap = Math.max(window.__gap, t - was); was = t; requestAnimationFrame(turn); })(); });
   await A.click('#ptyStart');
-  await B.waitForFunction(() => window.__said.some((t) => /Points starts in [1-5]/.test(t)), null, { timeout: 180000, polling: 200 });
+  // (a tab that gets no picture for the whole countdown has none to show it in: GitHub, Jan 1 2027. One that had its turns must have said it)
+  await B.waitForFunction(() => window.__said.some((t) => /Points starts in [1-5]/.test(t)) || (window.__gap > 3000 && window.__kickline.crew.party.roundState().phase === 'live'), null, { timeout: 180000, polling: 200 });
   await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await k(A, () => window.__kickline.crew.bank({ label: 'Kickflip + 50-50 Grind', value: 1200, names: ['Kickflip', '50-50 Grind'] }));

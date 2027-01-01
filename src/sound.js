@@ -17,13 +17,13 @@ export const GRIND_TONE = {
   post: { freq: 700, q: 3, gain: 0.07 },      // the middle of the board turning on a hydrant: a low, dry creak
 };
 const LOOPS = ['roll', 'grind', 'scrape', 'wind', 'rain', 'water'];
-const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1, cars: 0.15, rain: 0.4, water: 0.35 };
+const TC = { roll: 0.05, grind: 0.03, scrape: 0.04, wind: 0.1, cars: 0.15, train: 0.25, rain: 0.4, water: 0.35 };
 
 // deck thock pitch (Hz): bigger drops land lower and heavier
 export const landThock = (impact) => Math.round(Math.max(70, 150 - Math.max(0, impact) * 5));
 
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0, cars: 0, rain: 0, water: 0 }; }
+  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.want = { roll: 0, grind: 0, scrape: 0, wind: 0, cars: 0, train: 0, rain: 0, water: 0 }; }
 
   wake(enabled) {
     this.on = enabled;
@@ -44,6 +44,7 @@ export class Sound {
       [this.grindG, this.grindF] = this.loop(2600, 'bandpass', 0, true);
       this.scrapeG = this.loop(900, 'bandpass', 0);       // powerslide: urethane scrubbing
       [this.carsG, this.carsF] = this.loop(180, 'lowpass', 0, true);      // traffic going by
+      [this.trainG, this.trainF] = this.loop(120, 'lowpass', 0, true);      // a train: lower than the cars, and much more of it
       this.windG = this.loop(700, 'highpass', 0);         // rushing air on big airs
       this.rainG = this.loop(2100, 'highpass', 0);        // a steady hiss, however hard it rains
       this.waterG = this.loop(260, 'lowpass', 0);          // a river coming: low, and all of it at once
@@ -138,6 +139,13 @@ export class Sound {
   // traffic: how loud it is where you are (drive.js loudness), brighter the closer and faster it goes by
   cars(v) { this.set('cars', Math.min(0.3, v * 0.3)); const f = this.carsF; if (f && this.ctx) f.frequency.setTargetAtTime(150 + 420 * Math.min(1, v), this.ctx.currentTime, 0.12); }
   bell() { for (const t of [0, 0.13]) for (const [f, v] of [[2350, 0.05], [3720, 0.025]]) this.tone(f, 0.5, v, 'sine', t); }        // a bike's: two quick rings
+  // railsound.js RailEar: a train going by, its wheels on the joints, the bell of a crossing, its horn
+  train({ roll, knocks, bell, horn }, tune = []) {
+    this.set('train', Math.min(0.55, roll * 0.6)); const f = this.trainF; if (f && this.ctx) f.frequency.setTargetAtTime(90 + 360 * Math.min(1, roll), this.ctx.currentTime, 0.2);
+    for (const v of knocks) for (const t of [0, 0.11, 0.36, 0.47]) { this.burst(420, 'bandpass', 0.06, v, t); this.burst(130, 'lowpass', 0.09, v, t); }
+    if (bell) for (const [q, v] of [[1180, 1], [2410, 0.35]]) this.tone(q, 0.32, bell * v, 'sine');
+    if (horn) for (const [at, len] of tune) for (const q of [311, 370, 415, 494, 622]) this.tone(q, len, horn * 0.3, 'sawtooth', at);
+  }
   horn() { for (const f of [415, 523]) this.tone(f, 0.42, 0.07, 'sawtooth'); }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
@@ -169,5 +177,6 @@ export class Sound {
   flutter(k = 1) { for (let i = 0; i < 9; i++) this.burst(900 + 90 * (i % 3), 'bandpass', 0.05, k * 0.3 * (1 - i / 11), i * 0.052 + 0.012 * (i % 2)); }     // a flock goes up
   slap() { this.burst(1500, 'bandpass', 0.06, 0.9); this.burst(3400, 'highpass', 0.035, 0.5); }       // a high five
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }
+  count(last) { this.tone(last ? 880 : 520, last ? 0.35 : 0.08, 0.09, 'square'); }      // the last seconds of a clock
   goal() { [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 0.12), i * 90)); }
 }

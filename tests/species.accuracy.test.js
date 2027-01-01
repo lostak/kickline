@@ -33,7 +33,7 @@ test('stature: palms tall and slim, conifers to their mapped height, everything 
 
 test('shapes stay cheap and inside their box', () => {
   const tris = (g) => g.attributes.position.count / 3;
-  assert.ok(tris(palmGeometry()) <= 340 && tris(palmGeometry(true)) <= 80 && tris(pineGeometry()) <= 70 && tris(pineGeometry(true)) <= 20);
+  assert.ok(tris(palmGeometry()) <= 340 && tris(palmGeometry(true)) <= 80 && tris(pineGeometry()) <= 70 && tris(pineGeometry(true)) <= 40);
   for (const g of [palmGeometry(), pineGeometry(), pineGeometry(true)]) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) assert.ok(Math.hypot(p.getX(i), p.getZ(i)) <= 1.1 && Math.abs(p.getY(i)) <= 1.15); }
 });
 

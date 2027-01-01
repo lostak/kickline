@@ -94,6 +94,9 @@ import { piecesGeometry, Ghost } from './pieceview.js';
 import { drawBay, stepTreads } from './bayview.js';
 const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
 import { drawDesert } from './desertview.js';
+import { lightFor } from './maplight.js';
+import { CLOCK, trainClock } from './trains.js';
+import { gateAt } from './trainlines.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { lampsOfArches } from './archways.js';
@@ -1087,7 +1090,7 @@ export class Scene3D {
   }
   // Whatever can be changed at once is. Another kind of picture is made ready beside this one while you skate (swap.js). fresh: the place is new
   applySettings(st, fresh = false) {
-    const light = this.heldMood || st.cityMood; if (this.byHand && light && this.mood !== light) { this.settings = st; this.setMood(light); }
+    const light = this.heldMood || (st.cityMood && this.lightNow(st)); if (this.byHand && light && this.mood !== light) { this.settings = st; this.setMood(light); }
     const P = pictureOf(st, window.devicePixelRatio || 1), to = this.kindFor(st, P); this.picture = P; this.settings = st; this.prCap = Math.min(P.cap, st.prMax || 9);
     const ms = P.shadowMap;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -1144,7 +1147,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
@@ -1152,12 +1155,11 @@ export class Scene3D {
     this.L = new THREE.Group();
     this.scene.add(this.L);
     this.isCity = !level.geo; this.byHand = !level.geo || !!level.made; this.climate = level.geo ? level.geo.climate : 'city'; this.tankTown = !!level.geo && isTankTown(level.lat, level.lon);
-    this.clearAir = this.isCity ? CITY_AIR : (level.made && level.geo.clear) || 1; this.setMood(!this.byHand ? 'day' : (this.settings.cityMood || 'dusk'));
+    this.clearAir = this.isCity ? CITY_AIR : (level.made && level.geo.clear) || 1; this.ownLight = (level.made && level.geo.mood) || null; this.mapId = level.made || 'city'; this.hush = (level.made && level.geo.hush) || 0; this.damp = (level.made && level.geo.damp) || 0; this.setMood(!this.byHand ? 'day' : this.lightNow());
     if (level.geo) {
       this.ao = openGround(level.world.size); this.shade = null; this.crowned = []; this.shadeDue = true;
       this.buildGeoGround(level.geo); this.buildPlaza();
       const dress = this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo, true);
-      this.buildTrees(level.geo);
       this.buildLamps(level.geo); this.buildSconces(level.geo);
       this.buildLampLight(level.geo);
       this.buildCars(level.geo);
@@ -1167,8 +1169,9 @@ export class Scene3D {
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
       // All of this is there before the first picture, but in turns (prepare, or one after the other right before that picture):
       // in one go it was the longest the loading screen ever stood still, and no street is ever seen without its sidewalks
-      const must = [dress, level.geo.surround && (() => this.buildSurround(level.geo.surround)), () => this.buildRoads(level.geo), () => { this.buildBridges(level.geo); this.buildRailways(level.geo); this.buildRails(); }, () => this.buildStreetBits(level.geo)].filter(Boolean);
+      const must = [() => this.buildTrees(level.geo), dress, level.geo.surround && (() => this.buildSurround(level.geo.surround)), () => this.buildRoads(level.geo), () => { this.buildBridges(level.geo); this.buildRailways(level.geo); this.buildRails(); }, () => this.buildStreetBits(level.geo)].filter(Boolean);
       this.townSteps = [...must, ...(this.townSteps || [])]; this.townMust = must.length; this.townDue = true;
+      if (this.byHand) this.townSteps.push(() => this.setLamps(this.lampBase));        // (the light of a made map was set before its lamps stood, and no sun goes down to ask for theirs)
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
       this.land = null; if (level.geo.surround) { this.lieOfLand(level.geo.surround); this.reach = seenFrom(level.geo.surround); } else this.buildSkyline(level.geo);      // (how far you see is part of the light, which is set before the houses out there stand)
       this.buildFootprint(level.geo);
@@ -1281,7 +1284,7 @@ export class Scene3D {
   /** The weather a moment on: w as rain.js wanted() gives it; now: at once. */
   stepWeather(dt, w, now = false) {
     const W = this.weather, was = W.grey * 1000 + W.rain + W.snow * 7; if (now) W.now(w); else W.step(dt, w);
-    WET.k.value.set(W.wet, W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain + W.snow * 7 !== was) this.greyOver();
+    WET.k.value.set(Math.max(W.wet, this.damp || 0), W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain + W.snow * 7 !== was) this.greyOver();
     if (W.rain > 0.01 && !this.rainFall) { this.rainFall = rainMesh(tier(this.settings, 'air')); this.scene.add(this.rainFall); }
     if (this.rainFall) this.rainFall.visible = W.rain > 0.01;
     SNOWY.value.set(W.lie, W.snow, (performance.now() / 1000) % 600);
@@ -1294,7 +1297,8 @@ export class Scene3D {
   }
 
   // a light of its own for a while (a story at night), whatever the city is set to; null: back to that
-  holdMood(m) { this.heldMood = m; const want = m || this.settings.cityMood || 'dusk'; if (this.byHand && this.L && this.mood !== want) this.setMood(want); }
+  lightNow(st = this.settings) { return lightFor(st, this.mapId, this.ownLight); }
+  holdMood(m) { this.heldMood = m; const want = m || this.lightNow(); if (this.byHand && this.L && this.mood !== want) this.setMood(want); }
   setMood(m) {
     this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
@@ -1341,6 +1345,7 @@ export class Scene3D {
       this.sunOffset = new THREE.Vector3(-30, 70, 40);
       this.rim.intensity = 0.7;
       this.expose(1.15);
+      if (this.hush) { this.sun.intensity *= 1 - this.hush; this.hemi.intensity *= 1 - 0.55 * this.hush; this.rim.intensity *= 1 - 0.5 * this.hush; }      // (a town lit by its lanterns: a thin moon, so that their light is what you see by)
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
@@ -1590,7 +1595,7 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'none') return; if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
+    if (level.geo.view === 'none') return; if (level.geo.view === 'ward') { this.view = level.geo.drawView(this.L, this.world, level.geo.ward, { low: tier(this.settings, 'hills') === 'low' }); return; } if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
     const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
     this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
     if (this.farRing) this.farRing.position.y = sea - 0.6;
@@ -2259,7 +2264,7 @@ export class Scene3D {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0), O = (geo.out && geo.out.lamps) || [], all = L.concat(O);      // (out: beyond the edge, outskirts.js)
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
-    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length || (this.fronts || []).length || (geo.sconces || []).length ? () => lightField({ lamps: all.concat(under, geo.sconces || []), buildings: (geo.out && geo.out.shops) || [], fronts: this.fronts || [], ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
+    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length || (this.fronts || []).length || (geo.sconces || []).length || (geo.glows || []).length ? () => lightField({ lamps: all.concat(under, geo.sconces || [], geo.glows || []), buildings: (geo.out && geo.out.shops) || [], fronts: this.fronts || [], ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
     this.halos = lampHalos(all.concat(lampsOn(geo, w.size)).map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: (l.y == null ? w.height(l.x, l.z, true) - 0.05 : l.y) + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })).concat((geo.sconces || []).filter((q) => q.at != null).map(sconceHead)));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
@@ -2388,6 +2393,17 @@ export class Scene3D {
       this.L.add(B, D);
     }
     this.carList = near; this.scootList = under; this.carsDue = true;
+  }
+
+  // the trains of a real place (trainview.js) and the barriers of its crossings (gateview.js): once everything stands
+  async putOnRails() {
+    const { lines, crossings, gates, horns } = this.trainsDue, L = this.L, low = tier(this.settings, 'street') === 'low', onRoad = crossingTest(this.geoNow.roads || []); this.trainsDue = null; if (!L) return;
+    let views; try { views = await Promise.all([import('./trainview.js'), crossings.length ? import('./gateview.js') : {}]); } catch { return; } const [{ drawTrains }, { drawGates }] = views; if (this.L !== L) return;      // (fetched where there are any)
+    const T = drawTrains(lines, { low, mast: (x, z) => !onRoad(x, z, 1) }), G = crossings.length ? drawGates(gates, (x, z) => (this.world.base ? this.world.base(x, z) : 0), { na: horns }) : null, all = [...T.root.children, ...(G ? G.root.children : [])];
+    for (const o of [T.root, G && G.root]) if (o) lampAll(keepsSnow(o, SNOW.on.car)); this.compileLate(all).then(() => { if (this.L !== L) return; L.add(T.root); if (G) L.add(G.root); this.trains = { ...T, gates: G, lines, crossings }; });
+  }
+  runTrains() {
+    const q = this.trains, t = trainClock(), c = this.scene.fog.color, on = this.settings.traffic !== false; q.root.visible = on; if (q.gates) q.gates.tick(t, q.crossings.map((x) => (on ? gateAt(x, q.lines, t) : { flash: false, down: 0 }))); if (on) q.tick(t, Math.max(0, Math.min(1, (0.3 - c.g) / 0.24)));
   }
 
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
@@ -3157,6 +3173,12 @@ export class Scene3D {
     });
   }
 
+  /** The marks of the gap you are looking for (gapview.js), or none */
+  setGap(marks) {
+    if (this.gapMarks) { this.gapMarks.removeFromParent(); this.gapMarks.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); m.dispose && m.dispose(); } }); }
+    this.gapMarks = marks; if (marks) this.L.add(marks);
+  }
+
   buildSpotMarks() {
     // glowing outline around each spot so they read on the map
     const mat = new THREE.LineBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0.5 });
@@ -3390,7 +3412,7 @@ export class Scene3D {
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.snowFall && this.snowFall.visible) this.snowFall.material.uniforms.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.5).addScalar(0.14);
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
-    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
+    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.trains) this.runTrains(); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000 + this.cloudStart(u); this.sky.position.copy(this.camera.position); this.dimSun(u); }
     this.paintShade();
     if (this.side.visible) sideLight(this.rim, this.side);
@@ -3478,6 +3500,7 @@ export class Scene3D {
     if (this.tv) this.tv.update(this.camera.position.x, this.camera.position.z);
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }
+    if (this.trainsDue && !(this.opening || (this.townSteps && this.townSteps.length))) this.putOnRails();
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);
     // louvers, fans and doors on the roofs (roofgear.js), on every piece the mesh has been cut into by then
     if (this.plainGear && !(this.opening || (this.townSteps && this.townSteps.length))) {

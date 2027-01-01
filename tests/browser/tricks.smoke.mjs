@@ -37,12 +37,15 @@ try {
     window.drive = (f) => { const go = () => { if (f(K.s) !== true) requestAnimationFrame(go); }; go(); };
   });
   // (a picture can be a meter of riding on a crowded machine, and the keys go once a picture. The jump works from x 18.2 to 20: if our own key came later than that, once more. A jump in time counts, however it ends)
+  // (every word of it kept: over these stairs is a gap of its own, and its name comes right after)
+  await page.evaluate(() => { const el = document.getElementById('toast'); window.told = []; new MutationObserver(() => window.told.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); });
   for (let n = 0; n < 6; n++) {
     await page.evaluate(() => { key('Space', false); put(14, -12, Math.PI / 2, 8); window.late = 0; key('Space', true); let up = false; drive((s) => { if (!up && s.pos.x > 18.2) { key('Space', false); up = true; } if (up && s.air) { late = s.pos.x; key('KeyJ', true); key('KeyJ', false); return true; } return s.pos.x > 40; }); });
     await wait(page, () => window.__kickline.combo.tricks.length >= 2 || window.__kickline.s.bail > 0 || window.__kickline.s.pos.x > 28);
     if (await page.evaluate(() => late > 0 && late < 20)) break;
   }
-  const A = await page.evaluate(() => { const k = window.__kickline; return { tricks: k.combo.tricks.map((t) => [t.name, t.points]), bail: k.s.bail, book: Object.keys(k.prog.d.book), stairs: k.prog.stat('bestStairs'), toast: document.getElementById('toast').textContent }; });
+  await wait(page, () => /New trick/.test(window.told.join()) && /New gap: The Five/.test(window.told.join()));      // (both, one after the other)
+  const A = await page.evaluate(() => { const k = window.__kickline; return { tricks: k.combo.tricks.map((t) => [t.name, t.points]), bail: k.s.bail, book: Object.keys(k.prog.d.book), stairs: k.prog.stat('bestStairs'), toast: window.told.join(' | ') }; });
   assert.ok(A.bail <= 0 && A.tricks.some(([n]) => /Kickflip/.test(n)) && A.tricks.some(([n, p]) => n === 'Down 5 stairs' && p === 480), JSON.stringify(A)); assert.ok(A.book.includes('Kickflip')); assert.equal(A.stairs, 5); assert.match(A.toast, /New trick: Kickflip/);
   const list = await page.evaluate(() => { const m = document.getElementById('moves'); m.classList.remove('hide'); const r = { count: document.getElementById('moveCount').textContent, got: [...document.querySelectorAll('#moveList li.got .nm b')].map((e) => e.textContent) }; return r; });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/book.png` });

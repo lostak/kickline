@@ -9,6 +9,11 @@ export function photoTransform(uv, w, h) {
   const a = (px[0] - o[0]) / 100, b = (px[1] - o[1]) / 100, c = (pz[0] - o[0]) / 100, d = (pz[1] - o[1]) / 100, D = a * d - b * c;
   return [d / D, -b / D, -c / D, a / D, (c * o[1] - d * o[0]) / D, (b * o[0] - a * o[1]) / D];
 }
+// the bar in the corner: a round length of at least 56 px. k: px a metre -> { px, text }
+export function scaleBar(k, feet = false) {
+  const unit = feet ? 0.3048 : 1, steps = feet ? [30, 50, 100, 200, 300, 500, 1000] : [10, 25, 50, 100, 200], n = steps.find((q) => q * unit * k > 56) || steps.at(-1);
+  return { px: n * unit * k, text: `${n} ${feet ? 'ft' : 'm'}` };
+}
 // The view: which point is in the middle, how many px to a metre, how far the place is turned from north.
 export class MapView {
   constructor() { this.x = 0; this.z = 0; this.k = 1; this.w = 1; this.h = 1; this.R = 100; this.rot = 0; }
@@ -49,7 +54,7 @@ export class AreaMap {
   open(what) { Object.assign(this, { what, ptrs: new Map() }); const w = what.world; this.v.fit(this.cv.clientWidth, this.cv.clientHeight, w.size, (what.geo && what.geo.rot) || 0); this.draw(); }
   soon() { if (!this.due) this.due = requestAnimationFrame(() => { this.due = 0; this.draw(); }); }
   draw() {
-    const { cv, v } = this, { world, geo, town, spot, city, me, riders, mark, found = {} } = this.what, g = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
+    const { cv, v } = this, { world, geo, town, spot, city, me, riders, mark, found = {}, gaps = [], feet = false } = this.what, g = cv.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(v.w * dpr) || cv.height !== Math.round(v.h * dpr)) { cv.width = Math.round(v.w * dpr); cv.height = Math.round(v.h * dpr); }
     const px = 1 / v.k, path = (pts, shut) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); if (shut) g.closePath(); };
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#12152e'; g.fillRect(0, 0, v.w, v.h);
@@ -90,11 +95,20 @@ export class AreaMap {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const label = (t, x, y, color, font) => { g.font = font; const w = g.measureText(t).width / 2 + 4, a = Math.max(w, Math.min(v.w - w, x)); g.lineWidth = 3.5; g.strokeStyle = INK; g.strokeText(t, a, y); g.fillStyle = color; g.fillText(t, a, y); };
     for (const q of pockets) { const k = found[q.id], [x, y] = v.toScreen(q.center[0], q.center[1]); if (k) { if (v.k > v.min * 1.3) label((k === 2 ? '★ ' : '') + q.name, x, y, '#ffb27a', '700 11.5px "Chakra Petch", sans-serif'); else label(k === 2 ? '★' : '•', x, y, '#ffb27a', '700 14px sans-serif'); } else label('?', x, y, '#aeb4dd', '700 14px "Chakra Petch", sans-serif'); }
+    // the gap hunt (gaps.js): from where to where each named jump goes, with its name once it is in your book
+    // (the whole city on one screen: a dot each)
+    const whole = city && v.k < v.min * 1.6;
+    for (const q of gaps) {
+      const a = v.toScreen(q.from[0], q.from[1]), b = v.toScreen(q.to[0], q.to[1]), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l, c = q.found ? '#ffd84d' : '#9be8ff'; if (Math.max(a[0], b[0]) < 0 || Math.min(a[0], b[0]) > v.w || Math.max(a[1], b[1]) < 0 || Math.min(a[1], b[1]) > v.h) continue;
+      if (whole) { g.fillStyle = c; g.strokeStyle = INK; g.lineWidth = 1.5; g.beginPath(); g.arc((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 2.8, 0, 7); g.stroke(); g.fill(); continue; }
+      if (l > 14) { const e = [b[0] - ux * 7, b[1] - uy * 7]; for (const [w, k] of [[5, INK], [2.2, c]]) { g.strokeStyle = g.fillStyle = k; g.lineWidth = w; g.setLineDash(q.found ? [] : [5, 4]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(e[0], e[1]); g.stroke(); g.setLineDash([]); g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(b[0] - ux * 9 - uy * 5, b[1] - uy * 9 + ux * 5); g.lineTo(b[0] - ux * 9 + uy * 5, b[1] - uy * 9 - ux * 5); g.closePath(); g.fill(); } }
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (q.found && l > 26) label(q.name, mx, my - 12, c, '700 11.5px "Chakra Petch", sans-serif'); else label(q.found ? '✓' : '?', mx, my - (l > 14 ? 11 : 0), c, '700 13px sans-serif');
+    }
     if (city) for (const q of spots) { const [x, y] = v.toScreen((q.bounds[0] + q.bounds[1]) / 2, (q.bounds[2] + q.bounds[3]) / 2); label(q.name, x, y, q === spot ? '#c8ff2e' : '#f3f1ec', '700 12.5px "Chakra Petch", sans-serif'); }
     if (mark) { const [x, y] = v.toScreen(mark.x, mark.z); g.strokeStyle = INK; g.fillStyle = '#ffd84d'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 17); g.lineTo(x + 11, y - 12.5); g.lineTo(x + 1.5, y - 8); g.closePath(); g.stroke(); g.fill(); }
     for (const r of riders || []) { const [x, y] = v.toScreen(r.pos.x, r.pos.z); g.fillStyle = r.color || '#58c4ff'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6.5, 0, 7); g.fill(); g.stroke(); label(r.name || 'Skater', x, y - 16, '#fff', '700 12px Manrope, sans-serif'); }
     const [mx, my] = v.toScreen(me.x, me.z); g.save(); g.translate(mx, my); g.rotate(-me.yaw + Math.PI + v.rot);
     g.fillStyle = '#ff9a4d'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill(); g.restore();
-    const m = [10, 25, 50, 100, 200].find((n) => n * v.k > 56) || 200; g.fillStyle = INK; g.fillRect(12, v.h - 29, m * v.k + 8, 21); g.fillStyle = '#f3f1ec'; g.fillRect(16, v.h - 14, m * v.k, 2.5); g.font = '700 11px Manrope, sans-serif'; g.textAlign = 'left'; g.fillText(`${m} m`, 16, v.h - 21);
+    const bar = scaleBar(v.k, feet), m = bar.px; g.fillStyle = INK; g.fillRect(12, v.h - 29, m + 8, 21); g.fillStyle = '#f3f1ec'; g.fillRect(16, v.h - 14, m, 2.5); g.font = '700 11px Manrope, sans-serif'; g.textAlign = 'left'; g.fillText(bar.text, 16, v.h - 21);
   }
 }

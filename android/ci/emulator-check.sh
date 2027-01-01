@@ -114,6 +114,15 @@ T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and d['on'] <= d['was'] and d['frames'] > 0 and d['secs'] > 0.2 and not d['lost'] and d['says'].endswith('on') and d['off'].endswith('off') and re.search(r'\d:\d\d.* · Battery \d+%', d['line']) else 1)
 PY
+  # and the radio: made in its own thread, and heard
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLRADIO {.*}' > /tmp/radio.txt; [ -s /tmp/radio.txt ] && break; sleep 3; done
+  cat /tmp/radio.txt
+  python3 - /tmp/radio.txt <<'PY' || { echo "FAIL: the radio"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['own'] and d['pieces'] > 1 and d['ctx'] == 'running' and d['rms'] > 0.004 and d['says'].startswith('On the air: ') and d['off'] else 1)
+PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
 # the Circuit: its card on the menu, stop 1, the card after the run with a star on it
@@ -125,10 +134,10 @@ if [ "$NAME" = tutorial-medium ]; then
 import json, sys
 T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
-sys.exit(0 if d and d['card'].startswith('Stop 1 of 39') and '90 s' in d['daily'] and d['hash'] == '#stop-1' and d['view'] == 'play' and d['goals'] == 3 and d['title'] == 'Stop 1 · Harbor Plaza' and d['stars'][0] == '★' and d['kept'] >= 1 and d['next'] and not d['lost'] else 1)
+sys.exit(0 if d and d['card'].startswith('Stop 1 of 42') and '90 s' in d['daily'] and d['hash'] == '#stop-1' and d['view'] == 'play' and d['goals'] == 3 and d['title'] == 'Stop 1 · Harbor Plaza' and d['stars'][0] == '★' and d['kept'] >= 1 and d['next'] and not d['lost'] else 1)
 PY
   # and a game of S.K.A.T.E. against the first rival: theirs to set, seen skated, and the card after it
-  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLRIVAL' && break; [ "$i" = 9 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-rival.png" || true; }; sleep 6; done
+  for i in $(seq 1 45); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLRIVAL' && break; [ "$i" = 9 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-rival.png" || true; }; sleep 6; done
   timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLRIVAL {.*}' > /tmp/rival.txt; sleep 2; timeout 20 adb exec-out screencap -p > "$S/$NAME-rival-end.png" || true
   cat /tmp/rival.txt
   python3 - /tmp/rival.txt <<'PY' || { echo "FAIL: S.K.A.T.E. against a rival"; ok=0; }
@@ -136,6 +145,24 @@ import json, sys
 T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and 'Rival 1 of 10' in d['card'] and d['hash'] == '#vs-pip' and d['view'] == 'play' and d['go'] > 0 and d['cam'] > 0 and d['far'] > 2 and 'Pip' in d['bar'] and ((d['title'] == 'You beat Pip' and d['kept'] >= 1) or d['title'] == 'Pip wins') and not d['lost'] else 1)
+PY
+  # and the gap hunt: the book, one drawn in the air, and cleared
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLGAP' && break; [ "$i" = 7 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-gap.png" || true; }; sleep 5; done
+  timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGAP {.*}' > /tmp/gap.txt; cat /tmp/gap.txt
+  python3 - /tmp/gap.txt <<'PY' || { echo "FAIL: the gap hunt"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and 'named gaps to find' in d['card'] and d['n'] >= 55 and d['view'] == 'play' and d['mode'].startswith('Gap hunt') and d['marks'] == 2 and d['toast'].startswith('New gap: First Alley') and d['book'] == {'rooftops': ['alley-one']} and not d['lost'] else 1)
+PY
+  # and Overtime: a trick puts seconds on the clock, it runs out, and the card says how long it lasted
+  for i in $(seq 1 26); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLOVER' && break; [ "$i" = 5 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-over.png" || true; }; sleep 5; done
+  timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLOVER {.*}' > /tmp/over.txt; cat /tmp/over.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-over-end.png" || true
+  python3 - /tmp/over.txt <<'PY' || { echo "FAIL: Overtime"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['mode'] == 'Overtime' and d['ran'] > 0 and 1 < d['won'] < 4.1 and d['pop'].startswith('+') and d['card'] and d['title'] == 'Overtime · Rooftop Run' and d['score'] == '1:01' and d['kept'] == {'rooftops': 61} and not d['lost'] else 1)
 PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi

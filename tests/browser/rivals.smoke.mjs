@@ -23,13 +23,13 @@ async function phone(viewport) {
   await page.goto(`${origin}/?app=android`); await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); return { ctx, page, text: (s) => page.locator(s).innerText() };
 }
 const say = (page, kind, name = '') => page.evaluate(([k, n]) => window.__kickline.duel.skate(k, n), [kind, name]);
-const until = (page, f, arg) => page.waitForFunction(f, arg, { timeout: 60000, polling: 50 });
+const until = (page, f, arg) => page.waitForFunction(f, arg, { timeout: 240000, polling: 50 });      // (two games at once on a slow machine: a film of a trick took more than a minute there)
 const mine = (page, phase) => until(page, (p) => { const d = window.__kickline.duel; return d && d.mine && !d.filming && d.g.phase === p; }, phase);
 const bar = (page, re) => until(page, (r) => new RegExp(r).test(document.getElementById('skBar').innerText), re);      // (drawn with the next picture)
 const lucky = (page, v) => page.evaluate((v) => { window.__kickline.duel.rnd = () => v; }, v);      // 0: whatever they try, they land; 1: they never do
 const cut = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent), sel);
 // (a slow machine draws two pictures a second, and the game's clock is no faster than that: here it is hurried along)
-const hurry = (page) => page.evaluate(() => { setInterval(() => { const d = window.__kickline.duel; if (d) for (let i = 0; i < 5; i++) d.tick(0.05); }, 100); });
+const hurry = (page) => page.evaluate(() => { setInterval(() => { const d = window.__kickline.duel; if (d) for (let i = 0; i < 5 && !(d.mine && !d.filming && d.g.phase === 'match'); i++) d.tick(0.05); }, 100); });      // (not in your turn to match: it would be over before the test has seen it)
 const shot = async (page, n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/rivals-${n}.png` }); };
 try {
   await Promise.all([(async () => {

@@ -5,7 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN, FLIGHT, TRACK_HW, CURB, PARA_W, treeInDeck, TRUNK } from '../src/bridges.js';
+import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN, FLIGHT, TRACK_HW, TRAIN_ROOM, CURB, PARA_W, treeInDeck, TRUNK } from '../src/bridges.js';
+import { KINDS } from '../src/trains.js';
+import { BED_H, RAIL_H } from '../src/rails.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { Scene3D } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
@@ -158,6 +160,12 @@ test('piers: about every SPAN metres where the deck stands high, never on a stre
   const wide = buildBridges({ around: [way(1, { highway: 'motorway', bridge: 'yes', lanes: '4' }, [[-100, 0], [100, 0]])], local, roads: [street([[0, -150], [0, 150]])], radius: 300 });
   const wd = wide.decks.find((q) => !q.ramp);
   assert.ok(wd.caps.length >= 1 && wide.piers.length === wd.caps.length * 2, `${wide.piers.length} columns, ${wd.caps.length} caps`);
+});
+
+test('a road on a deck above a railway on its own: a train fits in between; beside one it lies as ever', () => {
+  const two = (z) => buildBridges({ around: [way(1, { railway: 'subway', bridge: 'yes', layer: '1' }, [[-290, 0], [290, 0]]), way(2, { highway: 'primary', bridge: 'yes', layer: '2' }, [[-290, z], [290, z]])], local, roads: [street([[0, -150], [0, 150]])], radius: 300 }), at = (B, id) => { const d = B.decks.find((q) => q.id === id && !q.ramp); return d.at(290); };
+  const B = two(2); near(at(B, 1).top, CLEAR(1) + DECK_T.rail, 1e-6, 'the railway'); near(at(B, 2).top - DECK_T.road - at(B, 1).top, TRAIN_ROOM, 1e-6, 'room for a train'); assert.ok(TRAIN_ROOM > BED_H + RAIL_H + Math.max(...Object.values(KINDS).map((k) => k.tall)), 'the highest of them');
+  near(at(two(60), 2).under, CLEAR(2), 1e-6, 'one further off is not raised');
 });
 
 test('a plain crossing (over a creek, nothing under it) runs level between its banks and is ridden across', () => {

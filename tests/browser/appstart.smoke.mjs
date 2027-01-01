@@ -79,16 +79,16 @@ try {
     async () => {
       const p = await phone(on('low')), { page } = p, play = () => page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 60000 }), text = (s) => page.locator(s).innerText();
       const end = async (score) => { await page.evaluate((n) => { const K = window.__kickline; K.combo.score = n; K.g.daily.t = 0.1; }, score); await page.locator('#result').waitFor({ timeout: 20000 }); };
-      assert.match(await text('#circuitCard .meta'), /^Stop 1 of 39: Harbor Plaza$/); assert.match(await text('#dailyCard .meta'), /· 90 s$/);
-      await page.locator('#circuitCard [data-stops]').tap(); assert.equal(await page.locator('#stopList [data-stop]').count(), 39); assert.equal(await page.locator('#stopList [data-stop]:disabled').count(), 38);
+      assert.match(await text('#circuitCard .meta'), /^Stop 1 of 42: Harbor Plaza$/); assert.match(await text('#dailyCard .meta'), /· 90 s$/);
+      await page.locator('#circuitCard [data-stops]').tap(); assert.equal(await page.locator('#stopList [data-stop]').count(), 42); assert.equal(await page.locator('#stopList [data-stop]:disabled').count(), 41);
       const wide = await page.evaluate(() => [...document.querySelectorAll('#stopList h3,#stopList p')].filter((e) => e.scrollWidth > e.clientWidth + 1).length); assert.equal(wide, 0, 'words cut in the list');
       await page.locator('#stopList [data-stop="1"]').tap(); await play(); assert.equal(await page.evaluate(() => location.hash), '#stop-1'); assert.equal(await text('#hMode'), 'Circuit · stop 1');
       await end(4000); assert.equal(await text('#rTitle'), 'Stop 1 · Harbor Plaza'); assert.match(await text('#rBody'), /★☆☆[^]*One more star. Stop 2 is open\./); assert.equal(await page.locator('#rCopy').isVisible(), false);
       await page.locator('#rNext').tap(); await play(); assert.equal(await page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await page.waitForTimeout(500); await end(0); assert.match(await text('#rBody'), /No stars yet/); assert.equal(await page.locator('#rNext').isVisible(), false);
-      await page.locator('#rMap').tap(); assert.match(await text('#circuitCard .meta'), /^Stop 2 of 39: Backyard Mini · 1 of 117 ★$/);
+      await page.locator('#rMap').tap(); assert.match(await text('#circuitCard .meta'), /^Stop 2 of 42: Backyard Mini · 1 of 126 ★$/);
       await page.evaluate(() => { location.hash = '#stop-30'; }); await play(); assert.equal(await text('#hMode'), 'Circuit · stop 2', 'not past the last open stop');
       await page.evaluate(() => { location.hash = ''; }); await page.reload(); await page.waitForFunction(() => !!window.__kickline, null, { timeout: 40000 }); if (await page.evaluate(() => window.__kickline.g.view) === 'play') await page.locator('#tMap').tap();
-      assert.match(await text('#circuitCard .meta'), /1 of 117 ★$/, 'kept');
+      assert.match(await text('#circuitCard .meta'), /1 of 126 ★$/, 'kept');
       await page.locator('#playDaily').tap(); await play(); assert.match(await text('#hMode'), /^Daily #\d+$/); await end(0); assert.match(await text('#rShare'), /^Kickline Offline Daily #\d+ · /); assert.equal(await page.locator('#rCopy').isVisible(), true); await p.ctx.close();
     },
     // Dec 26 2026, the real app on a busy phone: "Cannot access 'g' before initialization", every 3 seconds until the story was there

@@ -1,4 +1,4 @@
-// The Circuit: a contest at every built-in map, three laps, each lap harder than the last. A stop is one 90-second
+// The Circuit: a contest at every built-in map, three laps, each lap harder than the last, and an encore. A stop is one 90-second
 // run with three goals, and a goal reached once is a star for good. One star opens the next stop. It needs no
 // network, so there is always something to go for on a plane. The Android app's daily comes from the same maps.
 // Pure module. Every goal here has been reached by a rider on the real physics (tests/circuit.accuracy.test.js).
@@ -20,9 +20,12 @@ export const STOPS = {
   'vert-yard': ['Vert Yard', ['Indy Air', 2, 5000], ['Invert', 3, 16000], ['Air 540', 5, 42000]],
   fogline: ['Fogline Heights', ['Hill Bomb', 2, 5000], ['Impossible', 3, 15000], ['Double Heelflip', 5, 38000]],
   'titan-mega': ['Titan Mega', ['360', 2, 8000], ['Christ Air', 3, 22000], ['720', 5, 55000]],
+  lanternward: ['Lantern Ward', ['Varial Heelflip', 2, 4000], ['Manual', 3, 14000], ['Tre Flip', 5, 35000]],
 };
-const MAPS = Object.keys(STOPS);
-export const LAPS = 3, TOTAL = MAPS.length * LAPS;
+// The stops go by number in what you have saved, so the first 13 maps keep theirs for ever: a map that came later has its
+// three stops one after the other at the end (the encore).
+const MAPS = Object.keys(STOPS), ROUND = 13;
+export const LAPS = 3, LAPPED = ROUND * LAPS, TOTAL = MAPS.length * LAPS;
 
 const goals = ([trick, combo, score]) => [
   { id: 'score', type: 'score', n: score, label: `Score ${fmt(score)}` },
@@ -32,7 +35,7 @@ const goals = ([trick, combo, score]) => [
 // stop 1 .. TOTAL
 export function stopAt(n) {
   if (!(Number.isInteger(n) && n >= 1 && n <= TOTAL)) return null;
-  const spotId = MAPS[(n - 1) % MAPS.length], lap = Math.floor((n - 1) / MAPS.length) + 1;
+  const late = n - LAPPED - 1, spotId = late < 0 ? MAPS[(n - 1) % ROUND] : MAPS[ROUND + Math.floor(late / LAPS)], lap = late < 0 ? Math.floor((n - 1) / ROUND) + 1 : (late % LAPS) + 1;
   return { stop: n, lap, spotId, spotName: STOPS[spotId][0], goals: goals(STOPS[spotId][lap]) };
 }
 

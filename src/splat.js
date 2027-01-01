@@ -7,6 +7,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
 import { rain } from './erosion.js';
+import { spare } from './spare.js';
 
 export const SPLAT = { N: 256, SIZE: 1.6, BIG: 7.3, NEAR: [16, 75], DEEP: 0.022, EDGE: 0.16 };      // points; metres a tile; the larger look; seen from .. to m off; how high the relief stands (m); how sharp the change is
 export const LAYERS = ['grass', 'soil', 'gravel', 'sand'];
@@ -50,6 +51,8 @@ export function splatTexture() {
 }
 /** The tile is plain grain to begin with: a few ms of work on it, until it is done (once, for every place after) */
 export function growSplat(ms = 3) { if (!work) return false; const end = performance.now() + ms; let q; do q = work.next(); while (!q.done && performance.now() < end); if (q.done) { work = null; tex.image.data.set(q.value); tex.needsUpdate = true; } return true; }
+/** The same while nobody waits for anything (the menu, a pause between two downloads): most first places then open with their ground done */
+export function growSplatEarly(later = spare, ms = 6) { splatTexture(); const go = () => { if (growSplat(ms)) later(go); }; later(go); }
 const f = (v) => v.toFixed(4);
 /** For a shader that has NOISE2 and vWp: kSplat(share of each layer, point, how much of it to show) -> rgb: what to multiply the color by; kRelief: how high it stands there, for the light */
 export const SPLAT_GLSL = `
