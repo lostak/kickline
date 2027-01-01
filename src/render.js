@@ -42,6 +42,7 @@ import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import { Marks, markMesh } from './marks.js';
+import { underDecks, underColor } from './underdeck.js';
 import { skatedSteps, skatedMesh, spotRails } from './skated.js';
 import { PAINT, paintPark, paintGeometry, paintSheet } from './parkpaint.js';
 import { Weather, WET, puddleAt, rainMesh } from './rain.js';
@@ -2532,7 +2533,7 @@ export class Scene3D {
   buildBridges(geo) {
     const B = geo.bridges;
     if (!B || !B.decks || !B.decks.length) return;
-    const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
+    const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low'; if (geo.imagery) this.layUnder(geo);
     const ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0);
     const R = w.size + 60;
     const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [], rp = [], rn = [], rc = [];
@@ -2745,6 +2746,14 @@ export class Scene3D {
     this.wearDue = null; const { pos, uv, idx } = wearGeometry(D.items, D.y), t = new THREE.CanvasTexture(wearSheet), g = new THREE.BufferGeometry(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     const m = new THREE.Mesh(g, onWhat(new THREE.MeshBasicMaterial({ map: t }), -6)); m.name = 'wear'; m.renderOrder = 1; this.L.add(m);
+  }
+
+  // the ground under bridges, where the photo has the bridge (underdeck.js)
+  layUnder(geo) {
+    const w = this.world, T = underDecks(geo.bridges.decks, (x, z) => (geo.poly && pointInPoly(x, z, geo.poly)) || (w.water && w.water(x, z) > -0.3), w.size); if (!T.length) return;
+    const drawn = w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : null, pos = [], col = [], y = (x, z) => (w.base ? (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base(x, z)) : 0) + 0.045;
+    for (const t of T) for (const p of t) { pos.push(p.x, y(p.x, p.z), p.z); col.push(...underColor(p.x, p.z)); }
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.computeVertexNormals(); const m = new THREE.Mesh(G, this.laidMaterial(-1)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'under decks'; this.L.add(m);
   }
 
   // what is laid in one color: a path, a court. lift: how far before what lies under it
