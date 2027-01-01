@@ -10,19 +10,22 @@ import { makeFrame, pointInPoly } from '../src/geo.js';
 import { ringOf } from '../src/geodata.js';
 
 const box = (x0, z0, x1, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], near = (a, b, e, m = '') => assert.ok(Math.abs(a - b) <= e, `${m}: ${a} vs ${b}`);
-const inside = (q, p) => { const a = (q.turned ? 28 : 40) / 2, b = (q.turned ? 40 : 28) / 2; let n = 0, c = 0; for (let x = q.x - a + 0.5; x < q.x + a; x++) for (let z = q.z - b + 0.5; z < q.z + b; z++) { n++; if (pointInPoly(x, z, p)) c++; } return c / n; };
+const inside = (q, p) => { const a = q.w / 2, b = q.d / 2; let n = 0, c = 0; for (let x = q.x - a + 0.5; x < q.x + a; x++) for (let z = q.z - b + 0.5; z < q.z + b; z++) { n++; if (pointInPoly(x, z, p)) c++; } return c / n; };
 
 test('open ground at the pin: it stays there', () => {
-  assert.deepEqual(openSpot(40, 28, []), { x: 0, z: 0, turned: false, share: 0 });
-  const q = openSpot(40, 28, [box(25, -20, 60, 20), box(-80, -60, 80, -18)], [{ pts: [{ x: -90, z: 24 }, { x: 90, z: 24 }], hw: 5 }]); assert.deepEqual([q.x, q.z, q.turned], [0, 0, false]);
+  assert.deepEqual(openSpot(40, 28, []), { x: 0, z: 0, w: 40, d: 28, share: 0 });
+  const q = openSpot(40, 28, [box(25, -20, 60, 20), box(-80, -60, 80, -18)], [{ pts: [{ x: -90, z: 24 }, { x: 90, z: 24 }], hw: 5 }]); assert.deepEqual([q.x, q.z, q.w, q.d], [0, 0, 40, 28]);
 });
 test('a house over half of it: it moves just clear, the short way', () => {
-  const house = box(4, -60, 60, 60), q = openSpot(40, 28, [house]); assert.equal(inside(q, house), 0); assert.ok(q.turned ? q.x <= -10 && q.x > -16 : q.x <= -16 && q.x > -22, JSON.stringify(q)); near(q.z, 0, 2); assert.ok(q.share < 0.001);
+  const house = box(4, -60, 60, 60), q = openSpot(40, 28, [house]); assert.equal(inside(q, house), 0); assert.ok(q.x + q.w / 2 <= 4 && q.x + q.w / 2 > -2, JSON.stringify(q)); assert.ok(q.w * q.d === 1120, 'whole'); near(q.z, 0, 2); assert.ok(q.share < 0.001);
 });
 test('out of the street as well, and never farther than it may go', () => {
-  const road = { pts: [{ x: -200, z: 3 }, { x: 200, z: 3 }], hw: 6 }, q = openSpot(40, 28, [], [road]); assert.ok(Math.abs(q.z - 3) >= 14 + 6 - 1 || (q.turned && Math.abs(q.z - 3) >= 20 + 6 - 1), JSON.stringify(q)); assert.ok(Math.hypot(q.x, q.z) <= SPOT.far);
+  const road = { pts: [{ x: -200, z: 3 }, { x: 200, z: 3 }], hw: 6 }, q = openSpot(40, 28, [], [road]); assert.ok(Math.abs(q.z - 3) >= q.d / 2 + 6 - 1, JSON.stringify(q)); assert.ok(Math.hypot(q.x, q.z) <= SPOT.far);
   const all = openSpot(40, 28, [box(-300, -300, 300, 300)]); assert.ok(Math.hypot(all.x, all.z) < 3 && all.share === 1, 'nowhere to go: near the pin ' + JSON.stringify(all));
   const gap = openSpot(40, 28, [box(-300, -300, 300, -12), box(-300, 22, 300, 300), box(-300, -12, -30, 22)]); assert.equal(Math.max(...[box(-300, -300, 300, -12), box(-300, 22, 300, 300)].map((p) => inside(gap, p))), 0, 'into a gap it just fits ' + JSON.stringify(gap));
+});
+test('between two streets with no room for a whole one: a smaller one, clear of both', () => {
+  const at = (z) => ({ pts: [{ x: -200, z }, { x: 200, z }], hw: 5 }), rows = [-64, -34, 0, 30, 64].map(at), q = openSpot(40, 28, [], rows); assert.ok(q.w * q.d < 1120 && q.w * q.d > 400, JSON.stringify(q)); assert.ok(rows.every((r) => Math.abs(q.z - r.pts[0].z) >= q.d / 2 + 5 - 1), JSON.stringify(q));
 });
 
 const F = makeFrame(51.5, -0.1), geo = (p) => p.map((q) => { const g = F.toGeo(q.x, q.z); return { lat: g.lat, lon: g.lon }; }), closed = (p) => [...p, p[0]];

@@ -153,9 +153,9 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const moved = footprintReal ? null : (() => {
     const houses = [], roads = [], local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
     for (const el of around) { const t = el.tags || {}; if (t.building && t.building !== 'no') { if (`${el.type}/${el.id}` === id || t.building === 'roof' || buried(t)) continue; const p = local(el); if (p.length > 2 && !pointInPoly(0, 0, p)) houses.push(p); } else if (t.highway && !bridgeKind(t) && t.tunnel !== 'yes') { const hw = roadHalfWidth(t), p = hw ? local(el) : []; if (p.length > 1) roads.push({ pts: p, hw }); } }
-    const q = openSpot(PLAZA.w, PLAZA.d, houses, roads); return q.x || q.z || q.turned ? q : null;
+    const q = openSpot(PLAZA.w, PLAZA.d, houses, roads); return q.x || q.z || q.w !== PLAZA.w || q.d !== PLAZA.d ? q : null;
   })();
-  if (moved) { const w = (moved.turned ? PLAZA.d : PLAZA.w) / 2, d = (moved.turned ? PLAZA.w : PLAZA.d) / 2; poly = [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => ({ x: x + moved.x, z: z + moved.z })); lidar = null; }
+  if (moved) { const w = moved.w / 2, d = moved.d / 2; poly = [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => ({ x: x + moved.x, z: z + moved.z })); lidar = null; }
   const rect = inscribedRect(poly);
   const seed = hashStr(id || `${lat.toFixed(5)},${lon.toFixed(5)}`);
 
