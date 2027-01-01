@@ -2,7 +2,7 @@
 // backends that feed parkRank() (guest board on this device, Supabase board deduped to one row per skater).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parkRank } from '../src/rank.js';
+import { parkRank, weekStart, weekLeft, weekText } from '../src/rank.js';
 import { LocalBackend, CloudBackend } from '../src/net/online.js';
 
 const row = (name, value, you = false) => ({ name, value, you });
@@ -105,5 +105,57 @@ test('online board: best row per skater, capped at 10, your row marked, missing 
     const guest = await b.parkBoard('osm:55');
     assert.ok(guest.every((r) => !r.you));
     assert.equal(parkRank(guest, 1990).text, '6 off the top 10 here');   // 10th = x5 at 1,995: 1,995 − 1,990 + 1
+  } finally { if (b.bc) b.bc.close(); }
+}));
+
+// a stand-in for the scores table that really filters, sorts and cuts as the server does
+function table(all, asked) {
+  return { from: () => {
+    let rows = all.slice();
+    const q = {
+      select: () => q, eq: (k, v) => { rows = rows.filter((r) => r[k] === v); return q; },
+      gte: (k, v) => { rows = rows.filter((r) => Date.parse(r[k]) >= Date.parse(v)); return q; },
+      not: (k, op, v) => { assert.equal(op, 'in'); const no = new Set(v.slice(1, -1).split(',')); rows = rows.filter((r) => !no.has(r[k])); return q; },
+      order: (k) => { rows.sort((a, b) => b[k] - a[k]); return q; },
+      limit: (n) => { asked.push(n); return Promise.resolve({ data: rows.slice(0, n), error: null }); },
+    };
+    return q;
+  } };
+}
+test('the week starts on Monday 00:00 UTC, whatever the day', () => {
+  const mon = Date.UTC(2026, 11, 28);
+  for (let h = 0; h < 7 * 24; h++) assert.equal(weekStart(mon + h * 3600000 + 1), mon);
+  assert.equal(weekStart(mon), mon); assert.equal(weekStart(mon - 1), mon - 7 * 86400000);
+  assert.equal(new Date(weekStart(Date.UTC(2027, 0, 1, 8))).getUTCDay(), 1);
+});
+test('how long the week still has is never overstated', () => {
+  const mon = Date.UTC(2026, 11, 28), at = (left) => weekLeft(mon + 7 * 86400000 - left * 3600000);
+  assert.equal(at(72), 'A new week starts in 3 days'); assert.equal(at(47.9), 'A new week starts in 1 day'); assert.equal(at(23.5), 'A new week starts in 23 hours');
+  assert.equal(at(1.2), 'A new week starts in 1 hour'); assert.equal(at(0.5), 'A new week starts within the hour');
+});
+test('what it takes to lead this week', () => {
+  const now = Date.UTC(2027, 0, 1), end = ' A new week starts in 3 days.';
+  assert.equal(weekText([], now), 'Nobody has posted here this week: first place is free.' + end);
+  assert.equal(weekText([{ value: 12000 }], now), '12,001 takes first place.' + end); assert.equal(weekText([{ value: 9, you: true }], now), 'First place is yours so far.' + end);
+});
+test('this week beside all time: only lines since Monday, one row a skater, and a daily skater never hides the others', () => withStorage(async () => {
+  const at = (ms) => new Date(weekStart() + ms).toISOString(), row = (user_id, score, ms, park_key = 'osm:1') => ({ user_id, score, park_key, created_at: at(ms), profiles: { skater_name: user_id, board_color: '#123456' } });
+  const all = [
+    ...Array.from({ length: 150 }, (_, i) => row('daily', 50000 - i, -86400000 * 3)),       // fills two pages alone
+    row('old', 20000, -1), row('ann', 9000, 0), row('ann', 15000, -1000), row('me', 7000, 5000), row('daily', 6000, 10), row('else', 99999, 10, 'osm:2'),
+  ], asked = [], b = new CloudBackend();
+  try {
+    b.client = table(all, asked); b.user = { id: 'me' };
+    assert.deepEqual((await b.parkBoard('osm:1')).map((r) => [r.name, r.value]), [['daily', 50000], ['old', 20000], ['ann', 15000], ['me', 7000]]);
+    assert.equal(asked.length, 2, 'one more page, not one for every skater');
+    assert.deepEqual((await b.parkBoard('osm:1', { week: true })).map((r) => [r.name, r.value, r.you]), [['ann', 9000, false], ['me', 7000, true], ['daily', 6000, false]]);
+  } finally { if (b.bc) b.bc.close(); }
+}));
+test('a guest has both lists too: last week\'s line leaves the week, not the record', () => withStorage(async (store) => {
+  const b = new LocalBackend();
+  try {
+    await b.postLine('osm:1', 9000); store.set('kl-week', JSON.stringify({ from: weekStart() - 7 * 86400000, best: { 'osm:1': 9000 } }));
+    assert.deepEqual(await b.parkBoard('osm:1', { week: true }), []);
+    await b.postLine('osm:1', 4000); assert.equal((await b.parkBoard('osm:1', { week: true }))[0].value, 4000); assert.equal((await b.parkBoard('osm:1'))[0].value, 9000);
   } finally { if (b.bc) b.bc.close(); }
 }));

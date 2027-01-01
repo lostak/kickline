@@ -42,7 +42,7 @@ test('day numbers across month, year and leap boundaries', () => {
 test('pinned daily challenges for the city spots', () => {
   assert.equal(summary(dailyChallenge('2026-12-01', spots)), '1 | mini-ramp | Score 5,500 | Land a Coping Slide | Land a 4-trick combo');
   assert.equal(summary(dailyChallenge('2026-12-18', spots)), '18 | spillway | Score 8,000 | Land a Hardflip | Land a 5-trick combo');
-  assert.equal(summary(dailyChallenge('2026-12-25', spots)), '25 | mega-ramp | Score 13,000 | Land a Indy Air | Land a 4-trick combo');
+  assert.equal(summary(dailyChallenge('2026-12-25', spots)), '25 | mega-ramp | Score 13,000 | Land an Indy Air | Land a 4-trick combo');
   assert.equal(summary(dailyChallenge('2027-01-01', spots)), '32 | vert-yard | Score 7,500 | Land a Varial Kickflip | Land a 3-trick combo');
   assert.equal(summary(dailyChallenge('2027-03-14', spots)), '104 | skyway-bomb | Score 8,500 | Land a 50-50 Grind | Land a 3-trick combo');
 });
@@ -50,7 +50,7 @@ test('pinned daily challenges for the city spots', () => {
 test('pinned daily challenges for the featured-park pool the game uses', () => {
   const pool = FEATURED.map((f) => ({ ...f, target: 8000 }));   // same pool as main.js
   const a = dailyChallenge('2026-12-18', pool);
-  assert.equal(summary(a), `18 | ${a.spotId} | Score 9,500 | Land a Impossible | Land a 5-trick combo`);
+  assert.equal(summary(a), `18 | ${a.spotId} | Score 9,500 | Land an Impossible | Land a 5-trick combo`);
   assert.ok(FEATURED.some((f) => f.id === a.spotId));
   assert.deepEqual(dailyChallenge('2026-12-18', pool), a, 'same date → same course');
 });

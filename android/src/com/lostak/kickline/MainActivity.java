@@ -343,6 +343,10 @@ public class MainActivity extends Activity {
             // the battery saver, switched on as the menu does it while the big map runs on High (KLSAVE): the pixels before, with it and after, and what the phone says about its battery
             + "if(k&&k.level&&k.level.spot&&k.level.spot.id=='titan-mega'&&/[?&]q=high/.test(location.search))setTimeout(function(){var S=k.scene,pr=function(){return S.rung&&S.rung.pr},R=S.renderer.info.render,b=document.querySelector('#saver button'),o={was:pr()},f=R.frame,g0=k.g.time;b.click();o.on=pr();o.says=b.textContent;"
             + "setTimeout(function(){o.frames=R.frame-f;o.secs=Math.round((k.g.time-g0)*10)/10;o.line=document.querySelector('#saver small').textContent;o.lost=S.renderer.getContext().isContextLost();b.click();o.back=pr();o.off=b.textContent;console.log('KLSAVE '+JSON.stringify(o))},20000)},75000);"
+            // the Circuit, from its card on the menu to its first star (KLCIRCUIT): the tutorial run on Medium goes back to the menu and skates stop 1, its clock cut short
+            + "if(/[?&]q=medium/.test(location.search)&&location.hash!='#story')setTimeout(function(){var Q=function(s){return document.querySelector(s)},o={};Q('#tMap').click();setTimeout(function(){o.card=Q('#circuitCard .meta').textContent;o.daily=Q('#dailyCard .meta').textContent;Q('#circuitCard [data-stop]').click();"
+            + "setTimeout(function(){o.hash=location.hash;o.view=k.g.view;o.goals=document.querySelectorAll('#dgoals li').length;k.combo.score+=4000;k.g.daily.t=1;var i=setInterval(function(){if(Q('#result').classList.contains('hide'))return;clearInterval(i);"
+            + "o.title=Q('#rTitle').textContent;o.stars=Q('#rBody .cstar').textContent;o.next=!Q('#rNext').classList.contains('hide');o.kept=(k.prog.d.circuit[1]||[]).length;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLCIRCUIT '+JSON.stringify(o))},500)},15000)},3000)},95000);"
             + "rep();setInterval(rep,10000)})()", null), 4000);
     }
 

@@ -28,6 +28,8 @@ import { msg, dress as sayPage, blurbFor } from './controls.js';
 import { moveListHTML, keyListHTML } from './moveview.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
 import { Flight } from './over.js';
+import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
+import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
@@ -77,7 +79,7 @@ import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
-import { parkRank } from './rank.js';
+import { parkRank, weekText } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
@@ -438,7 +440,8 @@ function portalTick() {
 }
 const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
-const daily = dailyChallenge(today, DAILY_POOL);
+const daily = APP ? offlineDaily(today) : dailyChallenge(today, DAILY_POOL);      // (the app has no real parks: its daily is at one of its own maps)
+const dailyAt = () => (APP ? { name: daily.spotName, city: '' } : featured(daily.spotId));
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
 keepTaps(document);   // a tap with the other thumb while you steer, or right after a drag, still presses the button
@@ -473,19 +476,26 @@ const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
+const playDaily = () => { g.stop = 0; return APP ? openCity(daily.spotId, 'daily') : skatePlace(trip(featured(daily.spotId)), 'daily'); };
+// the Circuit (circuit.js): a stop is a daily run with goals of its own, and a goal reached there is a star for good
+const circuitNow = () => circuitStanding(prog.d.circuit);
+function playStop(n) { const S = circuitNow(), c = stopAt(Math.min(n, S.open)); if (!c) return; closeAll(); g.stop = c.stop; return openCity(c.spotId, 'daily'); }
+function showStops() { $('stopList').innerHTML = listHTML(circuitNow(), (n) => stats.best['stop-' + n]); open('stops'); }
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-stop],[data-stops]'); if (b) b.dataset.stop ? playStop(+b.dataset.stop) : showStops(); });
 function renderPanel() {
   appInfo();
   crew.renderCard();
   const st = streak(stats.daily, today);
   const prev = stats.daily[today];
-  const dp = featured(daily.spotId);
+  const dp = dailyAt();
+  $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
-    <div class="meta">${esc(dp.name)}, ${esc(dp.city)} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
+    <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
     <ul class="goals">${daily.goals.map((gl) => `<li class="${prev && prev.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('')}</ul>
     ${prev ? `<div class="meta" style="margin-top:-4px">Today's best: <b>${fmt(prev.score)}</b></div>` : ''}
     <button class="btn go" id="playDaily" style="width:100%">${prev ? 'Play again' : 'Play the daily'}</button>`;
-  $('playDaily').onclick = () => skatePlace(trip(dp), 'daily');
+  $('playDaily').onclick = playDaily;
   // featured parks, grouped by region (open the region you last used)
   const openR = store.get('openRegion', REGIONS[0]);
   $('spotList').innerHTML = REGIONS.map((r) => {
@@ -505,7 +515,9 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList);
+    const day = [$('dailyCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these two go under its card)
     $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
+    $('saver').after(...day);
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
   storyCard(); drawSaver(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
@@ -736,7 +748,9 @@ function startSpot(sp, mode) {
   combo.reset();
   g.line = { next: 0, t: 0, running: false, done: !sp.gates.length, off: false };
   g.sessionT = 0; g.check = null; g.live = null;
-  g.daily = mode === 'daily' ? { done: {}, t: SESSION_SECONDS, over: false } : null;
+  if (mode !== 'daily') g.stop = 0;
+  const stop = g.stop ? stopAt(g.stop) : null, got = stop ? prog.d.circuit[stop.stop] || [] : [];
+  g.daily = mode === 'daily' ? { ch: stop || daily, stop, had: got.length, done: Object.fromEntries(got.map((id) => [id, true])), t: SESSION_SECONDS, over: false } : null;
   g.recap = { t0: performance.now(), xp: prog.xp, stars: prog.stat('stars'), name: sp.name || level.name };
   g.park = null;
   if (mode === 'free') {
@@ -747,7 +761,7 @@ function startSpot(sp, mode) {
   }
   scene.setGates(sp.id, mode === 'free' ? 0 : 999);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? `Daily #${daily.number}` : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
   $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
@@ -760,7 +774,7 @@ function startSpot(sp, mode) {
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
-  setHash(mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
+  setHash(stop ? 'stop-' + stop.stop : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
   if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
@@ -778,9 +792,9 @@ function renderGoals(show = true) {
   if (show) goalCard.show(performance.now());
   // a place with something built on it has one more line: the score to beat there
   const t = maker && maker.count && !maker.hidden() ? beatText(maker.target(), fmt) : null, li = t ? `<li class="${t.ok ? 'ok' : ''}" id="spotBeat"><span title="${esc(t.text)}">${esc(t.text)}</span></li>` : '';
-  $('hMini').innerHTML = (g.daily ? goalLine({ kind: 'daily', done: Object.keys(g.daily.done).length, total: daily.goals.length })
+  $('hMini').innerHTML = (g.daily ? goalLine({ kind: 'daily', done: Object.keys(g.daily.done).length, total: g.daily.ch.goals.length })
     : g.park ? goalLine({ kind: 'stars', done: Object.keys(g.park.done).length, total: 3 }) : '').replace(/★+/, '<i>$&</i>') + (t && t.short ? ` ${esc(t.short)}` : '');
-  if (g.daily) { $('dgoals').innerHTML = daily.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
+  if (g.daily) { $('dgoals').innerHTML = g.daily.ch.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
   if (!g.park) return;
   const n = Object.keys(g.park.done).length;
   $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('') + li;
@@ -797,24 +811,43 @@ function parkGoal(ev) {
   }
 }
 
+// a goal of the run you are on (the daily, or a stop of the Circuit, where it is a star of yours from then on)
+function runGoal(ev) {
+  const d = g.daily; if (!d || d.over) return;
+  const won = checkGoals(d.ch, d.done, ev, combo.score); if (!won.length) return;
+  if (d.stop) { for (const id of won) prog.circuit(d.stop.stop, id); saveProgress(); syncProgress(); }
+  renderGoals(); toast(d.stop ? `Circuit star ${'★'.repeat(Object.keys(d.done).length)}` : 'Goal done', 'good'); sound.goal();
+}
+
 function endDaily() {
   const d = g.daily; if (!d || d.over) return;
+  banked(combo.bank()); runGoal(null);
   d.over = true;
-  combo.bank();
-  checkGoals(daily, d.done, null, combo.score);
+  if (d.stop) return endStop(d);
   const prev = stats.daily[today];
   if (!prev && Object.keys(d.done).length) prog.add('dailies');
   stats.daily[today] = { score: Math.max(combo.score, prev ? prev.score : 0), done: { ...(prev ? prev.done : {}), ...d.done } };
   store.set('stats', stats);
   const st = streak(stats.daily, today);
-  const dp = featured(daily.spotId);
+  const dp = dailyAt();
+  $('rNext').textContent = 'The Circuit'; $('rNext').classList.remove('hide'); $('rNext').dataset.stop = circuitNow().next || 1; $('rShare').classList.remove('hide'); $('rCopy').classList.remove('hide');
   $('rTitle').textContent = `Daily #${daily.number} · ${dp.name}`;
   $('rScore').textContent = fmt(combo.score);
-  $('rBody').innerHTML = `<ul class="goals">${daily.goals.map((gl) => `<li class="${d.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('')}</ul>
+  $('rBody').innerHTML = `${goalsHTML(daily.goals, d.done)}
     <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>`;
-  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
+  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st, app: APP }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
   open('result');
   portalBreak();
+}
+function endStop(d) {
+  const n = d.stop.stop, key = 'stop-' + n, best = stats.best[key] || 0, S = circuitNow(), has = S.at(n), next = n + 1 <= S.open && stopAt(n + 1) ? n + 1 : 0;
+  if (combo.score > best) { stats.best[key] = combo.score; store.set('stats', stats); }
+  $('rTitle').textContent = `Stop ${n} · ${d.stop.spotName}`; $('rScore').textContent = fmt(combo.score);
+  $('rBody').innerHTML = `<div class="cbig">${starRow(has)}</div>${goalsHTML(d.ch.goals, d.done)}<p style="color:var(--dim);margin:0 0 10px">${resultText({ had: d.had, has, next })}${best > combo.score ? ` Your best here stays ${fmt(best)}.` : ''}</p>`;
+  $('rShare').classList.add('hide'); $('rCopy').classList.add('hide');
+  const b = $('rNext'); b.classList.toggle('hide', !next); b.textContent = 'Next stop'; b.dataset.stop = next;
+  if (has === 3 && d.had < 3) cg.happytime();
+  open('result'); portalBreak();
 }
 
 // ---------------- street spots (pocketspots.js): find them, make them yours ----------------
@@ -907,7 +940,7 @@ function addTrick(t, opts) {
   if (!(opts && opts.ground)) { crew.skate('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
   learned(prog.learn(t.name));
-  if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'trick', name: t.name, spin: t.spin }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
+  runGoal({ kind: 'trick', name: t.name, spin: t.spin });
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
   return added;
@@ -931,7 +964,7 @@ function banked(res) {
   const f = $('feed');
   f.insertAdjacentHTML('afterbegin', `<div><b>+${fmt(res.value)}</b> ${esc(res.label)}${res.mult > 1 ? ` ×${res.mult}` : ''}</div>`);
   while (f.children.length > 4) f.lastChild.remove();
-  if (g.daily && !g.daily.over && checkGoals(daily, g.daily.done, { kind: 'bank', count: res.count }, combo.score).length) { renderGoals(); toast('Goal done', 'good'); sound.goal(); }
+  runGoal({ kind: 'bank', count: res.count });
   parkGoal({ kind: 'bank', count: res.count });
   noteLine(res); river.bank(res.value); maker.landed(res.value); liner.bank(res);
   if (tour) owned(tour.bank(res));
@@ -1646,14 +1679,22 @@ async function openBoard() {
   open('board');
   if (lineQ.due(lineUser()).length) { lineT = 0; await flushLines(); }
   if (!pk) { $('boardBody').innerHTML = '<p>Skate a park to see its board.</p>'; return; }
-  let rows = [];
-  try { rows = await crew.b.parkBoard(pk); } catch (e) { $('boardBody').innerHTML = `${liner.html()}<p>The board could not load. Try again in a moment.</p>`; return lines(); }
-  const signed = crew.b && crew.b.signedIn;
   if (APP) { $('boardBody').innerHTML = liner.html(); return lines(); }
-  $('boardBody').innerHTML = `${liner.html()}<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : crew.b && crew.b.kind === 'online' ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'} ${crew.b && crew.b.kind === 'online' ? waitingText(lineQ.waiting(lineUser()), signed) : ''}</p>
-    ${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.you ? 'you' : ''}"><b>${i + 1}</b><i style="background:${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#ffffff'}"></i>${esc(r.name)}<span>${fmt(r.value)}</span></li>`).join('')}</ol>` : '<p>No lines yet. Bank a combo of 1,000 or more and it goes up here.</p>'}`;
-  lines();
+  const turn = ++boardTurn; let all, wk;      // (a slow answer for the last park never lands on this one's sheet)
+  try { [all, wk] = await Promise.all([crew.b.parkBoard(pk), crew.b.parkBoard(pk, { week: true })]); } catch (e) { if (turn !== boardTurn) return; $('boardBody').innerHTML = `${liner.html()}<p>The board could not load. Try again in a moment.</p>`; return lines(); }
+  if (turn !== boardTurn) return;
+  const signed = crew.b && crew.b.signedIn, cloud = crew.b && crew.b.kind === 'online';
+  const show = (week) => {
+    const rows = week ? wk : all;
+    $('boardBody').innerHTML = `${liner.html()}<div class="seg" role="group" aria-label="Which lines"><button type="button" data-wk="1" aria-pressed="${week}" class="${week ? 'on' : ''}">This week</button><button type="button" data-wk="0" aria-pressed="${!week}" class="${week ? '' : 'on'}">All time</button></div>
+    ${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.you ? 'you' : ''}"><b>${i + 1}</b><i style="background:${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#ffffff'}"></i>${esc(r.name)}<span>${fmt(r.value)}</span></li>`).join('')}</ol>` : week && all.length ? '' : '<p>No lines yet. Bank a combo of 1,000 or more and it goes up here.</p>'}
+    ${week && cloud && all.length ? `<p>${esc(weekText(rows))}</p>` : ''}<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : cloud ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'} ${cloud ? waitingText(lineQ.waiting(lineUser()), signed) : ''}</p>`;
+    $('boardBody').querySelectorAll('[data-wk]').forEach((b) => { b.onclick = () => { boardWeek = b.dataset.wk === '1'; show(boardWeek); }; }); lines();
+  };
+  // (this week's first, unless nobody has skated here this week; the list you picked stays picked)
+  show(boardWeek ?? wk.length > 0);
 }
+let boardTurn = 0, boardWeek = null;
 $('tBoard').onclick = openBoard;
 
 function progTick(dt) {
@@ -1966,7 +2007,8 @@ function skateKey(key, lat, lon, name, after) {
 function fromHash(e) {
   const h = (e && e.newURL ? new URL(e.newURL).hash : location.hash).slice(1);
   if (!h) return;
-  if (h === 'daily') return skatePlace(trip(featured(daily.spotId)), 'daily');
+  if (h === 'daily') return playDaily();
+  if (/^stop-\d{1,2}$/.test(h)) return playStop(+h.slice(5));
   const sk = parseSkaterHash('#' + h);
   if (sk) { crew.ready.then(() => openProfile(sk)); return; }
   const pc = parsePartyHash(h);
@@ -2119,7 +2161,7 @@ function frame(now) {
       g.sessionT += dt;
       if (g.daily && !g.daily.over) {
         g.daily.t -= dt;
-        if (checkGoals(daily, g.daily.done, null, combo.score).length) { renderGoals(); toast('Goal done', 'good'); }
+        runGoal(null);
         if (g.daily.t <= 0) endDaily();
       }
       sound.roll(!held && !s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);

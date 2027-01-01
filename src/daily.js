@@ -28,7 +28,9 @@ export function rng(seed) {
 // Goals any park can give you (every generated park has a ledge or rail and room to flip).
 const GENERIC_GOALS = ['Kickflip', 'Heelflip', 'Hardflip', 'Tre Flip', 'Varial Kickflip', 'Pop Shove-it', 'Manual', 'Grind', 'Slide', '180 Kickflip', 'Impossible', 'Melon Grab'];
 
-const LABELS = { Grind: 'Land any grind', Slide: 'Land any slide', 'Hill Bomb': 'Bomb a hill' }, trickLabel = (t) => LABELS[t] || `Land a ${t}`;
+const LABELS = { Grind: 'Land any grind', Slide: 'Land any slide', Grab: 'Land any grab', 'Hill Bomb': 'Bomb a hill' };
+const GRABBED = /\b(indy|melon|stalefish|method|japan|christ air)\b/;
+export const trickLabel = (t) => LABELS[t] || `Land ${/^[AEIO]/.test(t) ? 'an' : 'a'} ${t}`;
 const TRICK_GOALS = {
   'harbor-plaza': ['Kickflip', 'Heelflip', 'Boardslide', '5-0 Grind', '180 Kickflip', '50-50 Grind', 'Smith Grind'],
   'moon-bowl': ['Coping 50-50', 'Air 180', 'Indy Air', 'Coping Slide'],
@@ -98,13 +100,14 @@ export function trickMatches(landed, goal, spin) {
   if (/^\d/.test(g)) return a.includes(' ' + g + ' ') || a.startsWith(' ' + g + ' ');
   if (g === 'grind') return /grind|50-50|5-0/.test(a);
   if (g === 'slide') return /slide/.test(a);
+  if (g === 'grab') return GRABBED.test(a);
   return a.includes(' ' + g + ' ') || a.includes(' ' + g);
 }
 
 export function shareText(ch, result) {
   const marks = ch.goals.map((g) => (result.done[g.id] ? '■' : '□')).join('');
   const lines = [
-    `Kickline Daily #${ch.number} · ${ch.spotName}`,
+    `Kickline ${result.app ? 'Offline ' : ''}Daily #${ch.number} · ${ch.spotName}`,
     `${fmt(result.score)} pts ${marks}`,
   ];
   if (result.bestCombo) lines.push(`Best combo: ${result.bestCombo.label} (${fmt(result.bestCombo.value)})`);

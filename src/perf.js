@@ -14,6 +14,7 @@ export const FIT = {
   START: { desk: 3.7e6, touch: 1.2e6 },   // pixels a device we know nothing about starts with
   AGAIN: 35,                   // s until a device at a crawl is asked again whether less sharpness helps; twice as long after each no
   CRAWL: 250,                  // ms: frames longer than this, one after the other, are no longer hitches
+  STALL: 1000,                 // ms: while pictures take longer than this the full one never comes back
   FLOOR: 330,                  // never fewer lines than this
   DAYS: 14,                    // how long the device remembers where it settled
 };
@@ -82,7 +83,9 @@ export class Fit {
       }
       // At the end of the list and no faster than at the top: it isn't the drawing. The screen is held at
       // 30 (a phone saving power) or the processor is the slow one; a poorer picture helps with neither.
-      if (this.from != null && this.slowT > 2.5) {
+      // Never while a picture takes over a second, though: nobody sees the blur at that pace, and Android closes an app whose
+      // graphics keep it waiting too long (Jan 1 2027, the emulator: "stuck fence", back at four times the pixels).
+      if (this.from != null && this.slowT > 2.5 && this.ema <= FIT.STALL) {
         const to = this.from; this.from = null;
         if (this.ema > this.fromMs * 0.92) {
           // (at a crawl the verdict may be about a town still being built, not about the drawing: asked again sooner, then ever later. Such

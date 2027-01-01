@@ -65,6 +65,13 @@ try {
   await board();
   assert.deepEqual((await page.evaluate(() => window.__sent)).sort(), [['city:harbor-plaza', 5200], ['osm:9', 1800]], 'each went up once');
   assert.deepEqual(await owed(), []);
+  // two lists: this week's opens first when there is one, the one you tap stays
+  await page.evaluate(() => { window.__kickline.closeAll(); window.__kickline.crew.b.parkBoard = async (pk, { week } = {}) => (week ? [{ name: 'Ann', value: 9000, color: '#ff0000' }] : [{ name: 'Old', value: 20000, color: '#00ff00' }, { name: 'Ann', value: 15000, color: '#ff0000' }]); });
+  const list = () => page.evaluate(() => [[...document.querySelectorAll('#boardBody li')].map((l) => l.textContent), document.querySelector('#boardBody .seg .on').textContent]);
+  let T = await board(); assert.deepEqual(await list(), [['1Ann9,000'], 'This week']); assert.match(T, /9,001 takes first place\. A new week starts (in|within)/);
+  await page.evaluate(() => document.querySelector('#boardBody [data-wk="0"]').click()); assert.deepEqual(await list(), [['1Old20,000', '2Ann15,000'], 'All time']);
+  T = await board(); assert.deepEqual((await list())[1], 'All time', 'your pick stays'); assert.doesNotMatch(T, /takes first place/);
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 412, height: 915 }); await page.click('#boardBody [data-wk="1"]'); await page.screenshot({ path: process.env.SHOTS + '/board.png' }); }
   assert.deepEqual(errors, []);
   console.log('lines smoke: ok');
 } finally { await browser.close(); srv.close(); }
