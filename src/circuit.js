@@ -24,10 +24,11 @@ export const STOPS = {
 };
 // The stops go by number in what you have saved, so the first 13 maps keep theirs for ever: a map that came later has its
 // three stops one after the other at the end (the encore).
-const MAPS = Object.keys(STOPS), ROUND = 13;
+export const MAPS = Object.keys(STOPS);
+const ROUND = 13;
 export const LAPS = 3, LAPPED = ROUND * LAPS, TOTAL = MAPS.length * LAPS;
 
-const goals = ([trick, combo, score]) => [
+export const goalsOf = ([trick, combo, score]) => [
   { id: 'score', type: 'score', n: score, label: `Score ${fmt(score)}` },
   { id: 'trick', type: 'trick', name: trick, label: trickLabel(trick) },
   { id: 'combo', type: 'combo', n: combo, label: `Land a ${combo}-trick combo` },
@@ -36,7 +37,7 @@ const goals = ([trick, combo, score]) => [
 export function stopAt(n) {
   if (!(Number.isInteger(n) && n >= 1 && n <= TOTAL)) return null;
   const late = n - LAPPED - 1, spotId = late < 0 ? MAPS[(n - 1) % ROUND] : MAPS[ROUND + Math.floor(late / LAPS)], lap = late < 0 ? Math.floor((n - 1) / ROUND) + 1 : (late % LAPS) + 1;
-  return { stop: n, lap, spotId, spotName: STOPS[spotId][0], goals: goals(STOPS[spotId][lap]) };
+  return { stop: n, lap, spotId, spotName: STOPS[spotId][0], goals: goalsOf(STOPS[spotId][lap]) };
 }
 
 // have: what is saved with the rest of your progress (progress.js): { 7: ['score', 'trick'] }. next: the stop to skate now: the first one without a star, or once every stop has
@@ -54,9 +55,10 @@ export function offlineDaily(key) {
   const n = dayNumber(key), L = MAPS.length, round = Math.floor((n - 1) / L), order = deal(round);
   // (never the same map two days running where one round ends and the next begins)
   if (order[0] === deal(round - 1)[L - 1]) [order[0], order[1]] = [order[1], order[0]];
-  const spotId = order[n - 1 - round * L], [name, ...laps] = STOPS[spotId], r = rng(n * 2654435761), lap = laps[Math.floor(r() * LAPS)];
-  return { key, number: n, spotId, spotName: name, goals: goals([lap[0], 3 + Math.floor(r() * 3), Math.round(laps[1][2] * (0.7 + r() * 0.8) / 500) * 500]) };
+  return { key, number: n, spotId: order[n - 1 - round * L], ...dayGoals(order[n - 1 - round * L], rng(n * 2654435761)) };
 }
+/** A day's goals on a built-in map: { spotName, goals } */
+export function dayGoals(spotId, r) { const [name, ...laps] = STOPS[spotId], lap = laps[Math.floor(r() * LAPS)]; return { spotName: name, goals: goalsOf([lap[0], 3 + Math.floor(r() * 3), Math.round(laps[1][2] * (0.7 + r() * 0.8) / 500) * 500]) }; }
 function deal(round) {
   const r = rng((round + 1000) * 40503), a = [...MAPS];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }

@@ -31,6 +31,7 @@ import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, d
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
 import { lightFor, pickLight } from './maplight.js';
+import { everyDaily } from './everyday.js';
 import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
 import { tourCard, passHTML, tourSays } from './tourui.js';
 import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
@@ -457,8 +458,8 @@ function portalTick() {
 }
 const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
-const daily = APP ? offlineDaily(today) : dailyChallenge(today, DAILY_POOL);      // (the app has no real parks: its daily is at one of its own maps)
-const dailyAt = () => (APP ? { name: daily.spotName, city: '' } : featured(daily.spotId));
+const daily = everyDaily(today) || (APP ? offlineDaily(today) : dailyChallenge(today, DAILY_POOL));      // (the same for everybody: everyday.js)
+const dailyAt = () => featured(daily.spotId) || { name: daily.spotName, city: '' };
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
 keepTaps(document);   // a tap with the other thumb while you steer, or right after a drag, still presses the button
@@ -493,7 +494,7 @@ const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
-const playDaily = () => { g.stop = 0; return APP ? openCity(daily.spotId, 'daily') : skatePlace(trip(featured(daily.spotId)), 'daily'); };
+const playDaily = () => { g.stop = 0; return !featured(daily.spotId) ? openCity(daily.spotId, 'daily') : skatePlace(trip(featured(daily.spotId)), 'daily'); };
 // the Circuit (circuit.js): a stop is a daily run with goals of its own, and a goal reached there is a star for good
 const circuitNow = () => circuitStanding(prog.d.circuit);
 function playStop(n) { const S = circuitNow(), c = stopAt(Math.min(n, S.open)); if (!c) return; closeAll(); g.stop = c.stop; return openCity(c.spotId, 'daily'); }
@@ -966,7 +967,7 @@ function endDaily() {
   $('rScore').textContent = fmt(combo.score);
   $('rBody').innerHTML = `${goalsHTML(daily.goals, d.done)}
     <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>`;
-  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st, app: APP }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
+  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st, app: APP && !daily.shared }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
   open('result');
   portalBreak();
 }
