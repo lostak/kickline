@@ -838,6 +838,18 @@ const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}
 // A palm's crown, and the plainer one for those further off (inview.js)
 export const PALM_POINTS = 24;
 export function palmCrown() { const g = palmGeometry(); g.userData.far = palmGeometry(true); g.userData.points = PALM_POINTS; return g; }
+// The puffs of a crown: how far apart they are (to the unit of vLeaf); kPuffAt: which way out from the middle of the nearest one this is, and how far
+export const PUFFS = 0.95;
+const PUFF_GLSL = `
+vec4 kPuffAt(vec3 p) {
+  vec3 i0 = floor(p - 0.5), best = vec3(0.0); float d = 9.0;
+  for (int i = 0; i < 8; i++) {
+    vec3 c = i0 + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2)), h = fract(c * vec3(0.1031, 0.1030, 0.0973)); h += dot(h, h.yxz + 33.33); h = fract((h.xxy + h.yxx) * h.zyx);
+    vec3 r = p - c - 0.5 - (h - 0.5) * 0.62; float e = dot(r, r); if (e < d) { d = e; best = r; }
+  }
+  return vec4(best, sqrt(d));
+}
+`;
 export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
   // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
   const mat = new THREE.MeshLambertMaterial({ color, side });
@@ -878,11 +890,11 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
         #endif
         vRim = dot(normalize(normalMatrix * kSkin), normalize(-mvPosition.xyz));`);
     sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying vec3 vCrown;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
-      .replace('#include <common>', '#include <common>\nuniform float uSkyK; uniform vec2 uNear;\n' + NOISE3 + SKIN_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uSkyK; uniform vec2 uNear;\n' + NOISE3 + SKIN_GLSL + PUFF_GLSL)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
-        float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5);
+        float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5), kPuffN = vec3(0.0);
         ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy);
         if (vFol.z > 0.5) {       // (none right in front of the camera, and a spray seen on its edge is let go, or it stands there as a green line)
           vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 1.3 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
@@ -896,18 +908,21 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
           kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
           diffuseColor.rgb = mix(kC, vec3(0.075, 0.05, 0.032), kT.b);
         }` : ''} else {
-        float kLeaf = kN3(vLeaf); kClump.xz = vec2(kLeaf);
-        if (kFine > 0.0) { kClump.y = kN3(vLeaf * 2.9 + 13.0); kLeaf = mix(kLeaf, kLeaf * 0.55 + kClump.y * 0.45, kFine); }
+        // a crown is puffs of leaves the size of an arm's reach, each round and lit from its own side, with the dark between them
+        float kLeaf = 0.5, kFar = 1.0 - smoothstep(170.0, 330.0, kDist); if (kFine > 0.0) { kClump.y = kN3(vLeaf * 4.3 + 13.0); kLeaf = mix(0.5, kClump.y, kFine); } kClump.x = kLeaf;
         float kNear = 1.0 - smoothstep(35.0, 70.0, kDist);      // single leaf clusters
-        if (kNear > 0.0) { vec2 kOne = kSkinAt(vCrown, vLeaf, kLeaf); kClump.z = mix(kLeaf, kOne.x, kNear); kClump.x = mix(kClump.x, kOne.y, kNear); kLeaf = mix(kLeaf, kLeaf * 0.5 + kOne.x * 0.5, kNear); }
-        // the outline is leaves too: toward the rim, where you look along the crown, there are gaps between them
-        if (vRim < 0.55 && kFine > 0.0 && vRim < kFine * ${near ? 'min(1.0, 2.0 - 2.0 * vGrow) * ' : ''}0.6 * (0.92 - mix(kClump.y, kClump.z, 0.55))) discard;
+        if (kNear > 0.0) { vec2 kOne = kSkinAt(vCrown, vLeaf, kLeaf); kClump.z = mix(kLeaf, kOne.x, kNear); kClump.x = mix(kClump.x, kOne.y, kNear); kLeaf = mix(kLeaf, kLeaf * 0.45 + kOne.x * 0.55, kNear); }
+        vec4 kP = vec4(0.0, 0.0, 0.0, 0.6); if (kFar > 0.0) kP = kPuffAt(vLeaf * ${PUFFS.toFixed(2)} + 0.9 * (kLeaf - 0.5) * vec3(0.7, 0.5, -0.7)); float kDeep = smoothstep(0.25, 0.95, kP.w + 0.5 * (0.5 - kLeaf)) * kFar; kPuffN = kP.xyz * kFar * (1.0 - 0.5 * kDeep);
+        // the outline is puffs too, and leaves: toward the rim, where you look along the crown, you see through between them
+        float kThin = (0.1 + 0.55 * kDeep * kDeep + 0.34 * (1.0 - kLeaf) * kFine) * kFar${near ? ' * min(1.0, 2.0 - 2.0 * vGrow)' : ''}; if (vRim < kThin) discard;
+        kLeaf = clamp(kLeaf * 0.7 + 0.5 * (0.72 - kDeep), 0.0, 1.0);
         float kGap = smoothstep(0.26, 0.68, kLeaf);
         diffuseColor.rgb *= (0.4 + 0.96 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vCrown.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
-        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));
+        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.5 * kFine * (kClump - 0.5));
+        if (vFol.z == 0.0) normal = normalize(normal + 1.1 * (viewMatrix * vec4(kPuffN, 0.0)).xyz);
         if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep (not right before your eyes: the noise comes in steps there)
           vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kR1 = cross(kY, normal), kR2 = cross(normal, kX); float kDet = dot(kX, kR1);
           normal = normalize(max(abs(kDet), 1e-12) * normal - ${(near ? BARK.deep / 2 : BARK.deep).toFixed(4)} * kRidge * smoothstep(0.4, 1.4, kDist) * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
