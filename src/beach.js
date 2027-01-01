@@ -2,15 +2,13 @@
 // boards stuck in the sand, a sand castle, and every so often a lifeguard's tower. Where the sand is comes from the map's tiles, where the sea is from
 // the water field (water.js). On a warm dry day it is full, in spring and autumn half so, in winter and after dark only the towers stand there.
 // Things are items as on the streets (dressing.js): dressview.js draws them, hangout.js seats people on the chairs. Pure: no DOM, no three (tests/beach.accuracy.test.js).
+import { seaside } from './clothes.js';
 export const BEACH = { reach: 240, cell: 7.2, dry: 5, full: 45, thin: 0.16, far: 130, most: 130, edge: 2.2, tower: { gap: 150, from: 14, to: 42, most: 5 }, warm: [15, 25], hours: [9, 19] };      // m: from the middle of the park; a camp to a square of this size; from the water at least; as many as there is room for up to here, and this share of them beyond; none beyond; at most; kept to the sand's edge; the towers: apart, from the water; °C: nobody, everybody; o'clock
 const dice = (i, j, k = 0) => { let h = Math.imul((i | 0) + 4099, 374761393) ^ Math.imul((j | 0) + 911, 668265263) ^ Math.imul(k + 17, 2246822519); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; h = Math.imul(h, 2654435761); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
 const inside = (x, z, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const ease = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** How warm an ordinary day is there by the sea, °C: by the latitude, warmest some weeks after the longest day */
-export function seaside(lat, date) {
-  const day = (Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - Date.UTC(date.getUTCFullYear(), 0, 1)) / 864e5, a = Math.abs(lat), summer = Math.cos(((day - (lat < 0 ? 31 : 213)) / 365.25) * Math.PI * 2), swing = Math.max(0, Math.min(10, (a - 8) * 0.27)); return 31 - Math.max(0, a - 15) * 0.42 + swing * summer;
-}
+export { seaside };
 /** How full the beach is, 0..1. temp: °C if the weather is known, or as it usually is; hour: the sun's own (12: it stands highest), or null by day; rain 0..1 */
 export function crowd({ lat = 34, date = new Date(), temp = null, hour = null, rain = 0, dark = false } = {}) {
   const t = Number.isFinite(temp) ? temp : seaside(lat, date), by = hour === null ? 1 : ease(BEACH.hours[0] - 1, BEACH.hours[0] + 1.5, hour) * (1 - ease(BEACH.hours[1] - 1.5, BEACH.hours[1], hour)); return dark || rain > 0.15 ? 0 : ease(BEACH.warm[0], BEACH.warm[1], t) * by;

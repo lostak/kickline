@@ -74,6 +74,7 @@ import { GATE, TRAM, gateAt, stopsOf } from './trainlines.js';
 import { HORN, RailEar } from './railsound.js';
 import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, pushOff, stillNear, softly, loudness } from './drive.js';
 import { HEIGHTS } from './hills.js';
+import { seaside } from './clothes.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
 import { packed } from './packlist.js';
@@ -1331,6 +1332,8 @@ function tickWeather(dt) {
   }
   const tale = story && story.on ? story.weather(how) : null, w = tale || wanted({ how, at: sky.at, live: sky.live, city: !real });
   if (tale && how === 'snow') Object.assign(w, { lie: 1, snow: w.rain ? 0 : 0.6 });
+  // how warm it is, for what people have on (clothes.js): as the weather says, or as it usually is there; no weather in particular in a made-up town
+  scene.airTemp = how === 'snow' ? -3 : !real ? null : how === 'live' && sky.live && Number.isFinite(sky.live.temp) ? sky.live.temp : seaside(L.lat, new Date());
   // (what it was like before you came shouldn't take long to show)
   scene.stepWeather(sky.at < 14 && sky.live ? dt * 5 : dt, w, fresh || !!(tale && tale.now)); sound.rain(scene.weather.rain);
 }

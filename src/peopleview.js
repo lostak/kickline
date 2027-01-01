@@ -11,15 +11,16 @@ import { THIGH, SHIN, ANKLE, HIP, SHOULDER, ELBOW, WRIST, NECK } from './body.js
 import { FIT } from './cyclists.js';
 import { BEHIND, SEAT } from './scooters.js';
 import { MATTER, matter } from './matter.js';
+import { dressed } from './clothes.js';
 
 // slots: whose colour a vertex takes; parts: what it hangs from
-const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8, HELMET = 9;
+const SKIN = 0, TOP = 1, LEGS = 2, HAIR = 3, SHOE = 4, INK = 5, SLEEVE = 6, CAP = 7, BAG = 8, HELMET = 9, HEM = 10, SCARF = 11, WOOL = 12;
 const BODY = 0, THIGH_L = 1, THIGH_R = 2, SHIN_L = 3, SHIN_R = 4, ARM_L = 5, ARM_R = 6, FORE_L = 7, FORE_R = 8;
 export { ELBOW };
 export const SIT = { hip: 1.52, up: 0.085 };      // somebody who sits: how far forward the thighs go; m from the seat up to the hip
 export const seatDrop = (scale) => (SIT.up - HIP) * scale;      // from the seat to where the feet would be if they stood in the same place
 // what somebody has, as one number for the shader: a haircut (0 short, 1 long, 2 tied back) and yes or no to the rest
-export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0) + (l.helmet ? 512 : 0);      // (64: an umbrella, 128: sits, 256: rides a bike, 1024: that is a scooter, 2048: behind on it)
+export const kindOf = (l) => (l.cut || 0) + (l.sleeves ? 4 : 0) + (l.cap ? 8 : 0) + (l.bag ? 16 : 0) + (l.white ? 32 : 0) + (l.helmet ? 512 : 0) + (l.on || 0);      // (64: an umbrella, 128: sits, 256: rides a bike, 1024: that is a scooter, 2048: behind on it; from 4096 up: clothes.js)
 
 export const personGeometry = (low = false, far = false) => (low ? plainPerson() : shapedPerson(far));
 // far: the same body for somebody further away than CLEAR, with half the faces and nothing too small to see from there
@@ -59,6 +60,11 @@ function shapedPerson(far = false) {
   add(head(loft([[0.041, 0.07, 0.085, 0.13], [0.048, 0.07, 0.085, 0.13]], 10).rotateZ(-0.05)), CAP, BODY);
   add(head(loft([[0.03, 0.134, 0.118, -0.004], [0.036, 0.146, 0.128, -0.004], [0.08, 0.148, 0.128, -0.006], [0.125, 0.128, 0.108, -0.012], [0.16, 0.09, 0.074, -0.018], [0.176, 0.04, 0.034, -0.02]], 10, { high: 0.179 }).rotateZ(0.05)), HELMET, BODY);
   add(loft([[1.0, 0.11, 0.05, 0, -0.16], [1.03, 0.135, 0.075, 0, -0.165], [1.2, 0.138, 0.078, 0, -0.165], [1.36, 0.12, 0.06, 0, -0.15], [1.41, 0.07, 0.035, 0, -0.13]], 10), BAG, BODY);
+  // for the cold (clothes.js): a coat's skirt, a scarf with one end down the front, a wool hat with its brim turned up
+  add(loft([[0.69, 0.187, 0.158], [0.71, 0.188, 0.158], [0.8, 0.186, 0.148], [0.91, 0.18, 0.134]], 10), HEM, BODY);
+  add(loft([[1.452, 0.082, 0.08, 0, 0.004], [1.47, 0.1, 0.1, 0, 0.008], [1.505, 0.1, 0.1, 0, 0.01], [1.528, 0.08, 0.08, 0, 0.01]], 8), SCARF, BODY);
+  add(loft([[1.2, 0.03, 0.012, 0.045, 0.142], [1.42, 0.03, 0.016, 0.042, 0.122], [1.475, 0.024, 0.016, 0.036, 0.094]], 5), SCARF, BODY);
+  add(head(loft([[0.018, 0.13, 0.116, -0.004], [0.024, 0.141, 0.126, -0.004], [0.064, 0.139, 0.124, -0.006], [0.11, 0.122, 0.108, -0.01], [0.15, 0.08, 0.07, -0.014], [0.168, 0.034, 0.03, -0.016]], 10, { high: 0.172 }).rotateZ(0.1)), WOOL, BODY);
   const g = new THREE.BufferGeometry(); g.setIndex(idx);
   for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aTag', tag, 2], ['aAlt', alt, 3], ['aAlt2', alt2, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
   return g;
@@ -102,6 +108,9 @@ varying vec3 vWear; varying float vBare;
 #define aSlot aTag.x
 #define aPart aTag.y
 bool has(float bit) { return mod(floor(aWalk.w / bit), 2.0) > 0.5; }
+bool gloved() { return aPart > 4.5 && has(8192.0); }
+bool shins() { return aPart > 2.5 && aPart < 4.5 && has(4096.0); }
+vec3 wool() { float k = mod(floor(aWalk.w / 65536.0), 8.0); return k > 6.5 ? vec3(0.03) : k > 5.5 ? vec3(0.5, 0.47, 0.42) : pow(0.48 + 0.17 * cos(6.28318 * (k / 6.0 + vec3(0.0, 0.33, 0.67))), vec3(2.0)); }
 vec2 spin(vec2 q, float a) { float c = cos(a), s = sin(a); return vec2(q.x * c + q.y * s, q.y * c - q.x * s); }   // (y, z), a > 0 swings the bottom forward
 // two joints that put the end of a limb at t = (y, z) of where it hangs: how far each swings forward (cyclists.js reach)
 vec2 bend(vec2 t, float a, float b, float knee) {
@@ -153,11 +162,15 @@ void limbs(inout vec3 q, inout vec3 m) {
 const SHAPED = `
 void shaped(inout vec3 q) {
   if (aSlot > 2.5 && aSlot < 3.5) { float cut = mod(aWalk.w, 4.0); q = cut < 0.5 ? q : cut < 1.5 ? aAlt : aAlt2; }
-  if ((aSlot > 6.5 && aSlot < 7.5 && !has(8.0)) || (aSlot > 7.5 && aSlot < 8.5 && !has(16.0)) || (aSlot > 8.5 && !has(512.0))) q = vec3(0.0, 1.3, 0.0);
+  if ((aSlot > 6.5 && aSlot < 7.5 && !has(8.0)) || (aSlot > 7.5 && aSlot < 8.5 && !has(16.0)) || (aSlot > 8.5 && aSlot < 9.5 && !has(512.0))
+    || (aSlot > 9.5 && aSlot < 10.5 && (!has(8192.0) || has(128.0) || has(256.0))) || (aSlot > 10.5 && aSlot < 11.5 && !has(16384.0)) || (aSlot > 11.5 && !has(32768.0))) q = vec3(0.0, 1.3, 0.0);      // (who sits has the coat's skirt under them)
+  else if (aSlot > 9.5 && aSlot < 10.5) q.z += sign(q.z) * aWalk.y * 0.32 * (0.91 - q.y);      // (and gives way to the legs)
+  else if (has(8192.0) && ((aSlot > 0.5 && aSlot < 1.5) || (aSlot > 5.5 && aSlot < 6.5))) q += normal * 0.014;      // (a coat is thick)
 }
 vec3 worn() {
-  if (aSlot < 0.5) return aSkin; if (aSlot < 1.5) return aTop; if (aSlot < 2.5) return aLegs; if (aSlot < 3.5) return aHair;
+  if (aSlot < 0.5) return gloved() ? vec3(0.03) : aSkin; if (aSlot < 1.5) return aTop; if (aSlot < 2.5) return shins() ? aSkin : aLegs; if (aSlot < 3.5) return aHair;
   if (aSlot < 4.5) return has(32.0) ? vec3(0.72) : vec3(0.05); if (aSlot < 5.5) return vec3(0.02);
+  if (aSlot > 10.5) return wool(); if (aSlot > 9.5) return aTop;
   if (aSlot > 8.5) return has(32.0) ? vec3(0.62) : aTop * 0.5 + 0.02;
   if (aSlot < 6.5) return has(4.0) ? aTop : aSkin; return aSlot < 7.5 ? aLegs * 1.25 + 0.02 : mix(aLegs, aTop, 0.3);
 }
@@ -183,7 +196,7 @@ export class PeopleView {
     const mat = matter('cloth', { color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + (low ? '\n#define PLAIN' : '') + HEAD + (low ? '' : 'attribute vec3 aAlt, aAlt2;' + SHAPED))
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vBare = aSlot < 0.5 ? 1.0 : 0.0; vWear = ' + (low ? 'aSlot < 0.5 ? aSkin : aSlot < 1.5 ? aTop : aSlot < 2.5 ? aLegs : aSlot < 3.5 ? aHair : vec3(0.05);' : 'worn();'))
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); vec3 walked = vec3(position); ' + (low ? '' : 'shaped(walked); ') + 'limbs(walked, objectNormal);\n  vBare = (aSlot < 0.5 && !gloved()) || (aSlot > 1.5 && aSlot < 2.5 && shins()) ? 1.0 : 0.0; vWear = ' + (low ? 'aSlot < 0.5 ? (gloved() ? aTop : aSkin) : aSlot < 1.5 ? aTop : aSlot < 2.5 ? (shins() ? aSkin : aLegs) : aSlot < 3.5 ? (has(32768.0) ? wool() : aHair) : vec3(0.05);' : 'worn();'))
         .replace('#include <begin_vertex>', 'vec3 transformed = walked;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; varying float vBare;').replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vWear;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vBare > 0.5) roughnessFactor = ' + MATTER.skin[0].toFixed(2) + ';')
         .replace('#include <lights_fragment_begin>', afterSun(skin('vBare')));
@@ -200,7 +213,7 @@ export class PeopleView {
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), max);
     this.shade.frustumCulled = false; this.shade.renderOrder = 4; this.shade.count = 0;
     const all = [this.mesh, this.shade]; if (this.far) all.push(this.far.mesh); for (const m of all) m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.root.add(...all); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.eye = new THREE.Vector3(); this.feet = [];
+    this.root.add(...all); this.m = new THREE.Matrix4(); this.c = new THREE.Color(); this.eye = new THREE.Vector3(); this.feet = []; this.wears = new WeakMap();
   }
   // from: where it is seen from. Somebody far off gets the ground under their feet looked up every HOP metres, not every frame
   update(folk, height, from = null, rain = 0) {
@@ -208,12 +221,17 @@ export class PeopleView {
   }
   /** Before each frame: only who is in the picture is drawn (a body is two thousand triangles), and not behind a house. A little more than that: the rest of a step, a hat, a long shadow's start */
   cull(camera, houses = null) { this.seen = true; if (this.folk) { VIEW.multiplyMatrices(camera.projectionMatrix, OUT.copy(camera.matrixWorld).invert()); this.lay(EDGES.setFromProjectionMatrix(VIEW), houses, this.eye.setFromMatrixPosition(camera.matrixWorld)); } }
+  /** What they have on, for so many °C (clothes.js). Nobody changes while you look at them: those near you in the picture wait until they are out of it */
+  on(w, seen) {
+    const t = this.temp === undefined ? null : this.temp, was = this.wears.get(w); if (was && was.look === w.look && (was.t === t || seen)) return was.c;
+    const c = dressed(w.look, t); this.wears.set(w, { look: w.look, t, c }); return c;
+  }
   lay(edges = null, houses = null, eye = null) {
     const { m, c, folk, far } = this, sets = far ? [this, far] : [this]; let up = 0, all = 0; for (const o of sets) { o.n = 0; o.dressed = false; }
     for (let k = 0; k < this.feet.length; k++) {
       const w = folk[k], s = w.scale * (w.rides ? w.grow : 1), y = this.feet[k].y, bob = w.rides ? 0 : 0.022 * w.amp * Math.cos(w.phase * 2);     // (tallest with the legs together)
-      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND) || (houses && houses.hides(w.x - 0.8, y + 2.6, w.z - 0.8, w.x + 0.8, w.z + 0.8))) continue; }
-      const o = far && eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 > CLEAR * CLEAR ? far : this, i = o.n++;
+      if (edges) { ROUND.center.set(w.x, y + 1, w.z); if (!edges.intersectsSphere(ROUND) || (houses && houses.hides(w.x - 0.8, y + 2.6, w.z - 0.8, w.x + 0.8, w.z + 0.8))) { this.on(w, false); continue; } }
+      const on = this.on(w, !!edges && !!eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 < FAR * FAR), o = far && eye && (w.x - eye.x) ** 2 + (w.z - eye.z) ** 2 > CLEAR * CLEAR ? far : this, i = o.n++;
       m.set(w.dz * s, 0, w.dx * s, w.x, 0, s, 0, y + bob - 0.02 * w.amp, -w.dx * s, 0, w.dz * s, w.z, 0, 0, 0, 1);
       // (on a bike: as the bike stands, on a hill too)
       if (w.rides) { const u = w.rise, h = Math.sqrt(1 - u * u); m.set(w.dz * s, -w.dx * u * s, w.dx * h * s, w.x, 0, h * s, u * s, y, -w.dx * s, -w.dz * u * s, w.dz * h * s, w.z, 0, 0, 0, 1); if (w.tilt) tipped(m, w.tilt); }
@@ -221,8 +239,8 @@ export class PeopleView {
       const own = this.wet && !w.sit && !w.play && !w.rides && w.look.brolly < BROLLY.share; if (own) { this.brolly.setMatrixAt(up, m); this.brolly.setColorAt(up++, c.setStyle(CLOTHS[w.look.brolly])); }
       if (w.rides) m.set(w.dz * 0.6 * s, 0, w.dx * w.grow * 1.9, w.x, 0, 1, w.rise * 1.9, y + 0.025, -w.dx * 0.6 * s, 0, w.dz * w.grow * 1.9, w.z, 0, 0, 0, 1);
       else m.set(0.75, 0, 0, w.x, 0, 1, 0, (w.sit ? w.foot : y) + 0.02, 0, 0, 0.75, w.z, 0, 0, 0, 1); if (!w.behind) this.shade.setMatrixAt(all++, m);
-      o.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(w.look) + (own ? 64 : 0) + (w.sit ? 128 : 0) + (w.rides ? 256 : 0) + (w.moped ? 1024 : 0) + (w.behind ? 2048 : 0));
-      if (o.who[i] !== w) { o.who[i] = w; o.dressed = true; for (const q in o.wear) { c.setStyle(w.look[q]); o.wear[q].setXYZ(i, c.r, c.g, c.b); } }
+      o.walk.setXYZW(i, w.phase, w.amp, w.alarm, kindOf(on) + (own ? 64 : 0) + (w.sit ? 128 : 0) + (w.rides ? 256 : 0) + (w.moped ? 1024 : 0) + (w.behind ? 2048 : 0));
+      if (o.who[i] !== on) { o.who[i] = on; o.dressed = true; for (const q in o.wear) { c.setStyle(on[q]); o.wear[q].setXYZ(i, c.r, c.g, c.b); } }
     }
     for (const { mesh, walk, wear, n, dressed } of sets) { mesh.count = n; mesh.visible = n > 0; if (n) mesh.instanceMatrix.needsUpdate = walk.needsUpdate = true; if (dressed) for (const q in wear) wear[q].needsUpdate = true; }
     this.shade.count = all; this.shade.visible = all > 0; if (all) this.shade.instanceMatrix.needsUpdate = true;
