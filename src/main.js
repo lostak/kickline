@@ -677,13 +677,12 @@ async function skatePlace(p, mode) {
     crew.arrived({ key: level.key, name: level.spot.name || level.name, lat: level.lat, lon: level.lon, id: p.id, osm: p.osm, featuredId: fid || undefined, city: p.city, improvised: p.improvised }, mode);
     sw.check(6000);                                  // look for a game update once the park is up
     // started on the quick photo, or the photo-read trees were left for after the first frame: they
-    // (and the sharp photo, if this was the quick one) come in when they land
+    // come in when they land, after the sharp photo if this was the quick one
     if (lv.later) {
       const mine = level, quickCanvas = lv.imagery.canvas;
+      if (lv.sharpP) lv.sharpP.then((photo) => { if (!photo || level !== mine || ctrl.signal.aborted) return; mine.geo.imagery = photo; scene.sharpen(quickCanvas, photo.canvas); });
       lv.later.then((L) => {
         if (!L || level !== mine || ctrl.signal.aborted) return;
-        mine.geo.imagery = L.imagery;
-        if (L.imagery.canvas !== quickCanvas) scene.sharpen(quickCanvas, L.imagery.canvas);
         scene.addTrees(L.trees);
         mine.geo.trees = (mine.geo.trees || []).concat(L.trees);
       });

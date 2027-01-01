@@ -88,10 +88,10 @@ test('loadPlace starts on the quick photo while the sharp tiles are still coming
     let go; const gate = new Promise((r) => { go = r; }), pending = Symbol('pending');
     const lv3 = await loadPlace({ id: 'way/9191', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19, treesAfter: gate }); assert.equal(lv3.imagery.quick, true);
     assert.equal(await Promise.race([lv3.later, sleep(1200).then(() => pending)]), pending, 'nothing from the sharp photo before the first frame'); go();
-    const L3 = await lv3.later; assert.ok(L3 && L3.imagery.zoom === 19 && Array.isArray(L3.trees));
+    const P3 = await lv3.sharpP; assert.ok(P3 && P3.zoom === 19 && !P3.quick, 'the sharp photo comes by itself'); const L3 = await lv3.later; assert.equal(L3.imagery, P3); assert.ok(L3 && L3.imagery.zoom === 19 && Array.isArray(L3.trees));
     // quick: false keeps the old behaviour (wait for the sharp photo)
     const lv2 = await loadPlace({ id: 'way/9191', name: 'x', lat: LAT, lon: LON }, { radius: 200, imageryZoom: 19, quick: false });
-    assert.equal(lv2.imagery.quick, undefined); assert.equal(lv2.later, null);
+    assert.equal(lv2.imagery.quick, undefined); assert.equal(lv2.later, null); assert.equal(lv2.sharpP, null, 'nothing to swap');
   } finally { globalThis.fetch = real; dom.done(); }
 });
 

@@ -568,9 +568,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // while the park is being built would have its trees read before you can skate after all
   const deferTrees = sharp && treesAfter;
   const trees = sharp && !deferTrees ? mapped.concat(canopyTrees({ ...lvl, dressing }, imagery, radius)) : imagery ? mapped : lvl.trees;
+  // (the sharp photo on its own, as soon as it is here: on a slow phone the trees take seconds to read out of it, and the ground was a blur till then)
+  const sharpP = imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(([full]) => full || null).catch(() => null) : null;
   const later = deferTrees ? Promise.resolve(treesAfter).then(async () => ({ imagery, trees: await canopyTreesSoon({ ...lvl, dressing }, imagery, radius) })).catch(() => null)
-    : imagery && imagery.quick ? Promise.all([imageryP, treesAfter]).then(async ([full]) => (full ? { imagery: full, trees: await canopyTreesSoon({ ...lvl, dressing }, full, radius) } : null)).catch(() => null) : null;
-  return { ...lvl, trees, signs, dressing, imagery, later, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
+    : sharpP ? sharpP.then(async (full) => (full ? { imagery: full, trees: await canopyTreesSoon({ ...lvl, dressing }, full, radius) } : null)).catch(() => null) : null;
+  return { ...lvl, trees, signs, dressing, imagery, later, sharpP, surround, surroundP, osmId: parkId, name: parkName, lat: lvl.frame.lat0, lon: lvl.frame.lon0, source: found.park ? 'osm' : 'point', partial: !!around.partial, baked: baked ? baked.baked : null };
 }
 
 // Sea, rivers, lakes and pools around the level (water.js), kept off the park, buildings and streets.
