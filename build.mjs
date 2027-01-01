@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { bare } from './scripts/bare.mjs';
+import { pack } from './scripts/pack.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 export const SDK_TAG = '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>';
@@ -33,17 +34,16 @@ export const UNREAD = /^(?:source|addr(?!:housenumber)|contact|website|phone|ema
 /** A baked park without them (src/baked.js: [kind, id, tags, points]). The park itself keeps all it says: its features are read from its own words */
 export function slimPlace(d) { return { ...d, around: d.around.map((e) => e.map((q) => (q && typeof q === 'object' && !Array.isArray(q) && !q.sport && !q.leisure ? Object.fromEntries(Object.entries(q).filter(([k]) => !UNREAD.test(k))) : q))) }; }
 
-// The portal build: the same ES modules GitHub Pages serves (relative paths throughout), the vendored
-// libraries the game uses (three, supabase, fonts, the globe's MapLibre), and the featured parks'
+// The portal build: the modules GitHub Pages serves, packed (scripts/pack.mjs; relative paths throughout), the vendored
+// libraries the game uses (three is packed with them; supabase, fonts, the globe's MapLibre), and the featured parks'
 // baked map data (data/places) plus their baked photos (data/imagery) when there are any. No service
 // worker, no world park index (the globe shows the featured parks only). CrazyGames: <= 250 MB, <= 1,500 files, relative paths.
 export function buildPortal(out = join(ROOT, 'dist-portal'), { portal = 'crazygames', root = ROOT } = {}) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'index.html'), portalHtml(readFileSync(join(root, 'index.html'), 'utf8'), portal));
-  cpSync(join(root, 'src'), join(out, 'src'), { recursive: true }); for (const f of listFiles(join(out, 'src'))) if (f.path.endsWith('.js')) { const p = join(out, 'src', f.path); writeFileSync(p, bare(readFileSync(p, 'utf8'))); }
+  pack(out, { root, page: (html) => portalHtml(html, portal) });      // the code in some 30 files, and the page that asks for them
   mkdirSync(join(out, 'vendor'), { recursive: true });
-  for (const f of ['three.module.min.js', 'supabase.js', 'supabase.LICENSE', 'fonts', 'maplibre-gl.js', 'maplibre-gl.css', 'maplibre-LICENSE.txt']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
+  for (const f of ['supabase.js', 'supabase.LICENSE', 'fonts', 'maplibre-gl.js', 'maplibre-gl.css', 'maplibre-LICENSE.txt']) cpSync(join(root, 'vendor', f), join(out, 'vendor', f), { recursive: true });
   for (const d of ['places', 'imagery', 'skylines']) if (existsSync(join(root, 'data', d))) cpSync(join(root, 'data', d), join(out, 'data', d), { recursive: true });
   for (const f of existsSync(join(out, 'data/places')) ? listFiles(join(out, 'data/places')) : []) { const p = join(out, 'data/places', f.path); writeFileSync(p, JSON.stringify(slimPlace(JSON.parse(readFileSync(p, 'utf8'))))); }
   mkdirSync(join(out, 'data'), { recursive: true });

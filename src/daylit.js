@@ -8,6 +8,11 @@ const f = (v) => v.toFixed(4), up = ([a, b]) => [1 / (b - a), -a / (b - a)], dow
 export const RAMPS = [up(DAYLIT.cool), down(DAYLIT.court), up(DAYLIT.green), down(DAYLIT.light)];
 const sat = (v) => Math.min(1, Math.max(0, v));
 
+// Seen from above grass is half shade: between the blades it is dark. Standing on it you see the blades. So a dark lawn of the picture, olive
+// and dull beside our trees, gets lighter and greener; light grass, paths and everything that is not green stays. (green: over red and blue, against its light)
+export const LUSH = { green: [0.03, 0.2], light: [0.08, 0.17], gain: 1.5, tint: [0.86, 1.23, 0.34], much: 0.9 };
+export function lush(r, g, b) { const L = LUSH, l = 0.3 * r + 0.59 * g + 0.11 * b, k = sat(((g - Math.max(r, b)) / (l + 0.004) - L.green[0]) / (L.green[1] - L.green[0])) * sat((L.light[1] - l) / (L.light[1] - L.light[0])) * L.much; return [r, g, b].map((v, i) => v + (l * L.gain * L.tint[i] - v) * k); }
+
 /** The color of the ground by day, of a color in the picture (linear light) */
 export function daylit(r, g, b) {
   const D = DAYLIT, l = 0.3 * r + 0.59 * g + 0.11 * b, cool = (b - r) / (l + 0.004);
@@ -16,6 +21,7 @@ export function daylit(r, g, b) {
 }
 const V = (i) => `vec4(${RAMPS.map((r) => f(r[i])).join(', ')})`;
 export const DAYLIT_GLSL = `
+vec3 kLush(vec3 c) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return mix(c, l * ${f(LUSH.gain)} * vec3(${LUSH.tint.map(f).join(', ')}), ${f(LUSH.much)} * clamp(((c.g - max(c.r, c.b)) / (l + 0.004) - ${f(LUSH.green[0])}) * ${f(1 / (LUSH.green[1] - LUSH.green[0]))}, 0.0, 1.0) * clamp((${f(LUSH.light[1])} - l) * ${f(1 / (LUSH.light[1] - LUSH.light[0]))}, 0.0, 1.0)); }
 vec3 kDaylit(vec3 c) {
   float l = dot(c, vec3(0.3, 0.59, 0.11)), cool = (c.b - c.r) / (l + 0.004);
   vec4 k = clamp(vec4(cool, cool, c.g / ((c.r + c.b) * 0.5 + 0.002), l) * ${V(0)} + ${V(1)}, 0.0, 1.0);

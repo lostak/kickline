@@ -8,9 +8,11 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 BT="$SDK/build-tools/35.0.0"; JAR="$SDK/platforms/android-35/android.jar"
 W=android/build/work; rm -rf "$W"; mkdir -p "$W/assets/www" "$W/gen" "$W/classes" "$W/res" "$OUT"
 
-# the game itself (same files GitHub Pages serves), minus the real-world map data the offline app never loads
-cp index.html "$W/assets/www/"
-cp -r src vendor "$W/assets/www/"
+# the game itself (the code GitHub Pages serves), minus the real-world map data the offline app never loads
+# packed: 30 files at the start instead of 300 (scripts/pack.mjs; three.js is in them)
+[ -d node_modules/esbuild ] || npm install --no-save --no-audit --no-fund
+node scripts/pack.mjs "$W/assets/www"
+cp -r vendor "$W/assets/www/" && rm "$W/assets/www/vendor/three.module.min.js"
 mkdir -p "$W/assets/www/data" && echo '[]' > "$W/assets/www/data/parks.json" && echo '[]' > "$W/assets/www/data/cities.json"
 echo "{\"versionCode\":$VC,\"versionName\":\"$VN\",\"commit\":\"$(git rev-parse --short HEAD 2>/dev/null || echo dev)\"}" > "$W/assets/www/app-version.json"
 

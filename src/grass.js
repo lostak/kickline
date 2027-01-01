@@ -145,7 +145,7 @@ ${NOISE2}
     float wide = ${GRASS.WIDE} * min(${GRASS.MAX_WIDE.toFixed(1)}, inversesqrt(max(stand, 0.02))) * (up < 0.1 ? 1.0 : 0.8) * step(0.0001, grow);
     transformed = vec3(gp.x + c * side * wide + lean.x * tall * up * up, gh - 0.012 + tall * up * (1.0 - 0.18 * dot(lean, lean) * up), gp.y + s * side * wide + lean.y * tall * up * up);
     #ifdef G_PHOTO
-      vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; gc = kSummer(kDaylit(gc), 1.0); float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl));
+      vec3 gc = textureLod(uPhoto, uPhotoA + vec2(dot(uPhotoB.xy, gp), dot(uPhotoB.zw, gp)), 2.0).rgb; gc = kSummer(kDaylit(gc), 1.0); float gl = dot(gc, vec3(0.3, 0.59, 0.11)); gc = kLush(mix(vec3(0.078, 0.094, 0.05) + gc * 0.5, gc, smoothstep(0.012, 0.085, gl)));
     #else
       vec3 gc = mix(vec3(0.115, 0.215, 0.050), vec3(0.165, 0.265, 0.070), 0.55 * gn + 0.45 * big);
     #endif

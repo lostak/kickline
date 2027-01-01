@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { route, isTextField, submitFor } from '../src/keys.js';
+import { takenBy } from './takenkeys.mjs';
+import { KEY_ROWS, MESSAGES, msg, inputParts } from '../src/controls.js';
+import { moveBook } from '../src/tricks.js';
+import { STEPS } from '../src/tutorial.js';
 
 const input = (type = 'text', extra = {}) => ({ tagName: 'INPUT', type, ...extra });
 const body = { tagName: 'BODY' };
@@ -73,4 +78,34 @@ test('submitFor submits the form, else clicks the button beside the field', () =
   // a read-only field (the invite link) does not press Copy on Enter
   assert.equal(submitFor({ parentElement: box, readOnly: true }), false);
   assert.equal(clicked, 1);
+});
+
+// Bradley, Jan 1 2027: "for any hotkeys moving forward - in any app - lets make sure they are actually usable and not overridden."
+test('no key the game names is one Windows or the browser takes, and every one of them does something', () => {
+  const src = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), html = src('index.html'), named = new Map();
+  const put = (k, where) => { if (!named.has(k)) named.set(k, where); };
+  const caps = (t, where) => { for (const p of inputParts(t)) if (p.cap) for (const k of p.text.split('+')) put(k, where); };
+  const words = (t, where) => {
+    for (const m of String(t).matchAll(/<kbd>([^<]+)<\/kbd>/g)) put(m[1], where);
+    for (const m of String(t).replace(/<[^>]+>/g, '').matchAll(/\b(?:[Pp]ress|[Hh]old|[Ll]et go of|[Tt]ap|then|,|or) (Shift|Ctrl|Alt|Tab|Space|Esc|Enter|F\d+|[B-HJ-Z])\b|\b(Shift|Ctrl|Alt|Tab|Space|F\d+|[B-HJ-Z]) (?:to|for|puts|picks|turns?|undoes|copies)\b/g)) put(m[1] || m[2], where);
+  };
+  for (const [k, v] of KEY_ROWS) { caps(k, 'controls list'); words(v, 'controls list'); if (/Shift|Ctrl|Alt|Tab/.test(v)) put(/Shift|Ctrl|Alt|Tab/.exec(v)[0], `controls list: ${k}`); }
+  for (const id of MESSAGES) { const t = msg(id, {}, 'deck'); words(t, id); const sys = /\b(Shift|Ctrl|Alt|Tab|Caps Lock|F\d+)\b/.exec(t); if (sys) put(sys[0], id); }
+  for (const r of moveBook()) { caps(r.input, r.name); caps(r.group.replace(/^[^(]*/, ''), r.group); }
+  for (const st of STEPS) words(st.key, `tutorial ${st.id}`);
+  for (const m of html.matchAll(/<kbd>([^<]+)<\/kbd>/g)) put(m[1], 'index.html');
+  for (const m of html.matchAll(/title="[^"]* \((\w+)\)"/g)) if (/^([A-Z]|Space|Shift|Esc|Ctrl|Alt|Tab|F\d+)$/.test(m[1])) put(m[1], 'index.html title');
+  assert.ok(named.size >= 24 && ['F', 'W', 'Space', 'J', 'U', 'X', 'Z'].every((k) => named.has(k)), `the names were found: ${[...named.keys()].join(' ')}`);
+  const code = ['src/main.js', 'src/make.js', 'src/studio.js', 'src/keys.js'].map(src).join('\n');
+  for (const [k, where] of named) {
+    assert.equal(takenBy(k), null, `${k} (${where}) is taken by ${takenBy(k)}`);
+    const c = { Space: 'Space', Esc: 'Escape', Enter: 'Enter' }[k] || `Key${k}`;
+    assert.match(code, new RegExp(`\\b${c}\\b`), `${k} (${where}) is listened to`);
+  }
+  for (const k of ['Shift', 'Ctrl', 'Alt', 'Tab', 'F5', 'F12', 'Ctrl+W', 'Ctrl+Shift+N', 'Alt + F4', '/', 'Caps Lock']) assert.ok(takenBy(k), k);
+  for (const k of ['F', 'W', 'Space', 'Esc', 'Q', '1']) assert.equal(takenBy(k), null, k);
+  // the slide (one a press) and running have a key of their own besides Shift, in the park and in the locker
+  assert.match(src('src/main.js'), /inp\.slide = has\('KeyF', 'ShiftLeft', 'ShiftRight'\)/); assert.match(src('src/garage.js'), /k\.has\('KeyF'\) \|\| k\.has\('ShiftLeft'\)/);
+  // F is the browser's only with Ctrl; building leaves F1 to F12 to the browser
+  assert.equal(route(ev('KeyF'), { view: 'play' }).act, 'game'); assert.equal(route(ev('KeyF', { ctrl: true }), { view: 'play' }).act, 'text');
 });

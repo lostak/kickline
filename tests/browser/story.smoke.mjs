@@ -129,7 +129,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
       }
     };
     await play();
-    for (let guard = 0; mine(S.log.next()) && guard < 12; guard++) { const m = S.log.next(); if (!S.run) { S.armed = false; S.meet(m.giver); await wait(30); await talk(); } await play(); log.push(m.id); await calm(); }
+    for (let guard = 0; mine(S.log.next()) && guard < 12; guard++) { const m = S.log.next(); if (!S.run) { for (let i = 0; i < 20 && !S.run && !S.log.has(m.id); i++) { S.armed = false; S.meet(m.giver); await wait(30); await talk(); if (!S.run) await wait(150 * i); } } await play(); log.push(m.id); await calm(); }
     return { done: Object.keys(S.log.d.done).filter((id) => C.missions.some((m) => m.id === id)), cine: !!S.cine, all: C.missions.map((m) => m.id) };
   }, ch);
   const ending = async (n0) => { for (let i = 0; i < 3; i++) { await until(p, (n) => { const S = __kickline.story; return !S.cine || (!S.fading && S.cine.i >= n && S.cine.t > 0.6); }, i); await shot(n0 + (i + 1)); await p.evaluate(() => document.getElementById('stCine').click()); } };

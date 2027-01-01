@@ -16,10 +16,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: The bundler (tests/pack.test.js packs the game with it)
+        run: npm install --no-save --no-audit --no-fund
       - name: Unit, accuracy and smoke tests
         run: npm test
       - name: Bundle builds (every import in src/main.js resolves)
-        run: npm install --no-save --no-audit --no-fund && npm run build
+        run: npm run build
   # every page test of `npm run test:browser`, on six machines at once (tests/ci.test.js: none is left out): on GitHub's slowest one a group of ten ran out of its time
   browser:
     runs-on: ubuntu-latest
@@ -32,7 +34,7 @@ jobs:
           - traffic street phone regrind tricks teleport
           - build behind corners highwater lights river birds trains boats beach radio
           - story globe studio
-          - party mesh lobby lines gaps overtime
+          - party mesh lobby lines gaps overtime locals
           - portal clip appstart rivals regain hilltown ward
     env:
       TZ: UTC

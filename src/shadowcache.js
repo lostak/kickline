@@ -192,7 +192,7 @@ export class ShadowCache {
     _vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_vp);
     level.traverseVisible((o) => {
       if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints) || !o.geometry || (o.frustumCulled && !_fr.intersectsObject(o))) return;
-      list.push({ o, mat: this.depthFor(o.material), n: ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position?.count || 0) / 3) * (o.isInstancedMesh ? o.count : 1) });
+      list.push({ o, mat: o.customDepthMaterial || this.depthFor(o.material), n: ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position?.count || 0) / 3) * (o.isInstancedMesh ? o.count : 1) });
     });
     const slices = [];
     for (const mat of new Set(list.map((e) => e.mat))) {

@@ -11,7 +11,7 @@ import { STEPS } from '../src/tutorial.js';
 import { offPhone, literals } from './devicewords.mjs';
 
 // a keyboard key named in prose: a lone capital key letter, Space/Shift/Esc, or "press X" / "(X)"
-const KEYISH = /(^|[^A-Za-z+])(W\+A|W\+D|S\+A|S\+D|Space|Shift|Esc|Ctrl|[WASDJLIKEVMRBGTCPZHNY])(?=$|[^A-Za-z])|<kbd>/;
+const KEYISH = /(^|[^A-Za-z+])(W\+A|W\+D|S\+A|S\+D|Space|Shift|Esc|Ctrl|[WASDFJLIKEVMRBGTCPZHNYXU])(?=$|[^A-Za-z])|<kbd>/;
 const keyFree = (t, where) => {
   // allowed capitals that are words, not keys: the button names themselves are spelled out in caps
   const stripped = String(t).replace(/\b(OLLIE|FLIP|SHOVE|SPECIAL|GRAB|SLIDE|WALK|RIDE|RUN|HOP)\b/g, '').replace(/\b[AI](?= [a-z0-9])/g, '');

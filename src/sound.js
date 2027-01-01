@@ -181,6 +181,7 @@ export class Sound {
   splash() { this.burst(700, 'lowpass', 0.5, 0.8); this.burst(2600, 'bandpass', 0.45, 0.28, 0.04); this.burst(5200, 'highpass', 0.7, 0.1, 0.1); }
   bank() { this.tone(660, 0.12, 0.12); setTimeout(() => this.tone(990, 0.16, 0.1), 70); }
   flutter(k = 1) { for (let i = 0; i < 9; i++) this.burst(900 + 90 * (i % 3), 'bandpass', 0.05, k * 0.3 * (1 - i / 11), i * 0.052 + 0.012 * (i % 2)); }     // a flock goes up
+  tails(n = 1, k = 1) { for (let p = 0; p < n; p++) for (let i = 0; i < 4; i++) { const at = 0.1 + p * 0.09 + i * (0.16 + p * 0.013), v = k * (0.5 - i * 0.07); this.burst(1500 - p * 180, 'bandpass', 0.035, v, at); this.burst(330 + p * 40, 'lowpass', 0.07, v * 1.1, at); } }     // skaters banging their boards on the ground: that one was good
   slap() { this.burst(1500, 'bandpass', 0.06, 0.9); this.burst(3400, 'highpass', 0.035, 0.5); }       // a high five
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }
   count(last) { this.tone(last ? 880 : 520, last ? 0.35 : 0.08, 0.09, 'square'); }      // the last seconds of a clock

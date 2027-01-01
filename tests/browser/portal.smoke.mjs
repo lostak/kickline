@@ -154,7 +154,7 @@ try {
   const t0 = await page.evaluate(() => window.__kickline.g.time);
   await page.waitForFunction((t) => window.__kickline.g.time > t + 0.2, t0, { timeout: 20000 });
   // invite links come from the portal
-  const link = await page.evaluate(async () => (await import('./src/portal.js')).linkFor('fdr'));
+  const link = await page.evaluate(async () => window.__kickline.linkFor('fdr'));
   assert.equal(link, 'https://www.crazygames.com/game/kickline?kl=fdr');
 
   // leave after a long session: gameplay stops, then a midgame ad, game muted meanwhile; then the save goes up

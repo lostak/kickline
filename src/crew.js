@@ -739,7 +739,7 @@ export class Crew {
     }
     // (a rider coasting through a gap in their updates is kept on top of the ground)
     this.lastWorld = world;
-    if (this.session && this.scene && this.scene.updateGhosts) { const L = this.liveGhosts(world); for (const o of L) o.s.five = this.five ? this.five(o.id) : null; this.scene.updateGhosts(this.extra ? [...L, this.extra] : L, dt, world); }
+    if (this.session && this.scene && this.scene.updateGhosts) { const L = this.liveGhosts(world); for (const o of L) o.s.five = this.five ? this.five(o.id) : null; this.scene.updateGhosts(this.extra || this.also ? [...L, ...(this.extra ? [this.extra] : []), ...(this.also || [])] : L, dt, world); }
   }
   combo(text, pts) { if (this.session) this.session.combo(text, pts); }
   // a trick landed: said out loud only with somebody close enough to have landed one too (net/doubles.js)

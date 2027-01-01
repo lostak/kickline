@@ -104,6 +104,17 @@ sys.exit(0 if d and not d['was'] and d['held'] and d['now'] and not d['lost'] an
 PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
+# the locals at that town's park: two on Low, their runs filmed on the phone itself
+if [ "$NAME" = desert ]; then
+  for i in $(seq 1 40); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLLOCAL {.*}' > /tmp/local.txt; [ -s /tmp/local.txt ] && break; sleep 3; done
+  cat /tmp/local.txt
+  python3 - /tmp/local.txt <<'PY' || { echo "FAIL: the locals at the park"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['n'] >= 2 and d['drawn'] == d['n'] and d['runs'] >= 1 and not d['lost'] else 1)
+PY
+fi
 # the battery saver, on and off while you ride; the picture kept is the ride with it on
 if [ "$NAME" = titan-high ]; then
   for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSAVE {.*}' > /tmp/save.txt; [ -s /tmp/save.txt ] && break; sleep 3; done
