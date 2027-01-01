@@ -33,7 +33,7 @@ import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js'
 import { lightFor, pickLight } from './maplight.js';
 import { everyDaily } from './everyday.js';
 import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
-import { tourCard, passHTML, tourSays } from './tourui.js';
+import { tourCard, passHTML, stampSlip } from './tourui.js';
 import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
@@ -527,9 +527,13 @@ async function playTour(id) {
 }
 function toured(a) {
   const T = a && !duel && !(story && story.on) && tourHere(); if (!T || !T.hit(a, s.pos)) return;
-  const fresh = prog.stamp(T.q.id, today), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(tourSays(T.q, S, fresh), 'good', fresh ? 3600 : 1800);
+  const fresh = prog.stamp(T.q.id, today), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(T.q.name, 'good', fresh ? 2400 : 1800); if (fresh) stampPop(stampSlip(T.q, S, today)), g.hunt && g.hunt.tour && ($('hMode').textContent = `World Tour · ${S.got} of ${S.total} stamps`);
   if (fresh) { sound.goal(); cg.happytime(); renderGoals(); saveProgress(); syncProgress(); } if (g.hunt && g.hunt.tour === T.q.id) { g.hunt = null; scene.setGap(null); }
 }
+// (the slip with the new stamp: gone by itself, when it is tapped, or when you go anywhere)
+let slipT = 0;
+function stampPop(html) { const el = $('stampPop'); clearTimeout(slipT); el.classList.toggle('hide', !html); el.innerHTML = html || ''; if (html) slipT = setTimeout(stampPop, 9000); }
+$('stampPop').onclick = () => setTimeout(stampPop, 0);
 $('tTour').onclick = () => { toolSheet(false); showPassport(); };
 // the jump of the park you are in, if it is one of the tour's
 function tourHere() { if (!level || byHand()) return null; if (level.tour === undefined) level.tour = tourJump(level.key, level.geo && level.geo.frame); return level.tour; }

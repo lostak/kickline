@@ -53,5 +53,7 @@ export function tourCard(S) {
 export function passHTML(S, nameOf = () => '', stars = () => 0) {
   return `<div class="pass">${STOPS.map((q, i) => { const day = S.day(q.id), n = stars(q.id); return `<button class="leaf${day ? ' got' : ''}${S.next && S.next.id === q.id ? ' next' : ''}" data-stamp="${q.id}"><span class="spotf">${day ? stampSVG(q.id, day) : `<span class="blank">${i + 1}</span>`}</span><b>${nameOf(q.id) || q.place}</b><em>${q.name}</em><small>${day ? `${'★'.repeat(n)}${'☆'.repeat(3 - n)}` : q.hint}</small></button>`; }).join('')}</div>`;
 }
-/** What to say when you make a stop's jump. S: with it in the passport; fresh: the first time */
-export function tourSays(q, S, fresh) { return !fresh ? q.name : S.got >= TOTAL ? `${q.name}. Round the world: all ${TOTAL} stamps are yours!` : `${q.name}! ${q.place} is stamped · ${S.got} of ${TOTAL}`; }
+/** The slip that comes up with the new stamp on it: what it is, and the way on. day: today's; S: with it in the passport */
+export function stampSlip(q, S, day) {
+  return `${stampSVG(q.id, day)}<div><p>${S.got >= TOTAL ? `All ${TOTAL} stamps. Round the world!` : `${q.place} · ${S.got} of ${TOTAL}`}</p>${S.next ? `<button class="btn" type="button" data-stamp="${S.next.id}">Next stop: ${S.next.place}</button>` : '<button class="btn" type="button" data-pass>Your passport</button>'}</div>`;
+}

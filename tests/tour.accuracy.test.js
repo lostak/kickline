@@ -4,7 +4,7 @@ import { test } from 'node:test'; import assert from 'node:assert/strict'; impor
 import { STOPS, TOTAL, cleared, joined, partsOf, standing, stopOf, tourAt, under } from '../src/tour.js';
 import { LINES } from '../src/tourlines.js'; import { TAKES } from './fixtures/tourtakes.js'; import { parkOf, ride } from './tourbot.js';
 import { PLACES } from '../src/tracings.js'; import { tracedAt } from '../src/traced.js'; import { PARKS } from '../src/packlist.js'; import { featured } from '../src/featured.js'; import { makeFrame } from '../src/geo.js';
-import { passHTML, stampDay, stampSVG, tourCard, tourSays } from '../src/tourui.js'; import { ACHIEVEMENTS, GEAR, Progress, freshProgress, mergeProgress } from '../src/progress.js';
+import { passHTML, stampDay, stampSVG, stampSlip, tourCard } from '../src/tourui.js'; import { ACHIEVEMENTS, GEAR, Progress, freshProgress, mergeProgress } from '../src/progress.js';
 const ids = STOPS.map((q) => q.id), traced = (id) => PLACES.find((p) => p.id === id), spot = (l, i) => ({ x: l[i], y: l[i + 1], z: l[i + 2] });
 
 test('every real park is a stop, once, with a name and a hint of its own, and its parts are parts of that park', () => {
@@ -57,6 +57,6 @@ test('what you read: the next stop, a stamp with its day for what you have, a hi
   const S = standing({ venice: '2027-01-02', bondi: '2026-12-09' }), html = passHTML(S, (id) => featured(id).name, (id) => (id === 'venice' ? 2 : 0)); assert.equal(html.split('data-stamp=').length - 1, 22); assert.equal(html.split('<svg').length - 1, 2); assert.ok(html.includes('02 JAN 2027') && html.includes('09 DEC 2026') && html.includes('★★☆')); assert.equal(html.split(' next"').length - 1, 1);
   assert.ok(html.includes(stopOf('kona').hint) && !html.includes(stopOf('venice').hint)); assert.ok(tourCard(S).includes('West LA') && tourCard(S).includes('2 of 22') && tourCard(S).includes('data-stamp="stoner"')); assert.ok(tourCard(standing()).includes('Start the tour')); assert.ok(!tourCard(standing(Object.fromEntries(ids.map((id) => [id, '2027-01-02'])))).includes('data-stamp'));
   assert.equal(stampDay('2027-11-30'), '30 NOV 2027'); assert.equal(stampDay('x'), ''); assert.equal(stampSVG('moon', '2027-01-01'), ''); for (const id of ids) { const v = stampSVG(id, '2027-01-02'); assert.ok(v.split('<path').length > 2 && !/NaN|undefined/.test(v), id); }
-  assert.match(tourSays(stopOf('venice'), S, true), /Venice Beach is stamped · 2 of 22/); assert.equal(tourSays(stopOf('venice'), S, false), 'High Tide'); assert.match(tourSays(stopOf('venice'), { got: 22 }, true), /Round the world/);
+  const slip = stampSlip(stopOf('venice'), S, '2027-01-02'); assert.match(slip, /Venice Beach · 2 of 22/); assert.ok(slip.includes('02 JAN 2027') && slip.includes(`data-stamp="${S.next.id}">Next stop: ${S.next.place}<`), slip.slice(-200)); assert.match(stampSlip(stopOf('venice'), { got: 22 }, '2027-01-02'), /All 22 stamps.*data-pass/);
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8'); for (const id of ['tourCard', 'passport', 'passList', 'tTour']) assert.ok(page.includes(`id="${id}"`), id);
 });
