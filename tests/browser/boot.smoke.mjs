@@ -64,6 +64,11 @@ try {
   // F5 refreshes in place (no reload: the session survives), typing in a field fires no game key
   await page.evaluate(() => { window.__noReload = 1; });
   const cam0 = await page.evaluate(() => window.__kickline.g.camMode);
+  // the slide has a key that is nobody else's (Shift five times opens Sticky Keys on Windows); Shift still does it too
+  for (const key of ['KeyF', 'ShiftLeft']) {
+    await page.keyboard.down(key); await page.waitForFunction(() => window.__kickline.s.prevSlide === true, null, { timeout: 60000 });
+    await page.keyboard.up(key); await page.waitForFunction(() => window.__kickline.s.prevSlide === false, null, { timeout: 60000 });
+  }
   await page.keyboard.press('Control+KeyC');
   assert.equal(await page.evaluate(() => window.__kickline.g.camMode), cam0, 'Ctrl+C leaves the camera alone');
   await page.keyboard.press('KeyC');

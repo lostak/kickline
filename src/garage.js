@@ -891,7 +891,7 @@ export class Garage {
     const turn = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0) + (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
     if (turn) C.yaw -= turn * dt * 1.8;
     if (f || sx) {
-      const m = Math.min(1, Math.hypot(f, sx)), sp = 2.8 * (k.has('ShiftLeft') ? 1.6 : 1);
+      const m = Math.min(1, Math.hypot(f, sx)), sp = 2.8 * (k.has('KeyF') || k.has('ShiftLeft') ? 1.6 : 1);
       const a = Math.atan2(sx, f), dir = C.yaw + -a;
       C.pos.x += -Math.sin(dir) * m * sp * dt; C.pos.z += -Math.cos(dir) * m * sp * dt;
       C.pos.y += (EYE - C.pos.y) * Math.min(1, dt * 4);
@@ -938,7 +938,7 @@ export class Garage {
     this.ringMat.color.setHSL(0.21, 1, 0.45 + 0.12 * Math.sin(s.time * 2.2));
   }
 }
-const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']);
+const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']);
 export const SLOT_NAME = { deck: 'Deck', wheels: 'Wheels', hoodie: 'Hoodie', pants: 'Pants', hat: 'Hat', shoes: 'Shoes' };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function swatch(g, look) {

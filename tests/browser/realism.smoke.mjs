@@ -116,6 +116,13 @@ try {
     // and the same one from 70 m through a long lens, the plain crown of the distance: puffs of leaves with gaps between them, not a smooth bag
     const fov0 = sc.camera.fov, leaves0 = sc.leaves, far = sc.L.children.filter((o) => o.isMesh && o.visible && /^(cars|parkedCars|lamps?|traffic|furniture|wires)/.test(o.name)); far.forEach((o) => { o.visible = false; }); sc.camera.fov = (2 * Math.atan((Math.tan((fov0 * Math.PI) / 360) * 9) / 70) * 180) / Math.PI; sc.camera.position.set(t0.x, cy, t0.z - 70); sc.camera.lookAt(t0.x, cy, t0.z); sc.camera.updateProjectionMatrix(); sc.camera.updateMatrixWorld(); sc.render(); const crownFar = measure();
     if (location.hash === '#shot') globalThis.farShot = gl.canvas.toDataURL('image/jpeg'); far.forEach((o) => { o.visible = true; }); sc.leaves = leaves0; sc.camera.fov = fov0; sc.camera.updateProjectionMatrix();
+    // what that crown takes of the sun: most of it, with flecks of light in between and a lacy edge (leafShadow), not a solid disc
+    const crownShade = await (async () => {
+      sc.laceTrees();
+      const THREE = await import('./vendor/three.module.min.js'), own = sc.L.children.filter((o) => o.name === 'crowns' && o.castShadow && o.customDepthMaterial && o.material.userData.foliage.kind === 'broad'), R = sc.renderer, S = Object.assign(new THREE.Scene(), { background: new THREE.Color(0, 0, 0) }), cam = new THREE.OrthographicCamera(-2.2, 2.2, 2.2, -2.2, 0.1, 60); cam.position.set(t0.x, cy + 30, t0.z); cam.up.set(0, 0, 1); cam.lookAt(t0.x, cy, t0.z); cam.updateMatrixWorld(); const masks = own.map((o) => o.layers.mask); own.forEach((o) => { o.layers.mask = 1; });
+      const white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false }), see = (mat) => { S.overrideMaterial = mat; S.children = own; const was = [R.autoClear, R.getRenderTarget()]; R.autoClear = true; R.setRenderTarget(null); R.clear(); R.render(S, cam); S.children = []; R.autoClear = was[0]; R.setRenderTarget(was[1]); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); const on = new Uint8Array(w * h); for (let i = 0; i < on.length; i++) on[i] = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] + 0 > 12 ? 1 : 0; return { on, w, h }; };
+      const all = see(white), m = own[0].customDepthMaterial, leaf = see(m); own.forEach((o, i) => { o.layers.mask = masks[i]; }); let hull = 0, dark = 0, flips = 0; for (let i = 1; i < all.on.length; i++) { hull += all.on[i]; dark += leaf.on[i]; if (i % all.w && leaf.on[i] !== leaf.on[i - 1]) flips++; } return { meshes: own.length, trunks: sc.L.children.some((o) => o.name === 'trunks' && o.customDepthMaterial), hull: +(hull / all.on.length).toFixed(3), dark: +(dark / hull).toFixed(3), flips: +(flips / all.h).toFixed(1) };
+    })();
     // the real sun (sun.js): the same street at noon and at night in Los Angeles, with the lamps lit
     sc.settings.realSun = true;
     sc.setLevel({ ...level, lat, lon, geo: { ...level.geo, lamps: lvl.lamps, rot: 0 } });
@@ -172,7 +179,7 @@ try {
     const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), nightLamp], lamps: lvl.lamps.length };
     return {
       ...street, water: waterOut, lampLight: { lit, unlit, day: lampDay }, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) }, crownFar: { leafy: +crownFar.leafy.toFixed(2), grain: +crownFar.grain.toFixed(2), edges: +crownFar.edges.toFixed(1) },
-      trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
+      crownShade, trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
   });
@@ -192,6 +199,7 @@ try {
   assert.ok(out.crown.grain > 0.3, `leaf clumps break up the light (grain ${out.crown.grain})`);
   assert.ok(out.crown.edges > 1.8, `ragged outline (${out.crown.edges} leaf/sky changes per row)`);
   assert.ok(out.crownFar.leafy > 0.4 && out.crownFar.edges > 4, `leafy from 70 m too (the smooth skin had 2 changes a row): ${JSON.stringify(out.crownFar)}`);
+  assert.ok(out.crownShade.hull > 0.25 && out.crownShade.dark > 0.45 && out.crownShade.dark < 0.88 && out.crownShade.flips > 5 && !out.crownShade.trunks, `a tree's shadow has flecks of sun in it: ${JSON.stringify(out.crownShade)}`); console.log('shade', JSON.stringify(out.crownShade));
   console.log('crown', JSON.stringify(out.crown), 'from 70 m', JSON.stringify(out.crownFar));
   // lit windows: 0.002 of the frame at night here (0 with the window glow off), none by day
   assert.ok(out.windows.night > 0.0008, `windows lit at night (${out.windows.night})`);

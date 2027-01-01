@@ -36,3 +36,10 @@ test('the parks of the map as a mask: right place, right size, holes of a second
   const px = new Uint8Array(n * n * 4), keep = new Uint8Array(n * n).fill(1); for (let k = 0; k < n * n; k++) px.set([67, 60, 44, 255], k * 4); const L = lawnMask(px, keep, n, M), none = lawnMask(px, keep, n); assert.ok(none.every((v) => v === 0)); assert.equal(L[64 * n + 64], 255); assert.equal(L[64 * n + 100], 0);
   keep[64 * n + 64] = 0; assert.equal(lawnMask(px, keep, n, M)[64 * n + 64], 0, 'not where something stands');
 });
+
+test('a dark lawn of the picture gets light and green; light grass, earth, paving and water stay', async () => {
+  const { lush, LUSH } = await import('../src/daylit.js'), L = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b, green = ([r, g, b]) => (g - Math.max(r, b)) / L([r, g, b]);
+  for (const c of [[0.078, 0.094, 0.05], [0.05, 0.065, 0.03], [0.03, 0.05, 0.02]]) { const q = lush(...c); assert.ok(L(q) > L(c) * 1.2 && L(q) < L(c) * 1.6, `${c} -> ${q}`); assert.ok(green(c) > 0.3 || green(q) > green(c) + 0.04, `${green(c)} -> ${green(q)}`); }
+  for (const c of [[0.25, 0.3, 0.12], [0.1, 0.08, 0.05], [0.09, 0.09, 0.09], [0.05, 0.07, 0.1], [0.4, 0.39, 0.36]]) assert.deepEqual(lush(...c).map((v) => +v.toFixed(6)), c);
+  let was = 0; for (let l = 0.02; l < 0.3; l += 0.005) { const v = L(lush(l * 0.85, l * 1.15, l * 0.5)); assert.ok(v > was, 'a lighter lawn stays lighter'); was = v; } assert.ok(LUSH.gain < 2);
+});

@@ -264,7 +264,7 @@ export function moveBook() {
   add('Foot jumps (hold Space, press and hold K, let go of Space)', 'Space, then A or D + K', HIPPIE);
   add('On foot', 'hop, then Space or E in the air: jump on the board', CAVEMAN);
   add('On foot', 'the same off something high', ACID_DROP);
-  add('Powerslides', 'press Shift while rolling (once per combo)', POWERSLIDE);
+  add('Powerslides', 'press F while rolling (once per combo)', POWERSLIDE);
   add('Powerslides', 'land a little crooked', SLIDE_SAVE);
   add('Powerslides', 'hold K while you slide: a hand down, and round it you go', { name: 'Bertslide (90, 180, 360: more for every quarter turn)', pts: BERT.pts }, 'Bertslide');
   add('Hills', 'hold I in a tuck', { name: 'Coffin (flat on your back: fastest of all, and it hardly shakes)', pts: COFFIN.pts }, 'Coffin');

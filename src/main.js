@@ -1177,7 +1177,7 @@ addEventListener('keydown', (e) => {
   if (r.act === 'close' && r.field) { e.target.blur(); if (anyModal()) closeAll(); return; }
   if (r.act === 'text') return;
   const k = e.code;
-  if (maker.on && !anyModal()) { if (k !== 'Tab') e.preventDefault(); if (!e.repeat || k === 'KeyJ' || k === 'KeyL') maker.hit(k); keys.add(k); return; }
+  if (maker.on && !anyModal()) { if (k !== 'Tab' && !/^F\d/.test(k)) e.preventDefault(); if (!e.repeat || k === 'KeyJ' || k === 'KeyL') maker.hit(k); keys.add(k); return; }
   if (!e.repeat) {
     if (TRICK_OF[k] && !paused()) edges.push(TRICK_OF[k]);
     if (DIR_OF[k]) { const i = dirOrder.indexOf(k); if (i >= 0) dirOrder.splice(i, 1); dirOrder.push(k); }
@@ -1217,7 +1217,7 @@ function readInput(dt = 0) {
   let analog = false;
   inp.push = has('KeyW', 'ArrowUp'); inp.brake = has('KeyS', 'ArrowDown');
   inp.ollie = has('Space');
-  inp.slide = has('ShiftLeft', 'ShiftRight') || tState.slide;
+  inp.slide = has('KeyF', 'ShiftLeft', 'ShiftRight') || tState.slide;
   inp.grab = has('KeyK'); inp.special = has('KeyI');
   inp.dir = dirOrder.length ? DIR_OF[dirOrder[dirOrder.length - 1]] : 'n';
   inp.diag = diagOf(has('KeyW', 'ArrowUp'), has('KeyS', 'ArrowDown'), has('KeyA', 'ArrowLeft'), has('KeyD', 'ArrowRight'));

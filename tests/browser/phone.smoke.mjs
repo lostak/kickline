@@ -31,7 +31,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 const TOUCH_FOR = {
   KeyW: '#stick', KeyA: '#stick', KeyS: '#stick', KeyD: '#stick', ArrowUp: '#stick', ArrowDown: '#stick', ArrowLeft: '#stick', ArrowRight: '#stick',
   Space: '#tbtns [data-k="ollie"]', KeyJ: '#tbtns [data-k="flip"]', KeyK: '#tbtns [data-k="grab"]', KeyL: '#tbtns [data-k="shove"]',
-  KeyI: '#tbtns [data-k="special"]', KeyE: '#tbtns [data-k="walk"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
+  KeyI: '#tbtns [data-k="special"]', KeyE: '#tbtns [data-k="walk"]', KeyF: '#tbtns [data-k="slide"]', ShiftLeft: '#tbtns [data-k="slide"]', ShiftRight: '#tbtns [data-k="slide"]',
   KeyH: '#tHelp', KeyT: '#tMoves', KeyG: '#tLocker', KeyY: '#tBoard', KeyN: '#tCrew', KeyM: '#tMap', KeyR: '#tRestart',
   KeyB: '#tMark', KeyV: '#tBack', KeyC: '#tCam', KeyP: '#tPhoto', KeyZ: '#tReplay', KeyX: '#tArea', KeyU: '#tBuild',
 };

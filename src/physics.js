@@ -85,8 +85,8 @@ function stepOn(world, s, inp, dt) {
   s.time += dt; s.tow = null;       // (holding on to a car is drive.js towStep's, and never lasts past it)
   s.dir = inp.dir || 'n';
   if (s.railCooldown > 0) s.railCooldown -= dt;
-  // one powerslide per press of Shift: holding it (down a bowl wall, or pushing back up to speed)
-  // never starts another, so a held Shift can't chain slides into an endless combo
+  // one powerslide per press of its key: holding it (down a bowl wall, or pushing back up to speed)
+  // never starts another, so a held key can't chain slides into an endless combo
   if (inp.slide && !s.prevSlide) s.slideArmed = true;
   if (!inp.slide) s.slideArmed = false;
   s.prevSlide = !!inp.slide;

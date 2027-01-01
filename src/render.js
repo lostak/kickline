@@ -250,14 +250,14 @@ vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   vec2 p = abs(wn.y) > 0.6 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);
   float wide = kN(p * 0.09 + 3.1), m = kN(p * 2.7) * 0.5 + kN(p * 0.6) * 0.35 + (1.0 - wide) * 0.15;      // (the widest shades and the stains are one read)
   vec2 px = fwidth(p) + 0.0005; float few = kFew(55.0, sqrt(px.x * px.y));
-  vec3 c = base * (0.86 + 0.22 * m);
+  vec3 c = base * (0.78 + 0.38 * m);
   if (few > 0.0) { vec2 sp = kGrain(p * 55.0); c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * few; }      // (a few steps away there is none of it to see)
   c *= 1.0 - smoothstep(0.55, 0.85, wide) * 0.10;
   vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
   float j = 0.0; if (abs(wn.y) > 0.6) {
     j = max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03));
     // poured bay by bay, on other days and out of other trucks; one in seven has cracked
-    vec2 bay = floor(p / 4.0); float pour = kH(bay + 17.0) * 0.6 + kH(floor(p / 12.0) + 5.0) * 0.4; c *= mix(vec3(0.8, 0.81, 0.83), vec3(1.07, 1.055, 1.03), pour);
+    vec2 bay = floor(p / 4.0); float pour = kH(bay + 17.0) * 0.6 + kH(floor(p / 12.0) + 5.0) * 0.4; c *= mix(vec3(0.74, 0.755, 0.78), vec3(1.14, 1.115, 1.07), pour);
     if (few > 0.0 && kH(bay + 41.0) > 0.86) c *= 1.0 - 0.45 * few * kFine(abs(kN(p * 0.75 + bay * 3.7) * 0.8 + kN(p * 4.0) * 0.12 - 0.46), 0.006, max(px.x, px.y) * 0.9);
   }
   return c * (1.0 - j * 0.35);
@@ -283,6 +283,7 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
 `;
 // (the edge as sharp as a pixel, or 10 cm; what is built stands over that)
 const POURED_GLSL = `float kPoured = vConc; if (vConc < ${FLOORED.toFixed(3)}) { float kw = max(fwidth(vConc) * 0.7, ${(FLOORED * 0.05 / EDGE_REACH).toFixed(5)}); kPoured = ${FLOORED.toFixed(3)} * smoothstep(${(FLOORED / 2).toFixed(3)} - kw, ${(FLOORED / 2).toFixed(3)} + kw, vConc); }\n`;
+const PARK_FLOOR = [0.6, 0.575, 0.53];      // (years of wheels and rain: darker than what was built on it, which stands out then)
 function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null, floor = false) {      // (pave: how the sidewalks are laid here, localpave.js; floor: the share of concrete is a park's floor, geo.js pouredFloor)
   const share = floor ? 'kPoured' : 'vConc';
   mat.userData.kBase = base; if (!floor) mat.userData.snow = walk ? SNOW.on.walk : SNOW.on.swept;
@@ -709,7 +710,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
 #endif
       { vec2 laid = texture2D(uPave, (vWp.xz + uPaveR.x) * uPaveR.y).rg; vec3 c0 = kDaylit(diffuseColor.rgb); if (laid.y > 0.004) c0 = kSummer(c0, laid.y);
         // the photo has its own shadows, near black, from another hour of another day: ours are cast. What lies in them is mostly grass and earth
-        c0 = diffuseColor.rgb = mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11))));
+        c0 = diffuseColor.rgb = kLush(mix(vec3(0.078, 0.094, 0.05) * (0.8 + 0.4 * kN(vWp.xz * 0.45)) + c0 * 0.5, c0, smoothstep(0.012, 0.085, dot(c0, vec3(0.3, 0.59, 0.11)))));
         // (each pixel works out only what it shows: no grain under poured concrete, no grass on paving)
         float near = (1.0 - smoothstep(14.0, 70.0, distance(vWp, cameraPosition))) * (1.0 - kPoured);
         if (near > 0.002) {
@@ -1017,6 +1018,30 @@ const wireTexture = () => madeOnce('wire', () => {
   const d = g.getImageData(0, 0, S, S); for (let i = 0; i < d.data.length; i += 4) d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
 });
 const bareShadow = () => madeOnce('bare shadow', () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: twigTexture(), alphaTest: 0.5, side: THREE.DoubleSide }));
+
+// What a tree in leaf keeps of the sun: it has the form the crown has, is lacy at the rim, and lets the light through here and there, so there are
+// flecks of sun on the ground under it. In meters, whatever the size of the tree. CROWN_SHADE: how much gets through in the middle, and at the rim
+export const CROWN_SHADE = { mid: 0.3, rim: 0.8, big: 1.15, small: 3.4 };      // (the last two: bunches of leaves and leaves, to the meter)
+export function leafShadow(kind = 'broad') {
+  return madeOnce('leaf shadow ' + kind, () => {
+    const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.BackSide }); m.customProgramCacheKey = () => 'leaf shadow'; m.onBeforeCompile = (sh) => {
+      sh.uniforms.uForm = { value: kind === 'broad' ? 1 : 0 };
+      sh.vertexShader = `varying vec3 vInM;\nvarying float vEdge;\n${FORM_GLSL}` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 kIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]), kBig = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vec3 kOut = mat3(instanceMatrix) * (normal / (kBig * kBig));
+        #else
+          vec3 kIp = vec3(0.0), kBig = vec3(1.0), kOut = normal;
+        #endif
+        transformed = kFormed(transformed, kSeed(kIp.xz)); vInM = transformed * kBig + kIp; vEdge = 1.0 - abs(normalize(normalMatrix * kOut).z);`);
+      sh.fragmentShader = `varying vec3 vInM;\nvarying float vEdge;
+float kDice(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float kClot(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(kDice(i), kDice(i + vec3(1, 0, 0)), f.x), mix(kDice(i + vec3(0, 1, 0)), kDice(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(kDice(i + vec3(0, 0, 1)), kDice(i + vec3(1, 0, 1)), f.x), mix(kDice(i + vec3(0, 1, 1)), kDice(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float kOpen = 0.5 * kClot(vInM * ${CROWN_SHADE.big.toFixed(2)}) + 0.5 * kClot(vInM * ${CROWN_SHADE.small.toFixed(2)} + 17.0);
+        if (kOpen < mix(${(0.5 - 0.42 * (0.5 - CROWN_SHADE.mid)).toFixed(3)}, ${(0.5 + 0.42 * (CROWN_SHADE.rim - 0.5)).toFixed(3)}, smoothstep(0.45, 1.0, vEdge))) discard;`);
+    }; return m;
+  });
+}
 
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
@@ -1535,7 +1560,7 @@ export class Scene3D {
       tex = this.imageryTex(geo.imagery.canvas, 8);
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
-    concreteMaterial(mat, [0.74, 0.72, 0.68], 'conc', false, null, null, true);
+    concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true);
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, grain(geo.roads)); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
     const floor = pouredFloor(geo.poly);
@@ -2069,7 +2094,7 @@ export class Scene3D {
     const put = (geom, mat, ring, name, list, f) => {
       const o = new THREE.InstancedMesh(geom, mat, list.length);
       list.forEach((e, i) => { f(e); o.setMatrixAt(i, m); o.setColorAt(i, col); });
-      o.computeBoundingSphere(); o.castShadow = ring === 0 && !low; if (mat.userData.foliage.kind === 'bare') o.customDepthMaterial = bareShadow(); o.name = name;
+      o.computeBoundingSphere(); o.castShadow = ring === 0 && !low; { const k = mat.userData.foliage.kind; if (k === 'bare') o.customDepthMaterial = bareShadow(); else if (name === 'crowns' && (k === 'broad' || k === 'pine') && o.castShadow) { if (this.laced) o.customDepthMaterial = leafShadow(k); else this.laceDue = true; } } o.name = name;
       this.L.add(o); return o;
     };
     for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
@@ -2341,6 +2366,8 @@ export class Scene3D {
     this.people = new PeopleView({ max: max + RIDES.most + Math.ceil(MOPED.most * 1.4), low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = (o) => lampAll(keepsSnow(o, SNOW.on.none)); this.people.lit(this.people.root);
     this.L.add(this.people.root);
   }
+  // The lacy shadows of trees in leaf (leafShadow): a shader of their own, so they come after the first picture, all at once
+  laceTrees() { this.laceDue = false; this.laced = true; for (const o of treesIn(this.L)) { const k = o.material.userData.foliage.kind; if (o.name === 'crowns' && o.castShadow && (k === 'broad' || k === 'pine')) o.customDepthMaterial = leafShadow(k); } if (this.shadowCache) this.shadowCache.slide(); }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
   setBirds(max) {
     if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
@@ -3451,7 +3478,7 @@ export class Scene3D {
   render() {
     if (this.swap) this.tendSwap();
     if (this.townSteps && this.townSteps.length) { if (this.townDue || this.townMust > 0) do this.raiseTown(); while (this.townMust > 0 && this.townSteps.length); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.skatedDue) this.laySkated(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.skatedDue) this.laySkated(); else if (this.muralsDue) this.paintMurals(); else if (this.laceDue) this.laceTrees(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
     if (this.scene.fog) filmed(this.scene.fog.color, this.renderer.toneMappingExposure, HAZE);
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)

@@ -57,5 +57,5 @@ test('friends and replays see the tuck, and old phones still read the rest', () 
 
 test('goals count the best, and the words fit the controls in your hands', () => {
   const p = new Progress(); p.best('hillDrop', 12.4); p.best('hillTop', 58); p.best('hillDrop', 9); assert.equal(p.stat('hillDrop'), 12.4); assert.equal(ACHIEVEMENTS.filter((a) => /^hill/.test(a.stat)).length, 2);
-  for (const id of ['hillTip', 'wobble']) { assert.ok(!/\b(W|Shift|key)\b/.test(msg(id, { touch: true })), id); assert.match(msg(id, { touch: true }), /SLIDE/); assert.match(msg(id, {}), /Shift/); }
+  for (const id of ['hillTip', 'wobble']) { assert.ok(!/\b(W|F|Shift|key)\b/.test(msg(id, { touch: true })), id); assert.match(msg(id, { touch: true }), /SLIDE/); assert.match(msg(id, {}), /hold F\b/); }
 });

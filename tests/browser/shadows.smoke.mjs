@@ -40,7 +40,7 @@ try {
   await page.goto(`${origin}/#city`);
   await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   // (the street goes up a piece a frame after you're in: compare two frames once it all stands)
-  await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length) && !S.leafSteps && !S.carsDue && !(S._ao && S._ao.u && (S._ao.work || S._ao.u.uKAOr.value.z < 1)) && !S.wearDue && !S.muralsDue; }, null, { timeout: 420000, polling: 500 }).catch(async (e) => { console.log('still waiting for', JSON.stringify(await page.evaluate(() => { const S = window.__kickline.scene; return { frames: S.shadowCache.stats.frames, steps: S.townSteps && S.townSteps.length, leaves: !!S.leafSteps, cars: S.carsDue, ao: S._ao && !!S._ao.work, wear: !!S.wearDue, murals: !!S.muralsDue }; }))); throw e; });
+  await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length) && !S.leafSteps && !S.carsDue && !(S._ao && S._ao.u && (S._ao.work || S._ao.u.uKAOr.value.z < 1)) && !S.wearDue && !S.muralsDue && !S.laceDue; }, null, { timeout: 420000, polling: 500 }).catch(async (e) => { console.log('still waiting for', JSON.stringify(await page.evaluate(() => { const S = window.__kickline.scene; return { frames: S.shadowCache.stats.frames, steps: S.townSteps && S.townSteps.length, leaves: !!S.leafSteps, cars: S.carsDue, ao: S._ao && !!S._ao.work, wear: !!S.wearDue, murals: !!S.muralsDue }; }))); throw e; });
   // the web copies the kept shadows by blitting, the Android app by drawing: the same picture either way
   for (const byDraw of [false, true]) {
   const r = await page.evaluate((byDraw) => {
@@ -76,7 +76,9 @@ try {
     const cp = S.camera.position.clone(), cq = S.camera.quaternion.clone();
     S.camera.position.set(p0.x + 6, p0.y + 45, p0.z + 38); S.camera.lookAt(p0.x + 6, p0.y, p0.z); S.camera.updateMatrixWorld();
     S.render(); const before = grab();
-    S.followShadow({ x: p0.x + step * 1.1, y: p0.y, z: p0.z }); S.render();
+    // (across the light: a step along x alone may stay on the same square of its grid, by where you happen to stand)
+    const o = S.sunOffset || S.sun.position.clone().sub(S.sun.target.position), far = step * 1.1 / Math.hypot(o.x, o.z);
+    S.followShadow({ x: p0.x - o.z * far, y: p0.y, z: p0.z + o.x * far }); S.render();
     out.during = diff(before, grab());                          // still the old box, not half a new one
     out.slices = C.job ? C.job.slices.length : 0;
     let guard = 0; while ((C.job || C.due) && guard++ < 60) S.render();

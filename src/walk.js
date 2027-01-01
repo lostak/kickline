@@ -5,7 +5,7 @@
 import { G, newAir } from './physics.js';
 
 export const WALK_V = 1.9;      // m/s walking
-export const RUN_V = 4.6;       // m/s running (Shift / SLIDE held)
+export const RUN_V = 4.6;       // m/s running (F or Shift / SLIDE held)
 export const BACK_V = 1.2;      // m/s stepping backward
 export const WALK_ACC = 9;      // m/s² to speed up or stop
 export const WALK_TURN = 3.0;   // rad/s turning on the spot or on the move
