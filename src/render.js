@@ -1948,7 +1948,7 @@ export class Scene3D {
   }
   // A building that is still going up (buildsite.js), and the crane over it
   buildSite(T, b) {
-    if (b.form) { const at = (x, z) => (this.world.base ? this.world.base(x, z) : 0), S = drawStructure(T, b, { y0: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity), ground: at, lite: !!this.settings && tier(this.settings, 'houses') === 'low' }); for (const q of S.slabs) pushSlab(T, q.ring, q.y, q.c); return; }
+    if (b.form) { const at = (x, z) => (this.world.base ? this.world.base(x, z) : 0), S = drawStructure(T, b, { y0: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity), ground: at, lite: !!this.settings && tier(this.settings, 'houses') === 'low' }); for (const q of S.slabs) pushSlab(T, q.ring, q.y, q.c); if (b.form.form === 'arena') this.solid.push({ pts: wallRing(b.pts), top: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity) + b.h * 0.9 }); return; }
     const w = this.world, ground = (x, z) => (w.base ? w.base(x, z) : 0), y0 = b.pts.reduce((m, p) => Math.min(m, ground(p.x, p.z)), Infinity), S = drawSite(T, b, { y0, ground }); this.solid.push({ pts: wallRing(b.pts), top: S.hides });      // (you see between its floors to what stands behind it)
     S.slabs.forEach((y, i) => pushSlab(T, S.ring, y, i < S.slabs.length - 1 ? S.colors.inner : S.colors.top)); for (const y of S.under) pushSlab(T, S.ring, y, S.colors.under, true);
     if (S.seat && S.seat.crane && !this.cranes.some((q) => Math.hypot(q.x - S.seat.x, q.z - S.seat.z) < CRANE.beside)) { mastInto(T, S.seat, S.top, b.h); this.cranes.push({ ...S.seat, at: mastTop(S.seat, S.top) }); }
@@ -2398,7 +2398,13 @@ export class Scene3D {
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => { const h = this.world.height(x, z), S = this.world.skin; return S ? h + S.over(x, z, h) : h; }, (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
-  drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); }
+  drawPeople(folk, balls = []) { this.stirFolk = folk; if (this.people) this.people.drawBalls(balls, (m) => this.compileLate(m)); if (this.people) this.people.temp = this.airTemp; if (this.people) this.people.update(this.riding && this.riding.length ? folk.concat(this.riding) : folk, this.groundAt(), this.camera.position, this.weather.rain); this.breathOut(folk); }
+  // Breath in the cold (breath.js), fetched the first time it is
+  breathOut(folk) {
+    const cold = this.airTemp < 6; if (cold && this.breath === undefined) { this.breath = null; import('./breath.js').then((M) => { const b = new M.Breath(); this.compileLate([b.mesh]).then(() => { this.scene.add(b.mesh); this.breath = b; }); }); }
+    const s = this.stirMe, P = this.people, k = this.figure && this.figure.parts; if (!this.breath) return;
+    this.breath.update((performance.now() / 1000) % 3600, cold ? this.airTemp : null, { folk: P ? folk : [], feet: (i) => (P.feet[i] ? P.feet[i].y : 0), eye: this.camera.position, me: s && s.vel && k ? { head: k.head, speed: Math.hypot(s.vel.x, s.vel.z), vx: s.vel.x, vz: s.vel.z } : null, hemi: this.hemi, sun: this.sun });
+  }
   // (before the people: whoever rides a bike is one of them, at the height the street has there)
   drawTraffic(cars, dt = 0) {
     this.stirCars = cars;

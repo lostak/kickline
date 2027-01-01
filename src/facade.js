@@ -130,9 +130,12 @@ export function buildingLook(b, climate = 'mixed') {
 }
 // A low shop, office or school of some size is no house: no walls of boards, no windows with sashes and frames, and no flower beds (gardens.js)
 export const WORK = { least: 400, brick: ['#8a4a38', '#7c4435', '#9a5a44', '#a8765a', '#6f4438'], pale: ['#d9d2c3', '#c9c4b8', '#e4dfd3', '#b9b2a4', '#cfc3ae'] };
+// Nobody puts rafters and house tiles over a hall: what is this large and the map says nothing of its roof has a flat one (m2)
+export const WIDE = 1500;
+const around = (P) => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += P[j].x * P[i].z - P[i].x * P[j].z; return Math.abs(a) / 2; };
 function bigWork(b, kind, style) {
   if (style !== 'house' || !/^(shop|office|civic)$/.test(kind) || !b.pts) return false;
-  let a = 0; for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) a += b.pts[j].x * b.pts[i].z - b.pts[i].x * b.pts[j].z; return Math.abs(a) / 2 >= WORK.least;
+  return around(b.pts) >= WORK.least;
 }
 function lookOf(b, climate) {
   const kind = b.kind || 'yes', h = b.h, hash = colorHash(b.id);
@@ -144,7 +147,7 @@ function lookOf(b, climate) {
   const own = !!col; if (!col) col = new THREE.Color(pal[hash % pal.length]);
   col = tintFor(style, col, { id: b.id, kind, glass: glazed || (age === 'old' ? false : undefined) }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
-  const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|half-hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
+  const pitchedTag = /^(gabled|hipped|half-hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || ''), flat = b.roof === 'flat' || (!pitchedTag && /^(yes|civic|office|shop)$/.test(kind) && !!b.pts && around(b.pts) >= WIDE);
   const box = b.built >= AGE.box && style === 'house' && pick(b.id, 281) < 0.55, pitched = !flat && (pitchedTag || (!box && style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
   const big = !b.wall && bigWork(b, kind, style); let mat = wallMat(b.id, style, kind, paint, climate);
   if (b.wall && !glazed && MAT[b.wall] !== undefined && style !== 'industrial') { if (mat !== MAT[b.wall] && b.wall === 'brick' && !own) col = new THREE.Color(WORK.brick[Math.floor(pick(b.id, 271) * 5)]); mat = MAT[b.wall]; }

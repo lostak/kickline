@@ -4,6 +4,7 @@
 // tests/structures.accuracy.test.js
 import { wallRing } from './facade.js';
 import { offsetRing, quad, sweep } from './trim.js';
+import { arenaOf, drawArena } from './arena.js';
 
 const PI2 = Math.PI * 2, BRICK = [0.33, 0.13, 0.08], PALE = [0.5, 0.48, 0.44], STEEL = [0.42, 0.44, 0.45], WHITE = [0.78, 0.78, 0.76], RED = [0.5, 0.05, 0.035], DARK = [0.03, 0.035, 0.045], GRANITE = [0.42, 0.36, 0.31];
 /** The footprint: its middle, how long and wide it is, the way its long side points, its area and how round it is (1: a circle) */
@@ -22,6 +23,7 @@ export function structureOf(t, pts) {
   const b = t.building || '', m = t.man_made || '', high = parseFloat(t.height), known = high > 0 ? high : 0;
   if (/^(boat|ship|houseboat)$/.test(b) || (t.floating === 'yes' && b && b !== 'no')) return { form: b === 'houseboat' ? 'houseboat' : 'boat', h: known && known < 30 ? known : b === 'houseboat' ? 3.4 : 4.2 };
   if (t.attraction === 'big_wheel') { const s = shapeOf(pts); return { form: 'wheel', h: known || s.long * 1.03 }; }
+  if (!m && (/^(stadium|sports_hall|arena|sports_centre)$/.test(b) || (b && /^(stadium|sports_centre|ice_rink)$/.test(t.leisure || '')))) return arenaOf(t, shapeOf(pts));
   const s = m || /^(chimney|silo|storage_tank|water_tower|gasometer|lighthouse)$/.test(b) ? shapeOf(pts) : null; if (!s) return null;
   const material = t['building:material'] || '', is = (q) => m === q || b === q;
   if (is('chimney')) return s.area < 260 ? { form: 'chimney', h: known || Math.min(60, Math.max(12, s.wide * 7)), material } : null;
@@ -108,6 +110,7 @@ function boat(T, f, pts, y0, id) {
 /** Into the trim T. y0: the ground (or the water) at its foot; ground(x, z); lite: fewer corners. Returns { slabs: [{ ring, y, c }] }, flat tops to lay */
 export function drawStructure(T, b, { y0 = 0, ground = () => y0, lite = false } = {}) {
   const f = b.form, H = f.h, top = y0 + H, s = shapeOf(b.pts), low = y0 - 0.6, n = lite ? 12 : 28, r = Math.sqrt(s.area / Math.PI), brick = /brick/.test(f.material || '');
+  if (f.form === 'arena') return drawArena(T, b, s, { y0, lite });
   if (f.form === 'wheel') { wheel(T, f, b.pts, y0, ground, lite); return { slabs: [] }; }
   if (f.form === 'boat' || f.form === 'houseboat') return { slabs: [boat(T, f, b.pts, y0, b.id)] };
   const prism = (col, topCol = col) => { sweep(T, s.ring, [[0, low], [0, top]], col); return { slabs: [{ ring: s.ring, y: top, c: topCol }] }; };

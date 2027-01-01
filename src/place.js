@@ -27,7 +27,8 @@ import { buildStreets, openStairs, realHalfWidth, roadHalfWidth, SIDEWALK_W, sta
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { openSpot } from './openspot.js';
 import { hullOf, undercroft } from './undercroft.js';
-import { LANDMARK, footing, standsIn, structureOf } from './structures.js';
+import { LANDMARK, footing, standsIn, shapeOf, structureOf } from './structures.js';
+import { outlineOf } from './arena.js';
 import { buildBridges, bridgeKind, thinPiers, treeInDeck } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
@@ -108,7 +109,7 @@ export const cornerKey = (p) => `${Math.round(p.x * 5)},${Math.round(p.z * 5)}`;
 export const HALL = { area: 700, deep: 17, high: 9.6 };
 const TOWNS = new Set(['paris', 'med', 'iberia', 'luso']);      // (there a large old block of flats is as low and as deep)
 export function hallAlone(t, pts, area, h, climate = 'mixed') {
-  if (buildingKind(t) !== 'yes' || t.amenity || t.tourism || t.historic || h > HALL.high || area < HALL.area || TOWNS.has(climate)) return false;
+  if (buildingKind(t) !== 'yes' || (t.amenity && !/^(events_venue|exhibition_centre|parking)$/.test(t.amenity)) || t.tourism || t.historic || h > HALL.high || area < HALL.area || TOWNS.has(climate)) return false;
   let round = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; round += Math.hypot(b.x - a.x, b.z - a.z); }
   const half = round / 2; return (half - Math.sqrt(Math.max(0, half * half - 4 * area))) / 2 >= HALL.deep;
 }
@@ -272,6 +273,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // streets and paths that go through a building (archways.js)
   const through = around.filter((el) => el.type === 'way' && el.tags && goesThrough(el.tags)).map((el) => { const hw = realHalfWidth(el.tags, regionOf(lat, lon)); return { pts: ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), path: !hw, half: hw ? hw + ARCH.beside : ARCH.foot }; }).filter((w) => w.pts.length > 1);
   outOfTheHill(buildings, base);
+  // (the map has an arena's roof and stairs as houses inside it)
+  { const halls = sites.filter((b) => b.form && b.form.form === 'arena'); if (halls.length) { const left = buildings.filter((b) => { const c = centroid(b.pts); return !halls.some((q) => pointInPoly(c.x, c.z, outlineOf(shapeOf(q.pts)) || q.pts)); }); buildings.splice(0, buildings.length, ...left); } }
   { const left = onPodiums(buildings, base || undefined); if (left !== buildings) buildings.splice(0, buildings.length, ...left); }
   if (through.length) cutArchways(buildings, through, base || (() => 0));
   if (buildings.some((b) => b.h0 && !b.arch && !b.on)) restRaised(buildings, around.filter((el) => el.type === 'way' && el.tags && roadHalfWidth(el.tags) && el.tags.tunnel !== 'yes').map((el) => ({ pts: ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)) })).filter((w) => w.pts.length > 1));
