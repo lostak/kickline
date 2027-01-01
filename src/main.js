@@ -1323,7 +1323,11 @@ function tickWeather(dt) {
   const L = level; if (!L) return; const how = settings.weather, real = !!L.geo && Number.isFinite(L.lat) && Number.isFinite(L.lon) && NET.weather !== false, now = performance.now();
   tendBeach(now); const fresh = sky.level !== L; if (fresh) sky = { level: L, at: 0, live: null, asked: -1e9 }; sky.at += dt;
   if (how === 'live' && real && now - sky.asked > RAIN.ask && !document.hidden) {
-    sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then((w) => { if (!w) return; me.live = w; if (sky === me && g.view === 'play' && !/Open-Meteo/.test($('attrib').textContent)) $('attrib').insertAdjacentHTML('beforeend', ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>'); });
+    sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then(async (w) => {
+      // (nobody can say: then what it was there on this day in a year gone by, usual.js)
+      if (!w && (!me.live || me.live.past)) w = await import('./usual.js').then((m) => m.usualAt(L.key, L.lon)).catch(() => null); if (!w) return; me.live = w; const by = w.past ? 'NOAA records' : 'Open-Meteo';
+      if (sky === me && g.view === 'play' && !$('attrib').textContent.includes('Weather: ' + by)) $('attrib').insertAdjacentHTML('beforeend', w.past ? ' · Weather: NOAA records' : ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>');
+    });
   }
   const tale = story && story.on ? story.weather(how) : null, w = tale || wanted({ how, at: sky.at, live: sky.live, city: !real });
   if (tale && how === 'snow') Object.assign(w, { lie: 1, snow: w.rain ? 0 : 0.6 });
@@ -2490,4 +2494,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { linkFor, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { linkFor, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
