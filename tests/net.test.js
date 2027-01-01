@@ -63,6 +63,16 @@ test('two skaters in a session see each other and their combos', async () => {
   assert.equal(b.count, 1);
 });
 
+test('points from another rider are always a whole number in range', async () => {
+  const h = hub(), b = new Session(h.make(), { id: 'b', name: 'Ben' }, { parkKey: 'way/1' });
+  await b.join(); b.syncPeers([{ id: 'a', name: 'Ann' }]);
+  for (const [sent, kept] of [[2400, 2400], ['2400', 2400], [2400.4, 2400], ['many', 0], [-5, 0], [1e9, 0], [Infinity, 0], [NaN, 0], [null, 0], [undefined, 0], [{}, 0], [['x'], 0]]) {
+    b.receive({ type: 'combo', text: 'Kickflip', pts: sent }, 'a');
+    assert.strictEqual(b.feed[0].pts, kept, `feed: ${String(sent)}`);
+  }
+  assert.deepEqual(b.standings().map((r) => [r.id, r.best, r.total]), [['a', 2400, 7200]]);
+});
+
 test('rooms, invites and invite links', () => {
   assert.equal(roomFor({ parkKey: 'way/12' }), 'pub-way_12');
   assert.equal(roomFor({ parkKey: 'way/12', invite: 'ABC234' }), 'p-ABC234');

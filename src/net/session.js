@@ -128,8 +128,9 @@ export class Session {
     } else if (m.type === 'combo') {
       const p = this.peers.get(from);
       const name = p ? p.name : 'Someone';
-      this.score(from, name, Number(m.pts) || 0);
-      this.addFeed({ name, text: m.text, pts: m.pts });
+      const pts = scoreOf(m.pts);
+      this.score(from, name, pts);
+      this.addFeed({ name, text: m.text, pts });
     } else if (m.type === 'jam') {
       const p = this.peers.get(from);
       this.setJam(Number(m.start), Number(m.end), p ? p.name : 'Someone');
