@@ -32,6 +32,8 @@ import { tracePlace } from './watertrace.js';
 import { Stir, STIR, SIZE as STIR_SIZE, deepAt } from './stir.js';
 import { Mirror, nearestWater } from './mirror.js';
 import { HABITS, habitAt } from './habits.js';
+import { seasonsAt, lawnSleep, crownColor } from './season.js';
+import { bareFar, bareNear, twigTexture } from './bare.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
@@ -117,7 +119,7 @@ import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
 import { CURB_GLSL, curbGLSL } from './curbstone.js';
 import { grain } from './localpave.js';
 import { yardGLSL } from './yard.js';
-import { DAYLIT_GLSL, SUMMER_GLSL, greensMask } from './daylit.js';
+import { DAYLIT_GLSL, SUMMER_GLSL, STRAW_GLSL, STRAW, greensMask } from './daylit.js';
 import { InView } from './inview.js';
 import { weld } from './weld.js';
 import { SCONCE, sconceGlass, sconceHead, sconceIron } from './walllamps.js';
@@ -676,9 +678,9 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
   mat.customProgramCacheKey = () => 'ground' + relief + (own ? own + turned : '') + key();
   mat.onBeforeCompile = (sh, r) => {
     prev(sh, r);
-    sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
+    sh.uniforms.uStraw = STRAW; sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + STRAW_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
 #ifdef K_WATER
       if (!kUnder(vWp))
 #endif
@@ -703,6 +705,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
           if (gray > 0.0) { c = mix(c, c0 * (0.9 + 0.18 * kGrit(p, 60.0, kWide(p))) * (0.94 + 0.12 * kN(p * 2.3)) * kYard(p, c0, light, kWide(p)), gray); kRelief *= 1.0 - gray; }
           kRelief *= max(0.0, near * 3.0 - 2.0); diffuseColor.rgb = mix(c0, c, near);
         }
+        if (uStraw > 0.0) diffuseColor.rgb = kStraw(diffuseColor.rgb);
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
         float pv = laid.x, pw = max(fwidth(pv), 0.02);
         pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - kPoured);
@@ -770,6 +773,7 @@ export const RIM_POINTS = 256;
 export function spreadRings(pos, r0, r1) {
   for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), d = Math.hypot(x, z), t = Math.max(0, Math.min(1, (d - r0) / (r1 - r0))), k = (r0 + (r1 - r0) * t ** 1.4) / d; pos.setX(i, x * k); pos.setZ(i, z * k); }
 }
+export const BARE_THIN = 0.6;      // how much of the sun comes through a crown without leaves
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
 /** The soft light from the side, rim: { color, intensity }, as three's light of two halves */
@@ -937,17 +941,55 @@ const NIGHT_SKY_GLSL = `
           return mix(c, mix(c * 0.9, vec3(0.93, 0.94, 1.0) * (0.6 + 0.25 * z) * seas, lit), (1.0 - smoothstep(1.0 - e, 1.0 + e, r)) * ph.z);
         }`;
 
+// A tree without its leaves (bare.js), near you or from farther off: between the two there is a strip where each shows in the dots the other leaves out
+export function bareMaterial({ near = false } = {}) {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }); mat.userData.foliage = { near, kind: 'bare' }; mat.customProgramCacheKey = () => 'bare';
+  mat.onBeforeCompile = (sh) => {
+    withNoise(sh); Object.assign(sh.uniforms, { uFolT: FOLIAGE_TIME, uNear: NEAR_U, uSkyK: SKY_K, uTwigs: { value: twigTexture() }, uNearby: { value: near ? 1 : 0 } });
+    sh.vertexShader = 'uniform float uFolT, uNearby;\nuniform vec2 uNear;\nattribute vec3 aFol;\nattribute vec3 aOff;\nvarying vec3 vFol;\nvarying float vSwap;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 kIp = instanceMatrix[3].xyz;
+        #else
+          vec3 kIp = vec3(0.0);
+        #endif
+        vFol = aFol; float kTo = max(uNear.x, 0.02), kAway = distance(kIp.xz, cameraPosition.xz); vSwap = smoothstep(${SWAP_FROM} * kTo, kTo, kAway);
+        transformed = (uNearby > 0.5 ? vSwap >= 1.0 : vSwap <= 0.0) ? vec3(0.0) : position + aOff;
+        { float kSw = (transformed.y + 0.9) * 0.014; transformed.x += sin(uFolT * 1.1 + kIp.x * 0.21 + kIp.z * 0.13) * kSw; transformed.z += sin(uFolT * 0.83 + kIp.z * 0.17) * kSw * 0.7; }`);
+    sh.fragmentShader = 'uniform float uSkyK, uNearby;\nuniform sampler2D uTwigs;\nvarying vec3 vFol;\nvarying float vSwap;\n' + plainShadows(sh.fragmentShader)
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', 'irradiance += uSkyK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );'))
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec4 kT = texture2D(uTwigs, vFol.xy); float kDist = length(vViewPosition);
+        float kDot = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+        if (uNearby > 0.5 ? kDot < vSwap : kDot >= vSwap) discard;
+        if (vFol.z > 0.5) {
+          vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 0.8 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
+          diffuseColor.rgb *= 0.25 + 0.85 * kT.r;
+        } else diffuseColor.rgb *= 0.5 + 0.3 * kN(vec2(vFol.x * 30.0, vFol.y * 5.0));`)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n        normal = normalize(vNormal);')
+      .replace('#include <common>', '#include <common>\n' + NOISE_GLSL);
+  };
+  return mat;
+}
+const SWAP_FROM = 0.86;
+// what its shadow is cut out with (the far one's: the shadows are made from the lists of all trees)
+const bareShadow = () => madeOnce('bare shadow', () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: twigTexture(), alphaTest: 0.5, side: THREE.DoubleSide }));
+
 // a tree's plain crown, and the one with leaves on: made once
 const crownsMade = {}, madeOnce = (k, f) => crownsMade[k] || (crownsMade[k] = f());
 // the green of a tree, by its kind and its number
-const leafColor = (col, kind, h, habit = 'round', H = HABITS[habit]) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
+// (now: the state of that tree at this time of the year, season.js, or null where it is always summer)
+const leafColor = (col, kind, h, habit = 'round', now = null, H = HABITS[habit]) => {
+  if (!now || kind !== 'broad') return greenOf(col, kind, h, habit, H); if (now.at === 'bare') return col.setHex(H.bark).multiplyScalar(0.9 + 0.3 * h[0]);
+  return col.setHSL(...crownColor(now, [0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light], h[2]));
+};
+const greenOf = (col, kind, h, habit, H) => (kind === 'broad' && H.bloom ? col.setHSL(H.bloom + h[3] * 0.025, 0.42 + h[0] * 0.12, 0.29 + h[2] * 0.08) : kind === 'palm' ? col.setHSL(0.24 + h[3] * 0.04, 0.42, 0.3 + h[2] * 0.08) : kind === 'pine' ? col.setHSL(0.265 + h[3] * 0.075, 0.24 + h[0] * 0.12, 0.12 + h[2] * 0.05) : col.setHSL(0.24 + h[3] * 0.07 + H.hue, (0.34 + h[0] * 0.16) * H.sat, (0.2 + h[2] * 0.09) * H.light));
 const crownSkin = (kind) => madeOnce('skin ' + kind, () => { if (kind === 'pine') return plain(pineGeometry(true)); const g = plain(broadHull(crownGeometry(0, 3))); g.userData.far = plain(smallHull(g, broadHull(crownGeometry(0, 3), 0))); return g; });      // (far: the one of 20 triangles for treetops a few points wide, inview.js)
-const farCrown = (kind) => madeOnce(kind, () => weld(crownSkin(kind)));
+const farCrown = (kind) => madeOnce(kind, () => (kind === 'bare' ? weld(bareFar()) : weld(crownSkin(kind))));
 const leavesMade = () => !!crownsMade['near broad'] && !!crownsMade['near pine'];
-const nearCrown = (kind) => madeOnce('near ' + kind, () => leavesFirst(weld(kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(crownSkin(kind)) : broadShape(crownGeometry(0, 3), crownSkin(kind)))));
+const nearCrown = (kind) => madeOnce('near ' + kind, () => (kind === 'bare' ? leavesFirst(weld(bareNear())) : leavesFirst(weld(kind === 'bush' ? bushShape() : kind === 'pine' ? pineShape(crownSkin(kind)) : broadShape(crownGeometry(0, 3), crownSkin(kind))))));
 const wearLeaves = (S) => {
-  const kit = (kind) => ({ shape: nearCrown(kind), material: foliageMaterial({ near: true, kind }) });
-  const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[tier(S.settings, 'trees')], { broad: kit('broad'), pine: kit('pine') }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[tier(S.settings, 'trees')], list: () => L.userData.bushes || [] }));
+  const kit = (kind) => ({ shape: nearCrown(kind), material: kind === 'bare' ? bareMaterial({ near: true }) : foliageMaterial({ near: true, kind }) });
+  const L = S.L; return (S.leaves = new Leaves(S.L, SWAP[tier(S.settings, 'trees')], { broad: kit('broad'), pine: kit('pine'), ...(S.hasBare && { bare: kit('bare') }) }, (kind) => treesIn(S.L).filter((o) => o.name === 'crowns' && o.material.userData.foliage.kind === kind), { ...kit('bush'), swap: BUSH[tier(S.settings, 'trees')], list: () => L.userData.bushes || [] }));
 };
 // every drawn set of trees, whole or cut into pieces (cells.js)
 // what is drawn through a list of only those in the picture (inview.js): the trees, and the parked cars
@@ -1078,6 +1120,7 @@ export class Scene3D {
     this.townSteps = null; this.townDue = false; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
     this.scene.add(this.L);
@@ -1898,17 +1941,17 @@ export class Scene3D {
       this.L.add(new THREE.Mesh(roofGeometry(P.roofs), roofMat));
     }
     if (S.trees && S.trees.length) {
-      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (tier(this.settings, 'trees') === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [] };      // (round: broad ones too far off to see more than a ball)
-      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), by = street(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(p, mix && mix.leafy, by) : 'round'; byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : kind].push([p, h, habit]); } }
+      const mix = this.treeMix || S.treeMix, street = alongRoads(this.pave && this.pave.geo ? this.pave.geo.roads : [], STREET_TREE), near2 = (tier(this.settings, 'trees') === 'low' ? 0 : 480) ** 2, byKind = { broad: [], round: [], palm: [], pine: [], bare: [] };      // (round: broad ones too far off to see more than a ball)
+      for (const p of S.trees) { if (!S.water || S.water.depth(p.x, p.z) < -1) { const h = treeHash(p.x, p.z), by = street(p.x, p.z), kind = treeKind({ r: 2.6 * p.k }, mix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(p, mix && mix.leafy, by) : 'round'; const now = kind === 'broad' && this.season ? this.season(habit, h[3], h[0]) : null; byKind[kind === 'broad' && p.x * p.x + p.z * p.z > near2 ? 'round' : now && now.at === 'bare' ? 'bare' : kind].push([p, h, habit, now]); } }
       const stemG = new THREE.CylinderGeometry(0.18, 0.26, 3, 3, 1, true), stemM = matter('oldwood', { color: 0x5a4632 });
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-      const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length); let ti = 0;
+      const trunk = new THREE.InstancedMesh(stemG, stemM, byKind.broad.length + byKind.round.length + byKind.palm.length + byKind.pine.length + byKind.bare.length); let ti = 0;
       if (trunk.count) this.L.add(trunk);
       for (const [group, list] of Object.entries(byKind)) {
-        if (!list.length) continue; const kind = group === 'round' ? 'broad' : group;
-        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : group === 'round' ? plain(new THREE.IcosahedronGeometry(1, 0)) : farCrown(kind),
-          kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
-        list.forEach(([p, h, habit], i) => {
+        if (!list.length) continue; const kind = group === 'round' || group === 'bare' ? 'broad' : group; if (group === 'bare') this.hasBare = true;
+        const crown = new THREE.InstancedMesh(kind === 'palm' ? palmGeometry(true) : group === 'round' ? plain(new THREE.IcosahedronGeometry(1, 0)) : farCrown(group),
+          kind === 'palm' ? palmMaterial() : group === 'bare' ? bareMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide }), list.length);
+        list.forEach(([p, h, habit, now], i) => {
           const H = HABITS[habit], k = p.k, y0 = gy(p.x, p.z);
           if (kind === 'broad') {
             m.compose(new THREE.Vector3(p.x, y0 + 1.5 * k, p.z), q, new THREE.Vector3(k, k, k)); trunk.setMatrixAt(ti++, m);
@@ -1918,7 +1961,7 @@ export class Scene3D {
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem / 2, p.z), q, new THREE.Vector3(0.7, sh.stem / 3, 0.7)); trunk.setMatrixAt(ti++, m);
             m.compose(new THREE.Vector3(p.x, y0 + sh.stem, p.z), q, new THREE.Vector3(sh.w, sh.hh, sh.w)); crown.setMatrixAt(i, m);
           }
-          leafColor(col, kind, h, habit);      // (the green of the trees close by)
+          leafColor(col, kind, h, habit, now);      // (the green of the trees close by)
           crown.setColorAt(i, col);
         });
         this.L.add(crown);
@@ -1931,17 +1974,19 @@ export class Scene3D {
   // Trees: mapped ones plus the ones read from the satellite photo (src/canopy.js), each sized to
   // its real crown. Grouped into 8 pie slices x 2 rings so the camera skips what it can't see; the
   // near ring gets lumpy, shadow-casting crowns, the far ring cheap ones without shadows.
+  // what time of the year its trees are in, at a real place (season.js); null: always summer, as Settings can have it
+  seasonOf({ lat, lon }, now) { return this.settings.seasons === false ? null : seasonsAt(now, lat, lon); }
   buildTrees(geo) {
     // (out: beyond the edge, outskirts.js. On Low every second tree of the city's rows stays away, so that they cost it no speed)
     const w = this.world, low = tier(this.settings, 'trees') === 'low', T = (geo.trees || []).concat((geo.out && geo.out.trees) || []).filter((t, i) => !(low && t.street && i & 1));
     if (!T.length) return;
-    const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2 };
+    const NEAR = 110, SECT = 8, KINDS = { broad: 0, palm: 1, pine: 2, bare: 3 };
     if (geo.treeMix) this.treeMix = geo.treeMix; const leafy = this.treeMix && this.treeMix.leafy;
     // a trunk: wide at the roots, its thickness from there on up
     const trunk = (n) => plain(new THREE.LatheGeometry([[0.21, 0], [0.135, 0.1], [0.09, 1]].map(([x, y]) => new THREE.Vector2(x, y)), n), -1), trunks = [trunk(7), trunk(5)];
     const made = new Map(), once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
     const crownOf = (kind, ring) => (kind === 'palm' ? once('palm', palmCrown) : farCrown(kind));
-    const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
+    const matOf = (kind) => once('m' + kind, () => (kind === 'palm' ? palmMaterial() : kind === 'bare' ? bareMaterial() : foliageMaterial({ kind, side: kind === 'pine' ? THREE.DoubleSide : THREE.FrontSide })));
     const trunkMat = matOf('broad');
     const groups = new Map(), stems = new Map();         // crowns by kind and slice; trunks, all kinds alike, whole: so few triangles that a draw costs more (cells.js cuts a big one)
     const slice = (t, n) => Math.min(n - 1, Math.floor(((Math.atan2(t.z, t.x) + Math.PI) / (2 * Math.PI)) * n));
@@ -1953,29 +1998,29 @@ export class Scene3D {
       const h = treeHash(t.x, t.z), by = street(t.x, t.z), kind = treeKind(t, this.treeMix, h[1] * 7 % 1, by), habit = kind === 'broad' ? habitAt(t, leafy, by) : 'round', to = aside && !t.fixed && aside(t.x, t.z); if (to) t = { ...t, ...to };
       const ring = Math.hypot(t.x, t.z) < NEAR ? 0 : 1;
       const sl = slice(t, kind === 'broad' ? SECT : ring ? 2 : 4);        // bigger slices for the rarer kinds
-      const key = (KINDS[kind] * 2 + ring) * SECT + sl, sk = ring;
-      if (!groups.has(key)) groups.set(key, { ring, kind, list: [] });
+      const now = kind === 'broad' && this.season ? this.season(habit, h[3], h[0]) : null, crown = now && now.at === 'bare' ? 'bare' : kind, key = (KINDS[crown] * 2 + ring) * SECT + sl, sk = ring; if (crown === 'bare') this.hasBare = true;
+      if (!groups.has(key)) groups.set(key, { ring, kind: crown, list: [] });
       if (!stems.has(sk)) stems.set(sk, { ring, list: [] });
-      const e = { t, h, kind, habit, y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
-      groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh, thin: kind === 'palm' ? 0.3 : 0 });
+      const e = { t, h, kind, habit, now, bare: crown === 'bare', y: w.height(t.x, t.z), S: treeShape(kind, t.r || 2.4, h, t.h || null, habit) };
+      groups.get(key).list.push(e); stems.get(sk).list.push(e); if (this.crowned) this.crowned.push({ x: t.x, z: t.z, r: e.S.w, low: e.y + e.S.stem - e.S.hh * (kind === 'broad' ? 0.8 : 0.1), top: e.y + e.S.stem + e.S.hh, thin: kind === 'palm' ? 0.3 : e.bare ? BARE_THIN : 0 });
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(), top = new THREE.Vector3();
     const lean = ({ t, h, S }) => { q.identity(); const a = h[1] * Math.PI * 2; if (S.lean) q.setFromAxisAngle(side.set(Math.cos(a), 0, Math.sin(a)), S.lean); return top.set(0, S.stem, 0).applyQuaternion(q); };
     const put = (geom, mat, ring, name, list, f) => {
       const o = new THREE.InstancedMesh(geom, mat, list.length);
       list.forEach((e, i) => { f(e); o.setMatrixAt(i, m); o.setColorAt(i, col); });
-      o.computeBoundingSphere(); o.castShadow = ring === 0 && !low; o.name = name;
+      o.computeBoundingSphere(); o.castShadow = ring === 0 && !low; if (mat.userData.foliage.kind === 'bare') o.customDepthMaterial = bareShadow(); o.name = name;
       this.L.add(o); return o;
     };
     for (const { ring, list } of stems.values()) put(trunks[ring], trunkMat, ring, 'trunks', list, (e) => {
       const { t, h, kind, habit, y, S } = e; lean(e);
-      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
+      m.compose(new THREE.Vector3(t.x, y - 0.2, t.z), q, new THREE.Vector3(S.trunk, e.bare ? S.stem - S.hh * 0.72 + 0.2 : S.stem + (kind === 'broad' ? -(t.r || 2.4) * 0.12 : 0.2), S.trunk));
       if (kind === 'palm') col.setHex(0x7d756f).multiplyScalar(0.85 + h[0] * 0.35).multiply(PALM_BARK); else col.setHex(kind === 'pine' ? 0x5f4c3d : HABITS[habit].bark);
     });
     for (const { ring, kind, list } of groups.values()) put(crownOf(kind, ring), matOf(kind, ring), ring, 'crowns', list, (e) => {
       const { t, h, y, S } = e; lean(e); qy.setFromAxisAngle(up, h[1] * Math.PI * 2);
       m.compose(new THREE.Vector3(t.x + top.x, y + top.y, t.z + top.z), qy, new THREE.Vector3(S.w, S.hh, S.w));
-      leafColor(col, kind, h, e.habit);
+      leafColor(col, e.kind, h, e.habit, e.now);
     }).receiveShadow = ring === 0;
     // the ones near you wear leaves: at once if those have been painted, else a little a frame once you are in (growLeaves)
     if (!SWAP[tier(this.settings, 'trees')]) return;

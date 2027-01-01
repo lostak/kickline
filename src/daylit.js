@@ -42,6 +42,14 @@ vec3 kSummer(vec3 c, float on) {
   return mix(c, (${f(SUMMER.least)} + l * ${f(SUMMER.more)}) * vec3(${SUMMER.tint.map(f).join(', ')}), k.x * k.y * k.z * k.w * on);
 }
 `;
+// In the middle of winter lawns are straw where the frost is hard, or where they are of a grass that sleeps then (season.js lawnSleep). Whatever is green on the
+// ground goes that way, `value` of the way: dry grass is lighter than green, and keeps the light and dark of the lawn. (green: over red and blue, against its light)
+export const STRAW = { value: 0 }, DRY = { green: [0.03, 0.24], tint: [1.36, 1.02, 0.6], light: 1.22 };
+export function strawed(r, g, b, k) { const l = 0.3 * r + 0.59 * g + 0.11 * b, t = sat(((g - Math.max(r, b)) / (l + 0.004) - DRY.green[0]) / (DRY.green[1] - DRY.green[0])), on = t * t * (3 - 2 * t) * k; return [r, g, b].map((v, i) => v + (l * DRY.light * DRY.tint[i] - v) * on); }
+export const STRAW_GLSL = `
+uniform float uStraw;
+vec3 kStraw(vec3 c) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return mix(c, l * ${f(DRY.light)} * vec3(${DRY.tint.map(f).join(', ')}), uStraw * smoothstep(${f(DRY.green[0])}, ${f(DRY.green[1])}, (c.g - max(c.r, c.b)) / (l + 0.004))); }
+`;
 /** The parks and woods of the map as n x n cells over R metres each way: 255 in one, 0 outside */
 export function greensMask(polys, R, n, px = new Uint8Array(n * n)) {
   const k = n / (R * 2);

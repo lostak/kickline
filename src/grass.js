@@ -8,7 +8,7 @@ import { rng } from './daily.js';
 import { classify } from './canopy.js';
 import { corners as outline } from './dressing.js';
 import { NOISE2, withNoise } from './noise.js';
-import { DAYLIT_GLSL, SUMMER_GLSL, wintry } from './daylit.js';
+import { DAYLIT_GLSL, SUMMER_GLSL, STRAW_GLSL, STRAW, wintry } from './daylit.js';
 import { afterSun, lightThrough } from './sss.js';
 import { plainShadows } from './penumbra.js';
 
@@ -91,7 +91,7 @@ export class Grass {
     this.foot = { value: new THREE.Vector4(0, -99, 0, 0) }; this.last = null; this.on = true;
     const B = bunch(this.q.blades), root = new THREE.BufferAttribute(B.root, 4), blade = new THREE.BufferAttribute(B.blade, 3), index = new THREE.BufferAttribute(B.idx, 1), plain = new THREE.BufferAttribute(B.plain, 1);
     const uv0 = photo ? photo.uv(0, 0) : [0, 0], ux = photo ? photo.uv(100, 0) : [0, 0], uz = photo ? photo.uv(0, 100) : [0, 0];
-    const u = { uLawn: { value: mask.tex }, uLawnR: { value: new THREE.Vector2(mask.half, 1 / (mask.half * 2)) }, uTall: { value: height }, uTallR: { value: new THREE.Vector2(half, 1 / (half * 2)) }, uFull: { value: new THREE.Vector2(this.q.full, this.q.reach) }, uFoot: this.foot, uFolT: time,
+    const u = { uLawn: { value: mask.tex }, uLawnR: { value: new THREE.Vector2(mask.half, 1 / (mask.half * 2)) }, uTall: { value: height }, uTallR: { value: new THREE.Vector2(half, 1 / (half * 2)) }, uFull: { value: new THREE.Vector2(this.q.full, this.q.reach) }, uFoot: this.foot, uFolT: time, uStraw: STRAW,
       uPhoto: { value: photo ? photo.tex : null }, uPhotoA: { value: new THREE.Vector2(...uv0) }, uPhotoB: { value: new THREE.Vector4((ux[0] - uv0[0]) / 100, (uz[0] - uv0[0]) / 100, (ux[1] - uv0[1]) / 100, (uz[1] - uv0[1]) / 100) } };
     this.mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }); this.mat.userData.foliage = { kind: 'grass' }; this.mat.customProgramCacheKey = () => 'grass' + (photo ? 1 : 0) + (height ? 1 : 0) + (shade ? 1 : 0);
     this.mat.onBeforeCompile = (sh) => { withNoise(sh); Object.assign(sh.uniforms, u, shade); const d = (shade ? '#define G_SHADE\n' : '') + (photo ? '#define G_PHOTO\n' : '') + (height ? '#define G_TALL\n' : ''); sh.vertexShader = d + bladeShader(sh.vertexShader); sh.fragmentShader = plainShadows(sh.fragmentShader).replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vG;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;').replace('#include <lights_fragment_begin>', THROUGH); };
@@ -119,7 +119,7 @@ const bladeShader = (v) => `attribute vec4 aRoot; attribute vec2 aAt; varying ve
 uniform sampler2D uTall; uniform vec2 uTallR;
 #endif
 #ifdef G_PHOTO
-uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;${DAYLIT_GLSL}${SUMMER_GLSL}#endif
+uniform sampler2D uPhoto; uniform vec2 uPhotoA; uniform vec4 uPhotoB;${DAYLIT_GLSL}${SUMMER_GLSL}${STRAW_GLSL}#endif
 #ifdef G_SHADE
 uniform sampler2D uKAO; uniform vec3 uKAOr, uKSun;
 #endif
@@ -150,6 +150,9 @@ ${NOISE2}
     #endif
     // dark down between them, light at the tips; some are yellower, a few are straw
     vG = gc * mix(0.62, 1.32, up) * (0.82 + 0.36 * aRoot.w); vG = mix(vG, vG * vec3(1.35, 1.12, 0.6), step(0.86, fract(aRoot.w * 7.31)) * 0.8); vG = mix(gc, vG, smoothstep(0.0, 0.5, stand));
+    #ifdef G_PHOTO
+      vG = kStraw(vG);
+    #endif
     #ifdef G_SHADE
       { vec2 kl = textureLod(uKAO, (gp + uKAOr.x) * uKAOr.y, 0.0).rg; vG *= mix(1.0, kl.r, uKAOr.z) * mix(vec3(1.0), uKSun, (1.0 - kl.g) * uKAOr.z); }
     #endif

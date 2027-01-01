@@ -194,6 +194,7 @@ if (APP) {
 if (SHY) { settings.shadowCopy = 'draw'; settings.steadyGL = true; Object.assign(settings, shyStart(settings)); store.set('settings', settings); }
 if (settings.mix) settings.mix = cleanMix(settings.mix, settings.quality);       // (your own graphics: graphics.js)
 if (settings.realSun === undefined) settings.realSun = true;
+if (settings.seasons === undefined) settings.seasons = true;
 if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
 if (settings.saver === undefined) settings.saver = false;
@@ -1576,7 +1577,8 @@ async function reopen() {
   if (level.key === key && g.view === 'play') { placeSkater(level.world, s, at); chase.reset(at.yaw); }
 }
 function bindSettings() {
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sWeather: 'weather', sCars: 'traffic' };
+  if (APP) for (const e of [$('sSeason'), document.querySelector('label[for=sSeason]')]) e.hidden = true;      // (no real places there)
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = key === 'quality' && settings.mix ? 'custom' : settings[key];

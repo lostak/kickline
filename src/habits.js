@@ -15,11 +15,13 @@ export const HABITS = {
   column: { w: 0.52, h: 1.62, up: 0.62, girth: 0.85, hue: 0.006, sat: 0.95, light: 0.95, bark: 0x6f6457 },   // ginkgo, hornbeam and poplar grown narrow
   light: { w: 0.98, h: 0.88, up: 1.15, girth: 0.9, hue: -0.03, sat: 1.05, light: 1.25, bark: 0x655a4f },   // honey locust, ash, pagoda tree: small leaves, sun through them
   small: { w: 0.82, h: 0.84, up: 0.8, girth: 0.72, hue: 0.004, sat: 0.95, light: 1.02, bark: 0x5e4e47 },   // cherry, apple, pear, dogwood
+  olive: { w: 0.84, h: 0.82, up: 0.8, girth: 0.85, hue: 0.03, sat: 0.6, light: 0.9, bark: 0x6a6257 },   // olive, orange, laurel, holm oak's small cousins: dull green all year
   gum: { w: 0.86, h: 1.24, up: 1.4, girth: 0.95, hue: 0.035, sat: 0.62, light: 1.0, bark: 0xb9ac98 },   // eucalyptus: gray-green, pale and bare below
   bloom: { w: 1.04, h: 0.78, up: 1.1, girth: 0.9, bloom: 0.722, hue: 0, sat: 1, light: 1, bark: 0x6b6055 },   // jacaranda in June
 };
 const GENUS = [
   [/^quercus (virginiana|ilex|agrifolia|suber)|^(ficus|prosopis|albizia|delonix|samanea|terminalia|parkinsonia|schinus|vachellia|acacia|enterolobium|ceratonia)\b/i, 'spread'],
+  [/^(olea|citrus|laurus|ligustrum|cinnamomum|ilex|photinia|arbutus|nerium|magnolia grandiflora|prunus (laurocerasus|lusitanica))\b/i, 'olive'],
   [/^(quercus|fagus|castanea|juglans)\b/i, 'oak'], [/^(ulmus|zelkova|celtis)\b/i, 'vase'], [/^platanus\b/i, 'plane'], [/^(betula|populus tremul)/i, 'slim'],
   [/^(ginkgo|carpinus|ostrya|populus|liriodendron)\b/i, 'column'], [/^(gleditsia|fraxinus|styphnolobium|sophora|robinia|koelreuteria|salix|melia|tipuana)\b/i, 'light'],
   [/^(prunus|malus|pyrus|cornus|crataegus|cercis|amelanchier|sorbus|lagerstroemia|magnolia|olea|citrus|tamarix)\b/i, 'small'], [/^(eucalyptus|corymbia|melaleuca|callistemon)\b/i, 'gum'], [/^jacaranda\b/i, 'bloom'],
