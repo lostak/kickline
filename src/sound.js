@@ -169,5 +169,6 @@ export class Sound {
   flutter(k = 1) { for (let i = 0; i < 9; i++) this.burst(900 + 90 * (i % 3), 'bandpass', 0.05, k * 0.3 * (1 - i / 11), i * 0.052 + 0.012 * (i % 2)); }     // a flock goes up
   slap() { this.burst(1500, 'bandpass', 0.06, 0.9); this.burst(3400, 'highpass', 0.035, 0.5); }       // a high five
   gate() { this.tone(880, 0.1, 0.1, 'sine'); }
+  count(last) { this.tone(last ? 880 : 520, last ? 0.35 : 0.08, 0.09, 'square'); }      // the last seconds of a clock
   goal() { [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 0.12), i * 90)); }
 }
