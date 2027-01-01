@@ -104,4 +104,16 @@ sys.exit(0 if d and not d['was'] and d['held'] and d['now'] and not d['lost'] an
 PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
+# the battery saver, on and off while you ride; the picture kept is the ride with it on
+if [ "$NAME" = titan-high ]; then
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSAVE {.*}' > /tmp/save.txt; [ -s /tmp/save.txt ] && break; sleep 3; done
+  cat /tmp/save.txt
+  python3 - /tmp/save.txt <<'PY' || { echo "FAIL: the battery saver"; ok=0; }
+import json, re, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['on'] <= d['was'] and d['frames'] > 0 and d['secs'] > 1 and not d['lost'] and d['says'].endswith('on') and d['off'].endswith('off') and re.search(r'\d:\d\d.* · Battery \d+%', d['line']) else 1)
+PY
+  [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
+fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

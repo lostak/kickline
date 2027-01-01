@@ -22,11 +22,12 @@ const origin = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
 // one phone: what it has stored, how its last run ended. Returns { page, q(): the quality now }
-async function phone(stored = {}, { exit, url = '', hash = '', late = 0 } = {}) {
+async function phone(stored = {}, { exit, url = '', hash = '', late = 0, battery } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }), page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   await page.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   if (late) await page.route('**/src/story/game.js*', async (rt) => { await new Promise((ok) => setTimeout(ok, late)); await rt.continue(); });      // a slow phone reads the story file for seconds
+  if (battery) await page.addInitScript((level) => { const b = Object.assign(new EventTarget(), { level, charging: false }); navigator.getBattery = async () => b; }, battery);
   await page.addInitScript(({ stored, exit }) => {
     if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }
     if (exit !== undefined && !sessionStorage.getItem('told')) window.KicklineApp = { lastExit: () => { sessionStorage.setItem('told', '1'); return exit; }, version: () => 'test', playing() {} };
@@ -56,6 +57,17 @@ try {
       const nav = p.page.waitForEvent('framenavigated', { timeout: 20000 }); await p.page.evaluate(() => { window.__kickline.scene.renderer.getContext().getExtension('WEBGL_lose_context').loseContext(); }); await nav;
       await p.page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 40000 });
       assert.equal(await p.q(), 'medium'); assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await p.ctx.close();
+    },
+    // the battery saver on the menu: the time and the battery a full-screen app hides, one tap on, kept, and off again
+    async () => {
+      const p = await phone(on('medium'), { battery: 0.64 }), box = p.page.locator('#saver'), b = box.locator('button'); await box.waitFor();
+      await p.page.waitForFunction(() => /^\d{1,2}:\d\d.* · Battery 64%$/.test(document.querySelector('#saver small').textContent), null, { timeout: 5000 });
+      assert.equal(await b.textContent(), 'Save battery: off'); const at = await b.boundingBox(); assert.ok(at.height >= 40 && at.x >= 0 && at.x + at.width <= 412, JSON.stringify(at));
+      if (process.env.SHOTS) await p.page.screenshot({ path: process.env.SHOTS + '/saver-menu.png' });
+      await b.tap(); assert.equal(await b.textContent(), 'Save battery: on'); assert.equal((await p.get('settings')).saver, true);
+      await p.page.reload(); await p.page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); assert.equal(await b.textContent(), 'Save battery: on', 'kept');
+      assert.equal(await p.page.evaluate(() => document.getElementById('sSaver').checked), true, 'the settings say the same');
+      await b.tap(); assert.equal((await p.get('settings')).saver, false); await p.ctx.close();
     },
     // Dec 26 2026, the real app on a busy phone: "Cannot access 'g' before initialization", every 3 seconds until the story was there
     async () => { const p = await phone({}, { late: 4500 }); assert.equal(await p.page.evaluate(() => window.__kickline.g.view), 'globe', 'it opens all the same'); await p.ctx.close(); },
