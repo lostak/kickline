@@ -20,6 +20,7 @@ import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { makeBlocker } from './canopy.js';
 import { asphalt, linesOf } from './carparks.js';
+import { dirtOf, chalkOf, infieldOf, KINDS as BALL_KINDS } from './diamonds.js';
 import { courtFloor, courtLines, courtColors, seenOn } from './pitches.js';
 import { SQUARE, squareMask, squareEdges, onSquare } from './squares.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD, LAND_BEND } from './paving.js';
@@ -30,7 +31,7 @@ import { Dark } from './blackout.js';
 import { Closeup } from './closeup.js';
 import { WHEELS } from './carwheel.js';
 import { Skin, drawnLand, standOn } from './surface.js';
-import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos } from './nightlight.js';
+import { LAMPS, LAMP_POWER, ARM, fieldFor, lightField, setLightField, setBounce, sunBounce, lampLight, lampAll, withLamps, lampHalos, pool, REACH, WARM } from './nightlight.js';
 import { WATER, setTrace, setWaterField, wetAhead, withWater, LAP } from './water.js';
 import { tracePlace } from './watertrace.js';
 import { Stir, STIR, SIZE as STIR_SIZE, deepAt } from './stir.js';
@@ -150,7 +151,9 @@ import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
 import { cells, more, packed, corners, bigWalls, bigTrim, bigRoofs } from './bag.js';
-import { bridgeDeckGeometry, wheelHeight, DECK_T, RAIL_COLORS } from './bridges.js';
+import { bridgeDeckGeometry, wheelHeight, DECK_T, PARAPET, RAIL_COLORS } from './bridges.js';
+import { drawStructure } from './structures.js';
+import { deckPaint, deckLamps, deckGlow } from './deckpaint.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
 import { Cells } from './cells.js';
@@ -618,6 +621,8 @@ function densify(pts, step) {
 }
 
 // A painted line `off` metres from a road's centre, `wd` wide; dashed (3 m paint, `dash` m gap) or solid.
+const onDecks = new WeakMap(), lampsOn = (geo, size) => { const B = geo.bridges; if (!B || !B.decks) return []; if (!onDecks.has(B)) onDecks.set(B, deckLamps(B.decks, size)); return onDecks.get(B); };
+const PAINT_COLOR = { yellow: 0xd9a520, white: 0xe8e6df };
 function ribbonLine(out, line, nrm, off, wd, dash, yb, skip = null) {
   let along = 0;
   for (let i = 0; i < line.length - 1; i++) {
@@ -1141,7 +1146,7 @@ export class Scene3D {
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
-    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1876,6 +1881,7 @@ export class Scene3D {
   }
   // A building that is still going up (buildsite.js), and the crane over it
   buildSite(T, b) {
+    if (b.form) { const at = (x, z) => (this.world.base ? this.world.base(x, z) : 0), S = drawStructure(T, b, { y0: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity), ground: at, lite: !!this.settings && tier(this.settings, 'houses') === 'low' }); for (const q of S.slabs) pushSlab(T, q.ring, q.y, q.c); return; }
     const w = this.world, ground = (x, z) => (w.base ? w.base(x, z) : 0), y0 = b.pts.reduce((m, p) => Math.min(m, ground(p.x, p.z)), Infinity), S = drawSite(T, b, { y0, ground }); this.solid.push({ pts: wallRing(b.pts), top: S.hides });      // (you see between its floors to what stands behind it)
     S.slabs.forEach((y, i) => pushSlab(T, S.ring, y, i < S.slabs.length - 1 ? S.colors.inner : S.colors.top)); for (const y of S.under) pushSlab(T, S.ring, y, S.colors.under, true);
     if (S.seat && S.seat.crane && !this.cranes.some((q) => Math.hypot(q.x - S.seat.x, q.z - S.seat.z) < CRANE.beside)) { mastInto(T, S.seat, S.top, b.h); this.cranes.push({ ...S.seat, at: mastTop(S.seat, S.top) }); }
@@ -2081,7 +2087,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q })), ...((geo.pitches && geo.pitches.diamonds) || []).filter((d) => !BALL_KINDS[d.kind].grass).map((d) => ({ pts: infieldOf(d) }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -2209,7 +2215,7 @@ export class Scene3D {
   // Street lamps (streetscape.js places them): a pole, a plinth and an arm reaching over the road, with
   // the lamp head separate so it can glow at dusk. Four quadrant groups so off-screen ones are culled.
   buildLamps(geo) {
-    const L = (geo.lamps || []).concat(geo.floods || [], (geo.out && geo.out.lamps) || []);
+    const L = (geo.lamps || []).concat(geo.floods || [], (geo.out && geo.out.lamps) || [], lampsOn(geo, this.world.size));
     this.lampGlass = null;
     if (!L.length) return;
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low';
@@ -2226,7 +2232,7 @@ export class Scene3D {
       const steel = list.filter((l) => !wood.has(l)), P = new THREE.InstancedMesh(pole, metal, Math.max(1, steel.length)), H = new THREE.InstancedMesh(head, glass, list.length);
       list.forEach((l, i) => {
         q.setFromAxisAngle(up, Math.atan2(l.ax, l.az));
-        m.compose(new THREE.Vector3(l.x, w.height(l.x, l.z, true) - 0.05, l.z), q, new THREE.Vector3(1, l.h / LAMP_H, 1));
+        m.compose(new THREE.Vector3(l.x, l.y == null ? w.height(l.x, l.z, true) - 0.05 : l.y, l.z), q, new THREE.Vector3(1, l.h / LAMP_H, 1));
         H.setMatrixAt(i, m); const k = steel.indexOf(l); if (k >= 0) P.setMatrixAt(k, m);      // (a wooden pole has its own shape)
       });
       P.count = steel.length; P.computeBoundingSphere(); H.computeBoundingSphere();
@@ -2254,7 +2260,7 @@ export class Scene3D {
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
     const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length || (this.fronts || []).length || (geo.sconces || []).length ? () => lightField({ lamps: all.concat(under, geo.sconces || []), buildings: (geo.out && geo.out.shops) || [], fronts: this.fronts || [], ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
-    this.halos = lampHalos(all.map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: w.height(l.x, l.z, true) - 0.05 + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })).concat((geo.sconces || []).filter((q) => q.at != null).map(sconceHead)));
+    this.halos = lampHalos(all.concat(lampsOn(geo, w.size)).map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: (l.y == null ? w.height(l.x, l.z, true) - 0.05 : l.y) + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })).concat((geo.sconces || []).filter((q) => q.at != null).map(sconceHead)));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);
   }
@@ -2276,7 +2282,9 @@ export class Scene3D {
     if (k > 0 && this.lampField) { if (this.opening || (this.townSteps && this.townSteps.length)) (this.townSteps || (this.townSteps = [])).push(light); else light(); }      // (nor does the town, still being put up: the surroundings can come in the middle of it)
     if (this.dark) return; LAMPS.k.value = this.isCity && !this.townLit ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
+    if (this.glowDue || this.deckLit) this.lightDecks(k);
   }
+  lightDecks(k) { if (k > 0.02 && this.glowDue) { const due = this.glowDue; this.glowDue = null; due(); } if (this.deckLit) { this.deckLit.visible = k > 0.02; this.deckLit.material.opacity = k; } }
 
   // Moving traffic (drive.js, trafficview.js), added once the park is up. null takes it away.
   setTraffic(max) {
@@ -2535,12 +2543,12 @@ export class Scene3D {
     if (!B || !B.decks || !B.decks.length) return;
     const w = this.world, low = this.settings && tier(this.settings, 'street') === 'low'; if (geo.imagery) this.layUnder(geo);
     const ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0);
-    const R = w.size + 60;
+    const R = w.size + 60, paint = deckPaint(B.decks, geo.region === 'na', R);
     const tp = { road: { pos: [], uv: [] }, other: { pos: [], uv: [] } }, sp = [], sn = [], rp = [], rn = [], rc = [];
     for (const d of B.decks) {
       if (d.line.every((p) => Math.hypot(p.x, p.z) > R)) continue;
-      const g = bridgeDeckGeometry(d, ground, !low), t = d.kind === 'road' ? tp.road : tp.other;
-      t.pos.push(g.top.pos); t.uv.push(g.top.uv); sp.push(g.shell.pos); sn.push(g.shell.nrm);
+      const g = bridgeDeckGeometry(d, ground, !low, paint.walk.get(d)), t = d.kind === 'road' ? tp.road : tp.other;
+      t.pos.push(g.top.pos); t.uv.push(g.top.uv); if (g.paved.pos.length) { tp.other.pos.push(g.paved.pos); tp.other.uv.push(g.paved.uv); } sp.push(g.shell.pos); sn.push(g.shell.nrm);
       if (g.rail.pos.length) { rp.push(g.rail.pos); rn.push(g.rail.nrm); const c = RAIL_COLORS[(d.of || 0) % RAIL_COLORS.length], C = new Float32Array(g.rail.pos.length); for (let i = 0; i < C.length; i++) C[i] = c[i % 3]; rc.push(C); }
     }
     const mesh = (pos, uv, nrm, mat) => {
@@ -2558,6 +2566,13 @@ export class Scene3D {
     mesh(tp.other.pos, tp.other.uv, null, concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), [0.52, 0.5, 0.47]));
     mesh(sp, null, sn, concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.66, 0.64, 0.6]));
     if (rp.length) { const m = trimMaterial(); m.roughness = 0.5; m.metalness = 0.35; const R = mesh(rp, null, rn, m); R.geometry.setAttribute('color', joined(rc, 3)); R.name = 'railings'; }
+    // its lines (pushed forward by a fixed step only: with the street lines' slope factor the edge line shone through the parapet)
+    for (const c of ['white', 'yellow']) { const m = mesh(paint[c].length ? [paint[c]] : [], null, null, new THREE.MeshStandardMaterial({ color: PAINT_COLOR[c], roughness: 0.7, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 })); if (m) { m.castShadow = false; m.name = 'deckPaint'; } }
+    // and what its lamps light, the first time they come on
+    const lamps = lampsOn(geo, w.size); this.glowDue = lamps.length ? () => {
+      const { pos, lum } = deckGlow(B.decks, lamps, pool, { reach: REACH, arm: ARM, wall: PARAPET.road - 0.02, walks: paint.walk, most: R }); if (!pos.length) return; const g = new THREE.BufferGeometry(), C = new Float32Array(pos.length); for (let i = 0; i < lum.length; i++) for (let k = 0; k < 3; k++) C[i * 3 + k] = lum[i] * WARM[k] * LAMP_POWER;
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); this.deckLit = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 })); this.deckLit.name = 'deckLit'; this.deckLit.renderOrder = 2; this.L.add(this.deckLit);
+    } : null; if (this.lampBase > 0) this.lightDecks(this.lampBase);
     // piers: round columns from the ground to the deck, a cap beam across a two-column bent
     const P = (B.piers || []).filter((p) => Math.hypot(p.x, p.z) < R);
     const pierMat = concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.62, 0.6, 0.57]);
@@ -2652,7 +2667,7 @@ export class Scene3D {
       const C = geo.carparks; for (const T of asphalt(C.lots, C.lanes)) { const n = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.006, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); } idx.push(n, n + 1, n + 2); }
       for (const q of linesOf(C.bays.filter((b) => !b.loose))) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.01, p.z]); mk.white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
     }
-    if (geo.pitches && geo.pitches.courts.length) this.layCourts(geo, mk.white, yb);
+    if (geo.pitches && (geo.pitches.courts.length || (geo.pitches.diamonds || []).length)) this.layCourts(geo, mk.white, yb);
     // the line between two halves that touch, where neither has a curb: like any other wide street's
     for (const [a, b] of geo.middles || []) {
       if (inJunction((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
@@ -2688,7 +2703,7 @@ export class Scene3D {
       // (a bike lane's color: the asphalt under it, dyed, with its grain, its shade and its light)
       if (BIKE_DYE[c]) { const d = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: BIKE_DYE[c], blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); d.renderOrder = 1; d.name = 'bikes-' + c; this.L.add(d); continue; }
       mg.computeVertexNormals();
-      const mm = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: c === 'yellow' ? 0xd9a520 : 0xe8e6df, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      const mm = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: PAINT_COLOR[c] || PAINT_COLOR.white, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       mm.receiveShadow = true; mm.renderOrder = 2;
       this.L.add(mm);
     }
@@ -2697,7 +2712,7 @@ export class Scene3D {
 
   // Courts and fields (pitches.js): the hard ones in the colors the photo shows, all with their lines
   layCourts(geo, white, yb) {
-    const list = (geo.pitches && geo.pitches.courts) || []; if (!list.length) return; const I = geo.imagery, pos = [], col = [], idx = []; let g = null; const S = 64, px = document.createElement('canvas'); px.width = px.height = S;
+    const list = geo.pitches.courts, balls = geo.pitches.diamonds || []; const I = geo.imagery, pos = [], col = [], idx = []; let g = null; const S = 64, px = document.createElement('canvas'); px.width = px.height = S;
     const read = (c) => { try { const R = Math.hypot(c.l, c.w) / 2 + 3, W = I.canvas.width, H = I.canvas.height, P = (x, z) => { const t = I.uv(x, z); return [t[0] * W, (1 - t[1]) * H]; }, E = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => P(c.x + i * R, c.z + k * R)), x0 = Math.min(...E.map((e) => e[0])), x1 = Math.max(...E.map((e) => e[0])), y0 = Math.min(...E.map((e) => e[1])), y1 = Math.max(...E.map((e) => e[1]));
       g ||= px.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, S, S); g.drawImage(I.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, S, S); const d = g.getImageData(0, 0, S, S).data; return (x, z) => { const [u, v] = P(x, z), i = Math.floor(((u - x0) / (x1 - x0)) * S), j = Math.floor(((v - y0) / (y1 - y0)) * S), o = (j * S + i) * 4; return i < 0 || j < 0 || i >= S || j >= S || d[o + 3] < 250 ? null : [d[o], d[o + 1], d[o + 2]]; }; } catch { return null; } };
     for (const c of list) {
@@ -2705,9 +2720,15 @@ export class Scene3D {
       if (!c.paint) continue; const seen = I && read(c), C = courtColors(c, seen && seenOn(c, seen));
       courtFloor(c).forEach(({ part, q }, n) => { for (const T of asphalt([{ pts: q }], [], 3)) { const k = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004 + Math.min(n, 2) * 0.005, v.z); col.push(...C[part]); } idx.push(k, k + 1, k + 2); } });
     }
+    for (const d of balls) {      // (ball diamonds: the dirt in its own color, spot by spot a little as the photo has it)
+      for (const q of chalkOf(d)) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.014, p.z]); white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
+      const reach = 2 * d.R + 4, mid = infieldOf(d).reduce((s, p) => ({ x: s.x + p.x / 40, z: s.z + p.z / 40 }), { x: 0, z: 0 }), seen = I && read({ ...mid, l: reach * 0.71, w: reach * 0.71 }), all = dirtOf(d), lin = (v) => (v / 255) ** 2.2;
+      const spots = seen ? all.flatMap((r) => r.map((p) => seen(mid.x + (p.x - mid.x) * 0.8, mid.z + (p.z - mid.z) * 0.8))).filter(Boolean).sort((a, b) => a[0] - b[0]) : [], tone = spots.length > 8 ? spots[Math.floor(spots.length * 0.6)].map(lin) : [0.36, 0.2, 0.11];
+      for (const r of all) for (const T of asphalt([{ pts: r }], [], 3)) { const k = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004, v.z); const q = seen && seen(v.x, v.z), f = q && Math.abs(q[0] / 255 - tone[0] ** 0.4545) < 0.22 ? 0.4 : 0; col.push(...tone.map((t, i) => t + (f ? (lin(q[i]) - t) * f : 0))); } idx.push(k, k + 1, k + 2); }
+    }
     if (!pos.length) return; const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx); G.computeVertexNormals();
     const m = new THREE.Mesh(G, this.laidMaterial(-3)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'courts'; this.L.add(m);
-    this.hangWire(geo.pitches.fences || [], yb);
+    this.hangWire([...(geo.pitches.fences || []), ...(geo.pitches.wire || [])], yb);
   }
 
   // The wire of the fences round tennis courts (pitches.js fencesOf; their posts are items of dressing.js): one see-through mesh, which the distance thins to a haze
@@ -2715,7 +2736,7 @@ export class Scene3D {
     if (!fences.length) return; const pos = [], uv = [], nor = [], col = [], idx = [];
     for (const f of fences) {
       const c = Math.cos(f.yaw), s = -Math.sin(f.yaw), y = yb(f.x, f.z), n = pos.length / 3, W = f.w / 2, t = f.k < 0.5 ? [0.03, 0.1, 0.06] : [0.42, 0.43, 0.44];
-      for (const [e, h] of [[-1, 0.04], [1, 0.04], [1, 2.96], [-1, 2.96]]) { pos.push(f.x + c * e * W, y + h, f.z + s * e * W); nor.push(-s, 0, c); uv.push((e * W) / WIRE_M, h / WIRE_M); col.push(...t); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      const top = (f.tall || 3) - 0.04; for (const [e, h] of [[-1, 0.04], [1, 0.04], [1, top], [-1, top]]) { pos.push(f.x + c * e * W, y + h, f.z + s * e * W); nor.push(-s, 0, c); uv.push((e * W) / WIRE_M, h / WIRE_M); col.push(...t); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx);
     const m = new THREE.Mesh(G, new THREE.MeshStandardMaterial({ map: wireTexture(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.6 })); m.name = 'wire'; m.renderOrder = 3; this.L.add(m);

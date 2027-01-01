@@ -226,13 +226,13 @@ test('bridge deck triangles: road on top facing up at the deck height, parapets 
   }
 });
 
-test('render: decks, shell and piers in a handful of draw calls, all casting shade', () => {
+test('render: decks, shell and piers in a handful of draw calls, all but the paint casting shade', () => {
   const B = overpass(1);
   const ctx = { world: { size: 300, base: () => 0 }, settings: { quality: 'high' }, L: { kids: [], add(...o) { this.kids.push(...o); } } };
   Scene3D.prototype.buildBridges.call(ctx, { bridges: B });
   const kids = ctx.L.kids;
-  assert.ok(kids.length >= 3 && kids.length <= 5, `${kids.length} draw calls`);
-  assert.ok(kids.every((m) => m.castShadow && m.receiveShadow));
+  assert.ok(kids.length >= 3 && kids.length <= 6, `${kids.length} draw calls`);
+  assert.ok(kids.every((m) => m.receiveShadow && (m.castShadow || m.name === 'deckPaint')));
   const piers = kids.find((m) => m.isInstancedMesh && m.count === B.piers.length);
   assert.ok(piers, 'piers instanced');
   ctx.L.kids = []; ctx.settings.quality = 'low';

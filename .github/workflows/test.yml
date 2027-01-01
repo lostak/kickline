@@ -33,7 +33,7 @@ jobs:
           - build behind corners highwater lights river birds
           - story globe
           - party mesh lobby lines
-          - portal clip appstart regain hilltown
+          - portal clip appstart rivals regain hilltown
     env:
       TZ: UTC
     steps:

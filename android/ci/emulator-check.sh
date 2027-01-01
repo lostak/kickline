@@ -127,6 +127,16 @@ T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and d['card'].startswith('Stop 1 of 39') and '90 s' in d['daily'] and d['hash'] == '#stop-1' and d['view'] == 'play' and d['goals'] == 3 and d['title'] == 'Stop 1 · Harbor Plaza' and d['stars'][0] == '★' and d['kept'] >= 1 and d['next'] and not d['lost'] else 1)
 PY
+  # and a game of S.K.A.T.E. against the first rival: theirs to set, seen skated, and the card after it
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLRIVAL' && break; [ "$i" = 9 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-rival.png" || true; }; sleep 6; done
+  timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLRIVAL {.*}' > /tmp/rival.txt; sleep 2; timeout 20 adb exec-out screencap -p > "$S/$NAME-rival-end.png" || true
+  cat /tmp/rival.txt
+  python3 - /tmp/rival.txt <<'PY' || { echo "FAIL: S.K.A.T.E. against a rival"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and 'Rival 1 of 10' in d['card'] and d['hash'] == '#vs-pip' and d['view'] == 'play' and d['go'] > 0 and d['cam'] > 0 and d['far'] > 2 and 'Pip' in d['bar'] and ((d['title'] == 'You beat Pip' and d['kept'] >= 1) or d['title'] == 'Pip wins') and not d['lost'] else 1)
+PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

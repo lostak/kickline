@@ -14,7 +14,19 @@ export const letters = (n) => WORD.slice(0, n).split('').join('.') + (n ? '.' : 
 // matter (a Half Cab is a 180), so the trick can be matched from either side of the obstacle.
 export function trickKey(name) {
   return String(name || '').replace(/\bHalf Cab\b/g, '180').replace(/\bFull Cab\b/g, '360')
-    .replace(/\b(Switch|Nollie|Fakie|FS|BS|Frontside|Backside)\s+(?=\S)/g, '').replace(/^Air (?=\d)/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    .replace(/\b(Switch|Nollie|Fakie|FS|BS|Frontside|Backside)\s+(?=\S)/g, '').replace(/^Air (?=\d)/, '').replace(/(\S) (?:Grab|Air)$/i, (m, c, i, all) => (/Christ Air$/.test(all) ? m : c)).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+// What a trick landed ('land') or a slam ('miss') is in this game for the one who did it: { kind, name } to report,
+// { used } for a trick that was set before, or null when it is nothing. approach: the flip into a grind, which can
+// match a flip but never counts against you; tried: the slam was in a trick, not a trip over a kerb; fresh: the trick
+// was under way already when the set came through, so it isn't your go.
+export function judge(g, me, kind, name, { approach = false, tried = true, fresh = false } = {}) {
+  if (!g || (g.phase !== 'set' && g.phase !== 'match') || !canGo(g, me)) return null;
+  const late = fresh && g.phase === 'match';
+  if (kind === 'miss') return tried && !late ? { kind: 'miss' } : null;
+  if (!counts(name)) return null;
+  if (g.phase === 'set') return approach ? null : g.used.includes(trickKey(name)) ? { used: name } : { kind: 'land', name };
+  return trickKey(name) === trickKey(g.trick) ? { kind: 'land', name } : approach || late ? null : { kind: 'miss' };
 }
 // tricks that count: not a plain hop, a roll or something you do without trying
 const PLAIN = new Set(['', 'ollie', 'nollie', 'drop', 'air', 'revert', 'powerslide', 'slide save', 'manual', 'nose manual', 'pivot', 'boneless', 'skitch', 'coffin']);

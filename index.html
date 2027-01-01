@@ -50,6 +50,8 @@
 <link rel="modulepreload" href="src/tricks.js">
 <link rel="modulepreload" href="src/daily.js">
 <link rel="modulepreload" href="src/circuit.js">
+<link rel="modulepreload" href="src/net/skate.js">
+<link rel="modulepreload" href="src/rivals.js">
 <link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/made.js">
 <link rel="modulepreload" href="src/poolrim.js">
@@ -127,6 +129,8 @@
 <link rel="modulepreload" href="src/moveview.js">
 <link rel="modulepreload" href="src/over.js">
 <link rel="modulepreload" href="src/circuitui.js">
+<link rel="modulepreload" href="src/rivalui.js">
+<link rel="modulepreload" href="src/skatebar.js">
 <link rel="modulepreload" href="src/tomare.js">
 <link rel="modulepreload" href="src/roadstone.js">
 <link rel="modulepreload" href="src/litelight.js">
@@ -142,6 +146,7 @@
 <link rel="modulepreload" href="src/bikeview.js">
 <link rel="modulepreload" href="src/scooterview.js">
 <link rel="modulepreload" href="src/carparks.js">
+<link rel="modulepreload" href="src/diamonds.js">
 <link rel="modulepreload" href="src/pitches.js">
 <link rel="modulepreload" href="src/squares.js">
 <link rel="modulepreload" href="src/paving.js">
@@ -219,6 +224,8 @@
 <link rel="modulepreload" href="src/stepgables.js">
 <link rel="modulepreload" href="src/wear.js">
 <link rel="modulepreload" href="src/treepits.js">
+<link rel="modulepreload" href="src/structures.js">
+<link rel="modulepreload" href="src/deckpaint.js">
 <link rel="modulepreload" href="src/rails.js">
 <link rel="modulepreload" href="src/dressview.js">
 <link rel="modulepreload" href="src/unseen.js">
@@ -262,7 +269,6 @@
 <link rel="modulepreload" href="src/net/online.js">
 <link rel="modulepreload" href="src/net/transport.js">
 <link rel="modulepreload" href="src/net/lobby.js">
-<link rel="modulepreload" href="src/net/skate.js">
 <link rel="modulepreload" href="src/net/party.js">
 <link rel="modulepreload" href="src/crew.js">
 <link rel="modulepreload" href="src/birds.js">
@@ -335,7 +341,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #panel>*{flex-shrink:0}#panel{position:absolute;right:calc(16px + var(--sar));top:calc(16px + var(--sat));bottom:calc(16px + var(--sab));width:340px;pointer-events:auto;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:14px;scrollbar-width:thin}
 .daily{padding:16px;border-radius:14px;background:linear-gradient(135deg,rgba(200,255,46,.16),rgba(255,90,54,.12));border:1px solid rgba(200,255,46,.35)}
 .daily h2{font-size:22px}.daily .meta{color:var(--dim);font-size:13px;margin:2px 0 10px}
-.cstar{color:#ffcf3a;font-size:14px;letter-spacing:1px;align-self:center;white-space:nowrap}.cbig .cstar{font-size:34px}.cbig{margin:0 0 6px}#stops .meta{color:var(--dim);margin:4px 0 8px}.cstops{display:grid;gap:8px;margin:10px 0}.cstops .spot:disabled{opacity:.45;cursor:default}
+.cstar{color:#ffcf3a;font-size:14px;letter-spacing:1px;align-self:center;white-space:nowrap}.cbig .cstar{font-size:34px}.cbig{margin:0 0 6px}#stops .meta,#rivals .meta{color:var(--dim);margin:4px 0 8px}.cstops{display:grid;gap:8px;margin:10px 0}.cstops .spot:disabled{opacity:.45;cursor:default}
 .goals{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px;font-size:14px}
 .goals li{display:flex;gap:8px;align-items:center}.goals li::before{content:"";width:14px;height:14px;border-radius:4px;border:2px solid var(--dim);flex:none}
 .goals li.ok::before{background:var(--lime);border-color:var(--lime)}
@@ -553,12 +559,14 @@ body.touch #tMore[aria-expanded=true]{border-color:var(--lime);color:var(--lime)
 body.touch #toolMore{display:none;position:absolute;top:0;right:60px;z-index:3;grid-template-columns:repeat(4,64px);gap:6px;padding:8px;border-radius:18px;background:rgba(12,14,32,.9);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 14px 40px rgba(0,0,0,.45)}
 body.touch #tools.more #toolMore{display:grid;animation:rpIn .14s ease-out}
 body.touch #toolMore button{width:64px;min-height:58px;font-size:11px;background:rgba(255,255,255,.07);backdrop-filter:none;-webkit-backdrop-filter:none}
+.rv{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--c);color:#12131a;font:700 15px/1 "Chakra Petch",sans-serif;font-style:normal;vertical-align:middle;flex:none}#rivalList h3{display:flex;align-items:center;gap:8px}.rvh{display:flex;gap:10px;align-items:center;margin:2px 0 6px}.rvh .rv{width:38px;height:38px;font-size:20px}.rvh b{display:block;font:700 18px/1.15 "Chakra Petch",sans-serif}.rvh span{font-size:13px;color:var(--dim)}.rvr{max-width:240px;margin:6px auto 0!important}
+.sk-w{font-size:12px;margin-top:4px;line-height:1.7}.sk-w kbd{font:700 11px "Chakra Petch",sans-serif;background:rgba(255,255,255,.14);border-radius:5px;padding:2px 6px}.sk-m{display:flex;align-items:center;gap:8px;justify-content:space-between}.sk-b{pointer-events:auto;flex:none;padding:8px 12px;font-size:13px;min-height:38px}
 #skBar{display:none}#hCenter.skgame>*{display:none!important}#hCenter.skgame>#skBar{display:block!important}
 #hud #hCenter.skgame,body.touch #hud #hCenter.skgame{display:block!important;width:min(264px,calc(100vw - 150px))!important;min-width:0;padding:8px 12px!important;border-radius:16px!important;background:rgba(16,18,40,.72)!important;text-align:left}
 .sk-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:700 16px/1.2 "Chakra Petch",sans-serif}.sk-h b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sk-h.go b{color:var(--lime)}.sk-h span{font-variant-numeric:tabular-nums}.sk-h .low{color:#ff8a7a}
 .sk-t{font:700 19px/1.2 "Chakra Petch",sans-serif;margin:2px 0;overflow-wrap:anywhere}.sk-n{font-size:12px;color:var(--dim)}
 .sk-p{margin-top:6px;display:grid;gap:3px}.sk-p>div{display:flex;align-items:center;gap:6px;font-size:12px}.sk-p em{font-style:normal;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sk-p .set em{color:var(--lime)}.sk-p .out{opacity:.45}.sk-p i{display:inline-block;width:15px;text-align:center;font:700 13px "Chakra Petch",sans-serif;color:rgba(255,255,255,.28);font-style:normal}.sk-p i.on{color:#ff8a7a}.sk-p u{text-decoration:none;width:12px;font-weight:700;color:var(--lime)}.sk-p u.miss{color:#ff8a7a}
-@media (max-height:500px){#hud #hCenter.skgame,body.touch #hud #hCenter.skgame{display:block;left:calc(300px + var(--sal));right:calc(150px + var(--sar));transform:none;width:auto!important;max-width:400px}#hCenter.skgame>#skBar{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:14px}.sk-h,.sk-t,.sk-n{grid-column:1}.sk-p{grid-column:2;grid-row:1/span 3;margin:0;align-content:start}.sk-p>div:nth-child(n+4){display:none}}
+@media (max-height:500px){#hud #hCenter.skgame,body.touch #hud #hCenter.skgame{display:block;left:calc(300px + var(--sal));right:calc(150px + var(--sar));transform:none;width:auto!important;max-width:400px}#hCenter.skgame>#skBar{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:14px}.sk-h,.sk-t,.sk-n{grid-column:1}.sk-m{grid-column:1/-1}.sk-p{grid-column:2;grid-row:1/span 3;margin:0;align-content:start}.sk-p>div:nth-child(n+4){display:none}}
 body.touch #hCenter{pointer-events:auto;cursor:pointer}
 body.touch #hud #hCenter.mini{width:auto;min-width:0;display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 14px;border-radius:999px;background:rgba(16,18,40,.55)}
 body.touch #hCenter.mini #timer{font-size:17px}body.touch #hCenter.mini .prog,body.touch #hCenter.mini #dgoals{display:none}
@@ -698,6 +706,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <button id="lvlChip" class="lvl-chip" type="button" title="Your level, gear and achievements (G)" onclick="document.getElementById('tLocker').click()"></button>
     <div class="daily" id="dailyCard"></div>
     <div class="daily" id="circuitCard"></div>
+    <div class="daily" id="rivalCard"></div>
     <div id="builtList"></div>
     <div class="sec" id="secCity">Special maps · Kickline City</div>
     <div id="specialList" style="display:grid;gap:8px"></div>
@@ -870,6 +879,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 </div></div>
 
 <div class="modal hide" id="stops"><div class="glass"><h2>The Circuit</h2><p class="meta">One 90-second run at each stop. Reach a goal once and its star is yours for good. One star opens the next stop.</p><div id="stopList"></div><div class="row"><button class="btn go" data-close>Close</button></div></div></div>
+<div class="modal hide" id="rivals"><div class="glass"><h2>Game of S.K.A.T.E.</h2><p class="meta">Land a trick and your rival has to match it. Miss one of theirs and you take a letter. Five letters and you are out. Beat one and the next wants to play; the fewer letters, the more stars.</p><div id="rivalList"></div><div class="row"><button class="btn go" data-close>Close</button></div></div></div>
 <div class="modal hide" id="result"><div class="glass">
   <h2 id="rTitle">Session over</h2>
   <div class="num big" id="rScore">0</div>

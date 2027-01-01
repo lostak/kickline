@@ -45,13 +45,14 @@ export function courtsIn(ring, sport, { na = false } = {}) {
   return out;
 }
 
-/** Every court and playground out in the open: { courts: [{ …, ring, paint (laid hard: it gets its color), soft }], play: [{ x, z, ring? }] }. stop(x, z): a park, a house or a street is there */
+/** Every court and playground out in the open: { courts: [{ …, ring, paint (laid hard: it gets its color), soft }], play: [{ x, z, ring? }], fields: [{ id, ring }], for ball games }. stop(x, z): a park, a house or a street is there */
 export function pitchesOf(around, local, { R = Infinity, stop = () => false, na = false } = {}) {
-  const courts = [], play = [], seen = new Set(); for (const el of around) {
+  const courts = [], play = [], fields = [], seen = new Set(); for (const el of around) {
     const t = el.tags || {}; if (!/^(pitch|playground)$/.test(t.leisure || '') || seen.has(`${el.type}${el.id}`) || off(t.indoor) || off(t.covered) || off(t.building) || (t.location && t.location !== 'overground') || parseFloat(t.layer) > 0 || parseFloat(t.level) > 0) continue; seen.add(`${el.type}${el.id}`);
     let pts = el.type === 'node' ? [] : local(el); if (pts.length > 3 && Math.hypot(pts[0].x - pts.at(-1).x, pts[0].z - pts.at(-1).z) < 0.05) pts = pts.slice(0, -1);
     if (t.leisure === 'playground') { if (/skate|ramp/.test(t.playground || '')) continue; if (pts.length > 2) { const B = boxRound(pts); if (B && B.l * B.w > 20) play.push({ id: el.id, x: B.x, z: B.z, box: B, ring: pts }); } else if (el.type === 'node') { const [p] = local(el); if (p) play.push({ id: el.id, x: p.x, z: p.z }); } continue; }
     const games = String(t.sport || '').split(/[;,]/).map((s) => s.trim()); if (pts.length < 3 || games.some((s) => /skate|bmx/.test(s))) continue;
+    if (games.some((s) => /^(baseball|softball)$/.test(s)) && pts.every((p) => Math.hypot(p.x, p.z) < R + 60)) { fields.push({ id: el.id, ring: pts }); continue; }      // (where home plate is the photo has to say: diamonds.js)
     let sport = games.map((s) => NAMES[s]).find(Boolean); if (!sport) continue; if (sport === 'volleyball' && t.surface === 'sand') sport = 'beachvolleyball';
     const B = boxRound(pts); if (!B) continue; if (sport === 'soccer' && B.l < 48) sport = 'futsal';
     for (const c of courtsIn(pts, sport, { na })) {
@@ -61,7 +62,7 @@ export function pitchesOf(around, local, { R = Infinity, stop = () => false, na 
       const hard = /^(basketball|tennis|pickleball|padel|volleyball)$/.test(sport) && !SOFT.test(t.surface || ''); courts.push({ ...c, id: el.id, na, paint: hard, surface: t.surface || '', k: mix(c.x, c.z) });
     }
   }
-  return { courts, play };
+  return { courts, play, fields };
 }
 
 /** The lines of a court, as quads [a, b, c, d] with their top up */

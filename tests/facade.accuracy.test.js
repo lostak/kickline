@@ -276,3 +276,8 @@ test('a front door has the measures of a real one, and what is on it finds room'
   assert.ok(PORCH.off - 0.085 > D.led, `${PORCH.off}`);
   for (let id = 1; id < 400; id++) { const { bay, floor } = facadeRhythm(id); ROWS.forEach((r, i) => { if (r.kind !== 0 || r.name === 'ribbon') return; const half = r.ledge && r.trim > 0.9 ? D.half : D.wide; assert.ok(half + D.led < bay - opening(i, bay, floor).hw, `${r.name} ${bay}`); }); }
 });
+
+test('a low sun blazes in a few panes of a tower, and from afar in their mean: as bright on the whole at any distance', async () => {
+  const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/facade.js', import.meta.url), 'utf8'), m = src.match(/kPane = mix\(([\d.]+) \+ ([\d.]+) \* q \* q, ([\d.]+),/); assert.ok(m); const [a, b, far] = m.slice(1).map(Number); let sum = 0, bright = 0; const n = 1000;
+  for (let i = 0; i < n; i++) { const q = ((i + 0.5) / n) ** 2, v = a + b * q * q; sum += v / n; if (v > 2 * far) bright++; } assert.ok(Math.abs(sum - far) < 0.01, `${sum.toFixed(3)} near, ${far} afar`); assert.ok(bright > n * 0.1 && bright < n * 0.3, `${bright} of ${n} panes`); assert.match(src, /directSpecular \*= mix\(1\.0, kPane, kGlass\)/);
+});

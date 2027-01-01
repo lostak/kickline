@@ -2,8 +2,10 @@
 # High in the app, and what a graphics crash does, on an emulator phone with networking off:
 #  1. a fresh install starts on High by itself and is played for ~3 minutes;
 #  2. the whole app is shot down by a native crash (what a phone's graphics driver does): the next start is Medium;
-#  3. the page's own process is shot down: the app rebuilds the page by itself, on Low;
-#  4. closed and opened again: still Low, nothing climbs back up.
+#  3. the page's process is taken away while another app is open, as Android does when memory is short: the app stays,
+#     and the page is back at the same spot, still on Medium, when you come back to it;
+#  4. the page's own process is shot down: the app rebuilds the page by itself, on Low;
+#  5. closed and opened again: still Low, nothing climbs back up.
 # usage: crash-check.sh <apk>
 set -uo pipefail
 trap 'android/ci/stop-emulator.sh' EXIT
@@ -31,7 +33,12 @@ at high 48 170; shot high
 P=$(adb shell pidof $PKG); echo "native crash in the app ($P)"; keep; adb shell kill -SEGV $P; sleep 6
 N=$(adb shell pidof $PKG || true); [ "$N" != "$P" ] || { echo "FAIL: the app did not go down"; exit 1; }
 start; at medium 24 20; timeout 10 adb logcat -d -s Kickline:I | grep "last exit"; shot medium
-P=$(adb shell pidof $PKG); R=$(adb shell ps -A -o PID,NAME | grep -i "sandboxed_process" | grep -i webview | awk '{print $1}' | head -1); [ -n "$R" ] || R=$(adb shell ps -A -o PID,NAME | grep -i sandboxed_process | awk '{print $1}' | tail -1)
+page() { R=$(adb shell ps -A -o PID,NAME | grep -i "sandboxed_process" | grep -i webview | awk '{print $1}' | head -1); [ -n "$R" ] || R=$(adb shell ps -A -o PID,NAME | grep -i sandboxed_process | awk '{print $1}' | tail -1); }
+P=$(adb shell pidof $PKG); page; adb shell input keyevent KEYCODE_HOME; sleep 4; echo "the page's process ($R) taken away in the background"; adb shell kill -9 $R; sleep 4
+[ "$(adb shell pidof $PKG)" = "$P" ] || { echo "FAIL: the app itself went down with its page"; keep; exit 1; }
+timeout 10 adb logcat -d -s Kickline | grep -q "page freed" || { echo "FAIL: the page was not taken away in the background"; keep; exit 1; }
+start; at medium 24 20; shot back; [ "$(adb shell pidof $PKG)" = "$P" ] || { echo "FAIL: another app than before"; keep; exit 1; }
+page
 echo "crash in the page's process ($R)"; adb shell kill -SEGV $R
 at low 24 20
 timeout 10 adb logcat -d -s Kickline:E | grep -q "renderer gone" || { echo "FAIL: the page's process did not go down"; keep; exit 1; }

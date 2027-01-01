@@ -2,6 +2,7 @@
 // what each game event counts, achievement boundaries, and merging device + account saves.
 // Level maths by hand: XP from level n to n+1 is 150 + 90(n − 1), so reaching level n takes
 // 150(n − 1) + 45(n − 1)(n − 2) in total: L2 150, L3 390, L5 1,140, L10 4,590, L39 68,970, L40 72,540.
+import { RIVALS } from '../src/rivals.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Progress, levelFor, xpToNext, MAX_LEVEL, ACHIEVEMENTS, GEAR, SLOTS, DEFAULT_LOOK, mergeProgress, freshProgress, gearById } from '../src/progress.js';
@@ -78,6 +79,7 @@ test('achievement boundaries: goal − 1 does not earn it, the goal does (every 
     else if (k === 'book') p.d.book = Object.fromEntries(Array.from({ length: v }, (_, i) => ['t' + i, 1]));
     else if (k === 'fullParks') p.d.stars = Object.fromEntries(Array.from({ length: v }, (_, i) => ['f' + i, ['score', 'trick', 'combo']]));
     else if (k === 'circuit') p.d.circuit = Object.fromEntries(Array.from({ length: v }, (_, i) => i).reduce((m, i) => { const n = 1 + Math.floor(i / 3); m.set(n, [...(m.get(n) || []), 'g' + i]); return m; }, new Map()));
+    else if (k === 'rivals') p.d.rivals = Object.fromEntries(RIVALS.slice(0, v).map((r) => [r.id, 1]));
     else p.d.stats[k] = v;
   };
   for (const a of ACHIEVEMENTS) {
@@ -182,6 +184,6 @@ test('gear catalogue: every slot has a starter, level gear sits within 1..40, de
   for (const slot of SLOTS) assert.ok(GEAR.some((g) => g.slot === slot && g.unlock.level === 1), slot);
   for (const g of GEAR) if (g.unlock.level) assert.ok(g.unlock.level >= 1 && g.unlock.level <= MAX_LEVEL, g.id);
   for (const slot of SLOTS) assert.equal(gearById(DEFAULT_LOOK[slot]).unlock.level, 1, slot);
-  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit']);
+  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit', 'rivals']);
   for (const a of ACHIEVEMENTS) assert.ok(stats.has(a.stat), `${a.id} tracks unknown stat ${a.stat}`);
 });

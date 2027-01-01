@@ -947,6 +947,7 @@ vec4 fStock(vec3 c, vec2 q, vec2 s, float half_, float seed, float sells, vec2 w
 }
 `;
 const FRAG_COLOR = `
+  float kPane = 1.0;
   vec2 kSz = vFb.xy, kM = vFuv * kSz, kFw = max(fwidth(kM), vec2(1e-4)), kCell = floor(vFuv), kP = (vFuv - kCell - 0.5) * kSz;
   float kSeed = vFc.a, kKind = floor(vFa.x), kLedge = fract(vFa.x) * 2.0, kFlags = vFa.z + 0.5;
   bool kBlank = mod(kFlags, 2.0) >= 1.0, kGround = mod(floor(kFlags / 2.0), 2.0) >= 1.0, kLobby = kGround && kKind == 1.0 && kSz.y > 5.0, kBack = mod(floor(kFlags / 16.0), 2.0) >= 1.0, kLow = mod(floor(kFlags / 32.0), 2.0) >= 1.0; float kStep = mod(floor(kFlags / 8.0), 2.0) >= 1.0 && !kBack ? ${f2(STOOP_H)} : 0.0;
@@ -1025,6 +1026,7 @@ const FRAG_COLOR = `
   bool kShort = kLow && vFa.w < 250.0 && abs(kCell.y - vFb.w + 1.0) < 0.5;      // (a window cut short by the ground, lowWindow)
   if (!kBlank && kCell.y >= 0.0 && kCell.y < vFb.w || kShort) {
     vec2 kO = vFw.xy; float kCy = 0.0, kSet = vFw.z, kDoor = 0.0; vec2 kNxy = vFx.xy; float kBar = vFx.z; bool kGate = false;
+    { vec2 w = kFw / kSz; float q = fH(kCell + kSeed * 53.0); q *= q; kPane = mix(0.02 + 0.98 * q * q, 0.216, smoothstep(0.3, 0.8, max(w.x, w.y))); }      // (no two panes hang quite alike: a low sun blazes in a few of a tower's windows and is missed by the next ones)
     float kR1 = fH(kCell + kSeed * 255.0), kR2 = fH(kCell * 1.7 + kSeed * 311.0 + 9.0), kR3 = fH(kCell + kSeed * 71.0 + 40.0);
     vec3 kTrim = mix(vec3(0.045, 0.05, 0.055), vec3(0.72, 0.70, 0.65), step(1.0 - vFw.w, fract(kSeed * 7.31)));
     if (vFw.w > 0.9) kTrim = vec3(0.80, 0.79, 0.75);
@@ -1320,7 +1322,8 @@ export function facadeMaterial(doubleSide = false) {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kGlow;')
       // (the soft light that only stands in for the sky's makes no glint, and the sky's picture shows at full)
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$& if (UNROLLED_LOOP_INDEX > 0) directLight.color *= 1.0 - kGlass;'))
-      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      .replace('#include <lights_fragment_maps>', `reflectedLight.directSpecular *= mix(1.0, kPane, kGlass);
+        #include <lights_fragment_maps>
         #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
           radiance *= kSees;
         #endif`)

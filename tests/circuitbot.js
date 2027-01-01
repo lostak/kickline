@@ -16,7 +16,7 @@ export function place(id) {
   city = city || createWorld(); return { world: city, spot: city.spot(id) };
 }
 // what to press for a trick by name
-function find(name) {
+export function find(name) {
   const m = /^(Double )?(.*)$/.exec(name), twice = !!m[1]; let n = m[2], spin = 0;
   const sp = /^(?:Air )?(180|360|540|720)(?: (.*))?$/.exec(n); if (sp && !/^360 Shove/.test(n)) { spin = +sp[1]; n = sp[2] || ''; }
   for (const key of ['flip', 'shove', 'special']) for (const d of [...DIRS, ...DIAGS]) { const f = flipFor(key, d, DIAGS.includes(d) ? d : null); if (f && f.name === n) return { spin, twice, flip: { key, dir: DIAGS.includes(d) ? 'n' : d, diag: DIAGS.includes(d) ? d : null } }; }
@@ -28,7 +28,7 @@ function find(name) {
   return { spin, grab: n === 'Grab' ? 'n' : null, manual: n === 'Manual', hill: n === 'Hill Bomb' };
 }
 // what: { trick, line: how long a line it goes for }; seed: whose hands. -> { score, done, t, tricks, bails }
-export function run(id, ch, seed, { secs = SESSION_SECONDS, aim = true } = {}) {
+export function run(id, ch, seed, { secs = SESSION_SECONDS, aim = true, sway = 1, once = false, tap = null } = {}) {
   const { world, spot } = place(id), s = createSkater(world, spot.start), r = rng(seed), combo = new ComboTracker(), done = {}, when = {}, names = []; let bails = 0, t = 0;
   placeSkater(world, s, spot.start);
   const T = aim ? find(ch.goals[1].name) : {}, keep = Math.random; Math.random = r;      // (a manual starts off balance by chance)
@@ -42,13 +42,13 @@ export function run(id, ch, seed, { secs = SESSION_SECONDS, aim = true } = {}) {
   const near = (q) => q.pts.some((p) => inside(spot, p[0], p[2])), rails = T.rail && !T.coping ? world.rails.filter((q) => q.kind !== 'coping' && near(q)) : [];
   let goal = null;
   const b = inside(spot, spot.start.x, spot.start.z) ? spot.bounds : null;
-  let next = 0.6, charge = 0, plan = null, airT = 0, lastLip = -9, home = 0, lean = 0, leanT = 0;
+  let next = 0.6, charge = 0, plan = null, airT = 0, lastLip = -9, lipT = -9, home = 0, lean = 0, leanT = 0;
   try {
     while (t < secs) {
       const i = emptyInput(), v = Math.hypot(s.vel.x, s.vel.z);
       if (s.grounded && !s.grind && !(s.bail > 0)) {
         i.push = v < 14; plan = null; airT = 0;
-        if (t > leanT) { leanT = t + 0.3 + r() * 1.4; lean = r() < 0.5 ? 0 : (r() - 0.5) * 1.4 + H.lean; } i.steer = flow || bomb ? lean * 0.25 : lean;
+        if (t > leanT) { leanT = t + 0.3 + r() * 1.4; lean = r() < 0.5 ? 0 : (r() - 0.5) * 1.4 + H.lean; } i.steer = (flow || bomb ? lean * 0.25 : lean) * sway;
         if (rails.length) {
           if (!goal) { const q = rails[r() * rails.length | 0]; goal = q.pts[r() < 0.5 ? 0 : q.pts.length - 1]; }
           const d = Math.hypot(goal[0] - s.pos.x, goal[2] - s.pos.z); i.steer = Math.max(-1, Math.min(1, -2 * wrapAngle(Math.atan2(goal[0] - s.pos.x, goal[2] - s.pos.z) - Math.atan2(s.vel.x, s.vel.z)))); if (d < 1.5) goal = null;
@@ -75,18 +75,19 @@ export function run(id, ch, seed, { secs = SESSION_SECONDS, aim = true } = {}) {
         if (plan.rail) { i.dir = plan.rail; if (plan.slide && Math.abs(s.air.spin) < 1.3) i.steer = plan.side; }
         if (plan.flip && plan.n && airT > plan.at && !s.flip) { i.press = plan.flip.key; i.dir = plan.flip.dir; i.diag = plan.flip.diag; plan.n--; }
         else if (plan.flip && plan.n && s.flip && s.flip.t > 0.1 && !s.flipQueue) { i.press = plan.flip.key; i.dir = plan.flip.dir; i.diag = plan.flip.diag; plan.n--; }
-        if (plan.lip && airT > plan.at && t - lastLip > 0.05) { i.press = 'special'; i.special = true; i.dir = plan.lip.dir; i.diag = plan.lip.diag; lastLip = t; }
+        if (plan.lip && airT > plan.at && t - lastLip > 0.05 && !(once && t - lipT < 2.5)) { i.press = 'special'; i.special = true; i.dir = plan.lip.dir; i.diag = plan.lip.diag; lastLip = t; }
         if (plan.grab && airT > plan.at && !s.flip) { const fall = s.vel.y < -2.5 - H.more * 3 && !s.air.vert, k = airT - plan.at; i.dir = plan.grab; i.grab = !fall && k < 0.55 + H.more * 0.6 && !(plan.christ && k > 0.14 && k < 0.24); if (s.air.vert && s.vel.y < -4) i.grab = false; }
       } else if (s.lip) { i.special = s.lip.t < 0.35 + H.man; }
       else if (s.grind) { i.dir = T.rail || 'n'; i.steer = Math.max(-1, Math.min(1, -(s.grind.bal || 0) * 3)); if (s.grind.time > 0.7 + H.more * 1.5) { charge = charge > 0 ? charge - DT : 0.25; i.ollie = charge > 0.02; } }
-      for (const e of step(world, s, i, DT)) {
+      const evs = step(world, s, i, DT); if (tap && tap(s, t, evs)) break;
+      for (const e of evs) {
         if (e.type === 'land') add(scoreAir(e.air, e.height, e.perfect ? 'perfect' : e.sloppy ? 'sloppy' : ''));
         else if (e.type === 'grindStart' || e.type === 'wallStart') { if (e.air && (e.air.popped || e.air.flips.length)) add(scoreAir({ ...e.air, t: 0, endY: s.pos.y }, e.height)); charge = 0; }
         else if (e.type === 'grindEnd') { if (e.clean) add(scoreGrind(sided(e.name, e.side), e.time, e.pts)); }
         else if (e.type === 'wallEnd') { if (e.time > 0.15) add(scoreHold(e.name, e.time, e.pts)); }
         else if (e.type === 'manualStart') combo.hold = true;
         else if (e.type === 'manualEnd') { combo.hold = false; if (e.clean && e.time > 0.3) add(scoreHold(e.name, e.time, e.pts), e.flat || e.link ? { once: true } : undefined); }
-        else if (e.type === 'lipStart') combo.hold = true;
+        else if (e.type === 'lipStart') { combo.hold = true; lipT = t; }
         else if (e.type === 'lipEnd') { combo.hold = false; add(scoreHold(e.name, e.time, e.pts)); }
         else if (e.type === 'revert') add({ name: REVERT.name, points: REVERT.pts });
         else if (e.type === 'hill') add({ name: e.name, points: e.pts });

@@ -30,7 +30,9 @@ test('a real quarter on a hill of one in four: every roof is over the ground beh
   for (const b of L.buildings) {
     if (b.h0) continue; const up = groundUp(b.pts, base), h = was.get(`${b.id}:${b.part || 0}`);
     assert.ok(b.h >= h - 1e-9, 'none is lower for it'); if (b.h > h + 1e-9) grown++; else assert.ok(h >= up + RISE.garage - 1e-6, `${b.id} ends ${(up - h).toFixed(1)} m under the hill`);
-    assert.ok(b.h - up > 2 || b.h - h > RISE.most - 1e-6, `${b.id}: ${(b.h - up).toFixed(1)} m out of the ground`);
+    // (a house with a way through it is one house: its parts share the roof, and the cap)
+    const kin = b.part || L.buildings.some((q) => q.id === b.id && q.part) ? L.buildings.filter((q) => q.id === b.id && !q.h0) : [b];
+    assert.ok(b.h - up > 2 || kin.some((q) => q.h - was.get(`${q.id}:${q.part || 0}`) > RISE.most - 1e-6), `${b.id}: ${(b.h - up).toFixed(1)} m out of the ground`);
     assert.ok(L.world.features === undefined || L.world.features.some((f) => f.type === 'poly' && f.pts === b.pts && f.h === b.h), 'solid as tall as drawn');
   }
   assert.ok(grown > 30, `${grown} of ${L.buildings.length} would have been swallowed`);

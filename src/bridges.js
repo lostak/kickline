@@ -499,7 +499,8 @@ export function girderOffsets(d) {
 // open: a footbridge has a railing on a low curb in place of the walls (rail, the same kind of list, to be drawn from both sides).
 export const CURB = 0.18, RAILING = { bars: [0.42, 0.6, 0.78], bar: 0.028, hand: 0.07, post: 0.055, every: 1.9 };      // m: the bars' heights over the deck and how thick they are, the handrail, the posts and how far apart
 export const RAIL_COLORS = [[0.36, 0.39, 0.4], [0.16, 0.24, 0.2], [0.62, 0.63, 0.6], [0.11, 0.12, 0.13]];              // galvanized, dark green, cream, black; one for each bridge
-export function bridgeDeckGeometry(d, ground, open = false) {
+// walk: the sidewalks on it (deckpaint.js), a list of their own in `walk`, as wide as the roadway leaves them.
+export function bridgeDeckGeometry(d, ground, open = false, walk = null) {
   const fenced = open && d.kind === 'foot', high = PARAPET[d.kind], rail = { pos: [], nrm: [] };
   const L = d.line, n = L.length, P = fenced ? CURB : high, T = DECK_T[d.kind], hi = d.hw - PARA_W;
   const nrm = L.map((p, i) => {
@@ -514,7 +515,7 @@ export function bridgeDeckGeometry(d, ground, open = false) {
   });
   const at = (i, o, y) => [L[i].x + nrm[i][0] * o, y, L[i].z + nrm[i][1] * o];
   const gAt = (i, o) => ground(L[i].x + nrm[i][0] * o, L[i].z + nrm[i][1] * o);
-  const top = { pos: [], uv: [] }, shell = { pos: [], nrm: [] };
+  const top = { pos: [], uv: [] }, paved = { pos: [], uv: [] }, shell = { pos: [], nrm: [] };
   const girders = girderOffsets(d);
   // a quad a-b-c-d facing `face` (an outward direction): wound counter-clockwise from that side
   const quad = (out, a, b, c, dd, face) => {
@@ -545,12 +546,12 @@ export function bridgeDeckGeometry(d, ground, open = false) {
       for (let k = 0; k < n; k++) { lay([p(k, -hi, y(k)), p(k, hi, y(k)), p(k + 1, hi, y(k)), p(k + 1, -hi, y(k))]); if (k < n - 1 || i < n - 1) lay([p(k + 1, -hi, y(k)), p(k + 1, hi, y(k)), p(k + 1, hi, y(k + 1)), p(k + 1, -hi, y(k + 1))]); }
     } else
     // road surface: two strips (left half, right half), uv across in metres like the street ribbons
-    for (const [o0, o1] of [[-hi, 0], [0, hi]]) {
+    for (const [o0, o1, side] of !walk ? [[-hi, 0], [0, hi]] : [-1, 1].flatMap((s) => (walk.on(i, s) ? [[0, s * walk.car], [s * walk.car, s * hi, s]] : [[0, s * hi]])).map(([a, b, s]) => (a < b ? [a, b, s] : [b, a, s]))) {
       const a = at(i, o0, ti), b = at(i, o1, ti), c = at(j, o1, tj), e = at(j, o0, tj);
       const ux = [o0, o1, o1, o0], us = [along, along, along + seg, along + seg];
       const fl = (c[0] - a[0]) * (b[2] - a[2]) - (c[2] - a[2]) * (b[0] - a[0]) < 0;   // keep it facing up
       const order = fl ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3], vs = [a, b, c, e];
-      for (const k of order) { top.pos.push(...vs[k]); top.uv.push(ux[k], us[k]); }
+      const to = side ? paved : top; for (const k of order) { to.pos.push(...vs[k]); to.uv.push(ux[k], us[k]); }
     }
     if (d.landing) {      // (closed at its far end, open to the side its stairs leave by)
       const u = [(L[j].x - L[i].x) / seg, 0, (L[j].z - L[i].z) / seg], e = (o, y, b = 0) => { const p = at(j, o, y); return [p[0] - u[0] * b, y, p[2] - u[2] * b]; }, foot = Math.min(gAt(j, -d.hw), gAt(j, d.hw)) - 0.3;
@@ -582,5 +583,5 @@ export function bridgeDeckGeometry(d, ground, open = false) {
     }
     along += seg;
   }
-  return { top, shell, rail };
+  return { top, shell, rail, paved };
 }
