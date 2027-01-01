@@ -1178,6 +1178,7 @@ function tickWeather(dt) {
     sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then((w) => { if (!w) return; me.live = w; if (sky === me && g.view === 'play' && !/Open-Meteo/.test($('attrib').textContent)) $('attrib').insertAdjacentHTML('beforeend', ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>'); });
   }
   const tale = story && story.on ? story.weather(how) : null, w = tale || wanted({ how, at: sky.at, live: sky.live, city: !real });
+  if (tale && how === 'snow') Object.assign(w, { lie: 1, snow: w.rain ? 0 : 0.6 });
   // (what it was like before you came shouldn't take long to show)
   scene.stepWeather(sky.at < 14 && sky.live ? dt * 5 : dt, w, fresh || !!(tale && tale.now)); sound.rain(scene.weather.rain);
 }

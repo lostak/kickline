@@ -38,6 +38,7 @@ import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
 import { Weather, WET, puddleAt, rainMesh } from './rain.js';
+import { SNOW, SNOWY, keepsSnow, snowMesh } from './snow.js';
 import { Rainbow, bowOf } from './rainbow.js';
 import * as THREE from '../vendor/three.module.min.js';
 import './litelight.js';
@@ -266,7 +267,7 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
 const POURED_GLSL = `float kPoured = vConc; if (vConc < ${FLOORED.toFixed(3)}) { float kw = max(fwidth(vConc) * 0.7, ${(FLOORED * 0.05 / EDGE_REACH).toFixed(5)}); kPoured = ${FLOORED.toFixed(3)} * smoothstep(${(FLOORED / 2).toFixed(3)} - kw, ${(FLOORED / 2).toFixed(3)} + kw, vConc); }\n`;
 function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null, floor = false) {      // (pave: how the sidewalks are laid here, localpave.js; floor: the share of concrete is a park's floor, geo.js pouredFloor)
   const share = floor ? 'kPoured' : 'vConc';
-  mat.userData.kBase = base;
+  mat.userData.kBase = base; if (!floor) mat.userData.snow = walk ? SNOW.on.walk : SNOW.on.swept;
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
   mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (floor ? 'floor' : '') + (walk ? 'walk' + (pave || '') + (verge === null ? '' : 'verge' + verge.toFixed(2)) : '');
   mat.onBeforeCompile = (sh) => {
@@ -274,7 +275,7 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk =
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? `if (${share} > 0.001) ` : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? share : '1.0'});`);
     if (floor) sh.fragmentShader = sh.fragmentShader.replace('void main() {', `void main() {\n${POURED_GLSL}`);
-    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) diffuseColor.rgb = kVerge(diffuseColor.rgb, vWp.xz, vWalk.xy);'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : lawnGLSL(verge)) + '\nvoid main() {'); }
+    if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) { vec3 kWas = diffuseColor.rgb; diffuseColor.rgb = kVerge(kWas, vWp.xz, vWalk.xy); kLawn = step(0.004, distance(kWas, diffuseColor.rgb)); }'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : 'float kLawn = 0.0;\n' + lawnGLSL(verge)) + '\nvoid main() {'); }
   };
   return mat;
 }
@@ -329,7 +330,7 @@ const sideNormal = (f) => f.replace('#include <normal_fragment_maps>', '#include
 
 // Ramp decks and wooden transitions: skatelite in the shader (kSkatelite), world-space like concrete.
 function skateliteMaterial(mat) {
-  mat.userData.kBase = 'skatelite';
+  mat.userData.kBase = 'skatelite'; mat.userData.snow = SNOW.on.swept;
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = 'varying float vWood;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = uv.x;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);');
@@ -343,6 +344,7 @@ diffuseColor.rgb = kS > 0.5 ? kSide(vWood > 0.5 ? vec3(0.0) : kConcrete(vec3(0.7
 // The park's sculpted surface (ramps, bowls, banks): poured concrete, or skatelite where the vertex
 // attribute `wood` is 1 (mega ramps, minis, halfpipes, vert ramps).
 function parkMaterial(mat, base) {
+  mat.userData.snow = SNOW.on.swept;
   mat.userData.kBase = ['park', ...base];
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
@@ -681,7 +683,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
     prev(sh, r);
     sh.uniforms.uStraw = STRAW; sh.uniforms.uPave = { value: pave.tex }; sh.uniforms.uPaveR = { value: new THREE.Vector2(pave.R, 1 / (pave.R * 2)) }; sh.uniforms.uYard = { value: new THREE.Vector2(Math.cos(turned), Math.sin(turned)) };
     withSplat(sh); if (relief) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + RELIEF_GLSL);
-    sh.fragmentShader = 'uniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + STRAW_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'float kPaved = 0.0;\nuniform sampler2D uPave;\nuniform vec2 uPaveR;\n' + sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + (own ? curbGLSL(own, turned) : '') + (relief ? SPLAT_GLSL : SPLAT_LITE_GLSL) + DAYLIT_GLSL + SUMMER_GLSL + STRAW_GLSL + yardGLSL(relief)).replace('#include <map_fragment>', `#include <map_fragment>
 #ifdef K_WATER
       if (!kUnder(vWp))
 #endif
@@ -709,7 +711,7 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
         if (uStraw > 0.0) diffuseColor.rgb = kStraw(diffuseColor.rgb);
         // the photo's blur between the sidewalk and the walls gives way to paving like the sidewalk's
         float pv = laid.x, pw = max(fwidth(pv), 0.02);
-        pv = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - kPoured);
+        pv = kPaved = smoothstep(0.5 - pw, 0.5 + pw, pv) * (1.0 - kPoured);
         if (pv > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, ${own ? 'kFront(vWp.xz)' : 'kConcrete(vec3(0.53, 0.515, 0.465), vWp, vWn)'}, pv); kRelief *= 1.0 - pv; }`);
   };
   return mat;
@@ -720,7 +722,7 @@ function lotsMaterial(plan, relief = true) {
   const tex = new THREE.DataTexture(plan.px, plan.n, plan.n, THREE.RGBAFormat);
   tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 2; tex.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-  mat.userData.lots = tex; 
+  mat.userData.lots = tex; mat.userData.snow = SNOW.on.walk;
   mat.addEventListener('dispose', () => tex.dispose());
   mat.customProgramCacheKey = () => 'lots' + relief;
   mat.onBeforeCompile = (sh) => {
@@ -735,7 +737,7 @@ function lotsMaterial(plan, relief = true) {
 // Asphalt in the shader (world space): aggregate grain, darker wheel tracks, patches and wear.
 // (stone: the place has streets of stone or concrete too, roadstone.js: each point's gutter.x is half the width + 100 x what it is laid with; pave: localpave.js)
 function asphaltMaterial(mat, stone = false, pave = null) {
-  if (stone) mat.customProgramCacheKey = () => 'roadstone' + (pave || '');
+  mat.userData.snow = SNOW.on.road; if (stone) mat.customProgramCacheKey = () => 'roadstone' + (pave || '');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = 'attribute vec3 gutter;\nvarying vec3 vGut;\nvarying vec3 vWp;\nvarying vec2 vRd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGut = gutter;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRd = uv;');
@@ -1245,7 +1247,7 @@ export class Scene3D {
     this.greyed = g > 0; const u = this.sky.material.uniforms, f = this.scene.fog, L = (0.6 * lumOf(b.mid) + 0.4 * lumOf(b.hor)) * (1 - 0.3 * r), grey = (k) => tmpC.setRGB(0.93 * k * L, 0.98 * k * L, 1.08 * k * L), over = (to, from, k, w = 0.94) => to.copy(from).lerp(grey(k), g * w);
     over(u.top.value, b.top, 0.62); over(u.mid.value, b.mid, 0.8); over(u.hor.value, b.hor, 0.95); over(u.haze.value, b.haze, 0.95); over(f.color, b.fog, 0.95); over(u.cloudLit.value, b.lit, 1.15); over(this.hemi.color, b.hemi, 1 / Math.max(L, 0.05), 0.6);
     u.cloud.value = b.cloud + (2 - b.cloud) * g; if (u.airK) u.airK.value = b.air * (1 - g); u.stars.value = b.stars * (1 - g); u.moonPh.value.z = b.moon * (1 - g);
-    f.near = b.near * (1 - 0.45 * g); f.far = b.far * (1 - 0.15 * g - 0.3 * r);
+    f.near = b.near * (1 - 0.45 * g); f.far = b.far * (1 - 0.15 * g - 0.3 * Math.max(r, this.weather.snow));
     this.sun.intensity = b.sunI * (1 - 0.8 * g); this.hemiBase = b.hemiI * (1 + 0.1 * g); this.hemi.intensity = this.hemiBase * (this.scene.environment ? ENV_HEMI : 1);
     // under a dark sky the street lamps come on early
     const lamps = Math.max(this.lampBase, 0.5 * g * Math.min(1, r * 3)); if (this.setLamps && lamps !== this.lampNow) { this.lampNow = lamps; this.setLamps(lamps); if (this.lampGlass && lamps > this.lampBase) this.lampGlass.emissiveIntensity = 0.05 + 2.2 * lamps; }
@@ -1254,10 +1256,13 @@ export class Scene3D {
   }
   /** The weather a moment on: w as rain.js wanted() gives it; now: at once. */
   stepWeather(dt, w, now = false) {
-    const W = this.weather, was = W.grey * 1000 + W.rain; if (now) W.now(w); else W.step(dt, w);
-    WET.k.value.set(W.wet, W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain !== was) this.greyOver();
+    const W = this.weather, was = W.grey * 1000 + W.rain + W.snow * 7; if (now) W.now(w); else W.step(dt, w);
+    WET.k.value.set(W.wet, W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain + W.snow * 7 !== was) this.greyOver();
     if (W.rain > 0.01 && !this.rainFall) { this.rainFall = rainMesh(tier(this.settings, 'air')); this.scene.add(this.rainFall); }
     if (this.rainFall) this.rainFall.visible = W.rain > 0.01;
+    SNOWY.value.set(W.lie, W.snow, (performance.now() / 1000) % 600);
+    if (W.snow > 0.01 && !this.snowFall) { this.snowFall = snowMesh(tier(this.settings, 'air')); this.scene.add(this.snowFall); }
+    if (this.snowFall) this.snowFall.visible = W.snow > 0.01;
     // the sun out over wet streets (w.bow: there is to be one, whatever the ground is like)
     const u = this.sky.material.uniforms, k = W.wet > 0 || w.bow ? bowOf({ sun: u.sunDir && u.sunDir.value, wet: Math.max(W.wet, w.bow || 0), rain: W.rain, grey: W.grey, dark: this.clearSky ? this.clearSky.stars : 0 }) : 0;
     if (k > 0.01 && !this.rainbow) { this.rainbow = new Rainbow(); this.scene.add(this.rainbow.mesh); }
@@ -2248,7 +2253,7 @@ export class Scene3D {
     if (this.traffic) { this.L.remove(this.traffic.root); this.traffic = null; }
     this.bikes = this.scooters = null; this.riding = [];
     if (!max) return;
-    this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); lampAll(this.traffic.root);
+    this.traffic = new TrafficView({ ...this.carKit().moving, max, bus: this.busKit() }); keepsSnow(this.traffic.root, SNOW.on.car); lampAll(this.traffic.root);
     this.L.add(this.traffic.root); this.carsDue = true;
   }
   // Buses (bus.js): one livery and one number a place, the same for everybody there
@@ -2276,13 +2281,13 @@ export class Scene3D {
   setPeople(max) {
     if (this.people) { this.L.remove(this.people.root); this.people = null; }
     if (!max) return;
-    this.people = new PeopleView({ max: max + RIDES.most + Math.ceil(MOPED.most * 1.4), low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = lampAll; lampAll(this.people.root);
+    this.people = new PeopleView({ max: max + RIDES.most + Math.ceil(MOPED.most * 1.4), low: !!(this.settings && tier(this.settings, 'street') === 'low') }); this.people.lit = (o) => lampAll(keepsSnow(o, SNOW.on.none)); this.people.lit(this.people.root);
     this.L.add(this.people.root);
   }
   // Pigeons (birds.js, birdview.js). Their program is made once you are in, and they show when it is ready
   setBirds(max) {
     if (this.birds) { this.L.remove(this.birds.root); this.birds.dispose(); this.birds = null; } if (!max) return;
-    const v = this.birds = new BirdView(max), L = this.L; lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
+    const v = this.birds = new BirdView(max), L = this.L; keepsSnow(v.root, SNOW.on.none); lampAll(v.root); L.add(v.root); this.compileLate(v.meshes).then(() => { v.ready = true; });
   }
   groundAt() { return this.walkY || (this.walkY = footing(this.dressed, (x, z) => { const h = this.world.height(x, z), S = this.world.skin; return S ? h + S.over(x, z, h) : h; }, (x, z) => (this.world.base ? this.world.base(x, z) : 0))); }
   drawBirds(birds) { if (this.birds) this.birds.update(birds, this.groundAt(), this.camera, this.cells.unseen); }
@@ -2292,7 +2297,7 @@ export class Scene3D {
     this.stirCars = cars;
     const night = LAMPS.k.value / LAMP_POWER; if (!this.traffic) return; this.traffic.update(cars, this.streetY || (this.streetY = (x, z, q) => wheelHeight(this.world, x, z, q, LIFT)), night);
     // (each kind is made when the first of them drives here)
-    const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(m); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
+    const P = this.realPlace, left = !!P && drivesLeft(P.lat, P.lon), made = (v) => { for (const m of v.meshes) if (m !== v.lamps) lampAll(keepsSnow(m, SNOW.on.none)); this.traffic.root.add(...v.meshes); this.compileLate(v.meshes).then(() => { v.ready = true; }); return v; }, fine = tier(this.settings, 'street') !== 'low'; this.riding = [];
     if (this.bikes || (cars.length && cars[cars.length - 1].bike)) { if (!this.bikes) this.bikes = made(new BikeView({ fine })); const on = mounted(cars, dt, left); this.bikes.update(on, night, this.camera.position); if (this.bikes.ready) this.riding = on; }
     if (this.scooters || cars.some((c) => c.moped)) { if (!this.scooters) this.scooters = made(new ScooterView({ fine })); const on = astride(cars, dt, left); this.scooters.update(on, night, this.camera.position); if (this.scooters.ready) this.riding = this.riding.concat(withMates(on)); }
   }
@@ -2880,7 +2885,7 @@ export class Scene3D {
   }
 
   buildRails() {
-    const steel = matter('steel', { color: 0xdfe3ea });
+    const steel = keepsSnow(matter('steel', { color: 0xdfe3ea }), SNOW.on.swept);
     const glow = matter('paint', { color: 0x1b1f10, emissive: COLORS.lime, emissiveIntensity: 1.3 });
     const steelG = [], glowG = [];
     for (const r of this.world.rails) {
@@ -3147,7 +3152,7 @@ export class Scene3D {
   /** The rider you are, made at the first call for it */
   get skater() {
     if (this.figure) return this.figure; this.warmSkater(); const K = this.figure = this.newFigure; this.newFigure = null; const { color, look } = this.wearing;
-    lampAll(K.root); fuse(K.root); if (color !== undefined) K.setColor(color); if (look) K.setGear(look); this.scene.add(K.root); return K;
+    keepsSnow(K.root, SNOW.on.none); lampAll(K.root); fuse(K.root); if (color !== undefined) K.setColor(color); if (look) K.setGear(look); this.scene.add(K.root); return K;
   }
   setBoardColor(c) { this.wearing.color = c; if (this.figure) this.figure.setColor(c); }
   setGear(look) { this.wearing.look = look; if (this.figure) this.figure.setGear(look); }
@@ -3163,7 +3168,7 @@ export class Scene3D {
       if (!gh) {
         const sk = buildSkater({ deck: g.color || 0x58c4ff, hoodie: 0x3a4a8a });
         const tag = nameTag(g.name || 'Skater', g.color || '#58c4ff');
-        lampAll(sk.root); fuse(sk.root);
+        keepsSnow(sk.root, SNOW.on.none); lampAll(sk.root); fuse(sk.root);
         sk.root.add(tag); tag.position.set(0, 2.3, 0);
         this.scene.add(sk.root);
         gh = { sk, tag, name: g.name, color: g.color || '#58c4ff' };
@@ -3249,6 +3254,7 @@ export class Scene3D {
     if (this.traffic) this.traffic.lightUp(this.camera.position, this.camera.getWorldDirection(this.lookWay || (this.lookWay = new THREE.Vector3()))); else HEADS.box.value.w = 0;
     if (!this.opening && !(this.townSteps && this.townSteps.length)) this.closeup.watch(this.L, this.camera.position, this.dressGround || (this.dressGround = (x, z) => (this.world.base ? this.world.base(x, z) : 0)), tier(this.settings, 'street'), lampAll);
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
+    if (this.snowFall && this.snowFall.visible) this.snowFall.material.uniforms.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.5).addScalar(0.14);
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
     FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000 + this.cloudStart(u); this.sky.position.copy(this.camera.position); this.dimSun(u); }

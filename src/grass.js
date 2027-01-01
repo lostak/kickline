@@ -8,6 +8,7 @@ import { rng } from './daily.js';
 import { classify } from './canopy.js';
 import { corners as outline } from './dressing.js';
 import { NOISE2, withNoise } from './noise.js';
+import { SNOWY } from './snow.js';
 import { DAYLIT_GLSL, SUMMER_GLSL, STRAW_GLSL, STRAW, wintry } from './daylit.js';
 import { afterSun, lightThrough } from './sss.js';
 import { plainShadows } from './penumbra.js';
@@ -91,7 +92,7 @@ export class Grass {
     this.foot = { value: new THREE.Vector4(0, -99, 0, 0) }; this.last = null; this.on = true;
     const B = bunch(this.q.blades), root = new THREE.BufferAttribute(B.root, 4), blade = new THREE.BufferAttribute(B.blade, 3), index = new THREE.BufferAttribute(B.idx, 1), plain = new THREE.BufferAttribute(B.plain, 1);
     const uv0 = photo ? photo.uv(0, 0) : [0, 0], ux = photo ? photo.uv(100, 0) : [0, 0], uz = photo ? photo.uv(0, 100) : [0, 0];
-    const u = { uLawn: { value: mask.tex }, uLawnR: { value: new THREE.Vector2(mask.half, 1 / (mask.half * 2)) }, uTall: { value: height }, uTallR: { value: new THREE.Vector2(half, 1 / (half * 2)) }, uFull: { value: new THREE.Vector2(this.q.full, this.q.reach) }, uFoot: this.foot, uFolT: time, uStraw: STRAW,
+    const u = { uLawn: { value: mask.tex }, uLawnR: { value: new THREE.Vector2(mask.half, 1 / (mask.half * 2)) }, uTall: { value: height }, uTallR: { value: new THREE.Vector2(half, 1 / (half * 2)) }, uFull: { value: new THREE.Vector2(this.q.full, this.q.reach) }, uFoot: this.foot, uFolT: time, uSnow: SNOWY, uStraw: STRAW,
       uPhoto: { value: photo ? photo.tex : null }, uPhotoA: { value: new THREE.Vector2(...uv0) }, uPhotoB: { value: new THREE.Vector4((ux[0] - uv0[0]) / 100, (uz[0] - uv0[0]) / 100, (ux[1] - uv0[1]) / 100, (uz[1] - uv0[1]) / 100) } };
     this.mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }); this.mat.userData.foliage = { kind: 'grass' }; this.mat.customProgramCacheKey = () => 'grass' + (photo ? 1 : 0) + (height ? 1 : 0) + (shade ? 1 : 0);
     this.mat.onBeforeCompile = (sh) => { withNoise(sh); Object.assign(sh.uniforms, u, shade); const d = (shade ? '#define G_SHADE\n' : '') + (photo ? '#define G_PHOTO\n' : '') + (height ? '#define G_TALL\n' : ''); sh.vertexShader = d + bladeShader(sh.vertexShader); sh.fragmentShader = plainShadows(sh.fragmentShader).replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vG;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;').replace('#include <lights_fragment_begin>', THROUGH); };
@@ -114,7 +115,7 @@ export class Grass {
   dispose() { for (const m of this.meshes) { this.into.remove(m); m.geometry.dispose(); } this.mat.dispose(); for (const t of this.own) t.dispose(); }
 }
 
-const bladeShader = (v) => `attribute vec4 aRoot; attribute vec2 aAt; varying vec3 vG; uniform float uFolT; uniform sampler2D uLawn; uniform vec2 uLawnR; uniform vec2 uFull; uniform vec4 uFoot;
+const bladeShader = (v) => `attribute vec4 aRoot; attribute vec2 aAt; varying vec3 vG; uniform float uFolT; uniform vec3 uSnow; uniform sampler2D uLawn; uniform vec2 uLawnR; uniform vec2 uFull; uniform vec4 uFoot;
 #ifdef G_TALL
 uniform sampler2D uTall; uniform vec2 uTallR;
 #endif
@@ -130,7 +131,7 @@ ${NOISE2}
     float stand = gd <= uFull.x ? 1.0 : pow(uFull.x / gd, ${GRASS.THIN.toFixed(2)}) * clamp((uFull.y - gd) / (uFull.y * 0.2), 0.0, 1.0), lawn = texture2D(uLawn, (gp + uLawnR.x) * uLawnR.y).r;
     float grow = lawn > 0.55 ? smoothstep(0.0, 0.12, stand - aRoot.z) * smoothstep(0.55, 0.8, lawn) : 0.0;
     // (a blade that isn't there costs next to nothing)
-    float gn = 0.0, big = 0.0, rough = 0.0; if (grow > 0.0) { gn = kN(gp * 0.6); big = kN(gp * 0.07 + 3.1); rough = smoothstep(0.55, 0.95, kN(gp * 0.23 + 40.0)); } float gy = position.z + gn * 2.0, s = sin(gy), c = cos(gy);
+    float gn = 0.0, big = 0.0, rough = 0.0; if (grow > 0.0) { gn = kN(gp * 0.6); big = kN(gp * 0.07 + 3.1); rough = smoothstep(0.55, 0.95, kN(gp * 0.23 + 40.0)); grow *= 1.0 - uSnow.x * smoothstep(0.1, 0.5, 1.0 - 0.9 * fract(aRoot.w * 3.7)); } float gy = position.z + gn * 2.0, s = sin(gy), c = cos(gy);
     float tall = mix(${GRASS.TALL[0]}, ${GRASS.TALL[1]}, aRoot.w * 0.7 + 0.3 * gn) * (1.0 + 0.7 * rough) * grow;
     vec3 objectNormal = normalize(vec3(-s * 0.35 + c * side * 0.25, 1.0, c * 0.35 + s * side * 0.25));`)
   .replace('#include <begin_vertex>', `
