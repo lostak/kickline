@@ -347,6 +347,9 @@ const DRAW = {
     P.box(0, 3.0, zb + 0.08, 0.14, 0.08, 0.14, red, { under: true }); const n = 10, at = (i, r, y) => [Math.cos(i / n * 6.2832) * r, y, zr + Math.sin(i / n * 6.2832) * r]; for (let i = 0; i < n; i++) { P.strut(at(i, 0.235, 3.05), at(i + 1, 0.235, 3.05), 0.026, red); for (const e of [-1, 1]) P.strut(at(i, 0.225, 3.04), at(i + e, 0.13, 2.62), 0.011, w); }
   },
   // on the courts and fields of the real map (pitches.js): cords of a net between two lists of points, seen from both sides
+  chainlink(P, k, q) {
+    const W = q.w / 2, c = k < 0.5 ? [0.02, 0.07, 0.045] : [0.3, 0.31, 0.32]; for (const s of [-1, 1]) P.box(s * W, 0, 0, 0.06, 3, 0.06, c); P.box(0, 2.95, 0, q.w, 0.045, 0.045, c, { under: true }); P.box(0, 0.04, 0, q.w, 0.03, 0.03, c, { under: true });
+  },
   tennisnet(P, k, q) { lowNet(P, q.w / 2, 1.07, 0.914); },
   pickleballnet(P) { lowNet(P, 3.35, 0.914, 0.864); },
   volleynet(P) {

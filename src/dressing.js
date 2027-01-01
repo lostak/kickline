@@ -56,6 +56,7 @@ export const KIT = {
   hoop: { w: 0.24, d: 0.24, h: 3.6 },
   // on the courts and fields of the real map (pitches.js)
   tennisnet: { w: 12.8, d: 0.12, h: 1, yard: true },
+  chainlink: { w: 3, d: 0.08, h: 3, yard: true },      // (its wire: render.js layCourts)
   pickleballnet: { w: 6.7, d: 0.1, h: 0.91, yard: true },
   volleynet: { w: 10.6, d: 0.12, h: 2.5, yard: true, parts: [[-5.3, -5.18, -0.06, 0.06, 2.5], [5.18, 5.3, -0.06, 0.06, 2.5]] },      // (you roll through under it)
   goal: { w: 7.56, d: 2, h: 2.5, yard: true, parts: [[-3.78, -3.66, -1, 1, 2.44], [3.66, 3.78, -1, 1, 2.44], [-3.66, 3.66, -1, -0.9, 1.2]] },

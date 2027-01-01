@@ -4,7 +4,7 @@ import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
-import { pitchesOf, courtThings, playThings, courtFloor } from './pitches.js';
+import { pitchesOf, courtThings, playThings, courtFloor, fencesOf } from './pitches.js';
 import { lotsOf, lanesOf, baysOf, carsIn, cornersOf } from './carparks.js';
 import { builtOf } from './built.js';
 import { onSquare, squaresFromTiles } from './squares.js';
@@ -296,7 +296,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const laneHit = makeBlocker({ segs: lanes.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: w.hw + 0.3 }))) }), lotHit = makeBlocker({ polys: lots.map((l) => l.pts) }), bayHit = makeBlocker({ polys: bays.map(cornersOf) });
   // courts, fields and playgrounds (pitches.js): none under what there is to skate, in a street or on a roof
   const pitches = ways.length ? { courts: [], play: [] } : pitchesOf(around, (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), { R: RAD - 10, na: regionOf(lat, lon) === 'na', stop: (x, z) => onRoad(x, z) || underBridge(x, z) || laneHit(x, z) });
-  const courtHit = makeBlocker({ polys: pitches.courts.map((c) => courtFloor(c)[0].q) });
+  const courtHit = makeBlocker({ polys: pitches.courts.map((c) => courtFloor(c)[0].q) }); pitches.fences = [];
 
   // street lamps along the sidewalks (the map rarely has them; real streets always do). Each pole is solid.
   const js = junctions(streets.roads);
@@ -369,7 +369,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     // work on the buildings (works.js): posts on the sidewalk, and decks over it
     const lift = (x, z) => world.height(x, z), works = chooseWorks(buildings, { roads: streets.roads, cuts: streets.cuts, keep: [...keep, ...stops.map((q) => ({ x: q.x, z: q.z, r: 5 }))], climate, ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), ground: lift, reach: RAD - 20, max: RAD < RADIUS ? 3 : 6 });
     for (const w of works) { for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } } for (const f of worksSolids(works)) world.add(f); world.ceiling = worksCeiling(works, world.ceiling);
-    const yards = pitches.courts.flatMap(courtThings); for (const p of pitches.play) yards.push(...playThings(p, { ok, keep: [...keep, ...yards.filter((q) => q.t !== 'chips').map((q) => ({ x: q.x, z: q.z, r: 2.5 }))] })); for (const q of yards) keep.push({ x: q.x, z: q.z, r: q.t === 'chips' ? 6 : 2 });
+    pitches.fences = fencesOf(pitches.courts, (x, z) => Math.hypot(x, z) > RAD - 8 || inPark(x, z) || bHit(x, z) || laneHit(x, z) || lotHit(x, z) || courtHit(x, z) || keep.some((q) => Math.abs(q.x - x) < 0.6 && Math.abs(q.z - z) < 0.6) || (paths || []).some((w) => nearWay(w, x, z, w.hw + 0.3)));
+    const yards = [...pitches.courts.flatMap(courtThings), ...pitches.fences.map((q) => ({ t: 'chainlink', ...q, court: true }))]; for (const p of pitches.play) yards.push(...playThings(p, { ok, keep: [...keep, ...yards.filter((q) => q.t !== 'chips').map((q) => ({ x: q.x, z: q.z, r: 2.5 }))] })); for (const q of yards) keep.push({ x: q.x, z: q.z, r: q.t === 'chips' ? 6 : 2 });
     const items = dressStreets({
       buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate, reach: RAD - 12, max: RAD < RADIUS ? 160 : 300, stops, left: drivesLeft(lat, lon),
       ok, keep,

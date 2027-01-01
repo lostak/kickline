@@ -981,6 +981,11 @@ export function bareMaterial({ near = false } = {}) {
 }
 const SWAP_FROM = 0.86;
 // what its shadow is cut out with (the far one's: the shadows are made from the lists of all trees)
+const WIRE_M = 0.24;      // m that one picture of the wire covers: four meshes of 6 cm
+const wireTexture = () => madeOnce('wire', () => {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineWidth = 2.6; g.beginPath(); for (let i = -4; i <= 8; i++) { const a = (i * S) / 4; g.moveTo(a, 0); g.lineTo(a + S, S); g.moveTo(a, 0); g.lineTo(a - S, S); } g.stroke();
+  const d = g.getImageData(0, 0, S, S); for (let i = 0; i < d.data.length; i += 4) d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+});
 const bareShadow = () => madeOnce('bare shadow', () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: twigTexture(), alphaTest: 0.5, side: THREE.DoubleSide }));
 
 // a tree's plain crown, and the one with leaves on: made once
@@ -2693,6 +2698,18 @@ export class Scene3D {
     }
     if (!pos.length) return; const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx); G.computeVertexNormals();
     const m = new THREE.Mesh(G, this.laidMaterial(-3)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'courts'; this.L.add(m);
+    this.hangWire(geo.pitches.fences || [], yb);
+  }
+
+  // The wire of the fences round tennis courts (pitches.js fencesOf; their posts are items of dressing.js): one see-through mesh, which the distance thins to a haze
+  hangWire(fences, yb) {
+    if (!fences.length) return; const pos = [], uv = [], nor = [], col = [], idx = [];
+    for (const f of fences) {
+      const c = Math.cos(f.yaw), s = -Math.sin(f.yaw), y = yb(f.x, f.z), n = pos.length / 3, W = f.w / 2, t = f.k < 0.5 ? [0.03, 0.1, 0.06] : [0.42, 0.43, 0.44];
+      for (const [e, h] of [[-1, 0.04], [1, 0.04], [1, 2.96], [-1, 2.96]]) { pos.push(f.x + c * e * W, y + h, f.z + s * e * W); nor.push(-s, 0, c); uv.push((e * W) / WIRE_M, h / WIRE_M); col.push(...t); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx);
+    const m = new THREE.Mesh(G, new THREE.MeshStandardMaterial({ map: wireTexture(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.6 })); m.name = 'wire'; m.renderOrder = 3; this.L.add(m);
   }
 
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.

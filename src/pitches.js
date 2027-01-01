@@ -92,6 +92,23 @@ export function courtFloor(c) {
   if (c.sport === 'basketball') { const A = c.na ? US : FIBA, s = c.half ? c.w / 15 : c.w / A.w, kw = (A.key[0] * s) / 2; for (const e of c.half ? [-1] : [-1, 1]) out.push({ part: 'key', q: q(Math.min(e * L, e * (L - A.key[1] * s)), -kw, Math.max(e * L, e * (L - A.key[1] * s)), kw) }); }
   return out;
 }
+export const LINK = { h: 3, panel: 3, gap: 7, gate: 2.6, room: 0.5, from: 2.2 };      // m: how high the fence round tennis courts is, from post to post; courts this near to each other share one; a way in this wide, this far from a corner; off what is laid
+/** The fence round tennis and pickleball courts: straight panels [{ x, z, yaw, w, k }], those of a row of courts round all of them, with two ways in. stop(x, z): none there */
+export function fencesOf(courts, stop = () => false) {
+  const C = courts.filter((c) => /^(tennis|pickleball)$/.test(c.sport) && c.paint), out = [], left = new Set(C); while (left.size) {
+    const [c] = left, group = [c]; left.delete(c); const reach = (q) => q.w / 2 + q.run[1], along = (a, b) => ({ u: (b.x - a.x) * a.tx + (b.z - a.z) * a.tz, v: -(b.x - a.x) * a.tz + (b.z - a.z) * a.tx });
+    for (let i = 0; i < group.length; i++) for (const q of [...left]) { const a = group[i], d = along(a, q); if (Math.abs(a.tx * q.tz - a.tz * q.tx) > 0.06) continue; if (Math.abs(d.v) < reach(a) + reach(q) + LINK.gap && Math.abs(d.u) < (a.l + q.l) / 2 + a.run[0] + q.run[0] + LINK.gap) { group.push(q); left.delete(q); } }
+    const P = group.flatMap((q) => courtFloor(q)[0].q).map((p) => along(c, p)), u0 = Math.min(...P.map((p) => p.u)) - LINK.room, u1 = Math.max(...P.map((p) => p.u)) + LINK.room, v0 = Math.min(...P.map((p) => p.v)) - LINK.room, v1 = Math.max(...P.map((p) => p.v)) + LINK.room;
+    const ring = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]; ring.forEach(([au, av], i) => {
+      const [bu, bv] = ring[(i + 1) % 4], l = Math.hypot(bu - au, bv - av), du = (bu - au) / l, dv = (bv - av) / l, gate = i % 2 === 0;      // (the ways in: on both long sides of the court, at opposite corners)
+      for (const [s0, s1] of gate ? [[0, LINK.from], [LINK.from + LINK.gate, l]] : [[0, l]]) { const n = Math.max(1, Math.round((s1 - s0) / LINK.panel)), w = (s1 - s0) / n; for (let k = 0; k < n; k++) {
+        const s = s0 + (k + 0.5) * w, p = onCourt(c, au + du * s, av + dv * s), e = [-0.5, -0.25, 0.25, 0.5].map((t) => onCourt(c, au + du * (s + t * w), av + dv * (s + t * w))); if ([p, ...e].some((q) => stop(q.x, q.z))) continue;
+        const dx = c.tx * du - c.tz * dv, dz = c.tz * du + c.tx * dv; out.push({ x: p.x, z: p.z, yaw: Math.atan2(-dz, dx), w, k: c.k });
+      } }
+    });
+  }
+  return out;
+}
 // how an item (dressing.js) turns so that its +z looks along (dx, dz)
 const yawTo = (dx, dz) => Math.atan2(dx, dz);
 /** What stands on them: hoops, nets, goals. Items for dressing.js */

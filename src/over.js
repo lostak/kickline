@@ -14,7 +14,7 @@ export const OVER = {
 const THINGS = {
   car: ['Over a parked car', 500], scooters: ['Over a row of scooters', 450], bench: ['Over a bench', 250], table: ['Over a lunch table', 350], cafe: ['Over a café table', 350], planter: ['Over a planter', 200], tub: ['Over a flower tub', 200],
   board: ['Over a sandwich board', 300], stand: ['Over a market stand', 400], rack: ['Over a bike rack', 400], news: ['Over the news boxes', 450], mail: ['Over a mailbox', 450],
-  barrier: ['Over a barrier', 350], stoop: ['Over a stoop', 250], gwall: ['Over a garden wall', 200], bwall: ['Over a compound wall', 700], muro: ['Over a yard wall', 1200], portao: ['Over an iron gate', 1200], hedge: ['Over a hedge', 450], picket: ['Over a picket fence', 400], fence: ['Over a back fence', 700], shed: ['Over a shed', 900], tennisnet: ['Over a tennis net', 500], pickleballnet: ['Over a pickleball net', 450],
+  barrier: ['Over a barrier', 350], stoop: ['Over a stoop', 250], gwall: ['Over a garden wall', 200], bwall: ['Over a compound wall', 700], muro: ['Over a yard wall', 1200], portao: ['Over an iron gate', 1200], hedge: ['Over a hedge', 450], picket: ['Over a picket fence', 400], fence: ['Over a back fence', 700], shed: ['Over a shed', 900], chainlink: ['Over a court fence', 2000], tennisnet: ['Over a tennis net', 500], pickleballnet: ['Over a pickleball net', 450],
 };
 export const MOVING = ['Over a moving car', 900];
 export const stairPoints = (n, up = false) => Math.round((50 * Math.pow(n, 1.4) * (up ? 1.5 : 1)) / 10) * 10;

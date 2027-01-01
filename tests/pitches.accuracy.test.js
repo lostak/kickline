@@ -1,6 +1,6 @@
 // Real courts, fields and playgrounds (src/pitches.js): as big as the game says, inside the map's outline, their lines and hoops where the rules put them
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { courtsIn, pitchesOf, courtLines, courtFloor, courtThings, playThings, courtColors, seenOn, onCourt, SPORT } from '../src/pitches.js';
+import { courtsIn, pitchesOf, courtLines, courtFloor, courtThings, playThings, courtColors, seenOn, onCourt, SPORT, fencesOf, LINK } from '../src/pitches.js';
 import { makeFrame, pointInPoly } from '../src/geo.js';
 import { assembleLevel } from '../src/place.js';
 import { aroundQuery } from '../src/geodata.js';
@@ -43,6 +43,17 @@ test('the hoops hang over the court, 1.575 m in from the end line, facing each o
       assert.ok(dressSolids([{ ...q }]).features.length >= 1, 'you run into it'); const [T] = dressTiles([{ ...q }]); assert.ok(T.T.pos.length > 100 && T.T.pos.every(Number.isFinite) && T.T.nor.every(Number.isFinite), 'drawn'); let top = 0; for (let i = 1; i < T.T.pos.length; i += 3) top = Math.max(top, T.T.pos[i]); assert.ok(Math.abs(top - KIT[t].h) < 0.2, `${t}: ${top}`);
     }
   }
+});
+test('the fence round tennis courts: one round a whole row, closed but for two ways in, off the court, its panels end to end; none round a basketball court', () => {
+  for (const [L, W, sport, want] of [[36, 18, 'tennis', 1], [57, 36, 'tennis', 3], [16, 8, 'pickleball', 1]]) {
+    const C = pitchesOf([el({ leisure: 'pitch', sport }, turned(rect(L, W), 0.5))], local).courts; assert.equal(C.length, want); const F = fencesOf(C); assert.ok(F.length > 8);
+    const ends = F.map((f) => [-1, 1].map((e) => ({ x: f.x + Math.cos(f.yaw) * e * f.w / 2, z: f.z - Math.sin(f.yaw) * e * f.w / 2 }))), all = ends.flat(), lone = all.filter((p, i) => !all.some((q, j) => j !== i && Math.hypot(p.x - q.x, p.z - q.z) < 0.01)); assert.equal(lone.length, 4, 'two ways in, all else joined');
+    for (const p of lone) { const d = Math.min(...lone.filter((q) => q !== p).map((q) => Math.hypot(p.x - q.x, p.z - q.z))); assert.ok(Math.abs(d - LINK.gate) < 0.01, `a way in ${d} m wide`); }
+    for (const c of C) for (const f of F) { const q = courtFloor(c)[0].q; assert.ok(!pointInPoly(f.x, f.z, q), 'no post on a court'); } for (const f of F) assert.ok(f.w > 1.4 && f.w < 4.6);
+  }
+  const far = [rect(36, 18), rect(36, 18).map((p) => ({ x: p.x + 80, z: p.z }))].flatMap((r, i) => pitchesOf([{ ...el({ leisure: 'pitch', sport: 'tennis' }, r), id: i + 1 }], local).courts); assert.ok(fencesOf(far).length > 1.8 * fencesOf(far.slice(0, 1)).length, 'two far apart have each their own');
+  assert.equal(fencesOf(pitchesOf([el({ leisure: 'pitch', sport: 'basketball' }, rect(30, 17))], local).courts).length, 0); const [c] = pitchesOf([el({ leisure: 'pitch', sport: 'tennis' }, rect(36, 18))], local).courts; assert.ok(fencesOf([c], (x) => x > 0).every((f) => f.x <= 0), 'none where something is in the way');
+  const [f] = fencesOf([c]); assert.ok(dressSolids([{ t: 'chainlink', ...f }]).features.length >= 1, 'you run into it');
 });
 test('only what is there to play on: no skateparks, none indoors or on a roof, none where a street or a house is', () => {
   const at = (tags, pts = rect(30, 17)) => pitchesOf([el({ leisure: 'pitch', ...tags }, pts)], local).courts.length; assert.equal(at({ sport: 'basketball' }), 1); assert.equal(at({ sport: 'multi;basketball' }), 1); assert.equal(at({ sport: 'skateboard;basketball' }), 0); assert.equal(at({ sport: 'basketball', indoor: 'yes' }), 0); assert.equal(at({ sport: 'basketball', layer: '1' }), 0); assert.equal(at({ sport: 'baseball' }), 0);
