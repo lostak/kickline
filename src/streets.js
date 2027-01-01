@@ -185,7 +185,7 @@ function segDist(p, a, b) {
  * inPark(x,z): true inside the park footprint; radius: half-size of the playable area.
  * Returns { features, rails, solids } where solids are { pts, h, kind } for rendering.
  */
-export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [], region = null, back = null }) {
+export function buildStreets({ around, frame, base = () => 0, inPark = () => false, radius = 400, indoors = () => false, ways = [], region = null, back = null, service = null }) {
   const features = [], rails = [], solids = [], stairs = [];
   const count = { nose: 0, bend: 0, curb: 0, sidewalk: 0, ramp: 0, slope: 0, driveway: 0, ledge: 0, bench: 0, rail: 0 };
   const inside = (p) => Math.hypot(p.x, p.z) < radius - 4 && !indoors(p.x, p.z);
@@ -247,7 +247,8 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
   // Where crossings meet the sidewalks: curb ramps there (roll from the street onto the sidewalk)
   const spans = crossingSpans(roads, junctions(roads));
   // Driveways: houses beside a street get a sloped curb cut (an apron) in front of them
-  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4, ways);
+  const lanes = service ? service(roads, local) : [];      // (carparks.js)
+  const cuts = driveways(around, roads, local, spans, (p) => Math.hypot(p.x, p.z) < radius - 4, ways, lanes);
 
   // Sort nearest-first so the limit keeps the streets closest to the park.
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
@@ -520,14 +521,14 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
       count.bench++;
     }
   }
-  return { features, rails, solids, stairs, count, roads, cuts, gores, middles: slits.lines };
+  return { features, rails, solids, stairs, count, roads, lanes, cuts, gores, middles: slits.lines };
 }
 
 // Houses (and their garages) beside a street: one 3 m driveway each, on their side of the street, in front
 // of the house, clear of the junction ramps. Returns per road [[s0, s1, side], ...] in arc length.
 const HOUSE = /^(house|detached|semidetached_house|terrace|bungalow|residential|garage|garages|yes)$/;
 export const DRIVEWAY_W = 3, FRONT_YARD = 2.5;      // m; the least between the sidewalk and a house with a drive
-export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true, ways = []) {
+export function driveways(around, roads, local, spans = roads.map(() => []), inside = () => true, ways = [], lanes = []) {
   const cuts = roads.map(() => []);
   const segs = [];
   roads.forEach((r, ri) => {
@@ -539,8 +540,9 @@ export function driveways(around, roads, local, spans = roads.map(() => []), ins
     }
   });
   // the drives of a made town's parking lots, first come: { pts, hw }, from the lot to the curb (townways.js)
-  for (const w of ways) {
-    const e = w.pts[w.pts.length - 1]; let best = null, acc = 0;
+  // (and those of the map's service ways, at each end that meets a street)
+  for (const w of [...ways.map((q) => ({ hw: q.hw, e: q.pts[q.pts.length - 1] })), ...lanes.flatMap((q) => [q.pts[0], q.pts[q.pts.length - 1]].filter((_, i) => q.ends[i]).map((e) => ({ hw: q.hw, e })))]) {
+    const e = w.e; let best = null, acc = 0;
     roads.forEach((r, ri) => { acc = 0; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), u = Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.z - a.z) * dz) / (L * L || 1))), d = Math.hypot(a.x + dx * u - e.x, a.z + dz * u - e.z) - r.hw; if (!best || d < best.d) best = { ri, d, s: acc + L * u, side: Math.sign(-dz * (e.x - a.x) + dx * (e.z - a.z)) || 1 }; acc += L; } });
     if (best && best.d < SIDEWALK_W + 1 && !spans[best.ri].some((q) => Math.min(q[1], best.s + w.hw) > Math.max(q[0], best.s - w.hw))) cuts[best.ri].push([best.s - w.hw, best.s + w.hw, best.side, true]);
   }

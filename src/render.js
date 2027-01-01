@@ -19,6 +19,7 @@ import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scoo
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { makeBlocker } from './canopy.js';
+import { asphalt, linesOf } from './carparks.js';
 import { SQUARE, squareMask, squareEdges, onSquare } from './squares.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD, LAND_BEND } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
@@ -2065,7 +2066,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: geo.roads, buildings: geo.buildings, poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || [])], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -2629,6 +2630,11 @@ export class Scene3D {
       const n = pos.length / 3, [p, q, r] = quad, up = (q.z - p.z) * (r.x - p.x) > (q.x - p.x) * (r.z - p.z);
       for (const v of quad) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); }
       idx.push(...(up ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
+    }
+    // parking lots with their bays, alleys and driveways (carparks.js)
+    if (geo.carparks) {
+      const C = geo.carparks; for (const T of asphalt(C.lots, C.lanes)) { const n = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.006, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); } idx.push(n, n + 1, n + 2); }
+      for (const q of linesOf(C.bays.filter((b) => !b.loose))) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.01, p.z]); mk.white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
     }
     // the line between two halves that touch, where neither has a curb: like any other wide street's
     for (const [a, b] of geo.middles || []) {
