@@ -85,7 +85,7 @@ import { Soup } from './soup.js';
 import { veranda } from './verandas.js';
 import { terraceOf, terrace, laceShape, shelves } from './downunder.js';
 import { eaveOf, roomRound } from './eaves.js';
-import { ROW, FLAG, CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { ROW, FLAG, CUT, MAT, WINDOW_BARS, buildingLook, mapColor, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing, streetNear } from './dressing.js';
@@ -1951,7 +1951,7 @@ export class Scene3D {
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let g0 = Infinity; for (const q of ring) g0 = Math.min(g0, gy(q.x, q.z));
-      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = new THREE.Color(b.own === false || !b.colour ? wallColor(b.id, b.h, this.climate) : b.colour), tint = tintFor(st, paint, { id: b.id }, this.climate, b.own !== false && !!b.colour), mat = wallMat(b.id, st, 'yes', tint, this.climate);
+      const st = styleOf(b.h), P = parts[slice(ring[0].x, ring[0].z)], paint = (b.own !== false && mapColor(b.colour)) || new THREE.Color(wallColor(b.id, b.h, this.climate)), tint = tintFor(st, paint, { id: b.id }, this.climate, b.own !== false && !!b.colour), mat = wallMat(b.id, st, 'yes', tint, this.climate);
       const look = { style: st, col: tint, kind: 'yes', shopfront: false, mat, row: rowOf(b.id, st, 'yes', mat, this.climate) }, top = g0 + b.h;
       if (!(b.h0 > 0)) (this.solid || (this.solid = [])).push({ pts: ring, top });
       const plan = planWalls(b, look, { ground: b.h0 > 0 ? g0 + b.h0 : g0, roof: top, foot: b.h0 > 0 ? 0 : 1, street: () => false });

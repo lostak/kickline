@@ -92,6 +92,21 @@ export const pick = (id, n) => scramble((Number(id) || 0) + n * 7919) / 42949672
 // digits, and of eight colors every house got the first)
 export const colorHash = (id) => Math.imul(id || 0, 0x9e3779b1) >>> 0;
 
+// What the map says a wall is painted. People write one plain word for it ("aqua", "red"), and on a screen that word is a pure light nobody
+// ever painted a house with: it stands for what a wall of that word looks like. A number is taken as it is, up to VIVID (how far the strongest
+// of red, green and blue may be from the weakest: the brightest fronts there are, in Burano or La Boca, come to about that).
+export const VIVID = 0.62, WORDS = {
+  red: '#a8453b', darkred: '#7d342d', firebrick: '#8f4a3a', brick: '#8f4a3a', redbrick: '#8f4a3a', brickred: '#8f4a3a', crimson: '#9c3d3f', maroon: '#6b3330', brown: '#7c5b47', saddlebrown: '#7a5238', sienna: '#95583c', chocolate: '#8d5a3a',
+  orange: '#cc8450', darkorange: '#c27643', coral: '#d48d76', salmon: '#d9a08c', tomato: '#c0614d', pink: '#dcb3ab', lightpink: '#e6c6bf', hotpink: '#cf7f95', magenta: '#a85a82', purple: '#7e6788', violet: '#a18fb0',
+  yellow: '#dfc473', lightyellow: '#ebdfb4', gold: '#cfa951', cream: '#eae0c6', sand: '#d8c7a2', ochre: '#c79b55', lime: '#a5b878', green: '#77906f', lightgreen: '#a9bf9e', darkgreen: '#465b48', seagreen: '#5f8673', olive: '#7d7b54',
+  aqua: '#8ab7b8', cyan: '#8ab7b8', turquoise: '#7fb3ac', teal: '#4f7f80', blue: '#6c8cab', lightblue: '#a9c2d2', skyblue: '#9dbdd1', darkblue: '#3f536f', navy: '#3a4861', black: '#37373a', white: '#eeece6', redwhite: '#b98a80' };
+export function mapColor(text) {
+  let s = text ? String(text).split(/[;,/]/)[0].trim().toLowerCase().replace(/[\s_-]+/g, '') : ''; if (!s) return null;
+  if (/^([0-9a-f]{3}|[0-9a-f]{6})$/.test(s)) s = `#${s}`; if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s)) { if (Object.hasOwn(WORDS, s)) s = WORDS[s]; else if (!Object.hasOwn(THREE.Color.NAMES, s)) return null; }
+  const c = new THREE.Color().setStyle(s), h = {}; c.getRGB(h, THREE.SRGBColorSpace); const hi = Math.max(h.r, h.g, h.b), lo = Math.min(h.r, h.g, h.b);
+  if (hi - lo > VIVID) { const k = VIVID / (hi - lo), m = h.r * 0.3 + h.g * 0.59 + h.b * 0.11; c.setRGB(...[h.r, h.g, h.b].map((v) => Math.min(1, m + (v - m) * k)), THREE.SRGBColorSpace); } return c;
+}
+
 // How a building looks: wall style, colour, shop front, pitched roof. Stable per building id.
 export const styleOf = (h) => (h <= 9 ? 'house' : h >= 45 ? 'tower' : 'mid');
 const GLASS = new THREE.Color('#c4d2df');
@@ -125,9 +140,7 @@ function lookOf(b, climate) {
   if (kind === 'industrial' && h < 45) style = 'industrial';
   else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
   const pal = paletteOf(kind, h, climate);
-  let col = null;
-  const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
-  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);
+  let col = mapColor(b.colour);
   const own = !!col; if (!col) col = new THREE.Color(pal[hash % pal.length]);
   col = tintFor(style, col, { id: b.id, kind, glass: glazed || (age === 'old' ? false : undefined) }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
@@ -139,7 +152,7 @@ function lookOf(b, climate) {
   else if (age === 'old' && mat === MAT.concrete) { mat = pick(b.id, 282) < 0.6 ? MAT.brick : MAT.stone; if (!own) col = new THREE.Color((mat === MAT.brick ? WORK.brick : WORK.pale)[Math.floor(pick(b.id, 271) * 5)]); }
   else if (age === 'new' && style === 'mid' && mat === MAT.stone) mat = pick(b.id, 282) < 0.5 ? MAT.stucco : MAT.concrete;
   if (big && mat === MAT.boards) { const q = pick(b.id, 270); mat = q < 0.45 ? MAT.stucco : q < 0.75 ? MAT.brick : MAT.concrete; if (!own) col = new THREE.Color((mat === MAT.brick ? WORK.brick : WORK.pale)[Math.floor(pick(b.id, 271) * 5)]); }
-  if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
+  if (mat === MAT.tile && !own) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
   const gabled = pitched || (!flat && age !== 'new' && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
   const mansard = !flat && !gabled && !(late && b.roof !== 'mansard') && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
   const white = !shopfront && !late && !b.wall && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 248) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
