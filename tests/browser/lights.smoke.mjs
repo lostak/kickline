@@ -61,7 +61,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   const play = (id, to = 99) => p.evaluate(async ([id, to]) => {
     const S = __kickline.story, wait = (ms) => new Promise((r) => setTimeout(r, ms)), at = (x, z, y = S.world.height(x, z)) => { const s = S.d.s(); s.pos.x = x; s.pos.z = z; s.pos.y = y; s.vel = { x: 0, y: 0, z: 0 }; s.bail = 0; s.grounded = true; };
     const calm = async () => { for (let i = 0; i < 900 && (S.fading || S.count > 0 || (S.run && S.run.st.start && !S.run.live)); i++) await wait(10); }, talk = async () => { for (let i = 0; i < 90 && (S.talk || S.fading); i++) { if (S.talk && !S.fading) S.endTalk(true); await wait(40); } await calm(); };
-    const m = S.log.find(id); if (!S.run) { if (S.log.next() !== m) return 'next is ' + S.log.next()?.id; S.armed = false; S.meet(m.giver); await wait(30); await talk(); }
+    const m = S.log.find(id); if (!S.run) { if (S.log.next() !== m) return 'next is ' + S.log.next()?.id; for (let i = 0; i < 20 && !S.run && !S.log.has(id); i++) { S.armed = false; S.meet(m.giver); await wait(30); await talk(); if (!S.run) await wait(150 * i); } }
     for (let guard = 0; S.run && S.run.m.id === id && S.run.i < to && guard < 90; guard++) {
       await calm(); if (!S.run) break; const r = S.run, st = r.st;
       if (st.type === 'talk') { S.armed = false; S.meet(st.who); await wait(30); await talk(); }
