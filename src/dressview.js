@@ -111,6 +111,21 @@ export const LIT = 2, lit = (c) => [c[0] + LIT, c[1] + LIT, c[2] + LIT];
 const VEND = [[0.62, 0.62, 0.6], [0.45, 0.03, 0.03], [0.02, 0.09, 0.32], [0.62, 0.62, 0.6], [0.03, 0.03, 0.035]], CANS = [[0.6, 0.04, 0.04], [0.75, 0.72, 0.66], [0.05, 0.2, 0.5], [0.1, 0.35, 0.12], [0.7, 0.4, 0.05], [0.12, 0.07, 0.04], [0.75, 0.6, 0.1]];
 // (paras, the gray volcanic stone of Bali, and its soft red brick)
 const PARAS = { stone: [0.27, 0.26, 0.245], dark: [0.15, 0.145, 0.14], brick: [0.36, 0.13, 0.075], deep: [0.3, 0.1, 0.06] };
+function cords(P, [a, b], w, c) {      // a cord, flat, seen from both sides: across it is x where it stands up, y where it lies
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], up = Math.abs(d[0]) < 1e-6, o = up ? [w / 2, 0, 0] : [0, w / 2, 0], q = [[a[0] - o[0], a[1] - o[1], a[2]], [a[0] + o[0], a[1] + o[1], a[2]], [b[0] + o[0], b[1] + o[1], b[2]], [b[0] - o[0], b[1] - o[1], b[2]]], n = [o[1] * d[2], -o[0] * d[2], o[0] * d[1] - o[1] * d[0]], l = Math.hypot(...n) || 1, N = n.map((v) => v / l); P.face(q, N, c); P.face([...q].reverse(), N.map((v) => -v), c);
+}
+// a net from post to post, W m to each side, high at the posts and lower in the middle
+function lowNet(P, W, high, low) {
+  const cord = [0.03, 0.033, 0.03], tape = [0.66, 0.66, 0.63], y = (x) => low + (high - low) * (Math.abs(x) / W), n = Math.round(W * 10), m = 8, at = (i, k) => -W + (2 * W * i) / k; for (const s of [-1, 1]) P.drum(s * W, 0, 0, 0.045, high + 0.03, [0.03, 0.07, 0.05]);
+  for (let i = 1; i < n; i++) cords(P, [[at(i, n), 0.02, 0], [at(i, n), y(at(i, n)) - 0.05, 0]], 0.012, cord); for (let j = 0; j < 5; j++) cords(P, [[-W, 0.06 + j * 0.16, 0], [W, 0.06 + j * 0.16, 0]], 0.012, cord);
+  for (let i = 0; i < m; i++) { const a = at(i, m), b = at(i + 1, m); P.strut([a, y(a) - 0.025, 0], [b, y(b) - 0.025, 0], 0.055, tape); } P.box(0, 0.01, 0, 0.05, low - 0.03, 0.012, tape, { under: true });
+}
+// a goal, its mouth to +z: two posts and a bar, the net falling to the back
+function goalOf(P, W, H, D, top, t, mesh) {
+  const w = [0.68, 0.68, 0.66], c = [0.5, 0.5, 0.49], f = D - t / 2, b = -D + 0.04; for (const s of [-1, 1]) { P.box(s * W, 0, f, t, H, t, w); P.strut([s * W, H - t / 2, f], [s * W, H - t / 2, f - top], 0.04, w); P.strut([s * W, H - t / 2, f - top], [s * W, 0.03, b], 0.04, w); P.strut([s * W, 0.03, f], [s * W, 0.03, b], 0.04, w); } P.box(0, H, f, W * 2 + t, t, t, w, { under: true }); P.strut([-W, 0.03, b], [W, 0.03, b], 0.04, w);
+  const n = Math.round((2 * W) / mesh), m = Math.round(H / mesh), at = (i) => -W + (2 * W * i) / n, back = (y) => b + ((f - top - b) * y) / H; for (let i = 1; i < n; i++) { cords(P, [[at(i), 0.03, b], [at(i), H, f - top]], 0.012, c); cords(P, [[at(i), H, f - top], [at(i), H, f]], 0.012, c); }
+  for (let j = 1; j < m; j++) { const y = j * mesh, z = back(y); cords(P, [[-W, y, z], [W, y, z]], 0.012, c); for (const s of [-1, 1]) P.strut([s * W, y, f], [s * W, y, z], 0.012, c); } for (const s of [-1, 1]) for (let i = 1; i < 2 * D / mesh; i++) { const z = f - i * mesh; if (z <= b) break; P.strut([s * W, 0.03, z], [s * W, Math.min(H, ((z - b) / (f - top - b)) * H), z], 0.012, c); }
+}
 const DRAW = {
   // front doors and yards (gardens.js)
   stoop(P, k, q) {
@@ -325,12 +340,24 @@ const DRAW = {
     P.face([[-S.x, S.y1 - 0.05, S.z1], [S.x, S.y1 - 0.05, S.z1], [S.x, S.y1, S.z1], [-S.x, S.y1, S.z1]], [0, 0, 1], b); for (const s of [-1, 1]) { P.strut([s * (S.x + 0.03), S.y0 + 0.06, z1], [s * (S.x + 0.03), S.y1 + 0.06, S.z1], 0.1, b); P.box(s * 0.26, 0, S.z1 - 0.25, 0.06, S.y1 + 0.02, 0.06, a); }
   },
   // the post, an arm, the board with its square, the ring and the net
-  hoop(P, k) {
-    const zb = COURT.ring - 0.35 - 0.38, zr = COURT.ring - 0.35, red = [0.55, 0.09, 0.015], w = [0.68, 0.68, 0.66]; P.box(0, 0, 0, 0.15, 3.1, 0.15, k < 0.5 ? STEEL : IRON); P.strut([0, 2.6, 0.05], [0, 3.35, zb - 0.02], 0.09, IRON); P.box(0, 3.3, zb / 2, 0.1, 0.09, zb, IRON, { under: true });
+  hoop(P, k, q) {
+    const zr = q.reach || COURT.ring - 0.35, zb = zr - 0.38, red = [0.55, 0.09, 0.015], w = [0.68, 0.68, 0.66]; P.box(0, 0, 0, 0.15, 3.1, 0.15, k < 0.5 ? STEEL : IRON); P.strut([0, 2.6, 0.05], [0, 3.35, zb - 0.02], 0.09, IRON); P.box(0, 3.3, zb / 2, 0.1, 0.09, zb, IRON, { under: true });
     P.box(0, 2.9, zb, 1.8, 1.07, 0.045, w, { under: true }); const line = (x0, y0, x1, y1, c) => P.face([[x0, y0, zb + 0.026], [x1, y0, zb + 0.026], [x1, y1, zb + 0.026], [x0, y1, zb + 0.026]], [0, 0, 1], c);
     for (const [x0, y0, x1, y1] of [[-0.3, 3.05, -0.25, 3.5], [0.25, 3.05, 0.3, 3.5], [-0.25, 3.45, 0.25, 3.5], [-0.9, 2.9, 0.9, 2.95], [-0.9, 3.92, 0.9, 3.97], [-0.9, 2.95, -0.85, 3.92], [0.85, 2.95, 0.9, 3.92]]) line(x0, y0, x1, y1, red);
     P.box(0, 3.0, zb + 0.08, 0.14, 0.08, 0.14, red, { under: true }); const n = 10, at = (i, r, y) => [Math.cos(i / n * 6.2832) * r, y, zr + Math.sin(i / n * 6.2832) * r]; for (let i = 0; i < n; i++) { P.strut(at(i, 0.235, 3.05), at(i + 1, 0.235, 3.05), 0.026, red); for (const e of [-1, 1]) P.strut(at(i, 0.225, 3.04), at(i + e, 0.13, 2.62), 0.011, w); }
   },
+  // on the courts and fields of the real map (pitches.js): cords of a net between two lists of points, seen from both sides
+  chainlink(P, k, q) {
+    const W = q.w / 2, c = k < 0.5 ? [0.02, 0.07, 0.045] : [0.3, 0.31, 0.32]; for (const s of [-1, 1]) P.box(s * W, 0, 0, 0.06, 3, 0.06, c); P.box(0, 2.95, 0, q.w, 0.045, 0.045, c, { under: true }); P.box(0, 0.04, 0, q.w, 0.03, 0.03, c, { under: true });
+  },
+  tennisnet(P, k, q) { lowNet(P, q.w / 2, 1.07, 0.914); },
+  pickleballnet(P) { lowNet(P, 3.35, 0.914, 0.864); },
+  volleynet(P) {
+    const W = 5.24, cord = [0.03, 0.03, 0.032], tape = [0.66, 0.66, 0.63], y0 = 1.43, y1 = 2.43; for (const s of [-1, 1]) P.drum(s * W, 0, 0, 0.05, 2.55, STEEL);
+    for (let i = -18; i <= 18; i++) cords(P, [[i * 0.25, y0, 0], [i * 0.25, y1, 0]], 0.012, cord); for (let j = 1; j < 4; j++) cords(P, [[-4.5, y0 + j * 0.25, 0], [4.5, y0 + j * 0.25, 0]], 0.012, cord); for (const y of [y0, y1]) { P.box(0, y - 0.03, 0, 9, 0.06, 0.02, tape, { under: true }); for (const s of [-1, 1]) P.strut([s * 4.5, y, 0], [s * W, y, 0], 0.015, cord); }
+  },
+  goal(P) { goalOf(P, 3.72, 2.44, 1, 0.8, 0.12, 0.3); },
+  smallgoal(P) { goalOf(P, 1.54, 2, 0.5, 0.35, 0.08, 0.2); },
   // half a court painted on the ground, its end line at -z
   court(P, k, q) {
     const [out, inn] = pick([[[0.05, 0.13, 0.1], [0.06, 0.1, 0.24]], [[0.3, 0.075, 0.045], [0.07, 0.17, 0.11]], [[0.08, 0.085, 0.095], [0.085, 0.09, 0.1]], [[0.06, 0.1, 0.22], [0.36, 0.17, 0.045]]], k * 5.3), W = q.w / 2, D = q.d / 2, w = [0.6, 0.6, 0.57], L = COURT.line, y0 = 0.02;

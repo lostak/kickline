@@ -1,6 +1,7 @@
 // Network data for real places: OpenStreetMap (Overpass), terrain (AWS Terrarium), US LiDAR (USGS 3DEP), satellite imagery (Esri).
 import { decodePNG, despike } from './png.js';
 import { wholeTile } from './heights.js';
+import { bareLand, seenFromAbove } from './bareland.js';
 import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid, makeFrame } from './geo.js';
 import { readTiffFloat32 } from './tiff.js';
 import { joinRings } from './outlines.js';
@@ -246,6 +247,10 @@ export const aroundQuery = (c, radius) => `[out:json][timeout:30];(
     way["barrier"~"^(wall|retaining_wall|handrail|guard_rail)$"](around:${radius},${c.lat},${c.lon});
     way["highway"~"^(motorway|motorway_link|trunk_link|primary_link|secondary_link)$"](around:${radius},${c.lat},${c.lon});
     way["bridge"]["bridge"!="no"](around:${radius},${c.lat},${c.lon});
+    way["highway"="service"](around:${radius},${c.lat},${c.lon});
+    nwr["amenity"="parking"]["parking"!~"^(underground|multi-storey|rooftop)$"](around:${radius},${c.lat},${c.lon});
+    way["leisure"="pitch"]["sport"](around:${radius},${c.lat},${c.lon});
+    nwr["leisure"="playground"](around:${radius},${c.lat},${c.lon});
     way["railway"~"^(rail|light_rail|tram)$"]["tunnel"!="yes"](around:${radius},${c.lat},${c.lon});
     node["amenity"="bench"](around:${radius},${c.lat},${c.lon});
     nwr["skatepark"](around:150,${c.lat},${c.lon});
@@ -361,7 +366,7 @@ export async function loadLand(frame, R, { z: level = TERRAIN_Z, n: across = 0, 
     const p = frame.toGeo(-R + i * step, -R + j * step);
     vals[j * n + i] = elev(lonToPx(p.lon, z), latToPx(p.lat, z));
   }
-  if (!across) blurGrid(vals, n, n, 2);
+  if (!across) { blurGrid(vals, n, n, 2); if (seenFromAbove(frame.lat0, frame.lon0)) bareLand(vals, n, step); }      // (roofs and treetops aren't the ground)
   return makeGrid(vals, n, n, -R, -R, 2 * R, 2 * R);
 }
 

@@ -198,7 +198,7 @@ export function surroundFrom(tiles, frame, { R = 1200, skip, treeSkip, max, more
 // Streets from the vector tiles, as OpenStreetMap-like ways, for when the map server is too slow to send
 // them: same centrelines (OpenMapTiles 'transportation' layer is OSM's highways), road class -> highway,
 // one-way and bridges/tunnels kept. Lines are clipped to their own tile, so neighbours don't overlap.
-const TILE_HIGHWAY = { trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', minor: 'residential' };
+const TILE_HIGHWAY = { trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', minor: 'residential', service: 'service' };
 function clipSeg(a, b, E) {
   let t0 = 0, t1 = 1;
   const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -250,7 +250,7 @@ export function roadsFromTiles(tiles, frame, R) {
   let id = 8e12;
   return tileWays(tiles, frame, R, (p) => {
     const hw = TILE_HIGHWAY[p.class]; if (!hw || p.ramp) return null;
-    const tags = { highway: hw, source: 'tiles' };
+    const tags = { highway: hw, source: 'tiles', ...(hw === 'service' && p.service && { service: p.service }) };
     if (p.brunnel === 'bridge' || p.brunnel === 'tunnel') tags[p.brunnel] = 'yes';
     if (p.oneway === 1) tags.oneway = 'yes'; else if (p.oneway === -1) tags.oneway = '-1';
     return tags;

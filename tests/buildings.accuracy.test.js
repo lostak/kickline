@@ -41,11 +41,22 @@ test('looks: shops get a shop front, warehouses metal, houses pitched roofs, tow
 
 test('building:colour wins (names and hex), and a bad value falls back to the palette', () => {
   const red = buildingLook({ id: 3, h: 8, kind: 'house', colour: 'Red' }).col;
-  assert.ok(red.r > 0.9 && red.g < 0.05 && red.b < 0.05, red.getHexString());
+  assert.ok(red.r > 3 * red.g && red.r > 3 * red.b, red.getHexString());
   const hex = buildingLook({ id: 3, h: 8, kind: 'house', colour: '#336699' }).col;
   assert.equal(hex.getHexString(), '336699');
   const bad = buildingLook({ id: 3, h: 8, kind: 'house', colour: 'not-a-colour' }).col;
   assert.ok(!Number.isNaN(bad.r) && bad.getHex() !== 0);
+});
+
+test("a word on the map is a wall's color, not a lamp's: no neon fronts, a number stays what it is", async () => {
+  const { mapColor, VIVID } = await import('../src/facade.js'), THREE = await import('../vendor/three.module.min.js'), rgb = (t) => { const o = {}; mapColor(t).getRGB(o, THREE.SRGBColorSpace); return [o.r, o.g, o.b]; }, strong = (t) => Math.max(...rgb(t)) - Math.min(...rgb(t));
+  for (const w of Object.keys(THREE.Color.NAMES)) assert.ok(strong(w) <= VIVID + 1e-3, `${w}: ${strong(w).toFixed(2)}`);
+  for (const [w, top] of [['red', 0], ['green', 1], ['blue', 2], ['navy', 2], ['brown', 0], ['yellow', 0], ['Red Brick', 0], ['seagreen', 1]]) { const c = rgb(w); assert.equal(c.indexOf(Math.max(...c)), top, w); assert.ok(strong(w) < 0.58, w); }
+  { const [r, g, b] = rgb('aqua'); assert.ok(g > r + 0.1 && b > r + 0.1); }
+  for (const h of ['#a0522d', '#336699', '#dcbf84', '#e8e5d4']) assert.equal('#' + mapColor(h).getHexString(), h);
+  assert.equal(mapColor('EDEDE9').getHexString(), 'edede9'); assert.equal(mapColor('light_yellow').getHexString(), mapColor('lightyellow').getHexString()); assert.equal(mapColor('white;red').getHexString(), mapColor('white').getHexString());
+  { const c = rgb('#e60000'); assert.ok(c[0] > c[1] + 0.55 && c[0] > 0.6 && strong('#e60000') < VIVID + 1e-3); }      // (a red that bright is still the red of a barn)
+  for (const w of [null, '', 'not-a-colour', 'constructor', '#12']) assert.equal(mapColor(w), null);
 });
 
 // Round 11: wall colours by region when OSM has none (region.js; more in region.accuracy.test.js)
@@ -71,5 +82,5 @@ test('regional walls: stucco places get light walls, brick places mostly brick, 
   assert.deepEqual(buildingLook({ id: 5, kind: 'house', h: 6 }, 'mixed').col, buildingLook({ id: 5, kind: 'house', h: 6 }).col);
   // building:colour beats the region
   const red = buildingLook({ id: 9, kind: 'house', h: 6, colour: 'darkred' }, 'dry').col;
-  assert.ok(red.equals(new THREE.Color('darkred')));
+  assert.ok(red.r > 3 * red.g);
 });

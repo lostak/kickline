@@ -4,6 +4,8 @@ import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
+import { pitchesOf, courtThings, playThings, courtFloor, fencesOf } from './pitches.js';
+import { lotsOf, lanesOf, baysOf, carsIn, cornersOf } from './carparks.js';
 import { builtOf } from './built.js';
 import { onSquare, squaresFromTiles } from './squares.js';
 import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles } from './surround.js';
@@ -270,7 +272,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
-  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon), back: ways.length ? null : backHere(lat, lon) });
+  const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon), back: ways.length ? null : backHere(lat, lon), service: ways.length ? null : (roads, local) => lanesOf(around, local, roads, { R: RAD - 6, stop: (x, z) => inPark(x, z) || indoors(x, z) }) });
   extra.push(...streets.features); const verge = !ways.length && lawnsAt(lat, lon) ? dryAt(lat, lon) : null;
 
   // bridges and overpasses over it all (bridges.js): decks, piers on clear ground, approach embankments
@@ -287,10 +289,19 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     const free = (x, z) => !taken(x, z) && !park.features.some((f) => featureHeight(f, x, z) !== null) && !edges.some((r) => nearRail(r.pts, x, z)) && Math.hypot(x - park.start.x, z - park.start.z) > 4; extra.push(...settleRoofs(open, { base, free }), ...columnsUnder(buildings, { base, free }));
   }
 
+  // parking lots, and the lanes to them and behind the houses (carparks.js)
+  const lanes = streets.lanes, lots = ways.length ? [] : lotsOf(around, (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), RAD - 8), onRoad = makeBlocker({ polys: [poly, ...buildings.filter((b) => !(b.h0 > 0)).concat(sites).map((b) => b.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.1 }))) });
+  const bays = lots.flatMap((l) => baysOf(l, lanes, (x, z) => Math.hypot(x, z) > RAD - 6 || onRoad(x, z) || underBridge(x, z) || trees.some((t) => Math.abs(t.x - x) < 0.8 && Math.abs(t.z - z) < 0.8)).map((b) => (l.loose ? { ...b, loose: true } : b)));
+  if (bays.length) parked = [...parked, ...carsIn(bays)];
+  const laneHit = makeBlocker({ segs: lanes.flatMap((w) => w.pts.slice(1).map((b, i) => ({ a: w.pts[i], b, pad: w.hw + 0.3 }))) }), lotHit = makeBlocker({ polys: lots.map((l) => l.pts) }), bayHit = makeBlocker({ polys: bays.map(cornersOf) });
+  // courts, fields and playgrounds (pitches.js): none under what there is to skate, in a street or on a roof
+  const pitches = ways.length ? { courts: [], play: [] } : pitchesOf(around, (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), { R: RAD - 10, na: regionOf(lat, lon) === 'na', stop: (x, z) => onRoad(x, z) || underBridge(x, z) || laneHit(x, z) });
+  const courtHit = makeBlocker({ polys: pitches.courts.map((c) => courtFloor(c)[0].q) }); pitches.fences = [];
+
   // street lamps along the sidewalks (the map rarely has them; real streets always do). Each pole is solid.
   const js = junctions(streets.roads);
   const roadHit0 = makeBlocker({ polys: [poly, ...buildings.concat(sites, open).map((b) => b.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
-  const roadHit = (x, z) => roadHit0(x, z) || underBridge(x, z);
+  const roadHit = (x, z) => roadHit0(x, z) || underBridge(x, z) || laneHit(x, z) || bayHit(x, z) || courtHit(x, z);
   const lamps = streetLamps(streets.roads, js, {
     max: RAD < RADIUS ? 250 : 600,
     ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)),
@@ -312,6 +323,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const byLamp = new Map(); for (const q of lamps) for (const i of new Set([Math.floor((q.x - 0.7) / 8), Math.floor((q.x + 0.7) / 8)])) for (const j of new Set([Math.floor((q.z - 0.7) / 8), Math.floor((q.z + 0.7) / 8)])) { const k = i * 65536 + j; if (byLamp.has(k)) byLamp.get(k).push(q); else byLamp.set(k, [q]); }
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   const onStairs = makeBlocker({ segs: streets.stairs.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.width / 2 + 0.6 }))) });
+  if (lanes.length) trees.splice(0, trees.length, ...trees.filter((t) => t.fixed || !laneHit(t.x, t.z)));      // (the map's service way runs where the tree can't)
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z) || onStairs(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   if (bridges.decks.length) { const deck = treeInDeck(bridges.decks, base || undefined); trees.splice(0, trees.length, ...trees.filter((t) => t.fixed || !deck(t.x, t.z, t.h || undefined))); }      // (none comes up through a bridge)
   const cars = parkedCars(streets.roads, js, {
@@ -319,7 +331,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
     ok: (x, z) => Math.hypot(x, z) < RAD - 6 && !inPark(x, z) && !bHit(x, z),
   });
-  if (parked.length) { const taken = standing(cars); for (const q of parked) { const c = carHere(q.x, q.z, q.dx, q.dz, q.roll, mixAt(lat, lon)); if (!taken(c)) { cars.push(c); taken.add(c); } } }      // (in the lots of a made town)
+  if (parked.length) { const taken = standing(cars); for (const q of parked) { const c = carHere(q.x, q.z, q.dx, q.dz, q.roll, mixAt(lat, lon)); if (!taken(c) && !carFootprint(c).some((p) => bHit(p.x, p.z))) { cars.push(c); taken.add(c); } } }      // (in the lots)
   const solidCar = new Map(cars.map((c) => [c, polyFeature(carFootprint(c), c.h, c.row ? 'scooters' : 'car')])); extra.push(...solidCar.values());
   const furniture = cornerFurniture(streets.roads, js, { region, cuts: streets.cuts, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !bHit(x, z) && !roadHit(x, z) });
   // the names of the streets at their corners
@@ -352,11 +364,13 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   // the end. Solid like the rest. Returns the list, for the drawing
   const dress = (stops = [], paths = [], open = [], more = null) => {        // open: squares nobody fences in, { x, z, r }; more(items): what else to put out
     const stand = (a, r) => a.map((q) => ({ x: q.x, z: q.z, r }));
-    const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(nameposts, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
+    if (paths && lanes.length) paths = [...paths, ...lanes]; const ok = (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z) && !laneHit(x, z) && !lotHit(x, z) && !courtHit(x, z), keep = [...stand(lamps, 0.5), ...stand(floods, 0.6), ...stand(traffic.signals, 0.6), ...stand(traffic.signs, 0.5), ...stand(nameposts, 0.5), ...stand(furniture.hydrants, 0.6), ...stand(furniture.bins, 0.5), ...stand(trees, 0.8)];
     chooseMurals(buildings, { roads: streets.roads, climate, max: 7, reach: RAD - 6, shy: 0.6 });
     // work on the buildings (works.js): posts on the sidewalk, and decks over it
     const lift = (x, z) => world.height(x, z), works = chooseWorks(buildings, { roads: streets.roads, cuts: streets.cuts, keep: [...keep, ...stops.map((q) => ({ x: q.x, z: q.z, r: 5 }))], climate, ok: (x, z) => Math.hypot(x, z) < RAD - 8 && !inPark(x, z) && !bHit(x, z), ground: lift, reach: RAD - 20, max: RAD < RADIUS ? 3 : 6 });
     for (const w of works) { for (const [s, d] of worksPosts(w)) { const [x, z] = worksAt(w, s, d); keep.push({ x, z, r: 0.35 }); } } for (const f of worksSolids(works)) world.add(f); world.ceiling = worksCeiling(works, world.ceiling);
+    pitches.fences = fencesOf(pitches.courts, (x, z) => Math.hypot(x, z) > RAD - 8 || inPark(x, z) || bHit(x, z) || laneHit(x, z) || lotHit(x, z) || courtHit(x, z) || keep.some((q) => Math.abs(q.x - x) < 0.6 && Math.abs(q.z - z) < 0.6) || (paths || []).some((w) => nearWay(w, x, z, w.hw + 0.3)));
+    const yards = [...pitches.courts.flatMap(courtThings), ...pitches.fences.map((q) => ({ t: 'chainlink', ...q, court: true }))]; for (const p of pitches.play) yards.push(...playThings(p, { ok, keep: [...keep, ...yards.filter((q) => q.t !== 'chips').map((q) => ({ x: q.x, z: q.z, r: 2.5 }))] })); for (const q of yards) keep.push({ x: q.x, z: q.z, r: q.t === 'chips' ? 6 : 2 });
     const items = dressStreets({
       buildings, roads: streets.roads, js, cuts: streets.cuts, region, climate, reach: RAD - 12, max: RAD < RADIUS ? 160 : 300, stops, left: drivesLeft(lat, lon),
       ok, keep,
@@ -365,7 +379,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (paths) items.push(...frontYards({ buildings, roads: streets.roads, cuts: streets.cuts, ok, keep, taken: items, paths, climate, base, reach: RAD - 12, max: RAD < RADIUS ? 90 : 170 }));
     // (only on bare ground: a made town has ramps and ledges about)
     if (paths) items.push(...backYards({ buildings, roads: streets.roads, ok: (x, z) => ok(x, z) && !open.some((q) => Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) < q.r) && Math.abs(world.height(x, z) - (base ? base(x, z) : 0)) < 0.06, keep: [...keep, ...cars.map((c) => ({ x: c.x, z: c.z, r: 2.4 }))], taken: items, paths, climate, base, reach: RAD - 20, max: RAD < RADIUS ? 24 : 40 }));
-    if (more) items.push(...more(items));
+    items.push(...yards); if (more) items.push(...more(items));
     // nobody parks at a bus stop
     const poles = items.filter((q) => q.t === 'busstop'), off = cars.filter((c) => inBay(c, poles)); if (off.length) { world.drop(off.map((c) => solidCar.get(c))); cars.splice(0, cars.length, ...cars.filter((c) => !off.includes(c))); }
     const S = dressSolids(items, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) });
@@ -373,7 +387,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     if (verge !== null) layLawns(streets.solids, streets.roads, buildings, items);
     return items;
   };
-  return { world, spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, carparks: { lots, lanes, bays }, pitches, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -609,7 +623,7 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
     const deck = treeInDeck(lvl.bridges && lvl.bridges.decks);
     yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
-    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
+    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (lvl.onLane && lvl.onLane(x, z)) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
     const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null, paved: onSquare(lvl.squares) });
     yield; const out = inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);

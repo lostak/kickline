@@ -17,17 +17,17 @@ const ox = Math.round((px / 256 - TX) * E), oy = Math.round((py / 256 - TY) * E)
 const line = (cls, pts, props = {}) => ({ type: 2, props: { class: cls, ...props }, rings: [pts] });
 const tileOf = (x, y, features) => ({ z: Z, x, y, layers: { transportation: { extent: E, features } } });
 
-test('tile streets: class -> highway, clipped to their tile, one-way and bridges kept, paths and ramps dropped', () => {
+test('tile streets: class -> highway, clipped to their tile, one-way and bridges kept, alleys known as such, paths and ramps dropped', () => {
   const t = tileOf(TX, TY, [
     line('minor', [[-300, oy], [E + 300, oy]]),
     line('secondary', [[ox, -50], [ox, E + 50]], { oneway: -1 }),
     line('tertiary', [[ox + 200, 0], [ox + 200, E]], { brunnel: 'bridge' }),
     line('path', [[0, oy + 100], [E, oy + 100]]),
-    line('service', [[0, oy + 200], [E, oy + 200]]),
+    line('service', [[0, oy + 200], [E, oy + 200]], { service: 'alley' }),
     line('primary', [[0, oy + 300], [E, oy + 300]], { ramp: 1 }),
   ]);
   const ways = roadsFromTiles([t], frame, 5000);
-  assert.deepEqual(ways.map((w) => w.tags.highway), ['residential', 'secondary', 'tertiary']);
+  assert.deepEqual(ways.map((w) => w.tags.highway), ['residential', 'secondary', 'tertiary', 'service']); assert.equal(ways[3].tags.service, 'alley');
   assert.equal(ways[1].tags.oneway, '-1');
   assert.equal(ways[2].tags.bridge, 'yes');
   // the minor road runs east-west through the origin and stops at the tile edges (no buffer overhang)
