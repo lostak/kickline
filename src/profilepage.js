@@ -1,6 +1,7 @@
 // Profile page: who you are as a skater. Level and title, lifetime numbers, records, your best lines,
 // trophies and the fit you wear, for you and (signed in) as a public page other skaters can open
 // from a #skater/NAME link. Pure: main.js supplies the data and puts the HTML on screen.
+import { said } from './controls.js';
 import { ACHIEVEMENTS, GEAR, SLOTS, BODY, levelFor, gearById, DEFAULT_LOOK } from './progress.js';
 
 // titles by level: a word for where you are on the road to 40
@@ -81,7 +82,7 @@ export function profileModel(card, who = {}, units = 'kmh') {
       ['Three-star parks', n0(card.fullParks)],
     ],
     top: (card.top || []).map((h, i) => ({ rank: i + 1, value: n0(h.v), tricks: h.l || '', park: h.p || '', count: h.n || 0, day: h.t ? new Date(h.t).toISOString().slice(0, 10) : '' })),
-    achievements: ACHIEVEMENTS.map((a) => ({ id: a.id, name: a.name, desc: a.desc, done: doneSet.has(a.id) })),
+    achievements: ACHIEVEMENTS.map((a) => ({ id: a.id, name: a.name, desc: said(a.desc), done: doneSet.has(a.id) })),
     achDone: ACHIEVEMENTS.filter((a) => doneSet.has(a.id)).length, achTotal: ACHIEVEMENTS.length,
     gearOwned: owned.length, gearTotal: GEAR.length,
     look: lookOf(card),

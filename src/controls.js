@@ -116,8 +116,19 @@ export function dress(doc, ctx = {}) {
   if (ctx.touch) for (const e of doc.querySelectorAll('[title]')) e.title = titled(e.title, ctx);
 }
 
-// park blurbs are written for the keyboard; said for a phone where they name a key
+/** Meters in a text of ours as feet, for somebody who rides in miles per hour: "An 80 m channel" -> "A 260 ft channel" */
+export function inFeet(text) {
+  return String(text).replace(/(?:\b(an?) )?(\d+(?:\.\d+)?) ?(?:m|meters?)\b/gi, (_, a, n) => { const f = n * 3.281, r = f >= 100 ? Math.round(f / 10) * 10 : Math.round(f); return `${a ? a[0] + (/^(8|11$|18$)/.test(String(r)) ? 'n ' : ' ') : ''}${r} ft`; });
+}
+
+/** feet: the rider has the speed in miles per hour (main.js sets it). said(): a text of ours with its lengths their way */
+export const unitsOf = (language) => (/^en-(US|GB|LR)\b/i.test(language || '') ? 'mph' : 'kmh');      // what a new player starts with
+export const UNITS = { feet: false };
+export const said = (text) => (UNITS.feet ? inFeet(text) : text);
+
+// park blurbs are written for the keyboard; said for a phone where they name a key, and in feet where you ride in miles
 export function blurbFor(text, ctx = {}) {
+  text = said(text);
   if (!ctx.touch) return text;
   return String(text).replace(/hold W on the way down/g, msg('pumpBlurb', ctx));
 }

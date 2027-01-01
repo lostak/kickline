@@ -7,7 +7,7 @@
 // wall, dragging spins your skater, and a tap tries anything on. Unlocked gear is equipped at once;
 // locked gear is previewed on your skater and tells you how to earn it. Same gear, same actions.
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
-import { msg } from './controls.js';
+import { msg, said } from './controls.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildSkater } from './render.js';
 import { createSkater } from './physics.js';
@@ -138,7 +138,7 @@ export function lockInfo(g, prog) {
   const a = ACHIEVEMENTS.find((x) => x.id === g.unlock.ach);
   if (!a) return { locked: true, text: 'Locked' };
   const v = Math.min(a.goal, prog.stat(a.stat));
-  return { locked: true, text: `Achievement: ${a.name}`, sub: `${a.desc} ${fmtN(v)} / ${fmtN(a.goal)}`, pct: v / a.goal };
+  return { locked: true, text: `Achievement: ${a.name}`, sub: `${said(a.desc)} ${fmtN(v)} / ${fmtN(a.goal)}`, pct: v / a.goal };
 }
 const fmtN = (v) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : String(Math.round(v * 10) / 10));
 
@@ -849,7 +849,7 @@ export class Garage {
     } else if (this.station === 'trophy') {
       const a = this.sel && ACHIEVEMENTS.find((x) => x.id === this.sel);
       head = `<h3>Trophies · ${p.d.done.length} of ${ACHIEVEMENTS.length}</h3>` + (a ? infoAch(a, p) : '<p>Every achievement earns a trophy for the case.</p>');
-      body = `<div class="gitems">${ACHIEVEMENTS.map((x) => { const done = p.has(x.id), v = Math.min(x.goal, p.stat(x.stat)); return `<button data-pick="${x.id}" class="${done ? 'on' : 'locked'}${this.sel === x.id ? ' sel' : ''}" title="${esc(x.desc)}"><i class="tr${done ? ' gold' : ''}"></i><span>${esc(x.name)}</span><small>${done ? 'Earned' : `${Math.round(100 * v / x.goal)}%`}</small></button>`; }).join('')}</div>`;
+      body = `<div class="gitems">${ACHIEVEMENTS.map((x) => { const done = p.has(x.id), v = Math.min(x.goal, p.stat(x.stat)); return `<button data-pick="${x.id}" class="${done ? 'on' : 'locked'}${this.sel === x.id ? ' sel' : ''}" title="${esc(said(x.desc))}"><i class="tr${done ? ' gold' : ''}"></i><span>${esc(x.name)}</span><small>${done ? 'Earned' : `${Math.round(100 * v / x.goal)}%`}</small></button>`; }).join('')}</div>`;
     } else {
       const list = GEAR.filter((g) => g.slot === this.station);
       const gs = this.sel && gearById(this.sel);
@@ -951,7 +951,7 @@ function infoGear(g, p, look) {
 }
 function infoAch(a, p) {
   const done = p.has(a.id), v = Math.min(a.goal, p.stat(a.stat));
-  return `<div class="ginfo${done ? '' : ' locked'}"><i class="tr${done ? ' gold' : ''}"></i><div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span><small>${done ? 'Earned' : `${fmtN(v)} / ${fmtN(a.goal)}`} · ${a.xp} XP${a.gear ? ` + ${esc((gearById(a.gear) || {}).name || 'gear')}` : ''}</small>${done ? '' : `<em><u style="width:${Math.round(100 * v / a.goal)}%"></u></em>`}</div></div>`;
+  return `<div class="ginfo${done ? '' : ' locked'}"><i class="tr${done ? ' gold' : ''}"></i><div><b>${esc(a.name)}</b><span>${esc(said(a.desc))}</span><small>${done ? 'Earned' : `${fmtN(v)} / ${fmtN(a.goal)}`} · ${a.xp} XP${a.gear ? ` + ${esc((gearById(a.gear) || {}).name || 'gear')}` : ''}</small>${done ? '' : `<em><u style="width:${Math.round(100 * v / a.goal)}%"></u></em>`}</div></div>`;
 }
 let _lockTag = null;
 function lockTagTex() {

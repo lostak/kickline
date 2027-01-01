@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { msg, MESSAGES, titled, touchInput, TOUCH_ROWS, TOUCH_NAME, blurbFor } from '../src/controls.js';
+import { msg, MESSAGES, titled, touchInput, TOUCH_ROWS, TOUCH_NAME, blurbFor, inFeet, said, unitsOf, UNITS } from '../src/controls.js';
 import { moveBook } from '../src/tricks.js';
 import { moveListHTML } from '../src/moveview.js';
 import { createWorld } from '../src/world.js';
@@ -89,4 +89,10 @@ test('titles, the globe and the map: a phone taps, a keyboard and mouse keep the
   assert.equal(msg('parksHere', T, 1), '1 skatepark in view. Tap one to skate it.'); assert.equal(msg('parksHere', {}, 12), '12 skateparks in view. Click one to skate it.');
   assert.match(msg('replay', T), /Replay to skip/); assert.match(msg('replay', {}), /Esc to skip/);
   for (const id of MESSAGES) assert.equal(offPhone(msg(id, T, 'deck')), null, id);
+});
+
+test('a rider in miles per hour reads feet, and the words round the number still fit', () => {
+  for (const [m, ft] of [['A 16 m roll-in, a 14 m gap and a 6.5 m quarter.', 'A 52 ft roll-in, a 46 ft gap and a 21 ft quarter.'], ['An 80 m concrete channel.', 'A 260 ft concrete channel.'], ['A 27 m tower', 'An 89 ft tower'], ['roof to roof, 12 m up', 'roof to roof, 39 ft up'], ['a 5-stair, 3 miles, 10 mm', 'a 5-stair, 3 miles, 10 mm']]) assert.equal(inFeet(m), ft);
+  for (const sp of createWorld().spots) { assert.ok(!/\d m\b/.test((UNITS.feet = true, blurbFor(sp.blurb, {}))), sp.id); UNITS.feet = false; assert.equal(blurbFor(sp.blurb, {}).includes(' ft'), false); }
+  assert.equal(inFeet('A Hill Bomb of 10 meters down or more.'), 'A Hill Bomb of 33 ft down or more.'); assert.equal(said('Roll 100 m.'), 'Roll 100 m.'); assert.deepEqual(['en-US', 'en-GB', 'de-DE', 'en-AU', undefined].map(unitsOf), ['mph', 'mph', 'kmh', 'kmh', 'kmh']);
 });

@@ -5,7 +5,7 @@ import { GEAR, ACHIEVEMENTS } from '../progress.js';
 import { placeSkater, wrapAngle } from '../physics.js';
 import { startWalk } from '../walk.js';
 import { polyFeature } from '../world.js';
-import { msg } from '../controls.js';
+import { msg, said } from '../controls.js';
 import { edgeSpot } from '../spectate.js';
 import { BOOK, CAST, CHAPTERS, JOB_GEAR, STORY_GEAR, chapterOf } from './book.js';
 import { OVER, TOWNS, stopsFrom, townOf } from './towns.js';
@@ -566,7 +566,7 @@ export class StoryGame {
     if (run) {
       const st = run.st, left = run.left, pr = run.progress(this.d.fmt), lost = run.losing, back = st.flood && run.live ? Math.max(0, Math.round((this.d.s().pos.z - run.front) / 5) * 5) : null, tip = lost !== null ? `Too far back! ${Math.ceil(lost)}` : back !== null ? (back < 20 ? `It's right behind you! ${back} m` : `The river is ${back} m behind you`) : st.tip ? msg(st.tip, this.d.CTL) : st.note || '';
       const chips = st.list ? `<div class="chips">${st.list.map((g, i) => `<i class="${run.got.includes(i) ? 'ok' : ''}">${GROUP_LABEL[g] || g}</i>`).join('')}</div>` : '';
-      html = `<small>${run.m.name}<span>${left != null ? this.d.clock(left).slice(0, -1) : st.list ? '' : pr}</span></small><b>${st.text}${left != null && pr && !st.list ? ` <span style="color:var(--dim)">${pr}</span>` : ''}</b>${chips}${tip ? `<p>${tip}</p>` : ''}${left != null ? `<div class="tb${left < 10 ? ' low' : ''}"><i style="transform:scaleX(${(left / st.time).toFixed(3)})"></i></div>` : ''}`; k = run.m.id + run.i;
+      html = `<small>${run.m.name}<span>${left != null ? this.d.clock(left).slice(0, -1) : st.list ? '' : pr}</span></small><b>${said(st.text)}${left != null && pr && !st.list ? ` <span style="color:var(--dim)">${pr}</span>` : ''}</b>${chips}${tip ? `<p>${tip}</p>` : ''}${left != null ? `<div class="tb${left < 10 ? ' low' : ''}"><i style="transform:scaleX(${(left / st.time).toFixed(3)})"></i></div>` : ''}`; k = run.m.id + run.i;
     } else if (m && this.away) { html = `<small>Next up<span>${log.percent(this.ch)}%</span></small><b>Take the 24 to ${TOWNS[townOf(m)].name}</b><p>Bev is waiting by the bus</p>`; k = 'over' + m.id; } else if (m) { html = `<small>${log.d.done['new-wheels'] ? 'Next up' : 'Story'}<span>${log.percent(this.ch)}%</span></small><b>${log.d.done['new-wheels'] ? `Find ${CAST[m.giver].name}` : `Skate over to ${CAST[m.giver].name}`}</b><p>${CAST[m.giver].role}</p>`; k = 'next' + m.id; } else {
       const j = this.jobsLeft, n = this.stickersLeft;
       html = `<small>Free roam<span>${log.percent(this.ch)}%</span></small><b>${j || n ? `${j} side jobs, ${n} stickers left` : 'You found everything'}</b><p>Open the map to pick one</p>`; k = 'free';
@@ -611,7 +611,7 @@ export class StoryGame {
     out.push(`<p class="sum${this.note ? ' note' : ''}" id="stNote" role="status">${this.note || 'Tap anywhere you\'ve been to go there. The dark parts you still have to skate to.'}</p>`);
     // going to somebody follows the same rule as the map: only where you've been
     const near = (id) => { const a = this.view.at(id); return this.been.has(a.x, a.z); };
-    if (run) out.push(row('main', dot(run.m.giver), run.m.name, run.st.text, '<button class="btn" data-quit type="button">Drop it</button>'));
+    if (run) out.push(row('main', dot(run.m.giver), run.m.name, said(run.st.text), '<button class="btn" data-quit type="button">Drop it</button>'));
     else if (m && this.away) out.push(row('main', dot('bev'), `Take the 24 to ${TOWNS[townOf(m)].name}`, near('bev') ? 'Bev is waiting by the bus' : 'Skate over to Bev: follow the arrow', near('bev') ? '<button class="btn go" data-who="bev" type="button">Go</button>' : ''));
     else if (m) out.push(row('main', dot(m.giver), m.name, near(m.giver) ? `${CAST[m.giver].name} is waiting` : `Skate over to ${CAST[m.giver].name}: follow the arrow`, near(m.giver) ? `<button class="btn go" data-who="${m.giver}" type="button">Go</button>` : ''));
     // the 24, any time

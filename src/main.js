@@ -24,7 +24,7 @@ import { inWater, floodWorld } from './water.js';
 import { bridgeRoads } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
-import { msg, dress as sayPage, blurbFor } from './controls.js';
+import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
 import { moveListHTML, keyListHTML } from './moveview.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
 import { Flight } from './over.js';
@@ -175,7 +175,8 @@ if (APP) {
   $('tMap').firstChild.textContent = 'Menu'; $('tMap').title = 'Back to the spot list';
   const skip = document.querySelector('#welcome [data-close]'); if (skip) skip.textContent = 'Skip, show me the parks';
 }
-const settings = store.get('settings', { units: 'kmh', quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
+const settings = store.get('settings', { units: unitsOf(navigator.language), quality: 'high', steer: 1, fov: 72, beacons: true, sound: true });
+UNITS.feet = settings.units === 'mph';
 // the app (WebView on phone GPUs): the kept sun shadows are copied by drawing, not by depth blits (shadowcache.js;
 // a test can ask for &sc=blit or &sc=off), and the graphics are asked for few changes while you skate (steadyGL)
 if (APP) {
@@ -834,7 +835,7 @@ function startSpot(sp, mode) {
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
   setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
-  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (hunt) toast(hunt.q.hint, 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
+  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (hunt) toast(said(hunt.q.hint), 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
 function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (river.again()) return; if (duel && !duel.over) return putAt(level.spot.start); if (level) startSpot(level.spot, g.mode); }
@@ -1648,6 +1649,7 @@ function bindSettings() {
       settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
       store.set('settings', settings);
       scene.applySettings(settings);
+      if (key === 'units') { UNITS.feet = settings.units === 'mph'; renderPanel(); }
       if (key === 'autoRes') refit();
       if (key === 'saver') { refit(); drain.reset(); drawSaver(); }
       sound.enabled(settings.sound);
@@ -1789,7 +1791,7 @@ function lookAtCards(dt) {
 function drawUnlock(n, fresh) {
   const el = $('unlock');
   const [tag, title, sub] = n.kind === 'level' ? ['Level up', `Level ${n.level}`, 'New gear may be waiting in your Locker']
-    : n.kind === 'ach' ? ['Achievement', n.ach.name, `${n.ach.desc} · +${n.ach.xp} XP`]
+    : n.kind === 'ach' ? ['Achievement', n.ach.name, `${said(n.ach.desc)} · +${n.ach.xp} XP`]
     : ['Gear unlocked', n.gear.name, msg('gearEquip', CTL, n.gear.slot)];
   el.innerHTML = `<small>${esc(tag)}</small><b>${esc(title)}</b><span>${esc(sub)}</span>`;
   el.className = 'show ' + n.kind;

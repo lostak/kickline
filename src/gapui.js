@@ -1,6 +1,7 @@
 // The gap hunt as you see it: its card on the menu, and the book of every named gap. HTML from our own names only; main.js puts it in the page.
 import { GAPS, GAP_MAPS } from './gaps.js';
 import { fmt } from './tricks.js';
+import { said } from './controls.js';
 
 /** The card on the menu. S: standing(...); nameOf(map) */
 export function gapCard(S) {
@@ -8,7 +9,7 @@ export function gapCard(S) {
 }
 /** The book: every map, what you found with its name, and the rest with a hint and a way there */
 export function gapList(S, nameOf) {
-  return GAP_MAPS.map((m) => { const have = S.at(m), all = GAPS[m]; return `<div class="sec">${nameOf(m)} · ${have.length} of ${all.length}</div><div class="cstops">${all.map((q) => { const ok = have.includes(q.id); return `<button class="spot" data-gap="${m}/${q.id}"><h3>${ok ? q.name : 'Not found yet'}</h3><span class="cstar">${ok ? '✓ Found' : 'Show me'}</span><p>${q.hint}${ok ? ` · ${fmt(q.points)}` : ''}</p></button>`; }).join('')}</div>`; }).join('');
+  return GAP_MAPS.map((m) => { const have = S.at(m), all = GAPS[m]; return `<div class="sec">${nameOf(m)} · ${have.length} of ${all.length}</div><div class="cstops">${all.map((q) => { const ok = have.includes(q.id); return `<button class="spot" data-gap="${m}/${q.id}"><h3>${ok ? q.name : 'Not found yet'}</h3><span class="cstar">${ok ? '✓ Found' : 'Show me'}</span><p>${said(q.hint)}${ok ? ` · ${fmt(q.points)}` : ''}</p></button>`; }).join('')}</div>`; }).join('');
 }
 /** What to say when you clear one. q: a gap of cleared(); S: after it is in the book; fresh: the first time */
 export function gapSays(q, S, fresh) {
