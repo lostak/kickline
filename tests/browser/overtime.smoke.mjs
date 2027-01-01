@@ -12,7 +12,7 @@ try {
   const seen = (sel) => p.evaluate((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return { w: r.width, h: r.height, in: r.left >= 0 && r.right <= innerWidth + 1, wide: e.scrollWidth <= e.clientWidth + 1 }; }, sel);
   await p.waitForFunction(() => window.__kickline && document.querySelector('#overCard [data-overs]'), null, { timeout: 90000 });
   assert.match(await p.textContent('#overCard'), /Thirty seconds.*Play Harbor Plaza/s); await p.evaluate(() => document.querySelector('#overCard [data-overs]').click());
-  const list = await seen('#overs .glass'), n = await p.evaluate(() => document.querySelectorAll('#overList [data-over]').length); assert.ok(list.in && list.wide, JSON.stringify(list)); assert.equal(n, 13); if (SHOTS) await p.screenshot({ path: `${SHOTS}/over-list.png` });
+  const list = await seen('#overs .glass'), n = await p.evaluate(() => document.querySelectorAll('#overList [data-over]').length); assert.ok(list.in && list.wide, JSON.stringify(list)); assert.equal(n, 14); if (SHOTS) await p.screenshot({ path: `${SHOTS}/over-list.png` });
   await p.evaluate(() => document.querySelector('#overList [data-over="harbor-plaza"]').click());
   await p.waitForFunction(() => { const K = window.__kickline; return K.g.view === 'play' && K.g.over && K.g.over.run.t > 0.3; }, null, { timeout: 90000 });
   // a landed trick: the game's own event, the way the physics sends it
