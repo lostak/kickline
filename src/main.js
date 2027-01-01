@@ -77,7 +77,7 @@ import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
-import { parkRank } from './rank.js';
+import { parkRank, weekText } from './rank.js';
 import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, offlineGroups, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
@@ -1646,14 +1646,22 @@ async function openBoard() {
   open('board');
   if (lineQ.due(lineUser()).length) { lineT = 0; await flushLines(); }
   if (!pk) { $('boardBody').innerHTML = '<p>Skate a park to see its board.</p>'; return; }
-  let rows = [];
-  try { rows = await crew.b.parkBoard(pk); } catch (e) { $('boardBody').innerHTML = `${liner.html()}<p>The board could not load. Try again in a moment.</p>`; return lines(); }
-  const signed = crew.b && crew.b.signedIn;
   if (APP) { $('boardBody').innerHTML = liner.html(); return lines(); }
-  $('boardBody').innerHTML = `${liner.html()}<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : crew.b && crew.b.kind === 'online' ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'} ${crew.b && crew.b.kind === 'online' ? waitingText(lineQ.waiting(lineUser()), signed) : ''}</p>
-    ${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.you ? 'you' : ''}"><b>${i + 1}</b><i style="background:${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#ffffff'}"></i>${esc(r.name)}<span>${fmt(r.value)}</span></li>`).join('')}</ol>` : '<p>No lines yet. Bank a combo of 1,000 or more and it goes up here.</p>'}`;
-  lines();
+  const turn = ++boardTurn; let all, wk;      // (a slow answer for the last park never lands on this one's sheet)
+  try { [all, wk] = await Promise.all([crew.b.parkBoard(pk), crew.b.parkBoard(pk, { week: true })]); } catch (e) { if (turn !== boardTurn) return; $('boardBody').innerHTML = `${liner.html()}<p>The board could not load. Try again in a moment.</p>`; return lines(); }
+  if (turn !== boardTurn) return;
+  const signed = crew.b && crew.b.signedIn, cloud = crew.b && crew.b.kind === 'online';
+  const show = (week) => {
+    const rows = week ? wk : all;
+    $('boardBody').innerHTML = `${liner.html()}<div class="seg" role="group" aria-label="Which lines"><button type="button" data-wk="1" aria-pressed="${week}" class="${week ? 'on' : ''}">This week</button><button type="button" data-wk="0" aria-pressed="${!week}" class="${week ? '' : 'on'}">All time</button></div>
+    ${rows.length ? `<ol>${rows.map((r, i) => `<li class="${r.you ? 'you' : ''}"><b>${i + 1}</b><i style="background:${/^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#ffffff'}"></i>${esc(r.name)}<span>${fmt(r.value)}</span></li>`).join('')}</ol>` : week && all.length ? '' : '<p>No lines yet. Bank a combo of 1,000 or more and it goes up here.</p>'}
+    ${week && cloud && all.length ? `<p>${esc(weekText(rows))}</p>` : ''}<p>Your single best banked combo here counts. ${signed ? 'Your lines post automatically.' : cloud ? 'You are a guest: sign in (skater card, top left) to put your lines on the board.' : 'Kept on this device.'} ${cloud ? waitingText(lineQ.waiting(lineUser()), signed) : ''}</p>`;
+    $('boardBody').querySelectorAll('[data-wk]').forEach((b) => { b.onclick = () => { boardWeek = b.dataset.wk === '1'; show(boardWeek); }; }); lines();
+  };
+  // (this week's first, unless nobody has skated here this week; the list you picked stays picked)
+  show(boardWeek ?? wk.length > 0);
 }
+let boardTurn = 0, boardWeek = null;
 $('tBoard').onclick = openBoard;
 
 function progTick(dt) {

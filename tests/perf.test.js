@@ -96,7 +96,9 @@ test('a device that needs seconds for every frame gives up sharpness soon, keeps
     for (let i = 0; i < 60 * 60; i++) f.sample(16.7); assert.ok(f.at <= 2, 'back up once there is room');
   }
   // the drawing isn't what takes so long: a blur would help nothing, so the picture stays
-  const g = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1); for (let i = 0; i < 20; i++) g.sample(2500); assert.equal(g.at, 1); assert.equal(g.futile, 1);
+  const g = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1); for (let i = 0; i < 40; i++) g.sample(700); assert.equal(g.at, 1); assert.equal(g.futile, 1);
+  // ... but not at over a second a picture: Android's graphics watchdog is near, so it stays at the least there is
+  const h = new Fit(rungs({ w: 412, h: 915, dpr: 2.6, steady: true }), 0); let back = 0; for (let i = 0, was = 0; i < 200; i++) { h.sample(2500 + (i % 7) * 900); if (h.at < was) back++; was = h.at; } assert.equal(back, 0, 'never more pixels'); assert.equal(h.at, h.list.length - 1);
 });
 
 test('it starts where this device settled last time; a new one starts within its means', () => {
@@ -120,10 +122,10 @@ test('a town still being built is no verdict: a device at a crawl is asked again
   // the town being built takes ever more of each frame. Less sharpness was tried at 24 s, seemed no help, and the full picture stayed for three minutes
   const L = rungs({ w: 412, h: 915, dpr: 2.6, steady: true }), f = new Fit(L, 0), full = costOf(L[0]); let t = 0, sharp = 0;
   while (t < 180) { const ms = 500 + 2500 * costOf(f.rung) / full + (t < 45 ? 1000 + t * 120 : 0); f.sample(ms); t += ms / 1000; if (t > 90 && f.at === 0) sharp += ms / 1000; }
-  assert.equal(f.futile, 1, 'it is fooled once'); assert.equal(sharp, 0, `${sharp} s at the full picture after the first minute and a half`);
+  assert.equal(f.futile, 0, 'it is not fooled'); assert.equal(sharp, 0, `${sharp} s at the full picture after the first minute and a half`);
   assert.ok(costOf(f.rung) < full * 0.4, `still at rung ${f.at} of ${L.length}`);
 });
 test('where less sharpness never helps it is asked ever more seldom, and the picture is the full one most of the time', () => {
-  const f = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1); let t = 0, sharp = 0; for (; t < 900; t += 2.5) { f.sample(2500); if (f.at === 1) sharp += 2.5; }
+  const f = new Fit(rungs({ w: 412, h: 915, dpr: 2.6 }), 1); let t = 0, sharp = 0; for (; t < 900; t += 0.7) { f.sample(700); if (f.at === 1) sharp += 0.7; }
   assert.ok(sharp / t > 0.75, `${(sharp / t).toFixed(2)} of the time`); assert.ok(f.futile >= 3 && f.futile <= 7, `asked ${f.futile} times in 15 minutes`);
 });

@@ -2,6 +2,7 @@
 //   LocalBackend  - everything in this browser (guest profile, sessions announced between tabs)
 //   CloudBackend  - Supabase, once config.js has the project URL and anon key
 import { SUPABASE_URL, SUPABASE_ANON_KEY, online } from './config.js';
+import { weekStart } from '../rank.js';
 import { makeInvite } from './session.js';
 
 export const NAME_RE = /^[A-Za-z0-9_-]{3,16}$/;
@@ -72,10 +73,14 @@ export class LocalBackend {
   keepLine(parkKey, value) {
     const b = this.localLines();
     if (value > (b[parkKey] || 0)) { b[parkKey] = value; ls.set('kl-lines', b); }
+    const w = this.weekLines(); if (value > (w[parkKey] || 0)) { w[parkKey] = value; ls.set('kl-week', { from: weekStart(), best: w }); }
+  }
+  weekLines() {
+    const w = ls.get('kl-week', null); return w && w.from === weekStart() && w.best ? w.best : {};
   }
   async postLine(parkKey, value) { this.keepLine(parkKey, value); }
-  async parkBoard(parkKey) {
-    const v = this.localLines()[parkKey];
+  async parkBoard(parkKey, { week = false } = {}) {
+    const v = (week ? this.weekLines() : this.localLines())[parkKey];
     return v ? [{ user: this.profile.id, name: this.profile.skater_name, color: this.profile.board_color, value: v, you: true }] : [];
   }
 }
@@ -168,15 +173,22 @@ export class CloudBackend extends LocalBackend {
     const { error } = await this.client.rpc('submit_score', { p_park: parkKey, p_score: value, p_combo: value, p_tricks: Math.min(400, count) });
     if (error) throw error;
   }
-  // top lines at a park, one row per skater (their best)
-  async parkBoard(parkKey) {
-    const { data, error } = await this.client.from('scores').select('user_id, score, profiles(skater_name, board_color)').eq('park_key', parkKey).order('score', { ascending: false }).limit(60);
-    if (error) throw error;
-    const seen = new Set(), out = [];
-    for (const r of data || []) {
-      if (seen.has(r.user_id)) continue; seen.add(r.user_id);
-      out.push({ user: r.user_id, name: r.profiles ? r.profiles.skater_name : 'Skater', color: r.profiles ? r.profiles.board_color : '#ffffff', value: r.score, you: !!this.user && r.user_id === this.user.id });
-      if (out.length >= 10) break;
+  // top lines at a park, one row per skater (their best); week: posted since Monday
+  async parkBoard(parkKey, { week = false } = {}) {
+    const seen = new Set(), out = [], PAGE = 60;
+    // (somebody who skates here every day can fill a page alone: ask again without those already on the list)
+    for (let more = true; more && out.length < 10;) {
+      let q = this.client.from('scores').select('user_id, score, profiles(skater_name, board_color)').eq('park_key', parkKey);
+      if (week) q = q.gte('created_at', new Date(weekStart()).toISOString());
+      if (seen.size) q = q.not('user_id', 'in', `(${[...seen].join(',')})`);
+      const { data, error } = await q.order('score', { ascending: false }).limit(PAGE);
+      if (error) throw error;
+      more = (data || []).length >= PAGE;
+      for (const r of data || []) {
+        if (seen.has(r.user_id)) continue; seen.add(r.user_id);
+        out.push({ user: r.user_id, name: r.profiles ? r.profiles.skater_name : 'Skater', color: r.profiles ? r.profiles.board_color : '#ffffff', value: r.score, you: !!this.user && r.user_id === this.user.id });
+        if (out.length >= 10) break;
+      }
     }
     return out;
   }

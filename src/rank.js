@@ -5,6 +5,20 @@ import { fmt } from './tricks.js';
 
 const ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 
+// A park's board has two lists: this week's and all time. The week is the same for everybody: from Monday 00:00 UTC.
+const DAY = 86400000;
+export function weekStart(now = Date.now()) { const d = Math.floor(now / DAY); return (d - (d + 3) % 7) * DAY; }      // (day 0 was a Thursday)
+/** "new week in 3 days" / "... in 5 hours": whole days and hours, never more than is left */
+export function weekLeft(now = Date.now()) {
+  const h = (weekStart(now) + 7 * DAY - now) / 3600000, n = h >= 24 ? Math.floor(h / 24) : Math.floor(h), w = h >= 24 ? 'day' : 'hour';
+  return n < 1 ? 'A new week starts within the hour' : `A new week starts in ${n} ${w}${n === 1 ? '' : 's'}`;
+}
+/** What it takes to lead this week */
+export function weekText(rows, now = Date.now()) {
+  const top = rows[0], lead = !top ? 'Nobody has posted here this week: first place is free.' : top.you ? 'First place is yours so far.' : `${fmt(top.value + 1)} takes first place.`;
+  return `${lead} ${weekLeft(now)}.`;
+}
+
 export function parkRank(rows, myBest = 0, size = 10) {
   if (!Array.isArray(rows) || !rows.length) return null;
   const i = rows.findIndex((r) => r.you);
