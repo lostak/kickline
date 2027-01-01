@@ -58,7 +58,7 @@ async function open(ctx, hash, name) {
   const click = page.click.bind(page); page.click = async (sel, o) => {
     for (let i = 0; ; i++) {
       try { return await click(sel, { timeout: i < 2 ? 60000 : 180000, ...o }); } catch (e) {
-        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling/.test(e.message) || /performing click|intercepts/.test(e.message)) throw e;
+        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling|visible, enabled and stable\s*$/.test(e.message.replace(/\x1b\[\d+m/g, '').trim()) || /performing click|intercepts/.test(e.message)) throw e;
         console.log(`(${name}: ${sel} stalled before the click, once more)`); await page.bringToFront();
       }
     }
