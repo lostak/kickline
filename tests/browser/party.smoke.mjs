@@ -169,9 +169,10 @@ try {
   // (the lines the Doubles went into end here: on a slow machine they were banked in the middle of the round)
   for (const p of [A, B]) await k(p, () => window.__kickline.combo.bail());
   // (everything the tag says is written down: on a slow machine a look at each picture can miss the five seconds of the countdown)
-  await k(B, () => { const el = document.getElementById('crewTag'); window.__said = []; new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); });
+  await k(B, () => { const el = document.getElementById('crewTag'); window.__said = []; new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); let was = performance.now(); window.__gap = 0; (function turn() { const t = performance.now(); window.__gap = Math.max(window.__gap, t - was); was = t; requestAnimationFrame(turn); })(); });
   await A.click('#ptyStart');
-  await B.waitForFunction(() => window.__said.some((t) => /Points starts in [1-5]/.test(t)), null, { timeout: 180000, polling: 200 });
+  // (a tab that gets no picture for the whole countdown has none to show it in: GitHub, Jan 1 2027. One that had its turns must have said it)
+  await B.waitForFunction(() => window.__said.some((t) => /Points starts in [1-5]/.test(t)) || (window.__gap > 3000 && window.__kickline.crew.party.roundState().phase === 'live'), null, { timeout: 180000, polling: 200 });
   await A.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await B.waitForFunction(() => window.__kickline.crew.party.roundState().phase === 'live', null, { timeout: 180000 });
   await k(A, () => window.__kickline.crew.bank({ label: 'Kickflip + 50-50 Grind', value: 1200, names: ['Kickflip', '50-50 Grind'] }));
