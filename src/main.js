@@ -1197,7 +1197,7 @@ addEventListener('keydown', (e) => {
       if (k === 'KeyV') goBack();
       if (k === 'KeyC') cycleCam();
       if (k === 'KeyP') photo();
-      if (k === 'KeyE') toggleWalk();
+      if (k === 'KeyE') { if (g.replay) editReplay(); else toggleWalk(); }
       if (k === 'KeyU') openBuild();
     } else if (k === 'Escape') closeAll();
   }
@@ -1568,6 +1568,7 @@ function wade() {
   return true;
 }
 function cycleCam() {
+  if (g.replay && g.replay.camera) return;
   if (g.replay) { film.mode = (film.mode + 1) % 2; film.reset(); return toast(['Filmer', 'Orbit'][film.mode] + ' shot'); }
   g.camMode = (g.camMode + 1) % CAMS.length; toast(CAMS[g.camMode] + ' camera');
 }
@@ -1583,30 +1584,31 @@ function startReplay() {
 function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
+  if (studio) studio.close();
   g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
 }
 function replayFrame(dt) {
   const r = g.replay, { frame, dt: rdt } = r.advance(dt), cam = scene.camera, world = level.world;
-  const c = film.update(world, frame, dt);
+  const cut = r.camera ? r.camera(world) : null, c = cut || film.update(world, frame, dt);
   cam.position.set(c.pos.x, c.pos.y, c.pos.z);
-  if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+  if (cut) { if (Math.abs(cam.fov - c.fov) > 0.02) { cam.fov = c.fov; cam.updateProjectionMatrix(); } studio.draw(); } else if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
   cam.lookAt(c.look.x, c.look.y, c.look.z);
   scene.skater.root.visible = true;
   scene.setHeading && scene.setHeading(0);
   scene.followShadow(frame.pos);
   // the cars and the people, and what the signals showed, as they were then
   const st = street.at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
-  const hv = Math.hypot(frame.vel.x, frame.vel.z);
+  const hv = r.held ? 0 : Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
-  sound.wind(!frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
+  sound.wind(!r.held && !frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
   sound.tick();
-  if (replayWas && replayWas !== frame) for (const [k, ...a] of clipSounds(replayWas, frame)) sound[k](...a); replayWas = frame;
+  if (r.held) { if (replayWas) { sound.grind(false); sound.scrape(false); } replayWas = null; } else if (replayWas && replayWas !== frame) for (const [k, ...a] of clipSounds(replayWas, frame)) sound[k](...a); if (!r.held) replayWas = frame;
   $('rRate').textContent = r.rate < 0.75 ? 'SLOW-MO' : '';
   $('rProg').style.width = (r.progress * 100).toFixed(1) + '%';
   const out = { frame, dt: rdt };
-  if (r.done) stopReplay(true);
+  if (r.done) { if (cut) filmed(); else stopReplay(true); }
   return out;
 }
 // A line worth seeing again (as good as your best here since you came, or nearly) offers its replay for a few seconds
@@ -1629,10 +1631,24 @@ async function videoReady() {
 }
 // from the top, filmed: at its end the card opens. Pressed again it stops there and keeps what it has.
 $('rSave').onclick = () => {
-  if (!g.replay || !clipper) return; if (clipper.on) return stopReplay(true);
+  if (!g.replay || !clipper) return; if (clipper.on) return studio && studio.on ? filmed() : stopReplay(true);
   g.replay = new Playback(g.replay.f); film.reset(); replayWas = null; if (clipper.start()) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); }
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden && clipper && clipper.on) stopReplay(); });
+// ---- the same replay cut into shots by you (edit.js, studio.js, fetched then)
+let studio = null, studioAt = null;
+async function editReplay() {
+  if (!g.replay || (clipper && clipper.on) || (studio && studio.on)) return; const clip = g.replay.f;
+  try { const m = await (studioAt = studioAt || import('./studio.js')); studio = studio || new m.Studio({
+    root: $('hud'), say: (t) => toast(t), stop: () => stopReplay(), touched: () => { replayWas = null; }, size: () => [innerWidth, innerHeight],
+    view: (px) => { const c = scene.camera; if (px) c.setViewOffset(innerWidth, innerHeight, 0, Math.round(px), innerWidth, innerHeight); else c.clearViewOffset(); },
+    film: async (shape) => { await videoReady(); if (!studio.on) return; if (!clipper || !clipper.can) return toast('This phone can\'t record video', 'bad'); studio.h.view(0); studio.play.seek(studio.edit.a); studio.play.held = false; replayWas = null; if (clipper.start(shape)) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); } },
+  }); } catch { studioAt = null; return toast('The editor did not load', 'bad'); }
+  if (!g.replay || g.replay.f !== clip) return; replayWas = null; g.replay = studio.open(replays.f.slice(), clip[0].t, clip[clip.length - 1].t); g.replay.held = true;
+}
+// the edit came to its end, filmed or not: the editor stays open, back at the top
+function filmed() { if (clipper && clipper.on) { clipper.stop(true); document.body.classList.remove('filming'); $('rSave').textContent = 'Save video'; studio.layout(); } studio.ended(); }
+$('rEdit').onclick = editReplay;
 let clipUrl = null;
 function videoCard(v) {
   if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
@@ -2412,4 +2428,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { replays, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

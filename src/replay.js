@@ -2,8 +2,8 @@
 // played back with a filmer's camera (Z, or the Replay tool on a phone). Airs with a trick in them
 // drop to half speed like a skate video. Pure: no three.js, no DOM; main.js draws the frames.
 
-export const REPLAY_KEEP = 9;        // seconds kept in the ring
-export const REPLAY_MAX = 720;       // frames kept at most (a 9 s ring at 80 fps)
+export const REPLAY_KEEP = 16;       // seconds kept in the ring (a replay shows the last CLIP_MAX of them, the editor can go further back)
+export const REPLAY_MAX = 1280;      // frames kept at most (16 s at 80 fps)
 export const CLIP_MAX = 7;           // seconds a replay shows at most
 export const CLIP_TAIL = 1.4;        // seconds kept after the last trick (the roll-away)
 export const CLIP_MIN = 0.6;         // shorter than this: nothing worth replaying
