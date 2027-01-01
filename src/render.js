@@ -20,6 +20,7 @@ import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
 import { makeBlocker } from './canopy.js';
 import { asphalt, linesOf } from './carparks.js';
+import { courtFloor, courtLines, courtColors, seenOn } from './pitches.js';
 import { SQUARE, squareMask, squareEdges, onSquare } from './squares.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD, LAND_BEND } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
@@ -2066,7 +2067,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || [])], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -2636,6 +2637,7 @@ export class Scene3D {
       const C = geo.carparks; for (const T of asphalt(C.lots, C.lanes)) { const n = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.006, v.z); uv.push(v.x, v.z); gut.push(99, -99, -99); } idx.push(n, n + 1, n + 2); }
       for (const q of linesOf(C.bays.filter((b) => !b.loose))) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.01, p.z]); mk.white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
     }
+    if (geo.pitches && geo.pitches.courts.length) this.layCourts(geo, mk.white, yb);
     // the line between two halves that touch, where neither has a curb: like any other wide street's
     for (const [a, b] of geo.middles || []) {
       if (inJunction((a.x + b.x) / 2, (a.z + b.z) / 2)) continue; const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = [-(b.z - a.z) / l, (b.x - a.x) / l];
@@ -2678,6 +2680,20 @@ export class Scene3D {
     this.wearDue = { roads, js, ok: okAt, left: geo.left, pits: () => treePits((this.planted || geo.trees || []).map((t) => { const to = !t.fixed && this.aside && this.aside(t.x, t.z); return to ? { ...t, ...to } : t; }), geo.streets || [], { ok: okAt, iron: inTown(geo.buildings || []) }).map((q) => ({ ...q, up: q.up - ROAD_LIFT - 0.012 })), y: (x, z) => yb(x, z) + ROAD_LIFT + 0.02 };
   }
 
+  // Courts and fields (pitches.js): the hard ones in the colors the photo shows, all with their lines
+  layCourts(geo, white, yb) {
+    const list = (geo.pitches && geo.pitches.courts) || []; if (!list.length) return; const I = geo.imagery, pos = [], col = [], idx = []; let g = null; const S = 64, px = document.createElement('canvas'); px.width = px.height = S;
+    const read = (c) => { try { const R = Math.hypot(c.l, c.w) / 2 + 3, W = I.canvas.width, H = I.canvas.height, P = (x, z) => { const t = I.uv(x, z); return [t[0] * W, (1 - t[1]) * H]; }, E = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => P(c.x + i * R, c.z + k * R)), x0 = Math.min(...E.map((e) => e[0])), x1 = Math.max(...E.map((e) => e[0])), y0 = Math.min(...E.map((e) => e[1])), y1 = Math.max(...E.map((e) => e[1]));
+      g ||= px.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, S, S); g.drawImage(I.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, S, S); const d = g.getImageData(0, 0, S, S).data; return (x, z) => { const [u, v] = P(x, z), i = Math.floor(((u - x0) / (x1 - x0)) * S), j = Math.floor(((v - y0) / (y1 - y0)) * S), o = (j * S + i) * 4; return i < 0 || j < 0 || i >= S || j >= S || d[o + 3] < 250 ? null : [d[o], d[o + 1], d[o + 2]]; }; } catch { return null; } };
+    for (const c of list) {
+      for (const q of courtLines(c)) { const v = q.map((p) => [p.x, yb(p.x, p.z) + ROAD_LIFT + 0.014, p.z]); white.push(...v[0], ...v[1], ...v[2], ...v[0], ...v[2], ...v[3]); }
+      if (!c.paint) continue; const seen = I && read(c), C = courtColors(c, seen && seenOn(c, seen));
+      courtFloor(c).forEach(({ part, q }, n) => { for (const T of asphalt([{ pts: q }], [], 3)) { const k = pos.length / 3; for (const v of T) { pos.push(v.x, yb(v.x, v.z) + ROAD_LIFT - 0.004 + Math.min(n, 2) * 0.005, v.z); col.push(...C[part]); } idx.push(k, k + 1, k + 2); } });
+    }
+    if (!pos.length) return; const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.setIndex(idx); G.computeVertexNormals();
+    const m = new THREE.Mesh(G, this.laidMaterial(-3)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'courts'; this.L.add(m);
+  }
+
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
   layWear() {
     const D = this.wearDue;
@@ -2688,6 +2704,18 @@ export class Scene3D {
     const m = new THREE.Mesh(g, onWhat(new THREE.MeshBasicMaterial({ map: t }), -6)); m.name = 'wear'; m.renderOrder = 1; this.L.add(m);
   }
 
+  // what is laid in one color: a path, a court. lift: how far before what lies under it
+  laidMaterial(lift) {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: lift, polygonOffsetUnits: lift });
+    mat.onBeforeCompile = (sh) => {
+      withNoise(sh);
+      sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kGrit(p, 60.0, kWide(p)) - 0.5) * 0.1; }`);
+    };
+    mat.customProgramCacheKey = () => 'paths'; return withAO(mat, this.ao, true) || mat;
+  }
+
   // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
   buildPaths(paths, pave = null) {
     if (!paths || !paths.length) return;
@@ -2695,14 +2723,7 @@ export class Scene3D {
     const w = this.world, drawn = w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : null;
     const { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base ? w.base(x, z) : 0), pave);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    mat.onBeforeCompile = (sh) => {
-      withNoise(sh);
-      sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'varying vec3 vWp;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <color_fragment>', `#include <color_fragment>
-        { vec2 p = vWp.xz; diffuseColor.rgb *= 0.8 + 0.3 * (kN(p * 2.9) * 0.5 + kN(p * 0.5) * 0.5) + (kGrit(p, 60.0, kWide(p)) - 0.5) * 0.1; }`);
-    };
-    mat.customProgramCacheKey = () => 'paths'; withAO(mat, this.ao, true);
+    const mat = this.laidMaterial(-1);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 1; m.name = 'paths'; this.L.add(m); (this.skins || (this.skins = [])).push(m);
   }
 
