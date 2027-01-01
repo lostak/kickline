@@ -21,7 +21,7 @@ const place = (id, paths = []) => {
   const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url))));
   const L = assembleLevel({ id: `way/${d.park ? d.park.id : 0}`, name: id, lat: d.lat, lon: d.lon, ring: d.park ? ringOf(d.park) : [], parkTags: d.park ? d.park.tags : {}, around: d.around, terrain: null, lidar: null, radius: d.radius });
   // (what stands behind the houses has its own tests: backyards.accuracy.test.js)
-  L.items = L.dress([], paths).filter((q) => !['fence', 'shed', 'wash'].includes(q.t)); L.yards = L.items.filter((q) => KIT[q.t].yard); return L;
+  L.items = L.dress([], paths).filter((q) => !['fence', 'shed', 'wash'].includes(q.t)); L.yards = L.items.filter((q) => KIT[q.t].yard && !q.court); return L;      // (nor the courts and playgrounds: pitches.accuracy.test.js)
 };
 const inRing = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };
 const rim = (q) => { const C = corners(q); return C.flatMap((a, i) => { const b = C[(i + 1) % 4]; return [0, 0.2, 0.4, 0.6, 0.8].map((k) => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k })); }); };
