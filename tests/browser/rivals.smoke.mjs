@@ -58,7 +58,7 @@ try {
   await page.evaluate(() => { history.replaceState(null, '', location.pathname + location.search); }); await page.reload(); await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); assert.match(await text('#rivalCard'), /Moss[^]*Rival 2 of 10[^]*2 of 30 ★/); await ctx.close();
   })(), (async () => {
   // sideways: the bar is clear of the score and the buttons
-  const L = await phone({ width: 915, height: 412 }); await L.page.evaluate(() => { location.hash = '#vs-pip'; }); await until(L.page, () => window.__kickline.g.view === 'play' && window.__kickline.duel); await hurry(L.page); await lucky(L.page, 0); await say(L.page, 'miss'); await mine(L.page, 'match'); await shot(L.page, 'side');
+  const L = await phone({ width: 915, height: 412 }); await L.page.evaluate(() => { location.hash = '#vs-pip'; }); await until(L.page, () => window.__kickline.g.view === 'play' && window.__kickline.duel); await hurry(L.page); await lucky(L.page, 0); await until(L.page, () => window.__kickline.duel.mine && window.__kickline.duel.skate('miss')); await mine(L.page, 'match'); await shot(L.page, 'side');
   const r = await L.page.locator('#hCenter').boundingBox(); assert.ok(r.y >= 0 && r.y + r.height < 200 && r.x + r.width <= 915, JSON.stringify(r)); await L.ctx.close();
   })()]);
   assert.deepEqual(errors, [], 'no page errors'); console.log('rivals smoke ok');

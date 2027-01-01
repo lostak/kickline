@@ -1026,7 +1026,7 @@ const FRAG_COLOR = `
   bool kShort = kLow && vFa.w < 250.0 && abs(kCell.y - vFb.w + 1.0) < 0.5;      // (a window cut short by the ground, lowWindow)
   if (!kBlank && kCell.y >= 0.0 && kCell.y < vFb.w || kShort) {
     vec2 kO = vFw.xy; float kCy = 0.0, kSet = vFw.z, kDoor = 0.0; vec2 kNxy = vFx.xy; float kBar = vFx.z; bool kGate = false;
-    { vec2 w = kFw / kSz; float q = fH(kCell + kSeed * 53.0); q *= q; kPane = mix(0.02 + 0.9 * q * q, 0.2, smoothstep(0.3, 0.8, max(w.x, w.y))); }      // (no two panes hang quite alike: a low sun blazes in a few of a tower's windows and is missed by the next ones)
+    { vec2 w = kFw / kSz; float q = fH(kCell + kSeed * 53.0); q *= q; kPane = mix(min(1.0, 0.02 + 1.25 * q * q), 0.2, smoothstep(0.3, 0.8, max(w.x, w.y))); }      // (no two panes hang quite alike: a low sun blazes in a few of a tower's windows and is missed by the next ones)
     float kR1 = fH(kCell + kSeed * 255.0), kR2 = fH(kCell * 1.7 + kSeed * 311.0 + 9.0), kR3 = fH(kCell + kSeed * 71.0 + 40.0);
     vec3 kTrim = mix(vec3(0.045, 0.05, 0.055), vec3(0.72, 0.70, 0.65), step(1.0 - vFw.w, fract(kSeed * 7.31)));
     if (vFw.w > 0.9) kTrim = vec3(0.80, 0.79, 0.75);

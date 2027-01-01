@@ -588,7 +588,7 @@ export function placeWater(lvl, tiles, { R, radius }) {
 
 // Footpaths and promenades around the park (paths.js)
 export function placePaths(lvl, tiles, { radius, water = null }) {
-  try { return footpaths(tiles, lvl.frame, { R: radius - 6, poly: lvl.poly, buildings: lvl.buildings, roads: lvl.roads, depth: water ? water.depth : undefined }); } catch (e) { console.error('paths', e.stack || e); return []; }
+  try { return footpaths(tiles, lvl.frame, { R: radius - 6, poly: lvl.poly, buildings: lvl.buildings, roads: lvl.roads, depth: water ? water.depth : undefined, stairs: ((lvl.bridges && lvl.bridges.decks) || []).filter((d) => d.steps).map((d) => d.line) }); } catch (e) { console.error('paths', e.stack || e); return []; }
 }
 
 // what reads the photo over a piece of ground, about a point every `cell` m: (x, z) -> [r, g, b] or null

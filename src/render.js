@@ -2280,7 +2280,7 @@ export class Scene3D {
     if (k > 0 && this.lampField) { if (this.opening || (this.townSteps && this.townSteps.length)) (this.townSteps || (this.townSteps = [])).push(light); else light(); }      // (nor does the town, still being put up: the surroundings can come in the middle of it)
     if (this.dark) return; LAMPS.k.value = this.isCity && !this.townLit ? 0 : LAMP_POWER * k;
     if (this.halos) { this.halos.visible = k > 0.02; this.halos.material.opacity = k; }
-    this.lightDecks(k);
+    if (this.glowDue || this.deckLit) this.lightDecks(k);
   }
   lightDecks(k) { if (k > 0.02 && this.glowDue) { const due = this.glowDue; this.glowDue = null; due(); } if (this.deckLit) { this.deckLit.visible = k > 0.02; this.deckLit.material.opacity = k; } }
 

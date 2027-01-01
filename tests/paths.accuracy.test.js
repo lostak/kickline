@@ -1,7 +1,7 @@
 // Footpaths from the map tiles (src/paths.js): which ones, where, how they're drawn, and people using them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footpaths, onceWalked, TWICE, REACH, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
+import { footpaths, TREAD, onceWalked, TWICE, REACH, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
 import { footNet, People } from '../src/people.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
@@ -15,7 +15,7 @@ const line = (pts, props) => ({ type: 2, props: { class: 'path', ...props }, rin
 const tiles = (...features) => [{ x: X, y: Y, z: Z, layers: { transportation: { extent: 4096, features } } }];
 
 test('what counts as a path, and what it is made of', () => {
-  assert.equal(pathKind({ class: 'minor' }), null); assert.equal(pathKind({ class: 'path', subclass: 'steps' }), null); assert.equal(pathKind({ class: 'path', subclass: 'platform' }), null);
+  assert.equal(pathKind({ class: 'minor' }), null); assert.equal(pathKind({ class: 'path', subclass: 'steps' }).stair, true); assert.equal(pathKind({ class: 'path', subclass: 'steps', brunnel: 'bridge' }), null); assert.equal(pathKind({ class: 'path', subclass: 'platform' }), null);
   assert.equal(pathKind({ class: 'path', subclass: 'footway', brunnel: 'bridge' }), null, 'bridges are bridges.js'); assert.equal(pathKind({ class: 'path', subclass: 'footway', brunnel: 'tunnel' }), null);
   assert.deepEqual(pathKind({ class: 'path', subclass: 'footway' }), { hw: 1.1, soft: false, bike: false }); assert.equal(pathKind({ class: 'path', subclass: 'path' }).soft, true); assert.equal(pathKind({ class: 'path', subclass: 'path', surface: 'paved' }).soft, false);
   assert.equal(pathKind({ class: 'path', subclass: 'footway', surface: 'unpaved' }).soft, true); assert.ok(pathKind({ class: 'path', subclass: 'cycleway' }).bike && pathKind({ class: 'path', subclass: 'pedestrian' }).hw === 2);
@@ -30,7 +30,7 @@ test('on the ground where the map has them; not in the park, buildings, water or
   for (const p of all.flatMap((q) => q.pts)) { assert.ok(!(Math.abs(p.x) < 15 && Math.abs(p.z) < 15)); assert.ok(!(Math.abs(p.x + 60) < 8 && Math.abs(p.z) < 8)); assert.ok(Math.abs(p.x - 40) >= 4 + SIDEWALK_W - REACH.under - 1e-6, `on the street at ${p.x}`); assert.ok(!(p.z > 50 && p.x < 0)); assert.ok(Math.hypot(p.x, p.z) <= 100); }
   assert.equal(all.length, 6, 'cut in pieces round each'); assert.equal(all.filter((q) => q.bike).length, 2);
   // the same line twice is drawn once; the wrong kinds not at all
-  assert.equal(footpaths(tiles(line([[-60, 20], [60, 20]], { subclass: 'footway' }), line([[60, 20], [-60, 20]], { subclass: 'cycleway' }), line([[-60, 30], [60, 30]], { subclass: 'steps' })), frame, { R: 190 }).length, 1);
+  assert.equal(footpaths(tiles(line([[-60, 20], [60, 20]], { subclass: 'footway' }), line([[60, 20], [-60, 20]], { subclass: 'cycleway' }), line([[-60, 30], [60, 30]], { subclass: 'platform' })), frame, { R: 190 }).length, 1);
 });
 
 test('drawn flat on the ground at their real width, facing up', () => {
@@ -95,4 +95,13 @@ test('a park path that only brushes the street stays whole; a sidewalk the map h
   const road = { pts: [{ x: -100, z: 0 }, { x: 100, z: 0 }], hw: 4, walk: { left: true, right: true } }, edge = road.hw + SIDEWALK_W, W = (pts) => ({ pts, hw: 1.1, soft: false, bike: false }), N = (n, f) => [...Array(n)].map((_, i) => f(i));
   const arc = W(N(41, (i) => ({ x: i * 2 - 40, z: edge + 2.5 + ((i - 20) / 4) ** 2 * 1.2 }))); assert.deepEqual(onceWalked([arc], [road]), [arc]);
   const bits = N(8, (b) => W(N(6, (i) => ({ x: b * 10 - 40 + i * 2, z: edge + 2 })))); assert.deepEqual(onceWalked(bits, [road]), []); assert.equal(onceWalked(bits.slice(0, 2), [road]).length, 2, 'twenty metres of it, and no more: a path');
+});
+
+test('a flight of steps joins the paths at its ends, with a line for each tread; not where the stairs are built already, and a path runs on under a house that stands over it', () => {
+  const T = tiles(line([[-60, 20], [0, 20]], { subclass: 'footway' }), line([[0, 20], [4, 20]], { subclass: 'steps' }), line([[4, 20], [60, 20]], { subclass: 'footway' })), all = footpaths(T, frame, { R: 190 }), s = all.find((w) => w.stair);
+  assert.equal(all.length, 3, 'a short flight counts too'); const xs = s.pts.map((p) => p.x); near(Math.min(...xs), 0, 0.3); near(Math.max(...xs), 4, 0.3);
+  const plain = pathMesh(all.map((w) => ({ ...w, stair: false })), () => 1), m = pathMesh(all, () => 1), len = Math.max(...xs) - Math.min(...xs); assert.equal((m.pos.length - plain.pos.length) / 12, Math.ceil(len / TREAD.deep - 1e-6) - 1, 'treads');
+  for (let i = plain.idx.length; i < m.idx.length; i += 3) { const [a, b, c] = m.idx.slice(i, i + 3).map((k) => m.pos.slice(k * 3, k * 3 + 3)); assert.ok((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0, 'facing up'); near(a[1], 1 + PATH_LIFT + 0.014, 1e-9); }
+  assert.equal(footpaths(T, frame, { R: 190, stairs: [[{ x: 0, z: 20 }, { x: 4, z: 20 }]] }).filter((w) => w.stair).length, 0);
+  const box = [{ x: -40, z: 10 }, { x: -30, z: 10 }, { x: -30, z: 30 }, { x: -40, z: 30 }]; assert.equal(footpaths(T, frame, { R: 190, buildings: [{ pts: box, h0: 3.5 }] }).length, 3); assert.equal(footpaths(T, frame, { R: 190, buildings: [{ pts: box }] }).length, 4);
 });

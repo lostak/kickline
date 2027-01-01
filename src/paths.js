@@ -9,11 +9,13 @@ import { streetNear } from './dressing.js';
 export const PATH_LIFT = 0.035;                  // above the ground, under the streets
 // what a tile path becomes: half its width and what it's made of
 export function pathKind(p) {
-  if (!p || p.class !== 'path' || p.brunnel || /^(steps|platform|corridor|bridleway)$/.test(p.subclass || '')) return null;
+  if (!p || p.class !== 'path' || p.brunnel || /^(platform|corridor|bridleway)$/.test(p.subclass || '') || (p.subclass === 'steps' && p.layer > 0)) return null;
   const soft = p.surface === 'unpaved' || (p.subclass === 'path' && p.surface !== 'paved');
-  const hw = p.subclass === 'pedestrian' ? 2 : p.subclass === 'cycleway' ? 1.4 : p.subclass === 'path' ? 0.8 : 1.1;
-  return { hw, soft, bike: p.subclass === 'cycleway' };
+  const hw = p.subclass === 'pedestrian' ? 2 : p.subclass === 'cycleway' ? 1.4 : p.subclass === 'path' ? 0.8 : p.subclass === 'steps' ? 1.2 : 1.1;
+  return { hw, soft, bike: p.subclass === 'cycleway', ...(p.subclass === 'steps' && { stair: true }) };
 }
+// A flight of steps between two paths: paved as they are, with the edge of every tread. Without it the path broke off at the top of the stairs and began again below
+export const TREAD = { deep: 0.36, edge: 0.055, up: 0.006 };      // m: a tread, the shade under its nose; over the path
 
 // A sidewalk the map has as a path of its own, a few meters behind the one we lay at the curb: two of them side by side with a strip of grass between.
 // Only one is walked on, so the path goes where it runs along the street. In a built-up street it stays: paving.js makes one wide sidewalk of the two.
@@ -60,8 +62,8 @@ export function onceWalked(paths, roads, buildings = []) {
 }
 // The paths near the park as [{ pts, hw, soft, bike }]: not in the park, buildings or water, and not where
 // a street or its sidewalk already is (the tiles carry mapped sidewalks too).
-export function footpaths(tiles, frame, { R, poly = null, buildings = [], roads = [], depth = () => -99, step = 2 }) {
-  const wall = makeBlocker({ polys: [poly, ...buildings.map((b) => b.pts)].filter(Boolean) });
+export function footpaths(tiles, frame, { R, poly = null, buildings = [], roads = [], depth = () => -99, step = 2, stairs = [] }) {      // stairs: flights that are built already (bridges.js), [[{ x, z }]]
+  const wall = makeBlocker({ polys: [poly, ...buildings.filter((b) => !(b.h0 > 2.2)).map((b) => b.pts)].filter(Boolean) }), built = makeBlocker({ segs: stairs.flatMap((l) => l.slice(1).map((b, i) => ({ a: l[i], b, pad: 1.5 }))) });
   const street = makeBlocker({ segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + SIDEWALK_W + 0.5 }))) }), near = streetNear(roads, SIDEWALK_W + 3);
   // from a (free) toward b (on the street): where the paving begins, if the path comes at the street and doesn't run along it
   const meet = (a, b) => {
@@ -74,8 +76,9 @@ export function footpaths(tiles, frame, { R, poly = null, buildings = [], roads 
   };
   const out = [], taken = new Set();
   for (const w of tileWays(tiles, frame, R, pathKind)) {
+    if (w.pick.stair && stairs.length && w.pts.some((b, i) => i && built((w.pts[i - 1].x + b.x) / 2, (w.pts[i - 1].z + b.z) / 2))) continue;
     let run = [], len = 0, was = null, met = 0;      // was: the point before, when it was on a street; met: ends of this piece that meet paving
-    const flush = () => { if (run.length > 1 && (len > 6 || met > 1)) out.push({ pts: run, hw: w.pick.hw, soft: w.pick.soft, bike: w.pick.bike }); run = []; len = met = 0; };
+    const flush = () => { if (run.length > 1 && (len > 6 || met > 1 || w.pick.stair && len > 1)) out.push({ pts: run, ...w.pick }); run = []; len = met = 0; };
     const put = (x, z) => {
       if (Math.hypot(x, z) > R || wall(x, z) || depth(x, z) > -0.4) { was = null; return flush(); }
       if (street(x, z)) { const q = run.length && meet(run[run.length - 1], { x, z }); if (q) { met++; run.push(q); } was = { x, z }; return flush(); }
@@ -114,6 +117,12 @@ export function pathMesh(paths, y, pave = null) {
       for (const s of [-1, 0, 1]) { const x = p.x - (dz / l) * k * s, z = p.z + (dx / l) * k * s; pos.push(x, y(x, z) + lift, z); col.push(c[0], c[1], c[2]); }
     });
     for (let i = 0; i < n - 1; i++) for (let s = 0; s < 2; s++) { const a = base + i * 3 + s, b = a + 3; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  }
+  // the treads of a flight: a dark line under the nose of each
+  for (const w of paths) if (w.stair) for (let i = 1, s = 0, next = TREAD.deep; i < w.pts.length; i++) {
+    const a = w.pts[i - 1], b = w.pts[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1e-9, tx = (b.x - a.x) / l, tz = (b.z - a.z) / l;
+    for (; next < s + l; next += TREAD.deep) { const base = pos.length / 3; for (const e of [-0.5, 0.5]) for (const o of [-1, 1]) { const d = next - s + e * TREAD.edge, x = a.x + tx * d - tz * o * w.hw, z = a.z + tz * d + tx * o * w.hw; pos.push(x, y(x, z) + PATH_LIFT + 0.008 + TREAD.up, z); col.push(0.2, 0.19, 0.18); } idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2); }
+    s += l;
   }
   return { pos, col, idx };
 }
