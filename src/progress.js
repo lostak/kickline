@@ -1,6 +1,7 @@
 // Progress: lifetime stats, XP and levels, achievements, and gear you unlock over time.
 // Pure (no DOM, no storage) so it can be tested; main.js feeds it game events and saves it.
 import { spinDegrees, inBook } from './tricks.js';
+import { standing, stopAt } from './circuit.js';
 
 // ---------- levels ----------
 export const MAX_LEVEL = 40;
@@ -65,6 +66,9 @@ export const ACHIEVEMENTS = [
   A('stars-1', 'Gold Star', 'Earn a park star (each park has three goals).', 'stars', 1, 100),
   A('stars-15', 'Star Chart', 'Earn 15 park stars.', 'stars', 15, 600, 'deck-stars'),
   A('stars-60', 'All-Star', 'Earn 60 park stars.', 'stars', 60, 1800, 'hoodie-star'),
+  A('circuit-1', 'On the List', 'Earn a star on the Circuit.', 'circuit', 1, 150),
+  A('circuit-39', 'Tour Skater', 'Earn 39 stars on the Circuit.', 'circuit', 39, 900, 'shoes-podium'),
+  A('circuit-117', 'Clean Sweep', 'Earn every star on the Circuit.', 'circuit', 117, 3000, 'deck-podium'),
   A('clean-5', 'Full Set', 'Earn all three stars at 5 parks.', 'fullParks', 5, 900, 'wheels-star'),
   A('pockets-3', 'Locals Only', 'Find 3 of Kickline City\'s street spots.', 'pockets', 3, 200),
   A('pockets-8', 'Knows Every Ledge', 'Find 8 of Kickline City\'s street spots.', 'pockets', 8, 600, 'shoes-curb'),
@@ -143,6 +147,8 @@ export const GEAR = [
   G('shoes-curb', 'shoes', 'Curb Dust', '#b9a48c', { ach: 'pockets-8' }),
   G('pants-ink', 'pants', 'Ink', '#2a2140', { ach: 'book-45' }),
   G('deck-book', 'deck', 'By the Book', '#7a1f2b', { ach: 'book-69' }, { pattern: 'checker', glow: 0.2 }),
+  G('deck-podium', 'deck', 'Podium', '#ffcc33', { ach: 'circuit-117' }, { pattern: 'stars', glow: 0.35 }),
+  G('shoes-podium', 'shoes', 'Podium', '#c8ff2e', { ach: 'circuit-39' }),
   G('shoes-spring', 'shoes', 'Springs', '#ff8a3d', { ach: 'overs-100' }),
   G('shoes-taped', 'shoes', 'Taped Up', '#9aa0a8', { ach: 'bail-50' }),
   G('shoes-gold', 'shoes', 'Gold', '#ffcc33', { ach: 'perfect-250' }, { glow: 0.3 }),
@@ -163,7 +169,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive',
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -176,6 +182,7 @@ export function mergeProgress(a, b) {
   out.parks = [...new Set([...(a.parks || []), ...(b.parks || [])])];
   out.done = [...new Set([...(a.done || []), ...(b.done || [])])];
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
+  for (const src of [a.circuit || {}, b.circuit || {}]) for (const [n, ids] of Object.entries(src)) { const c = stopAt(+n); if (c && Array.isArray(ids)) out.circuit[n] = c.goals.map((x) => x.id).filter((id) => ids.includes(id) || (out.circuit[n] || []).includes(id)); }
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
   for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
@@ -250,6 +257,7 @@ export class Progress {
   stat(k) {
     if (k === 'parks') return this.d.parks.length;
     if (k === 'stars') return Object.values(this.d.stars).reduce((n, ids) => n + ids.length, 0);
+    if (k === 'circuit') return standing(this.d.circuit).stars;
     if (k === 'fullParks') return Object.values(this.d.stars).filter((ids) => ids.length >= 3).length;
     if (k === 'book') return Object.keys(this.d.book).length;
     if (k === 'pockets') return Object.keys(this.d.pockets).length;
@@ -276,6 +284,11 @@ export class Progress {
     if (have.includes(goalId)) return false;
     have.push(goalId); this.addXp(have.length === 3 ? 190 : 40);
     return true;
+  }
+  // a goal of a Circuit stop met (circuit.js): true the first time
+  circuit(stop, goalId) {
+    const have = this.d.circuit[stop] || (this.d.circuit[stop] = []); if (have.includes(goalId)) return false;
+    have.push(goalId); this.addXp(have.length === 3 ? 190 : 60); return true;
   }
   has(achId) { return this.d.done.includes(achId); }
   unlocked(g) {

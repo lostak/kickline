@@ -116,4 +116,17 @@ sys.exit(0 if d and d['on'] <= d['was'] and d['frames'] > 0 and d['secs'] > 0.2 
 PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
+# the Circuit: its card on the menu, stop 1, the card after the run with a star on it
+if [ "$NAME" = tutorial-medium ]; then
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLCIRCUIT {.*}' > /tmp/circuit.txt; [ -s /tmp/circuit.txt ] && break; sleep 3; done
+  sleep 4; timeout 20 adb exec-out screencap -p > "$S/$NAME-circuit.png" || true
+  cat /tmp/circuit.txt
+  python3 - /tmp/circuit.txt <<'PY' || { echo "FAIL: the Circuit"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['card'].startswith('Stop 1 of 39') and '90 s' in d['daily'] and d['hash'] == '#stop-1' and d['view'] == 'play' and d['goals'] == 3 and d['title'] == 'Stop 1 · Harbor Plaza' and d['stars'][0] == '★' and d['kept'] >= 1 and d['next'] and not d['lost'] else 1)
+PY
+  [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
+fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }

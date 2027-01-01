@@ -77,6 +77,7 @@ test('achievement boundaries: goal − 1 does not earn it, the goal does (every 
     else if (k === 'pockets' || k === 'owned') p.d.pockets = Object.fromEntries(Array.from({ length: v }, (_, i) => ['k' + i, k === 'owned' ? 2 : 1]));
     else if (k === 'book') p.d.book = Object.fromEntries(Array.from({ length: v }, (_, i) => ['t' + i, 1]));
     else if (k === 'fullParks') p.d.stars = Object.fromEntries(Array.from({ length: v }, (_, i) => ['f' + i, ['score', 'trick', 'combo']]));
+    else if (k === 'circuit') p.d.circuit = Object.fromEntries(Array.from({ length: v }, (_, i) => i).reduce((m, i) => { const n = 1 + Math.floor(i / 3); m.set(n, [...(m.get(n) || []), 'g' + i]); return m; }, new Map()));
     else p.d.stats[k] = v;
   };
   for (const a of ACHIEVEMENTS) {
@@ -181,6 +182,6 @@ test('gear catalogue: every slot has a starter, level gear sits within 1..40, de
   for (const slot of SLOTS) assert.ok(GEAR.some((g) => g.slot === slot && g.unlock.level === 1), slot);
   for (const g of GEAR) if (g.unlock.level) assert.ok(g.unlock.level >= 1 && g.unlock.level <= MAX_LEVEL, g.id);
   for (const slot of SLOTS) assert.equal(gearById(DEFAULT_LOOK[slot]).unlock.level, 1, slot);
-  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book']);
+  const stats = new Set([...Object.keys(freshProgress().stats), 'parks', 'stars', 'fullParks', 'pockets', 'owned', 'book', 'circuit']);
   for (const a of ACHIEVEMENTS) assert.ok(stats.has(a.stat), `${a.id} tracks unknown stat ${a.stat}`);
 });
