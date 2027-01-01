@@ -21,7 +21,7 @@ test('the streets of the city are dressed, with some of everything', () => {
   const walk = D.filter((q) => !KIT[q.t].yard); assert.ok(walk.length > 250 && walk.length <= 420 + 80, `${walk.length} things`);
   // (and a few houses that stand back from their street have a front yard, with a path to the door)
   const yards = D.filter((q) => KIT[q.t].yard && q.t !== 'stoop'); assert.ok(yards.length >= 6 && yards.length < 40 && yards.some((q) => q.t === 'path'), `${yards.length} in front yards`);
-  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !BACK.includes(k) && k !== 'vend')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
+  for (const t of Object.keys(KIT).filter((k) => !KIT[k].yard && !KIT[k].sand && !BACK.includes(k) && k !== 'vend')) assert.ok(D.filter((q) => q.t === t).length >= 12, `${t}: ${D.filter((q) => q.t === t).length}`);
 });
 
 test('nothing stands on a road, in a wall, on a park or a street spot, in a crossing or through another thing', () => {
@@ -69,7 +69,7 @@ test('solid as high as it is drawn, on the paving or beside it, on a slope too',
 });
 
 test('nothing is drawn below the ground, or outside what you bump into (a parasol is over your head)', () => {
-  for (const t of Object.keys(KIT).filter((q) => !BACK.includes(q))) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
+  for (const t of Object.keys(KIT).filter((q) => !BACK.includes(q) && !KIT[q].sand)) for (const k of [0.02, 0.3, 0.52, 0.7, 0.99]) {
     const K = KIT[t], P = dressTiles([{ t, x: 0, z: 0, yaw: 0, k }])[0].T, n = P.idx.length / 3;
     assert.ok(n > (K.yard ? 3 : 10) && n < 560, `${t}: ${n} triangles`);
     for (let i = 0; i < P.pos.length; i += 3) { const [x, y, z] = P.pos.slice(i, i + 3); assert.ok(y > -0.001, `${t} below the ground`); if (y < 1.85) assert.ok(Math.abs(x) <= K.w / 2 + 0.09 && Math.abs(z) <= K.d / 2 + 0.09, `${t} sticks out: ${x.toFixed(2)}, ${z.toFixed(2)}`); if (y >= 1.85) assert.ok(['cafe', 'busstop', 'shelter', 'porch', 'shed', 'bgate', 'shrine', 'muro', 'portao', 'volleynet', 'goal', 'smallgoal', 'chainlink'].includes(t), t); }

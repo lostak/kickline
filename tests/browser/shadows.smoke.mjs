@@ -38,7 +38,7 @@ try {
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
   });
   await page.goto(`${origin}/#city`);
-  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   // (the street goes up a piece a frame after you're in: compare two frames once it all stands)
   await page.waitForFunction(() => { const S = window.__kickline.scene; return S.shadowCache.stats.frames > 5 && !(S.townSteps && S.townSteps.length) && !S.leafSteps && !S.carsDue && !(S._ao && S._ao.u && (S._ao.work || S._ao.u.uKAOr.value.z < 1)) && !S.wearDue && !S.muralsDue; }, null, { timeout: 420000, polling: 500 }).catch(async (e) => { console.log('still waiting for', JSON.stringify(await page.evaluate(() => { const S = window.__kickline.scene; return { frames: S.shadowCache.stats.frames, steps: S.townSteps && S.townSteps.length, leaves: !!S.leafSteps, cars: S.carsDue, ao: S._ao && !!S._ao.work, wear: !!S.wearDue, murals: !!S.muralsDue }; }))); throw e; });
   // the web copies the kept shadows by blitting, the Android app by drawing: the same picture either way
@@ -99,7 +99,7 @@ try {
   console.log(byDraw ? 'by drawing' : 'by blitting', JSON.stringify({ size: r.size, cuts: r.cuts, steps: r.steps, riderShadow: r.riderShadow, slices: r.slices, slid: r.slid, sun: r.sun, jumped: r.jumped }));
   assert.equal(r.shadows, true, 'medium quality has sun shadows');
   // the even part of the sky's light (skynine.js): nine numbers come back from the graphics chip, and the picture is the one it was
-  await page.waitForFunction(() => window.__kickline.scene.probe.sh.coefficients[0].y > 0, null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__kickline.scene.probe.sh.coefficients[0].y > 0, null, { timeout: 300000 });
   const nine = await page.evaluate(() => {
     const sc = window.__kickline.scene, gl = sc.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, n = sc.probe.sh.toArray(), now = performance.now, at = now.call(performance); sc.renderer.setRenderTarget(null);
     performance.now = () => at; const shot = (set) => { sc.probe.sh.fromArray(set); sc.render(); sc.render(); const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };

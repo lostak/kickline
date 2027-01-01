@@ -48,14 +48,14 @@ test('foliage shader: rounded normals, leaf clumps, wind and (near only) cut-out
     assert.match(sh.vertexShader, /transformed\.x \+= sin\(uFolT/);
     assert.match(sh.vertexShader, /vLeaf = position/);
     assert.match(sh.fragmentShader, /float kN3\(vec3 p\)/);
-    assert.match(sh.fragmentShader, /float kLeaf = kN3\(vLeaf\)/);
+    assert.match(sh.fragmentShader, /kP = kPuffAt\(vLeaf/);
     assert.equal(sh.uniforms.uFolT, FOLIAGE_TIME);
     // splices come after the lines they depend on
     assert.ok(sh.vertexShader.indexOf('objectNormal = normalize(mix') < sh.vertexShader.indexOf('#include <defaultnormal_vertex>'));
-    assert.ok(sh.fragmentShader.indexOf('kLeaf = kN3') < sh.fragmentShader.indexOf('#include <normal_fragment_begin>'));
+    assert.ok(sh.fragmentShader.indexOf('kP = kPuffAt') < sh.fragmentShader.indexOf('#include <normal_fragment_begin>'));
   }
   assert.match(near.fragmentShader, /texture2D\(uLeaves/); assert.match(near.fragmentShader, /discard/); assert.match(near.vertexShader, /aOff \* /); assert.ok(near.uniforms.uLeaves.value);
-  assert.doesNotMatch(far.fragmentShader, /uLeaves/); assert.deepEqual(far.fragmentShader.match(/if [^;]*discard/g).map((l) => /^if \(vRim < 0\.55 /.test(l)), [true], 'from far off only the rim is bitten into');
+  assert.doesNotMatch(far.fragmentShader, /uLeaves/); assert.deepEqual(far.fragmentShader.match(/if [^;]*discard/g).map((l) => /^if \(vRim < kThin\)/.test(l)), [true], 'from far off only the rim is bitten into');
   // near and far compile to different programs (three caches by this key)
   assert.notEqual(foliageMaterial({ near: true }).customProgramCacheKey(), foliageMaterial().customProgramCacheKey());
 });

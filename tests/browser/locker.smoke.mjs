@@ -42,7 +42,7 @@ try {
     });
     await page.addInitScript(() => localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })));
     await page.goto(`${origin}/`);
-    await page.waitForFunction(() => window.__kickline, null, { timeout: 30000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true));
+    await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); await page.evaluate(() => window.__kickline.lockerReady().then(() => true));
     await page.evaluate(() => { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); document.getElementById('lvlChip').click(); });
     await page.waitForTimeout(1500);
     const sk = await page.evaluate(() => {

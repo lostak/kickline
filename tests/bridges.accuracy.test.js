@@ -460,3 +460,11 @@ test('no tree grows up through a bridge: not a tall one under it, nor one the ph
 test('round the featured parks no tree stands in a deck', () => {
   let n = 0, trees = 0; for (const f of ['millstreet', 'denver', 'burnside', 'fdr', 'stvanice', 'madridrio']) { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${f}.json`, import.meta.url)))), lv = assembleLevel({ id: null, name: f, lat: d.lat, lon: d.lon, ring: d.park ? ringOf(d.park) : [], parkTags: {}, around: d.around, terrain: null, lidar: null, radius: 400 }), hit = treeInDeck(lv.bridges.decks); n += lv.bridges.decks.length; for (const t of lv.trees) { trees++; assert.ok(t.fixed || !hit(t.x, t.z, t.h), `${f} ${t.x},${t.z}`); } } assert.ok(n > 50 && trees > 300, `${n} ${trees}`);
 });
+
+test('over what looks like a river a bridge rises to its middle, and boats fit under it', () => {
+  // banks at 0, water 4 m lower for 110 m; nothing known lies on it
+  const river = (x) => (Math.abs(x) > 62 ? 0 : Math.abs(x) < 55 ? -4 : -4 * ((62 - Math.abs(x)) / 7)), at = (base, roads = []) => buildBridges({ around: [way(1, { highway: 'primary', bridge: 'yes', lanes: '2' }, [[-70, 0], [0, 0], [70, 0]])], local, base: (x) => base(x), roads, radius: 400 }).decks.find((d) => !d.ramp);
+  const d = at(river), mid = d.at(70); assert.ok(mid.under > 4.9 && mid.under < 6, `${mid.under} m under its middle`); let steep = 0; for (let s = 4; s <= 140; s += 4) steep = Math.max(steep, Math.abs(d.at(s).top - d.at(s - 4).top) / 4); assert.ok(steep < 0.1, `${steep} its steepest`); assert.ok(Math.abs(d.at(0).top) < 0.2 && Math.abs(d.at(140).top) < 0.2, 'level with its banks');
+  // a small creek, and a dip with a street in it, get nothing of the kind: as it was
+  const creek = at((x) => (Math.abs(x) < 15 ? -4 : 0)); assert.ok(Math.abs(creek.at(70).top) < 0.3, `${creek.at(70).top}`);
+});

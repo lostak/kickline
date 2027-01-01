@@ -170,7 +170,6 @@
 <link rel="modulepreload" href="src/marks.js">
 <link rel="modulepreload" href="src/underdeck.js">
 <link rel="modulepreload" href="src/skated.js">
-<link rel="modulepreload" href="src/parkpaint.js">
 <link rel="modulepreload" href="src/rainbow.js">
 <link rel="modulepreload" href="src/shedtrim.js">
 <link rel="modulepreload" href="src/roofing.js">
@@ -427,6 +426,7 @@ body.touch #rTag small{max-width:200px;line-height:1.35}/* wraps beside Save vid
 body.replaying #combo,body.replaying #meters,body.replaying #hud .tc,body.replaying #hud .tr,body.replaying #hud .tl,body.replaying #touch,body.replaying #feed{visibility:hidden}
 #clipChip{position:absolute;left:calc(18px + var(--sal));bottom:calc(26px + var(--sab));min-height:44px;padding:0 18px;border-radius:22px;border:1px solid rgba(200,255,46,.55);background:rgba(16,18,40,.72);color:var(--lime);font:800 14px Manrope,system-ui,sans-serif;pointer-events:auto}body.touch #clipChip{bottom:calc(184px + var(--sab))}body.replaying #clipChip,body.making #clipChip{display:none}
 #rSave{display:none}body.replaying #rSave:not(.hide){display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 14px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:0;background:var(--lime);color:#14160a;font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rSave:not(.hide){bottom:max(calc(9vh + 14px),126px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rSave:not(.hide){right:auto;left:50%;transform:translateX(-50%)}}
+#rEdit{display:none}body.replaying:not(.filming) #rEdit{display:block;position:absolute;right:calc(16px + var(--sar));bottom:calc(9vh + 70px + var(--sab));min-height:48px;padding:0 20px;border-radius:24px;border:1px solid rgba(200,255,46,.6);background:rgba(16,18,40,.75);color:var(--lime);font:800 15px Manrope,system-ui,sans-serif;pointer-events:auto;z-index:3}body.replaying:not(.touch) #rEdit{bottom:max(calc(9vh + 70px),182px)}@media (orientation:landscape) and (max-height:500px){body.touch.replaying #rEdit{right:auto;left:calc(50% + 74px);bottom:calc(9vh + 14px + var(--sab))}}
 body.filming #rSave{background:rgba(16,18,40,.75)!important;color:#fff!important}body.filming #rSave::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff3b3b;margin-right:8px}
 #clipV{display:block;margin:0 auto;max-width:100%;max-height:min(62vh,calc(100vh - 230px));border-radius:12px;background:#000}
 body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
@@ -741,6 +741,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div id="rBars" aria-hidden="true"><i></i><i></i></div>
   <button id="clipChip" type="button" class="hide">Replay that</button>
   <button id="rSave" type="button" class="hide">Save video</button>
+  <button id="rEdit" type="button" title="Cut it into shots, each with its own camera">Edit</button>
   <div id="rTag" role="status" aria-live="polite"><b>REPLAY</b> <span id="rRate"></span><div class="rProg"><i id="rProg"></i></div><small id="rHint" data-say="replay"></small></div>
   <div class="tl glass"><div class="mode" id="hMode">Free skate</div><h2 id="hSpot">—</h2><div id="hNotes"></div></div>
   <div class="tc glass" id="hCenter"><div class="num" id="timer">0:00.00</div><b id="otPop" aria-hidden="true"></b><span id="hMini" aria-hidden="true"></span><div class="prog"><i id="prog"></i></div><ul class="goals hide" id="dgoals"></ul><div id="skBar" role="status" aria-live="polite"></div></div>

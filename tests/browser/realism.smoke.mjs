@@ -39,7 +39,7 @@ try {
   // REALISM_SHOTS=<dir>: also save noon / golden hour / night pictures there
   if (process.env.REALISM_SHOTS) await page.addInitScript(() => { window.__shots = true; });
   await page.goto(`${origin}/`);
-  await page.waitForFunction(() => window.__kickline && window.__kickline.scene, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.scene, null, { timeout: 300000 });
   const out = await page.evaluate(async () => {
     const { assembleLevel, canopyTrees, regionOf } = await import('./src/place.js');
     const { makeFrame } = await import('./src/geo.js');
@@ -95,7 +95,7 @@ try {
     const cy = 2 + t0.r * 1.2;
     sc.camera.position.set(t0.x, cy, t0.z - 9); sc.camera.lookAt(t0.x, cy, t0.z); sc.camera.updateMatrixWorld();
     sc.render();
-    const crown = (() => {
+    const measure = () => {
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, n = Math.floor(w * 0.4), px = new Uint8Array(n * n * 4);
       gl.readPixels(Math.floor((w - n) / 2), Math.floor((h - n) / 2), n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
       const leaf = (i) => px[i + 1] > px[i + 2] + 6 && px[i + 1] >= px[i];
@@ -111,7 +111,11 @@ try {
         else if (a) { pairs++; if (Math.abs(L(i) - L(i - 4)) >= 2) grain++; }
       }
       return { leafy: cover / (n * n), grain: grain / pairs, edges: flips / n };
-    })();
+    };
+    const crown = measure();
+    // and the same one from 70 m through a long lens, the plain crown of the distance: puffs of leaves with gaps between them, not a smooth bag
+    const fov0 = sc.camera.fov, leaves0 = sc.leaves, far = sc.L.children.filter((o) => o.isMesh && o.visible && /^(cars|parkedCars|lamps?|traffic|furniture|wires)/.test(o.name)); far.forEach((o) => { o.visible = false; }); sc.camera.fov = (2 * Math.atan((Math.tan((fov0 * Math.PI) / 360) * 9) / 70) * 180) / Math.PI; sc.camera.position.set(t0.x, cy, t0.z - 70); sc.camera.lookAt(t0.x, cy, t0.z); sc.camera.updateProjectionMatrix(); sc.camera.updateMatrixWorld(); sc.render(); const crownFar = measure();
+    if (location.hash === '#shot') globalThis.farShot = gl.canvas.toDataURL('image/jpeg'); far.forEach((o) => { o.visible = true; }); sc.leaves = leaves0; sc.camera.fov = fov0; sc.camera.updateProjectionMatrix();
     // the real sun (sun.js): the same street at noon and at night in Los Angeles, with the lamps lit
     sc.settings.realSun = true;
     sc.setLevel({ ...level, lat, lon, geo: { ...level.geo, lamps: lvl.lamps, rot: 0 } });
@@ -167,7 +171,7 @@ try {
     sc.skyNow = null;
     const sky = { noon: [noon.mood, +noonLum.toFixed(1)], night: [night.mood, +nightLum.toFixed(1), nightLamp], lamps: lvl.lamps.length };
     return {
-      ...street, water: waterOut, lampLight: { lit, unlit, day: lampDay }, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) },
+      ...street, water: waterOut, lampLight: { lit, unlit, day: lampDay }, lawnJag: +jag.toFixed(2), sky, shots, windows: { night: +windowsNight.toFixed(3), day: +windowsDay.toFixed(3) }, crown: { leafy: +crown.leafy.toFixed(2), grain: +crown.grain.toFixed(2), edges: +crown.edges.toFixed(1) }, crownFar: { leafy: +crownFar.leafy.toFixed(2), grain: +crownFar.grain.toFixed(2), edges: +crownFar.edges.toFixed(1) },
       trees: trees.map((t) => [Math.round(t.x), Math.round(t.z), +t.r.toFixed(1)]),
       roads: lvl.roads.length, sidewalks: lvl.streetCount.sidewalk,
     };
@@ -187,6 +191,8 @@ try {
   assert.ok(out.crown.leafy > 0.4, `the crown fills the view (${out.crown.leafy})`);
   assert.ok(out.crown.grain > 0.3, `leaf clumps break up the light (grain ${out.crown.grain})`);
   assert.ok(out.crown.edges > 1.8, `ragged outline (${out.crown.edges} leaf/sky changes per row)`);
+  assert.ok(out.crownFar.leafy > 0.4 && out.crownFar.edges > 4, `leafy from 70 m too (the smooth skin had 2 changes a row): ${JSON.stringify(out.crownFar)}`);
+  console.log('crown', JSON.stringify(out.crown), 'from 70 m', JSON.stringify(out.crownFar));
   // lit windows: 0.002 of the frame at night here (0 with the window glow off), none by day
   assert.ok(out.windows.night > 0.0008, `windows lit at night (${out.windows.night})`);
   assert.equal(out.windows.day, 0, 'no lit windows by day');

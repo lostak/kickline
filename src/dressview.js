@@ -414,7 +414,9 @@ export function dressTiles(items, ground = () => 0, part = 0, of = 1, lying = gr
 
 // (plain meshes in place: cells.js leaves out the squares too far away to make out, their shadows stay in the cache)
 // What lies flat on the ground is a mesh of its own that throws no shadow: it would throw it on itself, in stripes.
-const LIES = new Set(['court', 'chips']), FLAT = new Set([...LIES, 'path']);
+/** More things to draw, from a file that is fetched only where they stand (beachview.js) */
+export const alsoDraw = (more) => Object.assign(DRAW, more);
+const LIES = new Set(['court', 'chips']), FLAT = new Set([...LIES, 'path', 'towel']);
 export function dressMeshes(items, ground, mat, part, of, bushes = null, lying = ground) {
   const lies = items.filter((q) => LIES.has(q.t)), make = (list, throws) => dressTiles(list, ground, part, of, lying).map(({ T }) => {
     if (bushes) bushes.push(...T.bushes);

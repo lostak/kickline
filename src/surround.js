@@ -256,3 +256,15 @@ export function roadsFromTiles(tiles, frame, R) {
     return tags;
   }).map((w) => ({ type: 'way', id: id++, tags: w.pick, geometry: w.geometry }));
 }
+// The beaches of the map within R metres: [[{ x, z }]], outlines only (a tile's edge cuts them: beach.js asks for each place once)
+export function beachesFromTiles(tiles, frame, R) {
+  const out = []; for (const t of tiles || []) {
+    const L = t.layers && t.layers.landcover; if (!L) continue; const E = L.extent; for (const f of L.features) {
+      if (f.type !== 3 || f.props.class !== 'sand' || f.props.subclass !== 'beach') continue; let sign = 0;
+      for (const r of f.rings) {
+        const a = ringArea(r); if (!sign) sign = Math.sign(a) || 1; if (Math.sign(a) !== sign || r.length < 4) continue; const pts = r.map(([x, y]) => frame.toLocal(pxToLat((t.y + y / E) * 256, t.z), pxToLon((t.x + x / E) * 256, t.z)));
+        const X = pts.map((p) => p.x), Z = pts.map((p) => p.z); if (Math.min(...X) < R && Math.max(...X) > -R && Math.min(...Z) < R && Math.max(...Z) > -R) out.push(pts);
+      }
+    }
+  } return out;
+}

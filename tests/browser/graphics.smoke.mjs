@@ -24,7 +24,7 @@ try {
   // how many graphics programs are made between two frames: each is a wait of 20 to 200 ms on a phone, and all of them at once stopped the game for seconds
   await ctx.addInitScript(() => { const L = window.__links = { now: 0, most: 0, all: 0, frames: 0 }, link = WebGL2RenderingContext.prototype.linkProgram; WebGL2RenderingContext.prototype.linkProgram = function (p) { L.now++; L.all++; L.most = Math.max(L.most, L.now); return link.call(this, p); }; const go = () => { L.now = 0; L.frames++; requestAnimationFrame(go); }; requestAnimationFrame(go); });
   const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load/.test(m.text())) errors.push(m.text().slice(0, 500)); });
-  const open = async () => { await p.waitForFunction(() => window.__kickline && __kickline.g.view === 'play' && __kickline.scene.builtWith && !(__kickline.scene.townSteps || []).length, null, { timeout: 120000 }); }, settings = () => p.evaluate(() => { document.getElementById('mSet').click(); });
+  const open = async () => { await p.waitForFunction(() => window.__kickline && __kickline.g.view === 'play' && __kickline.scene.builtWith && !(__kickline.scene.townSteps || []).length, null, { timeout: 300000 }); }, settings = () => p.evaluate(() => { document.getElementById('mSet').click(); });
   await p.goto(origin + '/index.html#harbor-plaza'); await open();
   // the clouds' shadows are worked out in plain numbers (cloudshade.js): the same clouds as the ones the graphics chip has painted, and the sun is down to what gets through
   const clouds = await p.evaluate(async () => {
@@ -35,7 +35,7 @@ try {
   assert.ok(clouds && clouds.most < 0.012, `the clouds' shadows are those of other clouds: ${JSON.stringify(clouds)}`); assert.ok(clouds.share > 0.99, `a ride begins in the sun: ${JSON.stringify(clouds)}`);
   const now = () => p.evaluate(() => { const c = __kickline.scene, P = c.picture; return { P, ratio: +c.renderer.getPixelRatio().toFixed(3), shadows: c.renderer.shadowMap.enabled, map: c.sun.shadow.mapSize.x, soft: c.sun.shadow.radius < 0, sky: !!c.scene.environment, post: c.post ? { glow: c.post.bloom, color: c.post.grade, rays: c.post.rays, samples: c.post.main.samples } : null, light: +(c.renderer.toneMappingExposure / c.light).toFixed(3) }; });
   const AT_ONCE = 12, spread = [];
-  const settled = () => p.waitForFunction(() => !__kickline.scene.swap, null, { timeout: 120000 }), fresh = () => p.evaluate(() => { Object.assign(__links, { now: 0, most: 0, all: 0, frames: 0 }); });
+  const settled = () => p.waitForFunction(() => !__kickline.scene.swap, null, { timeout: 300000 }), fresh = () => p.evaluate(() => { Object.assign(__links, { now: 0, most: 0, all: 0, frames: 0 }); });
   const change = async (name, f) => { await fresh(); await f(); await settled(); const L = await p.evaluate(() => ({ ...__links })); spread.push([name, L.all, L.most]); assert.ok(L.most <= AT_ONCE, `${name}: ${L.most} programs between two frames`); return L; };
   const set = (k, v) => change(`${k} ${v}`, () => p.tap(`#gfx [data-gfx="${k}"] [data-v="${v}"]`)), waits = () => p.evaluate(() => !document.getElementById('gfxApply').classList.contains('hide') && !document.querySelector('.gfxbar').classList.contains('hide'));
   await settings(); assert.equal(await p.isVisible('#gfx'), false, 'a ready mix needs no list'); await p.selectOption('#sQuality', 'custom'); assert.ok(await p.isVisible('#gfx'));

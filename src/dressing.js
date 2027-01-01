@@ -54,6 +54,14 @@ export const KIT = {
   swings: { w: 3.7, d: 1.9, h: 2.2, parts: [[-1.85, -1.73, -0.9, 0.9, 2.2], [1.73, 1.85, -0.9, 0.9, 2.2]] },
   slide: { w: 1.3, d: 4, h: 2.3, parts: [[-0.6, 0.6, -2, -0.8, 2.3]], chute: { x: 0.3, z0: -0.8, z1: 1.8, h0: 1.15, h1: 0.24 } },
   hoop: { w: 0.24, d: 0.24, h: 3.6 },
+  // on the sand (beach.js)
+  parasol: { w: 2.2, d: 2.2, h: 2.2, flat: true, sand: true },
+  towel: { w: 0.92, d: 1.85, h: 0.02, flat: true, sand: true },
+  beachchair: { w: 0.6, d: 0.7, h: 0.84, flat: true, sand: true },
+  coolbox: { w: 0.52, d: 0.34, h: 0.36, flat: true, sand: true },
+  surfboard: { w: 0.52, d: 0.1, h: 1.9, flat: true, sand: true },
+  sandcastle: { w: 0.9, d: 0.9, h: 0.4, flat: true, sand: true },
+  guardtower: { w: 2.6, d: 2.6, h: 4.3, parts: [[-1.3, 1.3, -1.3, 1.3, 1.5]], sand: true },
   // on the courts and fields of the real map (pitches.js)
   tennisnet: { w: 12.8, d: 0.12, h: 1, yard: true },
   chainlink: { w: 3, d: 0.08, h: 3, yard: true },      // (its wire: render.js layCourts)

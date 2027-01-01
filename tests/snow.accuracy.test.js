@@ -18,7 +18,7 @@ test('how white the ground is by how deep it lies: a dusting shows, a hand\'s wi
 
 test('what the weather should be with snow in it; without any it is exactly what it was', () => {
   assert.deepEqual(wanted({ live: { code: 0, cloud: 0, depth: 0 } }), { rain: 0, grey: 0 }); assert.deepEqual(wanted({ how: 'clear', live: { code: 75, cloud: 100, depth: 1 } }), { rain: 0, grey: 0 });
-  assert.deepEqual(wanted({ live: { code: 0, cloud: 0, depth: 0.2 } }), { rain: 0, grey: 0, snow: 0, lie: 1 }, 'sun on old snow'); const w = wanted({ live: { code: 73, cloud: 100, depth: 0 } }); assert.equal(w.snow, 0.7); assert.equal(w.lie, SNOW.first); assert.equal(w.rain, 0);
+  assert.deepEqual(wanted({ live: { code: 0, cloud: 0, depth: 0.2 } }), { rain: 0, grey: 0, snow: 0, lie: 1 }, 'sun on old snow'); const w = wanted({ live: { code: 73, cloud: 100, depth: 0, temp: -4.5 } }); assert.equal(w.snow, 0.7); assert.equal(w.lie, SNOW.first); assert.equal(w.rain, 0);
   const a = wanted({ how: 'snow' }); assert.ok(a.snow > 0.3 && a.lie === 1 && a.rain === 0 && a.grey > 0.5); assert.deepEqual(wanted({ how: 'snow', city: true }), a, 'the app has it too'); for (let t = 0; t < RAIN.first + RAIN.every; t += 7) assert.ok(!wanted({ city: true, at: t }).snow, 'the city\'s own showers are rain');
 });
 
@@ -30,8 +30,8 @@ test('it comes, piles up while it falls, and melts slowly; a place that has some
 });
 
 test('the weather service is asked for the depth, and once more without it if it will not have that', async () => {
-  const asked = []; const q = await fetchWeather(59.91, 10.75, { get: async (u) => { asked.push(u); return { ok: true, json: async () => ({ current: { weather_code: 73, cloud_cover: 100, snow_depth: 0.12 } }) }; } }); assert.deepEqual(q, { code: 73, cloud: 100, depth: 0.12 }); assert.equal(asked.length, 1);
-  const old = await fetchWeather(1, 2, { get: async (u) => (/snow_depth/.test(u) ? { ok: false } : { ok: true, json: async () => ({ current: { weather_code: 3, cloud_cover: 80 } }) }) }); assert.deepEqual(old, { code: 3, cloud: 80, depth: 0 });
+  const asked = []; const q = await fetchWeather(59.91, 10.75, { get: async (u) => { asked.push(u); return { ok: true, json: async () => ({ current: { weather_code: 73, cloud_cover: 100, snow_depth: 0.12, temperature_2m: -4.5 } }) }; } }); assert.deepEqual(q, { code: 73, cloud: 100, depth: 0.12, temp: -4.5 }); assert.equal(asked.length, 1);
+  const old = await fetchWeather(1, 2, { get: async (u) => (/snow_depth/.test(u) ? { ok: false } : { ok: true, json: async () => ({ current: { weather_code: 3, cloud_cover: 80 } }) }) }); assert.deepEqual(old, { code: 3, cloud: 80, depth: 0, temp: null });
 });
 
 test('it lies on what faces the sky and on nothing else; the park is swept, a lawn is not', () => {

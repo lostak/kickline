@@ -45,7 +45,6 @@ import { SparkPool } from './sparks.js';
 import { Marks, markMesh } from './marks.js';
 import { underDecks, underColor } from './underdeck.js';
 import { skatedSteps, skatedMesh, spotRails } from './skated.js';
-import { PAINT, paintPark, paintGeometry, paintSheet } from './parkpaint.js';
 import { Weather, WET, puddleAt, rainMesh } from './rain.js';
 import { SNOW, SNOWY, keepsSnow, snowMesh } from './snow.js';
 import { Rainbow, bowOf } from './rainbow.js';
@@ -838,6 +837,18 @@ const BARK_GLSL = `bool kBirch = diffuseColor.r < diffuseColor.g * ${BARK.birch}
 // A palm's crown, and the plainer one for those further off (inview.js)
 export const PALM_POINTS = 24;
 export function palmCrown() { const g = palmGeometry(); g.userData.far = palmGeometry(true); g.userData.points = PALM_POINTS; return g; }
+// The puffs of a crown: how far apart they are (to the unit of vLeaf); kPuffAt: which way out from the middle of the nearest one this is, and how far
+export const PUFFS = 0.95;
+const PUFF_GLSL = `
+vec4 kPuffAt(vec3 p) {
+  vec3 i0 = floor(p - 0.5), best = vec3(0.0); float d = 9.0;
+  for (int i = 0; i < 8; i++) {
+    vec3 c = i0 + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2)), h = fract(c * vec3(0.1031, 0.1030, 0.0973)); h += dot(h, h.yxz + 33.33); h = fract((h.xxy + h.yxx) * h.zyx);
+    vec3 r = p - c - 0.5 - (h - 0.5) * 0.62; float e = dot(r, r); if (e < d) { d = e; best = r; }
+  }
+  return vec4(best, sqrt(d));
+}
+`;
 export function foliageMaterial({ near = false, kind = 'broad', color = 0xffffff, side = near ? THREE.DoubleSide : THREE.FrontSide } = {}) {
   // (leaves don't shine: plain matt light, a third of the work of the full one on the most layered thing there is)
   const mat = new THREE.MeshLambertMaterial({ color, side });
@@ -878,11 +889,11 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
         #endif
         vRim = dot(normalize(normalMatrix * kSkin), normalize(-mvPosition.xyz));`);
     sh.fragmentShader = `varying vec3 vFol;\nvarying vec3 vLeaf;\nvarying vec3 vCrown;\nvarying float vRim;\n${near ? 'uniform sampler2D uLeaves;\nvarying float vGrow;\n' : ''}` + plainShadows(sh.fragmentShader)
-      .replace('#include <common>', '#include <common>\nuniform float uSkyK; uniform vec2 uNear;\n' + NOISE3 + SKIN_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uSkyK; uniform vec2 uNear;\n' + NOISE3 + SKIN_GLSL + PUFF_GLSL)
       .replace('#include <lights_fragment_begin>', FOLIAGE_LIGHTS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // detail by distance: past ~110 m the fine leaves are smaller than a pixel, so their noise is skipped
-        float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5);
+        float kDist = length(vViewPosition), kFine = 1.0 - smoothstep(80.0, 110.0, kDist); vec3 kClump = vec3(0.5), kPuffN = vec3(0.0);
         ${near ? `vec4 kT = texture2D(uLeaves, vFol.xy);
         if (vFol.z > 0.5) {       // (none right in front of the camera, and a spray seen on its edge is let go, or it stands there as a green line)
           vec3 kFace = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (kDist < 1.3 || kT.a < 1.02 - 0.52 * smoothstep(0.04, 0.2, abs(dot(kFace, vViewPosition)) / max(length(kFace) * kDist, 1e-12))) discard;
@@ -896,18 +907,21 @@ if (aFol.z < -0.5) vLeaf = ${near ? 'vec3(aFol.x * length(instanceMatrix[0].xyz)
           kC = mix(kC, kC * vec3(1.45, 1.2, 0.6), kT.g * 0.7);
           diffuseColor.rgb = mix(kC, vec3(0.075, 0.05, 0.032), kT.b);
         }` : ''} else {
-        float kLeaf = kN3(vLeaf); kClump.xz = vec2(kLeaf);
-        if (kFine > 0.0) { kClump.y = kN3(vLeaf * 2.9 + 13.0); kLeaf = mix(kLeaf, kLeaf * 0.55 + kClump.y * 0.45, kFine); }
+        // a crown is puffs of leaves the size of an arm's reach, each round and lit from its own side, with the dark between them
+        float kLeaf = 0.5, kFar = 1.0 - smoothstep(170.0, 330.0, kDist); if (kFine > 0.0) { kClump.y = kN3(vLeaf * 4.3 + 13.0); kLeaf = mix(0.5, kClump.y, kFine); } kClump.x = kLeaf;
         float kNear = 1.0 - smoothstep(35.0, 70.0, kDist);      // single leaf clusters
-        if (kNear > 0.0) { vec2 kOne = kSkinAt(vCrown, vLeaf, kLeaf); kClump.z = mix(kLeaf, kOne.x, kNear); kClump.x = mix(kClump.x, kOne.y, kNear); kLeaf = mix(kLeaf, kLeaf * 0.5 + kOne.x * 0.5, kNear); }
-        // the outline is leaves too: toward the rim, where you look along the crown, there are gaps between them
-        if (vRim < 0.55 && kFine > 0.0 && vRim < kFine * ${near ? 'min(1.0, 2.0 - 2.0 * vGrow) * ' : ''}0.6 * (0.92 - mix(kClump.y, kClump.z, 0.55))) discard;
+        if (kNear > 0.0) { vec2 kOne = kSkinAt(vCrown, vLeaf, kLeaf); kClump.z = mix(kLeaf, kOne.x, kNear); kClump.x = mix(kClump.x, kOne.y, kNear); kLeaf = mix(kLeaf, kLeaf * 0.45 + kOne.x * 0.55, kNear); }
+        vec4 kP = vec4(0.0, 0.0, 0.0, 0.6); if (kFar > 0.0) kP = kPuffAt(vLeaf * ${PUFFS.toFixed(2)} + 0.9 * (kLeaf - 0.5) * vec3(0.7, 0.5, -0.7)); float kDeep = smoothstep(0.25, 0.95, kP.w + 0.5 * (0.5 - kLeaf)) * kFar; kPuffN = kP.xyz * kFar * (1.0 - 0.5 * kDeep);
+        // the outline is puffs too, and leaves: toward the rim, where you look along the crown, you see through between them
+        float kThin = (0.1 + 0.55 * kDeep * kDeep + 0.34 * (1.0 - kLeaf) * kFine) * kFar${near ? ' * min(1.0, 2.0 - 2.0 * vGrow)' : ''}; if (vRim < kThin) discard;
+        kLeaf = clamp(kLeaf * 0.7 + 0.5 * (0.72 - kDeep), 0.0, 1.0);
         float kGap = smoothstep(0.26, 0.68, kLeaf);
         diffuseColor.rgb *= (0.4 + 0.96 * kGap) * (0.66 + 0.42 * smoothstep(-0.8, 0.8, vCrown.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 0.8), smoothstep(0.7, 0.95, kLeaf) * 0.5);${near ? '\n        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.3, 1.0, vGrow);' : ''} }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // each clump of leaves faces its own way, so light breaks up over the crown
-        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.7 * kFine * (kClump - 0.5));
+        ${near ? 'if (vFol.z > 0.5) normal = normalize(vNormal); else ' : ''}if (kFine > 0.0 && vFol.z > -0.5) normal = normalize(normal + 0.5 * kFine * (kClump - 0.5));
+        if (vFol.z == 0.0) normal = normalize(normal + 1.1 * (viewMatrix * vec4(kPuffN, 0.0)).xyz);
         if (vFol.z < -0.5 && kRidge > 0.0) {      // the furrows are deep (not right before your eyes: the noise comes in steps there)
           vec3 kX = dFdx(-vViewPosition), kY = dFdy(-vViewPosition), kR1 = cross(kY, normal), kR2 = cross(normal, kX); float kDet = dot(kX, kR1);
           normal = normalize(max(abs(kDet), 1e-12) * normal - ${(near ? BARK.deep / 2 : BARK.deep).toFixed(4)} * kRidge * smoothstep(0.4, 1.4, kDist) * sign(kDet) * (dFdx(kBark) * kR1 + dFdy(kBark) * kR2));
@@ -1147,9 +1161,9 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.boats = this.boatWork = null; this.boatsDue = !!(level.geo && level.geo.surround && level.geo.surround.water && Number.isFinite(level.lat)); this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
-    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
+    this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = this.beach = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
     setLightField(null); setWaterField(level.world.water && level.geo && level.geo.surround ? level.geo.surround.water : null); this.groundMesh = null;
     this.L = new THREE.Group();
@@ -1625,7 +1639,7 @@ export class Scene3D {
   }
   addSurround(S) {
     if (!this.L || !S) return;
-    if (S.water && this.world.water) { setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
+    if (S.water && this.world.water) { this.boatsDue = true; this.standFewer(); this.drownUnder(S.water.depth); setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
     const drop = (o) => { if (!o) return; this.L.remove(o); o.traverse((p) => p.geometry.dispose()); o.material.dispose(); };
     drop(this.skyline); this.skyline = null;
     if ((S.imagery || this.land) && this.farRing) {
@@ -2406,6 +2420,19 @@ export class Scene3D {
     const q = this.trains, t = trainClock(), c = this.scene.fog.color, on = this.settings.traffic !== false; q.root.visible = on; if (q.gates) q.gates.tick(t, q.crossings.map((x) => (on ? gateAt(x, q.lines, t) : { flash: false, down: 0 }))); if (on) q.tick(t, Math.max(0, Math.min(1, (0.3 - c.g) / 0.24)));
   }
 
+  // the boats on the water round a real place (boats.js, boatview.js), once everything stands: first the way they take, a little a frame
+  putAfloat(ms) {
+    const geo = this.geoNow, S = geo && geo.surround, L = this.L; if (!S || !S.water) { this.boatsDue = false; return; }
+    if (!this.boatWork) { this.boatWork = true; import('./boats.js').then((M) => { if (this.L === L) this.boatWork = M.boatWork(S.water, { bridges: geo.bridges, moored: (geo.sites || []).filter((b) => b.form && /boat$/.test(b.form.form || b.form)).map((b) => b.pts), id: this.realPlace ? Math.round(Math.abs(this.realPlace.lat + this.realPlace.lon) * 1e4) : 0 }); }, () => {}); return; }      // (fetched where there is water)
+    if (this.boatWork === true) return; const now = performance.now(), end = now + Math.max(ms, Math.min(60, (now - (this.boatAt || now)) * 0.1)); this.boatAt = now; let r; do r = this.boatWork.next(); while (!r.done && performance.now() < end); if (!r.done) return; this.boatsDue = false; this.boatWork = null; if (!r.value) return;
+    Promise.all([import('./boatview.js'), import('./birdview.js'), import('./soar.js')]).then(([{ drawBoats }, { drawSoarers }, { SOAR }]) => {
+      if (this.L !== L) return; const B = drawBoats(r.value), p = B.line.lanes[0].pts.reduce((a, b) => (Math.hypot(b.x, b.z) < Math.hypot(a.x, a.z) ? b : a)), k = Math.min(1, 210 / (Math.hypot(p.x, p.z) || 1)); lampAll(B.root);
+      const gulls = drawSoarers({ ...SOAR.gulls, n: 7, x: p.x * k, z: p.z * k, wideX: 90, wideZ: 70, y: [18, 38] }, B.line.y); B.root.add(gulls.mesh); B.gulls = gulls;      // (gulls over it, where you see them from the park)
+      return this.compileLate(B.root.children).then(() => { if (this.L === L) { L.add(B.root); this.boats = B; } });
+    }).catch(() => {});
+  }
+  runBoats() { const B = this.boats, c = this.scene.fog.color; B.root.visible = this.settings.traffic !== false; if (B.root.visible) { const t = trainClock(); B.gulls.tick(t % 86400); B.tick(t, Math.max(0, Math.min(1, (0.3 - c.g) / 0.24)), this.camera); } }
+
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
   // two draw calls for every line near the park.
   buildRailways(geo) {
@@ -2475,6 +2502,11 @@ export class Scene3D {
   }
   // café tables, benches, planters, racks and boxes on the sidewalks (dressing.js)
   buildDressing(geo, part = 0, of = 1) { this.dressed = geo.dressing; this.walkY = null; const w = this.world, mat = ofParts(litTrim()), bushes = this.L.userData.bushes || (this.L.userData.bushes = []); for (const m of dressMeshes(geo.dressing || [], (x, z) => (w.base ? w.base(x, z) : 0), mat, part, of, bushes, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined)) this.L.add(m); if (this.leaves) this.leaves.stale(); }
+  // ... and what people have brought to the beach today (beach.js): made anew when they come or go
+  buildBeach(items) {
+    for (const m of this.beach || []) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); } const w = this.world; this.dressed = this.geoNow.dressing; this.walkY = null;
+    this.beach = items.length ? dressMeshes(items, (x, z) => (w.base ? w.base(x, z) : 0), ofParts(litTrim()), 0, 1, null, w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : undefined) : []; for (const m of this.beach) { m.name = 'beach'; this.L.add(m); }
+  }
   // the street spots between the parks (pocketspots.js)
   buildPockets() { const P = this.world.pockets, mat = P && P.length && withAO(spotMaterial(), this.ao); for (const p of P || []) this.L.add(spotMesh(p, mat)); }
   // what people have built here (pieces.js Yard): one mesh, made again when one comes or goes
@@ -2590,22 +2622,28 @@ export class Scene3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); this.deckLit = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 })); this.deckLit.name = 'deckLit'; this.deckLit.renderOrder = 2; this.L.add(this.deckLit);
     } : null; if (this.lampBase > 0) this.lightDecks(this.lampBase);
     // piers: round columns from the ground to the deck, a cap beam across a two-column bent
+    this.piersDrawn = []; this.pierSides = low ? 8 : 14; this.pillars = null;
     const P = (B.piers || []).filter((p) => Math.hypot(p.x, p.z) < R);
     const pierMat = concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.62, 0.6, 0.57]);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     if (P.length) {
-      const I = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).translate(0, 0.5, 0), pierMat, P.length);
+      const I = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, this.pierSides).translate(0, 0.5, 0), pierMat, P.length);
       P.forEach((p, i) => { const y0 = ground(p.x, p.z) - 0.3; m4.compose(new THREE.Vector3(p.x, y0, p.z), q.identity(), new THREE.Vector3(p.r, Math.max(0.1, p.top - y0), p.r)); I.setMatrixAt(i, m4); });
       I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
-      this.L.add(I);
+      this.L.add(I); this.piersDrawn.push({ I, of: P });
     }
     const caps = B.decks.flatMap((d) => (d.caps || []).map((c) => ({ ...c, t: DECK_T[d.kind] }))).filter((c) => Math.hypot(c.x, c.z) < R);
     if (caps.length) {
       const I = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), pierMat, caps.length);
       caps.forEach((c, i) => { q.setFromAxisAngle(up, c.yaw); m4.compose(new THREE.Vector3(c.x, c.top, c.z), q, new THREE.Vector3(c.w, 1.1, 1.7)); I.setMatrixAt(i, m4); });
       I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
-      this.L.add(I);
+      this.L.add(I); this.piersDrawn.push({ I, of: caps });
     }
+  }
+  // the piers that went once the water was known (bridges.js thinPiers)
+  standFewer() {
+    const B = this.geoNow && this.geoNow.bridges; if (!B || !B.thinned || !this.piersDrawn) return; const left = new Set([...B.piers, ...B.decks.flatMap((d) => d.caps || [])].map((p) => `${p.x},${p.z},${p.top}`)), none = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const { I, of } of this.piersDrawn) { let n = 0; of.forEach((p, i) => { if (!left.has(`${p.x},${p.z},${p.top}`)) { I.setMatrixAt(i, none); n++; } }); if (n) I.instanceMatrix.needsUpdate = true; } this.piersDrawn = null; if (this.pillars) this.hangPillars();
   }
 
   // Real roads drawn as asphalt with their lane markings, over the (blurry up close) photo.
@@ -2761,18 +2799,30 @@ export class Scene3D {
   // What years of skating have left on the park (skated.js), some moments after the first picture
   laySkated(ms = 2.5) {
     if (!this.markMesh.parent && !this.marksSoon) { this.marksSoon = true; this.compileLate([this.markMesh]).then(() => this.scene.add(this.markMesh)); return; }      // (of your own marks too: not one more shader to wait for before the first picture)
-    const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; }
+    const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; if (w) this.hangPillars(); }
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
     const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
-    this.hangPaint(paintPark(R, h, { ok, boxes: WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')) })); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
+    const sides = WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')); import('./parkpaint.js').then((M) => { if (this.world === w) this.hangPaint(M, M.paintPark(R, h, { ok, boxes: sides })); }).catch(() => {}); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
   }
 
   // Spray paint on the walls of a park (parkpaint.js): one mesh, lit as the wall is
-  hangPaint(list) {
+  hangPaint({ PAINT, paintGeometry, paintSheet }, list) {
     if (!list.length) return; const { pos, uv, idx } = paintGeometry(list), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const map = madeOnce('park paint', () => { const c = document.createElement('canvas'); c.width = PAINT.W * PAINT.cols; c.height = PAINT.H * PAINT.rows; paintSheet(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); return t; });
-    const m = new THREE.Mesh(g, keepsSnow(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), SNOW.on.swept)); m.name = 'park paint'; m.receiveShadow = true; m.renderOrder = 1; this.addLate(m);
+    this.sprayed('park paint', g, PAINT, paintSheet);
+  }
+  // ... and round the columns of the bridge over it (pillarpaint.js), on the ground that is drawn
+  hangPillars() {
+    const geo = this.geoNow, w = this.world, ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0), B = geo && geo.bridges, old = this.pillars; this.pillars = null; if (old) { this.L.remove(old); old.geometry.dispose(); } if (!B || !B.piers || !B.piers.length || !geo.poly) return;
+    import('./pillarpaint.js').then((M) => { if (this.geoNow === geo && !this.pillars) this.paintPiers(M, geo, ground); }).catch(() => {});
+  }
+  paintPiers({ PILLAR, paintPillars, pillarGeometry, wrapSheet }, geo, ground) {
+    const w = this.world, B = geo.bridges, list = paintPillars(B.piers, geo.poly, ground, { ok: (x, z) => !(w.water && w.water(x, z) > -0.3) }); if (!list.length) return;
+    const { pos, nor, uv, idx } = pillarGeometry(list, this.pierSides), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); this.pillars = this.sprayed('pillar paint', g, PILLAR, wrapSheet);
+  }
+  sprayed(name, g, S, sheet) {
+    const map = madeOnce(name, () => { const c = document.createElement('canvas'); c.width = S.W * S.cols; c.height = S.H * S.rows; sheet(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); return t; });
+    const m = new THREE.Mesh(g, keepsSnow(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), SNOW.on.swept)); m.name = name; m.receiveShadow = true; m.renderOrder = 1; this.addLate(m); return m;
   }
 
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
@@ -2790,7 +2840,11 @@ export class Scene3D {
     const w = this.world, T = underDecks(geo.bridges.decks, (x, z) => (geo.poly && pointInPoly(x, z, geo.poly)) || (w.water && w.water(x, z) > -0.3), w.size); if (!T.length) return;
     const drawn = w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : null, pos = [], col = [], y = (x, z) => (w.base ? (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base(x, z)) : 0) + 0.045;
     for (const t of T) for (const p of t) { pos.push(p.x, y(p.x, p.z), p.z); col.push(...underColor(p.x, p.z)); }
-    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.computeVertexNormals(); const m = new THREE.Mesh(G, this.laidMaterial(-1)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'under decks'; this.L.add(m);
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.computeVertexNormals(); const m = new THREE.Mesh(G, this.laidMaterial(-1)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'under decks'; this.L.add(m); this.underPaint = m;
+  }
+  // ... and none of it in a river that came after it
+  drownUnder(depth) {
+    const m = this.underPaint; this.underPaint = null; if (!m || m.parent !== this.L) return; const p = m.geometry.attributes.position, keep = []; for (let i = 0; i < p.count; i += 3) if (![0, 1, 2].some((k) => depth(p.getX(i + k), p.getZ(i + k)) > -LAP - 1)) keep.push(i, i + 1, i + 2); if (keep.length < p.count) m.geometry.setIndex(keep); m.visible = keep.length > 0;
   }
 
   // what is laid in one color: a path, a court. lift: how far before what lies under it
@@ -3412,7 +3466,7 @@ export class Scene3D {
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.snowFall && this.snowFall.visible) this.snowFall.material.uniforms.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.5).addScalar(0.14);
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
-    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.trains) this.runTrains(); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
+    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.trains) this.runTrains(); if (this.boats) this.runBoats(); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000 + this.cloudStart(u); this.sky.position.copy(this.camera.position); this.dimSun(u); }
     this.paintShade();
     if (this.side.visible) sideLight(this.rim, this.side);
@@ -3501,6 +3555,7 @@ export class Scene3D {
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }
     if (this.trainsDue && !(this.opening || (this.townSteps && this.townSteps.length))) this.putOnRails();
+    if (this.boatsDue && !(this.opening || this.trainsDue || (this.townSteps && this.townSteps.length))) this.putAfloat(Math.max(2, this.share() * 0.4));
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);
     // louvers, fans and doors on the roofs (roofgear.js), on every piece the mesh has been cut into by then
     if (this.plainGear && !(this.opening || (this.townSteps && this.townSteps.length))) {

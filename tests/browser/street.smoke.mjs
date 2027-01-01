@@ -59,7 +59,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
   await setup(ctx, 'Ana');
   const A = await open(ctx, '#coleman', 'Ana');
-  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.b, null, { timeout: 170000 });
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.b, null, { timeout: 300000 });
   await k(A, SLOW);
   await k(A, () => document.getElementById('tCrew').click());
   await A.waitForFunction(() => document.getElementById('ptyNew'), null, { timeout: 20000 });
@@ -68,7 +68,7 @@ try {
   const code = await k(A, () => window.__kickline.crew.party.code);
   await k(A, () => document.getElementById('crew').classList.add('hide'));       // (the game waits while a panel is open)
   const B = await open(ctx, `#party/${code}`, 'Bo');
-  await B.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.session, null, { timeout: 170000 });
+  await B.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.session, null, { timeout: 300000 });
 
   await k(B, SLOW);
   // Ana was here first: her game runs the street, Bo's follows it

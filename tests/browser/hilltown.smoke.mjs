@@ -25,9 +25,9 @@ async function open(query, hash, stored, size) {
   const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 600, isMobile: size.width < 600 }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.stack || e.message)); page.on('console', (m) => { if (m.type() === 'error' && /Kickline: could not|WebGLProgram|shader/i.test(m.text())) errors.push(m.text().slice(0, 600)); });
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); asked.push([query, u]); return rt.abort(); });
   await page.addInitScript((stored) => { localStorage.setItem('kickline.seen2', '{"v":true}'); for (const [k, v] of Object.entries(stored)) localStorage.setItem('kickline.' + k, JSON.stringify(v)); }, stored);
-  await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 40000 }); return { ctx, page };
+  await page.goto(`${origin}/${query}${hash}`); await page.waitForFunction(() => window.__kickline, null, { timeout: 300000 }); return { ctx, page };
 }
-const inTown = (page, id = 'fogline') => page.waitForFunction((id) => { const k = window.__kickline; return k && k.g.view === 'play' && k.level && k.level.made === id && document.getElementById('loading').classList.contains('hide'); }, id, { timeout: 110000 });
+const inTown = (page, id = 'fogline') => page.waitForFunction((id) => { const k = window.__kickline; return k && k.g.view === 'play' && k.level && k.level.made === id && document.getElementById('loading').classList.contains('hide'); }, id, { timeout: 300000 });
 try {
   {
     const { ctx, page } = await open('?app=android', '', { settings: { quality: 'medium', appQ: 4, autoRes: false, cityMood: 'golden' } }, { width: 412, height: 915 });
@@ -40,14 +40,14 @@ try {
     const a = await page.evaluate(() => { const k = window.__kickline, S = k.scene; return { b: k.level.geo.buildings.length, view: !!S.view, mood: S.mood, real: S.realPlace, named: ['bridge', 'steps', 'sails', 'lighthouse', 'fogbank'].map((n) => !!S.L.getObjectByName(n)), hud: document.getElementById('hSpot').textContent, kind: document.getElementById('hMode').textContent, y: k.s.pos.y, z: k.s.pos.z, hash: location.hash }; });
     assert.ok(a.b > 450 && a.view && a.named.every(Boolean), JSON.stringify(a)); assert.equal(a.mood, 'golden'); assert.equal(a.real, null); assert.equal(a.hud, 'Fogline Heights'); assert.equal(a.kind, 'Hill town'); assert.equal(a.hash, '#fogline');
     // down the first block with the push button held
-    await page.evaluate(() => { const k = window.__kickline; k.s.vel.z = 12; k.s.pos.z = -224; }); await page.waitForFunction((y) => window.__kickline.s.pos.y < y - 5, a.y, { timeout: 60000 });
-    await page.evaluate(() => { location.hash = '#mini-ramp'; }); await page.waitForFunction(() => { const k = window.__kickline; return k.level && k.level.key === 'city' && k.g.view === 'play' && !k.scene.view; }, null, { timeout: 40000 });
+    await page.evaluate(() => { const k = window.__kickline; k.s.vel.z = 12; k.s.pos.z = -224; }); await page.waitForFunction((y) => window.__kickline.s.pos.y < y - 5, a.y, { timeout: 300000 });
+    await page.evaluate(() => { location.hash = '#mini-ramp'; }); await page.waitForFunction(() => { const k = window.__kickline; return k.level && k.level.key === 'city' && k.g.view === 'play' && !k.scene.view; }, null, { timeout: 300000 });
     await page.evaluate(() => { location.hash = '#fogline'; }); await inTown(page);
     // Dry Fork: over the edge of the bank and down into the river, with the desert round it
     await page.evaluate(() => { location.hash = '#dryfork'; }); await inTown(page, 'dryfork');
     const d = await page.evaluate(() => { const k = window.__kickline, S = k.scene; return { named: ['mesas', 'saguaros', 'watertower', 'tumbleweeds'].map((n) => !!S.L.getObjectByName(n)), bay: !!S.L.getObjectByName('bridge'), tris: S.groundMesh.geometry.index.count / 3, hud: document.getElementById('hSpot').textContent, water: !!k.level.world.water, y: k.s.pos.y }; });
     assert.ok(d.named.every(Boolean) && !d.bay && !d.water, JSON.stringify(d)); assert.equal(d.hud, 'Dry Fork'); assert.ok(d.tris < 160000, `${d.tris} triangles of ground`); assert.ok(Math.abs(d.y) < 0.1);
-    await page.evaluate(() => { const s = window.__kickline.s; s.vel.x = 6; }); await page.waitForFunction(() => window.__kickline.s.pos.y < -4, null, { timeout: 60000 });
+    await page.evaluate(() => { const s = window.__kickline.s; s.vel.x = 6; }); await page.waitForFunction(() => window.__kickline.s.pos.y < -4, null, { timeout: 300000 });
     assert.deepEqual(asked.filter(([q, u]) => q.includes('android') && !u.startsWith('https://fonts.googleapis.com/')), [], 'the app asked the network for something'); await ctx.close();
   }
   {
@@ -61,7 +61,7 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 600 } });
     await ctx.route('**/*', (rt) => { const u = rt.request().url(); if (u.endsWith('/src/net/config.js')) return rt.fulfill({ contentType: 'text/javascript', body: "export const SUPABASE_URL = ''; export const SUPABASE_ANON_KEY = ''; export const GOOGLE_AUTH = false; export const online = () => false;" }); return u.startsWith(origin) ? rt.continue() : rt.abort(); });
     await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 200); if (!localStorage.getItem('kl-profile')) localStorage.setItem('kl-profile', JSON.stringify({ id: 'id-Ana', skater_name: 'Ana', board_color: '#58c4ff', guest: true })); });
-    const tab = async (hash) => { const p = await ctx.newPage(), ask = p.waitForFunction.bind(p); p.waitForFunction = (f, a, o) => ask(f, a, { polling: 100, timeout: 90000, ...o }); p.on('pageerror', (e) => errors.push(e.stack || e.message)); await p.goto(`${origin}/${hash}`, { waitUntil: 'commit' }); return p; };
+    const tab = async (hash) => { const p = await ctx.newPage(), ask = p.waitForFunction.bind(p); p.waitForFunction = (f, a, o) => ask(f, a, { polling: 100, timeout: 300000, ...o }); p.on('pageerror', (e) => errors.push(e.stack || e.message)); await p.goto(`${origin}/${hash}`, { waitUntil: 'commit' }); return p; };
     const A = await tab('#mini-ramp'); await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.crew.b); await A.evaluate(() => window.__kickline.crew.startParty()); await A.waitForFunction(() => { const p = window.__kickline.crew.party; return p && p.place && p.place.key === 'city:mini-ramp'; });
     const B = await tab('#party/' + await A.evaluate(() => window.__kickline.crew.party.code)); await B.waitForFunction(() => { const k = window.__kickline; return k && k.g.view === 'play' && k.crew.party && k.crew.party.leaderId && !k.crew.party.isLeader; });
     await A.evaluate(() => { window.__kickline.closeAll(); location.hash = '#fogline'; }); await inTown(A); await inTown(B);

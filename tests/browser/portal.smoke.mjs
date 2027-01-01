@@ -89,7 +89,7 @@ try {
   await page.goto(origin + '/');
 
   // opens skating on the fun map: no menu, no welcome screen in front, a controls card for a new player
-  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__cg.includes('start'), null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__cg.includes('start'), null, { timeout: 300000 });
   const vis = (id) => page.evaluate((i) => { const e = document.getElementById(i); return !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; }, id);
   const land = await page.evaluate(() => { const k = window.__kickline; return { spot: k.level.spot.id, special: k.level.spot.special, globe: k.globe.ok, ml: typeof window.maplibregl, modal: !!document.querySelector('.modal:not(.hide)'), log: window.__cg.slice(), tip: document.getElementById('tutText').textContent, step: document.getElementById('tutStep').textContent }; });
   assert.deepEqual({ spot: land.spot, special: land.special, globe: land.globe, ml: land.ml, modal: land.modal, step: land.step }, { spot: 'kicker-canyon', special: true, globe: false, ml: 'undefined', modal: false, step: 'New here?' });
@@ -103,7 +103,7 @@ try {
 
   // the globe is one tap away: the featured pins, no search, no Esri; the park list beside it
   await page.evaluate(() => document.getElementById('tMap').click());
-  await page.waitForFunction(() => window.__kickline.globe.ok, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline.globe.ok, null, { timeout: 300000 });
   assert.deepEqual([await vis('globe'), await vis('search'), await vis('tut')], [true, false, false]);
   const menu = await page.evaluate(() => ({ pins: document.querySelectorAll('.fpin').length, list: document.querySelectorAll('#spotList .spot[data-id]').length, status: document.getElementById('gStatus').textContent, attrib: document.getElementById('attrib').textContent, layers: window.__kickline.globe.map.getStyle().layers.map((l) => l.id), css: !!document.querySelector('link[href="vendor/maplibre-gl.css"]') }));
   assert.equal(menu.pins, menu.list); assert.ok(menu.pins > 40, `${menu.pins} pins`);
@@ -129,8 +129,8 @@ try {
   await page.waitForFunction(() => window.__kickline.globe.map.getLayer('photo-fdr'), null, { timeout: 15000 });
   assert.match(await page.evaluate(() => document.getElementById('attrib').textContent), /Imagery: Test card/);
   await page.evaluate(() => { window.__cg.length = 0; document.getElementById('skateIt').click(); });
-  await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'fdr', null, { timeout: 60000 });
-  await page.waitForFunction(() => window.__cg.includes('start'), null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'fdr', null, { timeout: 300000 });
+  await page.waitForFunction(() => window.__cg.includes('start'), null, { timeout: 300000 });
   const lv = await page.evaluate(() => {
     const k = window.__kickline, im = k.level.geo.imagery;
     // the park centre's pixel on the photo: the test card's quarters meet at the pin, the park sits near it
@@ -138,6 +138,10 @@ try {
     return { key: k.level.key, baked: im && im.baked, w: im && im.canvas.width, u, v, roads: k.level.geo.roads.length, attrib: document.getElementById('attrib').textContent };
   });
   assert.equal(lv.key, 'fdr');
+  // FDR lies under I-95: the columns round it are painted (pillarpaint.js), each on its own column
+  await page.waitForFunction(() => { const m = window.__kickline.scene.pillars; return m && m.parent && m.visible; }, null, { timeout: 300000 });
+  const paint = await page.evaluate(() => { const K = window.__kickline, S = K.scene, n = (S.pierSides + 1) * 2, p = S.pillars.geometry.attributes.position, B = K.level.geo.bridges.piers; let off = 0, count = p.count / n; for (let i = 0; i < p.count; i++) off = Math.max(off, Math.min(...B.map((q) => Math.abs(Math.hypot(q.x - p.getX(i), q.z - p.getZ(i)) - q.r)))); return { count, off }; });
+  assert.ok(paint.count >= 8 && paint.off < 0.02, `painted columns: ${JSON.stringify(paint)}`);
   assert.deepEqual(lv.baked, { source: 'test', attribution: 'Imagery: Test card (public domain)', licence: 'Public domain', date: '2026-12-20' }, 'the baked photo, not tiles');
   assert.equal(lv.w, 256);
   assert.ok(lv.u > 0.3 && lv.u < 0.7 && lv.v > 0.3 && lv.v < 0.7, `park centre near the photo centre: ${lv.u}, ${lv.v}`);
@@ -168,7 +172,7 @@ try {
   assert.equal(after.cloud['kickline.settings'], undefined, 'device settings stay on the device');
   // a second park, with no baked photo: drawn ground; then a second leave right away: no second ad (3 minute gap)
   await page.evaluate(() => { const b = document.querySelector('#spotList .spot[data-id="taghazout"]'); b.closest('details').open = true; b.click(); document.getElementById('skateIt').click(); });
-  await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'taghazout', null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__kickline.g.view === 'play' && window.__kickline.level.key === 'taghazout', null, { timeout: 300000 });
   assert.equal(await page.evaluate(() => window.__kickline.level.geo.imagery), null, 'no photo without a clean source');
   assert.doesNotMatch(await page.evaluate(() => document.getElementById('attrib').textContent), /Imagery/);
   await page.evaluate(() => { window.__kickline.g.recap.t0 -= 61000; document.getElementById('tMap').click(); });

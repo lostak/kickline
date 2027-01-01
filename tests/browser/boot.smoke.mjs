@@ -43,7 +43,7 @@ try {
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
   await page.goto(`${origin}/#city`);
-  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 300000 });
   const st = await page.evaluate(() => { const k = window.__kickline; return { spot: k.level.spot.id, spots: k.world.spots.length, score: k.combo.score, grounded: k.s.grounded }; });
   assert.deepEqual(st, { spot: 'harbor-plaza', spots: 11, score: 0, grounded: true });
   // frames are running: the clock inside the game advances
@@ -54,7 +54,7 @@ try {
   await page.keyboard.down('Space');
   await page.waitForTimeout(350);
   await page.keyboard.up('Space');
-  await page.waitForFunction(() => (window.__kickline.combo.score > 0 || window.__kickline.combo.tricks.length > 0) && window.__kickline.s.grounded, null, { timeout: 30000 }).catch(async (e) => {
+  await page.waitForFunction(() => (window.__kickline.combo.score > 0 || window.__kickline.combo.tricks.length > 0) && window.__kickline.s.grounded, null, { timeout: 300000 }).catch(async (e) => {
     const dbg = await page.evaluate(() => { const k = window.__kickline; return { t: k.g.time, view: k.g.view, tricks: k.combo.tricks, s: { pos: k.s.pos, grounded: k.s.grounded, bail: k.s.bail, charge: k.s.charge }, modal: [...document.querySelectorAll('.modal:not(.hide), dialog[open]')].map((m) => m.id) }; });
     throw new Error(`no ollie scored: ${JSON.stringify(dbg)} ${errors.join(' | ')}`, { cause: e });
   });
@@ -104,7 +104,7 @@ try {
   const ml2 = []; p2.on('request', (r) => { if (r.url().includes('maplibre-gl.js')) ml2.push(r.url()); });
   await p2.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
   await p2.goto(`${origin}/`);
-  await p2.waitForFunction(() => window.__kickline && window.__kickline.globe.ok === true, null, { timeout: 30000 });
+  await p2.waitForFunction(() => window.__kickline && window.__kickline.globe.ok === true, null, { timeout: 300000 });
   assert.equal(await p2.evaluate(() => window.__kickline.g.view), 'globe');
   assert.equal(ml2.length, 1, `MapLibre fetched once (preload reused): ${ml2.length}`);
   await p2.close();

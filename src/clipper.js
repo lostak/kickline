@@ -1,6 +1,7 @@
 // Records a replay while it plays (clip.js says how): the game's picture with the tricks and the place written on it,
 // and the game's own sound, into a video file. Then a card to watch it, send it or keep it.
 import { FPS, clipType, clipSize, clipBits, clipName, fitNames } from './clip.js';
+import { cropOf } from './edit.js';
 
 const FONT = '"Chakra Petch",sans-serif';
 export class Clipper {
@@ -8,8 +9,9 @@ export class Clipper {
   constructor(h) { this.h = h; this.rec = null; this.last = null; const C = globalThis.MediaRecorder, el = globalThis.HTMLCanvasElement; this.type = C && el && el.prototype.captureStream ? clipType((t) => C.isTypeSupported(t)) : null; }
   get can() { return !!this.type; }
   get on() { return !!this.rec; }
-  start() {
-    if (this.rec || !this.type) return false; const g = this.h.canvas(), sz = clipSize(g.width, g.height), cv = document.createElement('canvas'); cv.width = sz.w; cv.height = sz.h;
+  // shape: edit.js SHAPES, what of the picture it keeps
+  start(shape = 'screen') {
+    if (this.rec || !this.type) return false; const g = this.h.canvas(), cut = cropOf(g.width, g.height, shape), sz = clipSize(cut.w, cut.h), cv = document.createElement('canvas'); cv.width = sz.w; cv.height = sz.h;
     try {
       const stream = cv.captureStream(FPS), ear = this.h.sound.listen(); if (ear) for (const t of ear.stream.getAudioTracks()) stream.addTrack(t);
       const r = new MediaRecorder(stream, { mimeType: this.type, videoBitsPerSecond: clipBits(sz.w, sz.h), audioBitsPerSecond: 128000 }), me = { r, cv, x: cv.getContext('2d', { alpha: false }), parts: [], ear, keep: false, drawn: 0 };

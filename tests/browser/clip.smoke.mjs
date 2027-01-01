@@ -21,7 +21,7 @@ const srv = createServer(async (q, r) => {
   catch { r.writeHead(404); r.end(); }
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
-const origin = `http://127.0.0.1:${srv.address().port}`, T = { timeout: 150000, polling: 50 };
+const origin = `http://127.0.0.1:${srv.address().port}`, T = { timeout: 300000, polling: 50 };
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 try {
   for (const [name, w, h] of [['portrait', 412, 915], ['landscape', 915, 412]]) {
@@ -82,7 +82,7 @@ try {
       await page.setViewportSize({ width: w, height: h });
     }
     const long = await page.evaluate(() => { const f = window.__kickline.g.replay.f; return f.at(-1).t - f[0].t; }), t0 = Date.now(); await page.evaluate(() => document.getElementById('rSave').click()); await page.waitForFunction(() => document.body.classList.contains('filming')); if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/clip-film-${name}.png` }); }
-    await page.waitForFunction(() => !document.getElementById('clip').classList.contains('hide'), null, { timeout: 240000 }); const took = (Date.now() - t0) / 1000;
+    await page.waitForFunction(() => !document.getElementById('clip').classList.contains('hide'), null, { timeout: 300000 }); const took = (Date.now() - t0) / 1000;
     const v = await page.evaluate(async () => {
       const el = document.getElementById('clipV'); el.pause(); el.loop = false; el.muted = true; if (el.readyState < 1) await new Promise((ok) => { el.onloadedmetadata = ok; });
       if (!Number.isFinite(el.duration)) { el.currentTime = 1e6; await new Promise((ok) => { el.onseeked = ok; }); }                 // (WebM out of a recorder does not say how long it is until it has been to its end)

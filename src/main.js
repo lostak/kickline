@@ -22,7 +22,7 @@ import { createCity } from './citystreets.js';
 import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
 import { treeMix } from './species.js';
 import { inWater, floodWorld } from './water.js';
-import { bridgeRoads } from './bridges.js';
+import { bridgeRoads, thinPiers } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
@@ -64,10 +64,10 @@ import { Birds, birdMax, BIRDS } from './birds.js';
 import { footNet, pavement, People, bump } from './people.js';
 import { Hangout, HANG } from './hangout.js';
 import { makeBlocker } from './canopy.js';
-import { corners as footprint } from './dressing.js';
+import { corners as footprint, dressSolids } from './dressing.js';
 import { seedFor, mixAt } from './carkinds.js';
-import { solidCars, trainClock } from './trains.js';
-import { GATE, gateAt, stopsOf } from './trainlines.js';
+import { dueAt, solidCars, trainClock } from './trains.js';
+import { GATE, TRAM, gateAt, stopsOf } from './trainlines.js';
 import { HORN, RailEar } from './railsound.js';
 import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, pushOff, stillNear, softly, loudness } from './drive.js';
 import { HEIGHTS } from './hills.js';
@@ -752,10 +752,10 @@ async function skatePlace(p, mode) {
       });
     }
     // the neighbourhood arrives after you've started skating
-    if (!lv.surroundP) { level.geo.settled = true; if (lv.surround) farHills(level, lv.surround, ctrl.signal); }
+    if (!lv.surroundP) { level.geo.settled = true; if (lv.surround) { farHills(level, lv.surround, ctrl.signal); layBeach(level, lv.surround); } }
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); farHills(mine, S, ctrl.signal); } });
+      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) { floodWorld(mine.world, S.water); thinPiers(mine, S.water); } scene.addSurround(S); farHills(mine, S, ctrl.signal); layBeach(mine, S); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -1197,7 +1197,7 @@ addEventListener('keydown', (e) => {
       if (k === 'KeyV') goBack();
       if (k === 'KeyC') cycleCam();
       if (k === 'KeyP') photo();
-      if (k === 'KeyE') toggleWalk();
+      if (k === 'KeyE') { if (g.replay) editReplay(); else toggleWalk(); }
       if (k === 'KeyU') openBuild();
     } else if (k === 'Escape') closeAll();
   }
@@ -1276,12 +1276,26 @@ function readInput(dt = 0) {
   });
 })();
 
+// ---------------- the beach (beach.js) ----------------
+// Planned once the sand and the sea of a place are known; then it fills and empties with the month, the weather and the light.
+async function layBeach(mine, S) {
+  if (!S.water || !S.beaches || !S.beaches.length) return; const [B] = await Promise.all([import('./beach.js'), import('./beachview.js')]), geo = mine.geo, lite = tier(settings, 'life') === 'low'; if (level !== mine) return;
+  const plan = B.planBeach(S.beaches, { depth: S.water.depth, free: B.roomOn(makeBlocker, { ...geo, paths: S.paths }), ...(lite && { reach: BEACH_LITE.reach, most: BEACH_LITE.most }) }); if (!plan.length) return;
+  const own = geo.dressing || []; for (const f of dressSolids(plan.filter((q) => q.t === 'guardtower'), { base: mine.world.base }).features) mine.world.add(f); geo.beach = { B, plan, own, full: -1, at: 0 };
+}
+const BEACH_LITE = { reach: 130, most: 40 };
+function tendBeach(now) {
+  const b = level.geo && level.geo.beach; if (!b || now < b.at) return; b.at = now + 4000; const w = scene.weather || {};
+  const full = Math.ceil(b.B.crowd({ lat: level.lat, date: new Date(), temp: settings.weather === 'live' && sky.live ? sky.live.temp : null, rain: Math.max(w.rain || 0, w.snow || 0, w.lie || 0), dark: scene.lampBase > 0.5 }) * 4) / 4; if (full === b.full) return;
+  b.full = full; const items = b.B.beachNow(b.plan, full); level.geo.dressing = b.own.concat(items); scene.buildBeach(items);
+}
+
 // ---------------- weather (rain.js) ----------------
 // What is up there now: Settings, the real place's own weather, or a shower passing through the city.
 let sky = { level: null, at: 0, live: null, asked: 0 };
 function tickWeather(dt) {
   const L = level; if (!L) return; const how = settings.weather, real = !!L.geo && Number.isFinite(L.lat) && Number.isFinite(L.lon) && NET.weather !== false, now = performance.now();
-  const fresh = sky.level !== L; if (fresh) sky = { level: L, at: 0, live: null, asked: -1e9 }; sky.at += dt;
+  tendBeach(now); const fresh = sky.level !== L; if (fresh) sky = { level: L, at: 0, live: null, asked: -1e9 }; sky.at += dt;
   if (how === 'live' && real && now - sky.asked > RAIN.ask && !document.hidden) {
     sky.asked = now; const me = sky; fetchWeather(L.lat, L.lon).then((w) => { if (!w) return; me.live = w; if (sky === me && g.view === 'play' && !/Open-Meteo/.test($('attrib').textContent)) $('attrib').insertAdjacentHTML('beforeend', ' · Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>'); });
   }
@@ -1311,7 +1325,7 @@ function driveCars(dt, inp) {
   if (!want) return;
   if (!cars) {
     if (g.sessionT < 1.2) return;
-    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), signals: T.signals, signs: T.marks ? T.signs.concat(T.marks.map((q) => ({ x: q.x, z: q.z, fx: q.dx, fz: q.dz }))) : T.signs });
+    const T = geo.traffic || {}, net = roadNet(geo.bridges ? geo.roads.concat(bridgeRoads(geo.bridges.decks, geo.roads)) : geo.roads, { R: L.world.size - 8, left: drivesLeft(L.lat, L.lon), trams: ((geo.trains && geo.trains.lines) || []).filter((l) => l.kind === 'tram'), signals: T.signals, signs: T.marks ? T.signs.concat(T.marks.map((q) => ({ x: q.x, z: q.z, fx: q.dx, fz: q.dz }))) : T.signs });
     cars = new Traffic(net, { count: CARS[tier(settings, 'life')] || CARS.medium, bikes: BIKES[tier(settings, 'life')] || BIKES.medium, seed: seedFor(L.town ? 'cab' : mixAt(L.lat, L.lon), Math.random(), L.town ? '' : climateOf(L.lat, L.lon)), focus: s.pos, stops: (geo.dressing || []).filter((q) => q.t === 'busstop' && !(story && story.on && storyMod.atBay(q))) }); cars.level = L;
     scene.setTraffic(CARS.high + 1);                 // (one more than drive about: the story's bus)
     return;                                          // (people a frame or two later: never both in one frame)
@@ -1344,7 +1358,14 @@ let ear = null;
 const trainsHere = () => { const geo = level && (level.geo || level.town), T = geo && geo.trains; return T && settings.traffic !== false ? T : null; };
 function gatesShut() {      // (who stops for it, and the tracks nobody walks onto)
   const T = trainsHere(), stops = [], tracks = []; if (T && T.crossings.length) { const t = trainClock(); T.crossings.forEach((c, i) => { const g = gateAt(c, T.lines, t); if (!g.flash || g.in > GATE.stop) return; stops.push(...T.gates[i].flatMap(stopsOf)); for (const q of c.tracks) tracks.push({ x: c.x + c.dx * q.off, z: c.z + c.dz * q.off, nx: c.dx, nz: c.dz }); }); }
+  // (where a street crosses a tram's track nothing comes down: they look, and wait for it)
+  if (T && T.trams && T.trams.length) { const t = trainClock(); for (const c of T.trams) { const d = c.tracks.map((q) => dueAt(T.lines[q.line], t, q.s)).filter((q) => q.gone > 0), soon = Math.min(Infinity, ...d.map((q) => q.in)); if (soon < TRAM.stop) stops.push(...c.gates.flatMap(stopsOf)); if (soon < TRAM.foot) for (const q of c.tracks) tracks.push({ x: c.x + c.dx * q.off, z: c.z + c.dz * q.off, nx: c.dx, nz: c.dz }); } }
   return { stops, tracks };
+}
+let boatsHeard = null;      // (until when)
+function boatTick() {
+  const B = scene.boats, t = trainClock(), was = boatsHeard; boatsHeard = B && settings.traffic !== false && g.view === 'play' ? t : null; if (boatsHeard === null || was === null) return;
+  const h = B.horn(was, t); if (h) sound.ship(h.hz, Math.max(0, 1 - Math.hypot(h.x - s.pos.x, h.z - s.pos.z) / 700));
 }
 function trainTick() {
   const T = trainsHere(); if (!T) { if (ear) { ear = null; sound.train({ roll: 0, knocks: [], bell: 0, horn: 0 }); } return; }
@@ -1386,7 +1407,7 @@ function runInto(h) {
   if (s.walk) return;
   const rel = Math.hypot(s.vel.x - c.dx * c.v, s.vel.z - c.dz * c.v), side = nose ? 0 : sx * 2.2;
   if (rel < 1.6 || softly(off, h)) { s.vel.x = c.dx * c.v * 0.8; s.vel.z = c.dz * c.v * 0.8; return; }      // a nudge, not a crash
-  const what = c.train ? 'train' : c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
+  const what = c.tram ? 'tram' : c.train ? 'train' : c.bike ? 'bike' : c.moped ? 'scooter' : c.bus ? 'bus' : 'car'; handle(knock(s, c.v > 2 ? `Hit by a ${what}` : `Ran into a ${what}`, { x: c.dx * c.v * 0.7 - c.dz * side, z: c.dz * c.v * 0.7 + c.dx * side }));
 }
 // where people wait for a bus, and what stands in the way there
 function waiting(geo) {
@@ -1563,6 +1584,7 @@ function wade() {
   return true;
 }
 function cycleCam() {
+  if (g.replay && g.replay.camera) return;
   if (g.replay) { film.mode = (film.mode + 1) % 2; film.reset(); return toast(['Filmer', 'Orbit'][film.mode] + ' shot'); }
   g.camMode = (g.camMode + 1) % CAMS.length; toast(CAMS[g.camMode] + ' camera');
 }
@@ -1578,30 +1600,31 @@ function startReplay() {
 function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
+  if (studio) studio.close();
   g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
 }
 function replayFrame(dt) {
   const r = g.replay, { frame, dt: rdt } = r.advance(dt), cam = scene.camera, world = level.world;
-  const c = film.update(world, frame, dt);
+  const cut = r.camera ? r.camera(world) : null, c = cut || film.update(world, frame, dt);
   cam.position.set(c.pos.x, c.pos.y, c.pos.z);
-  if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+  if (cut) { if (Math.abs(cam.fov - c.fov) > 0.02) { cam.fov = c.fov; cam.updateProjectionMatrix(); } studio.draw(); } else if (Math.abs(cam.fov - c.fov) > 0.1) { cam.fov += (c.fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
   cam.lookAt(c.look.x, c.look.y, c.look.z);
   scene.skater.root.visible = true;
   scene.setHeading && scene.setHeading(0);
   scene.followShadow(frame.pos);
   // the cars and the people, and what the signals showed, as they were then
   const st = street.at(r.t); if (st) { scene.drawTraffic(st.cars, dt); scene.drawPeople(st.folk, st.balls); scene.ago = Date.now() - st.now; sound.cars(loudness(st.cars, frame.pos)); }
-  const hv = Math.hypot(frame.vel.x, frame.vel.z);
+  const hv = r.held ? 0 : Math.hypot(frame.vel.x, frame.vel.z);
   sound.roll((frame.grounded && !frame.grind && !(frame.bail > 0)) || frame.wallride ? hv * r.rate : 0);
-  sound.wind(!frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
+  sound.wind(!r.held && !frame.grounded && !frame.grind ? Math.hypot(frame.vel.x, frame.vel.y, frame.vel.z) * r.rate : 0);
   sound.tick();
-  if (replayWas && replayWas !== frame) for (const [k, ...a] of clipSounds(replayWas, frame)) sound[k](...a); replayWas = frame;
+  if (r.held) { if (replayWas) { sound.grind(false); sound.scrape(false); } replayWas = null; } else if (replayWas && replayWas !== frame) for (const [k, ...a] of clipSounds(replayWas, frame)) sound[k](...a); if (!r.held) replayWas = frame;
   $('rRate').textContent = r.rate < 0.75 ? 'SLOW-MO' : '';
   $('rProg').style.width = (r.progress * 100).toFixed(1) + '%';
   const out = { frame, dt: rdt };
-  if (r.done) stopReplay(true);
+  if (r.done) { if (cut) filmed(); else stopReplay(true); }
   return out;
 }
 // A line worth seeing again (as good as your best here since you came, or nearly) offers its replay for a few seconds
@@ -1624,10 +1647,24 @@ async function videoReady() {
 }
 // from the top, filmed: at its end the card opens. Pressed again it stops there and keeps what it has.
 $('rSave').onclick = () => {
-  if (!g.replay || !clipper) return; if (clipper.on) return stopReplay(true);
+  if (!g.replay || !clipper) return; if (clipper.on) return studio && studio.on ? filmed() : stopReplay(true);
   g.replay = new Playback(g.replay.f); film.reset(); replayWas = null; if (clipper.start()) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); }
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden && clipper && clipper.on) stopReplay(); });
+// ---- the same replay cut into shots by you (edit.js, studio.js, fetched then)
+let studio = null, studioAt = null;
+async function editReplay() {
+  if (!g.replay || (clipper && clipper.on) || (studio && studio.on)) return; const clip = g.replay.f;
+  try { const m = await (studioAt = studioAt || import('./studio.js')); studio = studio || new m.Studio({
+    root: $('hud'), say: (t) => toast(t), stop: () => stopReplay(), touched: () => { replayWas = null; }, size: () => [innerWidth, innerHeight],
+    view: (px) => { const c = scene.camera; if (px) c.setViewOffset(innerWidth, innerHeight, 0, Math.round(px), innerWidth, innerHeight); else c.clearViewOffset(); },
+    film: async (shape) => { await videoReady(); if (!studio.on) return; if (!clipper || !clipper.can) return toast('This phone can\'t record video', 'bad'); studio.h.view(0); studio.play.seek(studio.edit.a); studio.play.held = false; replayWas = null; if (clipper.start(shape)) { $('rSave').textContent = 'Stop'; document.body.classList.add('filming'); } },
+  }); } catch { studioAt = null; return toast('The editor did not load', 'bad'); }
+  if (!g.replay || g.replay.f !== clip) return; replayWas = null; g.replay = studio.open(replays.f.slice(), clip[0].t, clip[clip.length - 1].t); g.replay.held = true;
+}
+// the edit came to its end, filmed or not: the editor stays open, back at the top
+function filmed() { if (clipper && clipper.on) { clipper.stop(true); document.body.classList.remove('filming'); $('rSave').textContent = 'Save video'; studio.layout(); } studio.ended(); }
+$('rEdit').onclick = editReplay;
 let clipUrl = null;
 function videoCard(v) {
   if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
@@ -2322,7 +2359,7 @@ function frame(now) {
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
         if (level.world.water) wade();
       }
-      driveCars(dt, inp); trainTick(); birdTick(dt);
+      driveCars(dt, inp); trainTick(); boatTick(); birdTick(dt);
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
@@ -2407,4 +2444,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { replays, layBeach, get studio() { return studio; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

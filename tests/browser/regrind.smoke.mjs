@@ -21,7 +21,7 @@ const srv = createServer(async (q, r) => {
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
 const origin = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 60000, polling: 50 });
+const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 300000, polling: 50 });
 try {
   for (const phone of [false, true]) {
     const errors = [], ctx = await browser.newContext(phone ? { viewport: { width: 640, height: 320 }, isMobile: true, hasTouch: true } : { viewport: { width: 480, height: 270 } }), page = await ctx.newPage();

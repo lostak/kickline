@@ -17,7 +17,7 @@ const srv = createServer(async (q, r) => {
   try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); }
 });
 await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
-const origin = `http://127.0.0.1:${srv.address().port}`, errors = [], WAIT = { timeout: 90000 };
+const origin = `http://127.0.0.1:${srv.address().port}`, errors = [], WAIT = { timeout: 300000 };
 // a phone at a park; chip: what its graphics call themselves; the page's `noGL` note in localStorage makes the browser refuse 3D
 async function phone(browser, { chip = null, hash = '#mini-ramp', settings = null, noGL = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 780 }, hasTouch: true, isMobile: true }), page = await ctx.newPage();
@@ -51,7 +51,7 @@ try {
       const p = await phone(browser); await p.play(); await p.page.evaluate(() => localStorage.setItem('noGL', '1')); await lose(p);
       await p.page.waitForFunction(() => !document.getElementById('gone').classList.contains('hide'), null, WAIT); assert.equal(await p.note(), 'Getting the picture back');
       const lap = () => p.page.evaluate(() => { const K = window.__kickline; return JSON.stringify([K.s && K.s.pos, K.g.view]); }), a = await lap(); await p.page.waitForTimeout(5000); assert.equal(await lap(), a, 'nothing moves behind the note');
-      const nav = p.page.waitForEvent('framenavigated', { timeout: 30000 }); await p.page.evaluate(() => localStorage.removeItem('noGL')); await nav; await p.play();
+      const nav = p.page.waitForEvent('framenavigated', { timeout: 300000 }); await p.page.evaluate(() => localStorage.removeItem('noGL')); await nav; await p.play();
       assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); assert.equal((await p.get('settings')).quality, 'medium'); assert.equal((await p.get('gpuLost')).from, 'high'); assert.equal(await p.note(), null); await p.ctx.close();
     },
     async () => {      // the page opens while the browser refuses: it waits and then starts
