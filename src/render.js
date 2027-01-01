@@ -152,6 +152,7 @@ import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
 import { cells, more, packed, corners, bigWalls, bigTrim, bigRoofs } from './bag.js';
 import { bridgeDeckGeometry, wheelHeight, DECK_T, PARAPET, RAIL_COLORS } from './bridges.js';
+import { drawStructure } from './structures.js';
 import { deckPaint, deckLamps, deckGlow } from './deckpaint.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
@@ -1880,6 +1881,7 @@ export class Scene3D {
   }
   // A building that is still going up (buildsite.js), and the crane over it
   buildSite(T, b) {
+    if (b.form) { const at = (x, z) => (this.world.base ? this.world.base(x, z) : 0), S = drawStructure(T, b, { y0: b.pts.reduce((m, p) => Math.min(m, at(p.x, p.z)), Infinity), ground: at, lite: !!this.settings && tier(this.settings, 'houses') === 'low' }); for (const q of S.slabs) pushSlab(T, q.ring, q.y, q.c); return; }
     const w = this.world, ground = (x, z) => (w.base ? w.base(x, z) : 0), y0 = b.pts.reduce((m, p) => Math.min(m, ground(p.x, p.z)), Infinity), S = drawSite(T, b, { y0, ground }); this.solid.push({ pts: wallRing(b.pts), top: S.hides });      // (you see between its floors to what stands behind it)
     S.slabs.forEach((y, i) => pushSlab(T, S.ring, y, i < S.slabs.length - 1 ? S.colors.inner : S.colors.top)); for (const y of S.under) pushSlab(T, S.ring, y, S.colors.under, true);
     if (S.seat && S.seat.crane && !this.cranes.some((q) => Math.hypot(q.x - S.seat.x, q.z - S.seat.z) < CRANE.beside)) { mastInto(T, S.seat, S.top, b.h); this.cranes.push({ ...S.seat, at: mastTop(S.seat, S.top) }); }

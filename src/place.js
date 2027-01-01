@@ -27,6 +27,7 @@ import { buildStreets, openStairs, realHalfWidth, roadHalfWidth, SIDEWALK_W, sta
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { openSpot } from './openspot.js';
 import { hullOf, undercroft } from './undercroft.js';
+import { LANDMARK, footing, standsIn, structureOf } from './structures.js';
 import { buildBridges, bridgeKind, treeInDeck } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
@@ -247,13 +248,14 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const pts = ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
       if (pts.length < 3) continue;
       const c = centroid(pts);
-      if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD || buried(t)) continue;
+      if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD || buried(t)) { const form = buried(t) ? null : structureOf(t, pts); if (form && form.h >= LANDMARK) sites.push({ pts, h: form.h, id: el.id, form }); continue; }      // (the London Eye is seen from far outside the streets you skate)
       const roof = openRoof(t, pts, el.id); if (roof) { open.push(roof); continue; }       // (you ride under it)
       if (`${el.type}/${el.id}` === id) continue;                                 // the park itself (some are mapped as a building too)
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       const over = pointInPoly(0, 0, pts); if (over && !footprintReal) continue;    // the park sits under it: cut round it (undercroft.js), or left open
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed || littleOne(t, pts, area, corners) ? { building: 'shed' } : t, area, el.id, climate);
       if (isSite(t) && area >= SITE.least && !over) { sites.push({ pts, h, id: el.id }); extra.push(polyFeature(pts, h)); continue; }      // (still going up: solid, but nobody's house yet)
+      const form = over ? null : structureOf(t, pts); if (form) { sites.push({ pts, h: form.h, id: el.id, form }); for (const q of footing(form, pts)) extra.push(polyFeature(q, form.h)); continue; }      // (a chimney, a tank, a boat, the London Eye: none of them has rooms)
       const h0 = raisedBy(t, h), put = over ? (q) => { const cut = !h0 && undercroft(q, poly, base || undefined); if (cut) buildings.push(...cut); } : (q) => buildings.push(q);
       put({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), ...(!shed && isPier(t, area, h) && { pier: true }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...builtOf(el), ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
@@ -498,7 +500,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   const near = lvl.buildings.length > 0;
   let surroundP = null;
   if (tilesP) {
-    const skip = (x, z) => near && Math.abs(x) <= radius && Math.abs(z) <= radius;
+    const skip = (x, z) => (near && Math.abs(x) <= radius && Math.abs(z) <= radius) || lvl.sites.some((b) => b.form && standsIn(b, x, z));
     surroundP = Promise.all([tilesP, farP, landP, sleepOr(moreP, MORE.wait * 2)]).then(([tiles, far, land, more]) => {
       const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, more: more && farR ? more : [] }) : null;
       const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
