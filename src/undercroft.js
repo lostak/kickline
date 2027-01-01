@@ -4,7 +4,7 @@
 // same for a street that goes through a house, and everything after treats the two alike (arch, h0).
 import { wallRing } from './facade.js';
 
-export const CROFT = { high: 4.4, over: 2.2, beside: 0.25, least: 7, most: 0.5, edge: 0.3, lamp: 7.5, rows: 7 };      // m of room under it; m of building over that, at least; at least this share of the building stands beside the park (or it is a hall round it: left open); m2; at most this share of the park lies out in the open; m the cut is outside the park's edge; m between lamps, and between their rows
+export const CROFT = { high: 4.4, over: 2.2, beside: 0.25, least: 7, most: 0.5, edge: 0.3, lamp: 7.5, rows: 7, open: 0.12 };      // m of room under it; m of building over that, at least; at least this share of the building stands beside the park (or it is a hall round it: left open); m2; at most this share of the park lies out in the open; m the cut is outside the park's edge; m between lamps, and between their rows; at least this share of the way round it is open to the street (or it is a room inside the building, and nobody would get out)
 const area = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const b = p[(i + 1) % p.length]; a += p[i].x * b.z - b.x * p[i].z; } return Math.abs(a) / 2; };
 // the part of a ring on one side of a line: side(p) >= 0
 function clip(ring, side) {
@@ -20,6 +20,7 @@ export function hullOf(pts) {
 export function cutRound(ring, poly) {
   const H = hullOf(poly), sides = H.map((a, i) => { const b = H[(i + 1) % H.length], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l; return (p) => (p.x - a.x) * nx + (p.z - a.z) * nz + CROFT.edge; });
   let over = ring; const beside = []; for (const s of sides) { const out = clip(over, (p) => -s(p)); if (out.length > 2 && area(out) >= CROFT.least) { beside.push(out); over = clip(over, s); } if (over.length < 3) return null; }      // (a sliver stays with what is over it)
+  let way = 0, free = 0; H.forEach((a, i) => { const b = H[(i + 1) % H.length], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, n = Math.max(1, Math.round(l)); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; way++; if (!inRing(a.x + (b.x - a.x) * t + (b.z - a.z) / l, a.z + (b.z - a.z) * t - (b.x - a.x) / l, ring)) free++; } }); if (free < way * CROFT.open) return null;
   const A = area(ring), under = area(over); return area(poly) * (1 - CROFT.most) <= under && (A - under) / A >= CROFT.beside ? { over, beside } : null;
 }
 // Lamps in the ceiling, in rows along the longer way of it, each of them under the building

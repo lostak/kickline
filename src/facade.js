@@ -10,6 +10,7 @@ import { LAMPS } from './nightlight.js';
 import { BLANK, SHOPS, madeUp, stockOf } from './shops.js';
 import { CITY_SIGNS } from './citynames.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
+import { AGE, ageOf, rowFor } from './built.js';
 import { glassOdds, MASONRY } from './skyline.js';
 import { spare } from './spare.js';
 import { cells, more, packed, corners } from './bag.js';
@@ -99,7 +100,7 @@ export const glassTower = (id, style, kind, climate) => style === 'tower' && pic
 // own: the color is the map's, not our pick
 export function tintFor(style, hex, b = null, climate = 'mixed', own = false) {
   const c = hex && hex.isColor ? hex.clone() : new THREE.Color(hex); if (style !== 'tower') return c;
-  if (b && !glassTower(b.id, style, b.kind || 'yes', climate)) return own ? c : new THREE.Color(MASONRY[Math.floor(pick(b.id, 131) * MASONRY.length)]);
+  if (b && !(b.glass ?? glassTower(b.id, style, b.kind || 'yes', climate))) return own ? c : new THREE.Color(MASONRY[Math.floor(pick(b.id, 131) * MASONRY.length)]);
   return c.lerp(GLASS, 0.45);
 }
 const paletteOf = (kind, h, climate) => { const pk = kind === 'yes' ? (h <= 9 ? 'house' : 'apartments') : kind; return (CLIMATE_PALETTES[climate] && CLIMATE_PALETTES[climate][pk]) || PALETTES[pk] || FACADE_PALETTE; };
@@ -109,8 +110,8 @@ export const wallColor = (id, h, climate) => { const pal = paletteOf('yes', h, c
 const looks = new WeakMap();
 export function buildingLook(b, climate = 'mixed') {
   const shops = !!(b.shops && b.shops.length), was = looks.get(b);
-  if (was && was.climate === climate && was.h === b.h && was.id === b.id && was.kind === b.kind && was.colour === b.colour && was.roof === b.roof && was.shops === shops) return was.look;
-  const look = lookOf(b, climate); looks.set(b, { climate, h: b.h, id: b.id, kind: b.kind, colour: b.colour, roof: b.roof, shops, look }); return look;
+  if (was && was.climate === climate && was.h === b.h && was.id === b.id && was.kind === b.kind && was.colour === b.colour && was.roof === b.roof && was.shops === shops && was.built === b.built) return was.look;
+  const look = lookOf(b, climate); looks.set(b, { climate, h: b.h, id: b.id, kind: b.kind, colour: b.colour, roof: b.roof, shops, built: b.built, look }); return look;
 }
 // A low shop, office or school of some size is no house: no walls of boards, no windows with sashes and frames, and no flower beds (gardens.js)
 export const WORK = { least: 400, brick: ['#8a4a38', '#7c4435', '#9a5a44', '#a8765a', '#6f4438'], pale: ['#d9d2c3', '#c9c4b8', '#e4dfd3', '#b9b2a4', '#cfc3ae'] };
@@ -120,7 +121,7 @@ function bigWork(b, kind, style) {
 }
 function lookOf(b, climate) {
   const kind = b.kind || 'yes', h = b.h, hash = colorHash(b.id);
-  let style = styleOf(h);
+  let style = styleOf(h); const age = ageOf(b.built), late = age === 'new' || age === 'mid', work = kind === 'office' || kind === 'civic', glazed = b.wall === 'glass' && kind !== 'house' && kind !== 'garage';      // (built.js)
   if (kind === 'industrial' && h < 45) style = 'industrial';
   else if ((kind === 'house' || kind === 'garage') && h < 14) style = 'house';
   const pal = paletteOf(kind, h, climate);
@@ -128,28 +129,34 @@ function lookOf(b, climate) {
   const cs = b.colour ? String(b.colour).trim().toLowerCase().replace(/[\s_]+/g, '') : '';
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(cs) || (THREE.Color.NAMES && cs in THREE.Color.NAMES)) col = new THREE.Color().setStyle(cs);
   const own = !!col; if (!col) col = new THREE.Color(pal[hash % pal.length]);
-  col = tintFor(style, col, { id: b.id, kind }, climate, own); const paint = col.clone();
+  col = tintFor(style, col, { id: b.id, kind, glass: glazed || (age === 'old' ? false : undefined) }, climate, own); const paint = col.clone();
   const shopfront = ((kind === 'shop' || (kind === 'office' && h < 45)) && style !== 'tower') || !!(b.shops && b.shops.length && kind !== 'garage');
   const flat = b.roof === 'flat', pitchedTag = /^(gabled|hipped|half-hipped|pyramidal|gambrel|mansard|saltbox)$/.test(b.roof || '');
-  const pitched = !flat && (pitchedTag || (style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
-  const big = bigWork(b, kind, style); let mat = wallMat(b.id, style, kind, paint, climate);
+  const box = b.built >= AGE.box && style === 'house' && pick(b.id, 281) < 0.55, pitched = !flat && (pitchedTag || (!box && style === 'house' && kind !== 'garage' && kind !== 'shop' && kind !== 'office' && pick(b.id, 213) >= (builtIn(climate).flat || 0)));
+  const big = !b.wall && bigWork(b, kind, style); let mat = wallMat(b.id, style, kind, paint, climate);
+  if (b.wall && !glazed && MAT[b.wall] !== undefined && style !== 'industrial') { if (mat !== MAT[b.wall] && b.wall === 'brick' && !own) col = new THREE.Color(WORK.brick[Math.floor(pick(b.id, 271) * 5)]); mat = MAT[b.wall]; }
+  else if (glazed) mat = MAT.concrete;
+  else if (age === 'old' && mat === MAT.concrete) { mat = pick(b.id, 282) < 0.6 ? MAT.brick : MAT.stone; if (!own) col = new THREE.Color((mat === MAT.brick ? WORK.brick : WORK.pale)[Math.floor(pick(b.id, 271) * 5)]); }
+  else if (age === 'new' && style === 'mid' && mat === MAT.stone) mat = pick(b.id, 282) < 0.5 ? MAT.stucco : MAT.concrete;
   if (big && mat === MAT.boards) { const q = pick(b.id, 270); mat = q < 0.45 ? MAT.stucco : q < 0.75 ? MAT.brick : MAT.concrete; if (!own) col = new THREE.Color((mat === MAT.brick ? WORK.brick : WORK.pale)[Math.floor(pick(b.id, 271) * 5)]); }
   if (mat === MAT.tile && !cs) col = tintFor(style, new THREE.Color(TILE.colors[Math.floor(pick(b.id, 27) * TILE.colors.length)]));
-  const gabled = pitched || (!flat && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
-  const mansard = !flat && !gabled && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
-  const white = !shopfront && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 248) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
+  const gabled = pitched || (!flat && age !== 'new' && style === 'mid' && h < 14 && kind !== 'office' && kind !== 'civic' && pick(b.id, 24) < builtIn(climate).gabled);
+  const mansard = !flat && !gabled && !(late && b.roof !== 'mansard') && style === 'mid' && kind !== 'office' && h >= 9.5 && h < 32 && pick(b.id, 19) < builtIn(climate).mansard;
+  const white = !shopfront && !late && !b.wall && mat === MAT.brick && h >= 5.4 && /^(house|apartments|yes)$/.test(kind) && (style === 'house' || style === 'mid') && pick(b.id, 137) < (builtIn(climate).white || 0) ? { mat: pick(b.id, 138) < 0.45 ? MAT.stone : MAT.stucco, cut: pick(b.id, 248) < 0.7 ? CUT.grooved : pick(b.id, 138) < 0.45 ? CUT.fine : 0, col: new THREE.Color(CREAM[Math.floor(pick(b.id, 139) * CREAM.length)]) } : null;      // (its ground floor)
   const two = !white && !shopfront && style === 'house' && kind !== 'garage' && h >= 5.4 && pick(b.id, 137) < (builtIn(climate).two || 0) ? twoTone(b.id, mat, col) : null;
   // An old front of dressed stone or plaster, as in the towns of Europe: a grooved ground floor, moldings, heads over the windows (stonefronts.js)
-  const grand = !white && style === 'mid' && h >= 7.5 && h < 34 && kind !== 'garage' && (mat === MAT.stone || mat === MAT.stucco) && pick(b.id, 240) < (builtIn(climate).fronts || 0);
+  const grand = !white && !late && !glazed && style === 'mid' && h >= 7.5 && h < 34 && kind !== 'garage' && (mat === MAT.stone || mat === MAT.stucco) && pick(b.id, 240) < (builtIn(climate).fronts || 0);
   const old = grand ? { base: !shopfront && pick(b.id, 241) < 0.8 ? { mat, cut: CUT.grooved, col: mat === MAT.stone ? col.clone().multiplyScalar(0.97) : pick(b.id, 243) < 0.6 ? col.clone().lerp(new THREE.Color(FOOT_STONE[Math.floor(pick(b.id, 244) * FOOT_STONE.length)]), 0.75) : col.clone().multiplyScalar(0.94) } : null, heads: pick(b.id, 242) < 0.7, both: pick(b.id, 245) < 0.4, gables: pick(b.id, 252) < 0.4 ? (pick(b.id, 253) < 0.5 ? 'point' : 'turns') : null } : null;
   // An apartment house of before the war, as in New York: brick, on a ground floor of pale limestone, with a molding of the same over it
-  const prewar = !white && style === 'mid' && mat === MAT.brick && h >= 11 && h < 45 && /^(apartments|yes|shop)$/.test(kind) && pick(b.id, 240) < (builtIn(climate).prewar || 0);
+  const prewar = !white && !late && style === 'mid' && mat === MAT.brick && h >= 11 && h < 45 && /^(apartments|yes|shop)$/.test(kind) && pick(b.id, 240) < (builtIn(climate).prewar || 0);
   const front = grand ? old : prewar ? { base: shopfront ? null : { mat: MAT.stone, cut: pick(b.id, 241) < 0.5 ? CUT.grooved : CUT.fine, col: new THREE.Color(LIME[Math.floor(pick(b.id, 244) * LIME.length)]) }, trim: LIME[1], heads: pick(b.id, 242) < 0.55, both: false } : null;
   const cut = mat === MAT.stone ? (style !== 'house' && (grand || pick(b.id, 246) < 0.7) ? CUT.fine : 0) : grand && pick(b.id, 247) < 0.45 ? CUT.quoins : 0;
   // what finishes a flat top where few have a cornice of their own (trim.js lipEdge): tiles that stick out over the street on the old ones, the roof's own slab on blocks from the sixties
-  const lips = builtIn(climate).lips || 0, lip = !lips || gabled || mansard || front || h < 5 || h >= 45 || (style !== 'mid' && style !== 'house') || kind === 'garage' ? null : h < 24 && mat !== MAT.concrete && pick(b.id, 260) < lips ? 'tiles' : h >= 11 && pick(b.id, 261) < lips ? 'slab' : null;
+  const lips = builtIn(climate).lips || 0, lip = !lips || gabled || mansard || front || h < 5 || h >= 45 || (style !== 'mid' && style !== 'house') || kind === 'garage' ? null : h < 24 && mat !== MAT.concrete && !late && pick(b.id, 260) < lips ? 'tiles' : h >= 11 && pick(b.id, 261) < lips ? 'slab' : null;
   const hip = gabled && hippedRoof(b, climate), gablet = hip && style === 'house' && !/^pyramidal$/.test(b.roof || '') && pick(b.id, 211) < (builtIn(climate).gablet || 0);      // (211: what coverOf goes by, so such a roof is always of tiles)
-  return { style, white: white || two, front, cut, col, shopfront, pitched: gabled, hip, gablet, plain: !!builtIn(climate).plain, mansard, lip, kind, big, mat, row: big && mat !== MAT.stone ? ROW[['pair', 'ribbon', 'tall'][Math.floor(pick(b.id, 2) * 3)]] : rowOf(b.id, style, kind, mat, climate), pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
+  let row = big && mat !== MAT.stone ? ROW[['pair', 'ribbon', 'tall'][Math.floor(pick(b.id, 2) * 3)]] : rowOf(b.id, style, kind, mat, climate);
+  if (glazed) row = ROW.curtain; else if (kind !== 'garage' && style !== 'industrial' && (style !== 'tower' || age === 'old')) { const r = rowFor(age, style, work, pick(b.id, 283), ROWS[row].name, builtIn(climate).rows && !work); if (r) row = ROW[r]; }
+  return { style, white: white || two, front, cut, col, shopfront, pitched: gabled, hip, gablet, plain: !!builtIn(climate).plain, mansard, lip, kind, big, mat, row, pressed: builtIn(climate).shed >= 0.75 };      // (pressed: cornices of painted sheet metal, as in North America; elsewhere they are stone)
 }
 /** Does a pitched roof slope down at its ends too? The map's word first, else as many as in this part of the world (region.js hipped) */
 /** Japan's houses in two colors: the ground floor in siding, plaster or small tiles, darker than what is over it, or paler under a dark one */

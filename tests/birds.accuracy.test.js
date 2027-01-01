@@ -22,8 +22,14 @@ test('flocks: as many as asked for, apart, not beside you at the start, and new 
 
 test('up when you ride at them, later the slower you go; past them at a distance they stay', () => {
   const gap = (v, car) => { const B = new Birds(world(), { count: 1, seed: 5 }), F = B.flocks[0]; for (let d = 30; d > 0; d -= Math.max(v, 1) / 60) if (B.step(1 / 60, F, [{ x: F.x + d, z: F.z, v, car }]).length) return d; return 0; };
-  assert.ok(gap(8) > gap(3) && gap(3) > gap(0) && gap(6, true) > gap(6)); assert.ok(gap(8) < 14 && gap(0) > 3); assert.ok(gap(30) <= BIRDS.most + 2.1);
+  assert.ok(gap(8) > gap(3) && gap(3) > gap(0) && gap(8, true) > gap(0) && gap(8, true) < BIRDS.clear && gap(6, true) < gap(6)); assert.ok(gap(8) < 14 && gap(0) > 3); assert.ok(gap(30) <= BIRDS.most + 2.1);
   const B = new Birds(world(), { count: 1, seed: 5 }), F = B.flocks[0]; assert.equal(run(B, 10, F, [{ x: F.x + 16, z: F.z, v: 8 }]).length, 0); for (const b of F.birds) assert.ok(!b.air && b.y === 0 && Math.hypot(b.x - F.x, b.z - F.z) < 2.7);
+});
+
+test('beside a street with cars going by all the time they come down again, and stay', () => {
+  const B = new Birds(world(), { count: 1, seed: 5 }), F = B.flocks[0], row = (t) => Array.from({ length: 9 }, (_, i) => ({ x: F.x + 8.2, z: F.z + ((i * 12 + t * 8) % 108) - 54, v: 8, car: true }));
+  B.step(1 / 60, F, [{ x: F.x + 2, z: F.z, v: 3 }]); assert.ok(F.up); let t = 0; for (; t < 20 && (F.up || F.birds.some((b) => b.air)); t += 1 / 60) B.step(1 / 60, { x: F.x - 20, z: F.z }, [...row(t), { x: F.x - 20, z: F.z, v: 0 }]);
+  assert.ok(t > BIRDS.round && t < 15, `down after ${t.toFixed(1)} s`); const ups = B.ups; for (let k = 0; k < 1200; k++) B.step(1 / 60, { x: F.x - 20, z: F.z }, [...row(t + k / 60), { x: F.x - 20, z: F.z, v: 0 }]); assert.equal(B.ups, ups);
 });
 
 test('a flight: away from you, up over your head within two seconds, never through a wall, no jerks, and down again when it is quiet', () => {

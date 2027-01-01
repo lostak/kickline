@@ -24,7 +24,7 @@ test('a low shop, office or school of some size is not dressed as a house, and h
   let n = 0, beds = 0; for (const id of ['ballard', 'seylynn', 'denver', 'coleman', 'vanshb', 'stoner']) {
     const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${id}.json`, import.meta.url)))), L = assembleLevel({ id: 'x', name: 'x', lat: d.lat, lon: d.lon, ring: ringOf(d.park), parkTags: d.park.tags, around: d.around, terrain: null, lidar: null, radius: 400 }), climate = climateOf(d.lat, d.lon);
     const big = L.buildings.filter((b) => buildingLook(b, climate).big); n += big.length;
-    for (const b of big) { const l = buildingLook(b, climate); assert.notEqual(l.mat, MAT.boards, `${id} ${b.id}`); assert.ok([ROW.pair, ROW.ribbon, ROW.tall].includes(l.row) || l.mat === MAT.stone); assert.ok(b.h <= 9 && ringSize(b.pts) >= WORK.least && /^(shop|office|civic)$/.test(b.kind)); }
+    for (const b of big) { const l = buildingLook(b, climate); assert.notEqual(l.mat, MAT.boards, `${id} ${b.id}`); assert.ok([ROW.pair, ROW.ribbon, ROW.tall].includes(l.row) || l.mat === MAT.stone || b.built); assert.ok(b.h <= 9 && ringSize(b.pts) >= WORK.least && /^(shop|office|civic)$/.test(b.kind)); }
     for (const b of L.buildings) if (b.h <= 9 && ringSize(b.pts) < WORK.least) assert.ok(!buildingLook(b, climate).big, 'a corner shop keeps its boards');
     const Y = L.dress([], []).filter((q) => q.t === 'bed'); beds += Y.length; for (const q of Y) for (const b of big) assert.ok(gap(q, b.pts) > 0.6, `${id}: a bed at ${b.id}`);
   }

@@ -19,6 +19,7 @@ test('cut round a park at its edge: the pieces are the whole building again, and
 });
 test('a hall that is all park, a low roof, or one that hardly reaches it: no undercroft', () => {
   assert.equal(cutRound(box(-21, -17, 21, 17), box(-20, -16, 20, 16)), null, 'an indoor park'); assert.equal(cutRound(box(-3, 0, 60, 60), box(-20, -16, 20, 16)), null, 'most of it is outside');
+  assert.equal(cutRound(box(-60, -50, 60, 50), box(-20, -16, 20, 16)), null, 'a room inside it, walls all round'); assert.ok(cutRound(box(-60, -50, 60, 14), box(-20, -16, 20, 16)), 'open on one side');
   assert.equal(undercroft({ pts: box(-40, -12, 40, 50), h: CROFT.high + 1 }, box(-20, -16, 20, 14)), null);
   const Q = undercroft({ pts: box(-40, -12, 40, 50), h: 14, id: 3, kind: 'theatre' }, box(-20, -16, 20, 14), (x) => (x < -30 ? -2 : 0)), over = Q.find((q) => q.croft); assert.equal(Q.filter((q) => !q.h0).length, Q.length - 1); assert.ok(Q.every((q) => q.id === 3 && q.kind === 'theatre'));
   for (const q of Q) near(Math.min(...q.pts.map((p) => (p.x < -30 ? -2 : 0))) + q.h, 12, 1e-9, 'one roof, over uneven ground'); near(over.h0, CROFT.high, 1e-9); assert.ok(over.lamps.length >= 8 && over.lamps.every((l) => pointInPoly(l.x, l.z, over.pts)));

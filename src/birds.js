@@ -8,7 +8,8 @@ export const BIRDS = {
   flocks: { low: 1, medium: 2, high: 3 }, each: [6, 11],     // how many at once, and how many birds are in one
   cell: 30, first: 13, from: 38, keep: 92,       // m: one possible spot in every square this big; how near one may start, how near one may turn up later, how far they are kept
   open: [6, 13], flat: 0.22,                     // m of open air they need round them, and use at most; m the ground may rise or fall under them
-  near: 3.2, per: 0.62, car: 4.5, most: 11,      // m from somebody they go up at: standing, more for each m/s, more for a car, at most
+  near: 3.2, per: 0.62, most: 11,                // m from somebody they go up at: standing, more for each m/s, at most
+  car: [3.3, 0.2], clear: 7.5,                  // the same of a car that drives, which keeps to its street, and they know it; m that must be clear of cars before they come down
   calm: 11, round: 6.5,                          // m that must be clear before they come down; s in the air at least
   high: [5.5, 9], fast: 9.5, climb: 4.2,         // m over the ground they circle at; m/s
   peck: 0.34,                                    // m/s they walk
@@ -62,7 +63,7 @@ export class Birds {
     if ((this.due -= dt) < 0) { this.due = 0.5; if (this.flocks.length < this.count) this.fill(BIRDS.from, BIRDS.keep - 12); }
     for (const F of this.flocks) {
       let who = null, gap = Infinity;
-      for (const p of threats) { const d = Math.hypot(p.x - F.x, p.z - F.z), v = p.v || 0; gap = Math.min(gap, d); if (!F.up && d < 2 + Math.min(BIRDS.most, BIRDS.near + v * BIRDS.per + (p.car && v > 1 ? BIRDS.car : 0))) who = who || p; }
+      for (const p of threats) { const d = Math.hypot(p.x - F.x, p.z - F.z), v = p.v || 0; gap = Math.min(gap, p.car ? d + BIRDS.calm - BIRDS.clear : d); if (!F.up && d < 2 + (p.car && v > 1 ? BIRDS.car[0] + v * BIRDS.car[1] : Math.min(BIRDS.most, BIRDS.near + v * BIRDS.per))) who = who || p; }
       F.t += dt;
       if (who) { F.up = true; F.t = 0; this.ups++; gone.push(F); for (const b of F.birds) { const d = Math.hypot(b.x - who.x, b.z - who.z) || 1; b.late = Math.min(0.5, d * 0.035) + this.rand() * 0.12; b.k = 0.45 + 0.5 * this.rand(); b.h = BIRDS.high[0] + (BIRDS.high[1] - BIRDS.high[0]) * this.rand(); b.from = { x: (b.x - who.x) / d, z: (b.z - who.z) / d }; b.a = Math.atan2(b.from.z, b.from.x) + (this.rand() - 0.5) * 1.2; } }
       else if (F.up && F.t > BIRDS.round && gap > BIRDS.calm) { F.up = false; F.t = 0; for (const b of F.birds) { this.perch(F, b); b.late = this.rand() * 1.6; } }

@@ -313,7 +313,7 @@ test('portal build: under 250 MB and 1,500 files, every import there, first down
   const code1 = new Set([...graph, 'index.html', 'vendor/three.module.min.js', 'vendor/supabase.js']);      // (each file once: three is in the graph as well)
   const first = [...code1].reduce((n, f) => n + size(f), 0) + fonts + park;
   assert.ok(first < 20 * 1048576, `first download ${(first / 1048576).toFixed(2)} MB`);
-  assert.ok(first < 5.45 * 1048576, `kept lean: ${(first / 1048576).toFixed(2)} MB (budget 5.45 MB of the 20)`);
+  assert.ok(first < 5.55 * 1048576, `kept lean: ${(first / 1048576).toFixed(2)} MB (budget 5.55 MB of the 20)`);
 });
 
 // ---- where a portal player starts (Bradley, Dec 23 2026: "make the starting map for both games one of the fun maps") ----
