@@ -77,10 +77,10 @@ test('cars drive over it, others under it, and neither minds the other', () => {
   const T2 = { highway: 'primary' }, west = { pts: [{ x: -290, z: 0 }, { x: -70, z: 0 }], hw: 6, id: 10, tags: T2 }, east = { pts: [{ x: 70, z: 0 }, { x: 290, z: 0 }], hw: 6, id: 11, tags: T2 }, under = { pts: [{ x: 0, z: -290 }, { x: 0, z: 290 }], hw: 6, id: 12, tags: T2 };
   const roads = [west, east, under], { w, B } = over([way(1, TAGS, [[-70, 0], [70, 0]])], { roads }), up = bridgeRoads(B.decks, roads); assert.deepEqual(up.map((r) => [r.id, r.up]), [[1, true]]); assert.equal(bridgeRoads(B.decks, [{ id: 1 }]).length, 0, 'never twice');
   const before = roadNet(roads, { R: 280 }), net = roadNet(roads.concat(up), { R: 280 }); const inward = (n) => n.arcs.some((a) => a.way === west && !a.to.edge); assert.ok(!inward(before), 'it used to be a dead end'); assert.ok(inward(net) && net.arcs.some((a) => a.way.up));
-  const city = new Traffic(net, { count: 14, seed: 5 }), y = (x, z, q) => carHeight(w, x, z, q), top = B.decks.find((q) => !q.ramp).at(70).top, seen = { over: 0, under: 0, both: 0 };
+  const city = new Traffic(net, { count: 14, seed: 5 }), y = (x, z, q) => carHeight(w, x, z, q), deck = B.decks.find((q) => !q.ramp), top = deck.at(70).top, seen = { over: 0, under: 0, both: 0 };
   for (let i = 0; i < 60 * 150; i++) {
     city.step(1 / 60, { t: i * 16 }); let o = 0, n = 0;
-    for (const c of city.cars) { const was = c.y, now = y(c.x, c.z, c); if (Number.isFinite(was)) assert.ok(Math.abs(now - was) < 0.25, `a car jumped ${was} to ${now} at ${c.x},${c.z}`); c.y = now; if (Math.abs(c.x) < 30 && Math.abs(c.z) < 7) { if (Math.abs(c.dx) > 0.8) { near(now, top, 0.05, 'on the deck'); assert.ok(c.up); o++; } else { near(now, 0, 0.01, 'on the street'); n++; } } }
+    for (const c of city.cars) { const was = c.y, now = y(c.x, c.z, c); if (Number.isFinite(was)) assert.ok(Math.abs(now - was) < 0.25, `a car jumped ${was} to ${now} at ${c.x},${c.z}`); c.y = now; if (Math.abs(c.x) < 30 && Math.abs(c.z) < 7) { if (Math.abs(c.dx) > 0.8) { near(now, deck.at(c.x + 70).top, 0.05, 'on the deck'); assert.ok(c.up); o++; } else { near(now, 0, 0.01, 'on the street'); n++; } } }
     if (o) seen.over++; if (n) seen.under++; if (o && n) seen.both++;
   }
   assert.ok(seen.over > 200 && seen.under > 200, JSON.stringify(seen));
