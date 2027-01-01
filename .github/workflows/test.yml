@@ -32,7 +32,7 @@ jobs:
           - traffic street phone regrind tricks teleport
           - build behind corners highwater lights river birds
           - story globe
-          - party mesh lobby lines
+          - party mesh lobby lines gaps
           - portal clip appstart rivals regain hilltown
     env:
       TZ: UTC

@@ -52,6 +52,7 @@
 <link rel="modulepreload" href="src/circuit.js">
 <link rel="modulepreload" href="src/net/skate.js">
 <link rel="modulepreload" href="src/rivals.js">
+<link rel="modulepreload" href="src/gaps.js">
 <link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/made.js">
 <link rel="modulepreload" href="src/poolrim.js">
@@ -128,6 +129,7 @@
 <link rel="modulepreload" href="src/controls.js">
 <link rel="modulepreload" href="src/moveview.js">
 <link rel="modulepreload" href="src/over.js">
+<link rel="modulepreload" href="src/gapui.js">
 <link rel="modulepreload" href="src/circuitui.js">
 <link rel="modulepreload" href="src/rivalui.js">
 <link rel="modulepreload" href="src/skatebar.js">
@@ -341,7 +343,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #panel>*{flex-shrink:0}#panel{position:absolute;right:calc(16px + var(--sar));top:calc(16px + var(--sat));bottom:calc(16px + var(--sab));width:340px;pointer-events:auto;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:14px;scrollbar-width:thin}
 .daily{padding:16px;border-radius:14px;background:linear-gradient(135deg,rgba(200,255,46,.16),rgba(255,90,54,.12));border:1px solid rgba(200,255,46,.35)}
 .daily h2{font-size:22px}.daily .meta{color:var(--dim);font-size:13px;margin:2px 0 10px}
-.cstar{color:#ffcf3a;font-size:14px;letter-spacing:1px;align-self:center;white-space:nowrap}.cbig .cstar{font-size:34px}.cbig{margin:0 0 6px}#stops .meta,#rivals .meta{color:var(--dim);margin:4px 0 8px}.cstops{display:grid;gap:8px;margin:10px 0}.cstops .spot:disabled{opacity:.45;cursor:default}
+.cstar{color:#ffcf3a;font-size:14px;letter-spacing:1px;align-self:center;white-space:nowrap}.cbig .cstar{font-size:34px}.cbig{margin:0 0 6px}#stops .meta,#rivals .meta,#gaps .meta{color:var(--dim);margin:4px 0 8px}.cstops{display:grid;gap:8px;margin:10px 0}.cstops .spot:disabled{opacity:.45;cursor:default}
 .goals{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px;font-size:14px}
 .goals li{display:flex;gap:8px;align-items:center}.goals li::before{content:"";width:14px;height:14px;border-radius:4px;border:2px solid var(--dim);flex:none}
 .goals li.ok::before{background:var(--lime);border-color:var(--lime)}
@@ -707,6 +709,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <div class="daily" id="dailyCard"></div>
     <div class="daily" id="circuitCard"></div>
     <div class="daily" id="rivalCard"></div>
+    <div class="daily" id="gapCard"></div>
     <div id="builtList"></div>
     <div class="sec" id="secCity">Special maps · Kickline City</div>
     <div id="specialList" style="display:grid;gap:8px"></div>
@@ -879,6 +882,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 </div></div>
 
 <div class="modal hide" id="stops"><div class="glass"><h2>The Circuit</h2><p class="meta">One 90-second run at each stop. Reach a goal once and its star is yours for good. One star opens the next stop.</p><div id="stopList"></div><div class="row"><button class="btn go" data-close>Close</button></div></div></div>
+<div class="modal hide" id="gaps"><div class="glass"><h2>Gap hunt</h2><p class="meta">The built-in maps have jumps with a name. Clear one on any ride and it goes in the book for good. Tap one to start at its run-up, with the way across drawn in the air.</p><div id="gapList"></div><div class="row"><button class="btn go" data-close>Close</button></div></div></div>
 <div class="modal hide" id="rivals"><div class="glass"><h2>Game of S.K.A.T.E.</h2><p class="meta">Land a trick and your rival has to match it. Miss one of theirs and you take a letter. Five letters and you are out. Beat one and the next wants to play; the fewer letters, the more stars.</p><div id="rivalList"></div><div class="row"><button class="btn go" data-close>Close</button></div></div></div>
 <div class="modal hide" id="result"><div class="glass">
   <h2 id="rTitle">Session over</h2>

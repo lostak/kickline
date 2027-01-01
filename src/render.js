@@ -3157,6 +3157,12 @@ export class Scene3D {
     });
   }
 
+  /** The marks of the gap you are looking for (gapview.js), or none */
+  setGap(marks) {
+    if (this.gapMarks) { this.gapMarks.removeFromParent(); this.gapMarks.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); m.dispose && m.dispose(); } }); }
+    this.gapMarks = marks; if (marks) this.L.add(marks);
+  }
+
   buildSpotMarks() {
     // glowing outline around each spot so they read on the map
     const mat = new THREE.LineBasicMaterial({ color: COLORS.lime, transparent: true, opacity: 0.5 });

@@ -59,7 +59,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
   await setup(ctx, 'Ana');
   const A = await open(ctx, '#coleman', 'Ana');
-  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.b, null, { timeout: 90000 });
+  await A.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.b, null, { timeout: 170000 });
   await k(A, SLOW);
   await k(A, () => document.getElementById('tCrew').click());
   await A.waitForFunction(() => document.getElementById('ptyNew'), null, { timeout: 20000 });

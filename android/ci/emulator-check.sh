@@ -137,6 +137,15 @@ T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and 'Rival 1 of 10' in d['card'] and d['hash'] == '#vs-pip' and d['view'] == 'play' and d['go'] > 0 and d['cam'] > 0 and d['far'] > 2 and 'Pip' in d['bar'] and ((d['title'] == 'You beat Pip' and d['kept'] >= 1) or d['title'] == 'Pip wins') and not d['lost'] else 1)
 PY
+  # and the gap hunt: the book, one drawn in the air, and cleared
+  for i in $(seq 1 20); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLGAP' && break; [ "$i" = 7 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-gap.png" || true; }; sleep 5; done
+  timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGAP {.*}' > /tmp/gap.txt; cat /tmp/gap.txt
+  python3 - /tmp/gap.txt <<'PY' || { echo "FAIL: the gap hunt"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and 'named gaps to find' in d['card'] and d['n'] >= 55 and d['view'] == 'play' and d['mode'].startswith('Gap hunt') and d['marks'] == 2 and d['toast'].startswith('New gap: First Alley') and d['book'] == {'rooftops': ['alley-one']} and not d['lost'] else 1)
+PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
 [ $ok = 1 ] && echo "EMULATOR PLAY CHECK PASSED ($NAME)" || { echo "EMULATOR PLAY CHECK FAILED ($NAME)"; exit 1; }
