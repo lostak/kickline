@@ -3,7 +3,9 @@
 The Kickline web game packed into an Android app that needs no signal. The APK carries `index.html`,
 `src/` and `vendor/`; a WebView loads them from `https://appassets.androidplatform.net/index.html?app=android`
 (files served from the APK by `MainActivity.serve`). In app mode (`src/appmode.js`) the menu skips the globe
-and real-world parks and lists Kickline City: normal parks first, then the fun maps.
+and real-world parks and lists Kickline City: normal parks first, then real parks, then the fun maps.
+The real parks (`src/packlist.js`) come out of files in the app: map (`data/places`), heights and surroundings
+(`data/packs`, made by `node scripts/packs.mjs`), and a ground painted from the map (`src/landpaint.js`).
 
 - Download: https://github.com/lostak/kickline/releases/download/android/Kickline.apk
 - Updates: `Updater.java` reads `version.json` from the same `android` release every 30 min while the app is

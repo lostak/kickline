@@ -8,12 +8,18 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 BT="$SDK/build-tools/35.0.0"; JAR="$SDK/platforms/android-35/android.jar"
 W=android/build/work; rm -rf "$W"; mkdir -p "$W/assets/www" "$W/gen" "$W/classes" "$W/res" "$OUT"
 
-# the game itself (the code GitHub Pages serves), minus the real-world map data the offline app never loads
+# the game itself (the code GitHub Pages serves), minus the worldwide park index, which needs the net
 # packed: 30 files at the start instead of 300 (scripts/pack.mjs; three.js is in them)
 [ -d node_modules/esbuild ] || npm install --no-save --no-audit --no-fund
 node scripts/pack.mjs "$W/assets/www"
 cp -r vendor "$W/assets/www/" && rm "$W/assets/www/vendor/three.module.min.js"
 mkdir -p "$W/assets/www/data" && echo '[]' > "$W/assets/www/data/parks.json" && echo '[]' > "$W/assets/www/data/cities.json"
+# the real parks that are in the app (src/packlist.js): their map, heights and far skyline
+mkdir -p "$W/assets/www/data/places" "$W/assets/www/data/packs" "$W/assets/www/data/skylines"
+for id in $(node --input-type=module -e "import('./src/packlist.js').then((m) => console.log(m.PARKS.join(' ')))"); do
+  cp "data/places/$id.json" "$W/assets/www/data/places/"; cp "data/packs/$id.json" "$W/assets/www/data/packs/"
+  if [ -f "data/skylines/$id.json" ]; then cp "data/skylines/$id.json" "$W/assets/www/data/skylines/"; fi
+done
 echo "{\"versionCode\":$VC,\"versionName\":\"$VN\",\"commit\":\"$(git rev-parse --short HEAD 2>/dev/null || echo dev)\"}" > "$W/assets/www/app-version.json"
 
 # tests only: UPDATE_URL=http://10.0.2.2:8765/version.json points the updater at a local server

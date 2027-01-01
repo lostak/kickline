@@ -456,9 +456,9 @@ export function warmPlace({ id, lat, lon }, { signal, imageryZoom = 19, radius =
   return n;
 }
 export async function loadPlace({ id, name, lat, lon }, opts = {}) {
-  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, quick = true, treesAfter = null } = opts;
+  const { signal, progress = () => {}, imageryZoom = 19, radius = RADIUS, maxTexture = 4096, surroundR = 0, deadline = AROUND_DEADLINE, hedge = 2500, bake = null, treesAfter = null } = opts, pack = opts.pack ? await opts.pack : null, quick = opts.quick !== false && !pack;
   // the park lookup (or the bake download) takes a moment: start on the tiles the park is sure to need
-  warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick, far: surroundR > radius });
+  if (!pack) warmPlace({ id, lat, lon }, { signal, imageryZoom, radius, maxTexture, bake, quick, far: surroundR > radius });
   // featured parks: OpenStreetMap data baked next to the game (src/baked.js), no Overpass at all
   if (bake) progress('Finding the park in OpenStreetMap');
   const baked = bake ? await loadBaked(bake, { signal }) : null;
@@ -487,21 +487,21 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   if (early && !useEarly) { earlyCtl.abort(); if (signal) signal.removeEventListener('abort', stopEarly); }
   const aroundP = baked ? Promise.resolve(within(baked.around, c, radius * 1.15))
     : loadAround(c, radius * 1.15, signal, progress, { deadline, ...(useEarly ? { big: early.p.then((els) => (els && !els.failed ? within(els, c, radius * 1.15) : els)), since: t0 } : {}) });
-  const terrainP = loadTerrain(frameGuess, radius + 20, signal).catch(keep);
-  const lidarP = loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
+  const terrainP = pack ? pack.terrain(frameGuess) : loadTerrain(frameGuess, radius + 20, signal).catch(keep);
+  const lidarP = pack ? null : loadLidar(frame, { x0: Math.min(...xs) - 6, x1: Math.max(...xs) + 6, z0: Math.min(...zs) - 6, z1: Math.max(...zs) + 6 }, signal).catch(keep);
   // no tile photo in this build (portal builds: no Esri): the park's baked, commercially clean photo, if it has one
-  const photoP = bake && !imageryUrl() ? loadPhoto(bake, frame, radius + 10, { maxPx: maxTexture, signal }).catch(keep) : null;
+  const photoP = !pack && bake && !imageryUrl() ? loadPhoto(bake, frame, radius + 10, { maxPx: maxTexture, signal }).catch(keep) : null;
   const quickP = quick && !photoP ? loadImageryQuick(frame, radius + 10, imageryZoom, signal, maxTexture).catch(keep) : null;
-  const imageryP = photoP || loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
-  const tilesP = surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
+  const imageryP = pack ? Promise.resolve(null) : photoP || loadImagery(frame, radius + 10, imageryZoom, signal, progress, maxTexture).catch(keep);
+  const tilesP = pack ? Promise.resolve(pack.tiles()) : surroundR > radius ? fetchSurroundTiles(frame, surroundR, signal).catch(keep) : null;
   // (the view beyond comes last anyway: it waits for the first photo of the park, or it would share the link with what you are waiting for)
   const after = quickP || imageryP;
-  const farP = surroundR > radius ? after.then(() => loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536)).catch(keep) : null;
-  const landP = surroundR > radius ? after.then(() => loadLand(frame, HEIGHTS[0].R, { ...HEIGHTS[0], signal })).catch(() => null) : null;      // the lie of the land round it (hills.js)
+  const farP = pack ? Promise.resolve(null) : surroundR > radius ? after.then(() => loadImagery(frame, surroundR, 16, signal, () => {}, surroundR > 1000 ? 2048 : 1536)).catch(keep) : null;
+  const landP = pack ? pack.land(0, frame) : surroundR > radius ? after.then(() => loadLand(frame, HEIGHTS[0].R, { ...HEIGHTS[0], signal })).catch(() => null) : null;      // the lie of the land round it (hills.js)
   // houses the map doesn't have (whole towns of them, morehouses.js): asked for where streets of homes have none, and waited for a moment.
   // A featured park has its own baked in; only those for the view beyond are asked for then
   const farR = surroundR > radius ? Math.min(surroundR, MORE.far) : 0;
-  const moreP = netPolicy().houses === false ? Promise.resolve(null) : aroundP.then((a) => { const has = !!baked && a.some(isMore); return (baked ? has && farR : !a.partial && housesMissing(a, c, radius).missing) ? moreHouses(c, Math.max(farR, radius * 1.15), { signal, square: radius * 1.15 }) : null; }).catch(() => null);
+  const moreP = pack || netPolicy().houses === false ? Promise.resolve(null) : aroundP.then((a) => { const has = !!baked && a.some(isMore); return (baked ? has && farR : !a.partial && housesMissing(a, c, radius).missing) ? moreHouses(c, Math.max(farR, radius * 1.15), { signal, square: radius * 1.15 }) : null; }).catch(() => null);
   const houseP = baked ? aroundP : aroundP.then((a) => sleepOr(moreP, MORE.wait).then((l) => { if (!l || !l.length) return a; const all = a.concat(within(roomFor(l, a, found.ring, c), c, radius * 1.15)); all.partial = a.partial; return all; }));
   const [around, terrain, lidar] = await Promise.all([houseP, terrainP, lidarP]);
   progress('Shaping the ground');
@@ -514,10 +514,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   let surroundP = null;
   if (tilesP) {
     const skip = (x, z) => (near && Math.abs(x) <= radius && Math.abs(z) <= radius) || lvl.sites.some((b) => b.form && standsIn(b, x, z));
-    surroundP = Promise.all([tilesP, farP, landP, sleepOr(moreP, MORE.wait * 2)]).then(([tiles, far, land, more]) => {
+    surroundP = Promise.all([tilesP, farP, landP, sleepOr(moreP, MORE.wait * 2), pack && treesAfter]).then(async ([tiles, far, land, more]) => {
       const sb = tiles ? surroundFrom(tiles, frame, { R: surroundR, skip, treeSkip: (x, z) => Math.hypot(x, z) < radius * 1.02, max: surroundR > 1000 ? 7000 : 3000, more: more && farR ? more : [] }) : null;
       const water = tiles ? placeWater(lvl, tiles, { R: surroundR, radius }) : null;
       const paths = tiles ? placePaths(lvl, tiles, { radius, water }) : [];
+      if (!far && canPaint && hasMap(tiles)) far = (await import('./landpaint.js')).paintLand({ tiles, frame, buildings: sb ? sb.buildings : [], climate: climateOf(c.lat, c.lon), half: surroundR, n: surroundR > 1000 ? 2048 : 1536, canvas: sheetOf, far: true });
       const beaches = water ? beachesFromTiles(tiles, frame, BEACH_R) : [];
       return sb || far || water || paths.length ? { R: surroundR, buildings: sb ? sb.buildings : [], trees: sb ? sb.trees : [], imagery: far, water, paths, land, beaches } : null;
     }).catch(() => null);
@@ -535,7 +536,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   };
   // (a tenth of the wait for a park: with the map's own houses and streets there it is done while the photo is on its way, if the tiles are in)
   if (tilesP && near && lvl.roads.length) { const tiles = await Promise.race([tilesP, photo.then(() => null, () => null)]); if (tiles && !(signal && signal.aborted)) furnish(tiles); }
-  const imagery = await photo;
+  let imagery = await photo;
   if (signal && signal.aborted) throw new Error('aborted');
   let surround = null, tileBuildings = [];
   if (surroundP && !near) {
@@ -576,6 +577,11 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
     furnish(tiles);
   }
   if (imagery && dressing) try { lvl.sandlots((ring) => photoOver(imagery, ring), dressing, walkways || []); } catch (e) { console.error('diamonds', e.stack || e); }
+  // no photo of it (the app's own parks, packs.js; a build without photos; or none came): the ground as the map has it, and trees where they are likely
+  if (!imagery && tilesP && canPaint) {
+    let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt); if (signal && signal.aborted) throw new Error('aborted');
+    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
+  }
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.4, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), lvl.roads);
   const sharp = imagery && !imagery.quick;
   // trees read from the photo (a few hundred ms on a phone): with opts.treesAfter (a promise, e.g. the
@@ -617,6 +623,9 @@ export function photoOver(I, ring, cell = 0.9) {
   return (x, z) => { const [a, b] = P(x, z), i = Math.floor(((a - x0) / w) * n), j = Math.floor(((b - y0) / h) * n), o = (j * n + i) * 4; return i < 0 || j < 0 || i >= n || j >= n || d[o + 3] < 250 ? null : [d[o], d[o + 1], d[o + 2]]; };
 }
 
+const canPaint = typeof document !== 'undefined', hasMap = (tiles) => !!tiles && tiles.some((t) => t.layers && (t.layers.landcover || t.layers.landuse));
+const sheetOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
 // Never inside the park, a building, a road or its sidewalks, on a ramp, or on top of a mapped tree.
 const OVERHANG = 2.6, ROW = 4.5;      // m: how far the crown of a street tree hangs out over the street; how near to each other two of them stand at the curb
@@ -646,7 +655,7 @@ export async function canopyTreesSoon(lvl, imagery, radius, { pixels = null, ms 
 function* treesInPhoto(lvl, imagery, radius, pixels = null) {
   try {
     let data = pixels;
-    if (!data) {
+    if (!data && !imagery.trees) {
       const cv = imagery.canvas;
       data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
     }
@@ -662,7 +671,7 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })).concat(lvl.tracks || []) });
     const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (lvl.onLane && lvl.onLane(x, z)) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
-    const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null, paved: onSquare(lvl.squares) });
+    const found = imagery.trees ? imagery.trees.filter((t) => !blocked(t.x, t.z)).slice(0, max) : yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null, paved: onSquare(lvl.squares) });
     yield; const out = inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
     // (none on a garden path, in a bus shelter, before a gate or on somebody's doorstep)
     yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z) && !deck(out[i].x, out[i].z, 1e3)) free.push(out[i]); }

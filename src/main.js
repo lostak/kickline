@@ -44,7 +44,7 @@ import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
 import { Globe } from './globe.js';
 import { startSW } from './swclient.js';
-import { FEATURED, REGIONS, featured } from './featured.js';
+import { FEATURED, REGIONS, featured, pinnedNear } from './featured.js';
 import { Space } from './space.js';
 import { OwnView } from './ownview.js';
 import { RaceView, turnTo } from './raceview.js';
@@ -73,6 +73,7 @@ import { at as laneAt, roadNet, Traffic, drivesLeft, hitCar, bumper, towStep, pu
 import { HEIGHTS } from './hills.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
+import { packed } from './packlist.js';
 import { RAIN, wanted, fetchWeather } from './rain.js';
 import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
@@ -233,7 +234,7 @@ $('loadbar').style.width = '35%';
 const placeOpts = () => { const lite = coarse || tier(settings, 'ground') === 'low'; return { imageryZoom: tier(settings, 'ground') === 'low' ? 18 : 19, radius: lite ? RADIUS_LITE : RADIUS, maxTexture: lite ? 2048 : 4096 }; };
 // where a portal player starts, unless a link says otherwise; the web game starts on the globe
 const LAND = NET.land && !location.hash.slice(1) ? NET.land : null;
-{ const f = featured(location.hash.slice(1)); if (f) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id, far: true }); }
+{ const f = featured(location.hash.slice(1)); if (f && !APP) warmPlace({ id: f.osmId || null, lat: f.lat, lon: f.lon }, { ...placeOpts(), bake: f.id, far: true }); }
 
 // no picture: a note over everything, for as long as it lasts (regain.js)
 let gone = null;
@@ -603,13 +604,13 @@ function renderPanel() {
   $('playDaily').onclick = playDaily;
   // featured parks, grouped by region (open the region you last used)
   const openR = store.get('openRegion', REGIONS[0]);
+  const realBtn = (f) => {
+    const v = stats.visited[f.id], best = stats.best[f.id], k = packed(f.id) ? ['mapped', 'Real layout'] : v && v.quality ? [v.quality, QUALITY[v.quality].label] : null;
+    return `<button class="spot" data-id="${f.id}"><h3>${esc(f.name)}</h3>${k ? `<span class="q q-${k[0]}">${k[1]}</span>` : ''}<p>${esc(f.city)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+  };
   $('spotList').innerHTML = REGIONS.map((r) => {
     const list = FEATURED.filter((f) => f.region === r);
-    return `<details class="reg" data-r="${esc(r)}"${r === openR ? ' open' : ''}><summary>${esc(r)} <span>${list.length}</span></summary><div class="regl">${list.map((f) => {
-      const v = stats.visited[f.id], best = stats.best[f.id];
-      const q = v && v.quality ? `<span class="q q-${v.quality}">${QUALITY[v.quality].label}</span>` : '';
-      return `<button class="spot" data-id="${f.id}"><h3>${esc(f.name)}</h3>${q}<p>${esc(f.city)}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
-    }).join('')}</div></details>`;
+    return `<details class="reg" data-r="${esc(r)}"${r === openR ? ' open' : ''}><summary>${esc(r)} <span>${list.length}</span></summary><div class="regl">${list.map(realBtn).join('')}</div></details>`;
   }).join('');
   // special maps and the rest of Kickline City: hand-built, original, work offline
   const cityList = [...MADE, ...buildSpots()];
@@ -619,9 +620,9 @@ function renderPanel() {
   };
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
-    const gr = offlineGroups(cityList);
+    const gr = offlineGroups(cityList), real = FEATURED.filter((f) => packed(f.id));
     const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these five go under its card)
-    $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
+    $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Real parks</div><div class="cts">${real.map(realBtn).join('')}</div><p style="margin:0;font-size:11.5px;opacity:.65">Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.</p><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
     $('saver').after(...day);
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
   storyCard(); drawSaver(); builtList();
@@ -711,12 +712,13 @@ async function skatePlace(p, mode) {
     $('lBar').style.width = (8 + (k / steps.length) * 80 + (m ? Number(m[1]) * 0.16 : 0)) + '%';
   };
   try {
-    const lite = coarse || tier(settings, 'ground') === 'low';
+    const lite = coarse || tier(settings, 'ground') === 'low', fromPack = APP ? import('./packs.js').then((m) => m.loadPack(p.featuredId, { signal: ctrl.signal })).then((k) => { if (!k) throw new Error('not in the app'); return k; }) : null;
     let drawn; const firstFrame = new Promise((r) => { drawn = r; });
     scene.warm();
     const lv = await loadPlace({ id: p.osm ? p.id : null, name: p.name, lat: p.lat, lon: p.lon }, {
       signal: ctrl.signal, progress, ...placeOpts(), surroundR: lite ? 800 : 1300,
       treesAfter: firstFrame,                        // photo-read trees after the first frame, not before it
+      pack: fromPack,                                // (the app's real parks: the map, the heights and a painted ground out of a file, no signal needed: packs.js)
       bake: p.featuredId || null,                    // featured parks load their baked map data, no Overpass
     });
     if (ctrl.signal.aborted) return;
@@ -726,6 +728,7 @@ async function skatePlace(p, mode) {
     level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, squares: lv.squares, carparks: lv.carparks, pitches: lv.pitches, poly: lv.poly, streets: lv.streets, stairs: lv.stairs, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, trains: lv.trains, sconces: lv.sconces, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, nameplates: { ...lv.nameplates, after: lv.signs.length }, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
+    if (fromPack) level.geo.pack = await fromPack;
     $('attrib').innerHTML = attributionHTML() + (lv.imagery && lv.imagery.baked ? ' · ' + esc(photoCredit(lv.imagery.baked.attribution)) : '');
     if (fid) { stats.visited[fid] = { quality: lv.quality }; store.set('stats', stats); }
     $('lStep').textContent = 'Pouring concrete…'; $('lBar').style.width = '96%';
@@ -770,13 +773,13 @@ $('lCancel').onclick = () => { if (g.loadCtrl) g.loadCtrl.abort(); $('loading').
 
 // The tall buildings round the hand-picked park you are at, if it is one (landmarks.js): a small file of its own
 async function loadTall(F, signal) {
-  const f = FEATURED.find((p) => { const q = F.toLocal(p.lat, p.lon); return Math.hypot(q.x, q.z) < 700; }); if (!f) return null;
+  const f = pinnedNear(F); if (!f) return null;
   try { if ((await import('./landmarks.js')).LOW.has(f.id)) return null; const r = await fetch(new URL(`../data/skylines/${f.id}.json`, import.meta.url), { signal }); const blocks = r.ok ? await r.json() : null; return Array.isArray(blocks) && blocks.length ? { from: f, blocks } : null; } catch { return null; }
 }
 // The hills and mountains round a real place (hills.js), last of all: nothing waits for them
 async function farHills(mine, S, signal) {
   const F = mine.geo.frame; if (!F) return; const tall = loadTall(F, signal), marks = async (grids) => { const T = await tall; if (level === mine && !signal.aborted) await scene.addLandmarks(S, F, grids, T).catch((e) => console.warn('landmarks', e)); };
-  if (!S.land) return marks([]); const far = await Promise.all(HEIGHTS.slice(1).map((l) => loadLand(F, l.R, { ...l, signal }).catch(() => null)));
+  if (!S.land) return marks([]); const far = mine.geo.pack ? HEIGHTS.slice(1).map((_, i) => mine.geo.pack.land(i + 1, F)) : await Promise.all(HEIGHTS.slice(1).map((l) => loadLand(F, l.R, { ...l, signal }).catch(() => null)));
   if (level === mine && !signal.aborted) await scene.addHills(S, far, new Date().getMonth() + 1).catch((e) => console.warn('hills', e));
   await marks(far);
 }
@@ -1769,7 +1772,6 @@ function drawLight() { const own = ownLight(); $('sCity').value = lightFor(setti
 const RADIO = [['curb', 'Curb Service'], ['garage', 'Garage Door'], ['nightbus', 'Night Bus'], ['jungle', 'Concrete Jungle']];      // (radio/compose.js STATIONS, by name: that one is fetched later)
 function bindSettings() {
   bindRadio();
-  if (APP) for (const e of [$('sSeason'), document.querySelector('label[for=sSeason]')]) e.hidden = true;      // (no real places there)
   const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
