@@ -46,6 +46,7 @@ import { Marks, markMesh } from './marks.js';
 import { underDecks, underColor } from './underdeck.js';
 import { skatedSteps, skatedMesh, spotRails } from './skated.js';
 import { PAINT, paintPark, paintGeometry, paintSheet } from './parkpaint.js';
+import { PILLAR, paintPillars, pillarGeometry, wrapSheet } from './pillarpaint.js';
 import { Weather, WET, puddleAt, rainMesh } from './rain.js';
 import { SNOW, SNOWY, keepsSnow, snowMesh } from './snow.js';
 import { Rainbow, bowOf } from './rainbow.js';
@@ -2618,12 +2619,12 @@ export class Scene3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); this.deckLit = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 })); this.deckLit.name = 'deckLit'; this.deckLit.renderOrder = 2; this.L.add(this.deckLit);
     } : null; if (this.lampBase > 0) this.lightDecks(this.lampBase);
     // piers: round columns from the ground to the deck, a cap beam across a two-column bent
-    this.piersDrawn = [];
+    this.piersDrawn = []; this.pierSides = low ? 8 : 14; this.pillars = null;
     const P = (B.piers || []).filter((p) => Math.hypot(p.x, p.z) < R);
     const pierMat = concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.62, 0.6, 0.57]);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     if (P.length) {
-      const I = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).translate(0, 0.5, 0), pierMat, P.length);
+      const I = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, this.pierSides).translate(0, 0.5, 0), pierMat, P.length);
       P.forEach((p, i) => { const y0 = ground(p.x, p.z) - 0.3; m4.compose(new THREE.Vector3(p.x, y0, p.z), q.identity(), new THREE.Vector3(p.r, Math.max(0.1, p.top - y0), p.r)); I.setMatrixAt(i, m4); });
       I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
       this.L.add(I); this.piersDrawn.push({ I, of: P });
@@ -2639,7 +2640,7 @@ export class Scene3D {
   // the piers that went once the water was known (bridges.js thinPiers)
   standFewer() {
     const B = this.geoNow && this.geoNow.bridges; if (!B || !B.thinned || !this.piersDrawn) return; const left = new Set([...B.piers, ...B.decks.flatMap((d) => d.caps || [])].map((p) => `${p.x},${p.z},${p.top}`)), none = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (const { I, of } of this.piersDrawn) { let n = 0; of.forEach((p, i) => { if (!left.has(`${p.x},${p.z},${p.top}`)) { I.setMatrixAt(i, none); n++; } }); if (n) I.instanceMatrix.needsUpdate = true; } this.piersDrawn = null;
+    for (const { I, of } of this.piersDrawn) { let n = 0; of.forEach((p, i) => { if (!left.has(`${p.x},${p.z},${p.top}`)) { I.setMatrixAt(i, none); n++; } }); if (n) I.instanceMatrix.needsUpdate = true; } this.piersDrawn = null; if (this.pillars) this.hangPillars();
   }
 
   // Real roads drawn as asphalt with their lane markings, over the (blurry up close) photo.
@@ -2795,7 +2796,7 @@ export class Scene3D {
   // What years of skating have left on the park (skated.js), some moments after the first picture
   laySkated(ms = 2.5) {
     if (!this.markMesh.parent && !this.marksSoon) { this.marksSoon = true; this.compileLate([this.markMesh]).then(() => this.scene.add(this.markMesh)); return; }      // (of your own marks too: not one more shader to wait for before the first picture)
-    const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; }
+    const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; if (w) this.hangPillars(); }
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
     const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
@@ -2805,8 +2806,17 @@ export class Scene3D {
   // Spray paint on the walls of a park (parkpaint.js): one mesh, lit as the wall is
   hangPaint(list) {
     if (!list.length) return; const { pos, uv, idx } = paintGeometry(list), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const map = madeOnce('park paint', () => { const c = document.createElement('canvas'); c.width = PAINT.W * PAINT.cols; c.height = PAINT.H * PAINT.rows; paintSheet(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); return t; });
-    const m = new THREE.Mesh(g, keepsSnow(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), SNOW.on.swept)); m.name = 'park paint'; m.receiveShadow = true; m.renderOrder = 1; this.addLate(m);
+    this.sprayed('park paint', g, PAINT, paintSheet);
+  }
+  // ... and round the columns of the bridge over it (pillarpaint.js), on the ground that is drawn
+  hangPillars() {
+    const geo = this.geoNow, w = this.world, ground = (x, z) => (w.height ? w.height(x, z, true) : w.base ? w.base(x, z) : 0), B = geo && geo.bridges, old = this.pillars; this.pillars = null; if (old) { this.L.remove(old); old.geometry.dispose(); } if (!B || !B.piers || !B.piers.length || !geo.poly) return;
+    const list = paintPillars(B.piers, geo.poly, ground, { ok: (x, z) => !(w.water && w.water(x, z) > -0.3) }); if (!list.length) return;
+    const { pos, nor, uv, idx } = pillarGeometry(list, this.pierSides), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); this.pillars = this.sprayed('pillar paint', g, PILLAR, wrapSheet);
+  }
+  sprayed(name, g, S, sheet) {
+    const map = madeOnce(name, () => { const c = document.createElement('canvas'); c.width = S.W * S.cols; c.height = S.H * S.rows; sheet(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); return t; });
+    const m = new THREE.Mesh(g, keepsSnow(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), SNOW.on.swept)); m.name = name; m.receiveShadow = true; m.renderOrder = 1; this.addLate(m); return m;
   }
 
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
