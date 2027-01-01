@@ -145,7 +145,7 @@ export class People {
     const q = pick[Math.floor(r() * pick.length)], a = w.path.tr.pts[e ? w.path.tr.pts.length - 1 : 0];
     w.hop = { x: a.x, z: a.z, to: q.to, d: Math.max(0.3, q.d), s: 0, cross: q.cross, signal: q.signal, go: !q.cross }; w.wait = 0;
   }
-  step(dt, { t = 0, riders = [], cars = [], focus = this.focus } = {}) {
+  step(dt, { t = 0, riders = [], cars = [], shut = [], focus = this.focus } = {}) {
     this.focus = focus; dt = Math.min(0.1, dt); if (!(dt > 0)) return;
     for (const w of this.folk) {
       // (out of sight: somebody else turns up nearer by. Those on a bus ride on for a while)
@@ -155,6 +155,8 @@ export class People {
       let want = w.pace, dodge = 0;
       if (w.hop && !w.hop.go) { want = 0; w.wait += dt; if (w.wait > 0.6 && this.mayCross(w, t, cars)) w.hop.go = true; else if (w.wait > 25) { w.hop = null; w.dir *= -1; w.wait = 0; } }
       else if (w.hop && w.hop.cross) want = w.pace * 1.15;
+      // a train is coming (trainlines.js): not onto its track
+      for (const g of shut) { const ex = g.x - w.x, ez = g.z - w.z; if (Math.abs(ex) > 20 || Math.abs(ez) > 20) continue; const d = Math.abs(ex * g.nx + ez * g.nz), go = (ex * g.nx + ez * g.nz) * (w.dx * g.nx + w.dz * g.nz); if (d > 2.6 && d < 4.2 && go > 0.3) want = 0; }
       // somebody on a board coming at you: stop, and step out of their line
       for (const p of riders) {
         const ex = p.x - w.x, ez = p.z - w.z, d = Math.hypot(ex, ez), sp = Math.hypot(p.vx || 0, p.vz || 0); if (d > 9) continue;

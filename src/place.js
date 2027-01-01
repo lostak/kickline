@@ -47,6 +47,7 @@ import { stopsOf } from './tomare.js';
 import { stopsFromTiles, inBay } from './bus.js';
 import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
+import { crossingsOf, gatesOf, keepsLeft, trainsAt } from './trainlines.js';
 import { findStart } from './startspot.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
@@ -283,6 +284,9 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   for (const q of bridges.solids) if (q.kind === 'pier') extra.push(polyFeature(q.pts, q.h, q.kind));
   // railways and tram tracks (rails.js): drawn only, nothing solid
   const rails = railLines({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), radius: RAD });
+  // and what runs on them (trainlines.js), with the barriers where streets cross
+  const landAtIt = base || (() => 0), lines = trainsAt({ around, local: (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon)), decks: bridges.decks, base: landAtIt, roads: streets.roads, R: RAD, na: regionOf(lat, lon) === 'na', left: (kind) => keepsLeft(kind, lat, lon, drivesLeft(lat, lon)) });
+  const crossings = lines.length ? crossingsOf(lines, streets.roads, { R: RAD - 10, raised: (x, z, y) => Math.abs(y - landAtIt(x, z)) > 1.2 }) : [], trains = lines.length && !ways.length ? { lines, crossings, gates: crossings.map((c) => gatesOf(c, drivesLeft(lat, lon))), horns: regionOf(lat, lon) === 'na' } : null;
   const underBridge = bridges.solids.length ? makeBlocker({ polys: bridges.solids.map((q) => q.pts) }) : () => false;
 
   // roofs on posts (openroofs.js): nothing of them stands in the road, in a house or on what there is to skate
@@ -399,7 +403,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     const near = items.filter((q) => !KIT[q.t].flat), put = list.flatMap((d) => d.stands).filter((q) => !trees.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 1.2) && !near.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 2)); items.push(...put);
     const S = dressSolids(put, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) }); for (const f of S.features) world.add(f); world.addRails(S.rails); pitches.wire = put.filter((q) => q.t === 'chainlink'); return list;
   };
-  return { world, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.

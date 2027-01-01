@@ -4,7 +4,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Shape, bonbori, chochin, hall, stringOf, torii, toro } from './matsuri.js';
 import { drawTrains, meshOf } from './trainview.js';
-import { railLine } from './trains.js';
+import { trainClock } from './trains.js';
 
 /** Draws it into `into`. ward: lanternward.js wardDress(). Returns { tick(t, the air's color) } */
 export function drawWard(into, world, ward, { low = false } = {}) {
@@ -16,8 +16,8 @@ export function drawWard(into, world, ward, { low = false } = {}) {
   const hang = [], wire = []; ward.strings.forEach((s, i) => { const r = stringOf(s.a, s.b, { n: s.n, first: i }); hang.push(...r.hang); for (let k = 1; k < r.line.length; k++) wire.push(...r.line[k - 1], ...r.line[k]); });
   const C = chochin(low ? 7 : 10); many(C.solid, rough, 'chochinCaps', hang); many(C.lit, glow, 'chochin', hang, (v) => v.c);
   const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)), new THREE.LineBasicMaterial({ color: 0x151313 })); lines.name = 'lanternStrings'; into.add(lines);
-  const line = railLine(ward.rail); line.mast = (x) => Math.abs(x) < 330; const rail = drawTrains([line], { low }); into.add(rail.root);
-  let lit = -1; const tick = (t, air = null) => { const k = air ? Math.max(0, Math.min(1, (0.2 - air.g) / 0.14)) : 0; if (Math.abs(k - lit) > 0.01) { lit = k; glow.color.setScalar(0.55 + 0.75 * k); } rail.tick(t, k); };
+  const rail = drawTrains([ward.line], { low, mast: (x) => Math.abs(x) < 330 }); into.add(rail.root);
+  let lit = -1; const tick = (t, air = null) => { const k = air ? Math.max(0, Math.min(1, (0.2 - air.g) / 0.14)) : 0; if (Math.abs(k - lit) > 0.01) { lit = k; glow.color.setScalar(0.55 + 0.75 * k); } rail.tick(trainClock(), k); };
   tick(0); return { tick, rail };
 }
 export { Shape };

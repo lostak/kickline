@@ -1,0 +1,25 @@
+// What you hear of a railway: the train rolling by, the knock of its wheels over the joints, the bell of a crossing near you,
+// and in North America the horn before each crossing: two long, one short, one long. Says what to play; sound.js plays it.
+// Pure. tests/trainlines.accuracy.test.js.
+import { KINDS, TRAIN, nearTrain, noseAt, waysOf } from './trains.js';
+export const HEAR = { roll: 16, knock: 55, bell: 95, horn: 420, blow: 13, every: 0.44 };
+/** [after s, for s] */
+export const HORN = [[0, 2.1], [2.7, 2.1], [5.4, 0.7], [6.7, 2.9]];
+export class RailEar {
+  constructor() { this.cars = new Map(); this.was = new Map(); this.rung = -1; }
+  /** at: trainlines.js gateAt of each crossing. Returns { roll 0..1, knocks: [volume], bell: volume or 0, horn: volume or 0 } */
+  step({ lines = [], crossings = [], at = [], t = 0, x = 0, z = 0, horns = false }) {
+    const out = { roll: 0, knocks: [], bell: 0, horn: 0 };
+    lines.forEach((l, i) => {
+      const T = l.T || TRAIN, d = nearTrain(l, t, x, z); if (d < 400) out.roll = Math.max(out.roll, (T === KINDS.freight ? 1 : 0.8) / (1 + (d / HEAR.roll) ** 1.6));
+      // the joint nearest to you: two knocks as each end of a car goes over it
+      if (d > HEAR.knock) return; if (!l.ear || Math.hypot(l.ear.x - x, l.ear.z - z) > 6) { let b = Infinity, s = 0; l.pts.forEach((p, k) => { const e = Math.hypot(p.x - x, p.z - z); if (e < b) { b = e; s = l.at[k]; } }); l.ear = { x, z, s }; }
+      for (const way of waysOf(l)) { const n = noseAt(l, t, way), id = `${i}:${way}`; if (n === null) { this.cars.delete(id); continue; } const into = n - (way ? l.len - l.ear.s : l.ear.s), c = Math.floor((into / (T.len + T.gap)) * 1 + 0.2), had = this.cars.get(id); this.cars.set(id, c); if (had !== undefined && c === had + 1 && c > 0 && c <= T.cars) out.knocks.push(0.24 / (1 + (d / 12) ** 1.4)); }
+    });
+    crossings.forEach((c, i) => {
+      const g = at[i], d = Math.hypot(c.x - x, c.z - z), had = this.was.get(i); this.was.set(i, g.in); if (g.flash && d < HEAR.bell) out.bell = Math.max(out.bell, 0.085 * (1 - d / HEAR.bell) ** 1.5);
+      if (horns && had > HEAR.blow && g.in <= HEAR.blow && g.in > HEAR.blow - 2 && d < HEAR.horn) out.horn = Math.max(out.horn, 0.16 * (1 - d / HEAR.horn));
+    });
+    const beat = Math.floor(t / HEAR.every); if (beat === this.rung) out.bell = 0; else this.rung = beat; return out;
+  }
+}

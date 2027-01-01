@@ -10,6 +10,7 @@ import { SIDEWALK_W } from './streets.js';
 import { wash, washWide, box, polyFeature } from './world.js';
 import { hash, rect, sheet } from './hilltown.js';
 import { giveShops } from './shops.js';
+import { railLine } from './trains.js';
 import { HALL, TORO } from './matsuri.js';
 
 export const WARD = {
@@ -167,8 +168,9 @@ export function buildWard({ canvas = null, far = WARD.far, pixels = 2048 } = {})
   // you start in front of the shrine, at the top of the steps, and the line goes down them, along the lanterns, under the tracks and into the canal
   spot.start = { x: T.lane, z: T.steps.z0 - 7, yaw: 0, speed: 0 }; spot.gates = [[T.lane, -190], [T.lane, -160], [T.lane, -110], [T.lane, -41], [T.lane, 20], [T.lane, 70]]; spot.kind = T.kind; spot.blurb = T.blurb;
   const trees = lvl.trees.map((p) => ({ x: p.x, z: p.z, r: 2.2, sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed })), out = farWard(far);
+  const line = railLine(rail);
   return {
-    ...lvl, trees, signs: names, ward: { ...D, rail }, glows: D.glows, dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintWard(plan, canvas, pixels) : null, later: null, surroundP: null, steps: plan.steps, view: 'ward', mood: 'night', hush: 0.7, damp: 0.82,
+    ...lvl, trees, signs: names, ward: { ...D, rail, line }, trains: { lines: [line], crossings: [], gates: [] }, glows: D.glows, dressing, name: T.name, notes: [T.blurb], imagery: canvas ? paintWard(plan, canvas, pixels) : null, later: null, surroundP: null, steps: plan.steps, view: 'ward', mood: 'night', hush: 0.7, damp: 0.82,
     surround: { R: far, buildings: out.buildings, trees: out.trees, imagery: canvas ? paintWardFar(out, canvas, far) : null, water: null, paths: plan.paths.map((q) => ({ ...q, soft: false, bike: false })) },
   };
 }
