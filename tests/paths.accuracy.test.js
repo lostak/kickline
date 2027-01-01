@@ -1,7 +1,7 @@
 // Footpaths from the map tiles (src/paths.js): which ones, where, how they're drawn, and people using them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footpaths, onceWalked, TWICE, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
+import { footpaths, onceWalked, TWICE, REACH, pathKind, pathMesh, pathPieces, besidePaths, PATH_LIFT } from '../src/paths.js';
 import { footNet, People } from '../src/people.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { makeFrame } from '../src/geo.js';
@@ -27,7 +27,7 @@ test('on the ground where the map has them; not in the park, buildings, water or
   const box = (x, z, r) => [{ x: x - r, z: z - r }, { x: x + r, z: z - r }, { x: x + r, z: z + r }, { x: x - r, z: z + r }], road = { hw: 4, pts: [{ x: 40, z: -100 }, { x: 40, z: 100 }] };
   const T = tiles(line([[-90, 0], [90, 0]], { subclass: 'footway' }), line([[46, -80], [46, -30]], { subclass: 'footway' }), line([[-90, 60], [90, 60]], { subclass: 'cycleway' }));
   const all = footpaths(T, frame, { R: 100, poly: box(0, 0, 15), buildings: [{ pts: box(-60, 0, 8) }], roads: [road], depth: (x, z) => (z > 50 && x < 0 ? 1 : -5) });
-  for (const p of all.flatMap((q) => q.pts)) { assert.ok(!(Math.abs(p.x) < 15 && Math.abs(p.z) < 15)); assert.ok(!(Math.abs(p.x + 60) < 8 && Math.abs(p.z) < 8)); assert.ok(Math.abs(p.x - 40) >= 4 + SIDEWALK_W + 0.4, `on the street at ${p.x}`); assert.ok(!(p.z > 50 && p.x < 0)); assert.ok(Math.hypot(p.x, p.z) <= 100); }
+  for (const p of all.flatMap((q) => q.pts)) { assert.ok(!(Math.abs(p.x) < 15 && Math.abs(p.z) < 15)); assert.ok(!(Math.abs(p.x + 60) < 8 && Math.abs(p.z) < 8)); assert.ok(Math.abs(p.x - 40) >= 4 + SIDEWALK_W - REACH.under - 1e-6, `on the street at ${p.x}`); assert.ok(!(p.z > 50 && p.x < 0)); assert.ok(Math.hypot(p.x, p.z) <= 100); }
   assert.equal(all.length, 6, 'cut in pieces round each'); assert.equal(all.filter((q) => q.bike).length, 2);
   // the same line twice is drawn once; the wrong kinds not at all
   assert.equal(footpaths(tiles(line([[-60, 20], [60, 20]], { subclass: 'footway' }), line([[60, 20], [-60, 20]], { subclass: 'cycleway' }), line([[-60, 30], [60, 30]], { subclass: 'steps' })), frame, { R: 190 }).length, 1);
@@ -69,4 +69,30 @@ test("a bike path has its country's color: red in Holland and Berlin, asphalt el
   const P = (bike) => [{ pts: [{ x: 0, z: 0 }, { x: 10, z: 0 }], hw: 1.4, soft: false, bike }], first = (m) => m.col.slice(0, 3), y = () => 0;
   for (const k of ['tegels', 'berlin']) { const [r, g, b] = first(pathMesh(P(true), y, k)); assert.ok(r > 1.6 * g && g >= b, k); assert.deepEqual(first(pathMesh(P(false), y, k)), first(pathMesh(P(false), y))); }
   for (const k of [null, 'panot', 'copen']) { const [r, g, b] = first(pathMesh(P(true), y, k)); assert.ok(Math.abs(r - g) < 0.02 && Math.abs(g - b) < 0.02, `${k}`); }
+});
+
+// Riverslide, Jan 1 2027: every path stopped in the grass two or three metres before the sidewalk, and where a mapped sidewalk was left out the paths that came to it ended at nothing
+test('a path goes on to the sidewalk, to the curb where there is none, and never along or across the street', () => {
+  const road = (walk) => ({ hw: 4, walk, pts: [{ x: 40, z: -100 }, { x: 40, z: 100 }] }), T = tiles(line([[-20, 0], [90, 0]], { subclass: 'footway' }), line([[20, 31], [90, 71]], { subclass: 'footway' })), edge = 4 + SIDEWALK_W;
+  for (const [walk, l, r] of [[undefined, edge, edge], [{ left: true, right: true }, edge, edge], [{ left: false, right: true }, edge, 4], [{ left: true, right: false }, 4, edge]]) {
+    const all = footpaths(T, frame, { R: 150, roads: [road(walk)] }); assert.equal(all.length, 4);
+    for (const w of all) { const e = w.pts.reduce((m, p) => (Math.abs(p.x - 40) < Math.abs(m.x - 40) ? p : m)), side = e.x < 40 ? l : r; near(Math.abs(e.x - 40), side - REACH.under, 0.11, `${JSON.stringify(walk)} ${e.x}`); assert.ok(e === w.pts[0] || e === w.pts.at(-1)); }
+  }
+  // beside the curb and nearly along it: no end is pulled over to the street
+  const beside = footpaths(tiles(line([[47.5, -80], [45.5, 80]], { subclass: 'footway' })), frame, { R: 150, roads: [road({ left: false, right: false })] }); assert.ok(beside.flatMap((w) => w.pts).every((p) => p.x > 45.4));
+  // a wall at the sidewalk: it stops before it
+  const wall = footpaths(tiles(line([[-20, 0], [90, 0]], { subclass: 'footway' })), frame, { R: 150, roads: [road()], buildings: [{ pts: [{ x: 31.5, z: -5 }, { x: 33.2, z: -5 }, { x: 33.2, z: 5 }, { x: 31.5, z: 5 }] }] }); assert.ok(wall.flatMap((w) => w.pts).every((p) => p.x < 31.6 || p.x > 40));
+});
+test('where a mapped sidewalk was left out for ours, what met it meets ours instead', () => {
+  const road = { pts: [{ x: -100, z: 0 }, { x: 100, z: 0 }], hw: 4, walk: { left: true, right: true } }, edge = road.hw + SIDEWALK_W, z = edge + 3, W = (pts) => ({ pts, hw: 1.1, soft: false, bike: false }), N = (n, f) => [...Array(n)].map((_, i) => f(i));
+  const along = W(N(61, (i) => ({ x: i * 2 - 60, z }))), up = W(N(20, (i) => ({ x: 10, z: z + i * 2 }))), other = W(N(20, (i) => ({ x: 10 + i, z: z + i * 2 }))), out = onceWalked([along, up, other], [road]);
+  assert.equal(out.length, 2); const ends = out.map((w) => w.pts[0]).filter((p) => p.z < edge); assert.equal(ends.length, 1, 'two paths from one spot: one way over'); near(ends[0].z, edge - REACH.under, 1e-9); near(ends[0].x, 10, 1e-9);
+  // the one that turns off into the park comes from the sidewalk too, and one far from any street is as it was
+  const turn = W([...N(31, (i) => ({ x: i * 2 - 60, z })), ...N(20, (i) => ({ x: 0, z: z + 2 + i * 2 }))]), [left] = onceWalked([turn], [road]); near(left.pts[0].z, edge - REACH.under, 1e-9); assert.ok(left.pts.every((p) => p.x >= -2.1));
+  const far = W(N(20, (i) => ({ x: i, z: 60 }))); assert.deepEqual(onceWalked([far, along], [road]), [W(N(20, (i) => ({ x: i, z: 60 })))]);
+});
+test('a park path that only brushes the street stays whole; a sidewalk the map has in short pieces still goes', () => {
+  const road = { pts: [{ x: -100, z: 0 }, { x: 100, z: 0 }], hw: 4, walk: { left: true, right: true } }, edge = road.hw + SIDEWALK_W, W = (pts) => ({ pts, hw: 1.1, soft: false, bike: false }), N = (n, f) => [...Array(n)].map((_, i) => f(i));
+  const arc = W(N(41, (i) => ({ x: i * 2 - 40, z: edge + 2.5 + ((i - 20) / 4) ** 2 * 1.2 }))); assert.deepEqual(onceWalked([arc], [road]), [arc]);
+  const bits = N(8, (b) => W(N(6, (i) => ({ x: b * 10 - 40 + i * 2, z: edge + 2 })))); assert.deepEqual(onceWalked(bits, [road]), []); assert.equal(onceWalked(bits.slice(0, 2), [road]).length, 2, 'twenty metres of it, and no more: a path');
 });

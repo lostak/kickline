@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SIDEWALK_W } from '../src/streets.js';
-import { pavingPlan, pavingMask, roadbed, alongRoads, PAVE, UNDER_ROAD, ROAD_BEND, followLand, SLAB } from '../src/paving.js';
+import { drawnLand } from '../src/surface.js';
+import { pavingPlan, pavingMask, roadbed, alongRoads, PAVE, UNDER_ROAD, ROAD_BEND, LAND_BEND, followLand, SLAB } from '../src/paving.js';
 
 const box = (x0, z0, x1, z1, o = {}) => ({ pts: [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], ...o });
 const street = { hw: 4, pts: [{ x: 0, z: -100 }, { x: 0, z: 100 }] };
@@ -99,10 +100,20 @@ test('the ground stays under the asphalt on bent land, at every quality', () => 
   for (const want of [10, 5, 2.5]) assert.ok(poke(want) < 0.045, `from ${want} m: ${poke(want).toFixed(3)}`);
 });
 
-test('flat land, and land with no street on it, costs nothing more', () => {
+test('flat land costs nothing more, with a street on it or without', () => {
   const roads = [street], flat = roadbed(roads, () => 3), slope = roadbed(roads, (x, z) => x * 0.1 + z * 0.05), wild = roadbed(roads, (x, z) => Math.sin(x) * 2);
-  for (const want of [10, 5, 2.5]) { assert.equal(flat.res(0, 0, 10, want), want); assert.equal(slope.res(0, 0, 10, want), want); assert.equal(wild.res(60, 0, 10, want), want, 'nothing there to come up through'); assert.equal(roadbed(roads, null).res(0, 0, 10, want), want); }
+  for (const want of [10, 5, 2.5]) { assert.equal(flat.res(0, 0, 10, want), want); assert.equal(slope.res(0, 0, 10, want), want); assert.equal(wild.res(60, 0, 10, want, Infinity), want, 'nothing there to come up through, if the land may bend as it likes'); assert.equal(roadbed(roads, null).res(0, 0, 10, want), want); }
   assert.ok(wild.res(0, 0, 10, 5) <= 1.25 && ROAD_BEND < 0.06);
+});
+
+test('away from the streets the ground is drawn where the land is: what lies on it shows, and nobody stands in it to the knees', () => {
+  // a hillside with a hollow and a bank in it, as at Riverslide (up to 0.5 m over the footpaths)
+  const base = (x, z) => x * 0.25 + 2.2 * Math.sin(x / 7) * Math.cos(z / 9), T = 10, N = 8, bed = roadbed([], base);
+  for (const [want, land] of [[10, LAND_BEND.lite], [5, LAND_BEND.near]]) {
+    const off = (res) => { const at = drawnLand({ T, N, res, base }); let worst = 0; for (let x = -78; x < 78; x += 0.73) for (let z = -78; z < 78; z += 0.73) worst = Math.max(worst, Math.abs(at(x, z) - base(x, z))); return worst; };
+    const before = off(() => want), now = off((i, j) => bed.res(i * T, j * T, T, want, land)); assert.ok(before > 2 * land, `${before.toFixed(2)} as it was`); assert.ok(now < land * 1.3, `${now.toFixed(3)} from ${want} m`);
+  }
+  assert.ok(roadbed([], null).res(0, 0, T, 10) === 10);
 });
 
 test('the ground is drawn with it: the mask in the shader, the finer tiles in the mesh', () => {

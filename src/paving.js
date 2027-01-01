@@ -104,24 +104,35 @@ export function pavingMask(quads, R, n = 1024, px = new Uint8Array(n * n)) {
 /**
  * The ground under the streets. Its mesh is coarse, and where the land bends it cut up through the asphalt in patches (0.3 m in Denver): so it is cut finer
  * there, as fine as the bend asks for, and lies a little lower under the road, where nobody sees it. (What you roll on is the true height, not the mesh.)
+ * The rest of the land follows its own rise and fall too, less closely: on a hillside a park's footpaths were under the grass, and a rider in it to the knees.
  */
-export const UNDER_ROAD = 0.1, ROAD_BEND = 0.03;
+export const UNDER_ROAD = 0.1, ROAD_BEND = 0.03, LAND_BEND = { near: 0.08, lite: 0.12 };
 // is this within `pad` m of the edge of a road?
 export const alongRoads = (roads = [], pad = 5) => makeBlocker({ segs: roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + pad }))) });
-export function roadbed(roads = [], base = null) {
+export function roadbed(roads = [], base = null, half = 0) {      // (half: m from the middle to the edge of the tiles: heights STEP apart are kept within it, for tiles share their edges, and the mesh asks for most of them again)
   const seg = (pad) => roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + (r.bare ? Math.min(0, pad) : pad) })));      // (bare: stairs, without sidewalks)
   const on = makeBlocker({ segs: seg(-0.3) }), by = makeBlocker({ segs: seg(5) }), under = makeBlocker({ segs: seg(1.5) });
   const any = (x0, z0, T) => by(x0 + T / 2, z0 + T / 2) || by(x0 + 0.5, z0 + 0.5) || by(x0 + T - 0.5, z0 + 0.5) || by(x0 + 0.5, z0 + T - 0.5) || by(x0 + T - 0.5, z0 + T - 0.5);
-  // the triangle size a tile needs: `res`, halved until no edge or diagonal under a street or its sidewalks is further than ROAD_BEND from the land at its middle (the bank beside them, streetgrade.js, may bend as it likes)
-  const res = (x0, z0, T, want) => {
-    if (!base || !any(x0, z0, T)) return want;
-    const H = [], n = 4, q = T / n; for (let i = 0; i <= n; i++) { H.push([]); for (let j = 0; j <= n; j++) H[i].push(base(x0 + i * q, z0 + j * q)); }
-    let bend = 0;                                    // at a spacing of 2q (T / 2); it goes with the square of the spacing
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) if (under(x0 + i * q, z0 + j * q)) for (const [a, b] of [[1, 0], [0, 1], [1, -1]]) if (i - a >= 0 && i + a <= n && j - Math.abs(b) >= 0 && j + Math.abs(b) <= n) bend = Math.max(bend, Math.abs(H[i][j] - (H[i - a][j - b] + H[i + a][j + b]) / 2));
-    let r = want; while (r > 1.25 && bend * (r / (T / 2)) ** 2 > ROAD_BEND) r /= 2;
+  const STEP = 2.5, W = half ? Math.round((2 * half) / STEP) + 1 : 0, kept = new Float64Array(W * W).fill(NaN), H = new Float64Array(25);
+  const at = (x, z) => {
+    const i = (x + half) / STEP, j = (z + half) / STEP; if (!(i >= 0 && j >= 0 && i < W && j < W) || i % 1 || j % 1) return base(x, z);
+    const k = i * W + j, h = kept[k]; return h === h ? h : (kept[k] = base(x, z));
+  };
+  // the triangle size a tile needs: `res`, halved until no edge or diagonal under a street or its sidewalks is further than ROAD_BEND from the land at its middle, and
+  // none anywhere else further than `land`
+  const res = (x0, z0, T, want, land = LAND_BEND.near) => {
+    if (!base) return want; const q = T / 4; let bend = 0, free = 0;       // at a spacing of 2q (T / 2); it goes with the square of the spacing
+    for (let i = 0, k = 0; i < 5; i++) for (let j = 0; j < 5; j++, k++) H[k] = at(x0 + i * q, z0 + j * q);
+    let road = null;
+    for (let i = 0, k = 0; i < 5; i++) for (let j = 0; j < 5; j++, k++) {
+      const h = H[k], x = i > 0 && i < 4, z = j > 0 && j < 4; let d = x ? Math.abs(h - (H[k - 5] + H[k + 5]) / 2) : 0;
+      if (z) { const e = Math.abs(h - (H[k - 1] + H[k + 1]) / 2); if (e > d) d = e; if (x) { const f = Math.abs(h - (H[k - 4] + H[k + 4]) / 2); if (f > d) d = f; } }
+      if (d > free) free = d; if (d > bend && d > ROAD_BEND / 16 && (road ??= any(x0, z0, T)) && under(x0 + i * q, z0 + j * q)) bend = d;
+    }
+    let r = want; while (r > 1.25 && (bend * (r / (T / 2)) ** 2 > ROAD_BEND || free * (r / (T / 2)) ** 2 > land)) r /= 2;
     return r;
   };
-  return { on, any, res };
+  return { on, any, res, at };
 }
 
 /**

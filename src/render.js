@@ -18,7 +18,7 @@ import { astride, withMates } from './moped.js';
 import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
-import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD } from './paving.js';
+import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD, LAND_BEND } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
 import { boardGeo, DECK as WOOD, TRUCK } from './board.js';
@@ -1444,7 +1444,7 @@ export class Scene3D {
     const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
-    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed((geo.roads || []).concat((!geo.steps && geo.stairs || []).map((f) => ({ pts: f.pts, hw: f.width / 2, bare: true }))), w.base);
+    const uvOf = geo.imagery ? geo.imagery.uv : (x, z) => [x / 4, z / 4], laid = roadbed((geo.roads || []).concat((!geo.steps && geo.stairs || []).map((f) => ({ pts: f.pts, hw: f.width / 2, bare: true }))), w.base, N * T);
     // (a concrete river is drawn along its own shape, washmesh.js, and the land cut off along the top of it)
     const pools = w.neg.filter((f) => f.type === 'pool' || f.type === 'bowl'), washes = w.neg.filter((f) => f.type === 'wash'), mix = washes.length ? mixer(raw, { pos: 3, nor: 3, uv: 2, wood: 1 }) : null;
     // how finely each tile is cut, and why (null: none there, the skirt covers beyond the edge)
@@ -1454,14 +1454,15 @@ export class Scene3D {
       if (w.round && dist > w.size + 12) return null;
       const built = builtTile(x0, z0);
       const lid = !built && w.surf.some((f) => f.bx0 <= x0 + T && f.bx1 >= x0 && f.bz0 <= z0 + T && f.bz1 >= z0);
-      return { x0, z0, dug, built, lid, res: built || lid ? fine : dug.length ? Math.min(2.5, laid.res(x0, z0, T, 2.5)) : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5) };
+      return { x0, z0, dug, built, lid, res: built || lid ? fine : dug.length ? Math.min(2.5, laid.res(x0, z0, T, 2.5)) : laid.res(x0, z0, T, dist < 120 ? 2.5 : lite ? 10 : 5, lite && dist >= 120 ? LAND_BEND.lite : LAND_BEND.near) };
     }), tileAt = (i, j) => (i < -N || j < -N || i >= N || j >= N ? null : tiles[(i + N) * 2 * N + j + N]);
+    const sheets = [];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const tile = tileAt(i, j); if (!tile) continue; const { x0, z0, dug, built, lid, res } = tile, under = !built && !lid && laid.any(x0, z0, T);
       const n = Math.round(T / res) + 1, base = pos.length / 3, floored = floor(x0, z0, T);
       // Heights first, with a row more all round where nothing is built: which way the ground faces is then read off
       // the points on either side (up: what stands on the land there). Asked five times a point, it was half of a level's building time.
-      const bare = !built && !lid && !dug.length && w.base && w.bareIn(x0 - res, z0 - res, x0 + T + res, z0 + T + res) ? w.base : null, m = n + 2, Y = new Float64Array(m * m), up = built ? new Uint8Array(m * m) : null, rim = built || lid ? 1 : 0;
+      const bare = !built && !lid && !dug.length && w.base && w.bareIn(x0 - res, z0 - res, x0 + T + res, z0 + T + res) ? laid.at : null, m = n + 2, Y = (sheets[m] ||= new Float64Array(m * m)).fill(0), up = built ? new Uint8Array(m * m) : null, rim = built || lid ? 1 : 0;
       for (let a = rim; a < m - rim; a++) for (let b = rim; b < m - rim; b++) {
         if ((a === 0 || a === m - 1) && (b === 0 || b === m - 1)) continue;
         const x = x0 + (a - 1) * res, z = z0 + (b - 1) * res, k = a * m + b; Y[k] = bare ? bare(x, z) : dug.length && dug.some((f) => f.at(x, z).d < f.wide) ? nat(x, z) : hb(x, z); if (built && Math.abs(Y[k] - nat(x, z)) > 0.02) up[k] = 1;
@@ -2620,7 +2621,9 @@ export class Scene3D {
   // Footpaths and promenades (paths.js): one mesh, paving, tarmac or trodden gravel by colour
   buildPaths(paths, pave = null) {
     if (!paths || !paths.length) return;
-    const w = this.world, { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (w.base ? w.base(x, z) : 0), pave);
+    // (on the ground as it is drawn, where that is higher than the land: under it you don't see them)
+    const w = this.world, drawn = w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : null;
+    const { pos, col, idx } = pathMesh(paths.filter((p) => !p.steps), (x, z) => (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base ? w.base(x, z) : 0), pave);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     mat.onBeforeCompile = (sh) => {
