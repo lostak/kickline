@@ -94,6 +94,8 @@ import { piecesGeometry, Ghost } from './pieceview.js';
 import { drawBay, stepTreads } from './bayview.js';
 const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
 import { drawDesert } from './desertview.js';
+import { lightFor } from './maplight.js';
+import { drawWard } from './wardview.js';
 import { cut, mixer, layWashes, washEdge } from './washmesh.js';
 import { TANK, tankOn, tankShape, isTankTown } from './tanks.js';
 import { lampsOfArches } from './archways.js';
@@ -1087,7 +1089,7 @@ export class Scene3D {
   }
   // Whatever can be changed at once is. Another kind of picture is made ready beside this one while you skate (swap.js). fresh: the place is new
   applySettings(st, fresh = false) {
-    const light = this.heldMood || st.cityMood; if (this.byHand && light && this.mood !== light) { this.settings = st; this.setMood(light); }
+    const light = this.heldMood || (st.cityMood && this.lightNow(st)); if (this.byHand && light && this.mood !== light) { this.settings = st; this.setMood(light); }
     const P = pictureOf(st, window.devicePixelRatio || 1), to = this.kindFor(st, P); this.picture = P; this.settings = st; this.prCap = Math.min(P.cap, st.prMax || 9);
     const ms = P.shadowMap;
     if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -1152,7 +1154,7 @@ export class Scene3D {
     this.L = new THREE.Group();
     this.scene.add(this.L);
     this.isCity = !level.geo; this.byHand = !level.geo || !!level.made; this.climate = level.geo ? level.geo.climate : 'city'; this.tankTown = !!level.geo && isTankTown(level.lat, level.lon);
-    this.clearAir = this.isCity ? CITY_AIR : (level.made && level.geo.clear) || 1; this.setMood(!this.byHand ? 'day' : (this.settings.cityMood || 'dusk'));
+    this.clearAir = this.isCity ? CITY_AIR : (level.made && level.geo.clear) || 1; this.ownLight = (level.made && level.geo.mood) || null; this.mapId = level.made || 'city'; this.hush = (level.made && level.geo.hush) || 0; this.damp = (level.made && level.geo.damp) || 0; this.setMood(!this.byHand ? 'day' : this.lightNow());
     if (level.geo) {
       this.ao = openGround(level.world.size); this.shade = null; this.crowned = []; this.shadeDue = true;
       this.buildGeoGround(level.geo); this.buildPlaza();
@@ -1281,7 +1283,7 @@ export class Scene3D {
   /** The weather a moment on: w as rain.js wanted() gives it; now: at once. */
   stepWeather(dt, w, now = false) {
     const W = this.weather, was = W.grey * 1000 + W.rain + W.snow * 7; if (now) W.now(w); else W.step(dt, w);
-    WET.k.value.set(W.wet, W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain + W.snow * 7 !== was) this.greyOver();
+    WET.k.value.set(Math.max(W.wet, this.damp || 0), W.rain, (performance.now() / 1000) % 600, LAMP_H - 0.4); if (W.grey * 1000 + W.rain + W.snow * 7 !== was) this.greyOver();
     if (W.rain > 0.01 && !this.rainFall) { this.rainFall = rainMesh(tier(this.settings, 'air')); this.scene.add(this.rainFall); }
     if (this.rainFall) this.rainFall.visible = W.rain > 0.01;
     SNOWY.value.set(W.lie, W.snow, (performance.now() / 1000) % 600);
@@ -1294,7 +1296,8 @@ export class Scene3D {
   }
 
   // a light of its own for a while (a story at night), whatever the city is set to; null: back to that
-  holdMood(m) { this.heldMood = m; const want = m || this.settings.cityMood || 'dusk'; if (this.byHand && this.L && this.mood !== want) this.setMood(want); }
+  lightNow(st = this.settings) { return lightFor(st, this.mapId, this.ownLight); }
+  holdMood(m) { this.heldMood = m; const want = m || this.lightNow(); if (this.byHand && this.L && this.mood !== want) this.setMood(want); }
   setMood(m) {
     this.skySig = this.envSky = null;                // a fixed mood replaced the real sky
     const u = this.sky.material.uniforms;
@@ -1341,6 +1344,7 @@ export class Scene3D {
       this.sunOffset = new THREE.Vector3(-30, 70, 40);
       this.rim.intensity = 0.7;
       this.expose(1.15);
+      if (this.hush) { this.sun.intensity *= 1 - this.hush; this.hemi.intensity *= 1 - 0.55 * this.hush; this.rim.intensity *= 1 - 0.5 * this.hush; }      // (a town lit by its lanterns: a thin moon, so that their light is what you see by)
     } else {
       u.top.value.set(COLORS.skyTop); u.mid.value.set(0x4a3a7a); u.hor.value.set(COLORS.horizon);
       u.sunDir.value.set(-0.8, 0.12, -0.3).normalize(); u.cloud.value = 0.35;
@@ -1590,7 +1594,7 @@ export class Scene3D {
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring
   // what is to be seen from a made place (made.js): its bay and the bridge over it
   buildView(level) {
-    if (level.geo.view === 'none') return; if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
+    if (level.geo.view === 'none') return; if (level.geo.view === 'ward') { this.view = drawWard(this.L, this.world, level.geo.ward, { low: tier(this.settings, 'hills') === 'low' }); return; } if (level.geo.view === 'desert') { this.view = drawDesert(this.L, this.world, level.geo, tier(this.settings, 'hills') === 'low'); return; }
     const W = level.geo.surround.water, sea = W ? W.level(0, W.half * 0.3) ?? 0 : 0;
     this.view = drawBay(this.L, this.world, { sea, steps: level.geo.steps || [] });
     if (this.farRing) this.farRing.position.y = sea - 0.6;
@@ -2259,7 +2263,7 @@ export class Scene3D {
     const w = this.world, L = (geo.lamps || []).concat(geo.floods || []), b0 = w.base || (() => 0), O = (geo.out && geo.out.lamps) || [], all = L.concat(O);      // (out: beyond the edge, outskirts.js)
     // worked out the first time the lamps come on: a park skated by day never pays for it
     setLightField(null);
-    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length || (this.fronts || []).length || (geo.sconces || []).length ? () => lightField({ lamps: all.concat(under, geo.sconces || []), buildings: (geo.out && geo.out.shops) || [], fronts: this.fronts || [], ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
+    const under = lampsUnder(geo.open).concat(lampsOfArches(geo.buildings)); this.lampField = this.allLamps = L.length || under.length || (this.fronts || []).length || (geo.sconces || []).length || (geo.glows || []).length ? () => lightField({ lamps: all.concat(under, geo.sconces || [], geo.glows || []), buildings: (geo.out && geo.out.shops) || [], fronts: this.fronts || [], ...fieldFor(w.size + 12, O), base: b0 }) : null; this.lampList = L; this.dark = null;
     this.halos = lampHalos(all.concat(lampsOn(geo, w.size)).map((l) => ({ x: l.x + l.ax * ARM, z: l.z + l.az * ARM, y: (l.y == null ? w.height(l.x, l.z, true) - 0.05 : l.y) + ((LAMP_H - 0.34) * l.h) / LAMP_H, flood: l.flood })).concat((geo.sconces || []).filter((q) => q.at != null).map(sconceHead)));
     if (this.halos) this.L.add(this.halos);
     this.urban = Math.min(1, (geo.buildings || []).length / 220);

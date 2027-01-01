@@ -10,7 +10,7 @@ test('every gap of every built-in map has been cleared on the real physics, from
   for (const [m, q] of all) {
     const k = TAKES[m][q.id], j = jumps(m, k).find((v) => v.ids.includes(q.id)); assert.ok(j, `${m}/${q.id}: nobody can clear it`); if (q.grind) assert.ok(j.grind, `${m}/${q.id} ends in a grind`);
     const l = LINES[m][q.id]; [j.a.x, j.a.y, j.a.z, j.b.x, j.b.y, j.b.z, j.top].forEach((v, i) => assert.ok(Math.abs(v - l[i]) < 0.06, `${m}/${q.id}: the line drawn is the jump (node scripts/gap-lines.mjs)`));
-    const u = RUNUPS[m][q.id]; assert.deepEqual([u.x, u.z, u.yaw, u.speed], k.slice(0, 4)); assert.ok(place(m).world.height(u.x, u.z) > -12 || m === 'fogline' || m === 'dryfork');
+    const u = RUNUPS[m][q.id]; assert.deepEqual([u.x, u.z, u.yaw, u.speed], k.slice(0, 4)); assert.ok(place(m).world.height(u.x, u.z) > -12 || ['fogline', 'dryfork'].includes(m));
   }
 });
 test('each has a name of its own on its map, a hint, fair points, and zones that are apart', () => {
@@ -21,7 +21,7 @@ test('each has a name of its own on its map, a hint, fair points, and zones that
 test('rolling about, or a hop on the spot, clears nothing; the other way round only where it says so', () => {
   for (const [m, q] of all) { const l = LINES[m][q.id], a = { x: l[0], y: l[1], z: l[2] }, b = { x: l[3], y: l[4], z: l[5] }, has = (p, r, g = true) => cleared([m], p, r, g).some((v) => v.id === q.id);
     assert.ok(has(a, b), q.name); if (!q.grind) assert.ok(!has(a, { ...a, x: a.x + 0.3 }), `${m}/${q.name}: a hop`); if (q.grind) assert.ok(!has(a, b, false), `${q.name}: landed beside it`); if (q.back) assert.ok(has(b, a), `${q.name}: backwards`); else if (!q.grind) assert.ok(!has(b, a), `${q.name}: backwards`); assert.deepEqual(cleared([], a, b, true), []); }
-  const five = LINES['harbor-plaza'].five, a = { x: five[0], y: five[1], z: five[2] }, b = { x: five[3], y: five[4], z: five[5] }; assert.ok(cleared(CITY_GAPS, a, b).some((q) => q.map === 'harbor-plaza' && q.id === 'five' && q.points === 600)); assert.ok(!CITY_GAPS.includes('fogline') && CITY_GAPS.length === GAP_MAPS.length - 2);
+  const five = LINES['harbor-plaza'].five, a = { x: five[0], y: five[1], z: five[2] }, b = { x: five[3], y: five[4], z: five[5] }; assert.ok(cleared(CITY_GAPS, a, b).some((q) => q.map === 'harbor-plaza' && q.id === 'five' && q.points === 600)); assert.ok(!CITY_GAPS.includes('fogline') && !CITY_GAPS.includes('lanternward') && CITY_GAPS.length === GAP_MAPS.length - 3);
 });
 test('the book: found once, kept for good, joined with the one on your other device; rubbish stays out', () => {
   const P = new Progress(); assert.equal(P.stat('gaps'), 0); const xp = P.xp; assert.equal(P.gap('rooftops', 'alley-one'), true); assert.ok(P.xp >= xp + 80); assert.equal(P.gap('rooftops', 'alley-one'), false); assert.equal(P.gap('rooftops', 'nope'), false); assert.equal(P.gap('nowhere', 'five'), false); assert.equal(P.stat('gaps'), 1);

@@ -44,7 +44,7 @@ test('stars for 1:00, 1:30 and 2:00, told once each', () => {
 test('on every built-in map a rider with many tricks earns all three stars, and one without variety does not get far', { timeout: 120000 }, () => {
   const names = ['Kickflip', 'Heelflip', 'Pop Shove-it', '180', '360 Shove-it', 'Varial Kickflip', 'Varial Heelflip', 'Hardflip', 'Tre Flip', 'Laser Flip', 'Impossible', 'Indy Grab', 'Melon Grab', 'Method Grab', '180 Kickflip', '180 Heelflip', 'Japan Grab', 'Nosegrab', 'Stalefish Grab', 'Double Kickflip', '180 Hardflip', '180 Varial Kickflip', '180 Varial Heelflip', '180 Pop Shove-it', '180 Indy Grab', '180 Tre Flip', 'Nightmare Flip', 'Dolphin Flip', '360'];
   const many = names.map(find), two = many.slice(0, 2);
-  const go = (m, seed, mix) => { const R = new Overtime(), k = MAPS.indexOf(m); run(m, stopAt(k + 1 + 13 * (seed % 3)), seed * 7919, { secs: 400, mix, once: true, landed: (t) => R.trick(t.name, t.points), banked: (r) => R.bank(r.count), tap: (s, t, e, c) => { R.tick(1 / 120, c.tricks.length > 0 || !s.grounded); return R.over; } }); return R.t; };
+  const go = (m, seed, mix) => { const R = new Overtime(), k = MAPS.indexOf(m); run(m, stopAt(k < 13 ? k + 1 + 13 * (seed % 3) : 40 + (seed % 3)), seed * 7919, { secs: 400, mix, once: true, landed: (t) => R.trick(t.name, t.points), banked: (r) => R.bank(r.count), tap: (s, t, e, c) => { R.tick(1 / 120, c.tricks.length > 0 || !s.grounded); return R.over; } }); return R.t; };
   let wide = 0, narrow = 0;
   for (const m of MAPS) { let best = 0, seed = 0; while (best < STARS[2] && seed < 60) best = Math.max(best, go(m, ++seed, many)); assert.ok(best >= STARS[2], `${m}: ${best.toFixed(0)} s`); }
   for (let seed = 2; seed <= 12; seed += 2) { wide += go('harbor-plaza', seed, many); narrow += go('harbor-plaza', seed, two); } assert.ok(wide > narrow * 1.15, `${wide} ${narrow}`);
@@ -53,21 +53,21 @@ test('on every built-in map a rider with many tricks earns all three stars, and 
 test('what you have: the longest run at each place is kept, merged from two devices, and junk is left out', () => {
   assert.deepEqual(joined({ 'mini-ramp': 61.9, rooftops: 30 }, { 'mini-ramp': 40, rooftops: 95, 'way/123': 70, 'a b': 9, spillway: 'x', dryfork: -4, fogline: 1e9 }), { 'mini-ramp': 61, rooftops: 95, 'way/123': 70, fogline: 36000 });
   const lots = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`way/${i}`, i + 1])), J = joined(lots, { spillway: 1 }); assert.equal(Object.keys(J).length, 81); assert.equal(J.spillway, 1); assert.equal(J['way/299'], 300); assert.equal(J['way/0'], undefined);
-  const S = standing({ 'harbor-plaza': 125, 'mini-ramp': 60, 'way/123': 500 }); assert.equal(S.stars, 4); assert.equal(S.max, 39); assert.equal(S.best, 125); assert.equal(S.where, 'harbor-plaza'); assert.equal(S.next, 'spillway');
+  const S = standing({ 'harbor-plaza': 125, 'mini-ramp': 60, 'way/123': 500 }); assert.equal(S.stars, 4); assert.equal(S.max, 42); assert.equal(S.best, 125); assert.equal(S.where, 'harbor-plaza'); assert.equal(S.next, 'spillway');
   assert.equal(standing(Object.fromEntries(MAPS.map((m) => [m, 130]))).next, '');
 });
 test('progress: stars give XP once, the achievements and their gear open at the right counts', () => {
   const P = new Progress(null, () => 1); const a = P.lasted('mini-ramp', 64.8); assert.deepEqual(a, { had: 0, hadStars: 0, stars: 1 }); const xp = P.xp; P.lasted('mini-ramp', 50); assert.equal(P.xp, xp); assert.equal(P.d.overtime['mini-ramp'], 64);
   assert.deepEqual(P.lasted('mini-ramp', 121), { had: 64, hadStars: 1, stars: 3 }); assert.equal(P.stat('overtime'), 3);
-  for (const m of MAPS) P.lasted(m, 200); assert.equal(P.stat('overtime'), 39); assert.equal(ACHIEVEMENTS.find((x) => x.id === 'over-39').n ?? 39, 39);
+  for (const m of MAPS) P.lasted(m, 200); assert.equal(P.stat('overtime'), 42); assert.equal(ACHIEVEMENTS.find((x) => x.id === 'over-39').n ?? 39, 39);
   for (const id of ['wheels-over', 'pants-over']) assert.ok(gearById(id)); const back = mergeProgress(JSON.parse(JSON.stringify(P.d)), freshProgress()); assert.equal(back.overtime.fogline, 200);
 });
 
 test('what it says: the clock, the lines under it, the card and the list', () => {
   const R = new Overtime(); R.left = 9.94; assert.deepEqual(clockFace(R), { text: '10.0', cls: 'ot-warn' }); R.left = 4.01; assert.deepEqual(clockFace(R), { text: '4.1', cls: 'ot-low' }); R.left = 0; assert.equal(clockFace(R).text, 'Land it!'); R.over = true; assert.equal(clockFace(R).text, '0.0');
   const Q = new Overtime(); Q.t = 72; assert.match(runLines(Q), /Lasted 1:12 ★☆☆.*Next star at 1:30.*×1\.3</); assert.match(runMini(Q), /^1:12 <i>★<\/i>☆☆$/); Q.t = 130; assert.match(runLines(Q, 200), /Your longest here is 3:20/); assert.match(runLines(Q, 100), /Your longest run here/);
-  assert.match(overCard(standing({})), /Thirty seconds.*data-over="harbor-plaza">Play Harbor Plaza/); assert.match(overCard(standing({ rooftops: 95 })), /1:35<\/b> on Rooftop Run · 2 of 39/);
-  assert.equal(overList(standing({})).match(/data-over=/g).length, 13); for (const m of MAPS) assert.ok(nameOf(m));
+  assert.match(overCard(standing({})), /Thirty seconds.*data-over="harbor-plaza">Play Harbor Plaza/); assert.match(overCard(standing({ rooftops: 95 })), /1:35<\/b> on Rooftop Run · 2 of 42/);
+  assert.equal(overList(standing({})).match(/data-over=/g).length, 14); for (const m of MAPS) assert.ok(nameOf(m));
   const E = new Overtime(); E.t = 95.2; E.trick('Kickflip', 480); E.trick('Kickflip', 480); E.trick('Kickflip', 480);
   const h = overResult({ run: E, had: 62, hadStars: 1, stars: 2 }); assert.match(h, /1 different trick, 2 done again/); assert.match(h, /33 s more than before/); assert.match(h, /two stars\. Last 2:00/); assert.match(h, /worth half/);
   assert.match(overResult({ run: new Overtime(), had: 62, hadStars: 1, stars: 1 }), /stays 1:02.*Land a trick/); assert.ok(!/undefined|NaN/.test(h));

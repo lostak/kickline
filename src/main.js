@@ -30,6 +30,7 @@ import { moveListHTML, keyListHTML } from './moveview.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
+import { lightFor, pickLight } from './maplight.js';
 import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
@@ -1645,7 +1646,7 @@ $('tCrew').onclick = () => crew.open(); $('tRiver').onclick = () => { toolSheet(
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
 $('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; const url = placeLink(); copy(url, b, { title: 'Kickline', text: `Skate ${level.spot.name || 'this spot'} with me on Kickline`, url }); };
-$('mHelp').onclick = () => open('help'); $('mSet').onclick = () => { open('settings'); gfx.draw(); }; $('mMoves').onclick = () => open('moves');
+$('mHelp').onclick = () => open('help'); $('mSet').onclick = () => { open('settings'); gfx.draw(); drawLight(); }; $('mMoves').onclick = () => open('moves');
 const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
 $('rCopy').textContent = RLABEL;
 $('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
@@ -1685,6 +1686,9 @@ async function reopen() {
   if (!opened || !s) return; const at = { x: s.pos.x, y: s.pos.y, z: s.pos.z, yaw: s.yaw }, key = level.key; await opened.again();
   if (level.key === key && g.view === 'play') { placeSkater(level.world, s, at); chase.reset(at.yaw); }
 }
+// a map that was made for one light (maplight.js) has its own: the setting then shows and changes that one alone
+const ownLight = () => (level && level.made && level.geo && level.geo.mood) || null;
+function drawLight() { const own = ownLight(); $('sCity').value = lightFor(settings, own && level.made, own); $('lCity').firstChild.textContent = own ? `${level.name} light` : 'Kickline City light'; $('lCity').querySelector('small').textContent = own ? 'Time of day on this map.' : 'Time of day at the hand-built parks and fun maps.'; }
 function bindSettings() {
   if (APP) for (const e of [$('sSeason'), document.querySelector('label[for=sSeason]')]) e.hidden = true;      // (no real places there)
   const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic' };
@@ -1693,7 +1697,8 @@ function bindSettings() {
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = key === 'quality' && settings.mix ? 'custom' : settings[key];
     el.addEventListener('input', () => {
       if (key === 'quality') { pickGraphics(el.value === 'custom' ? cleanMix(settings.ownMix || mixNow(settings), settings.quality) : null, el.value); return; }
-      settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+      if (key === 'cityMood') Object.assign(settings, pickLight(settings, el.value, ownLight() && level.made, ownLight()));
+      else settings[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
       store.set('settings', settings);
       scene.applySettings(settings);
       if (key === 'units') { UNITS.feet = settings.units === 'mph'; renderPanel(); }

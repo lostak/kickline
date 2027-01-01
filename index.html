@@ -132,6 +132,7 @@
 <link rel="modulepreload" href="src/controls.js">
 <link rel="modulepreload" href="src/moveview.js">
 <link rel="modulepreload" href="src/over.js">
+<link rel="modulepreload" href="src/maplight.js">
 <link rel="modulepreload" href="src/gapui.js">
 <link rel="modulepreload" href="src/circuitui.js">
 <link rel="modulepreload" href="src/overtimeui.js">
@@ -196,6 +197,10 @@
 <link rel="modulepreload" href="src/spotview.js">
 <link rel="modulepreload" href="src/pieces.js">
 <link rel="modulepreload" href="src/pieceview.js">
+<link rel="modulepreload" href="src/matsuri.js">
+<link rel="modulepreload" href="src/trains.js">
+<link rel="modulepreload" href="src/trainview.js">
+<link rel="modulepreload" href="src/wardview.js">
 <link rel="modulepreload" href="src/washmesh.js">
 <link rel="modulepreload" href="src/tanks.js">
 <link rel="modulepreload" href="src/archways.js">
@@ -582,7 +587,7 @@ body.touch #tbtns [data-k=special],body.touch #tbtns [data-k=shove]{font-size:10
 @media(orientation:landscape) and (max-height:500px){
   body.touch #tools{top:calc(90px + var(--sat));gap:4px}body.touch #tools>button{min-height:44px}
   body.touch #tbtns{right:calc(76px + var(--sar))}
-  body.touch #toolMore{grid-template-columns:repeat(6,56px);top:-76px;right:130px}body.touch #toolMore button{width:56px;padding:0 4px}
+  body.touch #toolMore{grid-template-columns:repeat(7,50px);gap:3px;padding:7px 6px;top:-76px;right:125px}body.touch #toolMore button{width:50px;padding:0;font-size:10.5px}
   body.touch #hud .tc{top:calc(14px + var(--sat));width:200px}
   body.touch #meters{width:170px}body.touch #clipChip,body.touch #riverChip{left:calc(164px + var(--sal));bottom:calc(34px + var(--sab))}
   body.touch #combo{top:max(26%,calc(118px + var(--sat)));width:min(296px,calc(100vw - 172px))}body.touch #combo .lbl{font-size:14px;line-height:1.25}body.touch #combo .val{font-size:26px;line-height:1.1}
@@ -858,7 +863,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 <div class="modal hide" id="settings"><div class="glass">
   <h2>Settings</h2>
   <div class="set">
-    <label for="sCity">Kickline City light<small>Time of day at the hand-built parks and fun maps.</small></label><select id="sCity"><option value="golden">Golden hour</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select>
+    <label for="sCity" id="lCity">Kickline City light<small>Time of day at the hand-built parks and fun maps.</small></label><select id="sCity"><option value="golden">Golden hour</option><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select>
     <label for="sUnits">Speed units</label><select id="sUnits"><option value="kmh">km/h</option><option value="mph">mph</option></select>
     <label for="sQuality">Graphics<small>High adjusts itself to run smoothly here. Custom: each part by itself.</small><small id="sMaking" class="hide" role="status">Getting the new picture ready. You can keep skating.</small></label><select id="sQuality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="custom">Custom</option></select>
     <div id="gfx" class="hide"></div>

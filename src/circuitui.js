@@ -1,6 +1,6 @@
 // The Circuit as you see it: its card on the menu, the list of every stop, and the card after a run. HTML from
 // numbers only; main.js puts it in the page. Styles: index.html (.daily, .goals, .cstops).
-import { stopAt, TOTAL, LAPS } from './circuit.js';
+import { stopAt, TOTAL, LAPPED, LAPS } from './circuit.js';
 import { fmt } from './tricks.js';
 
 export const starRow = (n) => `<span class="cstar" role="img" aria-label="${n} of 3 stars">${'★'.repeat(n)}${'☆'.repeat(3 - n)}</span>`;
@@ -15,10 +15,10 @@ export function cardHTML(S, mine) {
   return `<h2>The Circuit</h2><div class="meta">Stop ${c.stop} of ${TOTAL}: ${c.spotName}${S.stars ? ` · ${all}` : ''}</div>${goalsHTML(c.goals, ticked(mine(c.stop)))}<div class="row"><button class="btn go" data-stop="${c.stop}">Skate stop ${c.stop}</button><button class="btn" data-stops>All stops</button></div>`;
 }
 export function listHTML(S, best = () => 0) {
-  const per = TOTAL / LAPS; let out = '';
-  for (let lap = 1; lap <= LAPS; lap++) {
-    const from = (lap - 1) * per + 1; out += `<div class="sec">Lap ${lap}</div><div class="cstops">`;
-    for (let n = from; n < from + per; n++) {
+  const per = LAPPED / LAPS, parts = Array.from({ length: LAPS }, (_, i) => [`Lap ${i + 1}`, i * per + 1, (i + 1) * per]); if (TOTAL > LAPPED) parts.push(['Encore', LAPPED + 1, TOTAL]); let out = '';
+  for (const [title, from, to] of parts) {
+    out += `<div class="sec">${title}</div><div class="cstops">`;
+    for (let n = from; n <= to; n++) {
       const c = stopAt(n), open = n <= S.open, b = best(n);
       out += `<button class="spot" data-stop="${n}"${open ? '' : ' disabled'}><h3>${n}. ${c.spotName}</h3>${open ? starRow(S.at(n)) : '<span class="cstar">Locked</span>'}<p>${c.goals.map((g) => g.label).join(' · ')}${b ? ` · best ${fmt(b)}` : ''}</p></button>`;
     }

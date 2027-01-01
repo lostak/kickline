@@ -125,7 +125,7 @@ if [ "$NAME" = tutorial-medium ]; then
 import json, sys
 T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
-sys.exit(0 if d and d['card'].startswith('Stop 1 of 39') and '90 s' in d['daily'] and d['hash'] == '#stop-1' and d['view'] == 'play' and d['goals'] == 3 and d['title'] == 'Stop 1 · Harbor Plaza' and d['stars'][0] == '★' and d['kept'] >= 1 and d['next'] and not d['lost'] else 1)
+sys.exit(0 if d and d['card'].startswith('Stop 1 of 42') and '90 s' in d['daily'] and d['hash'] == '#stop-1' and d['view'] == 'play' and d['goals'] == 3 and d['title'] == 'Stop 1 · Harbor Plaza' and d['stars'][0] == '★' and d['kept'] >= 1 and d['next'] and not d['lost'] else 1)
 PY
   # and a game of S.K.A.T.E. against the first rival: theirs to set, seen skated, and the card after it
   for i in $(seq 1 45); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLRIVAL' && break; [ "$i" = 9 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-rival.png" || true; }; sleep 6; done

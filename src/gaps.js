@@ -86,10 +86,19 @@ export const GAPS = {
     G('out', 'High and Dry', 1500, [50, 120, -86, 106, -5, -0.4], [40, 130, -86, 106, -0.2, 1], 'Up the bank and out of the river'),
     G('weir', 'The Last Step', 1500, [60, 130, 96, 112, -7, -5], [60, 130, 117, 150, -9, -6], 'Where the river drops away for the last time'),
   ],
+  lanternward: [
+    G('porch', 'Off the Porch', 600, [-51.5, -38.5, -246.9, -237.1, 15.6], [-64, -26, -250, -222, 14, 15.4], 'Off the floor of the shrine, down in its yard', { min: 2.5 }),
+    G('landing', 'Over the First Landing', 800, [-48.6, -41.4, -214, -201.4], [-48.6, -41.4, -196.9, -184], 'The long steps, from the first flight to the second', { min: 5 }),
+    G('landing-two', 'Over the Second Landing', 1000, [-48.6, -41.4, -199, -186], [-48.6, -41.4, -181.4, -166], 'The same one flight lower, and faster', { min: 5 }),
+    G('gate', 'Through the Gate', 1800, [-48.6, -41.4, -182, -165.5], [-48.6, -41.4, -161.5, -130], 'In the air under the red gate at the foot of the steps', { min: 10 }),
+    G('handrail', 'Hold the Handrail', 1000, [-48.6, -41.4, -226, -180], [-45.3, -44.7, -213, -168.6, 0.8], 'Onto the rail in the middle of the steps', { grind: true, min: 2 }),
+    G('canal', 'Into the Canal', 1200, [-235, 240, 88, 136, -0.3], [-235, 240, 98, 126, -4.6, -2.5], 'Off the edge, down to the floor', { min: 7 }),
+    G('canal-out', 'Dry Feet', 1500, [-235, 240, 98, 126, -4.4, -0.4], [-235, 240, 88, 136, -0.2, 1], 'Up the bank and out of the canal'),
+  ],
 };
 export const GAP_MAPS = Object.keys(GAPS);
 /** The maps that stand in one city: you can ride from one to the next */
-export const CITY_GAPS = GAP_MAPS.filter((m) => m !== 'fogline' && m !== 'dryfork');
+export const CITY_GAPS = GAP_MAPS.filter((m) => !['fogline', 'dryfork', 'lanternward'].includes(m));
 export const gapTotal = () => GAP_MAPS.reduce((n, m) => n + GAPS[m].length, 0);
 const within = (z, p, pad = 0) => p.x >= z[0] - pad && p.x <= z[1] + pad && p.z >= z[2] - pad && p.z <= z[3] + pad && (z[4] == null || p.y >= z[4] - 0.05) && (z[5] == null || p.y <= z[5] + 0.05);
 /** The gaps of these maps that a flight from a to b clears. grind: you came down in a grind. -> [{ map, id, name, points }] */

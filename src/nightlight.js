@@ -65,7 +65,7 @@ export function frontGlow(fronts) {
   return out;
 }
 
-const sourceOf = (l) => ({ x: l.x + (l.ax || 0) * (l.arm || ARM), z: l.z + (l.az || 0) * (l.arm || ARM), h: l.h, k: l.k || (l.flood ? 0.62 : 1), col: l.flood ? WHITE : WARM });
+const sourceOf = (l) => ({ x: l.x + (l.ax || 0) * (l.arm || ARM), z: l.z + (l.az || 0) * (l.arm || ARM), h: l.h, k: l.k || (l.flood ? 0.62 : 1), col: l.col || (l.flood ? WHITE : WARM) });
 // one light's pool, added up into the field. -> the cells it reached
 function shine(acc, N, half, cell, s) {
   const R = REACH * s.h;
