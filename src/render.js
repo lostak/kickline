@@ -2173,6 +2173,7 @@ export class Scene3D {
     try { if (this.post) R.setRenderTarget(this.post.main); p = Promise.all(list.map((o) => R.compileAsync(o, this.camera, this.scene))); } catch { p = Promise.resolve(); } finally { R.setRenderTarget(was); list.forEach((o, i) => { o.visible = seen[i]; }); }
     return p.catch(() => {});
   }
+  addLate(m) { m.visible = false; this.L.add(m); this.compileLate([m]).then(() => { m.visible = true; }); }
   // the paths arrived after the trees: the ones standing on the paving step to its edge, crown and all
   parkTrees(paths) {
     const aside = (this.aside = besidePaths(paths)), cell = 4, moves = new Map(), K = (x, z) => Math.floor(x / cell) * 65536 + Math.floor(z / cell); let n = 0;
@@ -2721,8 +2722,9 @@ export class Scene3D {
 
   // What years of skating have left on the park (skated.js), some moments after the first picture
   laySkated(ms = 2.5) {
+    if (!this.markMesh.parent && !this.marksSoon) { this.marksSoon = true; this.compileLate([this.markMesh]).then(() => this.scene.add(this.markMesh)); return; }      // (of your own marks too: not one more shader to wait for before the first picture)
     const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; }
-    if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.L.add(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
+    if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
     const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
     this.hangPaint(paintPark(R, h, { ok, boxes: WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')) })); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
@@ -2732,7 +2734,7 @@ export class Scene3D {
   hangPaint(list) {
     if (!list.length) return; const { pos, uv, idx } = paintGeometry(list), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const map = madeOnce('park paint', () => { const c = document.createElement('canvas'); c.width = PAINT.W * PAINT.cols; c.height = PAINT.H * PAINT.rows; paintSheet(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); return t; });
-    const m = new THREE.Mesh(g, keepsSnow(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), SNOW.on.swept)); m.name = 'park paint'; m.receiveShadow = true; m.renderOrder = 1; this.L.add(m);
+    const m = new THREE.Mesh(g, keepsSnow(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), SNOW.on.swept)); m.name = 'park paint'; m.receiveShadow = true; m.renderOrder = 1; this.addLate(m);
   }
 
   // What the years have left on the streets (wear.js), some moments after the first picture: planned, painted, laid.
@@ -2849,7 +2851,7 @@ export class Scene3D {
     this.sparkPts.frustumCulled = false; this.sparkPts.visible = false;
     s.add(this.sparkPts);
     // tracks in the snow, and what a powerslide leaves (marks.js)
-    this.marks = new Marks(); s.add(this.markMesh = markMesh(this.marks));
+    this.marks = new Marks(); this.markMesh = markMesh(this.marks);
     // riding into the water throws up drops: the same kind of pool, white
     this.drops = new SparkPool(72);
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(this.drops.pos, 3));
@@ -3232,7 +3234,8 @@ export class Scene3D {
 
   // Tracks and slide marks (marks.js) of yours and of whoever rides with you
   leaveMarks(me) {
-    const w = this.world, M = this.marks; if (!w || !M) return; if (this.marksOf !== w) { this.marksOf = w; M.clear(); this.keepAt = null; }
+    const w = this.world, M = this.marks; if (!w || !M) return;
+    if (this.marksOf !== w) { this.marksOf = w; M.clear(); this.keepAt = null; }
     const now = (performance.now() / 1000) % 36000, snow = SNOWY.value.x, skin = w.skin; this.keepAt ||= this.snowKept();
     const how = { now, snow, keep: snow > 0 ? this.keepAt : undefined, height: (x, z, y) => { const h = w.height(x, z, false, y); return h + (skin ? skin.over(x, z, h) : 0); } };
     M.tick('me', me, how); for (const g of this.stirFriends || []) if (g.s && g.s.pos && Math.hypot(g.s.pos.x - me.pos.x, g.s.pos.z - me.pos.z) < 60) M.tick('g' + g.id, g.s, how); this.markMesh.sync(now);
