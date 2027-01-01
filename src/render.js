@@ -18,6 +18,8 @@ import { astride, withMates } from './moped.js';
 import { scooterGeometry, scooterMaterial, scooterAt, ScooterView } from './scooterview.js';
 import { RIDES, mounted } from './cyclists.js';
 import { pathMesh, besidePaths } from './paths.js';
+import { makeBlocker } from './canopy.js';
+import { SQUARE, squareMask, squareEdges, onSquare } from './squares.js';
 import { followLand, pavingPlan, pavingMask, roadbed, alongRoads, UNDER_ROAD, LAND_BEND } from './paving.js';
 import { fuse, disposeFused } from './fuse.js';
 import { riderGeo, hatKind, lookYaw, Tones, TONE } from './rider.js';
@@ -1465,6 +1467,11 @@ export class Scene3D {
     const buildings = geo.buildings.map((b) => { const look = buildingLook(b, geo.climate); return look.style === 'house' ? { ...b, house: true } : look.shopfront ? { ...b, shop: true } : b; });
     const quads = pavingPlan({ roads: geo.roads, buildings, poly: geo.poly, paths: paths || (geo.surround && geo.surround.paths) || [], R: P.R });
     let px; for (let i = 0; i < quads.length; i += 1500) { await turn(); if (off()) return; px = pavingMask(quads.slice(i, i + 1500), P.R, P.n, px); }
+    if (geo.squares && geo.squares.length) {      // (squares.js)
+      await turn(); if (off()) return; px = squareMask(geo.squares, P.R, P.n, px); await turn(); if (off()) return;
+      const walls = buildings.filter((b) => !(b.h0 > 0)), on = onSquare(geo.squares), stop = makeBlocker({ polys: walls.map((b) => b.pts), segs: geo.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw }))) });
+      px = pavingMask([...squareEdges([geo.poly], on, stop, P.R, SQUARE.park), ...squareEdges(walls.filter((b) => !b.far && !b.house).map((b) => b.pts), on, stop, P.R)], P.R, P.n, px);
+    }
     const greens = geo.greens && geo.greens.length ? P.greens || greensMask(geo.greens, P.R, P.n) : null, to = P.tex.image.data; P.px = px || null; P.greens = greens;
     if (px || greens) { for (let k = 0; k < P.n * P.n; k++) { to[k * 2] = px ? px[k] : 0; to[k * 2 + 1] = greens ? greens[k] : 0; } P.tex.needsUpdate = true; } P.laid = quads.length; this.grassSteps = null; this.grassDue = true;
   }

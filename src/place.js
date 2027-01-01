@@ -4,6 +4,7 @@ import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
+import { onSquare, squaresFromTiles } from './squares.js';
 import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight, ledgeRails } from './world.js';
@@ -488,7 +489,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   let signs = [], dressing = null;
   const furnish = (tiles) => {
     let stops = [], walks = tilesP ? null : [];
-    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); }
+    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); lvl.squares = squaresFromTiles(tiles, lvl.frame, radius); }
     dressing = lvl.dress(stops, walks);
   };
   // (a tenth of the wait for a park: with the map's own houses and streets there it is done while the photo is on its way, if the tiles are in)
@@ -609,7 +610,7 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
     const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
-    const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null });
+    const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null, paved: onSquare(lvl.squares) });
     yield; const out = inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
     // (none on a garden path, in a bus shelter, before a gate or on somebody's doorstep)
     yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z) && !deck(out[i].x, out[i].z, 1e3)) free.push(out[i]); }
