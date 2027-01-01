@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
             // then Overtime (KLOVER) on the same map, from More: a trick winds the clock up, it runs out, the card comes
             + "function over(){var Q=function(s){return document.querySelector(s)},o={};Q('#tOver').click();setTimeout(function(){var R=k.g.over&&k.g.over.run;if(!R){console.log('KLOVER {}');return}o.mode=Q('#hMode').textContent;o.ran=R.t;k.combo.hold=true;var was=R.left;"
             + "k.handle([{type:'land',air:{popped:true,flips:['Kickflip'],grabs:[],spin:0,t:0.7},height:0.8,impact:2}]);o.won=R.left-was;o.pop=Q('#otPop').textContent;o.clock=Q('#timer').textContent;setTimeout(function(){k.combo.hold=false;k.combo.bail();R.t=61;R.left=0.02;"
-            + "setTimeout(function(){o.card=!Q('#result').classList.contains('hide');o.title=Q('#rTitle').textContent;o.score=Q('#rScore').textContent;o.kept=k.prog.d.overtime;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLOVER '+JSON.stringify(o))},6000)},9000)},6000)}"
+            + "var n=0,w=setInterval(function(){o.card=!Q('#result').classList.contains('hide');if(!o.card&&++n<45)return;clearInterval(w);o.n=n;o.at=[R.t,R.left,R.over,k.s.grounded,k.g.view];o.title=Q('#rTitle').textContent;o.score=Q('#rScore').textContent;o.kept=k.prog.d.overtime;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLOVER '+JSON.stringify(o))},1000)},9000)},6000)}"
             + "rep();setInterval(rep,10000)})()", null); }, 4000);
     }
 

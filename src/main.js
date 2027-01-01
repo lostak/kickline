@@ -1,5 +1,6 @@
 // Kickline: game shell (globe, loading, HUD, input, loop).
 import { spare } from './spare.js';
+import { growSplatEarly } from './splat.js';
 import { paveOf } from './localpave.js';
 import { busPaint } from './buslanes.js';
 import { platesOf } from './plates.js';
@@ -2344,6 +2345,7 @@ drawOffer(); drawSaver();
 // (a link goes straight to its place: the list of spots waits until that has come up)
 const listSpots = () => { if (!$('loading').classList.contains('hide')) { setTimeout(listSpots, 700); return; } spare(renderPanel); };
 if (LAND || location.hash.length > 1) setTimeout(listSpots, 200); else renderPanel();
+growSplatEarly();
 const readyLocker = () => { if (g.view === 'play' && $('loading').classList.contains('hide')) spare(theGarage); else setTimeout(readyLocker, 2000); };
 setTimeout(readyLocker, 4000);
 $('load').remove();

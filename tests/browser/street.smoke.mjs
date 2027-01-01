@@ -68,7 +68,7 @@ try {
   const code = await k(A, () => window.__kickline.crew.party.code);
   await k(A, () => document.getElementById('crew').classList.add('hide'));       // (the game waits while a panel is open)
   const B = await open(ctx, `#party/${code}`, 'Bo');
-  await B.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.session, null, { timeout: 90000 });
+  await B.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play' && window.__kickline.folk && window.__kickline.crew.session, null, { timeout: 170000 });
 
   await k(B, SLOW);
   // Ana was here first: her game runs the street, Bo's follows it

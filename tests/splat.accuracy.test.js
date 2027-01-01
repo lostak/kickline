@@ -29,6 +29,11 @@ test('it is made in small bits, after the picture stands, and is plain grain, ju
   const g = splatWork(); let n = 0, q; do { q = g.next(); n++; } while (!q.done); assert.ok(n > 150, `${n} bits`); assert.deepEqual(q.value, px);
   const t = splatTexture(); { const d = t.image.data; let m = 0, q = 0; for (const v of d) m += v; m /= d.length; for (const v of d) q += (v - m) ** 2; q = Math.sqrt(q / d.length); assert.ok(Math.abs(m - 128) < 1 && q > 40 && q < 60, `${m} ${q}`); } let f = 0; while (growSplat(3)) f++; assert.ok(f > 1); assert.deepEqual(new Uint8Array(t.image.data), px); assert.equal(growSplat(), false); assert.equal(splatTexture(), t);
 });
+test('in spare moments it is made before the first place opens, a few ms at a time, and stops when it is done', async () => {
+  const M = await import('../src/splat.js?early'), jobs = []; M.growSplatEarly((f) => jobs.push(f), 4); let n = 0, most = 0; assert.equal(jobs.length, 1);
+  while (jobs.length) { const t = performance.now(); jobs.shift()(); most = Math.max(most, performance.now() - t); n++; } assert.ok(n > 10 && n < 1000, `${n} turns`); assert.ok(most < 120, `${most} ms`);
+  assert.deepEqual(new Uint8Array(M.splatTexture().image.data), px); assert.equal(M.growSplat(), false);
+});
 test('the shader reads the tile twice and no more, and only grass, soil, gravel and sand take part, never paving', () => {
   assert.equal((SPLAT_GLSL.match(/texture2D\(uSplat/g) || []).length, 2); const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
   assert.match(src, /kRelief \*= 1\.0 - gray/); assert.match(src, /kRelief \*= 1\.0 - pv/); assert.match(readFileSync(new URL('../src/lots.js', import.meta.url), 'utf8'), /kRelief \*= on\.r/);

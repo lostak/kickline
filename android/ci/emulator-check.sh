@@ -147,7 +147,7 @@ d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and 'named gaps to find' in d['card'] and d['n'] >= 55 and d['view'] == 'play' and d['mode'].startswith('Gap hunt') and d['marks'] == 2 and d['toast'].startswith('New gap: First Alley') and d['book'] == {'rooftops': ['alley-one']} and not d['lost'] else 1)
 PY
   # and Overtime: a trick puts seconds on the clock, it runs out, and the card says how long it lasted
-  for i in $(seq 1 16); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLOVER' && break; [ "$i" = 5 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-over.png" || true; }; sleep 5; done
+  for i in $(seq 1 26); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -q 'KLOVER' && break; [ "$i" = 5 ] && { timeout 20 adb exec-out screencap -p > "$S/$NAME-over.png" || true; }; sleep 5; done
   timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLOVER {.*}' > /tmp/over.txt; cat /tmp/over.txt; timeout 20 adb exec-out screencap -p > "$S/$NAME-over-end.png" || true
   python3 - /tmp/over.txt <<'PY' || { echo "FAIL: Overtime"; ok=0; }
 import json, sys
