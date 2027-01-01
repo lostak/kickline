@@ -248,7 +248,12 @@ vec3 kConcrete(vec3 base, vec3 wp, vec3 wn) {
   if (few > 0.0) { vec2 sp = kGrain(p * 55.0); c += (step(sp.x, 0.02) * 0.07 - step(0.95, sp.x) * 0.12) * sp.y * few; }      // (a few steps away there is none of it to see)
   c *= 1.0 - smoothstep(0.55, 0.85, wide) * 0.10;
   vec2 f = (0.5 - abs(fract(p / 4.0) - 0.5)) * 4.0;
-  float j = abs(wn.y) > 0.6 ? max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03)) : 0.0;
+  float j = 0.0; if (abs(wn.y) > 0.6) {
+    j = max(kFine(f.x, 0.03, px.x + 0.03), kFine(f.y, 0.03, px.y + 0.03));
+    // poured bay by bay, on other days and out of other trucks; one in seven has cracked
+    vec2 bay = floor(p / 4.0); float pour = kH(bay + 17.0) * 0.6 + kH(floor(p / 12.0) + 5.0) * 0.4; c *= mix(vec3(0.8, 0.81, 0.83), vec3(1.07, 1.055, 1.03), pour);
+    if (few > 0.0 && kH(bay + 41.0) > 0.86) c *= 1.0 - 0.45 * few * kFine(abs(kN(p * 0.75 + bay * 3.7) * 0.8 + kN(p * 4.0) * 0.12 - 0.46), 0.006, max(px.x, px.y) * 0.9);
+  }
   return c * (1.0 - j * 0.35);
 }
 // Skatelite / ramp ply: 4x8 ft sheets (1.22 x 2.44 m) with dark seams, screw rows along the seams,
@@ -2720,7 +2725,7 @@ export class Scene3D {
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.L.add(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
     const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
-    this.hangPaint(paintPark(R, h, { ok, boxes: WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')) })); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge') });
+    this.hangPaint(paintPark(R, h, { ok, boxes: WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')) })); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
   }
 
   // Spray paint on the walls of a park (parkpaint.js): one mesh, lit as the wall is

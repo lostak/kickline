@@ -29,10 +29,10 @@ export function lipOf(r, height) {
 }
 /** What there is to grind in a spot, and the edges of a ditch, which has no coping (bare) */
 export const spotRails = (s) => [...s.rails, ...s.features.filter((f) => f.type === 'ditch').flatMap((f) => [-1, 1].map((e) => ({ kind: 'coping', bare: true, pts: [[f.cx + e * (f.r0 + f.w), 0, f.z0 + f.ease], [f.cx + e * (f.r0 + f.w), 0, f.z1 - f.ease]] }))), ...s.features.filter((f) => f.type === 'box' && f.grind).flatMap(ledgeRails)];
-/** All marks of a park: { pos, info (across -1..1, m along, what it is, how strong), idx, n }. rails: the park's own (world.js); height(x, z, y): the ground there for somebody at y; ok(x, z): part of the park; ramps: its wedges */
+/** All marks of a park: { pos, info (across -1..1, m along, what it is, how strong), idx, n }. rails: the park's own (world.js); height(x, z, y): the ground there for somebody at y; ok(x, z): part of the park; ramps: its wedges; area: [x0, x1, z0, z1] */
 export function skatedIn(...a) { const S = skatedSteps(...a); for (;;) { const q = S.next(); if (q.done) return q.value; } }
 /** The same a bit at a time, for a game that goes on meanwhile */
-export function* skatedSteps(rails, height, { ok = () => true, ramps = [], most = SKATED.most } = {}) {
+export function* skatedSteps(rails, height, { ok = () => true, ramps = [], area = null, most = SKATED.most } = {}) {
   const pos = [], info = [], idx = [], S = SKATED; let n = 0;
   const quads = (L, kind) => {      // L: [{ a: [x, y, z], b: [x, y, z], v, k }], one cut across after the other
     if (L.length < 2 || n + L.length > most) return; const o = pos.length / 3; for (const q of L) { pos.push(...q.a, ...q.b); info.push(-1, q.v, kind, q.k, 1, q.v, kind, q.k); } for (let i = 1; i < L.length; i++) { const k = o + i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } n += L.length - 1;
@@ -104,6 +104,11 @@ export function* skatedSteps(rails, height, { ok = () => true, ramps = [], most 
   // over the flat, from one thing to another
   const ways = []; gates.forEach((a, i) => gates.forEach((b, j) => { if (i === j) return; const d = Math.hypot(b.x - a.x, b.z - a.z); if (d > 6 && d < 34 && (b.x - a.x) * b.dx + (b.z - a.z) * b.dz > d * 0.2 && (b.x - a.x) * -a.dx + (b.z - a.z) * -a.dz > d * 0.1) ways.push({ a, b, d, k: hash(a.x + b.z, a.z - b.x, 7) }); }));
   ways.sort((p, q) => p.k - q.k); for (const [n0, { a, b, d, k }] of ways.slice(0, 40).entries()) { yield; for (let i = 0; i < (n0 < 12 ? 3 : 1); i++) { const wide = i === 2, e = wide ? 0 : (hash(a.x, b.z, i) - 0.5) * 2.2, o = (q) => [q.x - q.dz * e, q.z + q.dx * e], A = o(a), B = o(b), c = d * (0.3 + 0.15 * hash(b.x, a.z, i)); line(bend(A, [A[0] - a.dx * c, A[1] - a.dz * c], [B[0] - b.dx * c, B[1] - b.dz * c], B, wide ? 1 : 0.55), wide ? 1.4 : S.wheel, wide ? WORN : LINE, wide ? 0.7 : 0.35 + 0.4 * k); } }
+  // and anywhere, where there is room: long carves over the open floor
+  if (area) { const [x0, x1, z0, z1] = area, N = Math.min(260, Math.round(((x1 - x0) * (z1 - z0)) / 26)); for (let i = 0; i < N; i++) {
+    const q = [0, 1, 2, 3, 4].map((j) => hash(x0 + z1, x1 - z0, i * 5 + j + 300)), x = mix(x0, x1, q[0]), z = mix(z0, z1, q[1]), a = q[2] * Math.PI * 2, go = 5 + 11 * q[3], turn = (q[4] - 0.5) * 2.2, wide = i % 5 === 4; if (!ok(x, z)) continue; yield;
+    const M = Math.ceil(go / (wide ? 0.9 : 0.5)), P = [[x, z]]; for (let j = 0; j < M; j++) { const t = a + turn * (j / M), [u, v] = P[j]; P.push([u + (Math.cos(t) * go) / M, v + (Math.sin(t) * go) / M]); } line(P, wide ? 1.1 + q[3] : S.wheel, wide ? WORN : LINE, wide ? 1 : 0.45 + 0.5 * q[4]);
+  } }
   return { pos, info, idx, n };
 }
 

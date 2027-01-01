@@ -5,7 +5,7 @@ import { buildSpots, World } from '../src/world.js';
 
 const LINE = 0, EDGE = 1, near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m || ''}: ${a}, not ${b}`);
 const points = (M, kind) => { const out = []; for (let i = 0; i < M.pos.length / 3; i++) { const [u, v, k, strong] = M.info.slice(i * 4, i * 4 + 4); if (kind === undefined || k === kind) out.push({ x: M.pos[i * 3], y: M.pos[i * 3 + 1], z: M.pos[i * 3 + 2], u, v, k, strong }); } return out; };
-const inSpot = (b) => (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3], parks = buildSpots().filter((s) => s.bounds).map((s) => { const w = new World([s]), h = (x, z, y) => w.height(x, z, false, y); return { s, h, opts: { ok: inSpot(s.bounds), ramps: s.features.filter((f) => f.type === 'wedge') } }; });
+const inSpot = (b) => (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3], parks = buildSpots().filter((s) => s.bounds).map((s) => { const w = new World([s]), h = (x, z, y) => w.height(x, z, false, y); return { s, h, opts: { ok: inSpot(s.bounds), ramps: s.features.filter((f) => f.type === 'wedge'), area: s.bounds } }; });
 
 test('a ledge: waxed along its edge, on top and down its side, and the lines beside it lie on the ground on the side that falls away', () => {
   for (const s of [1, -1]) {
@@ -39,4 +39,5 @@ test('a ditch has lines up both its banks, and no black edge: it has no coping',
 test('the same every time, and bit by bit it comes to the same as at once', () => {
   const { s, h, opts } = parks[0], a = skatedIn(spotRails(s), h, opts), b = skatedIn(spotRails(s), h, opts); assert.deepEqual(a, b); const G = skatedSteps(spotRails(s), h, opts); let n = 0, q; do { q = G.next(); n++; } while (!q.done); assert.ok(n > 40, 'in many bits'); assert.deepEqual(q.value, a);
   const few = skatedIn(spotRails(s), h, { ...opts, most: 300 }); assert.ok(few.n <= 300 && few.n > 200);
+  const open = skatedIn([], () => 0, { area: [0, 60, 0, 40], ok: (x) => x < 30 }), P = points(open); assert.ok(P.length > 300, 'an empty floor has been skated too'); assert.ok(P.every((p) => p.x < 31 && Math.abs(p.y - SKATED.lift) < 0.002)); assert.ok(P.some((p) => p.x < 10) && P.some((p) => p.x > 20 && p.z > 20));
 });
