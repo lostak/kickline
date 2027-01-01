@@ -103,7 +103,7 @@ export function palmGeometry(low = false) {
 
 // A conifer, 1 wide and from -1 to 1 tall: overlapping skirts of branches with ragged, drooping hems.
 export function pineGeometry(low = false) {
-  const pos = [], tiers = low ? 3 : 6, seg = low ? 6 : 11;
+  const pos = [], tiers = low ? 5 : 6, seg = low ? 8 : 11;
   for (let k = 0; k < tiers; k++) {
     const t0 = k / tiers, top = 1 - t0 * 1.55, hem = 1 - ((k + 1) / tiers) * 1.86 - 0.12, r = 0.24 + 0.76 * Math.pow((k + 1) / tiers, 0.85), tw = k * 0.7;
     const rim = [...Array(seg)].map((_, i) => { const a = (i / seg) * Math.PI * 2 + tw, j = 0.5 + 0.5 * Math.sin(i * 2.4 + k * 1.7), rr = r * (i % 2 ? 0.78 : 1) * (0.88 + 0.16 * j); return [Math.cos(a) * rr, Math.max(-1, hem + (i % 2 ? 0.1 : 0) - 0.05 * j), Math.sin(a) * rr]; });
