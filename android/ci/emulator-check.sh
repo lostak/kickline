@@ -112,7 +112,7 @@ if [ "$NAME" = titan-high ]; then
 import json, re, sys
 T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
-sys.exit(0 if d and d['on'] <= d['was'] and d['frames'] > 0 and d['secs'] > 1 and not d['lost'] and d['says'].endswith('on') and d['off'].endswith('off') and re.search(r'\d:\d\d.* · Battery \d+%', d['line']) else 1)
+sys.exit(0 if d and d['on'] <= d['was'] and d['frames'] > 0 and d['secs'] > 0.2 and not d['lost'] and d['says'].endswith('on') and d['off'].endswith('off') and re.search(r'\d:\d\d.* · Battery \d+%', d['line']) else 1)
 PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi

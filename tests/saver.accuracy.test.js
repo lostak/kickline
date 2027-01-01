@@ -1,7 +1,7 @@
 // Battery saver: how many pictures and pixels it costs, and that "about 3 h left" is the truth.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SAVER, saverCap, Drain, batteryLine, FrameCap, rungs } from '../src/perf.js';
+import { SAVER, saverCap, saverStart, Drain, batteryLine, FrameCap, rungs } from '../src/perf.js';
 import { CAP } from '../src/graphics.js';
 
 test('30 pictures a second on every screen, evenly spaced', () => {
@@ -15,6 +15,12 @@ test('about half the pixels at every quality, never more than without it', () =>
   for (const q of ['low', 'medium', 'high']) {
     const o = { w: 412, h: 915, dpr: 2.625, post: q === 'high', steady: true }, full = rungs({ ...o, cap: CAP[q] })[0].pr, less = rungs({ ...o, cap: saverCap(CAP[q]) })[0].pr, share = (less / full) ** 2;
     assert.ok(share > 0.5 && share < 0.66, `${q}: ${share}`);
+  }
+});
+test('switching it on never draws more than before, wherever the phone had settled', () => {
+  for (const q of ['low', 'medium', 'high']) {
+    const o = { w: 412, h: 915, dpr: 2.625, post: q === 'high', steady: true }, full = rungs({ ...o, cap: CAP[q] }), less = rungs({ ...o, cap: saverCap(CAP[q]) });
+    for (const r of full) { const to = less[saverStart(less, r.pr)].pr; assert.ok(to <= r.pr + 1e-9, `${q}: ${r.pr} -> ${to}`); if (r.pr * 0.75 > full.at(-1).pr) assert.ok(to <= r.pr * 0.75 + 0.002, `${q}: ${r.pr} -> ${to}`); }
   }
 });
 const play = (d, s) => { for (let i = 0; i < s * 30; i++) d.tick(1 / 30); };

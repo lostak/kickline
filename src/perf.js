@@ -180,6 +180,9 @@ export class AutoCap {
 // at 30 frames a second, the sums as well as the drawing, and draws about half the pixels. Nothing else changes.
 export const SAVER = { FPS: 30, SHARP: 0.75, LOW: 0.3 };
 export const saverCap = (cap) => cap * SAVER.SHARP;
+// Where it starts in its own, shorter list: less sharp than the picture was (pr), never sharper. A device that had
+// already stepped down was handed the top of the new list at first, and a slow test phone's graphics hung on it.
+export function saverStart(list, pr) { const i = list.findIndex((r) => r.pr <= pr * SAVER.SHARP + 0.001); return i < 0 ? list.length - 1 : i; }
 // How long the battery lasts at the rate it has been going while you play. The full-screen app hides the phone's own
 // clock and battery, so the menu says both. Phones tell whole percents, so it counts from one drop to a later one, and
 // only time the game was on screen: tick(seconds) each frame, level(0..1, charging) whenever the phone says so.

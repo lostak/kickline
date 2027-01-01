@@ -58,6 +58,12 @@ try {
       await p.page.waitForFunction(() => window.__kickline && window.__kickline.g.view === 'play', null, { timeout: 40000 });
       assert.equal(await p.q(), 'medium'); assert.equal(await p.page.evaluate(() => window.__kickline.level.spot.id), 'mini-ramp'); await p.ctx.close();
     },
+    // switched on where High had already stepped down: less sharp at once, never sharper (it was 1.5 after 0.8), and back to what it was
+    async () => {
+      const p = await phone({ ...on('high'), fit: { q: 'high', day: Math.floor(Date.now() / 86400000), rung: { pr: 1, msaa: 4, bloom: true } } }, { hash: '#mini-ramp' }); await p.page.waitForFunction(() => window.__kickline.g.view === 'play', null, { timeout: 40000 });
+      const r = await p.page.evaluate(() => { const S = window.__kickline.scene, s = document.getElementById('sSaver'), turn = (on) => { s.checked = on; s.dispatchEvent(new Event('input')); return S.rung.pr; }; const was = S.rung.pr; return { was, on: turn(true), off: turn(false) }; });
+      assert.ok(r.on <= r.was * 0.76 || r.on < 0.9, JSON.stringify(r)); assert.ok(r.on <= r.was && r.off >= r.on, JSON.stringify(r)); console.log('saver', JSON.stringify(r)); await p.ctx.close();
+    },
     // the battery saver on the menu: the time and the battery a full-screen app hides, one tap on, kept, and off again
     async () => {
       const p = await phone(on('medium'), { battery: 0.64 }), box = p.page.locator('#saver'), b = box.locator('button'); await box.waitFor();

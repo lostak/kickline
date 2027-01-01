@@ -8,7 +8,7 @@ import { HILL } from './hill.js';
 import { Dynamo } from './dynamo.js';
 import { cleanMix, markOf, mixNow, mixOf, pictureOf, sameWorld, tier } from './graphics.js';
 import { GraphicsPanel } from './graphicspanel.js';
-import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf, SAVER, saverCap, Drain, batteryLine } from './perf.js';
+import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf, SAVER, saverCap, saverStart, Drain, batteryLine } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
@@ -2031,7 +2031,9 @@ function refit() {
   const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: save ? saverCap(P.cap) : P.cap, post: P.pass, steady: !!settings.steadyGL });
   // (turning the phone or resizing the window keeps the sharpness it had)
   const note = store.get('fit', { rung: null }), same = fit.q === q && list.findIndex((r) => sameRung(r, fit.rung));
-  fit.set(list, same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q }));
+  let at = same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q });
+  if (save && fit.q !== q) { const was = fit.q === markOf(settings) ? fit.rung : note.rung && note.q === markOf(settings) ? note.rung : null; if (was) at = Math.max(at, saverStart(list, was.pr)); }
+  fit.set(list, at);
   fit.q = q; scene.setRung(fit.rung);
 }
 function fitted(rung) {

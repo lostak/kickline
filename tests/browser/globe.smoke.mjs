@@ -46,6 +46,12 @@ try {
     assert.equal(a.corner, 0, `${name}: nothing under the park list`);
     assert.equal(a.text.trim(), '', `${name}: folded at the start`);
     assert.equal(a.zoom.length, 3); a.zoom.forEach((z, i) => clear(name, z, 'zoom button ' + i)); clear(name, a.credit, 'credit button');
+    // the compass always does something: across the land, back to flat, and north again after a turn
+    const C = '.maplibregl-ctrl-compass', at = (p, w) => page.waitForFunction(([p]) => { const m = window.__kickline.globe.map; return !m.isMoving() && Math.abs(m.getPitch() - p) < 0.5 && Math.abs(m.getBearing()) < 0.5; }, [p], { timeout: 15000 }).catch(() => { throw new Error(`${name}: ${w}`); });
+    const says = (re) => page.waitForFunction((re) => { const b = document.querySelector('.maplibregl-ctrl-compass'); return new RegExp(re).test(b.title) && b.title === b.getAttribute('aria-label'); }, re, { timeout: 5000 });
+    await says('look across it$'); await page.click(C); await at(50, 'tilts'); await says('face north$');
+    await page.click(C); await at(0, 'flat again');
+    await page.evaluate(() => { window.__kickline.globe.map.jumpTo({ bearing: 70 }); }); await says('face north$'); await page.click(C); await at(0, 'north again'); await says('look across it$');
     await page.click('.maplibregl-ctrl-attrib-button');
     const b = await look(); clear(name, b.credit, 'open credits');
     assert.match(b.text, /Esri, Maxar, Earthstar Geographics.*© OpenStreetMap contributors/s, `${name}: the credits in full`);
