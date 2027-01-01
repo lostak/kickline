@@ -41,6 +41,7 @@ import { bareFar, bareNear, twigTexture } from './bare.js';
 import { treeKind, STREET_TREE, treeShape, palmGeometry, pineGeometry } from './species.js';
 import { gearById } from './progress.js';
 import { SparkPool } from './sparks.js';
+import { Marks, markMesh } from './marks.js';
 import { Weather, WET, puddleAt, rainMesh } from './rain.js';
 import { SNOW, SNOWY, keepsSnow, snowMesh } from './snow.js';
 import { Rainbow, bowOf } from './rainbow.js';
@@ -84,7 +85,7 @@ import { eaveOf, roomRound } from './eaves.js';
 import { ROW, FLAG, CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
-import { footing } from './dressing.js';
+import { footing, streetNear } from './dressing.js';
 import { piecesGeometry, Ghost } from './pieceview.js';
 import { drawBay, stepTreads } from './bayview.js';
 const STAIR_PATH = 1.2;      // m: a tread deeper than this is no step any more
@@ -2807,6 +2808,8 @@ export class Scene3D {
     this.sparkPts = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffc46b, size: 0.055, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.sparkPts.frustumCulled = false; this.sparkPts.visible = false;
     s.add(this.sparkPts);
+    // tracks in the snow, and what a powerslide leaves (marks.js)
+    this.marks = new Marks(); s.add(this.markMesh = markMesh(this.marks));
     // riding into the water throws up drops: the same kind of pool, white
     this.drops = new SparkPool(72);
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(this.drops.pos, 3));
@@ -3168,7 +3171,7 @@ export class Scene3D {
     this.wheels = s.pos; this.stirMe = s;
     if (this.drops.update(dt) || this.dropPts.visible) { this.dropPts.visible = this.drops.life.some((v) => v > 0); this.dropPts.geometry.attributes.position.needsUpdate = true; }
     this.skater.update(s, dt, this.world);
-    this.updateBlob(s);
+    this.updateBlob(s); if (dt > 0) this.leaveMarks(s);
     const g = s.grind, sp = this.sparks;
     if (g && dt > 0) {
       const v = Math.hypot(s.vel.x, s.vel.y, s.vel.z), hv = Math.hypot(s.vel.x, s.vel.z) || 1;
@@ -3185,6 +3188,24 @@ export class Scene3D {
       a.position.set(s.pos.x, this.world.height(s.pos.x, s.pos.z, false, s.pos.y) + (spin ? 0.12 : 0.05), s.pos.z);
       a.rotation.set(0, yaw, 0);
     }
+  }
+
+  // Tracks and slide marks (marks.js) of yours and of whoever rides with you
+  leaveMarks(me) {
+    const w = this.world, M = this.marks; if (!w || !M) return; if (this.marksOf !== w) { this.marksOf = w; M.clear(); this.keepAt = null; }
+    const now = (performance.now() / 1000) % 36000, snow = SNOWY.value.x, skin = w.skin; this.keepAt ||= this.snowKept();
+    const how = { now, snow, keep: snow > 0 ? this.keepAt : undefined, height: (x, z, y) => { const h = w.height(x, z, false, y); return h + (skin ? skin.over(x, z, h) : 0); } };
+    M.tick('me', me, how); for (const g of this.stirFriends || []) if (g.s && g.s.pos && Math.hypot(g.s.pos.x - me.pos.x, g.s.pos.z - me.pos.z) < 60) M.tick('g' + g.id, g.s, how); this.markMesh.sync(now);
+  }
+  // how much of the snow stays on the ground at (x, z): swept at the park, plowed on the streets, half clear on sidewalks, all of it on a lawn
+  snowKept() {
+    const w = this.world, geo = this.geoNow, roads = ((geo && geo.roads) || this.townWays || []).map((r) => (r.hw ? r : { ...r, hw: (r.width || 7) / 2 })), near = roads.length ? streetNear(roads, 1) : () => null, lots = w.lots, pave = geo && this.pave;
+    const px = (M, n, half, x, z, step) => { const i = Math.floor(((x + half) / (2 * half)) * n), j = Math.floor(((z + half) / (2 * half)) * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : M[(j * n + i) * step] / 255; };
+    return (x, z) => {
+      if (geo && geo.poly ? pointInPoly(x, z, geo.poly) : (w.spots || []).some(({ bounds: b }) => b && x > b[0] && x < b[1] && z > b[2] && z < b[3])) return SNOW.on.swept;
+      const r = near(x, z); if (r && r.d < r.r.hw) return r.r.hw - r.d < 0.7 ? 1 : 0.35;
+      if (lots && lots.px) return px(lots.px, lots.n, lots.half, x, z, 4) > 0.5 ? 1 : SNOW.on.walk; if (pave && pave.px && pave.n) return px(pave.px, pave.n, pave.R, x, z, 1) > 0.5 ? SNOW.on.walk : 1; return 1;
+    };
   }
 
   setHeading(v) { this.headingA = v; }
