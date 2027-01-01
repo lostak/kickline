@@ -114,6 +114,15 @@ T = open(sys.argv[1]).read().split('\n')[0]
 d = json.loads(T.split(' ', 1)[1]) if T else {}
 sys.exit(0 if d and d['on'] <= d['was'] and d['frames'] > 0 and d['secs'] > 0.2 and not d['lost'] and d['says'].endswith('on') and d['off'].endswith('off') and re.search(r'\d:\d\d.* · Battery \d+%', d['line']) else 1)
 PY
+  # and the radio: made in its own thread, and heard
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLRADIO {.*}' > /tmp/radio.txt; [ -s /tmp/radio.txt ] && break; sleep 3; done
+  cat /tmp/radio.txt
+  python3 - /tmp/radio.txt <<'PY' || { echo "FAIL: the radio"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['own'] and d['pieces'] > 1 and d['ctx'] == 'running' and d['rms'] > 0.004 and d['says'].startswith('On the air: ') and d['off'] else 1)
+PY
   [ -n "$(timeout 10 adb shell pidof com.lostak.kickline)" ] || { echo "FAIL: app process gone after it"; ok=0; }
 fi
 # the Circuit: its card on the menu, stop 1, the card after the run with a star on it
