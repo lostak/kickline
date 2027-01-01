@@ -35,7 +35,9 @@ test('every run is a real one: on the ground or in the air over it, in the park,
         const s = r.at(t), g = L.world.height(s.pos.x, s.pos.z, false, s.pos.y); assert.equal(s.bail || 0, 0); assert.ok(s.pos.y > g - 0.12, `${id}: never under the ground (${(s.pos.y - g).toFixed(2)})`);
         assert.ok(!L.poly || pointInPoly(s.pos.x, s.pos.z, L.poly), 'in the park'); assert.ok(Math.hypot(s.pos.x - was.pos.x, s.pos.z - was.pos.z) < 0.85, 'no jump (a rail pulls you on by half a metre)'); if (!s.grounded) air++; was = s;
       }
-      assert.ok(air > 4, 'off the ground at some time'); const e = r.at(r.dur); assert.ok(Math.hypot(e.pos.x - q.from.x, e.pos.z - q.from.z) < LC.home + 0.1 && Math.hypot(e.vel.x, e.vel.z) < 2, 'back, and slow');
+      assert.ok(air > 4, 'off the ground at some time'); const e = r.at(r.dur); const far = Math.hypot(e.pos.x - q.from.x, e.pos.z - q.from.z); assert.ok(far < LC.stroll + 0.5 && Math.hypot(e.vel.x, e.vel.z) < 2, 'back, and slow');
+      // (from a little way off they walk: on the flat, and in time for the next turn)
+      if (far > LC.home + 0.1) { assert.ok(r.dur + far / LC.walk < LC.slot - 2, 'time to walk'); for (let t = 0; t <= 1; t += 0.05) assert.ok(Math.abs(L.world.height(e.pos.x + (q.from.x - e.pos.x) * t, e.pos.z + (q.from.z - e.pos.z) * t) - L.world.height(q.from.x, q.from.z)) < 0.35, 'nothing in the way'); }
     }
   }
 });

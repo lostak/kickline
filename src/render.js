@@ -284,16 +284,18 @@ vec3 kSkatelite(vec3 wp, vec3 wn) {
 // (the edge as sharp as a pixel, or 10 cm; what is built stands over that)
 const POURED_GLSL = `float kPoured = vConc; if (vConc < ${FLOORED.toFixed(3)}) { float kw = max(fwidth(vConc) * 0.7, ${(FLOORED * 0.05 / EDGE_REACH).toFixed(5)}); kPoured = ${FLOORED.toFixed(3)} * smoothstep(${(FLOORED / 2).toFixed(3)} - kw, ${(FLOORED / 2).toFixed(3)} + kw, vConc); }\n`;
 const PARK_FLOOR = [0.6, 0.575, 0.53];      // (years of wheels and rain: darker than what was built on it, which stands out then)
-function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null, floor = false) {      // (pave: how the sidewalks are laid here, localpave.js; floor: the share of concrete is a park's floor, geo.js pouredFloor)
+function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk = false, pave = null, verge = null, floor = false, paint = null) {      // (pave: how the sidewalks are laid here, localpave.js; floor: the share of concrete is a park's floor, geo.js pouredFloor)
   const share = floor ? 'kPoured' : 'vConc';
   mat.userData.kBase = base; if (!floor) mat.userData.snow = walk ? SNOW.on.walk : SNOW.on.swept;
   // the tint is written into the shader, so it has to be part of the program's key (piers, parapets and paving differ)
-  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (floor ? 'floor' : '') + (walk ? 'walk' + (pave || '') + (verge === null ? '' : 'verge' + verge.toFixed(2)) : '');
+  mat.customProgramCacheKey = () => 'concrete' + base.join() + (mixAttr || '') + (floor ? 'floor' : '') + (paint ? 'paint' : '') + (walk ? 'walk' + (pave || '') + (verge === null ? '' : 'verge' + verge.toFixed(2)) : '');
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     sh.vertexShader = (mixAttr ? `attribute float ${mixAttr};\nvarying float vConc;\n` : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${mixAttr ? `vConc = ${mixAttr};` : ''}\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = (mixAttr ? 'varying float vConc;\n' : '') + 'varying vec3 vWp;\nvarying vec3 vWn;\n' + sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL + '\n').replace('#include <map_fragment>', `#include <map_fragment>\n${mixAttr ? `if (${share} > 0.001) ` : ''}diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(vec3(${base.join(', ')}), vWp, vWn), ${mixAttr ? share : '1.0'});`);
     if (floor) sh.fragmentShader = sh.fragmentShader.replace('void main() {', `void main() {\n${POURED_GLSL}`);
+    // what the park is painted (traced.js), worn as the concrete under it is
+    if (paint) { sh.uniforms.uPaint = { value: paint.tex }; sh.uniforms.uPaintAt = { value: paint.at }; sh.fragmentShader = 'uniform sampler2D uPaint;\nuniform vec4 uPaintAt;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n//paint').replace(/(\/\/paint[^\n]*\n[^\n]*\n)/, `$1{ vec2 kq = (vWp.xz - uPaintAt.xy) * uPaintAt.zw; if (kPoured > 0.5 && kq.x > 0.0 && kq.y > 0.0 && kq.x < 1.0 && kq.y < 1.0) { vec4 kp = texture2D(uPaint, kq); if (kp.a > 0.01) { float kw = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.56; diffuseColor.rgb = mix(diffuseColor.rgb, kp.rgb / max(kp.a, 0.01) * mix(0.9, kw, 0.75), kp.a * 0.92); } } }\n`); }
     if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) { vec3 kWas = diffuseColor.rgb; diffuseColor.rgb = kVerge(kWas, vWp.xz, vWalk.xy); kLawn = step(0.004, distance(kWas, diffuseColor.rgb)); }'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : 'float kLawn = 0.0;\n' + lawnGLSL(verge)) + '\nvoid main() {'); }
   };
   return mat;
@@ -1560,7 +1562,7 @@ export class Scene3D {
       tex = this.imageryTex(geo.imagery.canvas, 8);
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
-    concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true);
+    const painted = this.parkPaint(w); concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true, painted); if (painted) mat.addEventListener('dispose', () => painted.tex.dispose());
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, grain(geo.roads)); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
     const floor = pouredFloor(geo.poly);
@@ -1629,6 +1631,14 @@ export class Scene3D {
     const far = new THREE.Mesh(new THREE.RingGeometry(inner, 2500, 96, 1).rotateX(-Math.PI / 2), withWater(new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 })));
     far.position.y = this.rimLevel() - (S && S.imagery ? 0 : 0.1); this.L.add(far);
     this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
+  }
+
+  /** What a park is painted, seen from above: { tex, at: (x, z of its corner, one over its size) } or null. */
+  parkPaint(w) {
+    const list = (w.spots[0] || {}).paint; if (!list) return null; const xs = list.flatMap((q) => q.pts.map((p) => p.x)), zs = list.flatMap((q) => q.pts.map((p) => p.z)), x0 = Math.min(...xs) - 0.5, z0 = Math.min(...zs) - 0.5, W = Math.max(...xs) + 0.5 - x0, D = Math.max(...zs) + 0.5 - z0;
+    const k = Math.min(18, 1024 / Math.max(W, D)), c = document.createElement('canvas'); c.width = Math.ceil(W * k); c.height = Math.ceil(D * k); const g = c.getContext('2d');
+    for (const q of list) { g.globalCompositeOperation = q.c ? 'source-over' : 'destination-out'; g.fillStyle = q.c || '#000'; g.beginPath(); q.pts.forEach((p, i) => (i ? g.lineTo((p.x - x0) * k, (p.z - z0) * k) : g.moveTo((p.x - x0) * k, (p.z - z0) * k))); g.fill(); }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.premultiplyAlpha = true; tex.anisotropy = Math.min(4, this.maxAniso || 4); return { tex, at: new THREE.Vector4(x0, z0, k / c.width, k / c.height) };
   }
 
   // the neighbourhood loaded after the level: swap out the stand-in skyline and widen the ground ring

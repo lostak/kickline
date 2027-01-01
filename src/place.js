@@ -48,7 +48,8 @@ import { stopsFromTiles, inBay } from './bus.js';
 import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { crossingsOf, gatesOf, keepsLeft, trainsAt } from './trainlines.js';
-import { findStart } from './startspot.js';
+import { findStart, goodStart } from './startspot.js';
+import { tracedAt } from './traced.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
@@ -236,7 +237,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     mapped.push({ kind, pts, tags: el.tags, area: pts.length > 2 ? polyArea(pts) : 0, incline: el.tags.incline, height: parseFloat(el.tags.height) || undefined });
   }
   const equipment = equipmentFromTags(parkTags);
-  const park = buildPark({ seed, rect, mapped, equipment, blocked, lidarRelief, style: styleAt(lat, lon) });
+  const traced = tracedAt(frame); if (traced) surf = null;
+  const park = buildPark({ traced, seed, rect, mapped, equipment, blocked, lidarRelief, style: styleAt(lat, lon) });
 
   // buildings become solid walls, trees are scenery
   const buildings = [], sites = [], open = [], trees = [], extra = [], climate = climateOf(lat, lon);
@@ -252,6 +254,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const c = centroid(pts);
       if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD || buried(t)) { const form = buried(t) ? null : structureOf(t, pts); if (form && form.h >= LANDMARK) sites.push({ pts, h: form.h, id: el.id, form }); continue; }      // (the London Eye is seen from far outside the streets you skate)
       const roof = openRoof(t, pts, el.id); if (roof) { open.push(roof); continue; }       // (you ride under it)
+      if (traced && traced.ramps && traced.ramps.includes(el.id)) continue;      // (a ramp somebody mapped as a house)
       if (`${el.type}/${el.id}` === id) continue;                                 // the park itself (some are mapped as a building too)
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       const over = pointInPoly(0, 0, pts); if (over && !footprintReal) continue;    // the park sits under it: cut round it (undercroft.js), or left open
@@ -364,11 +367,13 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const spot = {
     id: id || 'spot', name, kind: QUALITY[quality].label, blurb: park.notes.join('. ') || 'Real footprint, improvised layout.',
     center: park.center, bounds: park.bounds, start: park.start, gates: park.gates, par: 0, target: 8000,
-    features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal,
+    features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal, ...(park.paint && park.paint.length && { paint: park.paint }),
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
   if (park.plaza) world.plaza = [park.plaza];           // (drawn by spotview.js)
-  spot.start = findStart(world, park.start, { bounds: [park.bounds[0] + 4, park.bounds[1] - 4, park.bounds[2] + 4, park.bounds[3] - 4], center: park.center, inside: inPark });
+const lookIn = (inside) => findStart(world, park.start, { bounds: [park.bounds[0] + 4, park.bounds[1] - 4, park.bounds[2] + 4, park.bounds[3] - 4], center: park.center, inside });
+  // (a real park's pools leave little deck: up there if there is room at all, else on the floor of one)
+  spot.start = lookIn(park.traced ? (x, z) => inPark(x, z) && world.height(x, z) > -0.1 : inPark); if (park.traced && !goodStart(world, spot.start)) spot.start = lookIn(inPark);
   if (bridges.decks.length) { world.ceiling = bridges.ceiling; world.tops = bridges.tops; }
   if (open.length) world.ceiling = roofCeiling(open, world.ceiling);
   world.ceiling = raisedCeiling(buildings, base || (() => 0), world.ceiling);

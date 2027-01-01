@@ -54,11 +54,11 @@ async function open(ctx, hash, name) {
   // them went most of a minute without a frame, what it waited for long since true
   const ask = page.waitForFunction.bind(page); page.waitForFunction = (fn, arg, o) => ask(fn, arg, { polling: 100, ...o });
   // a click that got as far as scrolling and then waited three minutes for the browser (GitHub, Dec 28 2026, on "End round"):
-  // it has not touched anything yet, so bring the tab to the front and click again. One that did touch, or found something in its way, fails as ever
+  // (or had not even begun to look for it in a whole minute, Jan 1 2027): it has not touched anything yet, so bring the tab to the front and click again. One that did touch, or found something in its way, fails as ever
   const click = page.click.bind(page); page.click = async (sel, o) => {
     for (let i = 0; ; i++) {
       try { return await click(sel, { timeout: i < 2 ? 60000 : 180000, ...o }); } catch (e) {
-        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling|visible, enabled and stable\s*$/.test(e.message.replace(/\x1b\[\d+m/g, '').trim()) || /performing click|intercepts/.test(e.message)) throw e;
+        if (i === 2 || !/Timeout/.test(e.message) || !/done scrolling|visible, enabled and stable\s*$|waiting for locator\([^\n]*\)\s*$/.test(e.message.replace(/\x1b\[\d+m/g, '').trim()) || /performing click|intercepts/.test(e.message)) throw e;
         console.log(`(${name}: ${sel} stalled before the click, once more)`); await page.bringToFront();
       }
     }

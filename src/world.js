@@ -48,7 +48,7 @@ export const turnPt = (f, [u, y, v]) => [f.cx + u * f.c - v * f.s, y, f.cz + u *
 const smin = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (b - a)) / k)); return b + (a - b) * h - k * h * (1 - h); };
 function partSdf(p, x, z) {
   if (p.t === 'c') return Math.hypot(x - p.x, z - p.z) - p.r;
-  if (p.t === 'p') return polySdf(p.pts, x, z);
+  if (p.t === 'p') return p.pts.length > 16 ? nearSdf(p, x, z) : polySdf(p.pts, x, z);
   const qx = Math.abs(x - p.x) - (p.hx - p.rad), qz = Math.abs(z - p.z) - (p.hz - p.rad);
   return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - p.rad;
 }
@@ -62,6 +62,21 @@ export function polySdf(pts, x, z) {
     if ((b.z > z) !== (a.z > z) && x < ((a.x - b.x) * (z - b.z)) / (a.z - b.z) + b.x) ins = !ins;
   }
   return ins ? -d : d;
+}
+// The same number, sooner, for an outline of many points: for each square meter of it only the legs that can be nearest
+// there are looked at, and which side a whole square is on is settled once. (Asked thousands of times a frame: six legs do for a hundred.)
+const LOOK = 1, HALF = LOOK * Math.SQRT1_2;
+const toLeg = (a, b, x, z) => { const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))); return Math.hypot(x - a.x - ex * t, z - a.z - ez * t); };
+// (loop: the last point joins the first; i is the leg from point i to the next)
+function legsNear(pts, loop, cells, x, z) {
+  const i = Math.floor(x / LOOK), j = Math.floor(z / LOOK), k = i * 65536 + j, c = cells.get(k); if (c) return c;
+  const n = pts.length, m = loop ? n : n - 1, cx = (i + 0.5) * LOOK, cz = (j + 0.5) * LOOK, d = new Float64Array(m); let least = Infinity; for (let q = 0; q < m; q++) { d[q] = toLeg(pts[q], pts[(q + 1) % n], cx, cz); if (d[q] < least) least = d[q]; }
+  const legs = []; for (let q = 0; q < m; q++) if (d[q] <= least + 2 * HALF + 1e-6) legs.push(q);
+  const out = { legs, side: loop && least > HALF + 1e-6 ? Math.sign(polySdf(pts, cx, cz)) : 0 }; cells.set(k, out); return out;
+}
+function nearSdf(p, x, z) {
+  const P = p.pts, n = P.length, c = legsNear(P, true, (p.cells ||= new Map()), x, z); let d = Infinity; for (const q of c.legs) d = Math.min(d, toLeg(P[q], P[(q + 1) % n], x, z)); if (c.side) return c.side * d;
+  let ins = false; for (let i = 0, j = n - 1; i < n; j = i++) { const a = P[j], b = P[i]; if ((b.z > z) !== (a.z > z) && x < ((a.x - b.x) * (z - b.z)) / (a.z - b.z) + b.x) ins = !ins; } return ins ? -d : d;
 }
 // A polygon part for pool(): the pool's coping follows this outline exactly.
 export function polyPart(pts) {
@@ -81,6 +96,7 @@ export function poolSdf(f, x, z) {
 }
 // depth and transition radius at a point: shallow → deep along the pool's axis
 function poolDepth(f, x, z) {
+  if (f.nodes) { let W = 0, D = 0, R = 0; for (const n of f.nodes) { const w = 1 / (0.4 + SQ(x - n.x) + SQ(z - n.z)) ** 1.5; W += w; D += w * n.D; R += w * n.R; } return { D: D / W, R: R / W }; }      // (a traced one: as deep as the places near it, traced.js)
   const t = Math.max(0, Math.min(1, ((x - f.ax0) * f.adx + (z - f.az0) * f.adz) / f.alen2));
   return { D: f.D0 + (f.D1 - f.D0) * t, R: f.R0 + (f.R1 - f.R0) * t };
 }
@@ -105,7 +121,7 @@ export function poolHeight(f, x, z) {
  * opts: { k: blend, shallow: [x,z], deep: [x,z], D0, D1, R0, R1, name }
  */
 export function pool(parts, o = {}) {
-  const f = { type: 'pool', parts, k: o.k ?? 1.6, D0: o.D0 ?? 1.6, D1: o.D1 ?? 2.6, R0: o.R0 ?? 2.2, R1: o.R1 ?? 2.4, shape: o.shape || 'pool' };
+  const f = { type: 'pool', parts, k: o.k ?? 1.6, D0: o.D0 ?? 1.6, D1: o.D1 ?? 2.6, R0: o.R0 ?? 2.2, R1: o.R1 ?? 2.4, shape: o.shape || 'pool', ...(o.nodes && { nodes: o.nodes }) };
   const [sx, sz] = o.shallow || [parts[0].x, parts[0].z], [dx, dz] = o.deep || [parts[parts.length - 1].x, parts[parts.length - 1].z];
   f.ax0 = sx; f.az0 = sz; f.adx = dx - sx; f.adz = dz - sz; f.alen2 = f.adx ** 2 + f.adz ** 2 || 1;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -173,6 +189,31 @@ export function poolCoping(f, n = 128) {
 // ---------- height evaluation ----------
 const CELL = 8;
 
+/**
+ * A quarter pipe (R) or a bank (run) along a curve. pts: its lip, [{ x, z }], H high; going along it the deck, `deck` wide, is on
+ * the left and the slope on the right.
+ */
+export function rim(pts, { H, R = 0, run = 0, deck = 1, loop = false }) {
+  const n = pts.length, L = R ? Math.sqrt(SQ(R) - SQ(R - Math.min(H, R))) : run, leg = (i) => { const a = pts[(i + n) % n], b = pts[(i + 1) % n], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return [(b.z - a.z) / l, -(b.x - a.x) / l]; };
+  // (which way the deck is at each point, a little longer at a corner so that it is as wide there)
+  const out = pts.map((_, i) => { const a = leg(loop || i ? i - 1 : 0), b = leg(loop || i < n - 1 ? i : n - 2), x = a[0] + b[0], z = a[1] + b[1], q = 2 / (x * x + z * z || 1); return [x * q, z * q]; });
+  const far = Math.max(L, deck) * 1.5, xs = pts.map((p) => p.x), zs = pts.map((p) => p.z), f = { type: 'rim', pts, out, H, R, L, deck, loop, bx0: Math.min(...xs) - far, bx1: Math.max(...xs) + far, bz0: Math.min(...zs) - far, bz1: Math.max(...zs) + far };
+  f.near = (x0, z0, T) => { const c = (p) => Math.hypot(Math.max(0, x0 - p.x, p.x - x0 - T), Math.max(0, z0 - p.z, p.z - z0 - T)) < far + 2; for (let i = 0; i < (loop ? n : n - 1); i++) { const a = pts[i], b = pts[(i + 1) % n], m = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2); for (let k = 0; k <= m; k++) if (c({ x: a.x + ((b.x - a.x) * k) / m, z: a.z + ((b.z - a.z) * k) / m })) return true; } return false; };
+  return f;
+}
+/** How far (x, z) is from the lip: over 0 on the deck, under it down the slope. null past either end of it. */
+export function rimSide(f, x, z) {
+  const P = f.pts, n = P.length, m = f.loop ? n : n - 1; let best = Infinity, side = 0, off = false;
+  for (const i of legsNear(P, !!f.loop, (f.cells ||= new Map()), x, z).legs) {
+    const a = P[i], b = P[(i + 1) % n], ex = b.x - a.x, ez = b.z - a.z, dx = x - a.x, dz = z - a.z, t = (dx * ex + dz * ez) / (ex * ex + ez * ez || 1), u = t < 0 ? 0 : t > 1 ? 1 : t, qx = dx - ex * u, qz = dz - ez * u, d = qx * qx + qz * qz;
+    if (d >= best) continue; best = d; off = !f.loop && ((i === 0 && t < -1e-6) || (i === m - 1 && t > 1 + 1e-6));
+    const o = t <= 0 ? f.out[i] : t >= 1 ? f.out[(i + 1) % n] : [ez, -ex]; side = qx * o[0] + qz * o[1] < 0 ? -1 : 1;
+  }
+  return off ? null : side * Math.sqrt(best);
+}
+// how high it is so far up from the foot of the slope
+export const rimRise = (f, d) => (f.R ? f.R - Math.sqrt(Math.max(0, SQ(f.R) - SQ(d))) : (f.H * d) / f.L);
+
 // Conservative [x0, x1, z0, z1] around everything a feature can affect.
 export function featureBox(f) {
   switch (f.type) {
@@ -211,6 +252,10 @@ export function featureHeight(f, x, z) {
       return profile(r, f.r0, f.R, f.D, f.w);
     }
     case 'pool': return poolHeight(f, x, z);
+    case 'rim': {
+      if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
+      const d = rimSide(f, x, z); if (d === null || d > f.deck || d < -f.L) return null; return d >= 0 ? f.H : rimRise(f, d + f.L);
+    }
     case 'turned': {
       if (x < f.bx0 || x > f.bx1 || z < f.bz0 || z > f.bz1) return null;
       const dx = x - f.cx, dz = z - f.cz;
