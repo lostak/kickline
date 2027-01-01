@@ -8,7 +8,7 @@ import { HILL } from './hill.js';
 import { Dynamo } from './dynamo.js';
 import { cleanMix, markOf, mixNow, mixOf, pictureOf, sameWorld, tier } from './graphics.js';
 import { GraphicsPanel } from './graphicspanel.js';
-import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf } from './perf.js';
+import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf, SAVER, saverCap, saverStart, Drain, batteryLine } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
 import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
@@ -194,6 +194,7 @@ if (settings.mix) settings.mix = cleanMix(settings.mix, settings.quality);      
 if (settings.realSun === undefined) settings.realSun = true;
 if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
+if (settings.saver === undefined) settings.saver = false;
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // High is for every device now that it fits itself to them (perf.js Fit). Phone browsers used to be started
@@ -504,9 +505,9 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList);
-    $('specialList').innerHTML = `<div id="stMenu"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
+    $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
-  storyCard(); builtList();
+  storyCard(); drawSaver(); builtList();
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => openCity(b.dataset.city); });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot[data-id]').forEach((b) => {
@@ -1542,7 +1543,7 @@ async function reopen() {
   if (level.key === key && g.view === 'play') { placeSkater(level.world, s, at); chase.reset(at.yaw); }
 }
 function bindSettings() {
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sMoon: 'moon', sSun: 'realSun', sWeather: 'weather', sCars: 'traffic' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sWeather: 'weather', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = key === 'quality' && settings.mix ? 'custom' : settings[key];
@@ -1552,6 +1553,7 @@ function bindSettings() {
       store.set('settings', settings);
       scene.applySettings(settings);
       if (key === 'autoRes') refit();
+      if (key === 'saver') { refit(); drain.reset(); drawSaver(); }
       sound.enabled(settings.sound);
     });
   }
@@ -2024,17 +2026,19 @@ function storyCard() {
 const dayNo = () => Math.floor(Date.now() / 86400000);
 const fit = new Fit();
 function refit() {
-  const P = pictureOf(settings, devicePixelRatio || 1); if (settings.autoRes === false || P.fixed) { scene.setRung(null); return; }
-  const w = innerWidth || 1280, h = innerHeight || 720, q = markOf(settings);
-  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: P.cap, post: P.pass, steady: !!settings.steadyGL });
+  const P = pictureOf(settings, devicePixelRatio || 1), save = !!settings.saver; if (!save && (settings.autoRes === false || P.fixed)) { scene.setRung(null); return; }
+  const w = innerWidth || 1280, h = innerHeight || 720, q = markOf(settings) + (save ? '+saver' : '');
+  const list = rungs({ w, h, dpr: devicePixelRatio || 1, cap: save ? saverCap(P.cap) : P.cap, post: P.pass, steady: !!settings.steadyGL });
   // (turning the phone or resizing the window keeps the sharpness it had)
   const note = store.get('fit', { rung: null }), same = fit.q === q && list.findIndex((r) => sameRung(r, fit.rung));
-  fit.set(list, same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q }));
+  let at = same >= 0 && same !== false ? same : startRung(list, { w, h, touch: coarse, note: note.rung ? note : null, day: dayNo(), q });
+  if (save && fit.q !== q) { const was = fit.q === markOf(settings) ? fit.rung : note.rung && note.q === markOf(settings) ? note.rung : null; if (was) at = Math.max(at, saverStart(list, was.pr)); }
+  fit.set(list, at);
   fit.q = q; scene.setRung(fit.rung);
 }
 function fitted(rung) {
   scene.setRung(rung);
-  store.set('fit', { q: markOf(settings), day: dayNo(), rung });
+  if (!settings.saver) store.set('fit', { q: markOf(settings), day: dayNo(), rung });      // (what the phone can do isn't asked while it saves)
 }
 function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
 addEventListener('resize', resize);
@@ -2045,13 +2049,39 @@ const stepClock = new FixedClock(DT);
 let last = performance.now(), prevPose = null, stillView = null, lastDraw = 0, steady = false; const busy = new Busy();
 const cap = new FrameCap(), autoCap = new AutoCap();
 const rate = { ms: 0, fps: 0 };         // how fast it has been going while you skate, for the settings
-let autoFps = 0, strained = false;
+let autoFps = 0, hot = false, flat = false, lastBeat = 0;
 // low battery (not charging, 20% or less) or a hot, throttling device: hold 60 on fast screens
-if (navigator.getBattery) navigator.getBattery().then((b) => { const f = () => { strained = strained === 'heat' ? strained : !b.charging && b.level <= 0.2; }; f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
-if (globalThis.PressureObserver) try { new PressureObserver((recs) => { const st = recs[recs.length - 1].state; strained = st === 'serious' || st === 'critical' ? 'heat' : false; }).observe('cpu'); } catch { /* not allowed here */ }
+const drain = new Drain(); let told = false;
+if (navigator.getBattery) navigator.getBattery().then((b) => {
+  const f = () => {
+    flat = !b.charging && b.level <= 0.2; drain.level(b.level, b.charging); drawSaver();
+    // (said once, while there is still something to save)
+    if (!told && !settings.saver && !b.charging && b.level <= SAVER.LOW && isTouch && g.view === 'play' && !(story && story.on && story.frozen)) { told = true; toast(`Battery at ${Math.round(b.level * 100)}%. Save battery is in the settings`, '', 4200); }
+  };
+  f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f);
+}).catch(() => {});
+document.addEventListener('visibilitychange', () => { drain.reset(); if (!document.hidden) drawSaver(); });
+setInterval(() => { if (!document.hidden && (g.view !== 'play' || !$('settings').classList.contains('hide'))) drawSaver(); }, 10000);
+// the offline app's menu and the settings: the time and the battery, which a full-screen app hides, and the saver's switch
+function drawSaver() {
+  const box = $('saver'), line = batteryLine(drain, APP ? new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''), on = !!settings.saver;
+  $('sSaver').checked = on; $('sBatt').textContent = line;
+  if (!APP || !box) return;
+  box.classList.remove('hide');
+  if (!box.firstChild) {
+    box.innerHTML = '<small></small> <button class="btn" type="button"></button>';
+    box.lastChild.onclick = () => { $('sSaver').checked = !settings.saver; $('sSaver').dispatchEvent(new Event('input')); };
+  }
+  box.firstChild.textContent = line; const b = box.lastChild; b.textContent = `Save battery: ${on ? 'on' : 'off'}`; b.setAttribute('aria-pressed', on); b.classList.toggle('go', on);
+}
+if (globalThis.PressureObserver) try { new PressureObserver((recs) => { const st = recs[recs.length - 1].state; hot = st === 'serious' || st === 'critical'; }).observe('cpu'); } catch { /* not allowed here */ }
 function frame(now) {
+  const save = !!settings.saver && g.view === 'play';
+  // saving battery: nothing at all happens between two pictures
+  if (save && !cap.ok(now, SAVER.FPS)) { autoCap.light(now - lastBeat); lastBeat = now; requestAnimationFrame(frame); return; }
+  lastBeat = now;
   if (PORTAL) portalTick();
-  const raw = now - last;
+  const raw = now - last; drain.tick(raw / 1000);
   // rAF's timestamp is the frame's start, which can be a little BEFORE the performance.now() taken at
   // load: never feed a negative step to the camera (it turned its position into NaN for good)
   const dt = Math.max(0, Math.min(0.05, raw / 1000)); last = Math.max(last, now);
@@ -2127,17 +2157,17 @@ function frame(now) {
     scene.pulse(g.time);
     const alone = !(crew.session && crew.session.peers && crew.session.peers.size);
     const idle = modal && alone && !scene.swap;                                 // (another picture is being made ready: a few programs a frame)
-    const auto = settings.fpsCap === 'auto';
-    const capFps = auto ? autoFps : Number(settings.fpsCap) || 0;
+    const auto = !save && settings.fpsCap === 'auto';
+    const capFps = save ? SAVER.FPS : auto ? autoFps : Number(settings.fpsCap) || 0;
     busy.tick(raw);
-    if (idle ? shouldDraw(now, lastDraw, true, undefined, busy.ms) : cap.ok(now, capFps)) {
+    if (idle ? shouldDraw(now, lastDraw, true, undefined, busy.ms) : save || cap.ok(now, capFps)) {
       // the res scaler reads the time between two drawn play frames (menu frames are cheap on
       // purpose and capped frames skip refreshes: neither says anything about the GPU), in 60 fps terms
       const measured = steady && !modal && !document.hidden && !scene.swap;
       if (measured) { const ms = Math.min(500, now - lastDraw); rate.ms = rate.ms ? rate.ms * 0.96 + ms * 0.04 : ms; rate.fps = 1000 / rate.ms; }
       if (!measured) fit.rest();
       else if (settings.autoRes !== false && !scene.picture.fixed) { const r = fit.sample(capOf(now - lastDraw, capFps), beatOf(autoCap.refresh)); if (r) fitted(r); }
-      if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, !!strained);
+      if (measured && auto) autoFps = autoCap.sample(now - lastDraw, now, hot || flat);
       else autoCap.light(raw);
       tickWeather(Math.min(0.1, (now - (sky.t || now)) / 1000)); sky.t = now; scene.render(); lastDraw = now; steady = !modal; busy.drawn();
       if (story && story.on) story.shoot(scene.renderer.domElement);
@@ -2150,7 +2180,7 @@ function frame(now) {
 
 renderKeys();
 bindSettings();
-drawOffer();
+drawOffer(); drawSaver();
 // (a link goes straight to its place: the list of spots waits until that has come up)
 const listSpots = () => { if (!$('loading').classList.contains('hide')) { setTimeout(listSpots, 700); return; } spare(renderPanel); };
 if (LAND || location.hash.length > 1) setTimeout(listSpots, 200); else renderPanel();

@@ -141,8 +141,12 @@ try {
     pick('30'); const capped = await count(2000);
     pick('0'); const uncapped = await count(1500);
     pick('auto'); const auto = await count(1500);
+    // the battery saver: 30 a second too, and the game behind it keeps real time, with fewer pixels
+    const K = window.__kickline, sv = document.getElementById('sSaver'), turn = (on) => { sv.checked = on; sv.dispatchEvent(new Event('input')); }, pr0 = S.rung && S.rung.pr;
+    turn(true); const t0 = K.g.time, c0 = performance.now(), saver = await count(2000), pace = (K.g.time - t0) * 1000 / (performance.now() - c0), prS = S.rung && S.rung.pr;
+    turn(false); const after = await count(1500), prBack = S.rung && S.rung.pr;
     S.render = r0;
-    return { free: +free.toFixed(1), menu: +menu.toFixed(1), back: +back.toFixed(1), capDefault, capped: +capped.toFixed(1), uncapped: +uncapped.toFixed(1), auto: +auto.toFixed(1) };
+    return { saver: +saver.toFixed(1), pace: +pace.toFixed(3), pr: [pr0, prS, prBack], after: +after.toFixed(1), free: +free.toFixed(1), menu: +menu.toFixed(1), back: +back.toFixed(1), capDefault, capped: +capped.toFixed(1), uncapped: +uncapped.toFixed(1), auto: +auto.toFixed(1) };
   });
   assert.ok(draws.menu <= 16.5, `menu draws ${draws.menu}/s`);
   assert.ok(draws.menu >= 5, `menu still redraws (${draws.menu}/s)`);
@@ -151,6 +155,9 @@ try {
   assert.ok(draws.capped > 26 && draws.capped < 31.5, `30 fps cap draws ${draws.capped}/s`);
   assert.ok(draws.uncapped > 50, `cap off: back to every refresh (${draws.uncapped}/s)`);
   assert.ok(draws.auto > 50, `auto on a 60 Hz screen: every refresh (${draws.auto}/s)`);
+  assert.ok(draws.saver > 26 && draws.saver < 31.5, `saving battery draws ${draws.saver}/s`);
+  assert.ok(Math.abs(draws.pace - 1) < 0.06, `the game keeps real time while it saves (${draws.pace})`);
+  assert.ok(!draws.pr[0] && draws.pr[1] === 0.75 && !draws.pr[2], `three quarters as many pixels each way, also with a fixed picture, and all of them after it ${draws.pr}`); assert.ok(draws.after > 50, `and full rate after it (${draws.after}/s)`);
   assert.deepEqual(errors, [], 'no page errors');
   console.log('idle draws', JSON.stringify(draws));
   console.log('shadow smoke ok');

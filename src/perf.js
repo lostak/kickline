@@ -175,3 +175,38 @@ export class AutoCap {
     return 0;
   }
 }
+
+// Battery saver (Settings, and one tap on the offline app's menu): for a flight or a long day out. The whole game runs
+// at 30 frames a second, the sums as well as the drawing, and draws about half the pixels. Nothing else changes.
+export const SAVER = { FPS: 30, SHARP: 0.75, LOW: 0.3 };
+export const saverCap = (cap) => cap * SAVER.SHARP;
+// Where it starts in its own, shorter list: less sharp than the picture was (pr), never sharper. A device that had
+// already stepped down was handed the top of the new list at first, and a slow test phone's graphics hung on it.
+export function saverStart(list, pr) { const i = list.findIndex((r) => r.pr <= pr * SAVER.SHARP + 0.001); return i < 0 ? list.length - 1 : i; }
+// How long the battery lasts at the rate it has been going while you play. The full-screen app hides the phone's own
+// clock and battery, so the menu says both. Phones tell whole percents, so it counts from one drop to a later one, and
+// only time the game was on screen: tick(seconds) each frame, level(0..1, charging) whenever the phone says so.
+export class Drain {
+  constructor() { this.now = null; this.charging = false; this.reset(); }
+  reset() { this.from = null; this.t = 0; }                    // (the saver switched, the phone put away: another rate from here)
+  tick(s) { if (s > 0) this.t += Math.min(s, 1); }
+  level(l, charging = false) {
+    if (!(l >= 0 && l <= 1)) return;
+    const was = this.now; this.now = l; this.charging = !!charging;
+    if (charging || (was != null && l > was)) return this.reset();
+    if (was != null && l < was && this.from == null) { this.from = l; this.t = 0; }
+  }
+  /** hours left, or null while nobody can know: two percent and five minutes of play say something */
+  get hours() {
+    if (this.charging || this.from == null) return null;
+    const gone = this.from - this.now; if (gone < 0.0199 || this.t < 300) return null;
+    return (this.now / gone) * (this.t / 3600);
+  }
+}
+/** "1:05 PM · Battery 64% · about 3 h 10 min left" (pure: clock as the phone writes it) */
+export function batteryLine(d, clock = '') {
+  const out = clock ? [clock] : [], h = d ? d.hours : null;
+  if (d && d.now != null) out.push(`Battery ${Math.round(d.now * 100)}%${d.charging ? ', charging' : ''}`);
+  if (h != null && h < 24) { const m = Math.max(10, Math.round(h * 6) * 10), H = Math.floor(m / 60), M = m % 60; out.push(`about ${[H ? `${H} h` : '', M ? `${M} min` : ''].filter(Boolean).join(' ')} left`); }
+  return out.join(' · ');
+}

@@ -15,6 +15,7 @@ function loadStyle(href) {
   if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
   return new Promise((ok) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = ok; document.head.prepend(l); });
 }
+const TILT = 50;                                                     // degrees, the compass's look across the land
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,6 +82,7 @@ export class Globe {
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-left');
+      this.compass();
       // every source's credit in full, one tap away under the zoom buttons: in the map's bottom corner the park list
       // covered it, and on a phone a white strip of it stuck out under the list. open: the page's own credit line says it all
       if (!this.open) {
@@ -183,6 +185,16 @@ export class Globe {
     const extra = this.parkInfo ? this.parkInfo(p) : '';
     this.popup.setLngLat([p.lon, p.lat]).setHTML(`<b>${esc(p.name)}</b>${p.city ? `<p>${esc(p.city)}</p>` : '<p>Skatepark from OpenStreetMap</p>'}${extra}<button class="btn go" id="skateIt">Skate it</button>`).addTo(this.map);
     document.getElementById('skateIt').onclick = () => { this.popup.remove(); this.onSkate(p.featured ? { ...p, ...(p.osmId ? { id: p.osmId, osm: true } : {}), featuredId: p.id } : p); };   // (featuredId: its baked map data, even when the index never came)
+  }
+
+  // The compass: turned or tilted, it goes back to north and flat. There already, that did nothing (the app testers,
+  // Jan 1 2027), so then it tilts the map instead, to look across the land, and the next one goes back.
+  compass() {
+    const b = this.map.getContainer().querySelector('.maplibregl-ctrl-compass'), map = this.map; if (!b) return;
+    const home = () => Math.abs(map.getBearing()) < 0.5 && map.getPitch() < 0.5;
+    const name = () => { const t = msg(home() ? 'mapTilt' : 'mapNorth', this.say); if (b.title !== t) { b.title = t; b.setAttribute('aria-label', t); } };
+    b.addEventListener('click', (e) => { if (!home()) return; e.stopImmediatePropagation(); map.easeTo({ pitch: TILT }); }, true);
+    map.on('moveend', name); name();
   }
 
   fly(lat, lon, zoom = 16, opts = {}) {
