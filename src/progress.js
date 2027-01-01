@@ -2,6 +2,7 @@
 // Pure (no DOM, no storage) so it can be tested; main.js feeds it game events and saves it.
 import { spinDegrees, inBook } from './tricks.js';
 import { standing, stopAt } from './circuit.js';
+import { TOTAL as STAMPS, joined as joinedStamps, standing as tourStanding, stopOf } from './tour.js';
 import { joined as joinedRuns, standing as overStanding, starsFor, secsOf } from './overtime.js';
 import { RIVALS, standing as rivalStanding } from './rivals.js';
 import { GAPS, gapAt, gapTotal, joined as joinedGaps, standing as gapStanding } from './gaps.js';
@@ -80,6 +81,9 @@ export const ACHIEVEMENTS = [
   A('gaps-1', 'Mind the Gap', 'Clear a named gap.', 'gaps', 1, 100),
   A('gaps-20', 'Gap Reader', 'Clear 20 named gaps.', 'gaps', 20, 700, 'hat-gap'),
   A('gaps-all', 'The Whole Book', 'Clear every named gap there is.', 'gaps', gapTotal(), 3000, 'deck-gap'),
+  A('tour-1', 'First Stamp', 'Make the jump of a real park on the World Tour.', 'stamps', 1, 150),
+  A('tour-11', 'Frequent Flyer', 'Get 11 stamps in your passport.', 'stamps', 11, 900, 'wheels-jetlag'),
+  A('tour-22', 'Round the World', 'Get every stamp of the World Tour.', 'stamps', STAMPS, 3000, 'deck-passport'),
   A('rivals-10', 'Unspelled', 'Beat every rival, The Mayor included.', 'rivals', 10, 2500, 'deck-letters'),
   A('clean-5', 'Full Set', 'Earn all three stars at 5 parks.', 'fullParks', 5, 900, 'wheels-star'),
   A('pockets-3', 'Locals Only', 'Find 3 of Kickline City\'s street spots.', 'pockets', 3, 200),
@@ -164,6 +168,8 @@ export const GEAR = [
   G('wheels-over', 'wheels', 'Overtime', '#ff8a3d', { ach: 'over-20' }, { glow: 0.8 }),
   G('pants-over', 'pants', 'Extra Time', '#c8502a', { ach: 'over-39' }),
   G('deck-gap', 'deck', 'Mind the Gap', '#0e3b43', { ach: 'gaps-all' }, { pattern: 'stars', glow: 0.5 }),
+  G('deck-passport', 'deck', 'Passport', '#16264f', { ach: 'tour-22' }, { pattern: 'globe', glow: 0.35 }),
+  G('wheels-jetlag', 'wheels', 'Jet Lag', '#3fd0ff', { ach: 'tour-11' }, { glow: 0.4 }),
   G('hat-gap', 'hat', 'Gap Reader', '#0e7c86', { ach: 'gaps-20' }),
   G('hat-letter', 'hat', 'Letterman', '#7a1f2b', { ach: 'rivals-5' }),
   G('shoes-podium', 'shoes', 'Podium', '#c8ff2e', { ach: 'circuit-39' }),
@@ -187,7 +193,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive',
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, overtime: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, gaps: {}, tour: {}, overtime: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -202,7 +208,7 @@ export function mergeProgress(a, b) {
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   for (const src of [a.circuit || {}, b.circuit || {}]) for (const [n, ids] of Object.entries(src)) { const c = stopAt(+n); if (c && Array.isArray(ids)) out.circuit[n] = c.goals.map((x) => x.id).filter((id) => ids.includes(id) || (out.circuit[n] || []).includes(id)); }
   for (const r of RIVALS) { const v = Math.max(...[a, b].map((d) => { const n = (d.rivals || {})[r.id]; return Number.isInteger(n) ? Math.min(3, n) : 0; })); if (v > 0) out.rivals[r.id] = v; }
-  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime);
+  out.gaps = joinedGaps(a.gaps || {}, b.gaps || {}); out.overtime = joinedRuns(a.overtime, b.overtime); out.tour = joinedStamps(a.tour, b.tour);
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
   for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
@@ -279,6 +285,7 @@ export class Progress {
     if (k === 'stars') return Object.values(this.d.stars).reduce((n, ids) => n + ids.length, 0);
     if (k === 'circuit') return standing(this.d.circuit).stars;
     if (k === 'gaps') return gapStanding(this.d.gaps).found;
+    if (k === 'stamps') return tourStanding(this.d.tour).got;
     if (k === 'overtime') return overStanding(this.d.overtime).stars;
     if (k === 'rivals') return rivalStanding(this.d.rivals).beaten;
     if (k === 'fullParks') return Object.values(this.d.stars).filter((ids) => ids.length >= 3).length;
@@ -320,6 +327,8 @@ export class Progress {
     if (!gapAt(map, id)) return false; const have = this.d.gaps[map] || (this.d.gaps[map] = []); if (have.includes(id)) return false;
     have.push(id); this.addXp(have.length === GAPS[map].length ? 280 : 80); return true;
   }
+  // the jump of a stop of the World Tour made, on that day (tour.js): true the first time
+  stamp(id, day) { if (!stopOf(id) || tourStanding(this.d.tour).day(id)) return false; this.d.tour = joinedStamps(this.d.tour, { [id]: day }); if (!this.d.tour[id]) return false; this.addXp(150); return true; }
   // a run of Overtime (overtime.js) that lasted so many seconds: { had, hadStars, stars } at this place, before and now
   lasted(key, secs) {
     const had = this.d.overtime[key] || 0, now = Math.max(had, secsOf(secs)), hadStars = starsFor(had), stars = starsFor(now);

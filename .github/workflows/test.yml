@@ -35,7 +35,7 @@ jobs:
           - build behind corners highwater lights river birds trains boats beach radio
           - story globe studio
           - party mesh lobby lines gaps overtime locals
-          - portal clip appstart rivals regain hilltown ward packs
+          - portal clip appstart rivals regain hilltown ward packs tour
     env:
       TZ: UTC
     steps:

@@ -31,6 +31,8 @@ import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, d
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
 import { lightFor, pickLight } from './maplight.js';
+import { tourAt as tourJump, stopOf, standing as tourStanding } from './tour.js';
+import { tourCard, passHTML, tourSays } from './tourui.js';
 import { GAPS, CITY_GAPS, cleared as gapsOver, gapAt, standing as gapStanding } from './gaps.js';
 import { gapCard, gapList, gapSays, gapsOnMap } from './gapui.js';
 import { Overtime, standing as overStanding, nameOf as overName, MAPS as OVER_MAPS, clockText, CAP } from './overtime.js';
@@ -484,7 +486,7 @@ let story = null;               // story mode (story/game.js), made at the end o
 // a link into a park skates first and builds the globe only when it's needed (see Globe lazy)
 const mapCredits = new Set();    // what the open globe shows beyond the usual credits: its map, each park photo
 const credit = () => { if (g.view === 'globe') $('attrib').innerHTML = [...[...mapCredits].reverse().map(esc), attributionHTML()].join(' · '); };
-const globe = new Globe($('globe'), { onSkate: (p) => skatePlace(p, 'free'), onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, open: !NET.world, onCredit: (c) => { mapCredits.add(c); credit(); }, touch: isTouch, lazy: APP || !!LAND || !!location.hash.slice(1) });
+const globe = new Globe($('globe'), { onSkate: (p) => { g.hunt = null; return skatePlace(p, 'free'); }, onStatus: (t) => { if (!APP) $('gStatus').textContent = t; }, open: !NET.world, onCredit: (c) => { mapCredits.add(c); credit(); }, touch: isTouch, lazy: APP || !!LAND || !!location.hash.slice(1) });
 const globeUp = () => APP ? Promise.resolve($('gStatus').textContent = 'Offline: every spot below works with no signal.') : globe.start().then(() => { if (!globe.ok) $('gStatus').textContent = 'The globe needs a network connection. ' + (NET.world ? 'Kickline City works offline.' : 'Every park in the list still works.'); if (g.view === 'globe') { sw.check(); sw.atGlobe(); } });
 // instant repeat visits: the game's files and map tiles come from the service worker's cache
 const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {}, atGlobe() {} } : startSW({ canReload: () => g.view === 'globe' && !document.querySelector('.modal:not(.hide)') && $('loading').classList.contains('hide'), waiting: () => { if (g.view === 'play') toast('New version ready: go back to the map', '', 3500); } });
@@ -513,6 +515,23 @@ function gapped(a, grind) {
   }
 }
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gap],[data-gaps]'); if (!b) return; if (b.dataset.gap) playGap(...b.dataset.gap.split('/')); else showGaps(); });
+// The World Tour (tour.js): a jump of its own at every real park, and a stamp in your passport for it. It counts whenever you ride there; from the passport you start at its run-up
+const tourNow = () => tourStanding(prog.d.tour);
+function showPassport() { $('passList').innerHTML = passHTML(tourNow(), (id) => esc(featured(id).name), (id) => prog.starsAt(id).length); open('passport'); }
+async function playTour(id) {
+  const q = stopOf(id), no = g.view === 'play' && notNow(); if (!q) return; if (no) return toast(no); closeAll();
+  try { const [v, l] = await Promise.all([import('./gapview.js'), import('./tourlines.js')]); g.hunt = { tour: id, map: id, id, q, L: l.LINES[id], marks: v.gapMarks }; } catch { return toast('That did not load. Try again', 'bad'); }
+  return skatePlace(trip(featured(id)), 'free');
+}
+function toured(a) {
+  const T = a && !duel && !(story && story.on) && tourHere(); if (!T || !T.hit(a, s.pos)) return;
+  const fresh = prog.stamp(T.q.id, today), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(tourSays(T.q, S, fresh), 'good', fresh ? 3600 : 1800);
+  if (fresh) { sound.goal(); cg.happytime(); renderGoals(); saveProgress(); syncProgress(); } if (g.hunt && g.hunt.tour === T.q.id) { g.hunt = null; scene.setGap(null); }
+}
+$('tTour').onclick = () => { toolSheet(false); showPassport(); };
+// the jump of the park you are in, if it is one of the tour's
+function tourHere() { if (!level || byHand()) return null; if (level.tour === undefined) level.tour = tourJump(level.key, level.geo && level.geo.frame); return level.tour; }
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-stamp],[data-pass]'); if (!b) return; if (b.dataset.stamp) playTour(b.dataset.stamp); else showPassport(); });
 // Overtime (overtime.js): a clock that only your tricks wind back up, on any map
 const overNow = () => overStanding(prog.d.overtime), placeKey = () => (byHand() ? level.spot.id : level.key);
 function playOver(map) { closeAll(); g.hunt = null; return openCity(OVER_MAPS.includes(map) ? map : OVER_MAPS[0], 'over'); }
@@ -594,7 +613,7 @@ function renderPanel() {
   const prev = stats.daily[today];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
-  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('overCard').innerHTML = overCard(overNow());
+  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow());
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
@@ -621,7 +640,7 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList), real = FEATURED.filter((f) => packed(f.id));
-    const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these five go under its card)
+    const day = [$('dailyCard'), $('overCard'), $('rivalCard'), $('gapCard'), $('tourCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these go under its card)
     $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Real parks</div><div class="cts">${real.map(realBtn).join('')}</div><p style="margin:0;font-size:11.5px;opacity:.65">Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.</p><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
     $('saver').after(...day);
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
@@ -629,7 +648,7 @@ function renderPanel() {
   document.querySelectorAll('[data-city]').forEach((b) => { b.onclick = () => { g.hunt = null; openCity(b.dataset.city); }; });
   document.querySelectorAll('details.reg').forEach((d) => d.addEventListener('toggle', () => { if (d.open) store.set('openRegion', d.dataset.r); }));
   document.querySelectorAll('.spot[data-id]').forEach((b) => {
-    b.onclick = () => (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free'));
+    b.onclick = () => { g.hunt = null; return (b.dataset.id === 'city' ? openCity() : globe.ok ? globe.showPark({ ...featured(b.dataset.id), featured: true }) : skatePlace(trip(featured(b.dataset.id)), 'free')); };
   });
 }
 
@@ -845,7 +864,9 @@ function startSpot(sp, mode) {
   saveBest();
   if (story && story.on) story.leave();
   stopReplay(); replays.clear(); street.clear(); liner.stop(); liner.tape.clear(); bestHere = 0; $('clipChip').classList.add('hide');
-  if (g.hunt && (mode !== 'free' || g.hunt.map !== sp.id)) g.hunt = null; const hunt = g.hunt; if (hunt) sp = { ...sp, start: hunt.from };
+  if (g.hunt && (mode !== 'free' || (g.hunt.tour ? byHand() || g.hunt.tour !== level.key || !tourHere() : g.hunt.map !== sp.id))) g.hunt = null; const hunt = g.hunt;
+  if (hunt && hunt.tour) { const T = tourHere(); hunt.line = T.line(hunt.L.line); hunt.from = T.from(hunt.L.from); }
+  if (hunt) sp = { ...sp, start: hunt.from };
   level.spot = sp;
   g.mode = mode;
   if (!s) s = createSkater(level.world, sp.start);
@@ -870,7 +891,7 @@ function startSpot(sp, mode) {
   }
   scene.setGates(sp.id, mode === 'free' && !hunt ? 0 : 999); scene.setGap(hunt ? hunt.marks(hunt.line) : null); startDuel(sp);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : hunt && hunt.tour ? `World Tour · ${tourNow().got} of ${tourNow().total} stamps` : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
   $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park && !g.over);
@@ -884,7 +905,7 @@ function startSpot(sp, mode) {
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
   setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'over' && OVER_MAPS.includes(placeKey()) ? 'overtime-' + placeKey() : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
-  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (mode === 'over') toast('Every trick winds the clock up. New ones are worth the most', 'good', 3200); else if (hunt) toast(said(hunt.q.hint), 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
+  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (mode === 'over') toast('Every trick winds the clock up. New ones are worth the most', 'good', 3200); else if (hunt) toast(hunt.tour ? `${hunt.q.name}: ${hunt.q.hint.charAt(0).toLowerCase()}${hunt.q.hint.slice(1)}` : said(hunt.q.hint), 'good', 3600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
 function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (river.again()) return; if (duel && !duel.over) return putAt(level.spot.start); if (level) startSpot(level.spot, g.mode); }
@@ -906,8 +927,8 @@ function renderGoals(show = true) {
     : g.park ? goalLine({ kind: 'stars', done: Object.keys(g.park.done).length, total: 3 }) : '').replace(/★+/, '<i>$&</i>') + (t && t.short ? ` ${esc(t.short)}` : '');
   if (g.daily) { $('dgoals').innerHTML = g.daily.ch.goals.map((gl) => `<li class="${g.daily.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join(''); return; }
   if (!g.park) return;
-  const n = Object.keys(g.park.done).length;
-  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('') + li;
+  const n = Object.keys(g.park.done).length, tq = tourHere(), day = tq && tourNow().day(tq.q.id), stamp = tq ? `<li class="${day ? 'ok' : ''}" id="tourGoal"><span title="${tq.q.hint}">Stamp: ${tq.q.hint.charAt(0).toLowerCase()}${tq.q.hint.slice(1)}</span></li>` : '';
+  $('dgoals').innerHTML = `<li class="stars-h">Park stars ${'★'.repeat(n)}${'☆'.repeat(3 - n)}</li>` + g.park.ch.goals.map((gl) => `<li class="star ${g.park.done[gl.id] ? 'ok' : ''}"><span title="${esc(gl.label)}">${esc(gl.label)}</span></li>`).join('') + stamp + li;
 }
 // park goals (free skate): each goal is a star, kept forever
 function parkGoal(ev) {
@@ -996,7 +1017,7 @@ function handle(evs) {
       case 'pop': sound.pop(); if (!s.walk && !s.grounded && ev.late == null) flight.start(s.pos); break;
       case 'launch': if (!s.walk) flight.start(s.pos); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); { const from = flight.on && flight.path[0]; cleared(ev); gapped(from, false); } break;
+      case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); { const from = flight.on && flight.path[0]; cleared(ev); gapped(from, false); toured(from); } break;
       case 'grindStart': { const from = flight.on && flight.path[0]; flight.stop(); gapped(from, true); }
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0, endY: s.pos.y }, ev.height), { approach: true });
         if (s.grind && s.grind.rail.id >= 0) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;

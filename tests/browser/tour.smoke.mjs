@@ -1,0 +1,33 @@
+// The World Tour in the real page, as the offline app with no network: the card, the passport, tapping a park starts you at its run-up with the way
+// drawn in the air, a rider makes the jump on the park as it is there, and the jump puts a stamp in the passport.
+// Run: node tests/browser/tour.smoke.mjs  (KL_SHOTS=dir keeps pictures)
+import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname, join, normalize } from 'node:path'; import { createRequire } from 'node:module'; import assert from 'node:assert/strict';
+import { TAKES } from '../fixtures/tourtakes.js';
+const ROOT = new URL('../../', import.meta.url).pathname, { chromium } = await import('playwright').catch(() => createRequire(import.meta.url)('playwright')), SHOTS = process.env.KL_SHOTS;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const srv = createServer(async (q, r) => { let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0]))); if (p.endsWith('/')) p += 'index.html'; try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); } catch { r.writeHead(404); r.end(); } });
+await new Promise((k) => srv.listen(0, '127.0.0.1', k)); const origin = `http://127.0.0.1:${srv.address().port}`, b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] }), errors = [];
+try {
+  const ctx = await b.newContext({ viewport: { width: 412, height: 823 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' }); await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await ctx.addInitScript(() => { localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'low', autoRes: false })); localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.tutorial', '{"v":true}'); });
+  const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`${origin}/?app=android`);
+  await p.waitForFunction(() => window.__kickline && document.querySelector('#tourCard [data-pass]'), null, { timeout: 300000 });
+  assert.match(await p.textContent('#tourCard'), /22 real parks/); await p.evaluate(() => document.querySelector('#tourCard [data-pass]').click());
+  const look = () => p.evaluate(() => { const m = document.getElementById('passport'), G = m.querySelector('.glass'), B = [...m.querySelectorAll('[data-stamp]')], W = innerWidth; return { shown: !m.classList.contains('hide'), n: B.length, svg: m.querySelectorAll('svg.stamp').length, next: m.querySelector('.next')?.dataset.stamp, wide: B.every((q) => q.scrollWidth <= q.clientWidth + 1 && q.getBoundingClientRect().right <= W) && G.scrollWidth <= G.clientWidth + 1, glass: G.getBoundingClientRect().right <= W, small: Math.min(...B.map((q) => q.getBoundingClientRect().height)) }; });
+  const before = await look(); assert.ok(before.shown && before.wide && before.glass && before.small >= 44, JSON.stringify(before)); assert.deepEqual([before.n, before.svg, before.next], [22, 0, 'venice']); if (SHOTS) await p.screenshot({ path: `${SHOTS}/passport.png` });
+  await p.evaluate(() => document.querySelector('#passport [data-stamp="livi"]').click());
+  await p.waitForFunction(() => { const K = window.__kickline; return K.g.view === 'play' && K.g.hunt && K.scene.gapMarks; }, null, { timeout: 300000 });
+  const at = await p.evaluate(() => { const K = window.__kickline, f = K.g.hunt.from; return { key: K.level.key, off: Math.hypot(K.s.pos.x - f.x, K.s.pos.z - f.z), mode: document.getElementById('hMode').textContent, goal: document.getElementById('tourGoal').textContent, ok: document.getElementById('tourGoal').className }; });
+  assert.equal(at.key, 'livi'); assert.ok(at.off < 6, JSON.stringify(at)); assert.match(at.mode, /^World Tour · 0 of 22 stamps/); assert.equal(at.goal, 'Stamp: jump over the long block'); assert.equal(at.ok, '');
+  if (SHOTS) { await p.waitForTimeout(2500); await p.screenshot({ path: `${SHOTS}/tour.png` }); }
+  // somebody rides it, on the ground this page built
+  const made = await p.evaluate(async (k) => {
+    const K = window.__kickline, [{ createSkater, placeSkater, step, emptyInput }, { tourAt }] = await Promise.all([import('/src/physics.js'), import('/src/tour.js')]), T = tourAt('livi', K.level.geo.frame), w = K.level.world, at = T.from({ x: k[0], z: k[1], yaw: k[2], speed: k[3] }), s = createSkater(w, at); placeSkater(w, s, at); let from = null;
+    for (let t = 0; t < 6; t += 1 / 120) { const i = emptyInput(); i.push = s.grounded; if (t >= k[4] - k[5] && t < k[4]) i.ollie = true; if (s.grounded && k[6]) i.steer = t < k[7] ? k[6] : 0; for (const e of step(w, s, i, 1 / 120)) { if (e.type === 'pop' || e.type === 'launch') from = { ...s.pos }; else if (e.type === 'land') { if (from && T.hit(from, s.pos)) return [from, { ...s.pos }]; from = null; } } } return null;
+  }, TAKES.livi); assert.ok(made, 'the jump can be made there');
+  // and the same jump as the game hears of it
+  const got = await p.evaluate(async ([a, c]) => { const K = window.__kickline, s = K.s, put = (q) => { s.pos.x = q.x; s.pos.y = q.y; s.pos.z = q.z; }; put(a); K.handle([{ type: 'launch' }]); put(c); K.handle([{ type: 'land', air: { popped: true, flips: [], grabs: [], spin: 0, t: 0.8 }, height: 1, impact: 2, perfect: false, sloppy: false }]); await new Promise((r) => setTimeout(r, 50)); return { toast: document.getElementById('toast')?.textContent || document.body.innerText, tour: K.prog.d.tour, hunt: K.g.hunt, marks: K.scene.gapMarks, ok: document.getElementById('tourGoal').className, tricks: K.combo.tricks.map((t) => t.name) }; }, made);
+  assert.match(got.toast, /Livingston is stamped · 1 of 22/); assert.match(got.tour.livi, /^20\d\d-\d\d-\d\d$/); assert.equal(got.hunt, null); assert.equal(got.marks, null); assert.equal(got.ok, 'ok'); assert.ok(got.tricks.includes('The Livi Hop'), JSON.stringify(got.tricks));
+  await p.evaluate(() => document.getElementById('tTour').click()); const after = await look(); assert.ok(after.shown); assert.deepEqual([after.svg, after.next], [1, 'venice']); if (SHOTS) { await p.evaluate(() => document.querySelector('svg.stamp').scrollIntoView({ block: 'center' })); await p.screenshot({ path: `${SHOTS}/stamped.png` }); }
+  assert.deepEqual(errors, []); console.log('tour smoke ok', JSON.stringify({ toast: got.toast.slice(0, 80) }));
+} finally { await b.close(); srv.close(); }
