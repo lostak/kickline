@@ -28,7 +28,7 @@ import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { openSpot } from './openspot.js';
 import { hullOf, undercroft } from './undercroft.js';
 import { LANDMARK, footing, standsIn, structureOf } from './structures.js';
-import { buildBridges, bridgeKind, treeInDeck } from './bridges.js';
+import { buildBridges, bridgeKind, thinPiers, treeInDeck } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
@@ -403,7 +403,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
     const near = items.filter((q) => !KIT[q.t].flat), put = list.flatMap((d) => d.stands).filter((q) => !trees.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 1.2) && !near.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 2)); items.push(...put);
     const S = dressSolids(put, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) }); for (const f of S.features) world.add(f); world.addRails(S.rails); pitches.wire = put.filter((q) => q.t === 'chainlink'); return list;
   };
-  return { world, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count, ceiling: bridges.ceiling }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -559,7 +559,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
       if (Math.abs(re.frame.rot - lvl.frame.rot) < 1e-9 && re.frame.lat0 === lvl.frame.lat0) lvl = re;
     }
   }
-  if (surround && surround.water) floodWorld(lvl.world, surround.water);
+  if (surround && surround.water) { floodWorld(lvl.world, surround.water); thinPiers(lvl, surround.water); }
   if (!dressing) {
     let tt; const tiles = tilesP && await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt);
     if (signal && signal.aborted) throw new Error('aborted');

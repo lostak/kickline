@@ -19,6 +19,7 @@ import { easeNet } from './deckline.js';
 
 export const CLEAR = (layer) => Math.min(14, 5.2 + 2.4 * (Math.max(1, layer) - 1));
 export const GRADE = 0.08;           // a viaduct's rise from its free ends (8 %)
+export const SAIL = { run: 45, low: 1.5, flat: 3, more: 2.8, ease: 25, clear: 5.6, grade: 0.05 };      // m: over that much low, flat ground that nothing known lies on (a river: its water is not known yet) the deck clears that much more, so that boats fit under it; clear, grade: how far one that goes from bank to bank rises for them
 export const ABUT = 3.5;             // the step at an overpass's free end (the embankment it lands on)
 export const EMB_GRADE = 0.07;       // the approach embankment's slope beyond the free end
 export const TRAIN_ROOM = 4.9;       // m from the top of a railway's deck to the underside of one over it
@@ -76,6 +77,16 @@ function segHit(a, b, c, d) {
   if (Math.abs(den) < 1e-9) return false;
   const t = ((c.x - a.x) * d2z - (c.z - a.z) * d2x) / den, u = ((c.x - a.x) * d1z - (c.z - a.z) * d1x) / den;
   return t > 0 && t < 1 && u > 0 && u < 1;
+}
+/** How much higher a deck goes at each point of its line for what looks like a river under it (SAIL) */
+function overWater(line, s, ends, { base, hw, below, blds, poly }) {
+  const out = line.map(() => 0); if (!ends.length || s[s.length - 1] < SAIL.run) return null; const bank = Math.min(...ends), g = line.map((p) => base(p.x, p.z)), near = below.filter((q) => q.some((p, i) => i && Math.min(p.x, q[i - 1].x) < Math.max(...line.map((v) => v.x)) + 12 && Math.max(p.x, q[i - 1].x) > Math.min(...line.map((v) => v.x)) - 12 && Math.min(p.z, q[i - 1].z) < Math.max(...line.map((v) => v.z)) + 12 && Math.max(p.z, q[i - 1].z) > Math.min(...line.map((v) => v.z)) - 12));
+  const free = line.map((p, i) => g[i] < bank - SAIL.low && !(poly && inPoly(p.x, p.z, poly)) && !blds.some((b) => inPoly(p.x, p.z, b)) && !near.some((q) => q.some((c, k) => k && segDist(p, q[k - 1], c) < hw + 3)));
+  for (let i = 0; i < line.length; i++) {
+    if (!free[i]) continue; let j = i; while (j + 1 < line.length && free[j + 1]) j++; const a = s[i], b = s[j], h = g.slice(i, j + 1).sort((x, y) => x - y);
+    if (b - a >= SAIL.run && h[Math.floor(h.length * 0.9)] - h[Math.floor(h.length * 0.1)] < SAIL.flat) for (let k = i; k <= j; k++) { const t = Math.min(1, Math.min(s[k] - a, b - s[k]) / SAIL.ease); out[k] = SAIL.more * t * t * (3 - 2 * t); } i = j;
+  }
+  return out;
 }
 const PARK_EDGE = 3;                 // a free end this close to the park's outline counts as in it
 function edgeDist(x, z, p) {
@@ -248,7 +259,9 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     });
     // 5. deck top at every vertex: the free ends' heights blended by distance (the banks), and for an
     //    overpass at least its clearance over the ground right under it, rising from the nearest end
-    for (const w of net) {
+    const rivers = net.map((w) => (climb ? null : overWater(w.line, w.s, endH, { base, hw: w.hw, below, blds, poly }))), crown = Math.max(-Infinity, ...net.flatMap((w, n) => (rivers[n] ? w.line.filter((p, i) => rivers[n][i] > SAIL.more * 0.99).map((p) => base(p.x, p.z) + SAIL.clear) : [])));      // (how high the underside is to lie over the water)
+    for (const [nth, w] of net.entries()) {
+      const more = rivers[nth];
       const tops = w.line.map((p, i) => {
         let sw = 0, sh = 0, dmin = Infinity, kmin = -1;
         w.dk[i].forEach((d, k) => {
@@ -257,9 +270,9 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
           if (d < dmin) { dmin = d; kmin = k; }
         });
         const g = base(p.x, p.z), ref = sw ? sh / sw : g;
-        if (!over || (kmin >= 0 && dmin > 0 && dmin <= level[kmin] && g > endH[kmin] - 1)) return Math.max(ref, g + LEVEL);
-        const rise = climb ? Math.min(C + DECK_T[w.kind], ...climb.map((m, k) => abut[k] + Math.min((m.get(w.a) ?? Infinity) + w.s[i] * slope(w), (m.get(w.b) ?? Infinity) + (w.len - w.s[i]) * slope(w))))
-          : kmin < 0 ? C + DECK_T[w.kind] : Math.min(C + DECK_T[w.kind], abut[kmin] + GRADE * dmin);
+        if (!over || (kmin >= 0 && dmin > 0 && dmin <= level[kmin] && g > endH[kmin] - 1)) return Math.max(ref, g + LEVEL, crown > -Infinity ? ref + Math.max(0, Math.min(crown + DECK_T[w.kind] - ref, SAIL.grade * (kmin < 0 ? 1e3 : dmin))) : -Infinity);      // (a bridge over a river rises to its middle)
+        const up = more ? more[i] : 0, rise = climb ? Math.min(C + DECK_T[w.kind], ...climb.map((m, k) => abut[k] + Math.min((m.get(w.a) ?? Infinity) + w.s[i] * slope(w), (m.get(w.b) ?? Infinity) + (w.len - w.s[i]) * slope(w))))
+          : kmin < 0 ? C + up + DECK_T[w.kind] : Math.min(C + up + DECK_T[w.kind], abut[kmin] + GRADE * dmin);
         return Math.max(ref, g + rise);
       });
       // smooth the kinks the ground made (a couple of passes; the ends stay put)
@@ -587,4 +600,28 @@ export function bridgeDeckGeometry(d, ground, open = false, walk = null) {
     along += seg;
   }
   return { top, shell, rail, paved };
+}
+
+// Bridges stand on fewer, farther piers in a river than on land. Once the water is known (its tiles come after the streets),
+// those of the decks side by side over it are brought to one line every WET.span metres, straight across all of them, and
+// the rest goes: under it boats have room (boats.js). Returns what goes: { piers: Set, caps: Set }.
+export const WET = { span: 62, deep: 5, off: 13, by: 45 };
+export function wetPiers(bridges, depth, W = WET) {
+  const gone = { piers: new Set(), caps: new Set() }, decks = new Map(bridges.decks.map((d) => [d.id, d])), wet = (p) => depth(p.x, p.z) > W.deep, left = bridges.piers.filter(wet), dir = (p) => ({ x: Math.sin(p.yaw), z: Math.cos(p.yaw) });
+  while (left.length) {      // (a bundle: whoever stands within reach of one in it and goes about the same way)
+    const set = [left.pop()]; for (let i = 0; i < set.length; i++) { const a = dir(set[i]); for (let k = left.length - 1; k >= 0; k--) { const b = dir(left[k]); if (Math.hypot(left[k].x - set[i].x, left[k].z - set[i].z) < W.by && Math.abs(a.x * b.x + a.z * b.z) > 0.93) set.push(...left.splice(k, 1)); } }
+    const d = dir(set[0]), u = (p) => p.x * d.x + p.z * d.z, all = set.map(u), lo = Math.min(...all), hi = Math.max(...all), n = Math.max(1, Math.round((hi - lo + W.span * 0.6) / W.span)), from = (lo + hi) / 2 - ((n - 1) / 2) * W.span;
+    // of each deck the bent nearest to a line stays, if it stands near it
+    const keep = new Set(), by = new Map(); for (const p of set) (by.get(p.deck) || by.set(p.deck, []).get(p.deck)).push(p);
+    for (const ps of by.values()) for (let k = 0; k < n; k++) { const s = from + k * W.span, at = ps.reduce((a, b) => (Math.abs(u(b) - s) < Math.abs(u(a) - s) ? b : a)), o = u(at); if (Math.abs(o - s) <= W.off) for (const p of ps) if (Math.abs(u(p) - o) < 2.5) keep.add(p); }
+    for (const p of set) if (!keep.has(p)) gone.piers.add(p);
+  }
+  for (const id of new Set([...gone.piers].map((p) => p.deck))) { const d = decks.get(id); for (const c of (d && d.caps) || []) if ([...gone.piers].some((p) => p.deck === id && Math.hypot(p.x - c.x, p.z - c.z) < d.hw)) gone.caps.add(c); }
+  return gone;
+}
+/** Takes them away: out of the level's list, its world (features of kind 'pier') and what is drawn from it. Returns how many went */
+export function thinPiers(level, water) {
+  const geo = level.geo || level, B = geo.bridges; if (!B || !B.piers || !B.piers.length || !water || B.thinned) return 0; B.thinned = true; const { piers, caps } = wetPiers(B, water.depth); if (!piers.size) return 0;
+  B.piers = B.piers.filter((p) => !piers.has(p)); for (const d of B.decks) if (d.caps) d.caps = d.caps.filter((c) => !caps.has(c));
+  const at = [...piers], out = (f) => f.kind === 'pier' && at.some((p) => p.x > f.bx0 && p.x < f.bx1 && p.z > f.bz0 && p.z < f.bz1); if (B.solids) B.solids = B.solids.filter((q) => !(q.kind === 'pier' && at.some((p) => Math.hypot(q.pts[0].x - p.x, q.pts[0].z - p.z) < 2))); level.world.drop(level.world.features.filter(out)); return piers.size;
 }

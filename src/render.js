@@ -1147,7 +1147,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.boats = this.boatWork = null; this.boatsDue = !!(level.geo && level.geo.surround && level.geo.surround.water && Number.isFinite(level.lat)); this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.deckLit = this.glowDue = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
@@ -1625,7 +1625,7 @@ export class Scene3D {
   }
   addSurround(S) {
     if (!this.L || !S) return;
-    if (S.water && this.world.water) { setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
+    if (S.water && this.world.water) { this.boatsDue = true; this.standFewer(); this.drownUnder(S.water.depth); setWaterField(S.water); this.settleGround(S.water); this.drownTrees(S.water.depth); this.rimYs = null; }
     const drop = (o) => { if (!o) return; this.L.remove(o); o.traverse((p) => p.geometry.dispose()); o.material.dispose(); };
     drop(this.skyline); this.skyline = null;
     if ((S.imagery || this.land) && this.farRing) {
@@ -2406,6 +2406,19 @@ export class Scene3D {
     const q = this.trains, t = trainClock(), c = this.scene.fog.color, on = this.settings.traffic !== false; q.root.visible = on; if (q.gates) q.gates.tick(t, q.crossings.map((x) => (on ? gateAt(x, q.lines, t) : { flash: false, down: 0 }))); if (on) q.tick(t, Math.max(0, Math.min(1, (0.3 - c.g) / 0.24)));
   }
 
+  // the boats on the water round a real place (boats.js, boatview.js), once everything stands: first the way they take, a little a frame
+  putAfloat(ms) {
+    const geo = this.geoNow, S = geo && geo.surround, L = this.L; if (!S || !S.water) { this.boatsDue = false; return; }
+    if (!this.boatWork) { this.boatWork = true; import('./boats.js').then((M) => { if (this.L === L) this.boatWork = M.boatWork(S.water, { bridges: geo.bridges, moored: (geo.sites || []).filter((b) => b.form && /boat$/.test(b.form.form || b.form)).map((b) => b.pts), id: this.realPlace ? Math.round(Math.abs(this.realPlace.lat + this.realPlace.lon) * 1e4) : 0 }); }, () => {}); return; }      // (fetched where there is water)
+    if (this.boatWork === true) return; const now = performance.now(), end = now + Math.max(ms, Math.min(60, (now - (this.boatAt || now)) * 0.1)); this.boatAt = now; let r; do r = this.boatWork.next(); while (!r.done && performance.now() < end); if (!r.done) return; this.boatsDue = false; this.boatWork = null; if (!r.value) return;
+    Promise.all([import('./boatview.js'), import('./birdview.js'), import('./soar.js')]).then(([{ drawBoats }, { drawSoarers }, { SOAR }]) => {
+      if (this.L !== L) return; const B = drawBoats(r.value), p = B.line.lanes[0].pts.reduce((a, b) => (Math.hypot(b.x, b.z) < Math.hypot(a.x, a.z) ? b : a)), k = Math.min(1, 210 / (Math.hypot(p.x, p.z) || 1)); lampAll(B.root);
+      const gulls = drawSoarers({ ...SOAR.gulls, n: 7, x: p.x * k, z: p.z * k, wideX: 90, wideZ: 70, y: [18, 38] }, B.line.y); B.root.add(gulls.mesh); B.gulls = gulls;      // (gulls over it, where you see them from the park)
+      return this.compileLate(B.root.children).then(() => { if (this.L === L) { L.add(B.root); this.boats = B; } });
+    }).catch(() => {});
+  }
+  runBoats() { const B = this.boats, c = this.scene.fog.color; B.root.visible = this.settings.traffic !== false; if (B.root.visible) { const t = trainClock(); B.gulls.tick(t % 86400); B.tick(t, Math.max(0, Math.min(1, (0.3 - c.g) / 0.24)), this.camera); } }
+
   // Railways and tram tracks (rails.js): a ballast bed with sleepers (one texture) and the steel rails:
   // two draw calls for every line near the park.
   buildRailways(geo) {
@@ -2590,6 +2603,7 @@ export class Scene3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); this.deckLit = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 })); this.deckLit.name = 'deckLit'; this.deckLit.renderOrder = 2; this.L.add(this.deckLit);
     } : null; if (this.lampBase > 0) this.lightDecks(this.lampBase);
     // piers: round columns from the ground to the deck, a cap beam across a two-column bent
+    this.piersDrawn = [];
     const P = (B.piers || []).filter((p) => Math.hypot(p.x, p.z) < R);
     const pierMat = concreteMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), [0.62, 0.6, 0.57]);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -2597,15 +2611,20 @@ export class Scene3D {
       const I = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).translate(0, 0.5, 0), pierMat, P.length);
       P.forEach((p, i) => { const y0 = ground(p.x, p.z) - 0.3; m4.compose(new THREE.Vector3(p.x, y0, p.z), q.identity(), new THREE.Vector3(p.r, Math.max(0.1, p.top - y0), p.r)); I.setMatrixAt(i, m4); });
       I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
-      this.L.add(I);
+      this.L.add(I); this.piersDrawn.push({ I, of: P });
     }
     const caps = B.decks.flatMap((d) => (d.caps || []).map((c) => ({ ...c, t: DECK_T[d.kind] }))).filter((c) => Math.hypot(c.x, c.z) < R);
     if (caps.length) {
       const I = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), pierMat, caps.length);
       caps.forEach((c, i) => { q.setFromAxisAngle(up, c.yaw); m4.compose(new THREE.Vector3(c.x, c.top, c.z), q, new THREE.Vector3(c.w, 1.1, 1.7)); I.setMatrixAt(i, m4); });
       I.computeBoundingSphere(); I.castShadow = !low; I.receiveShadow = true;
-      this.L.add(I);
+      this.L.add(I); this.piersDrawn.push({ I, of: caps });
     }
+  }
+  // the piers that went once the water was known (bridges.js thinPiers)
+  standFewer() {
+    const B = this.geoNow && this.geoNow.bridges; if (!B || !B.thinned || !this.piersDrawn) return; const left = new Set([...B.piers, ...B.decks.flatMap((d) => d.caps || [])].map((p) => `${p.x},${p.z},${p.top}`)), none = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const { I, of } of this.piersDrawn) { let n = 0; of.forEach((p, i) => { if (!left.has(`${p.x},${p.z},${p.top}`)) { I.setMatrixAt(i, none); n++; } }); if (n) I.instanceMatrix.needsUpdate = true; } this.piersDrawn = null;
   }
 
   // Real roads drawn as asphalt with their lane markings, over the (blurry up close) photo.
@@ -2790,7 +2809,11 @@ export class Scene3D {
     const w = this.world, T = underDecks(geo.bridges.decks, (x, z) => (geo.poly && pointInPoly(x, z, geo.poly)) || (w.water && w.water(x, z) > -0.3), w.size); if (!T.length) return;
     const drawn = w.base && this.landCut ? (this.lying ||= drawnLand({ ...this.landCut, base: w.base })) : null, pos = [], col = [], y = (x, z) => (w.base ? (drawn ? Math.max(w.base(x, z), drawn(x, z)) : w.base(x, z)) : 0) + 0.045;
     for (const t of T) for (const p of t) { pos.push(p.x, y(p.x, p.z), p.z); col.push(...underColor(p.x, p.z)); }
-    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.computeVertexNormals(); const m = new THREE.Mesh(G, this.laidMaterial(-1)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'under decks'; this.L.add(m);
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); G.computeVertexNormals(); const m = new THREE.Mesh(G, this.laidMaterial(-1)); m.receiveShadow = true; m.renderOrder = 1; m.name = 'under decks'; this.L.add(m); this.underPaint = m;
+  }
+  // ... and none of it in a river that came after it
+  drownUnder(depth) {
+    const m = this.underPaint; this.underPaint = null; if (!m || m.parent !== this.L) return; const p = m.geometry.attributes.position, keep = []; for (let i = 0; i < p.count; i += 3) if (![0, 1, 2].some((k) => depth(p.getX(i + k), p.getZ(i + k)) > -LAP - 1)) keep.push(i, i + 1, i + 2); if (keep.length < p.count) m.geometry.setIndex(keep); m.visible = keep.length > 0;
   }
 
   // what is laid in one color: a path, a court. lift: how far before what lies under it
@@ -3412,7 +3435,7 @@ export class Scene3D {
     if (this.L) { if (this.cells.step(this.L) && this.leaves) this.leaves.stale(); if (this.solid) { this.cells.solid((this.solids = [...this.solids, ...this.solid])); this.solid = null; } if (this.traffic && this.traffic.close) carHandOver(MOVING, this.traffic.near(this.camera.position)); this.cells.cull(this.camera); if (!this.inView || this.inView.L !== this.L) this.inView = new InView(this.L, listed); this.inView.update(this.camera, this.cells.unseen, this.renderer.domElement.height); if (this.leaves) this.leaves.update(this.camera); if (this.grass && this.grass.ready) this.grass.update(this.camera, this.wheels, this.rung && !this.rung.bloom ? 0.6 : 1); if (this.nearCars) this.nearCars.update(this.camera); }
     if (this.snowFall && this.snowFall.visible) this.snowFall.material.uniforms.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.5).addScalar(0.14);
     if (this.rainFall && this.rainFall.visible) { const q = this.rainFall.material.uniforms; q.uCol.value.copy(this.scene.fog.color).multiplyScalar(1.25).addScalar(0.09); q.uPx.value = 2.2 * Math.tan((this.camera.fov * Math.PI) / 360) / Math.max(200, this.renderer.domElement.height); }
-    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.trains) this.runTrains(); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
+    FOLIAGE_TIME.value = performance.now() / 1000; if (this.view) this.view.tick(FOLIAGE_TIME.value, this.scene.fog.color); if (this.trains) this.runTrains(); if (this.boats) this.runBoats(); if (this.fence) this.fence.material.uniforms.dim.value = 0.35 + 0.65 * Math.min(1, this.scene.fog.color.g * 3); WATER.box.value.w = FOLIAGE_TIME.value % 3600;
     if (this.sky) { const u = this.sky.material.uniforms; if (u.hor && u.top) { WET.hor.value.copy(u.hor.value); WET.top.value.copy(u.top.value); } u.time.value = performance.now() / 1000 + this.cloudStart(u); this.sky.position.copy(this.camera.position); this.dimSun(u); }
     this.paintShade();
     if (this.side.visible) sideLight(this.rim, this.side);
@@ -3501,6 +3524,7 @@ export class Scene3D {
     // the netting round the scaffolds (netting.js)
     if (this.nets && !(this.opening || (this.townSteps && this.townSteps.length))) { const L = this.L, m = netMesh(this.nets, FOLIAGE_TIME); this.nets = null; if (m && L) { lampAll(m); this.compileLate([m]).then(() => { if (this.L === L) L.add(m); }); } }
     if (this.trainsDue && !(this.opening || (this.townSteps && this.townSteps.length))) this.putOnRails();
+    if (this.boatsDue && !(this.opening || this.trainsDue || (this.townSteps && this.townSteps.length))) this.putAfloat(Math.max(2, this.share() * 0.4));
     if (this.smoke) this.smoke.light(this.hemi, this.sun, this.mood);
     // louvers, fans and doors on the roofs (roofgear.js), on every piece the mesh has been cut into by then
     if (this.plainGear && !(this.opening || (this.townSteps && this.townSteps.length))) {

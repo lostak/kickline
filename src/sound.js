@@ -147,6 +147,11 @@ export class Sound {
     if (horn) for (const [at, len] of tune) for (const q of [311, 370, 415, 494, 622]) this.tone(q, len, horn * 0.3, 'sawtooth', at);
   }
   horn() { for (const f of [415, 523]) this.tone(f, 0.42, 0.07, 'sawtooth'); }
+  // the horn of a ship some way off (hz: its two notes): it swells, holds, and dies away over the water. near: 0..1
+  ship(hz, near) {
+    if (!this.live() || !(near > 0)) return; const c = this.ctx, t = c.currentTime, f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 300 + 700 * near; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.085 * near, t + 0.35); g.gain.setValueAtTime(0.085 * near, t + 2.3); g.gain.exponentialRampToValueAtTime(0.0004, t + 4.2); f.connect(g); g.connect(this.master);
+    for (const [i, v] of hz.entries()) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(v * 0.97, t); o.frequency.linearRampToValueAtTime(v, t + 0.3); o.detune.value = i * 4; o.connect(f); o.start(t); o.stop(t + 4.3); }
+  }
   flick() { this.burst(3200, 'bandpass', 0.09, 0.25); this.tone(420, 0.05, 0.08, 'sawtooth'); }        // board flicked
   clack() { this.burst(2400, 'highpass', 0.05, 0.5); this.tone(240, 0.06, 0.2, 'square'); }           // trucks on metal / coping
   push() { this.burst(520, 'lowpass', 0.16, 0.22); this.burst(2600, 'bandpass', 0.05, 0.05); }   // shoe scuffing the ground

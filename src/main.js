@@ -22,7 +22,7 @@ import { createCity } from './citystreets.js';
 import { createSkater, step, emptyInput, placeSkater, knock, forward, wrapAngle, MOON } from './physics.js';
 import { treeMix } from './species.js';
 import { inWater, floodWorld } from './water.js';
-import { bridgeRoads } from './bridges.js';
+import { bridgeRoads, thinPiers } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
@@ -755,7 +755,7 @@ async function skatePlace(p, mode) {
     if (!lv.surroundP) { level.geo.settled = true; if (lv.surround) farHills(level, lv.surround, ctrl.signal); }
     if (lv.surroundP) {
       const mine = level;
-      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) floodWorld(mine.world, S.water); scene.addSurround(S); farHills(mine, S, ctrl.signal); } });
+      lv.surroundP.then((S) => { mine.geo.settled = true; if (S && level === mine && !ctrl.signal.aborted) { mine.geo.surround = S; if (S.water) { floodWorld(mine.world, S.water); thinPiers(mine, S.water); } scene.addSurround(S); farHills(mine, S, ctrl.signal); } });
     }
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -1345,6 +1345,11 @@ const trainsHere = () => { const geo = level && (level.geo || level.town), T = g
 function gatesShut() {      // (who stops for it, and the tracks nobody walks onto)
   const T = trainsHere(), stops = [], tracks = []; if (T && T.crossings.length) { const t = trainClock(); T.crossings.forEach((c, i) => { const g = gateAt(c, T.lines, t); if (!g.flash || g.in > GATE.stop) return; stops.push(...T.gates[i].flatMap(stopsOf)); for (const q of c.tracks) tracks.push({ x: c.x + c.dx * q.off, z: c.z + c.dz * q.off, nx: c.dx, nz: c.dz }); }); }
   return { stops, tracks };
+}
+let boatsHeard = null;      // (until when)
+function boatTick() {
+  const B = scene.boats, t = trainClock(), was = boatsHeard; boatsHeard = B && settings.traffic !== false && g.view === 'play' ? t : null; if (boatsHeard === null || was === null) return;
+  const h = B.horn(was, t); if (h) sound.ship(h.hz, Math.max(0, 1 - Math.hypot(h.x - s.pos.x, h.z - s.pos.z) / 700));
 }
 function trainTick() {
   const T = trainsHere(); if (!T) { if (ear) { ear = null; sound.train({ roll: 0, knocks: [], bell: 0, horn: 0 }); } return; }
@@ -2322,7 +2327,7 @@ function frame(now) {
         handle(s.walk ? walkStep(level.world, s, inp, DT) : step(level.world, s, inp, DT));
         if (level.world.water) wade();
       }
-      driveCars(dt, inp); trainTick(); birdTick(dt);
+      driveCars(dt, inp); trainTick(); boatTick(); birdTick(dt);
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });

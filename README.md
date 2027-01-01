@@ -57,6 +57,7 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - `src/world.js` height-field world (+ the offline fictional "Kickline City") · `src/render.js` three.js scene · `src/globe.js` MapLibre globe
 - `src/daily.js` daily park and goals · `src/main.js` UI, input, camera, loop · `src/taps.js` second-thumb and after-drag taps
 - `src/radio/` Kickline Radio: four stations of original music, written and played by the game itself in a worker, by the clock, following how you ride
+- `src/boats.js` the way boats take over a place's real water, and where each is by the clock · `src/boatview.js` what they look like
 - `src/areamap.js` the map of where you are (tap a point to go there) · `src/teleport.js` where you land · `src/story/been.js` the ground you have covered in story mode
 
 ```
