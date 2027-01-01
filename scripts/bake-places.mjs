@@ -16,16 +16,18 @@ import { moreHouses, isMore } from '../src/morehouses.js';
 
 const MIRRORS = [
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let first = 0;      // the one that answered last is asked first
 async function overpass(q, tries = 4) {
   for (let attempt = 0; attempt < tries; attempt++) {
-    const url = MIRRORS[attempt % MIRRORS.length];
+    const k = (first + attempt) % MIRRORS.length, url = MIRRORS[k];
     try {
       const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'kickline-bake/1.0 (github.com/lostak/kickline)' }, signal: AbortSignal.timeout(90000) });
-      if (res.ok) return await res.json();
+      if (res.ok) { const j = await res.json(); first = k; return j; }
       console.log(`  ${url} -> ${res.status}`);
     } catch (e) { console.log(`  ${url} -> ${e.message}`); }
     await sleep(8000 * (attempt + 1));
