@@ -60,13 +60,15 @@ test('pools fit the ground they get, the first the biggest it takes', () => {
   assert.deepEqual(bowlPlan({ cx: 0, cz: 0, w: 21, d: 8 }, 1), []);
 });
 
-test('real parks: Stoner Plaza, MACBA, Roosevelt and Westblaak are plazas; Burnside and FDR have big pools', () => {
-  for (const id of ['stoner', 'macba', 'roosevelt', 'westblaak']) {
+test('real parks: MACBA, Roosevelt and Westblaak are plazas; Burnside and FDR have big pools', () => {
+  for (const id of ['macba', 'roosevelt', 'westblaak']) {
     const L = place(id); assert.ok(L.world.plaza, id); assert.ok(goodStart(L.world, L.spot.start), `${id}: the way ahead`); assert.ok(L.spot.gates.length >= 3);
     assert.ok(!L.spot.features.some((f) => f.type === 'pool' || f.type === 'bowl'), `${id} has no bowl`); assert.ok(L.spot.rails.filter((r) => r.kind === 'ledge').length >= 6, id);
     // the trees of its planters stand in them
     for (const t of L.world.plaza[0].trees) { assert.ok(L.trees.some((q) => q.fixed && q.x === t.x && q.z === t.z)); assert.ok(L.world.height(t.x, t.z) > 0.4); }
   }
+  // (Stoner Plaza is traced from above, traced.js, and has no bowl either)
+  { const L = place('stoner'); assert.ok(!L.world.plaza && goodStart(L.world, L.spot.start)); assert.ok(!L.spot.features.some((f) => f.type === 'pool')); assert.ok(L.spot.rails.filter((r) => r.kind === 'ledge').length >= 6); }
   for (const [id, n] of [['burnside', 1], ['fdr', 5], ['malmo', 4], ['bondi', 1]]) { const L = place(id); assert.ok(!L.world.plaza); const pools = L.spot.features.filter((f) => f.shape && f.bx1 - f.bx0 > 9); assert.ok(pools.length >= n, `${id}: ${pools.length} pools`); }
 });
 
