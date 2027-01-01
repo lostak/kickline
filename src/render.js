@@ -776,6 +776,7 @@ export const RIM_POINTS = 256;
 export function spreadRings(pos, r0, r1) {
   for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), d = Math.hypot(x, z), t = Math.max(0, Math.min(1, (d - r0) / (r1 - r0))), k = (r0 + (r1 - r0) * t ** 1.4) / d; pos.setX(i, x * k); pos.setZ(i, z * k); }
 }
+const seenFrom = (S) => Math.min(1950, S.R * 1.45);
 export const BARE_THIN = 0.6;      // how much of the sun comes through a crown without leaves
 export const RIM_FADE = 220, GROUND_TILE = 10, GROUND_ORDER = 3, SKY_ORDER = 9;
 const RIM = new THREE.Vector3(60, 50, 80), SIDE = RIM.clone().normalize().toArray();      // where the soft light from the side stands
@@ -1120,7 +1121,7 @@ export class Scene3D {
     if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
-    this.townSteps = null; this.townDue = false; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
+    this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.paveKind = (level.geo && level.geo.pave) || null;
     if (this.sky) this.flatClouds();
     this.skyline = this.skyLit = null; this.view = null; this.pieces = null; this.dressed = null; this.walkY = null; this.farRing = null; this.ao = null; this.cityMat = null; this.halos = null; this.lampField = null; this.lampList = null; if (this.dark) { this.dark.dispose(); this.dark = null; } this.urban = 0; this.traffic = null; this.nearCars = this.carList = this.scootList = null; this.carsDue = false; carHandOver(CAR_RANGE, 0); carHandOver(MOVING, 0); this.people = null; this.carParts = null; this.aside = null; this.planted = [];
     this.hasBare = false; const real = level.geo && !level.made && Number.isFinite(level.lat) && Number.isFinite(level.lon), now = new Date(this.skyNow ? this.skyNow() : Date.now()); this.season = real ? this.seasonOf(level, now) : null; STRAW.value = this.season ? lawnSleep(now, level.lat, level.lon) : 0;
@@ -1132,10 +1133,7 @@ export class Scene3D {
     if (level.geo) {
       this.ao = openGround(level.world.size); this.shade = null; this.crowned = []; this.shadeDue = true;
       this.buildGeoGround(level.geo); this.buildPlaza();
-      this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo);
-      this.buildRoads(level.geo);
-      this.buildBridges(level.geo);
-      this.buildRailways(level.geo);
+      const dress = this.buildBuildings(this.tankTown ? { ...level.geo, tanks: true } : level.geo, true);
       this.buildTrees(level.geo);
       this.buildLamps(level.geo); this.buildSconces(level.geo);
       this.buildLampLight(level.geo);
@@ -1144,9 +1142,12 @@ export class Scene3D {
       this.buildFurniture(level.geo);
       // the small things on the sidewalks go up a share a frame once you are in (raiseTown): no wait for them
       if (level.geo.dressing && level.geo.dressing.length) this.townSteps = [0, 1, 2, 3].map((i) => () => this.buildDressing(level.geo, i, 4));
-      (this.townSteps || (this.townSteps = [])).unshift(() => this.buildStreetBits(level.geo)); this.townDue = true;      // (a tenth of what the town takes in one go, so it has a turn of its own: in prepare, or right before the first picture: no street is ever seen without its sidewalks)
+      // All of this is there before the first picture, but in turns (prepare, or one after the other right before that picture):
+      // in one go it was the longest the loading screen ever stood still, and no street is ever seen without its sidewalks
+      const must = [dress, level.geo.surround && (() => this.buildSurround(level.geo.surround)), () => this.buildRoads(level.geo), () => { this.buildBridges(level.geo); this.buildRailways(level.geo); this.buildRails(); }, () => this.buildStreetBits(level.geo)].filter(Boolean);
+      this.townSteps = [...must, ...(this.townSteps || [])]; this.townMust = must.length; this.townDue = true;
       if (level.geo.surround) this.buildPaths(level.geo.surround.paths, level.geo.pave);
-      this.land = null; if (level.geo.surround) this.lieOfLand(level.geo.surround); if (level.geo.surround) this.buildSurround(level.geo.surround); else this.buildSkyline(level.geo);
+      this.land = null; if (level.geo.surround) { this.lieOfLand(level.geo.surround); this.reach = seenFrom(level.geo.surround); } else this.buildSkyline(level.geo);      // (how far you see is part of the light, which is set before the houses out there stand)
       this.buildFootprint(level.geo);
       this.buildEdge();
       if (level.made) this.buildView(level);
@@ -1160,7 +1161,7 @@ export class Scene3D {
       this.buildSpotMarks();
     }
     this.buildBoxes();
-    this.buildRails();
+    if (!level.geo) this.buildRails();
     this.buildGates();
     this.gateGroup.visible = this.settings.beacons;
     if (level.geo || level.town) lampAll(this.L);
@@ -1357,7 +1358,8 @@ export class Scene3D {
   // is part of every lit program's key, so compiling before it would compile everything twice.
   prepare(maxMs = 1500) {
     const t0 = performance.now();
-    if (this.townDue && this.townSteps && this.townSteps.length) { this.raiseTown(); this.townDue = false; }      // (the sidewalks: what they are drawn with has to be among it)
+    // (the streets, the bridges, the sidewalks, each in a turn of its own: what they are drawn with has to be among it)
+    if (this.townMust > 0 && this.townSteps && this.townSteps.length) { const L = this.L; this.raiseTown(); return new Promise((r) => setTimeout(r)).then(() => (this.L === L ? this.prepare(maxMs) : false)); } this.townDue = false;
     this.bakeDue();
     let p;
     // (a shader for the canvas is not the one for High's own picture: ask for the one the frames will use, or
@@ -1719,8 +1721,8 @@ export class Scene3D {
     const m = new THREE.Mesh(g, this.groundMesh.material); m.name = 'banks'; m.receiveShadow = m.castShadow = true; m.renderOrder = GROUND_ORDER; this.L.add(m); this.banks = m; return n;
   }
 
-  buildBuildings(geo) {
-    if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
+  buildBuildings(geo, later = false) {
+    if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return null;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
     this.fronts = [];
     const w = this.world, W = bigWalls(8192), T = bigTrim(16384), roofs = bigRoofs(), flats = bigRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
@@ -1819,6 +1821,8 @@ export class Scene3D {
     for (const q of geo.sconces || []) { const P = plans.get(q.house), y = P ? plaqueHeight(P, q) : null, g = w.height(q.x + q.ax * 0.8, q.z + q.az * 0.8, true); q.at = Math.max(y == null ? g + q.y : y + SCONCE.over, g + 3.1); }
     const S = geo.nameplates; this.streetSigns = !(S && S.boards.length) ? 0 : drawStreetSigns(signs.signArms, S, OWN + (S.after || 0), (x, z) => w.height(x, z, true), (q) => (plans.get(q.house) ? plaqueHeight(plans.get(q.house), q) : null), (q, y) => q.wall && this.signs.some((v) => v.nx * q.nx + v.nz * q.nz > 0.7 && Math.hypot(v.x - q.x, v.z - q.z) < q.w / 2 + 0.3 && v.y1 > y - 0.3 && v.y0 < y + 0.3));
     if (this.signs.length || this.streetSigns) { const bm = bladeMaterial(); for (const k in signs) if (signs[k].idx.length) { const m = new THREE.Mesh(bladeGeometry(signs[k]), bm); m.name = k; m.castShadow = m.receiveShadow = true; if (this.signs.length) this.L.add(m); else this.signsLate = m; } }      // (a town without shops: one more kind of program, made once you are in: hearths)
+    // what is on them and over them, once all is worked out: a turn of its own in a real town
+    const dress = () => {
     const tm = trimMaterial();
     if (T.pos.length) { const m = new THREE.Mesh(trimGeometry(T), tm); m.name = 'trim'; m.castShadow = m.receiveShadow = true; this.L.add(m); }
     // flat roofs throw no shadow of their own: the far walls close the building's, and when the sun is low a roof would only stripe itself
@@ -1827,6 +1831,8 @@ export class Scene3D {
     this.buildCranes(); this.buildHung(hung, gear); if (geo.paints) murals.push(...geo.paints); this.muralsDue = murals.length ? murals : null;
     // (whole ones where you can get close to them, an outline further off; the app's city is skated from end to end)
     const close = (t) => geo.climate === 'city' || Math.hypot(t.x, t.z) < TANK.close; this.buildTanks(tanks.filter(close)); this.buildTanks(tanks.filter((t) => !close(t)), true);
+    };
+    if (later) return dress; dress(); return null;
   }
   // What a skyline shows after dark (skyline.js): red lights for aircraft, floodlit old tops, lines of light round new ones
   buildSkyLights(geo) {
@@ -1974,7 +1980,7 @@ export class Scene3D {
       }
     }
     // see the whole neighbourhood: push the haze back to the edge of the data
-    this.reach = Math.min(1950, S.R * 1.45); this.lookFar();
+    const reach = seenFrom(S); if (this.reach !== reach) { this.reach = reach; this.lookFar(); }
   }
 
   // Trees: mapped ones plus the ones read from the satellite photo (src/canopy.js), each sized to
@@ -2440,7 +2446,7 @@ export class Scene3D {
   // what lies over the land and is ridden on, as high as it is drawn (surface.js): one mesh a picture, once the place stands
   tendSkin() { const o = this.skins && this.skins.shift(), g = o && o.geometry, w = this.world; if (g && w) (w.skin || (w.skin = new Skin())).add(g.attributes.position.array, g.index && g.index.array, (w.size || 250) + 20); }
   raiseTown() {
-    const had = this.L.children.length;
+    const had = this.L.children.length; if (this.townMust > 0) this.townMust--;      // (so many of them before the first picture)
     this.townSteps.shift()();
     for (const o of this.L.children.slice(had)) lampAll(o);
     if (this.shadowCache && (!this.realPlace || !this.townSteps.length)) this.shadowCache.invalidate();
@@ -3240,7 +3246,7 @@ export class Scene3D {
 
   render() {
     if (this.swap) this.tendSwap();
-    if (this.townSteps && this.townSteps.length) { if (this.townDue) this.raiseTown(); this.townDue = true; }
+    if (this.townSteps && this.townSteps.length) { if (this.townDue || this.townMust > 0) do this.raiseTown(); while (this.townMust > 0 && this.townSteps.length); this.townDue = true; }
     else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.muralsDue) this.paintMurals(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
     if (this.scene.fog) filmed(this.scene.fog.color, this.renderer.toneMappingExposure, HAZE);
