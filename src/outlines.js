@@ -41,14 +41,15 @@ export function keyhole(outer, courts) {
   return R;
 }
 
-/** The map's elements with every house that is a relation as plain ways. (their numbers: the relation's own, out of the way of real ones) */
-export function plainHouses(around) {
+/** The map's elements with every house that is a relation as plain ways (but not the park we are at: park, its type/id). (their numbers: the relation's own, out of the way of real ones) */
+export function plainHouses(around, park = null) {
   if (!around.some((e) => e.type === 'relation' && e.tags && e.tags.building)) return around;
   const out = [], ways = new Set(), key = (r) => { let lat = 0, lon = 0; for (const p of open(r)) { lat += p.lat; lon += p.lon; } const n = open(r).length; return `${n} ${(lat / n).toFixed(6)} ${(lon / n).toFixed(6)}`; };
   for (const e of around) if (e.type === 'way' && e.tags && e.tags.building && e.geometry && e.geometry.length > 2) ways.add(key(e.geometry));
   for (const e of around) {
     if (e.type !== 'relation' || !e.tags || !e.tags.building) { out.push(e); continue; }
     const lines = (role) => (e.members || []).filter((m) => m.role === role && m.geometry).map((m) => m.geometry), rings = joinRings(lines('outer')), holes = joinRings(lines('inner')).filter((h) => M2(h) >= COURT.area).sort((a, b) => M2(b) - M2(a));
+    if (`relation/${e.id}` === park && e.tags.building !== 'roof') continue;      // (the skatepark itself, mapped as a building as well: Kona was a warehouse, and you started on its roof)
     rings.forEach((r, n) => {
       if (ways.has(key(r))) return;                                               // (its wall is mapped as a house itself)
       const mine = holes.filter((h) => inRing(h[0], r) || inRing(h[h.length >> 1], r)).slice(0, COURT.most), pts = mine.length ? keyhole(r, mine) : r; out.push({ type: 'way', id: 8e12 + (e.id % 1e9) * 16 + (n & 15), tags: e.tags, geometry: [...pts, pts[0]] });

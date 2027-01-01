@@ -20,6 +20,7 @@ import { backHere } from './backstreets.js';
 import { GRADE, levelStreets } from './streetgrade.js';
 import { buildStreets, openStairs, realHalfWidth, roadHalfWidth, SIDEWALK_W, stairWidth } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
+import { openSpot } from './openspot.js';
 import { buildBridges, bridgeKind } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
@@ -130,6 +131,7 @@ function waysOnLand(around, local, region) {
 }
 
 // Where a park lies: a frame along its long axis, and its outline in it
+const PLAZA = { w: 40, d: 28 };
 export function layOf({ lat, lon, ring }) {
   const f0 = makeFrame(lat, lon, 0);
   let poly0 = ring.length > 2 ? ring.map((p) => f0.toLocal(p.lat, p.lon)) : null;
@@ -138,21 +140,28 @@ export function layOf({ lat, lon, ring }) {
   const g = f0.toGeo(c0.x, c0.z);
   const frame = makeFrame(g.lat, g.lon, rect0.ang || 0);
   let poly = ring.length > 2 ? ring.map((p) => frame.toLocal(p.lat, p.lon)) : null;
-  // tiny or missing footprint: improvise a 40 × 28 m plaza at the point
-  if (!poly || polyArea(poly) < 120) poly = [{ x: -20, z: -14 }, { x: 20, z: -14 }, { x: 20, z: 14 }, { x: -20, z: 14 }];
+  // tiny or missing footprint: improvise a plaza at the point
+  if (!poly || polyArea(poly) < 120) { const w = PLAZA.w / 2, d = PLAZA.d / 2; poly = [{ x: -w, z: -d }, { x: w, z: -d }, { x: w, z: d }, { x: -w, z: d }]; }
   return { frame, poly, real: ring.length > 2 && polyArea(ring.map((p) => frame.toLocal(p.lat, p.lon))) >= 120 };
 }
 // Pure assembly step (no network), so it can be tested with fixture data.
 // carve: concrete rivers (world.js wash) dug into it, which its bridges go over
 export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
-  const RAD = radius; around = plainHouses(around);
-  const { frame, poly, real: footprintReal } = layOf({ lat, lon, ring });
+  const RAD = radius; around = plainHouses(around, id);
+  const lay = layOf({ lat, lon, ring }), { frame, real: footprintReal } = lay; let poly = lay.poly;
+  // only a pin: the plaza we make up goes on open ground beside it (openspot.js). A house right on the pin is the park's own hall
+  const moved = footprintReal ? null : (() => {
+    const houses = [], roads = [], local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
+    for (const el of around) { const t = el.tags || {}; if (t.building && t.building !== 'no') { if (`${el.type}/${el.id}` === id || t.building === 'roof' || buried(t)) continue; const p = local(el); if (p.length > 2 && !pointInPoly(0, 0, p)) houses.push(p); } else if (t.highway && !bridgeKind(t) && t.tunnel !== 'yes') { const hw = roadHalfWidth(t), p = hw ? local(el) : []; if (p.length > 1) roads.push({ pts: p, hw }); } }
+    const q = openSpot(PLAZA.w, PLAZA.d, houses, roads); return q.x || q.z || q.turned ? q : null;
+  })();
+  if (moved) { const w = (moved.turned ? PLAZA.d : PLAZA.w) / 2, d = (moved.turned ? PLAZA.w : PLAZA.d) / 2; poly = [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => ({ x: x + moved.x, z: z + moved.z })); lidar = null; }
   const rect = inscribedRect(poly);
   const seed = hashStr(id || `${lat.toFixed(5)},${lon.toFixed(5)}`);
 
   // terrain: flatten under the park, blend back to real ground outside
   let level = 0;
-  if (terrain) level = terrain.sample(0, 0);
+  if (terrain) level = moved ? terrain.sample(moved.x, moved.z) : terrain.sample(0, 0);
   // (asked for every point of the ground, road and rail while a park is built, a million times: most lie
   // well clear of the park, and a look at its box settles those)
   const bx = [Infinity, -Infinity, Infinity, -Infinity];
@@ -230,6 +239,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const c = centroid(pts);
       if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD || buried(t)) continue;
       const roof = openRoof(t, pts, el.id); if (roof) { open.push(roof); continue; }       // (you ride under it)
+      if (`${el.type}/${el.id}` === id) continue;                                 // the park itself (some are mapped as a building too)
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
       if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed || littleOne(t, pts, area, corners) ? { building: 'shed' } : t, area, el.id, climate);
