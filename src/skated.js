@@ -17,6 +17,16 @@ const LINE = 0, EDGE = 1, RUB = 2, WORN = 3;
 const hash = (a, b, c = 0) => { let h = Math.imul(Math.round(a * 16) | 0, 73856093) ^ Math.imul(Math.round(b * 16) | 0, 19349663) ^ Math.imul(c + 1, 83492791); h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; h = Math.imul(h, 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mix = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t);
 
+/** A coping as what hangs under it: L: m long; at(s): { x, y, z, nx, nz } there; S0: the side of (nx, nz) it goes down on; fall(q, m): how far down it is m from it; foot(q): m in to where it is flat */
+export function lipOf(r, height) {
+  const P = r.pts, len = [0]; for (let i = 1; i < P.length; i++) len.push(len[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2])); const L = len[len.length - 1]; if (L < 1) return null;
+  const at = (s) => { s = r.loop ? ((s % L) + L) % L : Math.max(0, Math.min(L, s)); let i = 1; while (i < P.length - 1 && len[i] < s) i++; const a = P[i - 1], b = P[i], d = len[i] - len[i - 1] || 1, t = (s - len[i - 1]) / d; return { x: mix(a[0], b[0], t), y: mix(a[1], b[1], t), z: mix(a[2], b[2], t), nx: -(b[2] - a[2]) / d, nz: (b[0] - a[0]) / d }; };
+  // the side it goes down on
+  const fall = (q, s) => q.y - height(q.x + q.nx * s, q.z + q.nz * s, q.y + 0.1); let sum = 0; for (let i = 0; i < 9; i++) { const q = at(((i + 0.5) / 9) * L); sum += Math.sign(fall(q, 0.5) - fall(q, -0.5)); } if (!sum) return null; const S0 = Math.sign(sum);
+  // how far in the wall reaches: to where it is flat
+  const foot = (q) => { let w = 0.4; for (let was = q.y - fall(q, S0 * 0.4); w < 7; w += 0.3) { const y = q.y - fall(q, S0 * (w + 0.3)); if (was - y < 0.02) break; was = y; } return w; };
+  return { L, at, S0, fall, foot };
+}
 /** What there is to grind in a spot, and the edges of a ditch, which has no coping (bare) */
 export const spotRails = (s) => [...s.rails, ...s.features.filter((f) => f.type === 'ditch').flatMap((f) => [-1, 1].map((e) => ({ kind: 'coping', bare: true, pts: [[f.cx + e * (f.r0 + f.w), 0, f.z0 + f.ease], [f.cx + e * (f.r0 + f.w), 0, f.z1 - f.ease]] }))), ...s.features.filter((f) => f.type === 'box' && f.grind).flatMap(ledgeRails)];
 /** All marks of a park: { pos, info (across -1..1, m along, what it is, how strong), idx, n }. rails: the park's own (world.js); height(x, z, y): the ground there for somebody at y; ok(x, z): part of the park; ramps: its wedges */
@@ -78,12 +88,7 @@ export function* skatedSteps(rails, height, { ok = () => true, ramps = [], most 
     const at = (s) => (X ? { x: foot + up * s, z: (w0 + w1) / 2, dx: up, dz: 0 } : { x: (w0 + w1) / 2, z: foot + up * s, dx: 0, dz: up }), a = at(-2), b = at(hi - lo + 3); gates.push(a, { ...b, dx: -b.dx, dz: -b.dz });
   }
   function* wall(r) {
-    const P = r.pts, len = [0]; for (let i = 1; i < P.length; i++) len.push(len[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2])); const L = len[len.length - 1]; if (L < 1) return;
-    const at = (s) => { s = r.loop ? ((s % L) + L) % L : Math.max(0, Math.min(L, s)); let i = 1; while (i < P.length - 1 && len[i] < s) i++; const a = P[i - 1], b = P[i], d = len[i] - len[i - 1] || 1, t = (s - len[i - 1]) / d; return { x: mix(a[0], b[0], t), y: mix(a[1], b[1], t), z: mix(a[2], b[2], t), nx: -(b[2] - a[2]) / d, nz: (b[0] - a[0]) / d }; };
-    // the side it goes down on
-    const fall = (q, s) => q.y - height(q.x + q.nx * s, q.z + q.nz * s, q.y + 0.1); let sum = 0; for (let i = 0; i < 9; i++) { const q = at(((i + 0.5) / 9) * L); sum += Math.sign(fall(q, 0.5) - fall(q, -0.5)); } if (!sum) return; const S0 = Math.sign(sum);
-    // how far in the wall reaches: to where it is flat
-    const foot = (q) => { let w = 0.4; for (let was = q.y - fall(q, S0 * 0.4); w < 7; w += 0.3) { const y = q.y - fall(q, S0 * (w + 0.3)); if (was - y < 0.02) break; was = y; } return w; };
+    const P = r.pts, W = lipOf(r, height); if (!W) return; const { L, at, S0, fall, foot } = W;
     const N = Math.min(70, Math.round(L * 0.9)); for (let i = 0; i < N; i++) {
       const q = [0, 1, 2, 3].map((j) => hash(P[0][0] + L, P[0][2], i * 4 + j + 120)), s = ((i + q[0]) / N) * L, c = at(s), w = foot(c), d = fall(c, S0 * w); if (!ok(c.x, c.z) || d < 0.5) continue; yield;
       if (i % 3 || L < 5) {      // straight up it, and back a little beside
