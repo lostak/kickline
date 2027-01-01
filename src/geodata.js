@@ -1,6 +1,7 @@
 // Network data for real places: OpenStreetMap (Overpass), terrain (AWS Terrarium), US LiDAR (USGS 3DEP), satellite imagery (Esri).
 import { decodePNG, despike } from './png.js';
 import { wholeTile } from './heights.js';
+import { bareLand, seenFromAbove } from './bareland.js';
 import { lonToPx, latToPx, metersPerPx, terrarium, mercX, mercY, makeGrid, blurGrid, makeFrame } from './geo.js';
 import { readTiffFloat32 } from './tiff.js';
 import { joinRings } from './outlines.js';
@@ -365,7 +366,7 @@ export async function loadLand(frame, R, { z: level = TERRAIN_Z, n: across = 0, 
     const p = frame.toGeo(-R + i * step, -R + j * step);
     vals[j * n + i] = elev(lonToPx(p.lon, z), latToPx(p.lat, z));
   }
-  if (!across) blurGrid(vals, n, n, 2);
+  if (!across) { blurGrid(vals, n, n, 2); if (seenFromAbove(frame.lat0, frame.lon0)) bareLand(vals, n, step); }      // (roofs and treetops aren't the ground)
   return makeGrid(vals, n, n, -R, -R, 2 * R, 2 * R);
 }
 
