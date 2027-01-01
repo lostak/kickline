@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WORKS, chooseWorks, worksPosts, worksAt, worksDeep, worksCeiling, drawWorks } from '../src/works.js';
-import { CRANE, chooseCranes, swing, armAt, armShape, unfinished, mastInto, mastTop, deck, DECK } from '../src/crane.js';
+import { CRANE, chooseCranes, cranesIn, swing, armAt, armShape, unfinished, mastInto, mastTop, deck, DECK } from '../src/crane.js';
 import { newTrim, offsetRing, hangings, awnings, behindWorks } from '../src/trim.js';
 import { buildingLook, planWalls, wallRing } from '../src/facade.js';
 import { clear } from '../src/tanks.js';
@@ -89,6 +89,8 @@ test('nothing else hangs on a wall with scaffolding on it', () => {
   }
   assert.ok(n > 0);
 });
+
+test('no real place gets a crane of our own making: the map says where somebody builds', () => { assert.equal(cranesIn({ climate: 'city' }), 0); assert.equal(cranesIn({ made: true, climate: 'city' }), 2); assert.equal(cranesIn({ made: true, climate: 'mixed' }), 1); });
 
 test('a crane stands over a tall building in a city, never in a village, with room round it; nothing it swings comes near the ground', () => {
   for (const [id, L] of PLACES) {

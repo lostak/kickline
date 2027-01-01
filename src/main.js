@@ -713,7 +713,7 @@ async function openMade(town, mode) {
     const build = await town.load(); await turn(); if (off()) return;
     const lite = coarse || tier(settings, 'ground') === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });
     const key = 'city:' + town.id, { world, spot, frame, lat, lon, ...geo } = lv; prog.visit(key);
-    const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true } };
+    const next = { world, spot, made: town.id, name: town.name, key, quality: 'generated', notes: lv.notes, geo: { ...geo, rot: 0, treeMix: treeMix(frame.lat0, frame.lon0), climate: climateOf(frame.lat0, frame.lon0), region: regionOf(frame.lat0, frame.lon0), settled: true, made: true } };
     say('Pouring concrete…', 70); await turn();
     let drawn; useSigns(lv.signs, afterwards(new Promise((r) => { drawn = r; })), lv.nameplates.names); level = next; scene.setLevel(level); say(town.last || 'Letting the fog in…', 92);      // (in one go: the game goes on behind the loading screen)
     await scene.prepare(); if (off()) return;

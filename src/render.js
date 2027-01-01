@@ -113,7 +113,7 @@ import { SCATTER, airAt, airK, ring, skyColor } from './scatter.js';
 import { AIR, CITY_AIR, FLOOD, RIM as LINE, airLamps, floodQuads, rimQuads, peakSides } from './skyline.js';
 import { skyLights } from './skylights.js';
 import { drawSite } from './buildsite.js';
-import { chooseCranes, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
+import { chooseCranes, cranesIn, unfinished, mastInto, mastTop, armShape, swing, CRANE } from './crane.js';
 import { houseTrim } from './housetrim.js';
 import { gearMaterial } from './roofgear.js';
 import { LIFE, LIT, lifeOn, drawLife, drawFar, drawGlow } from './rooflife.js';
@@ -1729,7 +1729,7 @@ export class Scene3D {
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads), gap = roomRound(geo.buildings);
     const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).concat(geo.sconces || []).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
-    const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: geo.climate === 'city' ? 2 : 1, skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
+    const crowned = new Set((geo.crowns || []).map((q) => q[6])), raw = new Map(chooseCranes(geo.buildings, { max: cranesIn(geo), skip: (b) => crowned.has(b) || b.ridden }).map((q) => [q.b, q])); this.cranes = [];
     for (const b of geo.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
       let y0 = Infinity;

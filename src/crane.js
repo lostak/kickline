@@ -1,6 +1,6 @@
 // A tall building that is still going up: two storeys of bare columns and floors on top of it, orange netting round the
 // edge, the core ahead of the rest, and a tower crane standing beside that, its long arm slowly swinging round. One or
-// two in a real city, none where nothing is tall. Plain numbers for tests/works.accuracy.test.js; render.js puts it up.
+// two in a made city, none where nothing is tall; a real one keeps the roofs it has. Plain numbers for tests/works.accuracy.test.js; render.js puts it up.
 import { pick, wallRing } from './facade.js';
 import { quad, newTrim, sweep, offsetRing } from './trim.js';
 import { clear } from './tanks.js';
@@ -8,6 +8,8 @@ import { clear } from './tanks.js';
 export const CRANE = { low: 20, high: 150, tall: 18, city: 8, room: 6.2, storey: 3.5, floors: 2, mast: 17, arm: 40, back: 13, near: 45, apart: 160, beside: 60, turn: 150 };  // city: how many buildings over `tall` make one; room: m free round the core; turn: seconds there and back
 const CONCRETE = [0.4, 0.39, 0.37], RAW = [0.31, 0.3, 0.285], ORANGE = [0.72, 0.2, 0.03], YELLOW = [0.62, 0.36, 0.02], WHITE = [0.6, 0.6, 0.58], RED = [0.42, 0.04, 0.03], GREY = [0.3, 0.3, 0.3];
 
+/** How many a place gets of our own making: a made town one, the city two. A real place has its cranes where the map says somebody is building (buildsite.js) */
+export const cranesIn = ({ made = false, climate = '' } = {}) => (!made ? 0 : climate === 'city' ? 2 : 1);
 /** Which buildings: [{ b, x, z, yaw, paint, phase }]. skip(b): not this one (its roof has something else on it) */
 export function chooseCranes(buildings, { max = 1, skip = () => false, reach = 400 } = {}) {
   const tall = buildings.filter((b) => b.h >= CRANE.tall); if (tall.length < CRANE.city) return [];
