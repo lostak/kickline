@@ -1708,7 +1708,9 @@ async function reopen() {
 // a map that was made for one light (maplight.js) has its own: the setting then shows and changes that one alone
 const ownLight = () => (level && level.made && level.geo && level.geo.mood) || null;
 function drawLight() { const own = ownLight(); $('sCity').value = lightFor(settings, own && level.made, own); $('lCity').firstChild.textContent = own ? `${level.name} light` : 'Kickline City light'; $('lCity').querySelector('small').textContent = own ? 'Time of day on this map.' : 'Time of day at the hand-built parks and fun maps.'; }
+const RADIO = [['curb', 'Curb Service'], ['garage', 'Garage Door'], ['nightbus', 'Night Bus'], ['jungle', 'Concrete Jungle']];      // (radio/compose.js STATIONS, by name: that one is fetched later)
 function bindSettings() {
+  bindRadio();
   if (APP) for (const e of [$('sSeason'), document.querySelector('label[for=sSeason]')]) e.hidden = true;      // (no real places there)
   const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic' };
   for (const [id, key] of Object.entries(f)) {
@@ -2267,6 +2269,25 @@ function drawSaver() {
   box.firstChild.textContent = line; const b = box.lastChild; b.textContent = `Save battery: ${on ? 'on' : 'off'}`; b.setAttribute('aria-pressed', on); b.classList.toggle('go', on);
 }
 if (globalThis.PressureObserver) try { new PressureObserver((recs) => { const st = recs[recs.length - 1].state; hot = st === 'serious' || st === 'critical'; }).observe('cpu'); } catch { /* not allowed here */ }
+// ---- the radio (radio/radio.js): fetched when somebody turns it on ----
+let radio = null, radioDue = null, onAirAt = 0;
+function tuneRadio(say = false) {
+  if (!settings.radio) { if (radio) radio.tune(null); return drawOnAir(); }
+  if (!radio) { radioDue = radioDue || import('./radio/radio.js').then((m) => { radio = new m.Radio(); radio.stations = m.STATIONS; tuneRadio(say); }).catch(() => { radioDue = null; }); return; }
+  radio.volume(settings.radioVol ?? 0.6); if (sound.ctx) radio.tune(settings.radio, sound.ctx, sound.master); drawOnAir(); const p = say && radio.playing(); if (p) toast(`${radio.stations.find((q) => q.id === p.station).name}: ${p.title}`, '', 2200);
+}
+function radioTick(dt) {
+  if (!settings.radio) return; if (!radio || radio.station !== settings.radio || radio.ctx !== sound.ctx) { if (sound.ctx) tuneRadio(); return; }
+  const play = g.view === 'play' && s && !anyModal() && !paused(); rideAir = play && !s.grounded && !s.grind && !s.walk ? rideAir + dt : 0; radio.tick({ air: rideAir, line: play ? combo.tricks.length : 0, slam: play && s.bail > 0, away: !play && !g.replay });
+  if ((onAirAt -= dt) < 0) { onAirAt = 2; if (!$('settings').classList.contains('hide')) drawOnAir(); }
+}
+let rideAir = 0;
+function drawOnAir() { const p = radio && settings.radio ? radio.playing() : null, S = p && radio.stations.find((q) => q.id === p.station); $('onAir').textContent = p ? `On the air: ${p.title}, ${p.bpm} beats a minute. ${S.about[0].toUpperCase()}${S.about.slice(1)}.` : ''; for (const id of ['sRadioVol', 'lRadioVol']) $(id).hidden = !settings.radio; }
+function bindRadio() {
+  const el = $('sRadio'), vol = $('sRadioVol'); for (const [id, name] of RADIO) el.add(new Option(name, id)); if (!RADIO.some(([id]) => id === settings.radio)) settings.radio = ''; el.value = settings.radio; vol.value = settings.radioVol ?? 0.6; drawOnAir();
+  el.addEventListener('input', () => { settings.radio = el.value; if (el.value && !settings.sound) { settings.sound = true; $('sSound').checked = true; } store.set('settings', settings); sound.wake(settings.sound); sound.enabled(settings.sound); tuneRadio(true); });
+  vol.addEventListener('input', () => { settings.radioVol = Number(vol.value); store.set('settings', settings); if (radio) radio.volume(settings.radioVol); });
+}
 function frame(now) {
   const save = !!settings.saver && g.view === 'play';
   // saving battery: nothing at all happens between two pictures
@@ -2278,7 +2299,7 @@ function frame(now) {
   // load: never feed a negative step to the camera (it turned its position into NaN for good)
   const dt = Math.max(0, Math.min(0.05, raw / 1000)); last = Math.max(last, now);
   const modal = g.view === 'play' && anyModal(), still = g.view === 'play' && paused();
-  g.time += dt;
+  g.time += dt; radioTick(dt);
   if (g.view === 'play' && s && level) {
     let view = s, skDt = dt;
     if (!still && g.replay) {
@@ -2386,4 +2407,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
