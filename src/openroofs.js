@@ -82,7 +82,7 @@ export const lampsUnder = (list = []) => list.filter((o) => o.kind === 'fuel').f
 /** Columns under a building that begins over the street (archways.js) and has little beside it to rest on: sets b.posts, returns what you run into */
 export function columnsUnder(list, { base = null, free = () => true } = {}) {
   const b0 = base || (() => 0), solid = []; for (const b of list) {
-    if (!b.h0 || b.arch || b.on || b.h0 > 9 || b.held > 0.4) continue; const ring = cornersOf(b.pts), low = Math.min(...b.pts.map((p) => b0(p.x, p.z))) + b.h0; b.posts = postsUnder({ kind: 'flat', pts: ring, area: Math.max(400, area(ring)) }, free).map((p) => ({ ...p, r: 0.32, y: b0(p.x, p.z), top: low })).filter((p) => p.top - p.y > 1);
+    if (!b.h0 || (b.arch && !b.croft) || b.on || b.h0 > 9 || b.held > 0.4) continue; const ring = cornersOf(b.pts), low = Math.min(...b.pts.map((p) => b0(p.x, p.z))) + b.h0; b.posts = postsUnder({ kind: 'flat', pts: ring, area: Math.max(400, area(ring)) }, free).map((p) => ({ ...p, r: 0.32, y: b0(p.x, p.z), top: low })).filter((p) => p.top - p.y > 1);
     for (const p of b.posts) solid.push(polyFeature([[-p.r, -p.r], [p.r, -p.r], [p.r, p.r], [-p.r, p.r]].map(([i, k]) => ({ x: p.x + i, z: p.z + k })), low - p.y, 'pole'));
   }
   return solid;

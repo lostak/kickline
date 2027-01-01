@@ -424,7 +424,7 @@ export class World {
 }
 
 // Long top edges of a grindable box become ledge rails.
-function ledgeRails(f) {
+export function ledgeRails(f) {
   const out = [], i = 0.08;
   const alongX = f.x1 - f.x0 >= f.z1 - f.z0;
   if (f.grind === 'all' || alongX) {
