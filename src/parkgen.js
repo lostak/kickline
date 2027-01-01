@@ -77,7 +77,7 @@ export function buildPark(opt) {
   // a famous park traced from above is built as it is, whatever else is known about it (traced.js)
   if (opt.traced) {
     const t = buildTraced(opt.traced); notes.push('Laid out like the real park, traced from above');
-    return { features: t.features, rails: t.rails, gates: t.gates, start: t.start || { x: (t.bounds[0] + t.bounds[1]) / 2, z: (t.bounds[2] + t.bounds[3]) / 2, yaw: Math.PI / 2, speed: 2 }, quality: 'mapped', notes, placed: t.placed, solids: t.solids, traced: true, paint: t.paint, bounds: t.bounds, center: [(t.bounds[0] + t.bounds[1]) / 2, (t.bounds[2] + t.bounds[3]) / 2] };
+    return { tags: opt.traced.tags || '', features: t.features, rails: t.rails, gates: t.gates, start: t.start || { x: (t.bounds[0] + t.bounds[1]) / 2, z: (t.bounds[2] + t.bounds[3]) / 2, yaw: Math.PI / 2, speed: 2 }, quality: 'mapped', notes, placed: t.placed, solids: t.solids, traced: true, paint: t.paint, bounds: t.bounds, center: [(t.bounds[0] + t.bounds[1]) / 2, (t.bounds[2] + t.bounds[3]) / 2] };
   }
   const blocked = opt.blocked || (() => false);       // e.g. measured LiDAR relief
   const free = (x0, x1, z0, z1, pad = 1.6) => {

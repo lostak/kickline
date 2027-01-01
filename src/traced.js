@@ -11,6 +11,7 @@
 //   rail:  x h z …
 // `paint`: what the ground is painted, in order: { pool: which one, c: color }, { disc: 'x,z r', c }, { area: 'x,z …', c } or
 //   { check: 'x,z x,z' (two corners), from: 'x,z', tile: m, c }; c null takes it off again
+// `tags`: 'full': every wall of it is painted, 'none': a park that is kept clean (parkpaint.js)
 // `ramps`: what is on the map as a building and is one of its ramps.
 import { polyFeature, pool, polyPart, rim, turned, wedge } from './world.js';
 import { PLACES } from './tracings.js';

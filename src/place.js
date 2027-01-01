@@ -367,7 +367,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const spot = {
     id: id || 'spot', name, kind: QUALITY[quality].label, blurb: park.notes.join('. ') || 'Real footprint, improvised layout.',
     center: park.center, bounds: park.bounds, start: park.start, gates: park.gates, par: 0, target: 8000,
-    features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal, ...(park.paint && park.paint.length && { paint: park.paint }),
+    features: park.features, rails: park.rails.concat(streets.rails), quality, footprintReal, ...(park.paint && park.paint.length && { paint: park.paint }), ...(park.tags && { tags: park.tags }),
   };
   const world = new World([spot], { base, size: RAD, extra, round: true });
   if (park.plaza) world.plaza = [park.plaza];           // (drawn by spotview.js)
