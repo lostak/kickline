@@ -3,19 +3,25 @@
 // so tests/facade.accuracy.test.js can check that everything hangs where a window or a roof edge really is.
 import { clearFloor, MAT, ROW, FLAG, HEAD, SHOP_H, LOBBY_H, STOOP_H, pick, opening, shopFloor } from './facade.js';
 import { builtIn } from './region.js';
+import { Bag, more } from './bag.js';
 import { CANVAS, IRON, TOLDO, canvasOf, hasIrons, letDown } from './toldos.js';
 
 const newTrim = () => ({ pos: [], nor: [], col: [], idx: [] });
 export { newTrim };
 
-export function quad(T, p, n, c) {
-  const o = T.pos.length / 3;
-  for (const q of p) { T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); }
-  T.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-}
-export function tri(T, p, n, c) {
-  const o = T.pos.length / 3; for (const q of p) { T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); } T.idx.push(o, o + 1, o + 2);
-}
+const face = (T, p, n, c) => {
+  const k = p.length, o = T.pos.length / 3;
+  if (!(T.pos instanceof Bag)) {
+    for (let j = 0; j < k; j++) { const q = p[j]; T.pos.push(q[0], q[1], q[2]); T.nor.push(n[0], n[1], n[2]); T.col.push(c[0], c[1], c[2]); }
+    for (let j = 2; j < k; j++) T.idx.push(o, o + j - 1, o + j); return;
+  }
+  let i = more(T.pos, k * 3), t = more(T.idx, (k - 2) * 3); more(T.nor, k * 3); more(T.col, k * 3); const P = T.pos.a, N = T.nor.a, C = T.col.a, I = T.idx.a;
+  for (let j = 0; j < k; j++, i += 3) { const q = p[j]; P[i] = q[0]; P[i + 1] = q[1]; P[i + 2] = q[2]; N[i] = n[0]; N[i + 1] = n[1]; N[i + 2] = n[2]; C[i] = c[0]; C[i + 1] = c[1]; C[i + 2] = c[2]; }
+  for (let j = 2; j < k; j++) { I[t++] = o; I[t++] = o + j - 1; I[t++] = o + j; }
+};
+/** a flat face, four corners or three */
+export const quad = (T, p, n, c) => face(T, p, n, c);
+export const tri = (T, p, n, c) => face(T, p, n, c);
 const NONE = [];
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 

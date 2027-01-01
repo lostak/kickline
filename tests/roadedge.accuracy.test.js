@@ -30,3 +30,10 @@ test('where one street lies on another there is no edge in the middle of the asp
   const on = onOthers([{ pts: [{ x: 0, z: 0 }, { x: 100, z: 0 }], hw: 3 }, { pts: [{ x: 0, z: 4 }, { x: 60, z: 4 }], hw: 3 }]);
   assert.ok(on(0, 30, 3), 'the edge toward the other one'); assert.ok(!on(0, 30, -3), 'the edge away from it'); assert.ok(!on(0, 80, 3), 'past its end'); assert.ok(on(1, 30, 1)); assert.ok(!on(1, 30, 7)); assert.ok(!onOthers([{ pts: [{ x: 0, z: 0 }, { x: 100, z: 0 }], hw: 3 }])(0, 50, 3), 'never on itself');
 });
+
+test('the squares it looks in give the same answer as looking at every road', () => {
+  let s = 7; const r = () => ((s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0) >>> 0) / 4294967296;
+  const roads = Array.from({ length: 60 }, () => { let x = r() * 600 - 300, z = r() * 600 - 300; return { hw: 1.5 + r() * 5, pts: Array.from({ length: 2 + Math.floor(r() * 5) }, () => ({ x: (x += r() * 90 - 45), z: (z += r() * 90 - 45) })) }; });
+  const on = onOthers(roads), slow = (ri, x, z) => roads.some((q, i) => i !== ri && q.pts.slice(1).some((b, k) => { const a = q.pts[k], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < q.hw - 0.2; }));
+  let yes = 0; for (let i = 0; i < 20000; i++) { const ri = Math.floor(r() * 60), x = r() * 800 - 400, z = r() * 800 - 400, v = on(ri, x, z); assert.equal(v, slow(ri, x, z), `${ri} ${x} ${z}`); if (v) yes++; } assert.ok(yes > 1000, `${yes}`);
+});

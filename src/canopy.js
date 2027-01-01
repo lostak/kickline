@@ -39,23 +39,27 @@ export function roughness(L, n, k = ROUGH.win) {
   return { rough, mean };
 }
 
+/** On a paved square the shade of a house has the green of a treetop, as good as: bluer, though. There only what is this much more green than blue, against its light, is a tree (MACBA's plaza was a forest) */
+export const SHADE = 0.36;
+export const shady = (r, g, b) => g - b < SHADE * (0.299 * r + 0.587 * g + 0.114 * b);
+
 /**
  * Find tree spots.
  *  pixel(x, z) -> [r, g, b] mean colour of the photo around local point (x, z), or null off the photo
  *  R: half-size of the square to search (metres); blocked(x, z): true where no tree may stand
  *  (park, buildings, roads); max: cap on trees (the nearest are kept).
- *  woods(x, z): the map has a park or a wood there, where bare trees count too.
+ *  woods(x, z): the map has a park or a wood there, where bare trees count too. paved(x, z): a square (squares.js).
  * Returns [{ x, z, r }] with r the crown radius in metres.
  */
 export function findTrees(o) { const g = searchTrees(o); for (let r; ; ) if ((r = g.next()).done) return r.value; }
 /** The same, a piece at a time: it can stop at every yield to let a frame through (half a million places on a phone are a second's work) */
-export function* searchTrees({ pixel, R, blocked = () => false, woods = null, max = 2000, step = STEP }) {
+export function* searchTrees({ pixel, R, blocked = () => false, woods = null, paved = null, max = 2000, step = STEP }) {
   const N = Math.floor((2 * R) / step), x0 = -R + step / 2;
   const at = (i, j) => [x0 + i * step, x0 + j * step];
   const raw = new Uint8Array(N * N), kind = new Uint8Array(N * N), light = new Float32Array(N * N).fill(-1);      // kind: 2 green like a treetop, 3 warm like a branch
   for (let j = 0; j < N; j++) { yield; for (let i = 0; i < N; i++) {
     const c = pixel(x0 + i * step, x0 + j * step), k = j * N + i; if (!c) continue;
-    light[k] = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; const v = classify(c[0], c[1], c[2]); kind[k] = v || (c[0] - c[2] > ROUGH.warm && light[k] < ROUGH.most ? 3 : 0);
+    light[k] = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; let v = classify(c[0], c[1], c[2]); if (v === 2 && paved && shady(c[0], c[1], c[2]) && paved(x0 + i * step, x0 + j * step)) v = 0; kind[k] = v || (c[0] - c[2] > ROUGH.warm && light[k] < ROUGH.most ? 3 : 0);
   } }
   yield;
   const { rough, mean } = roughness(light, N), W = ROUGH.win, row = new Uint8Array(N * N), even = new Uint8Array(N * N);      // even: a smooth patch here or a window's half away

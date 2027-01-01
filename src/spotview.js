@@ -1,5 +1,6 @@
 // Draws the street spots (pocketspots.js): every block, bank, bench and planter of one in one mesh, one material
 // for them all, the surface (pavers, brick, planks, ply, poured concrete, paint) picked per triangle in the shader.
+import { SNOW } from './snow.js';
 import { NOISE2, GRIT, withNoise } from './noise.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './daily.js';
@@ -106,7 +107,7 @@ vec3 sSurf(vec3 c, float pat, vec3 wp, vec3 wn) {
 
 export function spotMaterial() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  mat.userData.kBase = 'pocket';
+  mat.userData.kBase = 'pocket'; mat.userData.snow = SNOW.on.swept;
   mat.customProgramCacheKey = () => 'pocket';
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);

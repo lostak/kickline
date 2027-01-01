@@ -161,12 +161,13 @@ const f = (v) => (Number.isInteger(v) ? v + '.0' : String(v));
 // the shader's side: colour for a spot on the flat ground. Edges are cut sharp halfway between two cells and
 // get a concrete curb line; fine grain fades with distance so it never shimmers.
 export const LOTS_GLSL = GRIT + `
+float kLawn = 0.0;      // (how much of it is grass: snow.js)
 uniform sampler2D uLots; uniform vec2 uLotsR;
 vec3 kLots(vec3 wp, float dist) {
   vec2 p = wp.xz, uv = (p + uLotsR.x) * uLotsR.y;
   vec3 k = texture2D(uLots, uv).rgb;
   vec2 px = fwidth(p); float fine = sqrt(px.x * px.y) + 0.0005, w = clamp(px.x + px.y, 0.02, 0.5), near = 1.0 - smoothstep(18.0, 80.0, dist), mid = 1.0 - smoothstep(60.0, 220.0, dist);
-  vec3 on = smoothstep(vec3(0.5 - w), vec3(0.5 + w), k);
+  vec3 on = smoothstep(vec3(0.5 - w), vec3(0.5 + w), k); kLawn = on.r;
   float big = kN(p * 0.07 + 3.1), m = kN(p * 0.6), g = on.r < 1.0 ? kGrit(p, 55.0, fine) : 0.5;
   // each pixel works out only the kind it stands on (two along an edge)
   vec3 c = vec3(0.0); float rest = 1.0 - on.r - on.g - on.b;

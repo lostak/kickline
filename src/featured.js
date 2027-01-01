@@ -54,15 +54,15 @@ export const FEATURED = [
   P('vicpark', 'Victoria Park Skatepark', 'Auckland, New Zealand', -36.8480, 174.7550, 'ap'),
   P('miyashita', 'Miyashita Park', 'Tokyo, Japan', 35.6621, 139.7019, 'ap'),
   P('komazawa', 'Komazawa Park', 'Tokyo, Japan', 35.6250, 139.6620, 'ap'),
-  P('canggu', 'Canggu Bowls', 'Bali, Indonesia', -8.6500, 115.1340, 'ap'),
+  P('canggu', 'Canggu Bowls', 'Bali, Indonesia', -8.6527, 115.1379, 'ap'),
 
   P('blackpearl', 'Black Pearl Skate Park', 'Grand Cayman, Cayman Islands', 19.28289, -81.34552, 'la'),
-  P('roosevelt', 'Praça Roosevelt', 'São Paulo, Brazil', -23.5480, -46.6450, 'la'),
+  P('roosevelt', 'Praça Roosevelt', 'São Paulo, Brazil', -23.5490, -46.6468, 'la'),
   P('madureira', 'Madureira Skatepark', 'Rio de Janeiro, Brazil', -22.8700, -43.3390, 'la'),
 
   P('xdubai', 'XDubai Skatepark', 'Dubai, UAE', 25.1590, 55.1950, 'af'),
   P('7hills', '7Hills Skatepark', 'Amman, Jordan', 31.95463, 35.92271, 'af'),
-  P('millstreet', 'Mill Street Bridge Skatepark', 'Cape Town, South Africa', -33.9330, 18.4230, 'af'),
+  P('millstreet', 'Mill Street Bridge Skatepark', 'Cape Town, South Africa', -33.9342, 18.4203, 'af'),
   P('taghazout', 'Taghazout Skatepark', 'Taghazout, Morocco', 30.5440, -9.7090, 'af'),
   P('addis', 'Addis Skatepark', 'Addis Ababa, Ethiopia', 9.0100, 38.7470, 'af'),
 ];

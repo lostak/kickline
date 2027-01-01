@@ -20,7 +20,17 @@ const TEE = 0.94;                  // and past a side street: 20 degrees
 const TAPER = [2.2, 4];             // m: a sidewalk goes on over a step as wide as this, the wider one running in behind the narrower over so many m
 const JOIN = 0.7;                  // the cosine of the sharpest bend at which one piece of a street goes on as the next
 const LONE = 6;                    // m: less sidewalk than this between two stretches of bare curb is left out
-const BEND_MOST = 9;               // m: the longest stretch of short bits a sidewalk is carried across
+// The corners of a bend as seen from side `side` (+1: where a turn from x to z goes), row: [[corner, way, hw?], …], one entry for each way at it. A corner whose inside is
+// there gets one entry, on the line halfway between its two ways (k: how much farther out it is there); the others keep theirs.
+export function mitred(row, side) {
+  const same = ([p, , h], [q, , g]) => h === g && (p === q || Math.hypot(p.x - q.x, p.z - q.z) < 0.01), out = [];      // (a corner: its number in the street, or the point itself)
+  for (let i = 0; i < row.length;) {
+    let e = i; while (e + 1 < row.length && same(row[e + 1], row[i])) e++; const a = row[i][1], b = row[e][1], cos = a.dx * b.dx + a.dz * b.dz, l = Math.hypot(a.dx + b.dx, a.dz + b.dz);
+    if (e > i && (a.dx * b.dz - a.dz * b.dx) * side > 1e-6 && l > 0.3) out.push([row[i][0], { dx: (a.dx + b.dx) / l, dz: (a.dz + b.dz) / l, k: 1 / Math.sqrt((1 + cos) / 2) }, ...row[i].slice(2)]); else for (let k = i; k <= e; k++) out.push(row[k]); i = e + 1;
+  }
+  return out;
+}
+const BEND_MOST = 25;              // m: the longest stretch of short bits a sidewalk is carried across (a smooth bend is drawn in many: at 9 m it broke off in the middle of one)
 const LIMITS = { curb: 2500, ledge: 600, bench: 300, rail: 400 };
 
 export function roadHalfWidth(t) {
@@ -386,16 +396,18 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     long.push(segS); for (const side of [-1, 1]) for (let i = 0; i < r.pts.length - 2; i++) {
       const one = ends.get(`${i}:${side}:1`); if (!one) continue; const w = Math.abs(one); let j = i + 1; while (j < r.pts.length - 2 && long[j + 1] - long[j] < 3) j++;
       const two = ends.get(`${j}:${side}:0`); if (!two || Math.abs(two) !== w || (one < 0 && two < 0) || long[j] - long[i + 1] > BEND_MOST) continue;
-      const way = (k) => { const a = r.pts[k], b = r.pts[k + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { dx: (b.x - a.x) / l, dz: (b.z - a.z) / l }; }, at = (v, d, o) => ({ x: r.pts[v].x - d.dz * side * o, z: r.pts[v].z + d.dx * side * o });
+      const way = (k) => { const a = r.pts[k], b = r.pts[k + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { dx: (b.x - a.x) / l, dz: (b.z - a.z) / l }; }, at = (v, d, o) => ({ x: r.pts[v].x - d.dz * side * o * (d.k || 1), z: r.pts[v].z + d.dx * side * o * (d.k || 1) });
       // (a sharp turn in more than one, so its rim is round)
       const row = [[i + 1, way(i)]], turn = (v, to) => { const from = row[row.length - 1][1], t = Math.atan2(from.dx * to.dz - from.dz * to.dx, from.dx * to.dx + from.dz * to.dz), m = Math.ceil(Math.abs(t) / 0.4); for (let q = 1; q < m; q++) { const c = Math.cos(t * q / m), z = Math.sin(t * q / m); row.push([v, { dx: from.dx * c - from.dz * z, dz: from.dx * z + from.dz * c }]); } row.push([v, to]); };
       for (let k = i + 1; k < j; k++) { turn(k, way(k)); row.push([k + 1, way(k)]); } turn(j, way(j));
+      // (on the inside of the corners between short bits each meets the next on the line halfway: one after the other they'd run back over each other)
+      const inner = mitred(row, side);
       const over = (row) => { const out = []; for (let k = 1; k < row.length; k++) {
         const [v0, d0] = row[k - 1], [v1, d1] = row[k], P = at(v0, d0, r.hw), Q = at(v1, d1, r.hw), P2 = at(v0, d0, r.hw + w), Q2 = at(v1, d1, r.hw + w), f = (A, B) => Math.min((B.x - A.x) * d0.dx + (B.z - A.z) * d0.dz, (B.x - A.x) * d1.dx + (B.z - A.z) * d1.dz);
         if (Math.hypot(Q2.x - P2.x, Q2.z - P2.z) < 0.03) continue; if (f(P, Q) < -0.02 || f(P2, Q2) < 0) return []; out.push([P, Q, Q2, P2, v0, d0]);
       } return out; };
       // (on the inside of a bend with a short bit in it the wedges would run back over each other: straight across, then)
-      let pieces = over(row); if (!pieces.length && row.length > 2) pieces = over([row[0], row[row.length - 1]]);
+      let pieces = over(row); if (!pieces.length && inner.length > 1) pieces = over(inner); if (!pieces.length && row.length > 2) pieces = over([row[0], row[row.length - 1]]);
       // (all of it or nothing, and not where another street or the park is)
       if (!pieces.length || pieces.some(([P, Q, Q2, P2]) => [[P, Q], [P2, Q2]].some(([A, B]) => { const m = { x: (A.x + B.x) / 2, z: (A.z + B.z) / 2 }; return !inside(m) || inPark(m.x, m.z) || onOtherRoad(m, ri); }))) continue;
       const g = side < 0 ? r.gutter.left : r.gutter.right; if (long[j] - long[i + 1] > 0.02) g.push([long[i + 1], long[j]]);
@@ -415,9 +427,9 @@ export function buildStreets({ around, frame, base = () => 0, inPark = () => fal
     row.push([B[B.length - 1], way(q.pts[J.e ? two.i + 1 : two.i], q.pts[J.e ? two.i : two.i + 1]), q.hw]);
     for (const out of [-1, 1]) {                                          // which side of that way
       const m = endsOf[ri].get(`${one.i}:${e ? out : -out}:${e}`), n = endsOf[J.rj].get(`${two.i}:${J.e ? -out : out}:${J.e}`); if (!m || !n || Math.abs(m) !== Math.abs(n) || (m < 0 && n < 0)) continue;
-      const w = Math.abs(m), step = q.hw - r.hw; if (Math.abs(step) > STEP && w !== SIDEWALK_W) continue; const P = ([p, d, hw], o) => ({ x: p.x - d.dz * out * (hw + o), z: p.z + d.dx * out * (hw + o) });
+      const w = Math.abs(m), step = q.hw - r.hw; if (Math.abs(step) > STEP && w !== SIDEWALK_W) continue; const P = ([p, d, hw], o) => ({ x: p.x - d.dz * out * (hw + o) * (d.k || 1), z: p.z + d.dx * out * (hw + o) * (d.k || 1) });
       const over = (row) => { const list = []; for (let k = 1; k < row.length; k++) { const u = row[k - 1], v = row[k], Q = [P(u, 0), P(v, 0), P(v, w), P(u, w)], f = (a, b) => Math.min((b.x - a.x) * u[1].dx + (b.z - a.z) * u[1].dz, (b.x - a.x) * v[1].dx + (b.z - a.z) * v[1].dz); if (f(Q[0], Q[1]) < -0.02 || f(Q[3], Q[2]) < -0.02) return []; if (f(Q[3], Q[2]) > 0.03) list.push([Q, u[1]]); } return list; };
-      let laid = over(row); if (!laid.length && row.length > 2) laid = over([row[0], row[row.length - 1]]);
+      let laid = over(row); if (!laid.length) { const inner = mitred(row, out); if (inner.length > 1) laid = over(inner); } if (!laid.length && row.length > 2) laid = over([row[0], row[row.length - 1]]);
       if (laid.some(([[a, b]]) => { const c = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }; return !inside(c) || inPark(c.x, c.z) || onOtherRoad(c, ri); })) continue;
       // a street that gets wider: its curb runs out over the first few meters of the wider piece, and the back of the wider sidewalk in behind the narrower one
       if (Math.abs(step) > 0.3 && w === SIDEWALK_W) for (const front of [true, false]) {

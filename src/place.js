@@ -4,9 +4,11 @@ import { SITE, isSite } from './buildsite.js';
 import { OPEN, buried, columnsUnder, openRoof, raisedBy, roofCeiling, settleRoofs } from './openroofs.js';
 import { plainHouses } from './outlines.js';
 import { climateOf, guessHeight } from './region.js';
+import { builtOf } from './built.js';
+import { onSquare, squaresFromTiles } from './squares.js';
 import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles } from './surround.js';
 import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
-import { World, polyFeature, surfaceFeature, featureHeight } from './world.js';
+import { World, polyFeature, surfaceFeature, featureHeight, ledgeRails } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { HEIGHTS } from './hills.js';
 import { outOfTheHill } from './hillside.js';
@@ -20,7 +22,9 @@ import { backHere } from './backstreets.js';
 import { GRADE, levelStreets } from './streetgrade.js';
 import { buildStreets, openStairs, realHalfWidth, roadHalfWidth, SIDEWALK_W, stairWidth } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
-import { buildBridges, bridgeKind } from './bridges.js';
+import { openSpot } from './openspot.js';
+import { hullOf, undercroft } from './undercroft.js';
+import { buildBridges, bridgeKind, treeInDeck } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
@@ -130,6 +134,9 @@ function waysOnLand(around, local, region) {
 }
 
 // Where a park lies: a frame along its long axis, and its outline in it
+// (a column beside a rail leaves room to grind it)
+const nearRail = (pts, x, z) => pts.some((b, i) => { if (!i) return false; const a = pts[i - 1], dx = b[0] - a[0], dz = b[2] - a[2], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z) < 1.6; });
+const PLAZA = { w: 40, d: 28 };
 export function layOf({ lat, lon, ring }) {
   const f0 = makeFrame(lat, lon, 0);
   let poly0 = ring.length > 2 ? ring.map((p) => f0.toLocal(p.lat, p.lon)) : null;
@@ -138,21 +145,30 @@ export function layOf({ lat, lon, ring }) {
   const g = f0.toGeo(c0.x, c0.z);
   const frame = makeFrame(g.lat, g.lon, rect0.ang || 0);
   let poly = ring.length > 2 ? ring.map((p) => frame.toLocal(p.lat, p.lon)) : null;
-  // tiny or missing footprint: improvise a 40 × 28 m plaza at the point
-  if (!poly || polyArea(poly) < 120) poly = [{ x: -20, z: -14 }, { x: 20, z: -14 }, { x: 20, z: 14 }, { x: -20, z: 14 }];
+  // tiny or missing footprint: improvise a plaza at the point
+  if (!poly || polyArea(poly) < 120) { const w = PLAZA.w / 2, d = PLAZA.d / 2; poly = [{ x: -w, z: -d }, { x: w, z: -d }, { x: w, z: d }, { x: -w, z: d }]; }
   return { frame, poly, real: ring.length > 2 && polyArea(ring.map((p) => frame.toLocal(p.lat, p.lon))) >= 120 };
 }
 // Pure assembly step (no network), so it can be tested with fixture data.
 // carve: concrete rivers (world.js wash) dug into it, which its bridges go over
 export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terrain, lidar, radius = RADIUS, carve = [], ways = [], parked = [] }) {      // ways, parked: a made town's drives and the cars in its lots (townways.js)
-  const RAD = radius; around = plainHouses(around);
-  const { frame, poly, real: footprintReal } = layOf({ lat, lon, ring });
+  const RAD = radius; around = plainHouses(around, id);
+  const lay = layOf({ lat, lon, ring }), { frame, real: footprintReal } = lay; let poly = lay.poly;
+  // only a pin: the plaza we make up goes on open ground beside it (openspot.js). A house right on the pin is the park's own hall
+  const moved = footprintReal ? null : (() => {
+    const houses = [], roads = [], local = (el) => ringOf(el).map((p) => frame.toLocal(p.lat, p.lon));
+    for (const el of around) { const t = el.tags || {}; if (t.building && t.building !== 'no') { if (`${el.type}/${el.id}` === id || t.building === 'roof' || buried(t)) continue; const p = local(el); if (p.length > 2 && !pointInPoly(0, 0, p)) houses.push(p); } else if (t.highway && !bridgeKind(t) && t.tunnel !== 'yes') { const hw = roadHalfWidth(t), p = hw ? local(el) : []; if (p.length > 1) roads.push({ pts: p, hw }); } }
+    const q = openSpot(PLAZA.w, PLAZA.d, houses, roads); return q.x || q.z || q.w !== PLAZA.w || q.d !== PLAZA.d ? q : null;
+  })();
+  if (moved) { const w = moved.w / 2, d = moved.d / 2; poly = [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => ({ x: x + moved.x, z: z + moved.z })); lidar = null; }
+  // under a building: its floor goes on to the walls, with no lawn in the corners
+  if (footprintReal && around.some((el) => { const t = el.tags || {}; if (!t.building || t.building === 'no' || t.building === 'roof' || `${el.type}/${el.id}` === id) return false; const p = ringOf(el).map((q) => frame.toLocal(q.lat, q.lon)); return p.length > 2 && pointInPoly(0, 0, p) && !!undercroft({ pts: p, h: 99 }, poly); })) poly = hullOf(poly);
   const rect = inscribedRect(poly);
   const seed = hashStr(id || `${lat.toFixed(5)},${lon.toFixed(5)}`);
 
   // terrain: flatten under the park, blend back to real ground outside
   let level = 0;
-  if (terrain) level = terrain.sample(0, 0);
+  if (terrain) level = moved ? terrain.sample(moved.x, moved.z) : terrain.sample(0, 0);
   // (asked for every point of the ground, road and rail while a park is built, a million times: most lie
   // well clear of the park, and a look at its box settles those)
   const bx = [Infinity, -Infinity, Infinity, -Infinity];
@@ -230,12 +246,13 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       const c = centroid(pts);
       if (Math.abs(c.x) > RAD || Math.abs(c.z) > RAD || buried(t)) continue;
       const roof = openRoof(t, pts, el.id); if (roof) { open.push(roof); continue; }       // (you ride under it)
+      if (`${el.type}/${el.id}` === id) continue;                                 // the park itself (some are mapped as a building too)
       if (pts.some((p) => inPark(p.x, p.z)) && polyArea(pts) < 60) continue;     // little kiosks in the park
-      if (pointInPoly(0, 0, pts)) continue;                                       // the park sits under it (undercrofts): leave it open
+      const over = pointInPoly(0, 0, pts); if (over && !footprintReal) continue;    // the park sits under it: cut round it (undercroft.js), or left open
       const area = polyArea(pts), shed = shedAlone(t, pts, area, climate, corners), h = buildingHeight(shed || littleOne(t, pts, area, corners) ? { building: 'shed' } : t, area, el.id, climate);
-      if (isSite(t) && area >= SITE.least) { sites.push({ pts, h, id: el.id }); extra.push(polyFeature(pts, h)); continue; }      // (still going up: solid, but nobody's house yet)
-      const h0 = raisedBy(t, h);
-      buildings.push({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), ...(!shed && isPier(t, area, h) && { pier: true }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
+      if (isSite(t) && area >= SITE.least && !over) { sites.push({ pts, h, id: el.id }); extra.push(polyFeature(pts, h)); continue; }      // (still going up: solid, but nobody's house yet)
+      const h0 = raisedBy(t, h), put = over ? (q) => { const cut = !h0 && undercroft(q, poly, base || undefined); if (cut) buildings.push(...cut); } : (q) => buildings.push(q);
+      put({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), ...(!shed && isPier(t, area, h) && { pier: true }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...builtOf(el), ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
       if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t) });
@@ -264,9 +281,10 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const underBridge = bridges.solids.length ? makeBlocker({ polys: bridges.solids.map((q) => q.pts) }) : () => false;
 
   // roofs on posts (openroofs.js): nothing of them stands in the road, in a house or on what there is to skate
-  if (open.length || buildings.some((b) => b.h0 && !b.arch && !b.on)) {
+  if (open.length || buildings.some((b) => b.h0 && (!b.arch || b.croft) && !b.on)) {
     const taken = makeBlocker({ polys: buildings.filter((b) => !b.h0 || b.on).map((b) => b.pts), segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + OPEN.room }))) });
-    const free = (x, z) => !taken(x, z) && !park.features.some((f) => featureHeight(f, x, z) !== null); extra.push(...settleRoofs(open, { base, free }), ...columnsUnder(buildings, { base, free }));
+    const edges = [...park.rails, ...streets.rails.filter((r) => !r.hidden), ...park.features.concat(streets.features).filter((f) => f.type === 'box' && f.grind).flatMap(ledgeRails)];
+    const free = (x, z) => !taken(x, z) && !park.features.some((f) => featureHeight(f, x, z) !== null) && !edges.some((r) => nearRail(r.pts, x, z)) && Math.hypot(x - park.start.x, z - park.start.z) > 4; extra.push(...settleRoofs(open, { base, free }), ...columnsUnder(buildings, { base, free }));
   }
 
   // street lamps along the sidewalks (the map rarely has them; real streets always do). Each pole is solid.
@@ -295,6 +313,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   const onStairs = makeBlocker({ segs: streets.stairs.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.width / 2 + 0.6 }))) });
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z) || onStairs(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
+  if (bridges.decks.length) { const deck = treeInDeck(bridges.decks, base || undefined); trees.splice(0, trees.length, ...trees.filter((t) => t.fixed || !deck(t.x, t.z, t.h || undefined))); }      // (none comes up through a bridge)
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon), climate,
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
@@ -471,7 +490,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   let signs = [], dressing = null;
   const furnish = (tiles) => {
     let stops = [], walks = tilesP ? null : [];
-    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); }
+    if (tiles) { signs = giveShops(lvl.buildings, shopsFromTiles(tiles, lvl.frame, radius + 20)); stops = stopsFromTiles(tiles, lvl.frame, radius); walks = placePaths(lvl, tiles, { radius, water: null }); lvl.greens = greensFromTiles(tiles, lvl.frame, radius); lvl.squares = squaresFromTiles(tiles, lvl.frame, radius); }
     dressing = lvl.dress(stops, walks);
   };
   // (a tenth of the wait for a park: with the map's own houses and streets there it is done while the photo is on its way, if the tiles are in)
@@ -588,13 +607,14 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; segs.push({ a, b, pad: Math.max(1.5, r.hw - OVERHANG) }); beside.push({ a, b, pad: r.hw + SIDEWALK_W + 0.4 }); }
     for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 });
     const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
+    const deck = treeInDeck(lvl.bridges && lvl.bridges.decks);
     yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
-    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
+    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
-    const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null });
+    const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null, paved: onSquare(lvl.squares) });
     yield; const out = inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
     // (none on a garden path, in a bus shelter, before a gate or on somebody's doorstep)
-    yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z)) free.push(out[i]); }
+    yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z) && !deck(out[i].x, out[i].z, 1e3)) free.push(out[i]); }
     return free;
   } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
 }

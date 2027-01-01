@@ -15,6 +15,7 @@
 // for whoever is up there (eye: how high they are), and the ground answers everybody else. Low ends and
 // approaches are the same from anywhere: you roll up them from the street. (world.js height)
 import { roadHalfWidth, SIDEWALK_W } from './streets.js';
+import { easeNet } from './deckline.js';
 
 export const CLEAR = (layer) => Math.min(14, 5.2 + 2.4 * (Math.max(1, layer) - 1));
 export const GRADE = 0.08;           // a viaduct's rise from its free ends (8 %)
@@ -234,6 +235,14 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
     const inParkPt = (p) => inPoly(p.x, p.z, poly) || edgeDist(p.x, p.z, poly) < PARK_EDGE;
     const inPark = (f) => !!poly && (inParkPt(f) || densify(embPath(f, ABUT / EMB_GRADE), STEP).some((p, i) => i && Math.hypot(p.x - f.x, p.z - f.z) <= ABUT / EMB_GRADE + 1e-6 && inParkPt(p)));
     const abut = free.map((f, k) => f.ways[0].stairs || inPark(f) ? 0 : Math.max(0, Math.min(ABUT, ABUT - (endH[k] - lowNear[k]))));
+    // ... and from such a high end the deck runs level for as long as the ground beside it stays up there and nothing passes
+    // under (m): what it has to clear begins where the ground falls away. (It used to hop over the bank first.)
+    const level = free.map((f, k) => {
+      const w = f.ways[0]; if (w.stairs || endH[k] - lowNear[k] < ABUT) return 0;
+      const L = w.a === f ? w.line : w.line.slice().reverse(); let s = 0;
+      for (let i = 1; i < L.length; i++) { if (base(L[i].x, L[i].z) < endH[k] - 1 || below.some((g) => crossesLine([L[i - 1], L[i]], g)) || (poly && inPoly(L[i].x, L[i].z, poly))) break; s += Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z); }
+      return s;
+    });
     // 5. deck top at every vertex: the free ends' heights blended by distance (the banks), and for an
     //    overpass at least its clearance over the ground right under it, rising from the nearest end
     for (const w of net) {
@@ -245,7 +254,7 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
           if (d < dmin) { dmin = d; kmin = k; }
         });
         const g = base(p.x, p.z), ref = sw ? sh / sw : g;
-        if (!over) return Math.max(ref, g + LEVEL);
+        if (!over || (kmin >= 0 && dmin > 0 && dmin <= level[kmin] && g > endH[kmin] - 1)) return Math.max(ref, g + LEVEL);
         const rise = climb ? Math.min(C + DECK_T[w.kind], ...climb.map((m, k) => abut[k] + Math.min((m.get(w.a) ?? Infinity) + w.s[i] * slope(w), (m.get(w.b) ?? Infinity) + (w.len - w.s[i]) * slope(w))))
           : kmin < 0 ? C + DECK_T[w.kind] : Math.min(C + DECK_T[w.kind], abut[kmin] + GRADE * dmin);
         return Math.max(ref, g + rise);
@@ -261,6 +270,7 @@ export function buildBridges({ around, local, base = () => 0, floor = base, road
       const h = hs.reduce((a, b) => a + b, 0) / hs.length;
       for (const w of n.ways) { if (w.a === n) w.top[0] = h; if (w.b === n) w.top[w.top.length - 1] = h; }
     }
+    if (over) easeNet(net);      // (long gentle curves, not every dip of the ground: deckline.js)
     // stairs climb evenly from their one end to the other
     for (const w of net) if (w.stairs) { const a = w.top[0], b = w.top[w.top.length - 1]; w.top = w.line.map((p, i) => Math.max(a + ((b - a) * w.s[i]) / (w.len || 1), i && i < w.line.length - 1 ? base(p.x, p.z) + LEVEL : -Infinity)); }
     // 6. approach embankments: an overpass's free end lands ABUT up, so the street beyond it climbs
@@ -460,6 +470,17 @@ export function topsOf(decks) {
     return wall > top && foot > top + 1 ? wall : top;
   };
 }
+// Would a tree h m tall with its trunk at (x, z) stand in a deck, or come up through it? (A low one under a high bridge is fine, and one
+// beside it: TRUNK m from its edge.) Read from a photo, h says nothing: what is green up on a deck is no tree under it
+export const TRUNK = 1;
+export function treeInDeck(decks, base = () => 0) {
+  const B = (decks || []).map((d) => { const xs = d.line.map((p) => p.x), zs = d.line.map((p) => p.z), m = d.hw + TRUNK; return { d, m, x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, z0: Math.min(...zs) - m, z1: Math.max(...zs) + m }; });
+  return (x, z, h = 8) => B.some(({ d, m, x0, x1, z0, z1 }) => {
+    if (x < x0 || x > x1 || z < z0 || z > z1) return false;
+    for (let i = 1; i < d.line.length; i++) { const a = d.line[i - 1], b = d.line[i], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < m && base(x, z) + h > d.top[i - 1] + (d.top[i] - d.top[i - 1]) * t - DECK_T[d.kind]) return true; }
+    return false;
+  });
+}
 function empty() { return { decks: [], piers: [], solids: [], ceiling: () => Infinity, tops: null, count: { decks: 0, ramps: 0, piers: 0 } }; }
 
 // Girders under a deck: one every ~3.2 m across (none under a footbridge), offsets from the centreline.
@@ -500,9 +521,9 @@ export function bridgeDeckGeometry(d, ground, open = false) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
     const flip = cx * face[0] + cy * face[1] + cz * face[2] < 0;
-    const tri = flip ? [a, c, b, a, dd, c] : [a, b, c, a, c, dd];
-    for (const v of tri) out.pos.push(...v);
-    if (out.nrm) { const l = Math.hypot(...face) || 1; for (let k = 0; k < 6; k++) out.nrm.push(face[0] / l, face[1] / l, face[2] / l); }
+    const P = out.pos, N = out.nrm, p = flip ? c : b, q = flip ? b : c, r = flip ? dd : c, s = flip ? c : dd;
+    P.push(a[0], a[1], a[2], p[0], p[1], p[2], q[0], q[1], q[2]); P.push(a[0], a[1], a[2], r[0], r[1], r[2], s[0], s[1], s[2]);
+    if (N) { const l = Math.hypot(face[0], face[1], face[2]) || 1, x = face[0] / l, y = face[1] / l, z = face[2] / l; N.push(x, y, z, x, y, z, x, y, z); N.push(x, y, z, x, y, z, x, y, z); }
   };
   // a length of railing from a to b (points on the deck, each with its own height), facing `f`
   const railing = (a, b, f) => {

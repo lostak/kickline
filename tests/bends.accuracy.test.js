@@ -25,6 +25,22 @@ test('it is carried over the short bits a bend is drawn with, and over no gap th
   const arc = [[-40, 0], [0, 0], [2, 0.3], [3.9, 1], [5.6, 2.1], [35, 26]], S = make(arc); const H = walk(S.W, arc, -(hw + 1)); assert.ok(H.every((h) => Math.abs(h - CURB_H) < 0.005), `lowest ${Math.min(...H)}`);
   assert.equal(make([[-40, 0], [0, 0], [40, 0]]).count.bend, 0, 'none on a straight'); assert.equal(make([[-40, 0], [0, 0], [30, 25]], { inPark: (x, z) => Math.hypot(x, z) < 12 }).count.bend, 0, 'none in the park');
 });
+test('a smooth bend of many short bits has its sidewalk all the way round, on both sides (Riverslide, 9.3 m of them)', () => {
+  for (const r of [14, 9]) {
+    const arc = [[-40, 0]]; for (let k = 0; k <= 8; k++) { const t = k / 8 * 1.5; arc.push([r * Math.sin(t), r * (1 - Math.cos(t))]); } const e = arc.at(-1); arc.push([e[0] + 40 * Math.cos(1.5), e[1] + 40 * Math.sin(1.5)]);
+    assert.ok(Math.hypot(arc[2][0] - arc[1][0], arc[2][1] - arc[1][1]) < 3); const S = make(arc);
+    for (const off of [-(hw + 0.4), -(hw + 1.1), -(hw + 1.8)]) { const H = walk(S.W, arc, off); assert.ok(H.every((h) => Math.abs(h - CURB_H) < 0.005), `radius ${r}, ${off.toFixed(1)}: ${Math.min(...H)}`); }
+    for (let t = 0.1; t < 1.4; t += 0.05) assert.ok(Math.abs(S.W.height((r - hw - 1) * Math.sin(t), r - (r - hw - 1) * Math.cos(t)) - CURB_H) < 0.005, `radius ${r}, inside`);
+    assert.ok(walk(S.W, arc, -(hw - 0.3)).every((h) => Math.abs(h) < 0.005), 'the street stays free');
+  }
+});
+test('and where the map cuts the street in two in the middle of that bend', () => {
+  const r = 12, at = (t) => [r * Math.sin(t), r * (1 - Math.cos(t))], K = [...Array(9)].map((_, k) => at(k / 8 * 1.5)), e = K.at(-1), one = [[-40, 0], ...K.slice(0, 5)], two = [...K.slice(4), [e[0] + 40 * Math.cos(1.5), e[1] + 40 * Math.sin(1.5)]];
+  for (const flip of [false, true]) {
+    const S = buildStreets({ around: [street(one), { ...street(flip ? [...two].reverse() : two), id: 2 }], frame: F, radius: 300 }), W = new World([], { size: 300, extra: S.features });
+    for (let t = 0.1; t < 1.4; t += 0.05) for (const off of [hw + 0.4, hw + 1.1, hw + 1.8]) for (const q of [r - off, r + off]) assert.ok(Math.abs(W.height(q * Math.sin(t), r - q * Math.cos(t)) - CURB_H) < 0.005, `${flip} ${t.toFixed(2)} ${q.toFixed(1)}`);
+  }
+});
 test('two runs that meet become one street with a round corner; three do not', () => {
   const q = (pts, width = 8) => ({ pts: pts.map(([x, z]) => ({ x, z })), width, name: 'Elder Street', tags: {} }), one = bendStreets([q([[-50, 0], [0, 0]]), q([[0, 0], [0, 60]])]); assert.equal(one.length, 1);
   const p = one[0].pts, c = { x: -BEND.r, z: BEND.r }; assert.equal(p.length, BEND.steps + 3); assert.deepEqual([p[0], p.at(-1)], [{ x: -50, z: 0 }, { x: 0, z: 60 }]); for (const v of p.slice(1, -1)) assert.ok(Math.abs(Math.hypot(v.x - c.x, v.z - c.z) - BEND.r) < 1e-9);

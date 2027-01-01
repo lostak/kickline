@@ -5,6 +5,7 @@
 // goes into every lit material by way of nightlight.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { STIR_PARS, stirUniforms } from './stir.js';
+import { SNOW, snowOf, coverOfSnow } from './snow.js';
 
 export const RAIN = {
   up: 9, down: 14,                       // s from the first drops to the most of it, and back to none
@@ -25,30 +26,35 @@ export function greyOf(code, cover) {
   if (rainOf(code) > 0) return 1; if (code === 45 || code === 48 || (code >= 71 && code <= 77) || code === 85 || code === 86) return 0.9;
   return Math.max(0, Math.min(0.85, (cover - 55) / 45));
 }
-/** What the weather should be: { rain, grey }. how: the setting; at: s since you got here; live: { code, cloud } of a real place, null if not known; city: Kickline City; */
+// with snow in it: how hard it falls, how much of the ground is white (snow.js)
+const snowy = (w, snow, lie) => (snow > 0 || lie > 0 ? { ...w, snow, lie: snow > 0 ? Math.max(lie, SNOW.first) : lie } : w);
+/** What the weather should be: { rain, grey }, and { snow, lie } where there is some. how: the setting; at: s since you got here; live: { code, cloud, depth } of a real place, null if not known; city: Kickline City; */
 export function wanted({ how = 'live', at = 0, live = null, city = false } = {}) {
-  if (how === 'rain') return { rain: 0.85, grey: 1 }; if (how === 'clear') return { rain: 0, grey: 0 };
-  if (!city) return live ? { rain: rainOf(live.code), grey: greyOf(live.code, live.cloud) } : { rain: 0, grey: 0 };
+  if (how === 'snow') return { rain: 0, grey: 0.9, snow: 0.6, lie: 1 }; if (how === 'rain') return { rain: 0.85, grey: 1 }; if (how === 'clear') return { rain: 0, grey: 0 };
+  if (!city) return live ? snowy({ rain: rainOf(live.code), grey: greyOf(live.code, live.cloud) }, snowOf(live.code), coverOfSnow(live.depth)) : { rain: 0, grey: 0 };
   const t = at - RAIN.first; if (t < 0) return { rain: 0, grey: 0 };
   // (the sky goes grey first, and clears after)
   const u = t % RAIN.every; return { rain: u > 25 && u < 25 + RAIN.long ? 0.55 + 0.45 * Math.sin(((u - 25) / RAIN.long) * Math.PI) : 0, grey: u < 45 + RAIN.long ? 1 : 0 };
 }
 const toward = (a, b, d) => (a < b ? Math.min(b, a + d) : Math.max(b, a - d));
 export class Weather {
-  constructor() { this.rain = 0; this.wet = 0; this.grey = 0; }
+  constructor() { this.rain = 0; this.wet = 0; this.grey = 0; this.snow = 0; this.lie = 0; }
   // at once, for coming into a place where it already is so
-  now(w) { this.rain = w.rain; this.grey = w.grey; this.wet = w.rain > 0 ? 1 : 0; }
+  now(w) { this.rain = w.rain; this.grey = w.grey; this.wet = w.rain > 0 ? 1 : 0; this.snow = w.snow || 0; this.lie = w.lie || 0; }
   step(dt, w) {
     this.grey = toward(this.grey, w.grey, dt / 16); this.rain = toward(this.rain, this.grey > 0.5 ? w.rain : 0, dt / (w.rain > this.rain ? RAIN.up : RAIN.down));
-    this.wet = toward(this.wet, this.rain > 0.02 ? 1 : 0, dt / (this.rain > 0.02 ? RAIN.soak / Math.max(0.3, this.rain) : RAIN.dry)); return this;
+    this.wet = toward(this.wet, this.rain > 0.02 ? 1 : 0, dt / (this.rain > 0.02 ? RAIN.soak / Math.max(0.3, this.rain) : RAIN.dry));
+    // (while it falls more and more of it lies; what the place has is there at once, or you would watch it grow on the roofs)
+    this.snow = toward(this.snow, this.grey > 0.5 ? w.snow || 0 : 0, dt / RAIN.up); const lie = Math.max(w.lie || 0, w.snow > 0 ? Math.min(1, this.lie + w.snow * dt / SNOW.settle) : 0);
+    this.lie = lie >= this.lie ? toward(this.lie, lie, dt / 2.5) : toward(this.lie, lie, dt / SNOW.melt); return this;
   }
 }
 /** The weather at a place now: { code, cloud }, or null. */
 export async function fetchWeather(lat, lon, { ms = 5000, get = fetch } = {}) {
-  const c = new AbortController(), timer = setTimeout(() => c.abort(), ms);
+  const c = new AbortController(), timer = setTimeout(() => c.abort(), ms), at = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=`;
   try {
-    const r = await get(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=weather_code,cloud_cover`, { signal: c.signal }); if (!r.ok) return null;
-    const q = ((await r.json()) || {}).current; return q && Number.isFinite(q.weather_code) ? { code: q.weather_code, cloud: Number(q.cloud_cover) || 0 } : null;
+    let r = await get(at + 'weather_code,cloud_cover,snow_depth', { signal: c.signal }); if (!r.ok) r = await get(at + 'weather_code,cloud_cover', { signal: c.signal });      // (a model that doesn't know how deep the snow is)
+    if (!r.ok) return null; const q = ((await r.json()) || {}).current; return q && Number.isFinite(q.weather_code) ? { code: q.weather_code, cloud: Number(q.cloud_cover) || 0, depth: Number(q.snow_depth) || 0 } : null;
   } catch { return null; } finally { clearTimeout(timer); }
 }
 

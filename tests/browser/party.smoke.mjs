@@ -257,7 +257,10 @@ try {
   const itOf = (p) => k(p, () => { const P = window.__kickline.crew.party; return { it: P.round.tag.it, me: P.me.id, pace: window.__kickline.s.pace || 1 }; });
   const t0 = await itOf(A); assert.equal((await itOf(B)).it, t0.it); const [I, U] = t0.it === t0.me ? [A, B] : [B, A]; await I.waitForFunction(() => window.__kickline.s.pace > 1, null, { timeout: 180000 }); assert.equal((await itOf(U)).pace, 1);
   // (it goes well clear before the other one moves: put down where it stood, they were touched the moment a slow machine took 12 s over this, GitHub, Dec 28 2026)
-  await stand(I, 28); await stand(U, 0); await stand(I, 14); await I.waitForFunction(() => /You're it · \S.* · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 }); await U.waitForFunction(() => / is it · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
+  await stand(I, 28); await stand(U, 0);
+  // (and it sees them there: on GitHub's slowest machine, Jan 1 2027, its game still had them on the spot it was sent to next, and that was a touch)
+  await I.waitForFunction((id) => { const K = window.__kickline, st = K.level.spot.start, o = K.crew.liveGhosts(K.level.world).find((q) => q.id === id); return !!o && o.s && Math.abs(o.s.pos.x - st.x) < 4; }, (await itOf(U)).me, { timeout: 180000 });
+  await stand(I, 14); await I.waitForFunction(() => /You're it · \S.* · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 }); await U.waitForFunction(() => / is it · \d+ m$/.test(document.getElementById('raceHud').textContent), null, { timeout: 180000 });
   if (process.env.TAG_SHOT) { await stand(I, 5); await U.waitForTimeout(800); await U.screenshot({ path: process.env.TAG_SHOT.replace('.', '-u.') }); await I.screenshot({ path: process.env.TAG_SHOT.replace('.', '-i.') }); await stand(I, 14); await I.waitForTimeout(3500); }
   // (an arrow over whoever is it; waited for, as a slow machine may not have heard of them for a moment, and then nobody knows where to put it)
   await U.waitForFunction(() => { const v = window.__kickline.scene.scene.getObjectByName('tag'); return !!v && v.visible && v.children[1].visible; }, null, { timeout: 180000 });

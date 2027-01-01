@@ -99,9 +99,14 @@ test('the locker and the far landmarks are not part of the start: nothing the pa
   assert.ok(seen.has(path.resolve('src/physics.js')) && seen.has(path.resolve('src/progress.js')));
 });
 
-test('the sidewalks of a real town have a turn of their own, and it comes before the first picture', async () => {
-  const src = (await import('node:fs')).readFileSync('src/render.js', 'utf8'), set = src.slice(src.indexOf('\n  setLevel(level) {'), src.indexOf('\n  updateSky('));
-  assert.match(set, /unshift\(\(\) => this\.buildStreetBits\(level\.geo\)\); this\.townDue = true;/); assert.ok(set.indexOf('this.townDue = false') < set.indexOf('this.townDue = true'));
-  const draw = src.match(/if \(this\.townSteps && this\.townSteps\.length\) \{ if \(this\.townDue\) this\.raiseTown\(\); this\.townDue = true; \}/); assert.ok(draw, 'due: done at the next picture');
-  const made = src.slice(src.indexOf('\n  prepare(maxMs'), src.indexOf('compileAsync(this.scene, this.camera); } catch')); assert.match(made, /if \(this\.townDue && this\.townSteps && this\.townSteps\.length\) \{ this\.raiseTown\(\); this\.townDue = false; \}/, 'and before the shaders are made, or the first picture would have to wait for theirs');
+test('a real town goes up in turns of its own: far houses, streets, bridges, sidewalks, all before the first picture and before the shaders are made', async () => {
+  const { Scene3D } = await import('../src/render.js'), src = (await import('node:fs')).readFileSync('src/render.js', 'utf8'), set = src.slice(src.indexOf('\n  setLevel(level) {'), src.indexOf('\n  updateSky('));
+  for (const f of ['buildRoads', 'buildBridges', 'buildRailways', 'buildStreetBits', 'buildSurround']) assert.equal(set.split(`this.${f}(level.geo`).length, 2, f); assert.match(set, /this\.townSteps = \[\.\.\.must, \.\.\.\(this\.townSteps \|\| \[\]\)\]; this\.townMust = must\.length;/); assert.ok(set.indexOf('this.townMust = 0') < set.indexOf('this.townMust = must'));
+  const must = set.slice(set.indexOf('const must = ['), set.indexOf('.filter(Boolean)')); for (const f of ['dress', 'this.buildSurround', 'this.buildRoads', 'this.buildBridges', 'this.buildRailways', 'this.buildRails()', 'this.buildStreetBits']) assert.ok(must.includes(f), f);
+  const draw = src.match(/if \(this\.townDue \|\| this\.townMust > 0\) do this\.raiseTown\(\); while \(this\.townMust > 0 && this\.townSteps\.length\);/); assert.ok(draw, 'whoever draws first finds them all');
+  const made = () => { const log = [], step = (n) => () => log.push(n), L = { children: [] }; return { log, L, townSteps: [step('far'), step('streets'), step('bridges'), step('walks'), step('bins'), step('benches')], townMust: 4, townDue: true, raiseTown: Scene3D.prototype.raiseTown, prepare: Scene3D.prototype.prepare, bakeDue: step('light'), layPaving: async () => {}, renderer: { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: async () => log.push('shaders'), info: { programs: [] } } }; };
+  const S = made(); let turns = 0, over = false; (function turn() { if (!over) { turns++; setTimeout(turn); } })(); assert.equal(await S.prepare(500), true); over = true;
+  assert.deepEqual(S.log, ['far', 'streets', 'bridges', 'walks', 'light', 'shaders']); assert.equal(S.townSteps.length, 2, 'the bins and benches can wait'); assert.equal(S.townMust, 0); assert.equal(S.townDue, false); assert.ok(turns >= 4, `${turns} turns for others in between`);
+  const G = made(), p = G.prepare(500); G.L = { children: [] }; G.townSteps = [() => G.log.push('the next place')]; assert.equal(await p, false); assert.deepEqual(G.log, ['far'], 'gone elsewhere meanwhile: the rest of it is not built into that one');
 });
+

@@ -47,7 +47,7 @@ export const BUDGET = {
   baked: { boot: 5, load: 9, play: 18, setLevel: 4, longest: 5.5 },
   cold: { boot: 5, load: 16, play: 24, setLevel: 4, longest: 5.5 },
 };
-export const PROGRAMS = 34;           // shader programs compiled behind the loading screen (High: 30 for the scene, 4 small ones for its last passes: glow, its blur, the god rays, the picture)
+export const PROGRAMS = 35;           // shader programs compiled behind the loading screen (High: 30 for the scene, 4 small ones for its last passes: glow, its blur, the god rays, the picture; and one for trees without leaves, in the months when they have none there: bare.js)
 export const OVERPASS_DELAY = 600;   // ms per Overpass answer in the cold run
 // a phone's connection: one shared 12 Mbit/s link with 60 ms round trips; tiles take the link one after
 // another at their real-world sizes (Esri JPEG ~25 KB, Terrarium PNG ~110 KB, vector tile ~60 KB)
@@ -271,9 +271,9 @@ try {
     assert.ok(res.roads >= 8, `${mode}: streets are in (${res.roads})`);
     assert.ok(res.seen.imagery > 0 && res.seen.terrain > 0, `${mode}: photo and terrain were fetched`);
     assert.equal(res.seen.imagery, 46, `${mode}: every photo tile downloaded once (warmed tiles come from the cache)`);
-    // shaders compiled behind the loading screen: the first frame adds only shadow-depth (and post) ones
+    // shaders compiled behind the loading screen: the first frame adds only shadow-depth (and post) ones. (one more of those in the months with bare trees: theirs is cut out twig by twig)
     assert.ok(res.prepared && res.prepared.ok, `${mode}: shaders prepared before the first frame (${JSON.stringify(res.prepared)})`);
-    assert.ok(res.progs.length - res.prepared.programs <= 8, `${mode}: first frame compiled ${res.progs.length - res.prepared.programs} more programs`);
+    assert.ok(res.progs.length - res.prepared.programs <= 9, `${mode}: first frame compiled ${res.progs.length - res.prepared.programs} more programs`);
     assert.ok(res.treesLater > res.treesAtStart, `${mode}: photo-read trees arrive after the first frame (${res.treesAtStart} -> ${res.treesLater})`);
     // one bake for the park's sky; a second only if the real sky moved on while loading (slow CI)
     assert.equal(res.startupBakes, 0, `${mode}: no sky lighting bake while the game starts up`);

@@ -11,6 +11,7 @@ import { BROLLY, brollyGeometry, PeopleView, ELBOW } from '../src/peopleview.js'
 import { personLook } from '../src/people.js';
 import { policyFor } from '../src/portal.js';
 
+const bare = ({ rain, wet, grey }) => ({ rain, wet, grey });
 test('the codes a weather service sends: rain is rain, snow and fog are only grey, a clear sky is left alone', () => {
   for (const c of [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]) { assert.ok(rainOf(c) > 0.3, `${c}`); assert.equal(greyOf(c, 10), 1); }
   for (const c of [0, 1, 2, 3, 45, 48, 71, 73, 75, 77, 85, 86]) assert.equal(rainOf(c), 0, `${c}`); assert.ok(rainOf(51) < rainOf(61) && rainOf(61) < rainOf(63) && rainOf(63) < rainOf(65));
@@ -26,14 +27,14 @@ test('what it should be: the setting first, then the place, then a shower now an
 
 test('it comes and goes: grey first, then drops, then wet; the ground dries long after', () => {
   const W = new Weather(), dt = 0.05, see = {}; let last = { ...W }; const run = (s, w, f) => { for (let t = 0; t < s; t += dt) { W.step(dt, w); for (const k of ['rain', 'wet', 'grey']) { assert.ok(W[k] >= 0 && W[k] <= 1); assert.ok(Math.abs(W[k] - last[k]) < 0.02, `${k} jumps`); } last = { ...W }; f(t); } };
-  run(60, { rain: 1, grey: 1 }, (t) => { if (W.grey > 0.1) see.grey ??= t; if (W.rain > 0.05) see.rain ??= t; if (W.wet > 0.5) see.wet ??= t; }); assert.ok(see.grey < see.rain && see.rain < see.wet, JSON.stringify(see)); assert.deepEqual({ ...W }, { rain: 1, wet: 1, grey: 1 });
-  const off = {}; run(130, { rain: 0, grey: 0 }, (t) => { if (!W.rain) off.rain ??= t; if (!W.wet) off.wet ??= t; }); assert.ok(off.rain < 20 && off.wet > 60, JSON.stringify(off)); assert.deepEqual({ ...W }, { rain: 0, wet: 0, grey: 0 });
-  W.now({ rain: 0.5, grey: 1 }); assert.deepEqual({ ...W }, { rain: 0.5, wet: 1, grey: 1 });
+  run(60, { rain: 1, grey: 1 }, (t) => { if (W.grey > 0.1) see.grey ??= t; if (W.rain > 0.05) see.rain ??= t; if (W.wet > 0.5) see.wet ??= t; }); assert.ok(see.grey < see.rain && see.rain < see.wet, JSON.stringify(see)); assert.deepEqual(bare(W), { rain: 1, wet: 1, grey: 1 });
+  const off = {}; run(130, { rain: 0, grey: 0 }, (t) => { if (!W.rain) off.rain ??= t; if (!W.wet) off.wet ??= t; }); assert.ok(off.rain < 20 && off.wet > 60, JSON.stringify(off)); assert.deepEqual(bare(W), { rain: 0, wet: 0, grey: 0 });
+  W.now({ rain: 0.5, grey: 1 }); assert.deepEqual(bare(W), { rain: 0.5, wet: 1, grey: 1 });
 });
 
 test('asking for the weather: the place to about a kilometer and nothing else; no answer is no weather', async () => {
   let url = ''; const ok = (current) => async (u) => { url = u; return { ok: true, json: async () => ({ current }) }; };
-  assert.deepEqual(await fetchWeather(39.75931, -104.98765, { get: ok({ weather_code: 61, cloud_cover: 88 }) }), { code: 61, cloud: 88 }); assert.equal(url, 'https://api.open-meteo.com/v1/forecast?latitude=39.76&longitude=-104.99&current=weather_code,cloud_cover');
+  assert.deepEqual(await fetchWeather(39.75931, -104.98765, { get: ok({ weather_code: 61, cloud_cover: 88 }) }), { code: 61, cloud: 88, depth: 0 }); assert.equal(url, 'https://api.open-meteo.com/v1/forecast?latitude=39.76&longitude=-104.99&current=weather_code,cloud_cover,snow_depth');
   assert.equal(await fetchWeather(1, 2, { get: ok({}) }), null); assert.equal(await fetchWeather(1, 2, { get: async () => ({ ok: false }) }), null); assert.equal(await fetchWeather(1, 2, { get: async () => { throw new Error('offline'); } }), null);
   assert.equal(await fetchWeather(1, 2, { ms: 20, get: (u, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('late')))) }), null);
   assert.equal(policyFor(null).weather, true); assert.equal(policyFor('crazygames').weather, false); const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); assert.match(main, /open-meteo\.com\/" target="_blank" rel="noopener">Open-Meteo/, 'credited');

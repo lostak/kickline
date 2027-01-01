@@ -62,6 +62,7 @@
 <link rel="modulepreload" href="src/cloudshade.js">
 <link rel="modulepreload" href="src/ao.js">
 <link rel="modulepreload" href="src/suntops.js">
+<link rel="modulepreload" href="src/snow.js">
 <link rel="modulepreload" href="src/headlights.js">
 <link rel="modulepreload" href="src/bounce.js">
 <link rel="modulepreload" href="src/fluid.js">
@@ -71,7 +72,9 @@
 <link rel="modulepreload" href="src/shops.js">
 <link rel="modulepreload" href="src/citynames.js">
 <link rel="modulepreload" href="src/region.js">
+<link rel="modulepreload" href="src/built.js">
 <link rel="modulepreload" href="src/skyline.js">
+<link rel="modulepreload" href="src/bag.js">
 <link rel="modulepreload" href="src/facade.js">
 <link rel="modulepreload" href="src/towershape.js">
 <link rel="modulepreload" href="src/lots.js">
@@ -115,6 +118,7 @@
 <link rel="modulepreload" href="src/watertrace.js">
 <link rel="modulepreload" href="src/waves.js">
 <link rel="modulepreload" href="src/water.js">
+<link rel="modulepreload" href="src/deckline.js">
 <link rel="modulepreload" href="src/bridges.js">
 <link rel="modulepreload" href="src/walk.js">
 <link rel="modulepreload" href="src/phonehud.js">
@@ -136,6 +140,7 @@
 <link rel="modulepreload" href="src/peopleview.js">
 <link rel="modulepreload" href="src/bikeview.js">
 <link rel="modulepreload" href="src/scooterview.js">
+<link rel="modulepreload" href="src/squares.js">
 <link rel="modulepreload" href="src/paving.js">
 <link rel="modulepreload" href="src/fuse.js">
 <link rel="modulepreload" href="src/board.js">
@@ -143,6 +148,9 @@
 <link rel="modulepreload" href="src/closeup.js">
 <link rel="modulepreload" href="src/carwheel.js">
 <link rel="modulepreload" href="src/surface.js">
+<link rel="modulepreload" href="src/season.js">
+<link rel="modulepreload" href="src/leaves.js">
+<link rel="modulepreload" href="src/bare.js">
 <link rel="modulepreload" href="src/sparks.js">
 <link rel="modulepreload" href="src/rainbow.js">
 <link rel="modulepreload" href="src/shedtrim.js">
@@ -208,7 +216,6 @@
 <link rel="modulepreload" href="src/dressview.js">
 <link rel="modulepreload" href="src/unseen.js">
 <link rel="modulepreload" href="src/cells.js">
-<link rel="modulepreload" href="src/leaves.js">
 <link rel="modulepreload" href="src/carview.js">
 <link rel="modulepreload" href="src/swap.js">
 <link rel="modulepreload" href="src/roadedge.js">
@@ -262,6 +269,8 @@
 <link rel="modulepreload" href="src/pmtiles.js">
 <link rel="modulepreload" href="src/morehouses.js">
 <link rel="modulepreload" href="src/streetgrade.js">
+<link rel="modulepreload" href="src/openspot.js">
+<link rel="modulepreload" href="src/undercroft.js">
 <link rel="modulepreload" href="src/backyards.js">
 <link rel="modulepreload" href="src/startspot.js">
 <link rel="modulepreload" href="src/townways.js">
@@ -454,7 +463,7 @@ body.touch #meters{bottom:calc(190px + var(--sab));width:200px}
 #help .glass>.row:last-child,#moves .glass>.row:last-child{position:sticky;bottom:-22px;margin:16px -22px -22px;padding:12px 22px 16px;background:#12152b;border-top:1px solid var(--line);z-index:1}
 @media(max-height:500px){#help .glass>.row:last-child,#moves .glass>.row:last-child{padding:6px 22px}}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-.set{display:grid;grid-template-columns:minmax(min-content,1fr) auto;grid-auto-flow:dense;gap:0 16px;align-items:center}
+.set>[hidden]{display:none!important}.set{display:grid;grid-template-columns:minmax(min-content,1fr) auto;grid-auto-flow:dense;gap:0 16px;align-items:center}
 .set label{display:contents;font-weight:600}.set small{grid-column:1/-1;margin:0 0 10px;color:var(--dim);font-weight:400;font-size:13px}.set>:not(label){margin:6px 0}#sMaking{color:var(--lime)}
 .set select,.set input[type=range]{font-size:16px;min-height:40px;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 8px}
 .set input[type=checkbox]{width:24px;height:24px;justify-self:end;accent-color:#c8ff2e}
@@ -835,7 +844,8 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">
     <label for="sSound">Sound</label><input type="checkbox" id="sSound">
     <label for="sSun">Real sun<small>Real places get the real sun and sky for the time there right now: golden hour, dusk, night with the street lamps on. Off: always daytime.</small></label><input type="checkbox" id="sSun">
-    <label for="sWeather">Weather<small>Live: real places have the weather there right now, and a shower passes through Kickline City now and then. Rain is only for looks: you ride the same.</small></label><select id="sWeather"><option value="live">Live</option><option value="clear">Always clear</option><option value="rain">Always rain</option></select>
+    <label for="sSeason">Seasons<small>Trees and lawns at real places follow the time of year there: blossom, autumn colors, bare in winter. Off: always summer. Changes with the next park you open.</small></label><input type="checkbox" id="sSeason">
+    <label for="sWeather">Weather<small>Live: real places have the weather there right now, and a shower passes through Kickline City now and then. Rain and snow are only for looks: you ride the same.</small></label><select id="sWeather"><option value="live">Live</option><option value="clear">Always clear</option><option value="rain">Always rain</option><option value="snow">Always snow</option></select>
     <label for="sCars">Street life<small>Cars and people on the real streets. Cars stop for lights and brake for you; hang on to a bumper for a tow.</small></label><input type="checkbox" id="sCars">
     <label for="sMoon">Moon gravity<small>Fun mode: about a third of the gravity. Huge, floaty airs.</small></label><input type="checkbox" id="sMoon">
   </div>
