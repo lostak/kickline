@@ -5,7 +5,7 @@ name: Portal build (CrazyGames)
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'index.html', 'vendor/**', 'data/places/**', 'data/imagery/**', 'build.mjs', '.github/workflows/portal.yml']
+    paths: ['src/**', 'index.html', 'vendor/**', 'data/places/**', 'data/imagery/**', 'build.mjs', 'scripts/*.mjs', '.github/workflows/portal.yml']
   workflow_dispatch:
     inputs:
       media: { description: 'Commit that holds new covers and videos (lostak/pc-setup portal-pack makes them): puts those on the release, builds nothing', required: false, default: '' }
@@ -46,6 +46,8 @@ jobs:
           mkdir -p data/imagery
           if curl -sfL -o /tmp/photos.tar.gz https://github.com/lostak/kickline/releases/download/photos/kickline-photos.tar.gz; then tar xzf /tmp/photos.tar.gz -C data/imagery; fi
           echo "$(ls data/imagery | grep -c json || true) park photos"
+      - name: The bundler (scripts/pack.mjs)
+        run: npm install --no-save --no-audit --no-fund
       - name: Limits (250 MB, 1,500 files, relative paths, first download)
         run: node --test tests/portal.accuracy.test.js tests/bakedphoto.accuracy.test.js
       - name: Plays offline with a fake SDK (phone)
