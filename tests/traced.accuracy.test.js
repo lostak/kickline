@@ -114,5 +114,5 @@ test('paint lies where the photo has it: whole pools, every other tile of a chec
     for (const q of T.paint) if (q.pool !== undefined) { i++; const at = spot.paint.filter((s) => s.pts.length > 30)[i], f = pools[own.indexOf(own[q.pool])]; for (const p of at.pts) near(poolSdf(f, p.x, p.z), 0, 0.12, `${T.id}: paint past the lip`); }
     if (poly) { const c = spot.paint.map((q) => ({ x: q.pts.reduce((s, p) => s + p.x, 0) / q.pts.length, z: q.pts.reduce((s, p) => s + p.z, 0) / q.pts.length })); assert.ok(c.filter((p) => pointInPoly(p.x, p.z, poly)).length > c.length * 0.8, `${T.id}: paint off the park`); }
   }
-  assert.equal(n, 4); assert.equal(level('venice').spot.paint, undefined, 'bare concrete stays bare');
+  assert.equal(n, PLACES.filter((T) => T.paint).length); assert.ok(n >= 6); assert.equal(level('venice').spot.paint, undefined, 'bare concrete stays bare');
 });
