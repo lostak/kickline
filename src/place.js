@@ -324,7 +324,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const byLamp = new Map(); for (const q of lamps) for (const i of new Set([Math.floor((q.x - 0.7) / 8), Math.floor((q.x + 0.7) / 8)])) for (const j of new Set([Math.floor((q.z - 0.7) / 8), Math.floor((q.z + 0.7) / 8)])) { const k = i * 65536 + j; if (byLamp.has(k)) byLamp.get(k).push(q); else byLamp.set(k, [q]); }
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   const onStairs = makeBlocker({ segs: streets.stairs.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.width / 2 + 0.6 }))) });
-  if (lanes.length) trees.splice(0, trees.length, ...trees.filter((t) => t.fixed || !laneHit(t.x, t.z)));      // (the map's service way runs where the tree can't)
+  // (a tree the map has in a service way stands beside it; only one in the very middle goes)
+  if (lanes.length) trees.splice(0, trees.length, ...settleTrees(trees, lanes.map((w) => ({ pts: w.pts, hw: w.hw + 0.35 - CURB_OFF })), () => false).filter((t) => t.fixed || !laneHit(t.x, t.z)));
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z) || onStairs(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
   if (bridges.decks.length) { const deck = treeInDeck(bridges.decks, base || undefined); trees.splice(0, trees.length, ...trees.filter((t) => t.fixed || !deck(t.x, t.z, t.h || undefined))); }      // (none comes up through a bridge)
   const cars = parkedCars(streets.roads, js, {

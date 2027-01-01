@@ -90,8 +90,8 @@ public class MainActivity extends Activity {
         String spot = in != null ? in.getStringExtra("spot") : null;
         String q = in != null ? in.getStringExtra("quality") : null;
         String extra = in != null ? in.getStringExtra("urlextra") : null;   // tests only, e.g. &sc=1
-        if (saved != null) web.restoreState(saved);
-        else web.loadUrl(START + (q != null ? "&q=" + q : "") + (extra != null && extra.matches("(&[a-z]+=[a-z0-9]+)+") ? extra : "") + (spot != null ? "#" + spot : ""));
+        // (nothing to restore when the page had been taken away before the app was)
+        if (saved == null || web.restoreState(saved) == null) web.loadUrl(START + (q != null ? "&q=" + q : "") + (extra != null && extra.matches("(&[a-z]+=[a-z0-9]+)+") ? extra : "") + (spot != null ? "#" + spot : ""));
     }
 
     /** How the app's last run ended: "native" (a crash below Java: in this app that is the graphics driver), "other",
@@ -115,17 +115,23 @@ public class MainActivity extends Activity {
     }
 
     int rebuilds;
-    void rebuildWebView(WebView dead) {
-        String url = dead.getUrl();
-        root.removeView(dead);
-        dead.destroy();
+    boolean front;                  // the app is on the screen
+    String freed = "";              // where you were ("#spot") when the page was taken away in the background
+    static String spotOf(WebView v) { String u = v.getUrl(); return u != null && u.contains("#") ? u.substring(u.indexOf('#')) : ""; }
+    void newWebView() {
         web = new WebView(this);
         root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setupWebView();
+    }
+
+    void rebuildWebView(WebView dead) {
+        String hash = spotOf(dead);
+        root.removeView(dead);
+        dead.destroy();
+        newWebView();
         rebuilds++;
         // drop a quality step for the next load (the page reads ?q=); after 3 rebuilds stay on low
         String q = rebuilds >= 2 ? "low" : "medium";
-        String hash = url != null && url.contains("#") ? url.substring(url.indexOf('#')) : "";
         web.loadUrl(START + "&q=" + q + "&recovered=" + rebuilds + hash);
     }
 
@@ -162,7 +168,10 @@ public class MainActivity extends Activity {
             // build a fresh WebView and reopen at the same spot, one quality step lower
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 Log.e(TAG, "renderer gone, crashed=" + d.didCrash() + " priority=" + d.rendererPriorityAtExit());
-                rebuildWebView(v);
+                // taken away while another app was open, because memory was short: no fault of the graphics, so nothing is
+                // turned down, and the page comes back when the app does (a new one now would only be taken away too)
+                if (!front && !d.didCrash()) { freed = spotOf(v); root.removeView(v); v.destroy(); web = null; Log.i(TAG, "page freed in the background"); }
+                else rebuildWebView(v);
                 return true;
             }
         });
@@ -249,13 +258,16 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) immersive(); }
 
     // ---------- lifecycle ----------
-    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); updater.onForeground(); }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); front = true;
+        if (web == null) { newWebView(); web.loadUrl(START + freed); }
+        web.onResume(); web.resumeTimers(); updater.onForeground(); }
+    @Override protected void onPause() { front = false; if (web != null) web.onPause(); super.onPause(); }
     @Override protected void onStop() { super.onStop(); updater.onBackground(); }
-    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
-    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) web.saveState(out); }
+    @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
 
     @Override public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
         // an open card or map: close it; in a park: back to the spot list; on the list: leave the app (keeps it in memory)
         web.evaluateJavascript("(function(){var k=window.__kickline,m=document.querySelector('.modal:not(.hide)');if(m){m.classList.add('hide');return 'modal'}"
             + "if(k&&k.g&&k.g.view==='play'){document.getElementById('tMap').click();return 'menu'}return 'list'})()", (r) -> {
@@ -304,7 +316,7 @@ public class MainActivity extends Activity {
     // holds push + steer (left, then right) like a thumb on the pad, ollies now and then, and reports
     // every 10 s: view, spot, tutorial step, frames drawn since the last report, GL context state.
     void runSelfTest() {
-        new Handler(Looper.getMainLooper()).postDelayed(() -> web.evaluateJavascript(
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (web != null) web.evaluateJavascript(
             "(function(){if(window.__klTest)return;window.__klTest=1;var k=window.__kickline,frames=0,longest=0,lastF=performance.now(),t0=Date.now();"
             + "(function f(){var n=performance.now();frames++;longest=Math.max(longest,Math.round(n-lastF));lastF=n;requestAnimationFrame(f)})();"
             + "var key=function(c,down){window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code:c,key:c,bubbles:true}))};"
@@ -346,8 +358,13 @@ public class MainActivity extends Activity {
             // the Circuit, from its card on the menu to its first star (KLCIRCUIT): the tutorial run on Medium goes back to the menu and skates stop 1, its clock cut short
             + "if(/[?&]q=medium/.test(location.search)&&location.hash!='#story')setTimeout(function(){var Q=function(s){return document.querySelector(s)},o={};Q('#tMap').click();setTimeout(function(){o.card=Q('#circuitCard .meta').textContent;o.daily=Q('#dailyCard .meta').textContent;Q('#circuitCard [data-stop]').click();"
             + "setTimeout(function(){o.hash=location.hash;o.view=k.g.view;o.goals=document.querySelectorAll('#dgoals li').length;k.combo.score+=4000;k.g.daily.t=1;var i=setInterval(function(){if(Q('#result').classList.contains('hide'))return;clearInterval(i);"
-            + "o.title=Q('#rTitle').textContent;o.stars=Q('#rBody .cstar').textContent;o.next=!Q('#rNext').classList.contains('hide');o.kept=(k.prog.d.circuit[1]||[]).length;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLCIRCUIT '+JSON.stringify(o))},500)},15000)},3000)},95000);"
-            + "rep();setInterval(rep,10000)})()", null), 4000);
+            + "o.title=Q('#rTitle').textContent;o.stars=Q('#rBody .cstar').textContent;o.next=!Q('#rNext').classList.contains('hide');o.kept=(k.prog.d.circuit[1]||[]).length;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLCIRCUIT '+JSON.stringify(o));setTimeout(rival,12000)},500)},15000)},3000)},95000);"
+            // then a game of S.K.A.T.E. against the first rival (KLRIVAL): they set one, seen through the camera, and lose on the next; its clock goes faster than a slow test phone draws
+            + "function rival(){var Q=function(s){return document.querySelector(s)},o={go:0,cam:0,far:0,bar:''};Q('#rMap').click();setTimeout(function(){o.card=Q('#rivalCard').textContent;Q('#rivalCard [data-rival]').click();setTimeout(function(){"
+            + "var D=k.duel;o.hash=location.hash;o.view=k.g.view;D.rnd=function(){return 0};if(D.g.phase=='set'&&D.g.turn==0)D.skate('miss');var p0=null,i=setInterval(function(){if(D.filming&&D.go.kind=='land'){o.go++;if(k.duelCam.on)o.cam++;var p=D.pose().pos;p0=p0||p;o.far=Math.max(o.far,Math.hypot(p.x-p0.x,p.z-p0.z));o.bar=Q('#skBar').textContent}"
+            + "if(o.go&&!D.filming&&!o.end){o.end=1;D.rnd=function(){return 0.999};D.g.players[0].l=0;D.g.players[1].l=4}if(!D.over){for(var n=0;n<4;n++)D.tick(0.05);if(o.end&&D.mine&&!D.filming){if(D.g.phase=='match')D.skate('land',D.g.trick);else D.skate('land',['Tre Flip','Laser Flip','Hardflip','Impossible'].filter(function(t){return D.g.used.indexOf(t.toLowerCase())<0})[0])}return}"
+            + "if(Q('#result').classList.contains('hide'))return;clearInterval(i);o.title=Q('#rTitle').textContent;o.kept=k.prog.d.rivals.pip||0;o.lost=k.scene.renderer.getContext().isContextLost();console.log('KLRIVAL '+JSON.stringify(o))},400)},15000)},3000)}"
+            + "rep();setInterval(rep,10000)})()", null); }, 4000);
     }
 
     /** window.KicklineApp in the page: version and update state for the menu */

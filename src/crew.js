@@ -10,7 +10,7 @@ import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { MeshTransport } from './net/mesh.js';
 import { Lobby, ridersLine } from './net/lobby.js';
 import { roomFor } from './net/session.js';
-import { describe, trickKey, counts, letters, WORD, MIN_PLAYERS } from './net/skate.js';
+import { describe, judge, letters, MIN_PLAYERS } from './net/skate.js';
 import { edgeKey, tints } from './net/own.js';
 import { raceRead, raceTime } from './net/race.js';
 import { mmss } from './net/keep.js';
@@ -20,7 +20,7 @@ import { Party, MODES, LENGTHS, lengthLabel, needsRound, partyParkRoom, PARTY_MA
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
-const fmtClock = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+import { skateBar, clock as fmtClock } from './skatebar.js';
 const fmtUp = (ms) => { const t = Math.floor(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const fmtN = (n) => Math.round(n).toLocaleString('en-US');
 // how far along a race: its time once home, else the rings behind it
@@ -337,18 +337,9 @@ export class Crew {
   // grind, which can match a flip but never counts against you; tried: the slam was in a trick, not a trip.
   skate(kind, name, { approach = false, tried = true } = {}) {
     const p = this.party, g = p && p.game; if (!g) return false;
-    // a trick already under way when the set came through isn't your go
-    const fresh = g.phase === 'match' && this.skateAt && performance.now() - this.skateAt < 2000;
-    if (kind === 'miss') return tried && !fresh && (g.phase === 'match' || g.phase === 'set') && p.skateGo('miss');
-    if (!counts(name)) return false;
-    if (g.phase === 'set') {
-      if (approach) return false;
-      if (g.used.includes(trickKey(name)) && describe(g, p.me.id).go) { this.toast(`${name} is used up. Set something new.`, 'bad'); return false; }
-      return p.skateGo('land', name);
-    }
-    if (g.phase !== 'match') return false;
-    const same = trickKey(name) === trickKey(g.trick);
-    return same ? p.skateGo('land', name) : approach || fresh ? false : p.skateGo('miss');
+    const v = judge(g, p.me.id, kind, name, { approach, tried, fresh: !!this.skateAt && performance.now() - this.skateAt < 2000 });
+    if (v && v.used) this.toast(`${v.used} is used up. Set something new.`, 'bad');
+    return !!(v && v.kind) && p.skateGo(v.kind, v.name);
   }
   // the moments worth a shout
   skateSaid() {
@@ -362,13 +353,11 @@ export class Crew {
   }
   // the game on the HUD, where the goals usually are: what to do, the clock, everybody's letters
   renderSkate() {
-    const box = $('hCenter'), el = $('skBar'); if (!box || !el) return;
+    const box = $('hCenter'), el = $('skBar'); if (!box || !el || this.dueling) return;       // (a game against a rival has the bar: duel.js)
     const p = this.party, r = p && this.inPark() ? p.roundState() : null, on = !!(r && r.game && (r.phase === 'live' || r.phase === 'scoring'));
     if (box.classList.contains('skgame') !== on) box.classList.toggle('skgame', on);
     if (!on) return;
-    const g = r.game, d = describe(g, p.me.id), rows = g.players.slice().sort((a, b) => (b.id === p.me.id) - (a.id === p.me.id));
-    const html = `<div class="sk-h${d.go ? ' go' : ''}"><b>${esc(d.head)}</b>${r.due != null && g.phase !== 'show' ? `<span class="${r.due < 10000 ? 'low' : ''}">${fmtClock(r.due)}</span>` : ''}</div>${d.trick ? `<div class="sk-t">${esc(d.trick)}</div>` : ''}<div class="sk-n">${esc(d.note)}</div>
-      <div class="sk-p">${rows.map((q) => `<div class="${q.out ? 'out' : ''}${g.players[g.turn] === q ? ' set' : ''}"><em>${q.id === p.me.id ? 'You' : esc(q.name)}</em><span aria-label="${q.l} letters">${[...WORD].map((c, i) => `<i class="${i < q.l ? 'on' : ''}">${c}</i>`).join('')}</span>${g.res[q.id] ? `<u class="${g.res[q.id]}">${g.res[q.id] === 'land' ? '✓' : '✕'}</u>` : ''}</div>`).join('')}</div>`;
+    const g = r.game, html = skateBar(g, p.me.id, describe(g, p.me.id), { due: r.due != null && g.phase !== 'show' ? r.due : null });
     if (html !== this.skHTML) { this.skHTML = html; el.innerHTML = html; }
   }
   roundEnded() {

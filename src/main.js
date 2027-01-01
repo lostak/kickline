@@ -11,7 +11,7 @@ import { GraphicsPanel } from './graphicspanel.js';
 import { Fit, rungs, startRung, sameRung, shouldDraw, Busy, FrameCap, AutoCap, capOf, beatOf, SAVER, saverCap, saverStart, Drain, batteryLine } from './perf.js';
 import { ChaseCam } from './camera.js';
 import { shareOrCopy, shareLabel, canShare } from './share.js';
-import { Spectator, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
+import { Spectator, riderOf, wantsRide, pickRider, isTap, popAt, edgeSpot, farText } from './spectate.js';
 import { rampSteer, PoseSmoother, FixedClock, PressQueue, blendPose, jointsCrossed, WHEELBASE } from './feel.js';
 import { Tutorial } from './tutorial.js';
 import { Progress, levelFor, mergeProgress } from './progress.js';
@@ -30,6 +30,9 @@ import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, d
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
 import { cardHTML, listHTML, resultText, starRow, goalsHTML } from './circuitui.js';
+import { RIVALS, rivalAt, standing as rivalStanding } from './rivals.js';
+import { rivalCard, rivalList, rivalResult, rivalTitle, rivalScore, howTo } from './rivalui.js';
+import { skateBar } from './skatebar.js';
 import { dailyChallenge, parkGoals, checkGoals, shareText, streak, dayKey, SESSION_SECONDS } from './daily.js';
 import { Scene3D } from './render.js';
 import { Sound } from './sound.js';
@@ -482,7 +485,43 @@ const playDaily = () => { g.stop = 0; return APP ? openCity(daily.spotId, 'daily
 const circuitNow = () => circuitStanding(prog.d.circuit);
 function playStop(n) { const S = circuitNow(), c = stopAt(Math.min(n, S.open)); if (!c) return; closeAll(); g.stop = c.stop; return openCity(c.spotId, 'daily'); }
 function showStops() { $('stopList').innerHTML = listHTML(circuitNow(), (n) => stats.best['stop-' + n]); open('stops'); }
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-stop],[data-stops]'); if (b) b.dataset.stop ? playStop(+b.dataset.stop) : showStops(); });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-stop],[data-stops],[data-rival],[data-rivals]'); if (!b) return; const d = b.dataset; if (d.rival) playRival(+d.rival); else if ('rivals' in d) showRivals(); else if (d.stop) playStop(+d.stop); else showStops(); });
+// Game of S.K.A.T.E. against a rival (rivals.js who they are, duel.js the game, loaded with what they skate when you first play)
+let duel = null, duelMod = null, duelTold = ''; const duelCam = { cam: new ChaseCam(), on: false, free: false, off: false };
+const rivalsNow = () => rivalStanding(prog.d.rivals);
+async function playRival(n) {
+  const r = rivalAt(Math.min(n, rivalsNow().open)); if (!r) return; closeAll();
+  try { duelMod = duelMod || await Promise.all([import('./duel.js'), import('./rivaltakes.js')]).then(([d, t]) => ({ ...d, TAKES: t.TAKES })); } catch { return toast('That did not load. Try again', 'bad'); }
+  g.rival = r; return openCity(r.map, 'duel');
+}
+function showRivals() { $('rivalList').innerHTML = rivalList(rivalsNow()); open('rivals'); }
+function startDuel(sp) { duelOff(); if (g.mode !== 'duel') return; duelCam.on = duelCam.off = false; duelTold = ''; duel = new duelMod.Duel({ rival: g.rival, world: level.world, takes: duelMod.TAKES, start: sp.start, say: (m) => { toast(m.text, m.kind, 2400); if (m.sound === 'goal') sound.goal(); else if (m.sound === 'letter') sound.stall(); } }); crew.dueling = true; }
+function duelOff() { if (!duel) return; duel = null; crew.dueling = false; $('hCenter').classList.remove('skgame'); duelTold = ''; if (crew.skHTML) crew.skHTML = ''; }
+// their go: you watch it and your board rolls to a stop. Let go of everything once, and the next touch takes the view back
+function duelInput(inp) {
+  const watch = !!duel && duel.filming && (!s.air || duelCam.on);
+  if (!watch) { if (duelCam.on) { duelCam.on = false; chase.reset(); } if (!(duel && duel.filming)) duelCam.off = false; return inp; }
+  if (duelCam.off) return inp;
+  if (!duelCam.on) { duelCam.on = true; duelCam.free = false; duelCam.cam.reset(duel.pose().yaw || 0); }
+  const rides = wantsRide(inp); if (!rides) duelCam.free = true; else if (duelCam.free) { duelCam.off = true; duelCam.on = false; chase.reset(); return inp; }
+  edges.clear(); return { ...emptyInput(), brake: !!s.grounded };
+}
+function duelBar() {
+  const d = duel.says(), how = duel.how(), html = skateBar(duel.g, 'me', d, { more: how && !duel.filming ? `<div class="sk-m">${howTo(how, isTouch)}<button class="btn sk-b" type="button" id="skAgain">Show me</button></div>` : '' });
+  if (html === duelTold) return; duelTold = html; $('hCenter').classList.add('skgame'); $('skBar').innerHTML = html; crew.skHTML = '';
+  const b = $('skAgain'); if (b) b.onclick = () => { if (duel && duel.again()) { b.blur(); duelCam.off = false; } };
+}
+function endDuel() {
+  const D = duel, r = D.rival, n = RIVALS.indexOf(r) + 1, had = prog.d.rivals[r.id] || 0, mine = D.g.players[0].l, theirs = D.g.players[1].l;
+  D.shown = true; if (D.won) { prog.beat(r.id, D.stars); saveProgress(); syncProgress(); }
+  const S = rivalsNow(), has = S.at(n), next = D.won && rivalAt(n + 1) && n + 1 <= S.open ? n + 1 : 0;
+  $('rTitle').textContent = rivalTitle(r, D.won); $('rScore').textContent = rivalScore(mine);
+  $('rBody').innerHTML = rivalResult({ rival: r, won: D.won, mine, theirs, had, has, next: next ? rivalAt(next) : null });
+  $('rShare').classList.add('hide'); $('rCopy').classList.add('hide');
+  const b = $('rNext'); delete b.dataset.stop; b.classList.toggle('hide', !next); if (next) { b.dataset.rival = next; b.textContent = `Play ${rivalAt(next).name}`; }
+  if (D.won && !had) cg.happytime();
+  open('result'); portalBreak();
+}
 function renderPanel() {
   appInfo();
   crew.renderCard();
@@ -490,6 +529,7 @@ function renderPanel() {
   const prev = stats.daily[today];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
+  $('rivalCard').innerHTML = rivalCard(rivalsNow());
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
@@ -516,7 +556,7 @@ function renderPanel() {
   if (APP) {
     // the offline app: a few normal parks, then the fun maps (mega ramps, superpipe, rooftops...)
     const gr = offlineGroups(cityList);
-    const day = [$('dailyCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these two go under its card)
+    const day = [$('dailyCard'), $('rivalCard'), $('circuitCard')]; $('specialList').before(...day);      // (the story first: these three go under its card)
     $('specialList').innerHTML = `<div id="stMenu"></div><div id="saver" class="appupd hide"></div><div class="sec">Skateparks</div><div class="cts">${gr.parks.map(cityBtn).join('')}</div><div class="sec">Fun maps</div><div class="cts">${gr.fun.map(cityBtn).join('')}</div>`;
     $('saver').after(...day);
   } else $('specialList').innerHTML = `<div class="cts">${cityList.filter((c) => c.special).concat(cityList.filter((c) => !c.special)).map(cityBtn).join('')}</div>`;
@@ -536,7 +576,7 @@ function showGlobe() {
   crew.leave(true); crew.departed();
   if (tut) { tut = null; renderTut(); }
   tipOff();
-  g.view = 'globe'; g.mode = 'free'; appPlaying(false);
+  duelOff(); g.view = 'globe'; g.mode = 'free'; appPlaying(false);
   $('map').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); $('loading').classList.add('hide');
   $('globe').classList.remove('hide'); $('space').classList.remove('hide'); space.set(space.view);
   renderPanel();
@@ -760,9 +800,9 @@ function startSpot(sp, mode) {
     const done = {}; for (const id of prog.starsAt(pk)) done[id] = true;
     g.park = { key: pk, ch, done };
   }
-  scene.setGates(sp.id, mode === 'free' ? 0 : 999);
+  scene.setGates(sp.id, mode === 'free' ? 0 : 999); startDuel(sp);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
   $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   $('dgoals').classList.toggle('hide', !g.daily && !g.park);
@@ -775,11 +815,11 @@ function startSpot(sp, mode) {
   $('touch').classList.toggle('hide', !isTouch);
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
-  setHash(stop ? 'stop-' + stop.stop : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
-  if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
+  setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
+  if (mode === 'duel') toast('Your set: land any trick', 'good', 2600); else if (mode !== 'story') toast(mode === 'daily' ? `${SESSION_SECONDS} seconds. Go.` : sp.gates.length ? 'Run the line: hit the beacons' : 'Session on', 'good');
 }
 
-function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (river.again()) return; if (level) startSpot(level.spot, g.mode); }
+function restart() { if (story && story.on) return story.restart(); if (liner.run) return liner.again(); if (river.again()) return; if (duel && !duel.over) return putAt(level.spot.start); if (level) startSpot(level.spot, g.mode); }
 
 function saveBest() {
   if (!level || !level.spot || g.mode === 'daily' || g.mode === 'story' || !combo) return;
@@ -831,7 +871,7 @@ function endDaily() {
   store.set('stats', stats);
   const st = streak(stats.daily, today);
   const dp = dailyAt();
-  $('rNext').textContent = 'The Circuit'; $('rNext').classList.remove('hide'); $('rNext').dataset.stop = circuitNow().next || 1; $('rShare').classList.remove('hide'); $('rCopy').classList.remove('hide');
+  delete $('rNext').dataset.rival; $('rNext').textContent = 'The Circuit'; $('rNext').classList.remove('hide'); $('rNext').dataset.stop = circuitNow().next || 1; $('rShare').classList.remove('hide'); $('rCopy').classList.remove('hide');
   $('rTitle').textContent = `Daily #${daily.number} · ${dp.name}`;
   $('rScore').textContent = fmt(combo.score);
   $('rBody').innerHTML = `${goalsHTML(daily.goals, d.done)}
@@ -846,7 +886,7 @@ function endStop(d) {
   $('rTitle').textContent = `Stop ${n} · ${d.stop.spotName}`; $('rScore').textContent = fmt(combo.score);
   $('rBody').innerHTML = `<div class="cbig">${starRow(has)}</div>${goalsHTML(d.ch.goals, d.done)}<p style="color:var(--dim);margin:0 0 10px">${resultText({ had: d.had, has, next })}${best > combo.score ? ` Your best here stays ${fmt(best)}.` : ''}</p>`;
   $('rShare').classList.add('hide'); $('rCopy').classList.add('hide');
-  const b = $('rNext'); b.classList.toggle('hide', !next); b.textContent = 'Next stop'; b.dataset.stop = next;
+  const b = $('rNext'); delete b.dataset.rival; b.classList.toggle('hide', !next); b.textContent = 'Next stop'; b.dataset.stop = next;
   if (has === 3 && d.had < 3) cg.happytime();
   open('result'); portalBreak();
 }
@@ -854,7 +894,7 @@ function endStop(d) {
 // ---------------- street spots (pocketspots.js): find them, make them yours ----------------
 let tour = null;
 function tourAt() {
-  const list = level.world.pockets; if (!list || g.mode === 'daily') { tour = null; return; }
+  const list = level.world.pockets; if (!list || g.mode === 'daily' || g.mode === 'duel') { tour = null; return; }
   if (!tour || tour.list !== list || tour.prog !== prog) tour = new PocketTour(list, prog);
   const c = tour.at(s.pos.x, s.pos.z); if (!c) return;
   const p = c.here;
@@ -917,7 +957,7 @@ function handle(evs) {
       case 'edge': sound.edge(); toast(msg('edge', CTL)); break;
       case 'bail': {
         flight.stop();
-        crew.note('slam', ev.speed); crew.skate('miss', '', { tried: ev.tried });
+        crew.note('slam', ev.speed); skated('miss', '', { tried: ev.tried });
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail();
         toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
@@ -928,6 +968,8 @@ function handle(evs) {
   }
 }
 
+// a game of S.K.A.T.E.: against a rival, or the party's
+const skated = (kind, name, o) => (duel ? duel.skate(kind, name, o) : crew.skate(kind, name, o));
 let landT = 0;
 function landTag(kind) {
   const el = $('landTag');
@@ -938,7 +980,7 @@ function landTag(kind) {
 function addTrick(t, opts) {
   if (!t) return;
   const added = combo.add(t, opts); if (added) sheet.push(g.time, { name: t.name, points: added.points });
-  if (!(opts && opts.ground)) { crew.skate('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
+  if (!(opts && opts.ground)) { skated('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
   learned(prog.learn(t.name));
   runGoal({ kind: 'trick', name: t.name, spin: t.spin });
@@ -1331,7 +1373,7 @@ function spotLink() {
 maker = new Maker({
   $, fmt, store, scene: () => scene, toast, level: () => (g.view === 'play' ? level : null), s: () => s, me: () => (crew.session ? crew.session.me.id : 'me'), session: () => (crew.session && crew.session.joined ? crew.session : null),
   tale: () => (story && story.on ? story.pieces() : ''),
-  hidden: () => !!((story && story.on) || g.mode === 'daily' || (tut && !tut.done)), road: carLanes, changed: () => { blocksV = null; if (g.view === 'play') renderGoals(false); },
+  hidden: () => !!((story && story.on) || g.mode === 'daily' || g.mode === 'duel' || (tut && !tut.done)), road: carLanes, changed: () => { blocksV = null; if (g.view === 'play') renderGoals(false); },
   beat: (v, was) => { const w = was.v && !was.won && v > was.v; if (w) prog.add('spotBeaten'); toast(w ? `You beat ${was.name || 'it'}: ${fmt(v)}` : `Best line here: ${fmt(v)}`, 'good', 2400); if (w) sound.goal(); },
   made: () => { prog.add('built'); saveProgress(); sound.clack(); if (tour && tour.here) owned(tour.built()); const L = g.line; if (g.mode === 'free' && level.spot.gates.length && !L.done && !L.off) { L.off = true; scene.setGates(level.spot.id, 999); } },
   share: (b) => { const url = spotLink(); b.dataset.label = 'Share'; copy(url, b, { title: 'Kickline', text: `Skate the spot I built at ${level.spot.name || 'this place'}${maker.bestV ? `. ${fmt(maker.bestV)} in one line to beat` : ''}`, url }); },
@@ -1340,7 +1382,7 @@ maker = new Maker({
 liner = new Lineup({
   $, fmt, esc, store, toast, park: () => (g.view === 'play' ? parkKeyNow() : null), world: () => level.world, s: () => s, grav: () => s.grav || 1, session: () => (crew.session && crew.session.joined ? crew.session : null),
   me: () => { const m = crew.me(); return { name: m.name, color: m.color, look: m.look || '' }; }, card: (won) => { renderTut(won); },
-  can: () => (g.view !== 'play' || !s || !level ? 'Skate somewhere first' : story && story.on ? 'Not during the story' : g.mode !== 'free' ? 'Not during the daily session' : tut && !tut.done ? 'Finish the tutorial first' : maker.on ? 'Skate your spot first' : ''),
+  can: () => (g.view !== 'play' || !s || !level ? 'Skate somewhere first' : story && story.on ? 'Not during the story' : g.mode !== 'free' ? (g.mode === 'duel' ? 'Not during a game of S.K.A.T.E.' : 'Not during the daily session') : tut && !tut.done ? 'Finish the tutorial first' : maker.on ? 'Skate your spot first' : ''),
   pieces: () => maker.text(), up: (t) => !!maker.yard && standing(t, maker.yard.up),
   place: (at) => { toolSheet(false); if (tow) letGo(); if (watch.on) endWatch(); stopReplay(); firstTip = false; putAt(at); },
   won: (l) => { sound.goal(); if (!l.mine) { prog.add('lineBeaten'); saveProgress(); } },
@@ -1350,7 +1392,7 @@ let blocksV = null;
 const pieceBlocks = () => blocksV || (blocksV = maker.yard ? maker.yard.blocks() : []);
 function openBuild() {
   if (g.view !== 'play' || !s || !level || g.replay || anyModal() || maker.on) return;
-  if (story && story.on) return toast('Not during the story'); if (g.mode === 'daily') return toast('Not during the daily session'); if (tut && !tut.done) return toast('Finish the tutorial first');
+  if (story && story.on) return toast('Not during the story'); if (g.mode === 'daily') return toast('Not during the daily session'); if (g.mode === 'duel') return toast('Not during a game of S.K.A.T.E.'); if (tut && !tut.done) return toast('Finish the tutorial first');
   if (!s.grounded || s.grind || s.bail > 0 || tow) return toast('Stop first, then build');
   toolSheet(false); if (watch.on) endWatch(); banked(combo.tick(0, true)); s.vel.x = s.vel.y = s.vel.z = 0; edges.clear(); dirOrder.length = 0; sound.grind(false); sound.scrape(false);
   $('mkTip').textContent = msg('buildTip', CTL); maker.open(chase.yaw ?? s.yaw);
@@ -1427,7 +1469,7 @@ function wade() {
   }
   sound.splash(); scene.splash(s.pos); chase.kick(4, true); sound.grind(false); g.live = null; combo.hold = false;
   if (navigator.vibrate) try { navigator.vibrate(40); } catch { /* not allowed */ }
-  crew.skate('miss');
+  skated('miss');
   const lost = combo.bail(), walking = !!s.walk;
   const at = dry && dry.world === w ? { x: dry.x, z: dry.z, yaw: dry.yaw + Math.PI } : g.check && w.water(g.check.x, g.check.z) < 0 ? g.check : level.spot.start;
   placeSkater(w, s, { ...at, speed: 0 }); if (walking) startWalk(w, s); chase.reset();
@@ -1541,7 +1583,7 @@ $('mHelp').onclick = () => open('help'); $('mSet').onclick = () => { open('setti
 const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
 $('rCopy').textContent = RLABEL;
 $('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
-$('rAgain').onclick = () => { closeAll(); startSpot(level.spot, 'daily'); };
+$('rAgain').onclick = () => { closeAll(); startSpot(level.spot, g.mode === 'duel' ? 'duel' : 'daily'); };
 $('rMap').onclick = () => { closeAll(); showGlobe(); };
 
 // ---------------- modals ----------------
@@ -1568,7 +1610,7 @@ function pickGraphics(mix, quality) {
 const gfx = new GraphicsPanel($('gfx'), {
   mix: () => mixNow(settings), custom: () => !!settings.mix, set: (m) => pickGraphics(cleanMix(m), m.base),
   // (a story in progress is not begun again for this: the next place you open shows it)
-  waits: () => !!scene.builtWith && !sameWorld(scene.builtWith, mixNow(settings)), canApply: () => !!opened && !(story && story.on) && !(maker && maker.on) && g.mode !== 'daily',
+  waits: () => !!scene.builtWith && !sameWorld(scene.builtWith, mixNow(settings)), canApply: () => !!opened && !(story && story.on) && !(maker && maker.on) && g.mode !== 'daily' && g.mode !== 'duel',
   apply: () => { closeAll(); reopen(); }, fps: () => (g.view === 'play' ? rate.fps : 0),
 });
 scene.onSwap = (on) => $('sMaking').classList.toggle('hide', !on);
@@ -1847,6 +1889,13 @@ function updateHUD() {
 function updatePlayCamera(dt, s, inp = null) {
   const cam = scene.camera;
   if (maker.on) { maker.frame(dt, push2(), cam); scene.setHeading && scene.setHeading(maker.view.yaw); scene.skater.root.visible = true; scene.followShadow({ x: maker.at.x, y: s.pos.y, z: maker.at.z }); return; }
+  // a rival's go (duel.js): the same camera on them
+  if (duel && duelCam.on) {
+    const at = duel.pose(), c = duelCam.cam.update(dt, riderOf(at), level.world, { mode: 0, fov: settings.fov, touch: isTouch });
+    cam.position.set(c.pos.x, c.pos.y, c.pos.z); if (Math.abs(cam.fov - c.fov) > 0.01) { cam.fov = c.fov; cam.updateProjectionMatrix(); }
+    cam.lookAt(c.look.x, c.look.y, c.look.z); scene.setHeading && scene.setHeading(c.heading); scene.skater.root.visible = true; scene.followShadow(at.pos);
+    return;
+  }
   // watching a friend (spectate.js): the same chase camera, on their ghost; riding takes it back
   if (watch.on) {
     const r = watch.update(dt, crew.liveGhosts(level.world), level.world, inp, { fov: settings.fov, touch: isTouch });
@@ -2012,6 +2061,7 @@ function fromHash(e) {
   if (!h) return;
   if (h === 'daily') return playDaily();
   if (/^stop-\d{1,2}$/.test(h)) return playStop(+h.slice(5));
+  if (/^vs-[a-z]+$/.test(h)) return playRival(RIVALS.findIndex((r) => r.id === h.slice(3)) + 1 || 1);
   const sk = parseSkaterHash('#' + h);
   if (sk) { crew.ready.then(() => openProfile(sk)); return; }
   const pc = parsePartyHash(h);
@@ -2141,7 +2191,7 @@ function frame(now) {
       s.grav = settings.moon || (crew.party && crew.party.opts.moon) ? MOON : 1;   // moon gravity fun mode
       s.pace = tagOn() && crew.party.round.tag.it === crew.party.me.id ? TAG.pace : 1;
       // story: a conversation, a countdown or a card holds you still; the city goes on around you
-      const held = maker.on || liner.hold || (!!story && story.frozen), inp = held ? emptyInput() : readInput(dt);
+      const held = maker.on || liner.hold || (!!story && story.frozen), inp = held ? emptyInput() : duelInput(readInput(dt));
       if (held) { edges.clear(); inp.push = inp.brake = false; }
       const jx = s.pos.x, jz = s.pos.z;
       // fixed 120 Hz physics; the screen draws a blend of the last two steps (smooth at 60/144/165 Hz)
@@ -2158,7 +2208,7 @@ function frame(now) {
       const bp = held ? s : blendPose(prevPose, s, stepClock.alpha);
       // a snap in the physics (onto a rail, out of a lip trick) is drawn as a quick slide, not a jump
       view = Object.assign(Object.create(s), { pos: poseSm.apply(bp.pos, s.vel, dt), yaw: bp.yaw });
-      const snap = snapRide(view, g.time); replays.push(snap); if (!held) liner.ride(snap, combo.tricks.length);            // the last few seconds, for an instant replay (Z) and a line to skate behind
+      const snap = snapRide(view, g.time); replays.push(snap); if (!held) liner.ride(snap, combo.tricks.length); if (duel) duel.ride(snap);            // the last few seconds, for an instant replay (Z) and a line to skate behind
       maker.ride(g.time, s, combo.tricks.length > 0); hillTick(); banked(combo.tick(dt, s.grounded && !s.grind && s.bail <= 0 && !bombing()));
       if (!maker.on) updateLine(dt); tourAt();
       g.sessionT += dt;
@@ -2177,7 +2227,7 @@ function frame(now) {
       fiveTick(dt, view);
       if (!(story && story.on && story.camera(dt))) updatePlayCamera(dt, view, inp);
       if (birds) scene.drawBirds(birds);
-      updateHUD();
+      updateHUD(); if (duel) { duelBar(); if (duel.over && !duel.shown && duel.t - duel.since > 2.2) endDuel(); }
       if (tut && tut.tick(s)) tutDone();
       if (firstTip && g.time - g.tipT > TIP_SECS) tipOff();
       if (!s.walk && s.grounded && s.bail <= 0) prog.roll(Math.hypot(s.vel.x, s.vel.z) * dt);
@@ -2194,7 +2244,7 @@ function frame(now) {
     scene.updateSkater(view, skDt); shine(still ? 0 : dt, view);
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
-    crew.extra = liner.tick(still ? 0 : dt, tState.push || tState.ollie || has('KeyW', 'ArrowUp', 'Space'));
+    crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || has('KeyW', 'ArrowUp', 'Space'));
     if (!crew.session && (crew.extra || liner.drawn)) scene.updateGhosts(crew.extra ? [crew.extra] : [], still ? 0 : dt, level.world); liner.drawn = !!crew.extra;
     if (crew.session && crew.session.friends && !liner.can()) crew.session.shareLine(liner.mine());
     crew.tick(still ? Object.assign(Object.create(s), { vel: { x: 0, y: 0, z: 0 }, pushPhase: 0 }) : s, dt, level.world);
@@ -2238,4 +2288,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

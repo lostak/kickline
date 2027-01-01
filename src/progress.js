@@ -2,6 +2,7 @@
 // Pure (no DOM, no storage) so it can be tested; main.js feeds it game events and saves it.
 import { spinDegrees, inBook } from './tricks.js';
 import { standing, stopAt } from './circuit.js';
+import { RIVALS, standing as rivalStanding } from './rivals.js';
 
 // ---------- levels ----------
 export const MAX_LEVEL = 40;
@@ -69,6 +70,9 @@ export const ACHIEVEMENTS = [
   A('circuit-1', 'On the List', 'Earn a star on the Circuit.', 'circuit', 1, 150),
   A('circuit-39', 'Tour Skater', 'Earn 39 stars on the Circuit.', 'circuit', 39, 900, 'shoes-podium'),
   A('circuit-117', 'Clean Sweep', 'Earn every star on the Circuit.', 'circuit', 117, 3000, 'deck-podium'),
+  A('rivals-1', 'First Letters', 'Beat a rival at S.K.A.T.E.', 'rivals', 1, 150),
+  A('rivals-5', 'Word Gets Round', 'Beat five rivals at S.K.A.T.E.', 'rivals', 5, 700, 'hat-letter'),
+  A('rivals-10', 'Unspelled', 'Beat every rival, The Mayor included.', 'rivals', 10, 2500, 'deck-letters'),
   A('clean-5', 'Full Set', 'Earn all three stars at 5 parks.', 'fullParks', 5, 900, 'wheels-star'),
   A('pockets-3', 'Locals Only', 'Find 3 of Kickline City\'s street spots.', 'pockets', 3, 200),
   A('pockets-8', 'Knows Every Ledge', 'Find 8 of Kickline City\'s street spots.', 'pockets', 8, 600, 'shoes-curb'),
@@ -148,6 +152,8 @@ export const GEAR = [
   G('pants-ink', 'pants', 'Ink', '#2a2140', { ach: 'book-45' }),
   G('deck-book', 'deck', 'By the Book', '#7a1f2b', { ach: 'book-69' }, { pattern: 'checker', glow: 0.2 }),
   G('deck-podium', 'deck', 'Podium', '#ffcc33', { ach: 'circuit-117' }, { pattern: 'stars', glow: 0.35 }),
+  G('deck-letters', 'deck', 'Five Letters', '#12131a', { ach: 'rivals-10' }, { pattern: 'flame', glow: 0.5 }),
+  G('hat-letter', 'hat', 'Letterman', '#7a1f2b', { ach: 'rivals-5' }),
   G('shoes-podium', 'shoes', 'Podium', '#c8ff2e', { ach: 'circuit-39' }),
   G('shoes-spring', 'shoes', 'Springs', '#ff8a3d', { ach: 'overs-100' }),
   G('shoes-taped', 'shoes', 'Taped Up', '#9aa0a8', { ach: 'bail-50' }),
@@ -169,7 +175,7 @@ const BESTS = ['bestSpin', 'bestCombo', 'bestHeight', 'bestStairs', 'keptAlive',
 
 export function freshProgress() {
   const s = {}; for (const k of COUNTERS) s[k] = 0; for (const k of BESTS) s[k] = 0;
-  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
+  return { v: 1, xp: 0, stats: s, parks: [], done: [], stars: {}, circuit: {}, rivals: {}, look: { ...DEFAULT_LOOK }, top: [], presets: [], follows: [], pockets: {}, book: {}, updated: 0 };
 }
 
 // Two copies of progress (this device and the account) merge without losing anything:
@@ -183,6 +189,7 @@ export function mergeProgress(a, b) {
   out.done = [...new Set([...(a.done || []), ...(b.done || [])])];
   for (const src of [a.stars || {}, b.stars || {}]) for (const [k, ids] of Object.entries(src)) out.stars[k] = [...new Set([...(out.stars[k] || []), ...ids])];
   for (const src of [a.circuit || {}, b.circuit || {}]) for (const [n, ids] of Object.entries(src)) { const c = stopAt(+n); if (c && Array.isArray(ids)) out.circuit[n] = c.goals.map((x) => x.id).filter((id) => ids.includes(id) || (out.circuit[n] || []).includes(id)); }
+  for (const r of RIVALS) { const v = Math.max(...[a, b].map((d) => { const n = (d.rivals || {})[r.id]; return Number.isInteger(n) ? Math.min(3, n) : 0; })); if (v > 0) out.rivals[r.id] = v; }
   for (const src of [a.pockets || {}, b.pockets || {}]) for (const [k, v] of Object.entries(src)) out.pockets[k] = Math.max(out.pockets[k] || 0, v === 2 ? 2 : 1);
   for (const src of [a.book || {}, b.book || {}]) for (const k of Object.keys(src)) out.book[k] = 1;
   const newer = (a.updated || 0) >= (b.updated || 0) ? a : b;
@@ -258,6 +265,7 @@ export class Progress {
     if (k === 'parks') return this.d.parks.length;
     if (k === 'stars') return Object.values(this.d.stars).reduce((n, ids) => n + ids.length, 0);
     if (k === 'circuit') return standing(this.d.circuit).stars;
+    if (k === 'rivals') return rivalStanding(this.d.rivals).beaten;
     if (k === 'fullParks') return Object.values(this.d.stars).filter((ids) => ids.length >= 3).length;
     if (k === 'book') return Object.keys(this.d.book).length;
     if (k === 'pockets') return Object.keys(this.d.pockets).length;
@@ -290,6 +298,8 @@ export class Progress {
     const have = this.d.circuit[stop] || (this.d.circuit[stop] = []); if (have.includes(goalId)) return false;
     have.push(goalId); this.addXp(have.length === 3 ? 190 : 60); return true;
   }
+  // a game of S.K.A.T.E. won against a rival (rivals.js), with so many stars: the stars you gained
+  beat(id, stars) { const was = this.d.rivals[id] || 0; if (stars <= was) return 0; this.d.rivals[id] = stars; this.addXp((was ? 0 : 200) + (stars - was) * 60); return stars - was; }
   has(achId) { return this.d.done.includes(achId); }
   unlocked(g) {
     if (!g) return false;
