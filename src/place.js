@@ -21,7 +21,7 @@ import { GRADE, levelStreets } from './streetgrade.js';
 import { buildStreets, openStairs, realHalfWidth, roadHalfWidth, SIDEWALK_W, stairWidth } from './streets.js';
 import { dryAt, lawnsAt, layLawns } from './treelawn.js';
 import { openSpot } from './openspot.js';
-import { buildBridges, bridgeKind } from './bridges.js';
+import { buildBridges, bridgeKind, treeInDeck } from './bridges.js';
 import { railKind, railLines, trackCount, TRACK_GAP } from './rails.js';
 import { speciesOf, treeHeight } from './species.js';
 import { habitOf } from './habits.js';
@@ -305,6 +305,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const atLamp = (x, z) => (byLamp.get(Math.floor(x / 8) * 65536 + Math.floor(z / 8)) || []).some((q) => Math.abs(q.x - x) < 0.7 && Math.abs(q.z - z) < 0.7);
   const onStairs = makeBlocker({ segs: streets.stairs.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.width / 2 + 0.6 }))) });
   trees.splice(0, trees.length, ...settleTrees(trees, streets.roads, (x, z) => bHit(x, z) || atLamp(x, z) || onStairs(x, z), streets.solids.filter((q) => q.kind === 'ramp' || q.kind === 'driveway')));
+  if (bridges.decks.length) { const deck = treeInDeck(bridges.decks, base || undefined); trees.splice(0, trees.length, ...trees.filter((t) => t.fixed || !deck(t.x, t.z, t.h || undefined))); }      // (none comes up through a bridge)
   const cars = parkedCars(streets.roads, js, {
     left: drivesLeft(lat, lon), mix: mixAt(lat, lon), climate,
     max: RAD < RADIUS ? Math.max(90, 150 - Math.round(parked.length * 0.6)) : 400, cuts: streets.cuts,
@@ -598,13 +599,14 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; segs.push({ a, b, pad: Math.max(1.5, r.hw - OVERHANG) }); beside.push({ a, b, pad: r.hw + SIDEWALK_W + 0.4 }); }
     for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 });
     const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
+    const deck = treeInDeck(lvl.bridges && lvl.bridges.decks);
     yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })) });
-    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
+    const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
     const found = yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null });
     yield; const out = inRow(settleTrees(found, lvl.roads || [], solid, (lvl.streets || []).filter((q) => q.kind === 'ramp' || q.kind === 'driveway')), lvl.trees, lvl.roads || []);
     // (none on a garden path, in a bus shelter, before a gate or on somebody's doorstep)
-    yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z)) free.push(out[i]); }
+    yield; const F = lvl.frame, inWay = treeStops({ ...lvl, climate: F ? climateOf(F.lat0, F.lon0) : 'mixed' }), free = []; for (let i = 0; i < out.length; i++) { if (i % 100 === 99) yield; if (!inWay(out[i].x, out[i].z) && !deck(out[i].x, out[i].z, 1e3)) free.push(out[i]); }
     return free;
   } catch (e) { return []; }      // a photo we may not read (no CORS) just means no extra trees
 }

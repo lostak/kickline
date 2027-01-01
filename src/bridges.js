@@ -470,6 +470,17 @@ export function topsOf(decks) {
     return wall > top && foot > top + 1 ? wall : top;
   };
 }
+// Would a tree h m tall with its trunk at (x, z) stand in a deck, or come up through it? (A low one under a high bridge is fine, and one
+// beside it: TRUNK m from its edge.) Read from a photo, h says nothing: what is green up on a deck is no tree under it
+export const TRUNK = 1;
+export function treeInDeck(decks, base = () => 0) {
+  const B = (decks || []).map((d) => { const xs = d.line.map((p) => p.x), zs = d.line.map((p) => p.z), m = d.hw + TRUNK; return { d, m, x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, z0: Math.min(...zs) - m, z1: Math.max(...zs) + m }; });
+  return (x, z, h = 8) => B.some(({ d, m, x0, x1, z0, z1 }) => {
+    if (x < x0 || x > x1 || z < z0 || z > z1) return false;
+    for (let i = 1; i < d.line.length; i++) { const a = d.line[i - 1], b = d.line[i], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < m && base(x, z) + h > d.top[i - 1] + (d.top[i] - d.top[i - 1]) * t - DECK_T[d.kind]) return true; }
+    return false;
+  });
+}
 function empty() { return { decks: [], piers: [], solids: [], ceiling: () => Infinity, tops: null, count: { decks: 0, ramps: 0, piers: 0 } }; }
 
 // Girders under a deck: one every ~3.2 m across (none under a footbridge), offsets from the centreline.

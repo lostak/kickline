@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN, FLIGHT, TRACK_HW, CURB, PARA_W } from '../src/bridges.js';
+import { buildBridges, bridgeKind, bridgeHalfWidth, bridgeDeckGeometry, girderOffsets, GIRDER_D, CLEAR, CLEAR_MIN, GRADE, ABUT, EMB_GRADE, DECK_T, PARAPET, SPAN, FLIGHT, TRACK_HW, CURB, PARA_W, treeInDeck, TRUNK } from '../src/bridges.js';
 import { SIDEWALK_W } from '../src/streets.js';
 import { Scene3D } from '../src/render.js';
 import { assembleLevel } from '../src/place.js';
@@ -442,4 +442,13 @@ test('a footbridge has a railing on a low curb, as high as its wall was, on both
   const s = B.decks.find((q) => q.id === 2), r = bridgeDeckGeometry(s, () => 0, true).rail.pos; for (let i = 0; i < r.length; i += 3) { const y = s.at(Math.max(0, Math.min(s.len, -20 - r[i]))).top; assert.ok(r[i + 1] > y && r[i + 1] < y + PARAPET.foot + 0.05, `${r[i + 1]} over ${y}`); }
   const road = B.decks.find((q) => q.id === 7), a = bridgeDeckGeometry(road, () => 0, true), b = bridgeDeckGeometry(road, () => 0); assert.equal(a.rail.pos.length, 0); assert.deepEqual(a.shell.pos, b.shell.pos);
   assert.equal(s.of, d.of);
+});
+
+test('no tree grows up through a bridge: not a tall one under it, nor one the photo seems to show on its deck; a bush under a high one and a tree beside it may stay', () => {
+  const B = buildBridges({ around: [way(1, { highway: 'primary', bridge: 'yes' }, [[-150, 0], [150, 0]])], local, roads: [street([[0, -150], [0, 150]])], radius: 260 }), d = B.decks.find((q) => !q.ramp), hit = treeInDeck(B.decks), top = d.at(150).top, under = top - DECK_T.road;
+  assert.ok(hit(20, 0) && hit(20, d.hw + 0.5) && hit(20, 0, under + 0.1)); assert.ok(!hit(20, 0, under - 0.1) && !hit(20, d.hw + TRUNK + 0.1) && !hit(20, -40)); assert.ok(hit(152, 0, 4), 'nor out of the slope up to it');
+  assert.ok(!treeInDeck(B.decks, () => -5)(20, 0, under + 4), 'in a hollow there is more room'); assert.equal(treeInDeck(undefined)(0, 0), false);
+});
+test('round the featured parks no tree stands in a deck', () => {
+  let n = 0, trees = 0; for (const f of ['millstreet', 'denver', 'burnside', 'fdr', 'stvanice', 'madridrio']) { const d = unpackPlace(JSON.parse(readFileSync(new URL(`../data/places/${f}.json`, import.meta.url)))), lv = assembleLevel({ id: null, name: f, lat: d.lat, lon: d.lon, ring: d.park ? ringOf(d.park) : [], parkTags: {}, around: d.around, terrain: null, lidar: null, radius: 400 }), hit = treeInDeck(lv.bridges.decks); n += lv.bridges.decks.length; for (const t of lv.trees) { trees++; assert.ok(t.fixed || !hit(t.x, t.z, t.h), `${f} ${t.x},${t.z}`); } } assert.ok(n > 50 && trees > 300, `${n} ${trees}`);
 });
