@@ -57,11 +57,13 @@ export function paintOf(T) {
 const quad = (x, z, len, wid, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return [[-len / 2, -wid / 2], [len / 2, -wid / 2], [len / 2, wid / 2], [-len / 2, wid / 2]].map(([u, v]) => ({ x: x + u * c - v * s, z: z + u * s + v * c })); };
 export const RISE = 0.155, TREAD = 0.42;
 
+// a top you ride on, not only along: poured like the ground round it (render.js)
+const wide = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2 > 5;
 /** What parkgen.js gives for a park: features, rails, solids (the blocks to draw), placed (what stands where). */
 export function buildTraced(T) {
   const features = [], rails = [], solids = [], placed = [], { turn = 0, put = (x, z) => ({ x, z }) } = T, move = (p) => put(p.x, p.z), way = (deg) => deg * rad + turn;
   const note = (kind, pts) => { const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z); placed.push({ kind, src: 'traced', x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 }); };
-  const prism = (pts, h, kind, edges) => { features.push(polyFeature(pts, h, kind)); solids.push({ pts, h, kind }); for (const i of edges) { const a = pts[i], b = pts[(i + 1) % pts.length]; rails.push({ kind: 'ledge', pts: [[a.x, h, a.z], [b.x, h, b.z]] }); } };
+  const prism = (pts, h, kind, edges) => { features.push(polyFeature(pts, h, kind)); solids.push({ pts, h, kind, ...(wide(pts) && { floor: true }) }); for (const i of edges) { const a = pts[i], b = pts[(i + 1) % pts.length]; rails.push({ kind: 'ledge', pts: [[a.x, h, a.z], [b.x, h, b.z]] }); } };
   const sides = (g, n) => (g === 'all' ? Array.from({ length: n }, (_, i) => i) : g === undefined || g === '' ? [] : nums(g));
   const make = {
     pool(q) {
