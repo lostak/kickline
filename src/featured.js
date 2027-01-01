@@ -84,3 +84,7 @@ export function snapFeatured(list, parks, maxKm = 1.5) {
   }
   return list;
 }
+/** The park of the list whose pin is nearest to the middle of a frame (a pin may be a good way off its park: Madureira's by 900 m), or null */
+export function pinnedNear(frame, far = 1300) {
+  let best = null, d0 = far; for (const f of FEATURED) { const q = frame.toLocal(f.lat, f.lon), d = Math.hypot(q.x, q.z); if (d < d0) { d0 = d; best = f; } } return best;
+}

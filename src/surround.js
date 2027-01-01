@@ -123,10 +123,17 @@ function inside(x, z, poly) {
   }
   return c;
 }
+export function sandsFromTiles(tiles, frame, R) {
+  const out = []; for (const t of tiles || []) { const L = t.layers && t.layers.landcover; if (L) for (const f of L.features) if (f.type === 3 && f.props.class === 'sand') for (const r of f.rings) if (r.length > 3) {
+    const pts = r.map(([x, y]) => frame.toLocal(pxToLat((t.y + y / L.extent) * 256, t.z), pxToLon((t.x + x / L.extent) * 256, t.z))), xs = pts.map((p) => p.x), zs = pts.map((p) => p.z), q = { pts, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; if (q.x0 < R && q.x1 > -R && q.z0 < R && q.z1 > -R) out.push(q);
+  } }
+  return out;
+}
 export function treesFromTiles(tiles, frame, { R, skip = () => false, max = 3000 }) {
   const out = [];
   let seed = 1;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const sand = sandsFromTiles(tiles, frame, R), onSand = (x, z) => sand.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && inside(x, z, q.pts));      // (a park may take in its beach, and no oak stands on that)
   for (const t of tiles) for (const [name, L] of Object.entries(t.layers || {})) {
     if (!['landcover', 'landuse', 'park'].includes(name)) continue;
     const E = L.extent;
@@ -146,7 +153,7 @@ export function treesFromTiles(tiles, frame, { R, skip = () => false, max = 3000
       seed = (Math.abs(Math.round(x0 * 13 + z0 * 7)) % 2147483646) + 1;
       for (let i = 0; i < n; i++) {
         const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0);
-        if (Math.hypot(x, z) > R || skip(x, z) || !inside(x, z, poly)) continue;
+        if (Math.hypot(x, z) > R || skip(x, z) || !inside(x, z, poly) || onSand(x, z)) continue;
         out.push({ x, z, k: 0.7 + rnd() * 0.8 });
       }
     }

@@ -63,6 +63,8 @@ echo "$LAST" | grep -qE '"frames":[1-9]' || { echo "FAIL: no frames drawn"; ok=0
 [ "$SPOT" != story ] || echo "$LAST" | grep -q '"story":"new-wheels"' || { echo "FAIL: the story did not reach its first mission"; ok=0; }
 # the desert town: its buttes and mountains (clipmaps, src/clipmap.js) are up and being drawn on the phone's own GL
 [ "$SPOT" != dryfork ] || echo "$LAST" | grep -qE '"land":[1-9]' || { echo "FAIL: no land to the horizon"; ok=0; }
+# a real park with no signal: its map, houses, sea and painted ground out of the app's own files (src/packs.js)
+[ "$SPOT" != venice ] || echo "$LAST" | grep -qE '"real":\{"id":"venice","houses":[1-9][0-9]{2,},"painted":true,"sea":true\}' || { echo "FAIL: the real park is not whole"; ok=0; }
 grep -q "renderer gone" "$L" && { echo "FAIL: renderer crashed"; ok=0; }
 # the HUD sits just below the notch: not under it, and not a whole notch lower (insets counted twice)
 echo "$LAST" | python3 -c '

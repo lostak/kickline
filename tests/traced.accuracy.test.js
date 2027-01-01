@@ -116,3 +116,7 @@ test('paint lies where the photo has it: whole pools, every other tile of a chec
   }
   assert.equal(n, PLACES.filter((T) => T.paint).length); assert.ok(n >= 6); assert.equal(level('venice').spot.paint, undefined, 'bare concrete stays bare');
 });
+test('a deck you ride on is poured like the ground round it, a ledge is not', () => {
+  const S = PLACES.flatMap((T) => buildTraced(T).solids), area = (P) => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p.x * q.z - q.x * p.z; }, 0)) / 2;
+  assert.ok(S.filter((q) => q.floor).length > 20 && S.filter((q) => !q.floor).length > 60); for (const q of S) assert.equal(!!q.floor, area(q.pts) > 5);
+});
