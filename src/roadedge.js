@@ -10,11 +10,18 @@ export const isBare = (v) => v < EDGED, curbAt = (d) => Math.max(NONE, d);
 /** Tells whether (x, z), at the edge of road ri, lies on another road: there is no edge there. roads: [{ pts, hw }] */
 export function onOthers(roads) {
   const all = roads.flatMap((r, ri) => r.pts.slice(1).map((b, i) => { const a = r.pts[i], h = r.hw - 0.2; return { ri, a, b, h, x0: Math.min(a.x, b.x) - h, x1: Math.max(a.x, b.x) + h, z0: Math.min(a.z, b.z) - h, z1: Math.max(a.z, b.z) + h }; }));
-  return (ri, x, z) => all.some((q) => {
-    if (q.ri === ri || x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) return false;
-    const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, t = Math.max(0, Math.min(1, ((x - q.a.x) * dx + (z - q.a.z) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(x - q.a.x - dx * t, z - q.a.z - dz * t) < q.h;
-  });
+  // (asked for every metre of every edge: only the lengths of road that touch its square of the map are looked at)
+  const C = 24, at = new Map(), key = (i, j) => i * 65536 + j;
+  for (const q of all) for (let i = Math.floor(q.x0 / C); i <= Math.floor(q.x1 / C); i++) for (let j = Math.floor(q.z0 / C); j <= Math.floor(q.z1 / C); j++) { const k = key(i, j), c = at.get(k); if (c) c.push(q); else at.set(k, [q]); }
+  return (ri, x, z) => {
+    const c = at.get(key(Math.floor(x / C), Math.floor(z / C))); if (!c) return false;
+    for (const q of c) {
+      if (q.ri === ri || x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) continue;
+      const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, t = Math.max(0, Math.min(1, ((x - q.a.x) * dx + (z - q.a.z) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - q.a.x - dx * t, z - q.a.z - dz * t) < q.h) return true;
+    }
+    return false;
+  };
 }
 /** how far in (m) the asphalt is gone where the noise says n (0..1) */
 export const brokenAt = (n) => EDGE_OF.BROKEN * Math.max(0, (n - 0.3) / 0.7);

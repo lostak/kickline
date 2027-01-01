@@ -44,5 +44,5 @@ test('near and far roofs are one shader, and every corner knows its roof', () =>
   const a = roofingOn(new THREE.MeshStandardMaterial()), b = roofingOn(new THREE.MeshStandardMaterial()); assert.equal(a.customProgramCacheKey(), b.customProgramCacheKey());
   const src = fs.readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
   assert.equal((src.match(/roofingOn\(new THREE/g) || []).length, 2); assert.equal((src.match(/slope\.tris, uvOf, [^;]*layOf\(ring\)[^;]*\);/g) || []).length, 2);
-  assert.match(src, /'aLay', new THREE\.Float32BufferAttribute\(roofs\.lay, 3\)/);
+  assert.match(src, /'aLay', new THREE\.BufferAttribute\(packed\(roofs\.lay, Float32Array\), 3\)/);
 });

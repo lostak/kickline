@@ -271,9 +271,9 @@ try {
     assert.ok(res.roads >= 8, `${mode}: streets are in (${res.roads})`);
     assert.ok(res.seen.imagery > 0 && res.seen.terrain > 0, `${mode}: photo and terrain were fetched`);
     assert.equal(res.seen.imagery, 46, `${mode}: every photo tile downloaded once (warmed tiles come from the cache)`);
-    // shaders compiled behind the loading screen: the first frame adds only shadow-depth (and post) ones
+    // shaders compiled behind the loading screen: the first frame adds only shadow-depth (and post) ones. (one more of those in the months with bare trees: theirs is cut out twig by twig)
     assert.ok(res.prepared && res.prepared.ok, `${mode}: shaders prepared before the first frame (${JSON.stringify(res.prepared)})`);
-    assert.ok(res.progs.length - res.prepared.programs <= 8, `${mode}: first frame compiled ${res.progs.length - res.prepared.programs} more programs`);
+    assert.ok(res.progs.length - res.prepared.programs <= 9, `${mode}: first frame compiled ${res.progs.length - res.prepared.programs} more programs`);
     assert.ok(res.treesLater > res.treesAtStart, `${mode}: photo-read trees arrive after the first frame (${res.treesAtStart} -> ${res.treesLater})`);
     // one bake for the park's sky; a second only if the real sky moved on while loading (slow CI)
     assert.equal(res.startupBakes, 0, `${mode}: no sky lighting bake while the game starts up`);

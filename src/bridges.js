@@ -500,9 +500,9 @@ export function bridgeDeckGeometry(d, ground, open = false) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
     const flip = cx * face[0] + cy * face[1] + cz * face[2] < 0;
-    const tri = flip ? [a, c, b, a, dd, c] : [a, b, c, a, c, dd];
-    for (const v of tri) out.pos.push(...v);
-    if (out.nrm) { const l = Math.hypot(...face) || 1; for (let k = 0; k < 6; k++) out.nrm.push(face[0] / l, face[1] / l, face[2] / l); }
+    const P = out.pos, N = out.nrm, p = flip ? c : b, q = flip ? b : c, r = flip ? dd : c, s = flip ? c : dd;
+    P.push(a[0], a[1], a[2], p[0], p[1], p[2], q[0], q[1], q[2]); P.push(a[0], a[1], a[2], r[0], r[1], r[2], s[0], s[1], s[2]);
+    if (N) { const l = Math.hypot(face[0], face[1], face[2]) || 1, x = face[0] / l, y = face[1] / l, z = face[2] / l; N.push(x, y, z, x, y, z, x, y, z); N.push(x, y, z, x, y, z, x, y, z); }
   };
   // a length of railing from a to b (points on the deck, each with its own height), facing `f`
   const railing = (a, b, f) => {

@@ -76,7 +76,7 @@ import { Soup } from './soup.js';
 import { veranda } from './verandas.js';
 import { terraceOf, terrace, laceShape, shelves } from './downunder.js';
 import { eaveOf, roomRound } from './eaves.js';
-import { ROW, FLAG, CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, newWalls, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
+import { ROW, FLAG, CUT, MAT, WINDOW_BARS, buildingLook, hippedRoof, glassTower, aloft, cutBelow, facadeRhythm, facadeMaterial, warmFacade, glassShare, tintFor, styleOf, rowOf, wallMat, wallColor, planWalls, unsunk, floorOf, pushPlan, pushGable, wallGeometry, wallRing, neighbours, streetSide, pick, FACADE_LITE, WINDOW_GLOW, FACADE_FAR_PX, FACADE_AVG_BRIGHT, FACADE_AVG_ON } from './facade.js';
 import { LIVERY, busShape } from './bus.js';
 import { drivesLeft, TOW } from './drive.js';
 import { footing } from './dressing.js';
@@ -140,6 +140,7 @@ import { paintOne } from './muralart.js';
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
+import { cells, more, packed, corners, bigWalls, bigTrim, bigRoofs } from './bag.js';
 import { bridgeDeckGeometry, wheelHeight, DECK_T, RAIL_COLORS } from './bridges.js';
 import { railGeometry, crossingTest, bedPixels, deckRails } from './rails.js';
 import { dressMeshes } from './dressview.js';
@@ -1717,7 +1718,7 @@ export class Scene3D {
     if (!geo.buildings.length && !(geo.open && geo.open.length) && !(geo.sites && geo.sites.length)) return;
     WINDOW_BARS.value = builtIn(geo.climate).bars || 0;
     this.fronts = [];
-    const w = this.world, W = newWalls(), T = newTrim(), roofs = newRoofs(), flats = newRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
+    const w = this.world, W = bigWalls(8192), T = bigTrim(16384), roofs = bigRoofs(), flats = bigRoofs(), hung = { ac: [], escapes: [], balconies: [], runs: [], irons: [], toldos: [], laces: [] }, gear = [], tanks = [], murals = [], late = [], O = newTrim(), signs = { blades: newBlades(), signArms: newBlades() }; this.signs = []; this.solid = this.solid || [];      // (solid: what hides the town behind it, unseen.js)
     const photo = geo.imagery, uvOf = photo ? photo.uv : (x, z) => [x / 4, z / 4];
     const against = neighbours(geo.buildings.filter((b) => !b.far)), street = streetSide(geo.roads), gap = roomRound(geo.buildings);
     const plans = new Map((geo.nameplates ? geo.nameplates.boards : []).filter((q) => q.house).concat(geo.sconces || []).map((q) => [q.house, null]));      // (of the houses with the street's name on them)
@@ -1911,7 +1912,7 @@ export class Scene3D {
 
     // eight pie slices, so the camera only draws the part of the city it is looking at
     const SECT = 8, slice = (x, z) => Math.min(SECT - 1, Math.floor(((Math.atan2(z, x) + Math.PI) / (2 * Math.PI)) * SECT));
-    const parts = [...Array(SECT)].map(() => ({ walls: newWalls(), roofs: newRoofs() }));
+    const parts = [...Array(SECT)].map(() => ({ walls: bigWalls(), roofs: bigRoofs() }));
     const uvOf = S.imagery ? S.imagery.uv : (x, z) => [x / 20, z / 20], tanks = [];
     for (const b of S.buildings) {
       const ring = wallRing(b.pts); if (ring.length < 3) continue;
@@ -4149,11 +4150,12 @@ function wallMesh(W, mat) {
   return new THREE.Mesh(wallGeometry(W), mat);
 }
 function trimGeometry(T) {
-  const g = new THREE.BufferGeometry(), b = (a, n) => { const o = new n(a.length / 3 * 4), k = n === Int8Array ? 127 : 255; for (let i = 0, j = 0; i < a.length; i += 3, j += 4) for (let c = 0; c < 3; c++) o[j + c] = Math.round(Math.max(-1, Math.min(1, a[i + c])) * k); return o; };
-  g.setAttribute('position', new THREE.Float32BufferAttribute(T.pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(b(T.nor, Int8Array), 4, true));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(T.col, 3));
-  g.setIndex(T.idx);
+  const g = new THREE.BufferGeometry(), N = cells(T.nor), n = T.pos.length / 3, nor = new Int8Array(n * 4);
+  for (let i = 0, j = 0; j < nor.length; i += 3, j += 4) for (let c = 0; c < 3; c++) nor[j + c] = Math.round(Math.max(-1, Math.min(1, N[i + c])) * 127);
+  g.setAttribute('position', new THREE.BufferAttribute(packed(T.pos, Float32Array), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+  g.setAttribute('color', new THREE.BufferAttribute(packed(T.col, Float32Array), 3));
+  g.setIndex(new THREE.BufferAttribute(corners(T.idx, n), 1));
   return g;
 }
 // the same, where a color over 2 is a lamp's: that much less, and after dark it shines (dressview.js LIT)
@@ -4171,11 +4173,11 @@ export function pushSlab(T, ring, y, c = [0.36, 0.35, 0.33], down = false) {    
   for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p.x, p.z)), [])) { const [a, b, d] = [ring[i], ring[j], ring[k]], up = (b.z - a.z) * (d.x - a.x) - (b.x - a.x) * (d.z - a.z) >= 0 !== down; T.idx.push(o + i, o + (up ? j : k), o + (up ? k : j)); }
 }
 const ROOF_COLS = [[0.10, 0.10, 0.105], [0.22, 0.21, 0.19], [0.42, 0.41, 0.38], [0.16, 0.155, 0.15], [0.30, 0.27, 0.23], [0.52, 0.52, 0.50], [0.20, 0.10, 0.08]];
-const newRoofs = () => ({ pos: [], uv: [], col: [], lay: [] });
 function pushRoofTris(roofs, tris, uvOf, col, lay) {
   for (const [a, b, c] of tris) {
     const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) >= 0;       // sloped and flat faces point up
-    for (const p of up ? [a, b, c] : [a, c, b]) { roofs.pos.push(p.x, p.y, p.z); const u = uvOf(p.x, p.z); roofs.uv.push(u[0], u[1]); roofs.col.push(col[0], col[1], col[2]); roofs.lay.push(...lay); }
+    let o = more(roofs.pos, 9), t = more(roofs.uv, 6); more(roofs.col, 9); more(roofs.lay, 9); const P = cells(roofs.pos), U = cells(roofs.uv), C = cells(roofs.col), L = cells(roofs.lay);
+    for (let i = 0; i < 3; i++, o += 3) { const p = i ? ((i === 1) === up ? b : c) : a, u = uvOf(p.x, p.z); P[o] = p.x; P[o + 1] = p.y; P[o + 2] = p.z; U[t++] = u[0]; U[t++] = u[1]; for (let j = 0; j < 3; j++) { C[o + j] = col[j]; L[o + j] = lay[j]; } }
   }
 }
 function pushFlat(roofs, ring, y, uvOf, col) {
@@ -4184,10 +4186,10 @@ function pushFlat(roofs, ring, y, uvOf, col) {
 }
 function roofGeometry(roofs) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(roofs.pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(roofs.uv, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(roofs.col, 3));
-  g.setAttribute('aLay', new THREE.Float32BufferAttribute(roofs.lay, 3));
+  g.setAttribute('position', new THREE.BufferAttribute(packed(roofs.pos, Float32Array), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(packed(roofs.uv, Float32Array), 2));
+  g.setAttribute('color', new THREE.BufferAttribute(packed(roofs.col, Float32Array), 3));
+  g.setAttribute('aLay', new THREE.BufferAttribute(packed(roofs.lay, Float32Array), 3));
   g.computeVertexNormals();
   return g;
 }

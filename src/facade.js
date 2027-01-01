@@ -12,6 +12,7 @@ import { CITY_SIGNS } from './citynames.js';
 import { CLIMATE_PALETTES, builtIn } from './region.js';
 import { glassOdds, MASONRY } from './skyline.js';
 import { spare } from './spare.js';
+import { cells, more, packed, corners } from './bag.js';
 
 // wall colours by what the building is (OSM building=*); a building:colour tag always wins
 const FACADE_PALETTE = ['#d9d3c6', '#c9b9a4', '#b9a18b', '#aaa9a4', '#e3dccf', '#a2826c', '#c3c8cd', '#cfc7b8', '#b5b0a6', '#9da6ad'];
@@ -524,15 +525,18 @@ export function pushPlan(W, quads, look, id) {
   const r = c8(look.col.r), g = c8(look.col.g), b = c8(look.col.b), i8 = (v) => Math.max(0, Math.min(255, Math.round(v)));
   const cut = look.cut && (look.mat === MAT.stone || look.mat === MAT.stucco) ? look.cut * CUT.bit : 0;
   for (const q of quads) {
-    const o = W.pos.length / 3;
-    W.pos.push(q.a.x, q.y0, q.a.z, q.c.x, q.y0, q.c.z, q.c.x, q.y1, q.c.z, q.a.x, q.y1, q.a.z);
-    W.uv.push(q.u0, q.v0, q.u1, q.v0, q.u1, q.v1, q.u0, q.v1);
-    for (let k = 0; k < 4; k++) {
-      W.nor.push(Math.round(q.nx * 127), 0, Math.round(q.nz * 127), 0);
-      W.a.push(q.row, look.mat, q.flags + cut, q.door); W.b.push(i8(q.bay * 32), i8(q.floor * 32), q.bays, q.floors); W.c.push(r, g, b, seed);
+    let p = more(W.pos, 12), t = more(W.uv, 8), n = more(W.nor, 16), k = n, i = more(W.idx, 6); more(W.a, 16); more(W.b, 16); more(W.c, 16);
+    const P = cells(W.pos), U = cells(W.uv), N = cells(W.nor), A = cells(W.a), B = cells(W.b), C = cells(W.c), I = cells(W.idx), o = p / 3;
+    for (let j = 0; j < 4; j++) {
+      const far = j === 1 || j === 2, e = far ? q.c : q.a; P[p++] = e.x; P[p++] = j > 1 ? q.y1 : q.y0; P[p++] = e.z; U[t++] = far ? q.u1 : q.u0; U[t++] = j > 1 ? q.v1 : q.v0;
+    }
+    const nx = Math.round(q.nx * 127), nz = Math.round(q.nz * 127), bay = i8(q.bay * 32), floor = i8(q.floor * 32), flags = q.flags + cut;
+    for (let j = 0; j < 4; j++, k += 4) {
+      N[k] = nx; N[k + 1] = 0; N[k + 2] = nz; N[k + 3] = 0; A[k] = q.row; A[k + 1] = look.mat; A[k + 2] = flags; A[k + 3] = q.door;
+      B[k] = bay; B[k + 1] = floor; B[k + 2] = q.bays; B[k + 3] = q.floors; C[k] = r; C[k + 1] = g; C[k + 2] = b; C[k + 3] = seed;
     }
     // seen from outside, front faces
-    W.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    I[i] = o; I[i + 1] = o + 1; I[i + 2] = o + 2; I[i + 3] = o; I[i + 4] = o + 2; I[i + 5] = o + 3;
   }
 }
 // the triangle of wall under a gabled roof
@@ -540,19 +544,16 @@ export function pushGable(W, g, look, id) {
   const l = Math.hypot(g.c.x - g.a.x, g.c.z - g.a.z) || 1, rh = facadeRhythm(id);
   pushPlan(W, [{ a: g.a, c: g.c, y0: g.y0, y1: g.y0, u0: 0, u1: l / rh.bay, v0: 0, v1: 0, nx: -(g.c.z - g.a.z) / l, nz: (g.c.x - g.a.x) / l, row: look.row, bay: rh.bay, floor: rh.floor, bays: 1, floors: 0, flags: FLAG.blank, door: 255 }], look.cut === CUT.quoins ? { ...look, cut: 0 } : look, id);
   const n = W.pos.length, m = W.uv.length;                                 // top corners meet at the ridge
-  for (const k of [n - 6, n - 3]) { W.pos[k] = g.apex.x; W.pos[k + 1] = g.apex.y; W.pos[k + 2] = g.apex.z; }
-  for (const k of [m - 4, m - 2]) { W.uv[k] = l / rh.bay / 2; W.uv[k + 1] = (g.apex.y - g.y0) / rh.floor; }
+  const P = cells(W.pos), U = cells(W.uv);
+  for (const k of [n - 6, n - 3]) { P[k] = g.apex.x; P[k + 1] = g.apex.y; P[k + 2] = g.apex.z; }
+  for (const k of [m - 4, m - 2]) { U[k] = l / rh.bay / 2; U[k + 1] = (g.apex.y - g.y0) / rh.floor; }
   W.idx.length -= 3;
 }
 export function wallGeometry(W) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(W.pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(W.uv, 2));
-  g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(W.nor), 4, true));
-  g.setAttribute('aFa', new THREE.BufferAttribute(new Uint8Array(W.a), 4));
-  g.setAttribute('aFb', new THREE.BufferAttribute(new Uint8Array(W.b), 4));
-  g.setAttribute('aFc', new THREE.BufferAttribute(new Uint8Array(W.c), 4, true));
-  g.setIndex(W.idx);
+  const g = new THREE.BufferGeometry(), put = (name, q, Kind, n, norm = false) => g.setAttribute(name, new THREE.BufferAttribute(packed(q, Kind), n, norm));
+  put('position', W.pos, Float32Array, 3); put('uv', W.uv, Float32Array, 2); put('normal', W.nor, Int8Array, 4, true);
+  put('aFa', W.a, Uint8Array, 4); put('aFb', W.b, Uint8Array, 4); put('aFc', W.c, Uint8Array, 4, true);
+  g.setIndex(new THREE.BufferAttribute(corners(W.idx, W.pos.length / 3), 1));
   return g;
 }
 
