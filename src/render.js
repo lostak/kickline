@@ -315,6 +315,14 @@ export function lieUnder(at, x, z, e = 0.35) {
   const h = at(x, z), way = (a, b) => (Math.abs(a + b - 2 * h) > 0.12 || Math.abs(a - b) > 4 * e ? 0 : (b - a) / (2 * e)); return [way(at(x - e, z), at(x + e, z)), way(at(x, z - e), at(x, z + e))];
 }
 
+/** The skirt past the edge of the map, joined to what lies there, or you look under it at the sky. g: a ring of two rows lying flat (RingGeometry), lifted in place.
+    sea(x, z): how high the water is there, or null; ground(x, z): the land; flat: how high the far land lies; under: the hills have come, so only its water is wanted, and the rest goes under them */
+export function joinSkirt(g, { sea, ground, flat, under = false }) {
+  const p = g.attributes.position, n = p.count / 2, wet = Array.from({ length: n }, (_, i) => sea(p.getX(i), p.getZ(i))), seen = wet.filter((l) => l != null), low = seen.length ? Math.min(...seen) : flat;
+  for (let i = 0; i < n; i++) { const l = wet[i], [a, b] = l != null ? [l - 0.03, l - 0.03] : under ? [low - 0.5, low - 0.5] : [ground(p.getX(i), p.getZ(i)) - 0.1, flat]; p.setY(i, a); p.setY(i + n, b); }
+  p.needsUpdate = true; g.computeBoundingSphere(); return g;
+}
+
 // 1 while real shadow maps are off (Low): the baked sun shadows stand in for them
 const BAKED_SUN = { value: new THREE.Vector3(1, 1, 1) }, UP_LIGHT = [0, 0, 0], SUN_LIGHT = [0, 0, 0], SHADED = [1, 1, 1];      // what a painted shadow leaves of each color (skyprobe.js paintedShade); 1: there are real ones
 const aoUniforms = (ao) => ao.u || (ao.u = { uKAO: { value: ao.tex }, uKAOr: { value: new THREE.Vector3(ao.half, 1 / (ao.half * 2), 1) } });
@@ -721,11 +729,11 @@ function groundDetail(mat, pave, relief = true, own = null, turned = 0) {      /
           vec3 c = c0;
           if (gray < 1.0) {
             float big = kN(p * 0.19 + 7.0), mid = kN(p * 0.83 + 3.0);
-            float bare = smoothstep(0.62, 0.86, 0.62 * big + 0.38 * mid) + smoothstep(0.94, 0.8, vWn.y), pale = smoothstep(0.1, 0.24, light);
+            float bare = smoothstep(0.7, 0.93, 0.62 * big + 0.38 * mid) + smoothstep(0.94, 0.8, vWn.y), pale = smoothstep(0.1, 0.24, light);
             vec4 share = vec4(green * (1.0 - 0.8 * min(bare, 1.0)), 0.0, 0.0, 0.0); float earth = 1.0 - share.x, stones = smoothstep(0.5, 0.75, 0.6 * mid + 0.4 * (1.0 - big));
             share.yzw = earth * vec3((1.0 - pale) * (1.0 - 0.6 * stones), 0.75 * stones, pale * (1.0 - 0.7 * stones));
             // (bare spots in a lawn are the color of earth, as light as the lawn is)
-            c = mix(c0, light * vec3(1.42, 0.92, 0.55), 0.7 * green * min(bare, 1.0)) * kSplat(share, p, 1.0);
+            c = mix(c0, light * vec3(1.26, 0.98, 0.56), 0.6 * green * min(bare, 1.0)) * kSplat(share, p, 1.0);
             c = mix(c, c * vec3(1.08, 1.0, 0.72), green * smoothstep(0.45, 0.2, big) * 0.6);
           }
           if (gray > 0.0) { c = mix(c, c0 * (0.9 + 0.18 * kGrit(p, 60.0, kWide(p))) * (0.94 + 0.12 * kN(p * 2.3)) * kYard(p, c0, light, kWide(p)), gray); kRelief *= 1.0 - gray; }
@@ -1678,15 +1686,20 @@ export class Scene3D {
     const drop = (o) => { if (!o) return; this.L.remove(o); o.traverse((p) => p.geometry.dispose()); o.material.dispose(); };
     drop(this.skyline); this.skyline = null;
     if ((S.imagery || this.land) && this.farRing) {
-      const y = this.farRing.position.y; drop(this.farRing);
+      const y = this.farRing.position.y; drop(this.farRing); const made = !!this.world.far;
       const far = new THREE.Mesh(new THREE.RingGeometry(S.R * 0.995, 2500, 96, 1).rotateX(-Math.PI / 2), withWater(new THREE.MeshStandardMaterial({ color: 0x7d8a6a, roughness: 1 })));
-      far.position.y = y; this.L.add(far); this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
+      far.position.y = made ? y : 0; this.L.add(far); this.farRing = far; far.renderOrder = GROUND_ORDER + 1;
     }
-    this.lieOfLand(S);
+    this.lieOfLand(S); if (S.imagery || this.land) this.joinFar(S);
     this.buildSurround(S);
     if (S.paths && S.paths.length) { this.layPaving(S.paths); this.buildPaths(S.paths, this.paveKind); this.parkTrees(S.paths); }
     lampAll(this.L);
     this.applySettings(this.settings, true);
+  }
+
+  joinFar(S, under = false) {
+    if (!this.farRing || this.world.far) return; const W = S.water;
+    joinSkirt(this.farRing.geometry, { sea: (x, z) => (W && W.depth(x, z) > -2 ? W.level(x, z) : null), ground: (x, z) => this.farGround(x, z), flat: this.rimLevel(), under });
   }
 
   // The real land round a real place (hills.js), as high as the ground at the rim
@@ -1699,7 +1712,7 @@ export class Scene3D {
     const L = this.L, land = !this.world.far && landOf([S.land, ...grids]); if (!land || !this.realPlace) return 0;
     const work = horizon(land, { r0: S.R * 0.985, quality: tier(this.settings, 'hills'), lat: this.realPlace.lat, month, low: this.landHue(S), water: !!S.water });
     let r; for (;;) { const end = performance.now() + 5; do r = work.next(); while (!r.done && performance.now() < end); if (r.done) break; await new Promise((ok) => setTimeout(ok, 12)); if (this.L !== L) return 0; }
-    if (!r.value) return 0; const up = (this.landOff || 0) - 0.8; this.hillAt = (x, z) => land.at(x, z) + up; const n = await this.raiseHills(r.value, up); if (n && this.farRing && !S.water) this.farRing.visible = false; return n;
+    if (!r.value) return 0; const up = (this.landOff || 0) - 0.8; this.hillAt = (x, z) => land.at(x, z) + up; const n = await this.raiseHills(r.value, up); if (n && this.farRing) { if (S.water) this.joinFar(S, true); else this.farRing.visible = false; } return n;
   }
   /** The towers you know the city by, farther off than the map's own houses (landmarks.js). frame: the place's own (geo.js); grids: as for addHills, if they came; tall: the other tall ones, { from, blocks } */
   async addLandmarks(S, frame, grids = [], tall = null) {

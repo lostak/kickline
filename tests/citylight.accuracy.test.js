@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { heightGrid, aoFromGrid, sunShadow, bakeWorldLight, aoAt, lightRows, shineRows } from '../src/ao.js';
 import { createWorld } from '../src/world.js';
-import { isWoodAt, blobSize, lieUnder, WOOD_KINDS, Scene3D } from '../src/render.js';
+import { isWoodAt, blobSize, lieUnder, joinSkirt, WOOD_KINDS, Scene3D } from '../src/render.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const wall = (x, z) => (z >= 0 && z < 1 && x > -10 && x < 10 ? 4 : 0);
@@ -136,4 +136,17 @@ test('the city lights up in half a minute even at a frame a second, and at full 
       let n = 0, longest = 0; for (; S._ao.u.uKAOr.value.z < 1 && n < 9999; n++) { const t = clock; S.lightCity(); if (n) longest = Math.max(longest, clock - t); clock = t + Math.max(frame, clock - t); } assert.ok(n < most, `${n} frames of ${frame} ms`); assert.ok(longest <= Math.max(8.5, frame * 0.12 + 1), `${longest} ms in a frame of ${frame}`);
     }
   } finally { performance.now = real; }
+});
+
+test('the land and the sea past the edge of the map begin where the map ends, not higher or lower', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), make = () => new THREE.RingGeometry(1293, 2500, 96, 1).rotateX(-Math.PI / 2);
+  // sea at -9 to the south, land that goes up and down to the north, far land at 7.5 (Bondi)
+  const sea = (x, z) => (z > 0 ? -9 : null), ground = (x, z) => 20 + x / 100, o = { sea, ground, flat: 7.5 }, g = joinSkirt(make(), o), p = g.attributes.position, n = p.count / 2; assert.equal(n, 97);
+  for (let i = 0; i < n; i++) {
+    const x = p.getX(i), z = p.getZ(i); assert.ok(Math.abs(Math.hypot(x, z) - 1293) < 1e-2, 'the near row'); assert.ok(Math.abs(Math.hypot(p.getX(i + n), p.getZ(i + n)) - 2500) < 1e-2, 'the far row');
+    if (z > 0) for (const k of [i, i + n]) assert.ok(Math.abs(p.getY(k) + 9) < 0.05, 'the sea goes on as high as it is'); else { const d = ground(x, z) - p.getY(i); assert.ok(d >= 0 && d < 0.2, 'the land begins under its own edge'); assert.ok(Math.abs(p.getY(i + n) - 7.5) < 1e-6); }
+  }
+  // with the hills there only the water is wanted: everything else lies under them
+  const q = joinSkirt(make(), { ...o, under: true }).attributes.position; for (let i = 0; i < n * 2; i++) assert.ok(q.getY(i) <= -9 && q.getY(i) > -10);
+  const r = joinSkirt(make(), { sea: () => null, ground, flat: 7.5 }).attributes.position; for (let i = 0; i < n; i++) assert.ok(r.getY(i) > 6.9, 'no sea, no hole');
 });
