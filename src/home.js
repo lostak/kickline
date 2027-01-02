@@ -12,7 +12,7 @@ export const TABS = [
 export const ROOMS = {
   play: ['homeTop', 'recapCard', 'highOffer', 'hero', 'stMenu', 'dailyCard', 'builtList', 'skaterCard', 'homeTools', 'saver', 'appUpd', 'homeFoot'],
   parks: ['homeChips', 'specialList'],
-  challenges: ['circuitCard', 'tourCard', 'rivalCard', 'openCard', 'overCard', 'gapCard'],
+  challenges: ['circuitCard', 'tourCard', 'rivalCard', 'openCard', 'coverCard', 'overCard', 'gapCard'],
 };
 export const GROUPS = [['real', 'Real parks'], ['skate', 'Skateparks'], ['fun', 'Fun maps']];
 export const CHIPS = [['all', 'All'], ...GROUPS, ['new', 'New to you']];

@@ -3,7 +3,7 @@
 // the building (b.mural), so whoever plans its walls (facade.js planWalls: the renderer, the street dressing, the front
 // yards) leaves the same wall without windows. The paintings are muralart.js. Pure (tests/murals.accuracy.test.js).
 import { buildingLook, neighbours, streetSide, wallRing, pick } from './facade.js';
-import { ART, COLS, ROWS_OF, MW, MH } from './muralart.js';
+import { ART, COLS, ROWS_OF, MW, MH } from './murallist.js';
 
 export const MURAL = { long: [7.5, 27], high: [5.4, 26], shape: [0.8, 2.7], gap: 38, clear: 5, seen: 34, foot: 0.3, head: 0.95, out: 0.03, give: 1.16, apart: 170 };
 const inside = (x, z, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c; } return c; };

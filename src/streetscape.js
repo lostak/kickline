@@ -279,7 +279,13 @@ export function tidyEnds(line, clear) {
  * the park or another road. ok(x, z) says whether a spot is free. Returns [{ x, z, ax, az, h }], (ax, az)
  * pointing from the pole to the road, h the pole height.
  */
-export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } = {}) {
+/** Whether a tree of the list stands within r of a place: a lamp put up there would stand in its crown */
+export function treeBy(trees, r = 2.2) {
+  const grid = new Map(), at = (x, z) => Math.floor(x / 8) * 65536 + Math.floor(z / 8); for (const t of trees) { const k = at(t.x, t.z); if (grid.has(k)) grid.get(k).push(t); else grid.set(k, [t]); }
+  return (x, z) => { const ks = new Set([at(x - r, z - r), at(x + r, z - r), at(x - r, z + r), at(x + r, z + r)]); for (const k of ks) for (const t of grid.get(k) || []) if (Math.hypot(t.x - x, t.z - z) < r) return true; return false; };
+}
+
+export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H, tree = () => false } = {}) {
   const lamps = [], CELL = 12, grid = new Map();
   const near = (r) => Math.min(...r.pts.map((p) => Math.hypot(p.x, p.z)));
   const order = roads.map((r, i) => i).sort((a, b) => near(roads[a]) - near(roads[b]));
@@ -303,12 +309,11 @@ export function streetLamps(roads, js, { ok = () => true, max = 600, hash = H } 
       const start = (side > 0 && major ? spacing / 2 : 0) + 6 + (hash((r.id || ri) + 7) % 10);
       for (let s = start; s < total - 3; s += spacing) {
         if (lamps.length >= max) return lamps;
-        const p = pointAlong(r, s);
-        const nx = -p.dz * side, nz = p.dx * side;           // side > 0: right of the way's direction
-        const x = p.x + nx * off, z = p.z + nz * off;
-        if (inJunction(x, z) || tooClose(x, z) || !ok(x, z)) continue;
-        const h = major ? 8 : 6.5;
-        const l = { x, z, ax: -nx, az: -nz, h, r: ri, s, major };      // (r, s: whose lamp it is and how far along; powerlines.js)
+        const spot = (s) => { const p = pointAlong(r, s), nx = -p.dz * side, nz = p.dx * side, x = p.x + nx * off, z = p.z + nz * off; return inJunction(x, z) || tooClose(x, z) || !ok(x, z) ? null : { x, z, nx, nz, s }; };      // side > 0: right of the way's direction
+        let q = spot(s); if (!q) continue;
+        if (tree(q.x, q.z)) for (const d of [2.5, -2.5, 5, -5]) { const o = s + d > 3 && s + d < total - 3 && spot(s + d); if (o && !tree(o.x, o.z)) { q = o; break; } }      // (a few steps on, out of a tree's crown)
+        const { x, z, nx, nz } = q, h = major ? 8 : 6.5;
+        const l = { x, z, ax: -nx, az: -nz, h, r: ri, s: q.s, major };      // (r, s: whose lamp it is and how far along; powerlines.js)
         lamps.push(l);
         const k = Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
         if (!grid.has(k)) grid.set(k, []);
@@ -550,7 +555,7 @@ export function parkFloods(poly, { ok = () => true, lit = null, gap = 30, max = 
   };
   for (let i = 0; i < count; i++) {
     // the even spot first, then a little along the edge either way if something stands there
-    for (const d of [0, 4, -4, 8, -8]) {
+    for (const d of [0, 2, -2, 4, -4, 6, -6, 8, -8]) {
       const l = at((i + 0.5) * (per / count) + d);
       if (!l || pointInPoly(l.x, l.z, poly) || !ok(l.x, l.z) || out.some((q) => Math.hypot(q.x - l.x, q.z - l.z) < 9)) continue;
       out.push(l); break;

@@ -10,7 +10,7 @@ import { lotsOf, lanesOf, baysOf, carsIn, cornersOf } from './carparks.js';
 import { builtOf } from './built.js';
 import { onSquare, squaresFromTiles } from './squares.js';
 import { fetchSurroundTiles, warmTiles, surroundFrom, roadsFromTiles, greensFromTiles, beachesFromTiles } from './surround.js';
-import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, hashStr, centroid } from './geo.js';
+import { makeFrame, minAreaRect, inscribedRect, polyArea, pointInPoly, poured, hashStr, centroid } from './geo.js';
 import { World, polyFeature, surfaceFeature, featureHeight, ledgeRails } from './world.js';
 import { buildPark, classifyTags, equipmentFromTags } from './parkgen.js';
 import { HEIGHTS } from './hills.js';
@@ -51,13 +51,13 @@ import { searchTrees, pixelReader, makeBlocker } from './canopy.js';
 import { drivesLeft } from './drive.js';
 import { crossingsOf, gatesOf, keepsLeft, trainsAt, waitsOf } from './trainlines.js';
 import { findStart, goodStart } from './startspot.js';
-import { roomRound, tracedAt } from './traced.js';
+import { groundOf, roomRound, toneOf, tracedAt } from './traced.js';
 import { styleAt } from './plaza.js';
 import { mixAt } from './carkinds.js';
 import { nearWay } from './townways.js';
 import { settleTrees, CURB_OFF } from './treeroom.js';
 import { besideCuts } from './curbroom.js';
-import { junctions, streetLamps, parkedCars, standing, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
+import { junctions, streetLamps, treeBy, parkedCars, standing, carHere, carFootprint, trafficControl, cornerFurniture, parkFloods } from './streetscape.js';
 
 const BEACH_R = 260;      // m: sand as far as this (beach.js)
 export const RADIUS = 400;          // metres of the real world around the park that you can roam
@@ -184,7 +184,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const bx = [Infinity, -Infinity, Infinity, -Infinity];
   for (const p of poly) { bx[0] = Math.min(bx[0], p.x); bx[1] = Math.max(bx[1], p.x); bx[2] = Math.min(bx[2], p.z); bx[3] = Math.max(bx[3], p.z); }
   const clear = (x, z, r) => x < bx[0] - r || x > bx[1] + r || z < bx[2] - r || z > bx[3] + r;
-  const inPark = (x, z) => !clear(x, z, 0.01) && pointInPoly(x, z, poly);
+  const flat = poly, inPark = (x, z) => !clear(x, z, 0.01) && pointInPoly(x, z, flat);
   const edges = new Float64Array(poly.length * 5);
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[j], b = poly[i], abx = b.x - a.x, abz = b.z - a.z; edges.set([a.x, a.z, abx, abz, abx * abx + abz * abz || 1], i * 5); }
   const edgeDist = (x, z) => {
@@ -241,6 +241,8 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   }
   const equipment = equipmentFromTags(parkTags);
   if (traced) surf = null;
+  // from here on the park is its concrete: the lawns the map has inside its line are ground like any other, level as it is
+  const { poly: own, beds, trees: grown } = traced && footprintReal && !moved ? groundOf(traced, poly) : { poly, beds: [], trees: [] }, onFloor = poured(own, beds); poly = own;
   const park = buildPark({ traced, seed, rect, mapped, equipment, blocked, lidarRelief, style: styleAt(lat, lon) });
 
   // buildings become solid walls, trees are scenery
@@ -268,7 +270,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
       put({ pts, h, ...(h0 && { h0 }), ...(t['addr:housenumber'] && { no: t['addr:housenumber'] }), ...(!shed && isPier(t, area, h) && { pier: true }), id: el.id, kind: shed ? 'garage' : hallAlone(t, pts, area, h, climate) ? 'industrial' : buildingKind(t), colour: t['building:colour'] || null, roof: t['roof:shape'] || null, ...builtOf(el), ...(t['roof:material'] && { cover: t['roof:material'] }), ...(t['roof:colour'] && { roofColor: t['roof:colour'] }) });
     } else if (t.natural === 'tree' && Number.isFinite(el.lat)) {
       const p = frame.toLocal(el.lat, el.lon);
-      if (!inPark(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t), ...(treeCrown(t) && { r: treeCrown(t) }), ...(treeGirth(t) && { girth: treeGirth(t) }) });
+      if (!onFloor(p.x, p.z) && Math.abs(p.x) < RAD && Math.abs(p.z) < RAD) trees.push({ ...p, sp: speciesOf(t), h: treeHeight(t), habit: habitOf(t), ...(treeCrown(t) && { r: treeCrown(t) }), ...(treeGirth(t) && { girth: treeGirth(t) }) });
     }
   }
 
@@ -284,6 +286,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
 
   // the neighbourhood: curbs, ledges, benches and stair rails from the real streets
   const indoors = overAny(extra.filter((f) => f.type === 'poly'));
+  for (const t of grown) if (!trees.some((q) => Math.hypot(q.x - t.x, q.z - t.z) < 2.5)) trees.push({ ...t, fixed: true });
   if (park.plaza) for (const t of park.plaza.trees) trees.push({ x: t.x, z: t.z, h: 6, fixed: true });      // (in its planters)
   const streets = buildStreets({ around, frame, base: base || (() => 0), inPark, radius: RAD, indoors, ways, region: ways.length ? null : regionOf(lat, lon), back: ways.length ? null : backHere(lat, lon), service: ways.length ? null : (roads, local) => lanesOf(around, local, roads, { R: RAD - 6, stop: (x, z) => inPark(x, z) || indoors(x, z) }) });
   extra.push(...streets.features); const verge = !ways.length && lawnsAt(lat, lon) ? dryAt(lat, lon) : null;
@@ -320,15 +323,15 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   const js = junctions(streets.roads);
   const roadHit0 = makeBlocker({ polys: [poly, ...buildings.concat(sites, open).map((b) => b.pts)], segs: streets.roads.flatMap((r) => r.pts.slice(1).map((b, i) => ({ a: r.pts[i], b, pad: r.hw + 0.3 }))) });
   const roadHit = (x, z) => roadHit0(x, z) || onTrack(x, z) || underBridge(x, z) || laneHit(x, z) || bayHit(x, z) || courtHit(x, z);
-  const lamps = streetLamps(streets.roads, js, {
+  const byTree = treeBy(trees), lamps = streetLamps(streets.roads, js, {
     max: RAD < RADIUS ? 250 : 600,
-    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)),
+    ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z) && !ways.some((w) => nearWay(w, x, z, w.hw + 0.5)), tree: byTree,
   });
   const post = (x, z, h) => extra.push(polyFeature([{ x: x - 0.14, z: z - 0.14 }, { x: x + 0.14, z: z - 0.14 }, { x: x + 0.14, z: z + 0.14 }, { x: x - 0.14, z: z + 0.14 }], h, 'pole'));
   const aside = besideCuts(streets.solids), stands = (list) => { for (let i = 0; i < list.length; i++) list[i] = aside(list[i], (x, z) => Math.hypot(x, z) < RAD - 4 && !inPark(x, z) && !roadHit(x, z)); };      // (not in a curb ramp or a drive)
   stands(lamps); for (const l of lamps) post(l.x, l.z, l.h);
   // floodlights round the park, so it can be skated at night
-  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && Math.hypot(x - park.start.x, z - park.start.z) > 9 && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
+  const floods = parkFloods(poly, { lit: parkTags && parkTags.lit, ok: (x, z) => Math.hypot(x, z) < RAD - 4 && !roadHit(x, z) && !byTree(x, z) && Math.hypot(x - park.start.x, z - park.start.z) > 9 && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 4) });
   for (const l of floods) post(l.x, l.z, l.h);
   // traffic signals and stop signs at junctions, cars parked along the curbs (solid: you can hit them)
   const region = regionOf(lat, lon);
@@ -378,7 +381,7 @@ export function assembleLevel({ id, name, lat, lon, ring, parkTags, around, terr
   if (park.plaza) world.plaza = [park.plaza];           // (drawn by spotview.js)
 const lookIn = (inside) => findStart(world, park.start, { bounds: [park.bounds[0] + 4, park.bounds[1] - 4, park.bounds[2] + 4, park.bounds[3] - 4], center: park.center, inside });
   // (a real park's pools leave little deck: up there if there is room at all, else on the floor of one)
-  spot.start = lookIn(park.traced ? (x, z) => inPark(x, z) && world.height(x, z) > -0.1 : inPark); if (park.traced && !goodStart(world, spot.start)) spot.start = lookIn(inPark);
+  spot.start = lookIn(park.traced ? (x, z) => onFloor(x, z) && world.height(x, z) > -0.1 : onFloor); if (park.traced && !goodStart(world, spot.start)) spot.start = lookIn(onFloor);
   if (bridges.decks.length) { world.ceiling = bridges.ceiling; world.tops = bridges.tops; }
   if (open.length) world.ceiling = roofCeiling(open, world.ceiling);
   world.ceiling = raisedCeiling(buildings, base || (() => 0), world.ceiling);
@@ -422,7 +425,7 @@ const lookIn = (inside) => findStart(world, park.start, { bounds: [park.bounds[0
     const near = items.filter((q) => !KIT[q.t].flat), put = list.flatMap((d) => d.stands).filter((q) => !trees.some((t) => Math.hypot(t.x - q.x, t.z - q.z) < 1.2) && !near.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 2)); items.push(...put);
     const S = dressSolids(put, { base, lift: (x, z) => world.height(x, z) - (base ? base(x, z) : 0) }); for (const f of S.features) world.add(f); world.addRails(S.rails); pitches.wire = put.filter((q) => q.t === 'chainlink'); return list;
   };
-  return { world, tracks, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count, ceiling: bridges.ceiling }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
+  return { world, tracks, carparks: { lots, lanes, bays }, pitches, sandlots, onLane: (x, z) => laneHit(x, z) || bayHit(x, z) || courtHit(x, z) || onInfield(x, z), spot, frame, verge, poly, beds, tone: toneOf(traced && traced.stone), buildings, sites, open, trees, roads: streets.roads, bridges: { decks: bridges.decks, piers: bridges.piers, count: bridges.count, ceiling: bridges.ceiling }, rails, trains, junctions: js, lamps, sconces, floods, cars, traffic, nameplates, furniture, dress, stairs: streets.stairs, streets: streets.solids.concat(park.solids || []), streetCount: streets.count, gores: streets.gores, middles: streets.middles, quality, notes: park.notes, lidar: lidarRelief, level, footprintReal };
 }
 
 // Fetch everything for a place and assemble it. Steps report progress text.
@@ -591,7 +594,7 @@ export async function loadPlace({ id, name, lat, lon }, opts = {}) {
   // no photo of it (the app's own parks, packs.js; a build without photos; or none came): the ground as the map has it, and trees where they are likely
   if (!imagery && tilesP && canPaint) {
     let tt; const tiles = await Promise.race([tilesP, new Promise((r) => { tt = setTimeout(() => r(null), SHOP_GRACE); })]); clearTimeout(tt); if (signal && signal.aborted) throw new Error('aborted');
-    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, floor: lvl.poly, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
+    if (hasMap(tiles)) try { const P = await import('./landpaint.js'), climate = climateOf(c.lat, c.lon); imagery = P.paintLand({ tiles, frame: lvl.frame, buildings: lvl.buildings, floor: lvl.poly, beds: lvl.beds, tone: lvl.tone, climate, half: radius + 10, n: Math.min(maxTexture, 4096), canvas: sheetOf }); imagery.trees = P.likelyTrees(tiles, lvl.frame, lvl.roads, radius, climate); } catch (e) { console.error('ground', e.stack || e); }
   }
   const mapped = atCurb(lvl.trees.map((p) => ({ x: p.x, z: p.z, r: crownRadius(p, treeHash(p.x, p.z)), sp: p.sp, h: p.h, habit: p.habit, fixed: p.fixed, ...(p.girth && { girth: p.girth }) })), lvl.roads);
   const sharp = imagery && !imagery.quick;
@@ -639,6 +642,7 @@ const sheetOf = (w, h) => Object.assign(document.createElement('canvas'), { widt
 
 // Trees seen in the satellite photo but missing from OpenStreetMap (most street and park trees).
 // Never inside the park, a building, a road or its sidewalks, on a ramp, or on top of a mapped tree.
+const BED_TREE = 0.9;      // m: how far from the concrete a tree stands in a bed of the park
 const OVERHANG = 2.6, ROW = 4.5;      // m: how far the crown of a street tree hangs out over the street; how near to each other two of them stand at the curb
 // The map's trees on a sidewalk, or so near behind it that their branches hang over it (row, species.js); they stay where they are
 export function atCurb(trees, roads) { const at = streetNear(roads || [], SIDEWALK_W + 2); return trees.map((t) => { const e = at(t.x, t.z); return e ? { ...t, row: true } : t; }); }
@@ -677,9 +681,9 @@ function* treesInPhoto(lvl, imagery, radius, pixels = null) {
     const beside = [];
     for (const r of lvl.roads || []) for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; segs.push({ a, b, pad: Math.max(1.5, r.hw - OVERHANG) }); beside.push({ a, b, pad: r.hw + SIDEWALK_W + 0.4 }); }
     for (const t of lvl.trees) segs.push({ a: t, b: t, pad: 3.5 }); segs.push(...(lvl.tracks || []));
-    const hit = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs });
+    const other = makeBlocker({ polys: lvl.buildings.map((b) => b.pts), segs }), concrete = poured(lvl.poly, lvl.beds, BED_TREE), hit = (x, z) => other(x, z) || concrete(x, z);
     const deck = treeInDeck(lvl.bridges && lvl.bridges.decks);
-    yield; const w = lvl.world, street = makeBlocker({ segs: beside }), solid = makeBlocker({ polys: [lvl.poly, ...lvl.buildings.map((b) => b.pts)], segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })).concat(lvl.tracks || []) });
+    yield; const w = lvl.world, street = makeBlocker({ segs: beside }), built = makeBlocker({ polys: lvl.buildings.map((b) => b.pts), segs: (lvl.lamps || []).map((q) => ({ a: q, b: q, pad: 0.7 })).concat(lvl.tracks || []) }), solid = (x, z) => built(x, z) || concrete(x, z);
     const blocked = (x, z) => Math.hypot(x, z) > radius - 3 || hit(x, z) || (lvl.onLane && lvl.onLane(x, z)) || deck(x, z, 1e3) || (w.water && w.water(x, z) > -0.5) || (Math.abs(w.height(x, z) - w.natural(x, z)) > 0.04 && !street(x, z));
     const max = radius < RADIUS ? 900 : 2500;
     const found = imagery.trees ? imagery.trees.filter((t) => !blocked(t.x, t.z)).slice(0, max) : yield* searchTrees({ pixel: pixelReader(data, W, H, imagery.uv, imagery.mpp > 0.4 ? 1 : 2), R: radius, blocked, max, woods: lvl.greens && lvl.greens.length ? makeBlocker({ polys: lvl.greens, cell: 32 }) : null, paved: onSquare(lvl.squares) });

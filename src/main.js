@@ -108,6 +108,7 @@ import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { PART, Takes } from './takes.js';
+import { frameAt, runUp } from './tape.js';
 import { Coach, needleOf, sayFall, tipFor } from './fall.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
@@ -116,7 +117,7 @@ import { LineQueue, waitingText } from './linequeue.js';
 import { updateView, readUpdate } from './appupdate.js';
 import { isApp, stepDown, urlQuality, keepPrograms, lossLog, appStartQuality, APP_Q, crashStep, gpuName, shyGPU, shyStart } from './appmode.js';
 import { regain } from './regain.js';
-import { cardFrom, profileModel, profileHTML, parseSkaterHash, skaterLink, compareCards, titleFor, wholeName } from './profilepage.js';
+import { cardFrom, parseSkaterHash, skaterLink, titleFor, wholeName } from './skatercard.js';
 import { CARD, CardTurns } from './cardturns.js';
 
 const $ = (id) => document.getElementById(id);
@@ -686,7 +687,7 @@ function renderPanel() {
   const prev = stats.daily[today];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
-  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs());
+  $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs()); soon(() => magazine().then((D) => D.card()).catch(() => { /* no card, then */ }));
   $('dailyCard').innerHTML = `
     <h2>Daily #${daily.number}</h2>
     <div class="meta">${esc(dp.name)}${dp.city ? `, ${esc(dp.city)}` : ''} · ${SESSION_SECONDS} s${st ? ` · ${st}-day streak` : ''}</div>
@@ -817,7 +818,7 @@ async function skatePlace(p, mode) {
     const fid = p.featuredId || (featured(p.id) ? p.id : null);
     const key = fid || lv.osmId || `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
     prog.visit(key);
-    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, squares: lv.squares, carparks: lv.carparks, pitches: lv.pitches, poly: lv.poly, streets: lv.streets, stairs: lv.stairs, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, trains: lv.trains, sconces: lv.sconces, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, nameplates: { ...lv.nameplates, after: lv.signs.length }, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
+    level = { world: lv.world, spot: lv.spot, geo: { treeMix: treeMix(lv.lat, lv.lon), verge: lv.verge, pave: paveOf(lv.lat, lv.lon), plates: platesOf(lv.lat, lv.lon), busPaint: busPaint(lv.lat, lv.lon, regionOf(lv.lat, lv.lon) === 'na'), imagery: lv.imagery, surround: lv.surround, buildings: lv.buildings, sites: lv.sites, open: lv.open, trees: lv.trees, greens: lv.greens, squares: lv.squares, carparks: lv.carparks, pitches: lv.pitches, poly: lv.poly, beds: lv.beds, tone: lv.tone, streets: lv.streets, stairs: lv.stairs, rot: lv.frame.rot, frame: lv.frame, roads: lv.roads, gores: lv.gores, middles: lv.middles, bridges: lv.bridges, rails: lv.rails, junctions: lv.junctions, lamps: lv.lamps, trains: lv.trains, sconces: lv.sconces, floods: lv.floods, cars: lv.cars, traffic: lv.traffic, furniture: lv.furniture, nameplates: { ...lv.nameplates, after: lv.signs.length }, dressing: lv.dressing, region: regionOf(lv.lat, lv.lon), left: drivesLeft(lv.lat, lv.lon), climate: climateOf(lv.lat, lv.lon) }, quality: lv.quality, notes: lv.notes, name: lv.name || p.name, key, lat: lv.lat, lon: lv.lon, city: p.city };
     level.spot.name = p.featured || p.improvised ? p.name : level.name;
     // a baked photo names its own source (USGS NAIP, a national mapping agency...)
     if (fromPack) level.geo.pack = await fromPack;
@@ -1181,7 +1182,7 @@ function banked(res) {
   if (tour) owned(tour.bank(res));
   if (story && story.on) story.bank(res);
   if (res.mult >= 3) toast(`+${fmt(res.value)}`, 'good');
-  if (res.mult >= 3 && worthIt(res.value)) offerReplay();
+  if (res.mult >= 3 && worthIt(res.value)) offerReplay(); if (first) magazine().then((D) => D.landed(first.t)).catch(() => { /* not this time */ });
 }
 
 // ---------------- lines ----------------
@@ -1597,7 +1598,7 @@ function localsTick(dt, at) {
   if (!locals || locals.world !== L.world || locals.key !== key) {
     if (g.sessionT < 2.5) return null;
     if (!localsMod) { localsMod = import('./locals.js').then((m) => { localsMod = m; }).catch(() => {}); return null; } if (localsMod.then) return null;
-    locals = new localsMod.Locals({ world: L.world, spot: sp, poly: L.geo && L.geo.poly, seed: localsMod.Locals.seedOf(sp.id || sp.name), n: tier(settings, 'life') === 'low' ? localsMod.LC.lite : localsMod.LC.n }); locals.key = key; locals.out = 0; locals.since = g.sessionT;
+    locals = new localsMod.Locals({ world: L.world, spot: sp, poly: L.geo && L.geo.poly, beds: (L.geo && L.geo.beds) || [], seed: localsMod.Locals.seedOf(sp.id || sp.name), n: tier(settings, 'life') === 'low' ? localsMod.LC.lite : localsMod.LC.n }); locals.key = key; locals.out = 0; locals.since = g.sessionT;
   }
   if (!locals.n) return null;
   if (dt) locals.work(1.6); const t = trainClock(), list = locals.list(t, dt, at.pos);
@@ -1793,7 +1794,7 @@ function stopReplay(done = false) {
   if (!g.replay) return;
   if (clipper && clipper.on) clipper.stop(done === true);
   if (studio) studio.close();
-  if (room && room.on) { room.close(); tuneRadio(); }
+  if (room && room.on) { room.close(); tuneRadio(); } if (desk) desk.close();
   g.replay = null; scene.ago = 0; film.reset(); sound.grind(false); sound.scrape(false); $('rSave').textContent = 'Save video'; document.body.classList.remove('filming');
   document.body.classList.remove('replaying'); $('tReplay').setAttribute('aria-pressed', 'false');
   edges.clear(); stepClock.reset(); prevPose = stillView = null;
@@ -1825,11 +1826,13 @@ function replayFrame(dt) {
 // A line worth seeing again (as good as your best here since you came, or nearly) offers its replay for a few seconds
 let chipT = 0, bestHere = 0;
 function worthIt(v) { const ok = v >= Math.max(3000, bestHere * 0.8); bestHere = Math.max(bestHere, v); return ok; }
-function offerReplay() {
+function offerReplay(cover = false) {
   if (g.replay || g.daily || g.over || g.open || watch.on || maker.on || (tut && !tut.done) || (story && story.on)) return;
-  $('clipChip').classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
+  const C = $('clipChip'); C.textContent = cover ? 'Cover shot' : 'Replay that'; cover ? (C.dataset.shot = 1) : delete C.dataset.shot; C.classList.remove('hide'); clearTimeout(chipT); chipT = setTimeout(() => $('clipChip').classList.add('hide'), 6000);
 }
-$('clipChip').onclick = () => { $('clipChip').classList.add('hide'); startReplay(); };
+$('clipChip').onclick = () => { const C = $('clipChip'); C.classList.add('hide'); startReplay(); if (C.dataset.shot) openCover(); };
+let hitAt = 0;      // when a knee, a hip or a hand last hit the ground in a fall, g.time
+let stood = null;      // where on the tape the rider was shown last: { f: frames, t }
 let replayWas = null;                                 // the frame before, for what a replay sounds like
 // ---- a replay as a video (clipper.js, fetched with the first replay)
 let clipper = null, clipperAt = null;
@@ -1878,7 +1881,7 @@ function shelve() {
 }
 // ---- your part: the best lines here in one video, on the beat (part.js, partroom.js, fetched then)
 let room = null, roomAt = null;
-const cutter = () => (room && room.on ? room : studio && studio.on ? studio : null);      // which of the two is open
+const cutter = () => (room && room.on ? room : studio && studio.on ? studio : desk && desk.on ? desk : null);      // which of the three is open
 async function openPart() {
   if (!g.replay || !takes.ready || (clipper && clipper.on) || cutter()) return; const clip = g.replay;
   try { const m = await (roomAt = roomAt || import('./partroom.js')); room = room || new m.PartRoom({
@@ -1889,6 +1892,18 @@ async function openPart() {
   if (g.replay !== clip) return; replayWas = null; if (radio) radio.tune(null); g.replay = await room.open();
 }
 $('rPart').onclick = openPart;
+// ---- a trick of it on the cover of a magazine (coverdesk.js, fetched after the start)
+let desk = null, deskAt = null;
+function soon(f) { (window.requestIdleCallback || ((q) => setTimeout(q, 300)))(f, { timeout: 4000 }); }
+const magazine = () => (deskAt = deskAt || import('./coverdesk.js').then((m) => (desk = m.coverDesk({
+  g, scene, level: () => level, replays, sheet, takes, toast, open, closeAll, goTo, stop: () => stopReplay(), me: () => crew.me().name, last: () => store.get('last', '') || 'harbor-plaza', offer: () => offerReplay(true), save: savePhoto,
+  front: (month) => { prog.cover(month); saveProgress(); }, done: () => prog.d.stats.coverMonth || 0,
+}))).catch((e) => { deskAt = null; throw e; }));
+async function openCover() {
+  if (!g.replay || (clipper && clipper.on) || cutter()) return; const clip = g.replay;
+  try { const p = await (await magazine()).edit(clip); if (p) { replayWas = null; g.replay = p; } } catch { toast('The cover did not load', 'bad'); }
+}
+$('rCover').onclick = openCover;
 let clipUrl = null;
 function videoCard(v) {
   if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = URL.createObjectURL(v.blob); const el = $('clipV'); el.src = clipUrl; el.style.aspectRatio = `${v.w} / ${v.h}`; el.muted = false; closeAll(); open('clip'); el.play().catch(() => { /* its own play button is there */ });
@@ -1900,8 +1915,9 @@ async function mediaRow(id, what) {
   const m = await import('./clipper.js'), f = what(), ways = m.mediaWays(new File([f.blob], f.name, { type: f.blob.type })), box = $(id), share = box.querySelector('[data-out=share]'), save = box.querySelector('[data-out=save]');
   share.classList.toggle('hide', !ways.share); for (const b of [share, save]) b.onclick = async () => { b.disabled = true; try { const r = await m.mediaOut(f.blob, f.name, b.dataset.out); if (r === 'saved') toast(ways.app ? 'Saved to your gallery' : 'Saved', 'good'); if (r === 'failed') toast('Saving didn\'t work', 'bad'); } finally { b.disabled = false; } };
 }
+const savePhoto = (blob, what) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(what, 'jpg') })));
 function photo() {
-  try { const url = scene.snapshot(); $('photoImg').src = url; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => import('./clip.js').then((c) => mediaRow('photo', () => ({ blob, name: c.clipName(level.spot.name || level.name, 'jpg') })))); } catch { toast('Photo failed', 'bad'); }
+  try { const url = scene.snapshot(), P = $('photoImg'); P.src = url; P.alt = 'Snapshot of the skater in the city'; $('photo').querySelector('h2').textContent = 'Photo'; open('photo'); fetch(url).then((r) => r.blob()).then((blob) => savePhoto(blob, level.spot.name || level.name)); } catch { toast('Photo failed', 'bad'); }
 }
 // share (phone share sheet) or copy (desktop), and say so on the button for a moment
 async function copy(text, btn, data = null) {
@@ -2195,7 +2211,7 @@ $('mProf').onclick = () => openProfile();
 $('pLocker').onclick = () => openLocker();
 // your own profile, or (name) someone's public profile from a #skater/NAME link
 async function openProfile(name) {
-  closeAll(); if (!garage) await theGarage(); const portrait = (look) => (garage ? garage.portrait(look) : null);
+  closeAll(); let P; try { [P] = await Promise.all([import('./profilepage.js'), garage || theGarage()]); } catch { return toast('That did not load. Try again', 'bad'); } const portrait = (look) => (garage ? garage.portrait(look) : null);
   const b = crew.b, me = b && b.me ? b.me() : null;
   const mine = !name || (me && me.skater_name === name);
   $('pShare').classList.toggle('hide', !mine);
@@ -2203,8 +2219,8 @@ async function openProfile(name) {
   $('pFollow').classList.add('hide'); g.profName = mine ? null : name;
   if (mine) {
     const card = cardFrom(prog.d);
-    const m = profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: portrait(prog.look()), following: prog.following() });
+    const m = P.profileModel(card, { name: me ? me.skater_name : 'You', color: me ? me.board_color : '#c8ff2e', guest: !(b && b.signedIn) }, settings.units);
+    $('profBody').innerHTML = P.profileHTML(m, { portrait: portrait(prog.look()), following: prog.following() });
   } else {
     $('profBody').innerHTML = '<p>Loading…</p>';
     open('profile');
@@ -2212,8 +2228,8 @@ async function openProfile(name) {
     try { if (b && b.client) { const { data, error } = await b.client.rpc('skater_card', { p_name: name }); if (error) throw error; row = data; } } catch (e) { console.warn('skater card', e); }
     if (!row) { $('profBody').innerHTML = `<h2>${esc(name)}</h2><p>${b && b.client ? 'No skater by that name yet.' : 'Public profiles need a connection. Try again online.'}</p>`; return; }
     const card = cardFrom(row.progress || {});
-    const m = profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
-    $('profBody').innerHTML = profileHTML(m, { portrait: portrait(m.look), compare: compareCards(cardFrom(prog.d), card, settings.units) });
+    const m = P.profileModel(card, { name: row.skater_name, color: row.board_color, since: row.created_at ? String(row.created_at).slice(0, 7) : null }, settings.units);
+    $('profBody').innerHTML = P.profileHTML(m, { portrait: portrait(m.look), compare: P.compareCards(cardFrom(prog.d), card, settings.units) });
     renderFollow();
   }
   open('profile'); wholeName($('profBody').querySelector('h2'));
@@ -2269,7 +2285,7 @@ function updateHUD() {
   else if (sp.gates.length && g.line.done) { timer = clock(g.line.t); prog = 1; }
   else { timer = clock(g.sessionT); prog = 0; }
   $('timer').textContent = timer;
-  const mini = isTouch && !goalCard.open(performance.now());
+  const mini = isTouch && (!goalCard.open(performance.now()) || (!!tut && !tut.done && innerWidth > innerHeight));      // (on its side there is no room for the goals and a lesson, and a combo between them)
   if (mini !== $('hCenter').classList.contains('mini')) $('hCenter').classList.toggle('mini', mini);
   $('prog').style.width = (prog * 100).toFixed(1) + '%';
   let lbl = combo.label, val = combo.tricks.length ? `${fmt(combo.base)} × ${combo.mult}` : '';
@@ -2684,7 +2700,8 @@ function frame(now) {
       skDt = 0; if (stillView) view = stillView;
       if (!modal && !g.replay && !(story && story.on && story.camera(dt))) updatePlayCamera(dt, view);
     }
-    scene.updateSkater(view, skDt); shine(still ? 0 : dt, view);
+    const R = g.replay; if (!R || !R.f || still) stood = null; else { if (!stood || stood.f !== R.f) stood = { f: R.f, t: null }; if (R.held) for (const [t, d] of runUp(R.f, stood.t, R.t)) scene.updateSkater(frameAt(R.f, t).frame, d); stood.t = R.t; }      // (a picture that stands still, moved to: they get there as they would have)
+    scene.updateSkater(view, skDt); const hit = scene.skater.takeThud(); if (hit > 1.4 && g.time - hitAt > 0.1) { hitAt = g.time; sound.body(Math.min(1, hit / 5)); } shine(still ? 0 : dt, view);
     maker.tick(now); if (maker.go) toBuilt();                                 // (also with a menu open: friends are still building)
     // (friends see you stand still, not coast on and snap back)
     crew.extra = duel ? duel.tick(still ? 0 : dt, s) : liner.tick(still ? 0 : dt, tState.push || tState.ollie || (padNow && (padNow.y < -0.5 || padNow.down.includes(0))) || has('KeyW', 'ArrowUp', 'Space'));
@@ -2732,4 +2749,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { stepBack, goTo, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { stepBack, goTo, get deckRoom() { return deckRoom; }, openDeckRoom, addTrick, chase, get padOn() { return padOn; }, get keyRoom() { return keyRoom; }, theKeys, get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get desk() { return desk; }, openCover, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

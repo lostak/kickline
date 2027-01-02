@@ -12,6 +12,10 @@ export function wholeTape(frames, at = Infinity) {
   const jump = (i) => Math.hypot(frames[i].pos.x - frames[i - 1].pos.x, frames[i].pos.y - frames[i - 1].pos.y, frames[i].pos.z - frames[i - 1].pos.z) > CUT_JUMP;
   let a = frames.length - 1; while (a > 0 && frames[a].t > at) a--; let b = a; while (a > 0 && !jump(a)) a--; while (b < frames.length - 1 && !jump(b + 1)) b++; return frames.slice(a, b + 1);
 }
+/** A picture that stands still: what to show the rider first so that a hand that is on its way to the board gets there, [[time, seconds since the one before]], ending at t. was: where they stood last (the same tape), or null */
+export function runUp(frames, was, t, long = 0.6, step = 1 / 30) {
+  if (was !== null && Math.abs(t - was) < 1e-4) return []; const near = was !== null && t > was && t - was <= 0.2, from = near ? was : Math.max(frames[0].t, t - long), n = Math.max(1, Math.ceil((t - from) / step - 1e-6)), d = (t - from) / n, out = near ? [] : [[from, 0]]; for (let i = 1; i <= n; i++) out.push([i === n ? t : from + d * i, d]); return out;
+}
 // ---- cut for you
 /** What happens in it: [{ kind: 'air' | 'grind' | 'manual' | 'bail', a, b, high }] in order */
 export function actsOf(frames, a = -Infinity, b = Infinity) {

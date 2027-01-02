@@ -75,7 +75,8 @@ try {
     // (the camera sees the park from high up, so the edge of the old and the new box are both in the picture)
     const cp = S.camera.position.clone(), cq = S.camera.quaternion.clone();
     S.camera.position.set(p0.x + 6, p0.y + 45, p0.z + 38); S.camera.lookAt(p0.x + 6, p0.y, p0.z); S.camera.updateMatrixWorld();
-    S.render(); const before = grab();
+    // (from up there more is in the picture, and some of it is decided a picture later: until two in a row are the same)
+    S.render(); let before = grab(); for (let i = 0, was; i < 30 && (!was || diff(was, before).px); i++) { was = before; S.render(); before = grab(); }
     // (across the light: a step along x alone may stay on the same square of its grid, by where you happen to stand)
     const o = S.sunOffset || S.sun.position.clone().sub(S.sun.target.position), far = step * 1.1 / Math.hypot(o.x, o.z);
     S.followShadow({ x: p0.x - o.z * far, y: p0.y, z: p0.z + o.x * far }); S.render();

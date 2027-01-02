@@ -18,7 +18,7 @@ const CSS = `
 @media (orientation:landscape) and (max-height:500px){#studio{gap:6px;padding-top:8px;padding-bottom:calc(6px + var(--sab))}#stTape{height:40px}#studio button{min-height:40px;font-size:13px}#stCams{grid-template-columns:repeat(8,minmax(0,1fr))}#stLow{display:flex;gap:6px}#stRow{flex:3 1 auto}#stOut{flex:2 1 auto}#stRow button,#stOut button{padding:0 8px}}
 @media not all and (orientation:landscape) and (max-height:500px){#stLow{display:grid;gap:8px}}
 @media (min-width:900px) and (min-height:501px){#studio{left:50%;right:auto;transform:translateX(-50%);width:min(860px,96vw);border:1px solid rgba(200,255,46,.35);border-radius:16px;bottom:14px}#stCams{grid-template-columns:repeat(8,minmax(0,1fr))}#stLow{display:flex;gap:8px}#stRow{flex:3 1 auto}#stOut{flex:2 1 auto}}
-body.editing #rBars,body.editing #rTag,body.editing:not(.filming) #rSave,body.editing #rEdit,body.editing #tools{display:none!important}`;
+body.editing #rBars,body.editing #rTag,body.editing:not(.filming) #rSave,body.editing #rEdit,body.editing #rPart,body.editing #rCover,body.editing #tools{display:none!important}`;
 const el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); for (const k of kids) e.append(k); return e; };
 
 export class Studio {

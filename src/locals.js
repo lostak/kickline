@@ -7,7 +7,7 @@ import { createSkater, placeSkater, step, emptyInput, wrapAngle, newAir } from '
 import { snapRide } from './replay.js';
 import { Interp } from './net/state.js';
 import { rng } from './daily.js';
-import { pointInPoly } from './geo.js';
+import { poured } from './geo.js';
 
 export const LC = { n: 3, lite: 2, runs: 6, dt: 1 / 120, film: 1 / 30, longest: 17, shortest: 5.5, home: 2.2, slot: 24, apart: 1.5, ahead: 1.9, seeds: 120, near: 45, cheer: 1500, walk: 1.25, round: 20, stroll: 10 };
 const NAMES = ['Theo', 'Mika', 'Dre', 'Sunny', 'Paz', 'Ines', 'Koji', 'Lou', 'Remy', 'Bo', 'Nia', 'Vik', 'Tess', 'Omar', 'Cleo', 'Jun'];
@@ -132,8 +132,8 @@ export function wears(seed, k) {
 
 export class Locals {
   /** o: { world, spot: { bounds, center, start }, poly: the park's outline where there is one, seed: of the park, n: how many } */
-  constructor({ world, spot, poly = null, seed = 1, n = LC.n }) {
-    const b = spot.bounds, within = (x, z) => x > b[0] + 0.6 && x < b[1] - 0.6 && z > b[2] + 0.6 && z < b[3] - 0.6 && (!poly || pointInPoly(x, z, poly));
+  constructor({ world, spot, poly = null, beds = [], seed = 1, n = LC.n }) {
+    const b = spot.bounds, on = poly && poured(poly, beds), within = (x, z) => x > b[0] + 0.6 && x < b[1] - 0.6 && z > b[2] + 0.6 && z < b[3] - 0.6 && (!poly || on(x, z));
     Object.assign(this, { world, seed, inside: within, runs: [], tried: 0, go: null, said: new Map(), yaws: [], n });
     const at = { ...spot, inside: within }; this.hang = hangSpot(world, { ...at, n }) || hangSpot(world, { ...at, n: (this.n = Math.min(2, n)) });
     if (!this.hang) { this.n = 0; return; }

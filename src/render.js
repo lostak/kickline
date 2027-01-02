@@ -70,7 +70,7 @@ import { needleOf } from './fall.js';
 import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
 import { elbowRoom, easeRoom } from './elbowroom.js';
-import { pointInPoly, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
+import { pointInPoly, poured, pouredFloor, POURED as FLOORED, EDGE_REACH } from './geo.js';
 import { Post, UPSCALE } from './post.js';
 import { lightRows, shineRows } from './ao.js';
 import { TOWN_EDGE, edgeFrom, hillsMesh, horizon, landOf, layHills } from './hills.js';
@@ -150,7 +150,7 @@ import { stepWall, stepWalls, stepTrim, drawBack } from './stepgables.js';
 import { PADS } from './region.js';
 import { hasBands, newTrim, tri, block, parapetOf, crownEdge, whiteBand, shopLedge, entrances, hoods, doorHood, flowerBoxes, awnings, hangings, roofGear, pitchedRoof, mansardRoof, mansardFits, MANSARD, offsetRing, chimneys, bandBalconies, escapeShape, balconyShape, runShape, ironShape, toldoShape, nearest, acShape } from './trim.js';
 import { muralQuad, SHEET_W, SHEET_H } from './murals.js';
-import { paintOne } from './muralart.js';
+let muralArt = null, muralAsk = null;      // (muralart.js: fetched once everything else stands)
 import { streetWear, wearGeometry, paintWear, WS, WH } from './wear.js';
 import { inTown, treePits } from './treepits.js';
 import { junctions, crosswalks, crosswalkQuads, junctionClear, tidyEnds, signalPhase, carStand } from './streetscape.js';
@@ -171,6 +171,7 @@ import { ShadowCache, castAside, solidShadow, snapShadow, SNAP_TEXELS } from './
 import { Swap, sameKind } from './swap.js';
 import { deckFace } from './deckface.js';
 import { BARE, NONE, EDGE_GLSL, curbAt, onOthers } from './roadedge.js';
+let falls = null;      // tumble.js, fetched once the place stands (weaveLate): until then you fall the plain way
 
 // Many lists of numbers as one buffer for the graphics card (copied once: push(...big) runs out of stack on a long
 // bridge, and growing one plain list number by number took a quarter of a second there)
@@ -308,6 +309,14 @@ function concreteMaterial(mat, base = [0.74, 0.72, 0.68], mixAttr = null, walk =
     if (walk) { sh.vertexShader = 'attribute vec3 walk;\nvarying vec3 vWalk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWalk = walk;'); sh.fragmentShader = 'varying vec3 vWalk;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(', `if (vWalk.z > 0.5) { diffuseColor.rgb = kSidewalk(vec3(0.72, 0.71, 0.68), vWp, vWalk.xy);${verge === null ? '' : ' if (vWalk.z > 1.5) { vec3 kWas = diffuseColor.rgb; diffuseColor.rgb = kVerge(kWas, vWp.xz, vWalk.xy); kLawn = step(0.004, distance(kWas, diffuseColor.rgb)); }'} } else diffuseColor.rgb = mix(diffuseColor.rgb, kConcrete(`).replace('if (vConc > 0.001) if', 'if').replace('#include <map_fragment>', '#include <map_fragment>').replace('void main() {', curbGLSL(pave) + (verge === null ? '' : 'float kLawn = 0.0;\n' + lawnGLSL(verge)) + '\nvoid main() {'); }
   };
   return mat;
+}
+
+// The concrete of a real park in its own color (traced.js toneOf): Denver's is the red of its sandstone. where: GLSL, which of a mesh's concrete is the park's
+const PARK_TONE = { value: new THREE.Vector3(1, 1, 1) };
+function toned(mat, where = '') {
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => { prev(sh, r); sh.uniforms.uTone = PARK_TONE; sh.fragmentShader = 'uniform vec3 uTone;\n' + sh.fragmentShader.replaceAll('kConcrete(vec3(', `kConcrete(${where ? `(${where} ? uTone : vec3(1.0))` : 'uTone'} * vec3(`); };
+  mat.customProgramCacheKey = () => key() + 'tone' + where; return mat;
 }
 
 // Baked ambient occlusion (ao.js) sampled in world space: darkens ground at ramp bottoms, beside
@@ -1200,7 +1209,7 @@ export class Scene3D {
       });
     }
     if (this.texCache) this.texCache.clear(); this.builtWith = mixNow(this.settings);      // (what of the graphics waits for the next place)
-    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
+    if (this.grass) this.grass.dispose(); this.grass = this.grassSteps = null; this.grassDue = true; this.geoNow = level.geo || null; PARK_TONE.value.set(...((level.geo && level.geo.tone) || [1, 1, 1])); platesHere.value = (level.geo && level.geo.plates) || 0; if (this.shade) this.shade.tex.dispose(); this.shade = this.shadeWork = null; this.shadeDue = false; this.reach = 0; this.hills = this.landWork = this.hillAt = this.solid = this.nets = this.stacks = this.smoke = this.wires = this.perched = this.ledges = this.brackets = null; this.solids = []; this.cells.solid([]); this.landDue = level.made ? level.made : level.town ? 'city' : ''; if (!landSpec(this.landDue)) this.landDue = '';
     this.cranes = []; this.leaves = null; this.leafSteps = null; NEAR_U.value.set(0, 0); BUSH_U.value.set(0, 0);
     this.world = level.world; this.rimYs = null; this.treeMix = (level.geo && level.geo.treeMix) || null;
     this.townSteps = null; this.townDue = false; this.townMust = 0; this.opening = true; this.skins = []; if (level.world) level.world.skin = null; this.trains = null; this.boats = this.boatWork = null; this.boatsDue = !!(level.geo && level.geo.surround && level.geo.surround.water && Number.isFinite(level.lat)); this.trainClock = CLOCK; this.trainsDue = (level.geo && level.geo.view !== 'ward' && level.geo.trains) || null; this.signsLate = this.airDue = this.tv = this.roofsDue = this.muralsDue = this.wearDue = this.pave = null; this.skatedDue = true; this.paveKind = (level.geo && level.geo.pave) || null;
@@ -1576,10 +1585,10 @@ export class Scene3D {
       tex = this.imageryTex(geo.imagery.canvas, 8);
     }
     const mat = new THREE.MeshStandardMaterial({ map: tex || concreteTex(), color: tex ? 0xffffff : 0x9a968c, roughness: 0.95 });
-    const painted = this.parkPaint(w); concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true, painted); if (painted) mat.addEventListener('dispose', () => painted.tex.dispose());
+    const painted = this.parkPaint(w); toned(concreteMaterial(mat, PARK_FLOOR, 'conc', false, null, null, true, painted)); if (painted) mat.addEventListener('dispose', () => painted.tex.dispose());
     if (tex) { const P = (this.pave = this.pavingTex(geo)); groundDetail(mat, P, tier(this.settings, 'ground') !== 'low', geo.pave, grain(geo.roads)); mat.addEventListener('dispose', () => P.tex.dispose()); }
     withWater(mat); withAO(mat, this.ao);
-    const floor = pouredFloor(geo.poly);
+    const floor = pouredFloor(geo.poly, geo.beds);
     const hb = (x, z) => w.under(x, z);
     const nat = (x, z) => w.natural(x, z);
     const raw = { pos: [], nor: [], uv: [], wood: [], idx: [] }, { pos, nor, uv, wood: conc, idx } = raw;
@@ -1945,8 +1954,9 @@ export class Scene3D {
   // The paintings on bare side walls (murals.js, muralart.js), once everything else stands: one of them a frame onto one
   // sheet, then all of them as one mesh. Paint only colors the wall under it, so it is lit, wet and in shade as the wall is.
   paintMurals() {
+    if (!muralArt) { muralAsk ||= import('./muralart.js').then((M) => { muralArt = M; }, () => { muralAsk = null; this.muralsDue = null; }); return false; }
     const Q = this.muralsDue, k = this.settings && tier(this.settings, 'houses') === 'low' ? 0.5 : 1; if (!muralSheet || muralSheet.k !== k) { const c = document.createElement('canvas'); c.width = SHEET_W * k; c.height = SHEET_H * k; muralSheet = { k, x: c.getContext('2d'), c, has: new Set() }; }
-    const S = muralSheet, next = Q.find((q) => !S.has.has(q.art)); if (next) { paintOne(S.x, next.art, k); S.has.add(next.art); S.tex = null; return; } this.muralsDue = null;
+    const S = muralSheet, next = Q.find((q) => !S.has.has(q.art)); if (next) { muralArt.paintOne(S.x, next.art, k); S.has.add(next.art); S.tex = null; return; } this.muralsDue = null;
     const t = new THREE.CanvasTexture(S.c), pos = [], uv = [], idx = []; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     for (const q of Q.flatMap((m) => m.quads)) { const o = pos.length / 3, [a, b, c, d] = q.uv; for (const p of q.pts) pos.push(...p); uv.push(a, b, c, b, c, d, a, d); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
@@ -2160,7 +2170,7 @@ export class Scene3D {
       () => { // the picture, laid over the same square
         const g = paper(), c = geo.imagery.canvas, P = (x, z) => { const t = geo.imagery.uv(x, z); return [t[0] * c.width, (1 - t[1]) * c.height]; }, o = P(-half, -half), a = P(half, -half), b = P(-half, half), A = (a[0] - o[0]) / n, B = (a[1] - o[1]) / n, C = (b[0] - o[0]) / n, D = (b[1] - o[1]) / n, k = A * D - B * C; if (!k) return true;
         g.setTransform(D / k, -B / k, -C / k, A / k, (C * o[1] - D * o[0]) / k, (B * o[0] - A * o[1]) / k); g.drawImage(c, 0, 0); photo = g.getImageData(0, 0, n, n).data; return true; },
-      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q })), ...((geo.pitches && geo.pitches.diamonds) || []).filter((d) => !BALL_KINDS[d.kind].grass).map((d) => ({ pts: infieldOf(d) }))], poly: geo.poly, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
+      () => { const g = paper(), paths = (geo.surround && geo.surround.paths) || []; paintBuilt(g, n, half, { roads: [...geo.roads, ...((geo.carparks && geo.carparks.lanes) || [])], buildings: [...geo.buildings, ...((geo.carparks && geo.carparks.lots) || []), ...((geo.pitches && geo.pitches.courts) || []).filter((c) => c.paint).map((c) => ({ pts: courtFloor(c)[0].q })), ...((geo.pitches && geo.pitches.diamonds) || []).filter((d) => !BALL_KINDS[d.kind].grass).map((d) => ({ pts: infieldOf(d) }))], poly: geo.poly, beds: geo.beds, paths, laid: geo.dressing }); keep = g.getImageData(0, 0, n, n).data; return true; },
       () => { // how high the ground is, and where something was built on it or water stands; a few rows a frame
         for (const end = Math.min(H, row + 24); row < end; row++) for (let i = 0; i < H; i++) { const x = ((i + 0.5) / H) * 2 * half - half, z = ((row + 0.5) / H) * 2 * half - half, y = bare(x, z), k = row * H + i; high[k] = THREE.DataUtils.toHalfFloat(y); rough[k] = Math.abs(w.height(x, z, true) - y) > 0.06 || (w.water && w.water(x, z) > -0.4) || (w.round && Math.hypot(x, z) > half - 2) ? 0 : 1; }
         return row >= H; },
@@ -2248,6 +2258,7 @@ export class Scene3D {
   // real cloth on every rider, once the place stands and the picture is the one you keep (a slow device that builds no programs on the side goes without)
   async weaveLate() {
     const r = this.figure && this.figure.root.userData; if (!r || !r.rider || this.swap) return; this.weaving = true;
+    import('./tumble.js').then((M) => { falls = M; }).catch(() => { /* (you fall the plain way) */ });
     if (tier(this.settings, 'ground') === 'low' && !this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
     try { await import('./cloth.js'); } catch { return; } const like = r.rider.meshes[0], m = this.clothTrial = new THREE.Mesh(like.geometry, r.trial()); m.castShadow = like.castShadow; m.receiveShadow = like.receiveShadow; keepsSnow(m, SNOW.on.none); lampAll(m);
     await this.compileLate([m]); WOVEN.on = true; this.scene.traverse((o) => { if (o.userData.weave) o.userData.weave(); });
@@ -2888,7 +2899,7 @@ export class Scene3D {
     const w = this.world, geo = this.geoNow; if (this.skatedDue === true) { const at = this.camera.position, far = ({ bounds: b }) => (b ? Math.hypot(at.x - (b[0] + b[1]) / 2, at.z - (b[2] + b[3]) / 2) : 0); this.skatedDue = w ? [...w.spots].sort((a, b) => far(b) - far(a)) : []; this.skating = null; if (w) this.hangPillars(); }
     if (this.skating) { const t = performance.now(); let q; do q = this.skating.next(); while (!q.done && performance.now() - t < ms); if (!q.done) return; this.skating = null; if (q.value.n) this.addLate(skatedMesh(q.value, SNOWY)); if (!this.skatedDue.length) this.skatedDue = null; return; }
     const s = this.skatedDue.pop(), b = s && s.bounds, poly = geo && geo.poly; if (!s || (!b && !poly)) { if (!this.skatedDue.length) this.skatedDue = null; return; }      // (one at a time, the nearest first, a few ms of it a picture)
-    const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? (x, z) => pointInPoly(x, z, poly) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
+    const R = spotRails(s), h = (x, z, y) => w.height(x, z, false, y), ok = poly ? poured(poly, geo.beds, 0) : (x, z) => x > b[0] && x < b[1] && z > b[2] && z < b[3];
     const sides = WOOD_KINDS.has(s.kind) ? [] : s.features.filter((f) => f.type === 'box' && (!f.mat || f.mat === 'concrete')); import('./parkpaint.js').then((M) => { if (this.world === w) this.hangPaint(M, M.paintPark(R, h, { ok, boxes: sides, walls: poly ? M.wallsOf(s.features) : [], tags: s.tags })); }).catch(() => {}); this.skating = skatedSteps(R, h, { ok, ramps: s.features.filter((f) => f.type === 'wedge'), area: poly ? [...'xz'].flatMap((k) => { const v = poly.map((p) => p[k]); return [Math.min(...v), Math.max(...v)]; }) : b });
   }
 
@@ -3177,12 +3188,12 @@ export class Scene3D {
   buildStreetBits(geo) {
     if (!(geo.streets && geo.streets.length) && !(geo.stairs && geo.stairs.length)) return;
     const w = this.world, flat = new Soup(), tall = new Soup(), climb = new Soup(); let to = tall;      // (flat: a hand high at most, so what it would throw is a strip thinner than the shadow map can draw)
-    const shade = { floor: [0.56, 0.555, 0.53], sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62] };
+    const shade = { floor: [0.56, 0.555, 0.53], sidewalk: [0.74, 0.73, 0.7], ramp: [0.76, 0.75, 0.72], driveway: [0.72, 0.71, 0.68], flare: [0.75, 0.74, 0.71], drop: [0.75, 0.74, 0.71], tactile: PADS[geo.climate] || [0.86, 0.66, 0.16], curb: [0.78, 0.77, 0.74], ledge: [0.72, 0.71, 0.68], wall: [0.62, 0.6, 0.57], bench: [0.55, 0.42, 0.3], step: [0.68, 0.66, 0.62], soil: [0.17, 0.12, 0.08] };
     let cc = 0, lie = null;
     const along = (p, L) => { const x = p[0] - L.x, z = p[2] - L.z; return [x * L.nx + z * L.nz, x * L.dx + z * L.dz + L.s, L.lawn ? 2 : 1]; };
     const tri = (a, b, c, cl) => (lie ? to.tri(a, b, c, cl, cc, along(a, lie), along(b, lie), along(c, lie)) : to.tri(a, b, c, cl, cc));
     for (const sb of w.base ? geo.streets.flatMap((q) => followLand(q, w.base)) : geo.streets) {
-      const pts = sb.pts, n = pts.length, cl = sb.floor ? shade.floor : shade[sb.kind] || shade.ledge;
+      const pts = sb.pts, n = pts.length, plain = sb.floor ? shade.floor : shade[sb.kind] || shade.ledge, cl = sb.own && geo.tone && !sb.floor && sb.kind !== 'soil' ? plain.map((v, i) => v * geo.tone[i]) : plain;
       cc = sb.kind === 'sidewalk' || sb.kind === 'curb' || sb.kind === 'ramp' || sb.kind === 'driveway' || sb.kind === 'flare' || sb.kind === 'drop' || sb.kind === 'slope' || sb.floor ? 1 : 0;      // poured concrete, with joints
       to = cc && !sb.floor || sb.kind === 'tactile' ? flat : tall;
       // curb ramps (and their warning pads) slope: a height per corner
@@ -3217,7 +3228,7 @@ export class Scene3D {
         if (far(p, q) < 1e-4) put(A, B, [y(p), far(a, p), (a.v + b.v) / 2]); else { put(A, B, [y(q), far(b, q), b.v]); put(A, [y(q), far(b, q), b.v], [y(p), far(a, p), a.v]); }
       }
     }
-    const mat = withAO(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), this.ao);
+    const mat = withAO(toned(concreteMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [0.72, 0.71, 0.68], 'conc', true, geo.pave, geo.verge ?? null), 'vWalk.z < 0.5'), this.ao);
     for (const q of [flat, tall, climb]) {
       if (!q.n) continue; const g = new THREE.BufferGeometry(); for (const [k, [a, size]] of Object.entries(q.done())) g.setAttribute(k, new THREE.BufferAttribute(a, size));
       const m = new THREE.Mesh(g, mat); m.name = q === flat ? 'sidewalks' : q === climb ? 'stairs' : 'ledges'; m.castShadow = q === tall; m.receiveShadow = true; if (q === tall) solidShadow(m); this.L.add(m);
@@ -3426,10 +3437,10 @@ export class Scene3D {
   }
   // how much of the snow stays on the ground at (x, z): swept at the park, plowed on the streets, half clear on sidewalks, all of it on a lawn
   snowKept() {
-    const w = this.world, geo = this.geoNow, roads = ((geo && geo.roads) || this.townWays || []).map((r) => (r.hw ? r : { ...r, hw: (r.width || 7) / 2 })), near = roads.length ? streetNear(roads, 1) : () => null, lots = w.lots, pave = geo && this.pave;
+    const w = this.world, geo = this.geoNow, roads = ((geo && geo.roads) || this.townWays || []).map((r) => (r.hw ? r : { ...r, hw: (r.width || 7) / 2 })), near = roads.length ? streetNear(roads, 1) : () => null, lots = w.lots, pave = geo && this.pave, park = geo && geo.poly && poured(geo.poly, geo.beds);
     const px = (M, n, half, x, z, step) => { const i = Math.floor(((x + half) / (2 * half)) * n), j = Math.floor(((z + half) / (2 * half)) * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : M[(j * n + i) * step] / 255; };
     return (x, z) => {
-      if (geo && geo.poly ? pointInPoly(x, z, geo.poly) : (w.spots || []).some(({ bounds: b }) => b && x > b[0] && x < b[1] && z > b[2] && z < b[3])) return SNOW.on.swept;
+      if (park ? park(x, z) : (w.spots || []).some(({ bounds: b }) => b && x > b[0] && x < b[1] && z > b[2] && z < b[3])) return SNOW.on.swept;
       const r = near(x, z); if (r && r.d < r.r.hw) return r.r.hw - r.d < 0.7 ? 1 : 0.35;
       if (lots && lots.px) return px(lots.px, lots.n, lots.half, x, z, 4) > 0.5 ? 1 : SNOW.on.walk; if (pave && pave.px && pave.n) return px(pave.px, pave.n, pave.R, x, z, 1) > 0.5 ? SNOW.on.walk : 1; return 1;
     };
@@ -3532,7 +3543,7 @@ export class Scene3D {
   render() {
     if (this.swap) this.tendSwap();
     if (this.townSteps && this.townSteps.length) { if (this.townDue || this.townMust > 0) do this.raiseTown(); while (this.townMust > 0 && this.townSteps.length); this.townDue = true; }
-    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.skatedDue) this.laySkated(); else if (this.muralsDue) this.paintMurals(); else if (this.laceDue) this.laceTrees(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
+    else if (this.leafSteps) this.growLeaves(); else if (this.carsDue) this.growCars(); else if (this.lightCity()) {} else if (this.wearDue) this.layWear(); else if (this.skatedDue) this.laySkated(); else if (this.muralsDue && this.paintMurals() !== false) {/* (not waiting for its file) */} else if (this.laceDue) this.laceTrees(); else if (this.shadeDue && this.ao && this.ao.u && this.geoNow) this.giveShade(); else if (this.grassDue || this.grassSteps) this.growGrass(); else if (growSplat(this.share())) {} else if (this.landDue) this.growLand();
     if (this.shade && !this.shadeDue) this.tendShade(); this.shadeWalls();
     if (this.scene.fog) filmed(this.scene.fog.color, this.renderer.toneMappingExposure, HAZE);
     if (this.signalTick) this.signalTick(Date.now() - (this.ago || 0));      // (ago: in a replay)
@@ -3974,7 +3985,7 @@ export function buildSkater(look = {}) {
   let grabK = 0, grabG = grabPose('Indy');                      // grabs.js: how far into one, and which
   const bend = new Bend(); let deepW = 1;                                     // bend.js: how far the knees are bent
   let openW = 0; const OPEN = 0.42;                            // rad: how far the chest is open to the way you go
-  let bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
+  let thud = 0, bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
   let headA = 0, headV = 0, lookDown = 0; const eHead = new THREE.Euler();    // the head's turn on the neck
   let walkW = 0, walkPh = 0, climbW = 0, boneBack = false;                     // on foot (walk.js): blend, gait phase
@@ -4042,7 +4053,25 @@ export function buildSkater(look = {}) {
   const POLE_SIDE = new THREE.Vector3(1, 0.15, 0), POLE_FWD = new THREE.Vector3(0.35, 0.1, 1), poleF = new THREE.Vector3();
   const roomAt = { x: 0, z: 0 }, roomTo = { x: 0, z: 0 };
   const stand = { up: 0, x: NaN, z: NaN };
+  // ---- a fall (tumble.js): the joints of the pose you fell out of go on by themselves, and the rider is posed by them
+  let tum = null, tumW = 0; const tAt = { x: 0, y: 0, z: 0, yaw: 0 }, tumF = { hip: [0, 0, 0], up: [0, 0, 0], front: [0, 0, 0], across: [0, 0, 0], chest: [0, 0, 0] }, qTilt = new THREE.Quaternion(), qTum = new THREE.Quaternion(), mTilt = new THREE.Matrix4(), tj = Array.from({ length: 13 }, () => new THREE.Vector3()), tUp = new THREE.Vector3(), tFront = new THREE.Vector3(), tSide = new THREE.Vector3(), tOut = new THREE.Vector3();
+  function letGo(s, world) {
+    root.updateMatrixWorld(true); const at = (o) => o.getWorldPosition(new THREE.Vector3()), P = [at(legs[0].hip), at(legs[1].hip), at(arms[0]), at(arms[1]), at(head).addScaledVector(tUp.set(0, 1, 0).applyQuaternion(head.getWorldQuaternion(qTum)), 0.11), ...[0, 1].map((i) => at(arms[i].userData.elbow)), ...[0, 1].map((i) => at(arms[i].userData.hand)), ...[0, 1].map((i) => at(legs[i].knee)), ...[0, 1].map((i) => at(legs[i].foot).add(tUp.set(0, ANKLE, 0)))];
+    const dx = s.pos.x - root.position.x, dz = s.pos.z - root.position.z, dy = Math.abs(s.pos.y - root.position.y) > 1 ? s.pos.y - root.position.y : 0; tumW = 1; return falls.startTumble(P.map((p) => [p.x + dx, p.y + dy, p.z + dz]), s.vel, Math.sin(s.time * 7.7), world ? s.pos.y - world.height(s.pos.x, s.pos.z, false, s.pos.y) : 0);
+  }
+  // what of it is under the rider's own frame (tilt), and the body by it, as far as w
+  function lieDown(w) {
+    falls.frameOf(tum, tumF); tilt.updateWorldMatrix(true, false); mTilt.copy(tilt.matrixWorld).invert(); qTilt.setFromRotationMatrix(mTilt); for (let i = 0; i < 13; i++) tj[i].fromArray(tum.p, i * 3).applyMatrix4(mTilt); tUp.fromArray(tumF.up).applyQuaternion(qTilt); tFront.fromArray(tumF.front).applyQuaternion(qTilt); tSide.fromArray(tumF.across).applyQuaternion(qTilt);
+    qTum.setFromRotationMatrix(mArm.makeBasis(tFront, tUp, tSide)); const hipAt = vHold.set(0, 0.86, 0).applyQuaternion(body.quaternion).add(body.position).lerp(vT.addVectors(tj[0], tj[1]).multiplyScalar(0.5), w); body.quaternion.slerp(qTum, w); body.position.copy(hipAt).sub(vS.set(0, 0.86, 0).applyQuaternion(body.quaternion));
+    tSide.fromArray(tumF.chest).applyQuaternion(qTilt); torso.quaternion.slerp(qz.setFromAxisAngle(Y_AX, Math.atan2(tSide.dot(tFront), tSide.dot(vD.crossVectors(tFront, tUp)))), w);
+    body.updateMatrix(); torso.updateMatrix(); mTilt.multiplyMatrices(body.matrix, torso.matrix).invert(); vD.copy(tj[4]).applyMatrix4(mTilt).sub(head.position).normalize(); if (vD.y < 0.75) { const k = 0.66 / Math.max(1e-3, Math.hypot(vD.x, vD.z)); vD.set(vD.x * k, 0.75, vD.z * k).normalize(); } head.quaternion.slerp(qz.setFromUnitVectors(Y_AX, vD), w);
+    for (let i = 0; i < 2; i++) {      // the arms, by their elbows
+      const A = arms[i], S = vS.copy(A.position), E = vK.copy(tj[5 + i]).applyMatrix4(mTilt).sub(S).normalize(), H = vD.copy(tj[7 + i]).applyMatrix4(mTilt).sub(vT.copy(tj[5 + i]).applyMatrix4(mTilt)).normalize(), c = Math.max(-1, Math.min(1, E.dot(H))); H.addScaledVector(E, -c); if (H.lengthSq() < 1e-6) H.set(1, 0, 0).addScaledVector(E, -E.x); H.normalize();
+      A.quaternion.slerp(qz.setFromRotationMatrix(mArm.makeBasis(H, vT.copy(E).negate(), vP.crossVectors(H, vT))), w); const e = A.userData.elbow.rotation; e.z += (Math.acos(c) - e.z) * w; e.x *= 1 - w; e.y *= 1 - w;
+    }
+  }
   function update(s, dt, world) {
+    if (s.bail > 0 && !tum && !s.walk && falls) tum = letGo(s, world);
     root.position.set(s.pos.x, s.pos.y + standOn(stand, s, dt, world), s.pos.z);
     // on a rail the ground normal means nothing (a ledge edge would tip you sideways): stay upright
     // on a wall the wheels are on the face: the board stands up against it (≈70°), rider leaning in
@@ -4253,6 +4282,7 @@ export function buildSkater(look = {}) {
     }
     // bails: the rider goes down toward where they were heading, the board flies off on its own
     bailT = s.bail > 0 ? Math.min(1, bailT + dt * 4) : Math.max(0, bailT - dt * 3);
+    if (tum) { if (s.bail > 0) { tAt.x = root.position.x; tAt.y = s.pos.y; tAt.z = root.position.z; tAt.yaw = s.yaw; thud = Math.max(thud, falls.stepTumble(tum, dt, (x, z, y) => { const g = world.height(x, z, false, y); return world.skin ? g + world.skin.over(x, z, g) : g; }, tAt, falls.riseOf(s.bail))); tumW = 1; } else { tumW = bailT * bailT * (3 - 2 * bailT); if (bailT <= 0) tum = null; } }
     if (s.bail > 0 && !slam) slam = startSlam(s);
     const fd = slam ? slam.dir : 1;
     body.rotation.z = -0.35 * bailT - leanA * 0.7 * (1 - bailT);
@@ -4264,7 +4294,7 @@ export function buildSkater(look = {}) {
       if (s.bail > 0) stepSlam(slam, dt, world);
       root.updateMatrixWorld(true);
       // the board leaves your feet at once (the rider takes a beat to go down)
-      slamB = s.bail > 0 ? Math.min(1, slamB + dt * 20) : bailT;
+      slamB = s.bail > 0 ? Math.min(1, slamB + dt * 20) : bailT * bailT;
       tilt.worldToLocal(vSlam.copy(slam.p)).multiplyScalar(slamB);
       board.position.copy(vSlam);
       board.rotation.set(slam.rx * slamB, slam.ry * slamB, 0, 'YXZ');
@@ -4322,6 +4352,7 @@ export function buildSkater(look = {}) {
       const G = grabG, [hx, hy, hz] = G.hip, B = body.position; B.x += (hx - B.x) * gw; B.y += (hy - 0.86 - B.y) * gw; B.z += (hz - B.z) * gw; qz.setFromEuler(eUp.set(...G.turn));
       if (G.hold) { board.position.lerp(vHold.set(...G.hold), gw); board.quaternion.slerp(qz, gw); } else { const k = 1 + 0.06 * Math.sin(s.time * 3.1); board.position.addScaledVector(vHold.set(...G.board), gw); board.quaternion.multiply(qa.identity().slerp(qz, gw * k)); }
     }
+    if (tum) lieDown(tumW);
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
     if (gw > 0) {      // (the hand goes there along a line of its own, out round your hip: turned straight from one pose to the other, an arm that ends behind you went through you in a frame)
       const w = grabG.hold ? Math.max(0, gw * 2.4 - 1.4) : gw, to = vHold.set(...grabG.at).applyMatrix4(board.matrix); if (w < 1) { const h = handAt(grabG.hand, vReach), out = (grabG.hand ? -1 : 1) * 0.22 * Math.sin(Math.PI * w); to.lerp(h, 1 - w); to.z += out; }
@@ -4345,14 +4376,14 @@ export function buildSkater(look = {}) {
         const w = catchWeight(pr);
         if (w > 0) f.lerp(tmp.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix), w);
       } else if (hip) { f.set(0.03, DECK + 0.16 * Math.min(1, -hipY / 0.35), L.z * 1.7); f.y = Math.max(f.y, DECK + board.position.y); }
-      else f.set(0, DECK, L.z * 2.1).applyMatrix4(board.matrix);
+      else { f.set(0, DECK, L.z * 2.1); if (!(tum && s.bail <= 0)) f.applyMatrix4(board.matrix); }      // (getting up, you step to where the board comes to)
       if (flatOn && !s.flip) {
         if (fl.w[i] > 1e-3) f.lerp(fl.at[i], fl.w[i]);
         if (upW > 1e-3) f.lerp(tmp.set(i ? 0.16 : -0.02, 0.1, L.z * 1.7).applyMatrix4(body.matrix), Math.min(1, upW * 3));     // (up there with you, one a little ahead of the other)
       }
       if (gw > 0 && grabG.off) f.lerp(tmp.set(grabG.off[0], grabG.off[1], (i ? 1 : -1) * grabG.off[2]).applyMatrix4(body.matrix), gw);      // (legs straight down, the board is in your hand)
       if (cw > 0) f.lerp(tmp.set(i ? 0.05 : -0.05, DECK + 0.1 + (i ? 0.07 : 0), 0.8 * mir), cw);              // legs out in front, one over the other
-      if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
+      if (tum) f.lerp(tmp.set(tj[11 + i].x, tj[11 + i].y - ANKLE, tj[11 + i].z), tumW); else if (bailT > 0) { tmp.set(0.2, 0.1, L.z * 2).applyMatrix4(body.matrix); f.lerp(tmp, bailT); }
       f.y += ANKLE;
     }
     if (pushing) {
@@ -4387,6 +4418,7 @@ export function buildSkater(look = {}) {
       pole.copy(POLE_SIDE).lerp(poleF, pw * (back ? 1 : 0.6));
       if (gw > 0) pole.lerp(poleF.set(grabG.knees[0], grabG.knees[1], (i ? 1 : -1) * grabG.knees[2]), gw);
       if (walkW > 1e-3) pole.lerp(poleF.set(0, 0.1, 1), walkW);           // on foot the knees bend the way you face, walking backward too
+      if (tum) pole.lerp(poleF.copy(tj[9 + i]).addScaledVector(tj[i], -0.5).addScaledVector(tj[11 + i], -0.5).addScaledVector(tFront, 0.03).normalize(), tumW);
       solveLeg(L, footT[i], pole);
       L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE;
       // shoes sit across the board; while pushing both turn to point down it, the push foot's toe dips as it swings
@@ -4399,6 +4431,11 @@ export function buildSkater(look = {}) {
       else if (flatOn && fl.w[i] > 0.5) { /* off the deck: the sole stays level */ }
       else if (onBoard && !(back && (pushing || wpW > 0.4)) && !(i === boneLeg && boneW > 0.5)) qa.premultiply(board.quaternion);
       if (back && wpW > 0.4) qa.setFromUnitVectors(Y_NEG, wallAt);        // sole flat on the wall
+      if (tum) {      // (the sole goes with the shin; lying on your front the toes point back)
+        const Y = vS.subVectors(tj[9 + i], tj[11 + i]).normalize(); const level = step(Y.y, 0.2, 0.65); Y.lerp(Y_AX, level).normalize(); const dn = Math.max(0, Math.min(1, -tumF.front[1])) * 0.85, Z = vD.copy(tFront).multiplyScalar(1 - dn).addScaledVector(Y, -dn - 0.15); Z.addScaledVector(Y, -Z.dot(Y) * level).normalize(); Y.addScaledVector(Z, -Y.dot(Z)).normalize();
+        vT.copy(L.hip.position).applyMatrix4(body.matrix); const far = footT[i].distanceTo(vT); if (far > THIGH + SHIN) footT[i].lerp(vT, 1 - (THIGH + SHIN) / far);      // (a shoe stays on its leg)
+        L.foot.position.copy(footT[i]); L.foot.position.y -= ANKLE; qa.slerp(qz.setFromRotationMatrix(mArm.makeBasis(vP.crossVectors(Y, Z), Y, Z)), tumW); L.foot.position.lerp(vT.set(0, -ANKLE, 0).applyQuaternion(qa).add(footT[i]), tumW);
+      }
       L.foot.quaternion.copy(qa);
       if (toe) L.foot.rotateX(toe);
       if (walkW > 1e-3) L.foot.rotateX(tips[i] * walkW);
@@ -4453,7 +4490,7 @@ export function buildSkater(look = {}) {
   root.userData.drape = () => { if (fine) WOVEN.kit.drape(bends, { torso, legs, arms }); };
   Object.assign(root.userData, { weave() { if (!fine) { fine = true; for (const m of cloths) m.needsUpdate = true; } }, trial: () => woven(matter('cloth', { color: 0xffffff }), true) });      // (trial: a material of the kind it will have, to build its program with)
   root.updateMatrixWorld = function (force) { THREE.Object3D.prototype.updateMatrixWorld.call(this, force); if (this.visible) this.userData.drape(); };
-  return { root, update, setGear, slamState: () => slam, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
+  return { root, update, setGear, slamState: () => slam, fallen: () => tum, takeThud: () => { const k = thud; thud = 0; return k; }, yawState: () => yawSm, parts: { tilt, board, body, torso, head, hair, legs, arms, wheels, trucks }, matte, setColor(c) { deckMat.color.set(c); deckMat.emissive.set(c); beanie.color.set(c); } };
 }
 
 // a friend's outfit from the gear ids they share (unknown ids are ignored; nothing else is read)

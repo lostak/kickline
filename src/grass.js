@@ -62,10 +62,11 @@ export function lawnMask(rgba, keep, n, greens = null) {
   return out;
 }
 /** The other things on a place's ground, painted black on a canvas of n x n over the same square: roads with their sidewalks, houses, the park, the paths */
-export function paintBuilt(g, n, half, { roads = [], buildings = [], poly = null, paths = [], laid = [] }) {
+export function paintBuilt(g, n, half, { roads = [], buildings = [], poly = null, beds = [], paths = [], laid = [] }) {
   const k = n / (2 * half), X = (v) => (v + half) * k; g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
   const line = (pts, w) => { if (!pts || pts.length < 2) return; g.lineWidth = w * k; g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p.x), X(p.z))); g.stroke(); }, area = (pts, pad) => { if (!pts || pts.length < 3) return; g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p.x), X(p.z))); g.closePath(); g.fill(); g.lineWidth = pad * 2 * k; g.stroke(); };
-  for (const r of roads) if (!r.bridge) line(r.pts, 2 * ((r.hw || 2) + 0.6)); for (const p of paths) line(p.pts, 2 * (p.hw || 1) + 0.3); for (const b of buildings) area(b.pts, 0.35); for (const q of laid) if (LAID.has(q.t)) area(outline(q), 0.2); if (poly) area(poly, 0.2);
+  if (poly) { area(poly, 0.2); for (const b of beds) { g.fillStyle = '#fff'; area(b, 0.2); } g.fillStyle = '#000'; }
+  for (const r of roads) if (!r.bridge) line(r.pts, 2 * ((r.hw || 2) + 0.6)); for (const p of paths) line(p.pts, 2 * (p.hw || 1) + 0.3); for (const b of buildings) area(b.pts, 0.35); for (const q of laid) if (LAID.has(q.t)) area(outline(q), 0.2);
 }
 
 /** A square's blades: a root in it, how it is turned, how tall, and a number that says which go first. Sorted by that number */

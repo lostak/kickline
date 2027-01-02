@@ -3,7 +3,7 @@
 // the ground is drawn from, a 500 m river was a third of a million triangles with teeth along its edge; this is a few
 // thousand with a clean one. Pure. tests/washmesh.accuracy.test.js.
 import { washWide } from './world.js';
-import { MW, MH, COLS } from './muralart.js';
+import { MW, MH, COLS } from './murallist.js';
 
 export const LIP = { wide: 0.42, up: 0.012 };       // the cap along the top of the bank: how far it goes over the land and stands off it, m
 const FOOT = 6;                                     // points up the round foot

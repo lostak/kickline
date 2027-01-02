@@ -32,8 +32,9 @@ jobs:
       fail-fast: false
       matrix:
         smokes:
-          - boot load city sw shadows rows readable speck graphics locker realism facade
-          - street phone
+          - boot load city sw shadows
+          - rows readable speck graphics locker realism facade
+          - street phone cover
           - traffic regrind tricks teleport cloth path flick
           - build behind corners highwater lights river birds trains boats beach radio
           - story globe studio web
@@ -53,5 +54,10 @@ jobs:
         run: node scripts/web.mjs --off
       - name: Install headless Chromium
         run: npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: The last release, to compare how fast it loads
+        if: contains(matrix.smokes, 'load')
+        run: git fetch -q --depth 1 origin main && git worktree add -q --detach /tmp/base FETCH_HEAD && cd /tmp/base && node scripts/web.mjs --off
       - name: Browser smoke tests (the real page, offline)
+        env:
+          LOAD_BASE: ${{ contains(matrix.smokes, 'load') && '/tmp/base' || '' }}
         run: for s in ${{ matrix.smokes }}; do echo "== $s"; node tests/browser/$s.smoke.mjs; done

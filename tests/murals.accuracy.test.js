@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseMurals, muralQuad, fitOf, MURAL, SHEET_W, SHEET_H } from '../src/murals.js';
-import { ART, MW, MH, COLS } from '../src/muralart.js';
+import { ART, MW, MH, COLS } from '../src/murallist.js';
+import { PAINTS } from '../src/muralart.js';
 import { planWalls, buildingLook, wallRing, neighbours, streetSide, FLAG } from '../src/facade.js';
 import { createCity } from '../src/citystreets.js';
 
@@ -70,5 +71,5 @@ test('the paint: on the wall, a finger off it, from end to end, the right way up
     }
     near(wide, w.l, 1e-6, 'all of it'); assert.ok(M.h > 3);
   }
-  assert.equal(new Set(ART.map((a) => a.id)).size, 12); assert.equal(muralQuad({ ...painted[0], mural: undefined }, planWalls(painted[0], buildingLook(painted[0], 'city')), {}), null);
+  assert.equal(new Set(ART.map((a) => a.id)).size, 12); assert.deepEqual(PAINTS.map((a) => a.id), ART.map((a) => a.id), 'each painting has its line in the list'); assert.equal(muralQuad({ ...painted[0], mural: undefined }, planWalls(painted[0], buildingLook(painted[0], 'city')), {}), null);
 });
