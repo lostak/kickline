@@ -34,11 +34,11 @@ jobs:
         smokes:
           - boot load city sw shadows rows readable speck graphics locker realism facade
           - street phone
-          - traffic regrind tricks teleport cloth
+          - traffic regrind tricks teleport cloth path flick
           - build behind corners highwater lights river birds trains boats beach radio
           - story globe studio web
           - party mesh lobby lines gaps overtime opens locals
-          - portal clip appstart rivals hear lessons keymap gamepad path flick
+          - portal clip appstart rivals hear lessons keymap gamepad
           - regain hilltown ward packs tour part pads
     env:
       TZ: UTC

@@ -117,6 +117,7 @@ import { powerPoles, powerLines, perchRows } from './powerlines.js';
 import { poleShape, wiresOf, wireMesh } from './powerview.js';
 import { afterSun, lightThrough, skin } from './sss.js';
 import { GRAB, grabPose } from './grabs.js';
+import { Bend, BEND } from './bend.js';
 import { newBends, PIECE, plainInto, WOVEN, wornBy } from './outfit.js';
 import { plainShadows } from './penumbra.js';
 import { GRASS, Grass, heightTexture, lawnMask, maskTexture, paintBuilt } from './grass.js';
@@ -3963,6 +3964,7 @@ export function buildSkater(look = {}) {
   const vWall = new THREE.Vector3(), qWall = new THREE.Quaternion(), Y_AX = new THREE.Vector3(0, 1, 0), wallAt = new THREE.Vector3(0, 0, 1), Y_NEG = new THREE.Vector3(0, -1, 0);
   const vSlam = new THREE.Vector3();
   let grabK = 0, grabG = grabPose('Indy');                      // grabs.js: how far into one, and which
+  const bend = new Bend(); let deepW = 1;                                     // bend.js: how far the knees are bent
   let openW = 0; const OPEN = 0.42;                            // rad: how far the chest is open to the way you go
   let bertW = 0, coffW = 0, hipY = 0, bailT = 0, pushW = 0, windW = 0, boneW = 0, wpW = 0, towW = 0, tuckW = 0, fakieW = 0, lastYaw = null, turnR = 0;
   let deckYaw = 0, fin = null;                                // flip catch: see flipCatch below
@@ -4023,6 +4025,9 @@ export function buildSkater(look = {}) {
     vP.set(0, -1, 0).applyQuaternion(qa); vP.addScaledVector(vS, -vP.dot(vS)); vD.set(0, -1, 0).addScaledVector(vS, vS.y); if (vP.lengthSq() > 1e-6 && vD.lengthSq() > 1e-6) qa.premultiply(qArm.setFromUnitVectors(vP.normalize(), vD.normalize()));
     A.quaternion.slerp(qa, w); const el = A.userData.elbow; el.rotation.z += (e - el.rotation.z) * w;
   }
+  // where a hand is in the pose it has now (tilt space)
+  const vReach = new THREE.Vector3();
+  function handAt(i, out) { const A = arms[i], e = A.userData.elbow.rotation.z; torso.updateMatrix(); return out.set(0.34 * Math.sin(e), -0.3 - 0.34 * Math.cos(e), 0).applyQuaternion(A.quaternion).add(A.position).applyMatrix4(torso.matrix).applyMatrix4(body.matrix); }
   const mArm = new THREE.Matrix4(), qArm = new THREE.Quaternion();
   const HAND_UP = 1.36 + 0.62;          // m from the soles to a hand held straight up
   const DECK = 0.115, tips = [0, 0], footT = [new THREE.Vector3(), new THREE.Vector3()], pole = new THREE.Vector3(), tmp = new THREE.Vector3();
@@ -4117,8 +4122,8 @@ export function buildSkater(look = {}) {
     // a hand on the ground in a slide, or flat on your back on the board (lowdown.js)
     bertW += Math.max(-6 * dt, Math.min(6 * dt, (ps && ps.hand && !(s.bail > 0) ? 1 : 0) - bertW)); const bw = bertW * bertW * (3 - 2 * bertW);
     coffW += Math.max(-3.2 * dt, Math.min(3.2 * dt, (s.coffin && !(s.bail > 0) ? 1 : 0) - coffW)); const cw = coffW * coffW * (3 - 2 * coffW);
-    const c = plant ? tuckW : Math.max(s.crouch || 0, tuckW, 0.95 * tw, 0.9 * bw);
-    body.position.y = (s.grind ? gp.dy : (board.position.y - hipY) * 0.3) - c * 0.28;
+    const bent = bend.step(s, dt); deepW = Math.max(0, Math.min(1, deepW + (plant || plantW > 0.05 ? -8 : 5) * dt)); const deep = bent * deepW * (BEND.drop - BEND.grab), c = tuckW + (Math.max(bent, tuckW, 0.95 * tw, 0.9 * bw) - tuckW) * deepW;      // (upside down on a hand, the legs are where that plant has them)
+    body.position.y = (s.grind ? gp.dy : (board.position.y - hipY) * 0.3) - c * BEND.grab - deep * (1 - Math.min(1, tuckW / 0.5));
     body.position.z = s.grind || lipP ? gp.dz * 0.85 : 0;
     torso.rotation.set(0, 0, -0.15 - c * 0.35);
     // push stroke (pushPhase 0..1 per 0.62 s): the body turns to face down the board, weight goes onto
@@ -4131,14 +4136,14 @@ export function buildSkater(look = {}) {
     const mir = 1 - 2 * fakieW;                                            // +1 regular, -1 fakie
     const pushLeg = s.switchStance ? 1 : 0;
     const pp = s.grounded && !s.manual && !s.grind && !s.powerslide && s.bail <= 0 ? s.pushPhase || 0 : 0;
-    pushW += ((pp > 0 ? 1 : 0) - pushW) * Math.min(1, dt * 9);
-    const pw = pushW * (1 - bailT);
+    pushW += Math.max(-4.5 * dt, Math.min(4.5 * dt, (pp > 0 ? 1 : 0) - pushW));
+    const pw = pushW * pushW * (3 - 2 * pushW) * (1 - bailT);
     const contact = pp < 0.45, u = contact ? pp / 0.45 : (pp - 0.45) / 0.55;
     const drive = contact ? Math.sin(u * Math.PI) : 0;                    // how hard the foot is driving
     body.rotation.y = -0.55 * pw * mir;
-    body.position.z += 0.07 * pw * mir;
+    body.position.z += (0.17 + 0.03 * drive) * pw * mir;      // (your weight is over the front foot, or the other one could not leave the board)
     body.position.y -= (0.13 + 0.04 * drive) * pw;
-    torso.rotation.x = 0.18 * pw * mir;
+    torso.rotation.x = (0.3 + 0.1 * drive) * pw * mir;
     torso.rotation.y = -0.45 * pw * mir + spinL;
     torso.rotation.z = (-0.15 - c * 0.35) * (1 - pw) - 0.08 * pw;
     // rolling, the chest opens toward where you go while the feet and hips stand across; not with a hand on the board or the lip, and not sideways on a rail
@@ -4245,7 +4250,7 @@ export function buildSkater(look = {}) {
     body.rotation.z = -0.35 * bailT - leanA * 0.7 * (1 - bailT);
     body.rotation.x += fd * SLAM_PITCH * bailT;
     body.position.y -= Math.abs(leanA) * 0.15 + 0.12 * bailT;
-    body.position.x = 0.1 * bailT;
+    body.position.x = 0.1 * bailT - 0.15 * bent * deepW * (1 - bailT) * (1 - walkW) * (1 - Math.min(1, tuckW / 0.5));      // (you sit back as your chest goes forward)
     body.position.z += fd * 0.45 * bailT;
     if (slam) {
       if (s.bail > 0) stepSlam(slam, dt, world);
@@ -4310,7 +4315,10 @@ export function buildSkater(look = {}) {
       if (G.hold) { board.position.lerp(vHold.set(...G.hold), gw); board.quaternion.slerp(qz, gw); } else { const k = 1 + 0.06 * Math.sin(s.time * 3.1); board.position.addScaledVector(vHold.set(...G.board), gw); board.quaternion.multiply(qa.identity().slerp(qz, gw * k)); }
     }
     board.updateMatrix(); body.updateMatrix(); bodyInv.copy(body.matrix).invert();
-    if (gw > 0) reachFor(grabG.hand, vHold.set(...grabG.at).applyMatrix4(board.matrix), grabG.hold ? Math.max(0, gw * 2.4 - 1.4) : gw);
+    if (gw > 0) {      // (the hand goes there along a line of its own, out round your hip: turned straight from one pose to the other, an arm that ends behind you went through you in a frame)
+      const w = grabG.hold ? Math.max(0, gw * 2.4 - 1.4) : gw, to = vHold.set(...grabG.at).applyMatrix4(board.matrix); if (w < 1) { const h = handAt(grabG.hand, vReach), out = (grabG.hand ? -1 : 1) * 0.22 * Math.sin(Math.PI * w); to.lerp(h, 1 - w); to.z += out; }
+      reachFor(grabG.hand, to, w);
+    }
     if (bw > 0) reachFor(mir > 0 ? 1 : 0, vT.set(0.2 * (ps ? ps.side : 1), 0.04, 0.84 * mir), bw);
     if (cw > 0) for (let i = 0; i < 2; i++) reachFor(i, vT.set((i ? 0.11 : -0.11) * mir, DECK + 0.36 + i * 0.05, -0.3 * mir), cw);       // arms crossed on your chest, like it says
     if (flatOn && fl.up > 1e-3) for (let i = 0; i < 2; i++) reachFor(i, vHold.set(0.03, DECK + 0.03, i ? 0.24 : -0.24).applyMatrix4(board.matrix), Math.min(1, fl.up * 3.5));
@@ -4341,7 +4349,7 @@ export function buildSkater(look = {}) {
     }
     if (pushing) {
       // plant ahead (in the direction you roll), drive back, swing forward: mirrored when riding fakie
-      const fz = contact ? 0.12 - 0.52 * u : -0.4 + 0.52 * (u * u * (3 - 2 * u));
+      const fz = contact ? 0.24 - 0.62 * u : -0.38 + 0.62 * (u * u * (3 - 2 * u));
       const fy = contact ? 0.005 : Math.sin(u * Math.PI) * 0.16;
       footT[pushLeg].lerp(tmp.set(0.22, fy + ANKLE, pushLeg ? -fz : fz), pw);
     }
@@ -4389,14 +4397,14 @@ export function buildSkater(look = {}) {
     }
     // handplants: over you go, about the board's own line, and the hand stays where it was put. The whole rider is
     // moved so that the planted hand (both, for a ho-ho) is on the coping
-    if (dt > 0) plantW += Math.max(-2.7 * dt, Math.min(2.7 * dt, (plant ? 1 : 0) - plantW));
+    if (dt > 0) plantW += Math.max(-2.4 * dt, Math.min(2.4 * dt, (plant ? 1 : 0) - plantW));
     tilt.position.set(0, 0, 0);
     if (plantW > 1e-3) {
       const w = plantW * plantW * (3 - 2 * plantW), back = plantN === 'Eggplant' ? -1 : 1;
       tilt.quaternion.multiply(qz.setFromAxisAngle(FWD_Z, back * (Math.PI + 0.22) * w)); root.updateMatrixWorld(true);
       const k = plantN === 'Andrecht' || plantN === 'Eggplant' ? 1 : 0; arms[k].userData.hand.getWorldPosition(vHand);
       if (plantN === 'Ho-Ho') vHand.add(arms[1].userData.hand.getWorldPosition(vHand2)).multiplyScalar(0.5);
-      tilt.position.copy(root.worldToLocal(vHand)).multiplyScalar(-w); tilt.position.y += 0.04 * w + 0.75 * Math.sin(Math.PI * w);
+      tilt.position.copy(root.worldToLocal(vHand)).multiplyScalar(-w); tilt.position.y += 0.04 * w + 0.22 * Math.sin(Math.PI * w);
     }
     void forward;
   }
