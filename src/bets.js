@@ -93,8 +93,8 @@ const ROW = 5;
 export function rowOf(S) { const won = STOPS.filter((q) => S.full(q.id)), left = STOPS.filter((q) => !S.full(q.id)).sort((a, b) => S.n(b.id) - S.n(a.id)), k = Math.min(won.length, left.length ? ROW - 2 : ROW); return [...won.slice(won.length - k), ...left].slice(0, ROW).map((q) => q.id); }
 /** The card on the menu */
 export function betCard(S) {
-  const t = S.next ? (S.won ? `${S.won} of ${S.total} bets won, ${S.stickers} of ${S.parks} stickers. Next: ${stopOf(S.next.id).place}` : 'Roll up to the skaters at a real park: they bet you three things. Win all three and the city\'s sticker is yours, for a deck of your own') : `All ${S.total} bets won. Every city's sticker is yours.`;
-  return `<div class="fan" aria-hidden="true">${rowOf(S).map((id) => `<i class="${S.full(id) ? 'got' : ''}">${stickerSVG(id)}</i>`).join('')}</div><h2>Locals' bets</h2><div class="meta">${esc(t)}</div><div class="row">${S.next ? `<button class="btn go" type="button" data-bet="${S.next.id}">${S.won ? 'Next bet' : 'Take a bet'}</button>` : ''}<button class="btn" type="button" data-bets>Stickers</button></div>`;
+  const t = S.next ? (S.won ? `${S.won} of ${S.total} bets won, ${S.stickers} of ${S.parks} stickers. Next: ${stopOf(S.next.id).place}` : 'Roll up to the skaters at a real park: they bet you three things. Win all three and the city\'s sticker is yours, for a deck of your own') : `All ${S.total} bets won. Every city's sticker is yours.`, fan = rowOf(S);
+  return `<div class="fan" aria-hidden="true">${fan.map((id) => `<i class="${S.full(id) ? 'got' : ''}">${stickerSVG(id)}</i>`).join('')}</div><h2>Locals' bets</h2><div class="meta">${esc(t)}</div><div class="row">${S.next ? `<button class="btn go" type="button" data-bet="${S.next.id}">${S.won ? 'Next bet' : 'Take a bet'}</button>` : ''}<button class="btn" type="button" data-bets>Stickers</button></div>`;
 }
 /** The page with every city's sticker. nameOf(id): the park's name */
 export function betsHTML(S, nameOf = () => '') {

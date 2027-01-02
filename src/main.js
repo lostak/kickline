@@ -485,10 +485,13 @@ function portalTick() {
   cg.setLoading(loading);
   cg.setPlaying(g.view === 'play' && !loading && !g.onDrawn && !adMute && !anyModal());
 }
-const today = dayKey();
 const DAILY_POOL = FEATURED.map((f) => ({ ...f, target: 8000 }));
-const daily = everyDaily(today) || (APP ? offlineDaily(today) : dailyChallenge(today, DAILY_POOL));      // (the same for everybody: everyday.js)
-const dailyAt = () => featured(daily.spotId) || { name: daily.spotName, city: '' };
+const dailyOf = (key) => everyDaily(key) || (APP ? offlineDaily(key) : dailyChallenge(key, DAILY_POOL));      // (the same for everybody: everyday.js)
+let daily = dailyOf(dayKey());
+// A phone keeps the app for days, and a tab stays open: a new day brings its own Daily. One you are on, or whose place is loading, stays yours
+const newDay = () => { const key = dayKey(); if (key === daily.key || (g.view === 'play' && g.daily && !g.daily.stop && !g.daily.over) || !$('loading').classList.contains('hide')) return false; daily = dailyOf(key); return true; };
+const dayTurned = () => { if (!document.hidden && g.view !== 'play' && newDay()) renderPanel(); };
+const dailyAt = (ch = daily) => featured(ch.spotId) || { name: ch.spotName, city: '' };
 const isTouch = coarse || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
 keepTaps(document);   // a tap with the other thumb while you steer, or right after a drag, still presses the button
@@ -524,7 +527,7 @@ const sw = APP || !NET.serviceWorker ? { pending: false, ready: false, check() {
 const space = new Space($('space'));
 globe.onView = (v) => space.set(v);
 
-const playDaily = () => { g.stop = 0; return !featured(daily.spotId) ? openCity(daily.spotId, 'daily') : skatePlace(trip(featured(daily.spotId)), 'daily'); };
+const playDaily = () => { newDay(); g.stop = 0; return !featured(daily.spotId) ? openCity(daily.spotId, 'daily') : skatePlace(trip(featured(daily.spotId)), 'daily'); };
 // the Circuit (circuit.js): a stop is a daily run with goals of its own, and a goal reached there is a star for good
 const circuitNow = () => circuitStanding(prog.d.circuit);
 function playStop(n) { const S = circuitNow(), c = stopAt(Math.min(n, S.open)); if (!c) return; closeAll(); g.stop = c.stop; return openCity(c.spotId, 'daily'); }
@@ -557,7 +560,7 @@ async function playTour(id) {
 }
 function toured(a) {
   const T = a && !duel && !(story && story.on) && tourHere(); if (!T || !T.hit(a, s.pos)) return;
-  const fresh = prog.stamp(T.q.id, today), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(T.q.name, 'good', fresh ? 2400 : 1800); if (fresh) tourPages().then((M) => stampPop(M.stampSlip(T.q, S, today))).catch(() => {}), g.hunt && g.hunt.tour && ($('hMode').textContent = `World Tour · ${S.got} of ${S.total} stamps`);
+  const fresh = prog.stamp(T.q.id, dayKey()), S = tourNow(); addTrick({ name: T.q.name, points: 1000 }, { ground: true }); toast(T.q.name, 'good', fresh ? 2400 : 1800); if (fresh) tourPages().then((M) => stampPop(M.stampSlip(T.q, S, dayKey()))).catch(() => {}), g.hunt && g.hunt.tour && ($('hMode').textContent = `World Tour · ${S.got} of ${S.total} stamps`);
   if (fresh) { sound.goal(); cg.happytime(); renderGoals(); saveProgress(); syncProgress(); } if (g.hunt && g.hunt.tour === T.q.id) { g.hunt = null; scene.setGap(null); }
 }
 // (the slip with the new stamp: gone by itself, when it is tapped, or when you go anywhere)
@@ -691,10 +694,10 @@ function endDuel() {
 }
 const APP_CREDIT = 'Laid out from the real ones. Map data © OpenStreetMap contributors (ODbL), Overture Maps, tiles OpenFreeMap. Terrain: Mapzen/AWS.';
 function renderPanel() {
-  appInfo();
+  newDay(); appInfo();
   crew.renderCard();
-  const st = streak(stats.daily, today);
-  const prev = stats.daily[today];
+  const st = streak(stats.daily, daily.key);
+  const prev = stats.daily[daily.key];
   const dp = dailyAt();
   $('circuitCard').innerHTML = cardHTML(circuitNow(), (n) => prog.d.circuit[n]);
   $('rivalCard').innerHTML = rivalCard(rivalsNow()); $('gapCard').innerHTML = gapCard(gapsNow()); $('tourCard').innerHTML = tourCard(tourNow()); $('overCard').innerHTML = overCard(overNow()); $('openCard').innerHTML = openCard(openNow(), finalIs()); soon(() => { magazine().then((D) => D.card()).catch(() => { /* no card, then */ }); betting().then((B) => { $('betCard').innerHTML = B.card(); }).catch(() => {}); });
@@ -976,7 +979,7 @@ function startSpot(sp, mode) {
   }
   scene.setGates(sp.id, mode === 'free' && !hunt ? 0 : 999); scene.setGap(hunt ? hunt.marks(hunt.line) : null); startDuel(sp);
   const q = level.quality;
-  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${daily.number}`) : hunt && hunt.tour ? `World Tour · ${tourNow().got} of ${tourNow().total} stamps` : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : mode === 'open' ? g.open.title : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
+  $('hMode').innerHTML = mode === 'daily' ? (stop ? `Circuit · stop ${stop.stop}` : `Daily #${g.daily.ch.number}`) : hunt && hunt.tour ? `World Tour · ${tourNow().got} of ${tourNow().total} stamps` : hunt ? `Gap hunt · ${gapsNow().at(sp.id).length} found here` : mode === 'duel' ? `S.K.A.T.E. · ${esc(g.rival.name)}` : mode === 'over' ? 'Overtime' : mode === 'open' ? g.open.title : byHand() ? `<span class="q q-${q}">${esc(sp.kind || 'Kickline City')}</span>` : `<span class="q q-${q}">${esc(QUALITY[q].label)}</span>`;
   $('hSpot').textContent = byHand() ? sp.name : level.spot.name;
   $('hNotes').textContent = byHand() ? blurbFor(sp.blurb, CTL) : (level.notes || []).join(' · ');
   drawLearn();
@@ -1041,18 +1044,18 @@ function endDaily() {
   banked(combo.bank()); runGoal(null);
   d.over = true;
   if (d.stop) return endStop(d);
-  const prev = stats.daily[today];
+  const prev = stats.daily[d.ch.key];      // (the day it began on, also when midnight came meanwhile)
   if (!prev && Object.keys(d.done).length) prog.add('dailies');
-  stats.daily[today] = { score: Math.max(combo.score, prev ? prev.score : 0), done: { ...(prev ? prev.done : {}), ...d.done } };
+  stats.daily[d.ch.key] = { score: Math.max(combo.score, prev ? prev.score : 0), done: { ...(prev ? prev.done : {}), ...d.done } };
   store.set('stats', stats);
-  const st = streak(stats.daily, today);
-  const dp = dailyAt();
+  const st = streak(stats.daily, d.ch.key);
+  const dp = dailyAt(d.ch);
   resultNext('stop', circuitNow().next || 1, 'The Circuit'); $('rShare').classList.remove('hide'); $('rCopy').classList.remove('hide');
-  $('rTitle').textContent = `Daily #${daily.number} · ${dp.name}`;
+  $('rTitle').textContent = `Daily #${d.ch.number} · ${dp.name}`;
   $('rScore').textContent = fmt(combo.score);
-  $('rBody').innerHTML = `${goalsHTML(daily.goals, d.done)}
+  $('rBody').innerHTML = `${goalsHTML(d.ch.goals, d.done)}
     <p style="color:var(--dim);margin:0 0 10px">${combo.bestCombo ? `Best combo: ${esc(combo.bestCombo.label)} (${fmt(combo.bestCombo.value)})` : 'No combos landed this time.'}${prev && prev.score > combo.score ? ` · Today's best stays ${fmt(prev.score)}` : ''}</p>`;
-  $('rShare').textContent = shareText({ ...daily, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st, app: APP && !daily.shared }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
+  $('rShare').textContent = shareText({ ...d.ch, spotName: dp.name }, { score: combo.score, done: d.done, bestCombo: combo.bestCombo, streak: st, app: APP && !d.ch.shared }) + '\n' + (PORTAL ? linkFor('daily') : 'lostak.github.io/kickline');
   open('result');
   portalBreak();
 }
@@ -1958,7 +1961,7 @@ $('mHelp').onclick = () => open('help'); $('mSet').onclick = $('hSet').onclick =
 const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
 $('rCopy').textContent = RLABEL;
 $('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
-$('rAgain').onclick = () => { closeAll(); startSpot(level.spot, g.mode === 'duel' || g.mode === 'over' || g.mode === 'open' ? g.mode : 'daily'); };
+$('rAgain').onclick = () => { closeAll(); if (g.daily && !g.daily.stop && (newDay() || g.daily.ch.key !== daily.key)) return playDaily(); startSpot(level.spot, g.mode === 'duel' || g.mode === 'over' || g.mode === 'open' ? g.mode : 'daily'); };
 $('rMap').onclick = () => { closeAll(); showGlobe(); };
 
 // ---------------- modals ----------------
@@ -2603,8 +2606,8 @@ if (navigator.getBattery) navigator.getBattery().then((b) => {
   };
   f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f);
 }).catch(() => {});
-document.addEventListener('visibilitychange', () => { drain.reset(); if (!document.hidden) drawSaver(); });
-setInterval(() => { if (!document.hidden && (g.view !== 'play' || !$('settings').classList.contains('hide'))) drawSaver(); }, 10000);
+document.addEventListener('visibilitychange', () => { drain.reset(); if (!document.hidden) drawSaver(); dayTurned(); });
+setInterval(() => { dayTurned(); if (!document.hidden && (g.view !== 'play' || !$('settings').classList.contains('hide'))) drawSaver(); }, 10000);
 // the offline app's menu and the settings: the time and the battery, which a full-screen app hides, and the saver's switch
 function drawSaver() {
   const box = $('saver'), line = batteryLine(drain, APP ? new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''), on = !!settings.saver;
