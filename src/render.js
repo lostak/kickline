@@ -67,6 +67,7 @@ import { crownRing, slopeFaces } from './towershape.js';
 import { POURED, SIDE_GLSL, boxSides, markSides, rampArt } from './rampside.js';
 import { strideOf, gaitFoot, footTip, walkHip } from './walk.js';
 import { flipAngles, isPlant } from './tricks.js';
+import { needleOf } from './fall.js';
 import { PLANT, forward, rideNormal } from './physics.js';
 import { featureBox, featureHeight, polyFeature } from './world.js';
 import { elbowRoom, easeRoom } from './elbowroom.js';
@@ -4169,7 +4170,7 @@ export function buildSkater(look = {}) {
       T[0] = [f + fl, 0, 0.45, 0.4]; T[1] = [-f + fl, 0, 0.45, 0.4];
     }
     if (s.grind) {                                                         // tightrope arms, balancing
-      const b = s.grind.bal || 0;
+      const b = needleOf(s);
       T[0] = [1.05, 0, 0.25 + 0.9 * b, 0.3]; T[1] = [-1.05, 0, 0.25 - 0.9 * b, 0.3];
     }
     if (s.manual) { const b = s.manual.bal || 0; T[0] = [1.15 + 0.4 * b, 0, 0.3, 0.3]; T[1] = [-1.15 + 0.4 * b, 0, 0.3, 0.3]; }
@@ -4206,7 +4207,7 @@ export function buildSkater(look = {}) {
       arms[i].rotation.set(P[0], P[1], P[2]);
       arms[i].userData.elbow.rotation.set(0, 0, Math.max(0, Math.min(2.2, P[3])));
     }
-    body.rotation.x = s.grind ? (s.grind.bal || 0) * 0.35 : 0;
+    body.rotation.x = s.grind ? needleOf(s) * 0.35 : 0;      // (you lean to the side you steer to, and so does the needle)
     const flatOn = flatten(s, dt), sway = flatOn ? fl.swing * Math.sin(s.time * SWING_RATE) : 0;
     if (flatOn && !s.grind && !s.lip && !s.wallride && !s.walk) {
       board.rotation.x += fl.pitch; board.rotation.y += sway; board.rotation.z += fl.roll; board.position.y += fl.y;

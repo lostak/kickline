@@ -78,6 +78,10 @@ const M = {
   skitch: (c) => c.touch ? 'Hold GRAB behind a car to hang on to the bumper' : 'Hold K behind a car to hang on to the bumper',
   hillTip: (c) => c.touch ? 'Hold the stick forward to tuck, and DOWN to lie on your back. If the board shakes, hold SLIDE' : 'Hold W to tuck, and I to lie down. If the board shakes, hold F to slide',
   wobble: (c) => c.touch ? 'Speed wobble! Tuck, or hold SLIDE' : 'Speed wobble! Tuck, or hold F',
+  // after a fall: what to do about it (fall.js says which). s: seconds; side: 1 right or back, -1 left or forward
+  fallTurn: (c, s) => `Start the turn ${tenths(s)} s sooner, or pop higher`, fallStop: (c, s) => `Let go of the turn ${tenths(s)} s sooner`, fallStraight: () => 'Point the board where you roll before you land',
+  fallHigh: (c, s) => `Hold ${c.touch ? 'OLLIE' : 'Space'} longer: it takes ${tenths(s)} s more air`, fallFlip: (c, s) => `${c.touch ? 'Tap FLIP' : 'Flip'} ${tenths(s)} s sooner, right after the pop`,
+  fallGrind: (c, side) => `The needle went ${side > 0 ? 'right: steer left' : 'left: steer right'}`, fallManual: (c, side) => (side > 0 ? `You tipped back: ${c.touch ? 'push the stick up' : 'tap W'}` : `You tipped forward: ${c.touch ? 'pull the stick down' : 'tap S'}`), fallWobble: (c) => `Tuck, or hold ${c.touch ? 'SLIDE' : 'F'} as soon as it shakes`,
   flatTip: (c) => c.touch ? 'Hold POSE, with the stick, for a trick. PIVOT and SWAP too' : 'Still holding K: I with a direction for a trick, L pivots, J swaps ends',
   pumpBlurb: (c) => c.touch ? 'push the stick up on the way down' : 'hold W on the way down',
   // story mode (story/chapter*.js)
@@ -105,6 +109,7 @@ const M = {
   storyBrow: (c) => c.touch ? 'Hold the stick forward and stay off OLLIE: the hill does it' : 'Hold W and stay off Space: the hill does it',
   storySpin: (c) => c.touch ? 'Ollie, then hold the stick to one side' : 'Ollie, then hold A or D',
 };
+const tenths = (s) => Math.max(0.1, Math.ceil(s * 10 - 1e-6) / 10).toFixed(1);
 export function msg(id, ctx = {}, ...a) { return M[id] ? M[id]({ touch: !!ctx.touch, app: !!ctx.app }, ...a) : ''; }
 export const MESSAGES = Object.keys(M);
 

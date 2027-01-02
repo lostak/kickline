@@ -98,6 +98,7 @@ import { ownSigns, useSigns } from './facade.js';
 import { standing } from './spotbest.js';
 import { ReplayBuffer, Playback, FilmCam, snapRide } from './replay.js';
 import { PART, Takes } from './part.js';
+import { Coach, needleOf, sayFall, tipFor } from './fall.js';
 import { StreetTape } from './streettape.js';
 import { CallSheet, clipSounds } from './clip.js';
 import { parkRank, weekText } from './rank.js';
@@ -475,6 +476,7 @@ $('attrib').innerHTML = attributionHTML(); // constant markup (credit links), no
 let opened = null;              // how to open the place you are in again: { again() }
 let level = null;               // { world, spot, geo?, quality, notes, name, key }
 let city = null;                // the fictional city, built on demand
+const fallen = new Coach(store.get('fallTips', {}));      // (why you fell, and what to do about it: fall.js)
 const combo = new ComboTracker(), sheet = new CallSheet(); sheet.follow(combo, () => g.time);     // (what a video of a replay says and when: clip.js)
 let s = null;
 const g = {
@@ -1059,7 +1061,7 @@ function handle(evs) {
       case 'pop': sound.pop(); if (!s.walk && !s.grounded && ev.late == null) flight.start(s.pos); break;
       case 'launch': if (!s.walk) flight.start(s.pos); break;
       case 'flip': sound.flick(); break;
-      case 'land': sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); { const from = flight.on && flight.path[0]; cleared(ev); gapped(from, false); toured(from); } break;
+      case 'land': fallen.landed(); sound.land(ev.impact, ev.sloppy); chase.kick(ev.impact); if (ev.air && ev.air.popped) crew.note('air', ev.height); addTrick(scoreAir(ev.air, ev.height, ev.perfect ? 'perfect' : ev.sloppy ? 'sloppy' : '')); { const from = flight.on && flight.path[0]; cleared(ev); gapped(from, false); toured(from); } break;
       case 'grindStart': { const from = flight.on && flight.path[0]; flight.stop(); gapped(from, true); }
         if (ev.air && (ev.air.popped || ev.air.flips.length)) addTrick(scoreAir({ ...ev.air, t: 0, endY: s.pos.y }, ev.height), { approach: true });
         if (s.grind && s.grind.rail.id >= 0) crew.onEdge(s.grind.rail); g.live = sided(ev.name, ev.side); sound.grind(true, ev.rail); sound.clack(); break;
@@ -1092,7 +1094,8 @@ function handle(evs) {
         crew.note('slam', ev.speed); skated('miss', '', { tried: ev.tried });
         sound.bail(); chase.kick(ev.speed || 0, true); g.live = null; combo.hold = false; sound.grind(false);
         const lost = combo.bail(); if (g.open) g.open.run.fall(); if (judged) judged.fall();
-        toast(`Bail · ${ev.reason}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad');
+        const tip = fallen.fell(ev.why ? ev.why.kind : '', g.time) && tipFor(ev.why); if (tip) store.set('fallTips', fallen.seen);
+        toast(`${sayFall(ev.reason, ev.why, { speed: speedText, dist: distText })}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad', tip ? 3200 : 1800, tip ? msg(tip[0], CTL, tip[1]) : '');
         if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ }
         break;
       }
@@ -2124,10 +2127,10 @@ renderLevelChip();
 let toastTimer = 0;
 // (two pieces of good news at once, such as a new trick over a new gap: one after the other, so that both can be read)
 const NEWS = { each: 1100, wait: 2 }; let toastNext = 0, toastUp = { at: -1e9, good: false, msg: '' }; const toastLater = [];
-function toast(msg, cls = '', ms = 1500) {
+function toast(msg, cls = '', ms = 1500, sub = '') {
   const now = performance.now(), good = cls === 'good', next = (d) => { clearTimeout(toastNext); toastNext = setTimeout(() => { const q = toastLater.shift(); if (q) toast(...q); }, d); };
   if (good && toastUp.good && now - toastUp.at < NEWS.each) { if (msg !== toastUp.msg && toastLater.length < NEWS.wait) toastLater.push([msg, cls, ms]); return next(toastUp.at + NEWS.each - now + 1); }
-  const t = $('toast'); t.textContent = msg; t.className = cls; t.style.opacity = 1; toastUp = { at: now, good, msg }; if (toastLater.length) next(NEWS.each);
+  const t = $('toast'); t.textContent = msg; if (sub) { const q = document.createElement('small'); q.textContent = sub; t.append(q); } t.className = cls; t.style.opacity = 1; toastUp = { at: now, good, msg }; if (toastLater.length) next(NEWS.each);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.opacity = 0; }, ms);
 }
 function clock(t) { const m = Math.floor(t / 60), sec = t - m * 60; return `${m}:${sec.toFixed(2).padStart(5, '0')}`; }
@@ -2154,7 +2157,7 @@ function updateHUD() {
   else if (s.air && s.flip) lbl = (lbl ? lbl + ' + ' : '') + s.flip.spec.name;
   else if (s.grab) lbl = (lbl ? lbl + ' + ' : '') + s.grab.name;
   $('cLbl').textContent = isTouch ? comboTail(lbl) : lbl; $('cVal').textContent = val;
-  const bal = s.grind ? s.grind.bal : s.manual ? s.manual.bal : null;
+  const bal = needleOf(s);
   if ($('bal').classList.toggle('hide', bal === null) !== balOff) { balOff = !balOff; if (!balOff && cards.up) lookAtCards(0); }      // (a card that is up makes room in the same frame, not at its next look)
   if (bal !== null) $('bal').firstElementChild.style.left = (50 + Math.max(-1, Math.min(1, bal)) * 50) + '%';
   $('charge').classList.toggle('hide', !(s.grounded && s.charge > 0));

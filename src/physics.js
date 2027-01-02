@@ -31,6 +31,7 @@ export const SLIDE_DRAG = 1.6;
 export const grindDrag = (railKind, kind) => (GRIND_DRAG[railKind] || GRIND_DRAG.rail) * (kind === 'slide' ? SLIDE_DRAG : 1);
 const LAND_TOLERANCE = 0.5;       // radians off the travel line for a clean landing
 const SAVE_TOLERANCE = 1.3;       // up to here a crooked landing turns into a slide save instead of a bail
+const CAUGHT = 0.6;               // how far round a flip has to be to be caught on landing
 const HARD_IMPACT = 24;           // m/s into the surface = bail
 const SLIDE_DECEL = 7.5;           // powerslide braking (m/s²)
 export const SLIDE_MIN_SPEED = 3.5;  // m/s (~13 km/h) to kick the board out into a powerslide
@@ -108,7 +109,7 @@ function stepOn(world, s, inp, dt) {
   else if (s.grounded) groundStep(world, s, inp, dt, ev);
   else airStep(world, s, inp, dt, ev);
   if (!s.grounded || s.bail > 0) { s.tuck = false; coffinOff(s, ev, !(s.bail > 0)); }
-  if (hillStep(s, inp, dt, ev)) startBail(s, ev, 'Speed wobble');
+  if (hillStep(s, inp, dt, ev)) startBail(s, ev, 'Speed wobble', s.air, { kind: 'wobble', v: Math.hypot(s.vel.x, s.vel.z) });
   softEdge(world, s, dt, ev);
   if (inp.ollie && !s.prevOllie) s.ollieAt = s.time;
   s.prevOllie = inp.ollie;
@@ -342,7 +343,7 @@ function wallHit(world, s, nx, nz, ev) {
   const w = v3(-gx / gl, 0, -gz / gl);            // points away from the wall
   const into = dot(s.vel, w);
   if (into < 0) {
-    if (-into > WALL_SLAM) { startBail(s, ev, 'Slammed into a wall'); s.vel = scale(w, 1.5); return; }
+    if (-into > WALL_SLAM) { startBail(s, ev, 'Slammed into a wall', s.air, { kind: 'wall', v: -into }); s.vel = scale(w, 1.5); return; }
     s.vel = scale(add(s.vel, scale(w, -1.3 * into)), 0.7);
   }
   ev.push({ type: 'bump' });
@@ -373,7 +374,7 @@ function airStep(world, s, inp, dt, ev) {
   if (a.hippie) { hippieStep(world, s, dt, ev); return; }
   const dy = inp.steer * SPIN_RATE * dt;
   s.yaw = wrapAngle(s.yaw - dy);
-  a.spin += dy;
+  a.spin += dy; if (Math.abs(inp.steer) > 0.1) { a.turn0 ??= a.t - dt; a.turnT = a.t; }      // (when the turn began, and when it was last held: why a landing went wrong)
   airTricks(world, s, inp, dt, ev);
   if (s.lip) return;
   airMove(world, s, dt, ev, false);
@@ -516,7 +517,7 @@ function tryNatas(world, s, prev, ev) {
 function natasStep(world, s, inp, dt, ev) {
   const g = s.grind, f = forward(s.yaw), off = (least, up, popped) => { const d = s.switchStance ? -1 : 1, v = Math.max(least, g.speed * NATAS.keep) * d; g.name = natasName(g.turn); s.vel = v3(f.x * v, up, f.z * v); leaveGrind(world, s, ev, popped); };
   g.bal += (g.bal * Math.min(GRIND.tipMax, GRIND.tip * (1 + g.time * GRIND.tipGrow)) + Math.sin(s.time * 3.1) * GRIND.sway) * dt - inp.steer * GRIND.steer * dt;
-  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = v3(f.x * 2.4, 0.8, f.z * 2.4); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance'); return; }
+  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = v3(f.x * 2.4, 0.8, f.z * 2.4); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance', s.air, { kind: 'grind', t: g.time, side: -Math.sign(g.bal) }); return; }
   if (inp.press === 'flip' || inp.press === 'shove') bufferFlip(s, inp, true);
   g.rate *= Math.exp(-NATAS.fade * dt); g.turn += Math.abs(g.rate) * dt; s.yaw = wrapAngle(s.yaw + g.rate * dt);
   if (!inp.ollie && s.prevOllie) { off(NATAS.least, NATAS.up, true); fireBufferedFlip(s); return; }
@@ -650,8 +651,9 @@ function land(world, s, h, ev, bailing) {
     if (last && last.name === s.grab.name) last.t += s.grab.t; else a.grabs.push({ ...s.grab });
   }
   endGrab(s);                       // (s.air is already cleared, so endGrab itself scores nothing here)
-  if (s.flip) reason = s.flip.t / s.flip.dur < 0.6 ? 'Landed mid-flip' : null;
-  if (!reason && impact > HARD_IMPACT) reason = 'Too much impact';
+  let why = null;
+  if (s.flip && s.flip.t / s.flip.dur < CAUGHT) { reason = 'Landed mid-flip'; why = { kind: 'flip', name: s.flip.spec.name, left: CAUGHT * s.flip.dur - s.flip.t, began: a ? a.t - s.flip.t : 0 }; }
+  if (!reason && impact > HARD_IMPACT) { reason = 'Too much impact'; why = { kind: 'drop', fell: a ? a.maxY - h : 0, v: impact }; }
   let off = 0, save = false, kerb = false;
   if (!reason && len(travel) > 0.2) {
     const fh = norm(v3(f.x, 0, f.z)), th = norm(travel);
@@ -660,12 +662,12 @@ function land(world, s, h, ev, bailing) {
     // (story mode, Dec 23 2026: crossing the city's streets threw you off at walking pace)
     kerb = off > SAVE_TOLERANCE && !!a && !a.popped && a.t < 0.25 && !s.flip && !s.grab && !a.flips.length && Math.abs(a.spin || 0) < 1.2;
     if (kerb) s.vel = scale(s.vel, 0.4);
-    else if (off > SAVE_TOLERANCE) reason = 'Landed sideways';
+    else if (off > SAVE_TOLERANCE) { const d = wrapAngle(s.yaw - Math.atan2(th.x, th.z)); reason = 'Landed sideways'; why = { kind: 'sideways', spin: (a && a.spin) || 0, err: d - Math.PI * Math.round(d / Math.PI), on: !!a && a.turnT !== undefined && a.t - a.turnT < 0.03, began: (a && a.turn0) || 0, rate: SPIN_RATE }; }
     else if (off > LAND_TOLERANCE) save = true;
   }
   if (s.flip && !reason) { a.flips.push(s.flip.spec.name); s.flip = null; }
   s.flipQueue = null;
-  if (reason) { startBail(s, ev, reason, a); s.flip = null; return; }
+  if (reason) { startBail(s, ev, reason, a, why); s.flip = null; return; }
   // clean: snap the board to the travel line (forward or fakie)
   const yawLanded = s.yaw;
   if (len(travel) > 0.2 && !kerb) {
@@ -695,7 +697,8 @@ function land(world, s, h, ev, bailing) {
   }
 }
 
-function startBail(s, ev, reason, air = s.air) {
+// why: the numbers of it, for fall.js to put into words
+function startBail(s, ev, reason, air = s.air, why = null) {
   const speedAt = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
   // going for something (a flip, grab, spin, grind), or just a trip over a kerb?
   const a = air, tried = !!(s.grind || s.flip || s.grab || s.lip || s.wallride || (a && ((a.flips || []).length || (a.grabs || []).length || Math.abs(a.spin || 0) > 1.2)));
@@ -704,7 +707,7 @@ function startBail(s, ev, reason, air = s.air) {
   if (s.air) s.air = null;
   s.grounded = s.grounded && true;
   // how fast you were going when it went wrong (the slam contest scores this)
-  ev.push({ type: 'bail', reason, speed: speedAt, tried });
+  ev.push({ type: 'bail', reason, speed: speedAt, tried, ...(why && { why }) });
 }
 
 // Run into by something that moves (a car): down you go, thrown the way it pushed. Returns the events.
@@ -866,7 +869,7 @@ function grindStep(world, s, inp, dt, ev) {
   g.speed += -G * (s.grav || 1) * dir.y * dt - grindDrag(g.rail.kind, g.kind) * dt;
   // balance drifts away from centre; steer to correct
   g.bal += (g.bal * Math.min(GRIND.tipMax, GRIND.tip * (1 + g.time * GRIND.tipGrow)) + Math.sin(s.time * 3.1 + g.seg) * GRIND.sway) * dt - inp.steer * GRIND.steer * dt;
-  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = add(scale(dir, g.speed * 0.5), v3(0, -1, 0)); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance'); return; }
+  if (Math.abs(g.bal) > 1) { endGrind(s, ev, false); s.vel = add(scale(dir, g.speed * 0.5), v3(0, -1, 0)); s.pos.y += 0.05; s.grounded = false; s.air = newAir(s, false, false); startBail(s, ev, 'Lost balance', s.air, { kind: 'grind', t: g.time, side: -Math.sign(g.bal) }); return; }
   if (inp.press === 'grab' || inp.press === 'special') {   // switch grinds mid-rail
     const nt = inp.press === 'special' ? GRIND_SPECIALS[inp.dir] : g.kind === 'straight' ? (inp.dir === 'u' ? FEEBLE : inp.dir === 'd' ? OVERCROOK : GRINDS[inp.dir]) : SLIDES[inp.dir];
     const name = prefixName(g.rail.kind, nt.name);
@@ -1085,7 +1088,7 @@ function manualStep(s, inp, dt, ev, sp, n) {
   m.t += dt;
   const lean = (inp.push ? 1 : 0) - (inp.brake ? 1 : 0);
   m.bal += (m.bal * 1.6 * (m.wob || 1) * (1 + (m.t + (m.tire || 0)) * 0.2) + Math.sin(s.time * 2.7) * 0.4) * dt - lean * 2.4 * dt;
-  if (Math.abs(m.bal) > 1) { s.manual = null; startBail(s, ev, `Lost the ${m.name.toLowerCase()}`); return; }
+  if (Math.abs(m.bal) > 1) { s.manual = null; startBail(s, ev, `Lost the ${m.name.toLowerCase()}`, s.air, { kind: 'manual', t: m.t, side: Math.sign(m.bal) }); return; }
 }
 
 function endManual(s, ev, clean) {
