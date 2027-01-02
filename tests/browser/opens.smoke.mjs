@@ -1,5 +1,6 @@
 // An Open in the real page, as the offline app on a phone with no network: the card, the list, a run that five judges mark as you skate, the card after
 // it with the eight skaters, the next run, and a medal that stays. Run: node tests/browser/opens.smoke.mjs  (KL_SHOTS=dir keeps pictures)
+import { PARKS } from '../../src/packlist.js';
 import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname, join, normalize } from 'node:path'; import { createRequire } from 'node:module'; import assert from 'node:assert/strict';
 const ROOT = new URL('../../', import.meta.url).pathname, { chromium } = await import('playwright').catch(() => createRequire(import.meta.url)('playwright')), SHOTS = process.env.KL_SHOTS;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -12,7 +13,7 @@ try {
   const seen = (sel) => p.evaluate((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return { w: r.width, h: r.height, in: r.left >= 0 && r.right <= innerWidth + 1, wide: e.scrollWidth <= e.clientWidth + 1 }; }, sel);
   await p.waitForFunction(() => window.__kickline && document.querySelector('#openCard [data-opens]'), null, { timeout: 300000 });
   assert.match(await p.textContent('#openCard'), /Five judges.*Harbor Plaza Open/s); await p.evaluate(() => document.querySelector('#openCard [data-opens]').click());
-  const list = await seen('#opens .glass'), n = await p.evaluate(() => document.querySelectorAll('#openList [data-open]').length); assert.ok(list.in && list.wide, JSON.stringify(list)); assert.equal(n, 49); if (SHOTS) await p.screenshot({ path: `${SHOTS}/open-list.png` });
+  const list = await seen('#opens .glass'), n = await p.evaluate(() => document.querySelectorAll('#openList [data-open]').length); assert.ok(list.in && list.wide, JSON.stringify(list)); assert.equal(n, PARKS.length + 11); if (SHOTS) await p.screenshot({ path: `${SHOTS}/open-list.png` });
   await p.evaluate(() => document.querySelector('#openList [data-open="livi"]').click());
   const running = (k) => p.waitForFunction((q) => { const O = window.__kickline.g.open; return window.__kickline.g.view === 'play' && O && O.n === q && O.run.t > 0.3 && !O.run.over; }, k, { timeout: 300000 }); await running(0);
   const hud0 = await p.evaluate(() => ({ key: window.__kickline.level.key, mode: document.getElementById('hMode').textContent, goals: document.getElementById('dgoals').textContent, hash: location.hash })); assert.equal(hud0.key, 'livi'); assert.equal(hud0.mode, 'Livingston Open'); assert.match(hud0.goals, /^Run 1 of 3Difficulty0Variety0Flow\d+Size0Use of the park0$/); assert.equal(hud0.hash, '#open-livi');
