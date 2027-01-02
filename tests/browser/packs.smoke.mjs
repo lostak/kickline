@@ -1,5 +1,6 @@
 // Real parks in the offline app: Venice picked from the app's menu with no network at all: the traced bowls, a painted ground with sand, lawn and
 // roofs of their own colors, the sea, the houses and the hills, trees but none on the beach
+import { PARKS } from '../../src/packlist.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -23,7 +24,7 @@ try {
   await page.route('**/*', (rt) => { const u = rt.request().url(); if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue(); if (!u.includes('fonts.g')) asked.push(u); return rt.abort(); });
   await page.addInitScript(() => { localStorage.setItem('kickline.seen2', '{"v":true}'); localStorage.setItem('kickline.settings', JSON.stringify({ quality: 'medium', appQ: 4, autoRes: false, weather: 'clear', realSun: false })); });
   await page.goto(`${origin}/?app=android`, { timeout: 180000 }); await page.waitForFunction(() => window.__kickline, null, { timeout: 120000 });
-  await page.locator('#homeTabs [data-tab=parks]').tap(); const list = page.locator('#specialList .sec', { hasText: 'Real parks' }).locator('xpath=following-sibling::*[1]'); await list.waitFor(); assert.equal(await list.locator("button").count(), 38);
+  await page.locator('#homeTabs [data-tab=parks]').tap(); const list = page.locator('#specialList .sec', { hasText: 'Real parks' }).locator('xpath=following-sibling::*[1]'); await list.waitFor(); assert.equal(await list.locator("button").count(), PARKS.length);
   const said = await list.locator('xpath=following-sibling::p[1]').textContent(); assert.match(said, /OpenStreetMap/); assert.match(await list.locator('[data-id=venice]').textContent(), /Venice.*Los Angeles/);
   await list.locator('[data-id=venice]').scrollIntoViewIfNeeded(); await list.locator('[data-id=venice]').click();
   await page.waitForFunction(() => { const k = window.__kickline; return k.g.view === 'play' && k.level.key === 'venice' && k.level.geo.surround && k.scene.L.getObjectByName('hills'); }, null, { timeout: 120000 }).catch(async (e) => { throw new Error('Venice did not open: ' + await page.evaluate(() => document.getElementById('lStep').textContent + ' ' + window.__kickline.g.view) + e.message); });
