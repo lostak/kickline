@@ -12,11 +12,15 @@ try {
   await p.waitForFunction(() => { const K = window.__kickline; return K.scape && K.stage && K.stage.ctx === K.sound.ctx && K.scape.seen; }, null, T);
   const got = await p.evaluate(async () => {
     const K = window.__kickline, S = K.scape, { heard } = await import('/src/soundscape.js'), c = K.sound.ctx, ms = []; const sea = S.sea, wet = K.level.world.water(sea.x, sea.z) > -1;
-    // what the speakers get of one car on its way past, left and right
-    K.stage.play = () => true; K.sound.roll = K.sound.cars = K.sound.rain = () => {}; K.sound.idle(); const play = Object.getPrototypeOf(K.stage).play.bind(K.stage), sp = c.createChannelSplitter(2), A = [0, 1].map((i) => { const a = c.createAnalyser(); a.fftSize = 4096; sp.connect(a, i); return a; }), d = new Float32Array(4096); K.sound.master.connect(sp);
-    const rms = (a) => { a.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((n, v) => n + v * v, 0) / d.length); }, none = { riders: [null, null, null], surf: { gain: 0, pan: 0, cut: 900 }, leaves: { gain: 0 }, hum: { gain: 0 }, cricket: { gain: 0, rate: 1 }, room: 0, calls: [], hits: [], bell: null }, of = {}, out = [];
-    // (by the speakers' own clock, until something comes out of them: with little time to spare they run far behind the game)
-    for (const x of [-12, 12]) { let q = null; const side = x < 0 ? 0 : 1, to = performance.now() + 120000; for (let i = 0; (i < 24 || !(q[side] > 0.002 && q[side] > q[1 - side] * 2)) && performance.now() < to; i++) { const at = c.currentTime; const h = heard({ x: 0, y: 0, z: 0, fx: 0, fz: -1, vx: 0, vz: 0 }, { x, z: -2, vx: 12 }, 5.5, 130); const t = performance.now(); play({ ...none, cars: [{ of, ...h, v: 12 }, null, null, null] }); ms.push(performance.now() - t); while (c.currentTime < at + 0.05 && performance.now() < to) await new Promise((r) => setTimeout(r, 15)); q = A.map(rms); } out.push(q); }
+    // what the speakers get of one car on its way past, left and right: the same voices, played into a buffer, so that it is the same on any machine
+    // (GitHub's gave its speakers no time at all for minutes: a clock that stands still, and silence)
+    const { Stage } = await import('/src/soundstage.js'), none = { riders: [null, null, null], surf: { gain: 0, pan: 0, cut: 900 }, leaves: { gain: 0 }, hum: { gain: 0 }, cricket: { gain: 0, rate: 1 }, room: 0, calls: [], hits: [], bell: null }, of = {}, out = [];
+    for (const x of [-12, 12]) {
+      const o = new OfflineAudioContext(2, 24000 * 0.3, 24000), m = o.createGain(); m.gain.value = 0.5; m.connect(o.destination); const St = new Stage({ ctx: o, master: m, you: null, noise: K.sound.noise, live: () => true });
+      const h = heard({ x: 0, y: 0, z: 0, fx: 0, fz: -1, vx: 0, vz: 0 }, { x, z: -2, vx: 12 }, 5.5, 130); if (!St.play({ ...none, cars: [{ of, ...h, v: 12 }, null, null, null] })) throw new Error('it did not play'); const buf = await o.startRendering(); out.push([0, 1].map((i) => { const d = buf.getChannelData(i).subarray(3600); return Math.sqrt(d.reduce((n, v) => n + v * v, 0) / d.length); }));
+    }
+    // and what one look round costs the game itself
+    K.stage.play = () => true; const play = Object.getPrototypeOf(K.stage).play.bind(K.stage); for (let i = 0; i < 24; i++) { const h = heard({ x: 0, y: 0, z: 0, fx: 0, fz: -1, vx: 0, vz: 0 }, { x: i - 12, z: -2, vx: 12 }, 5.5, 130), t = performance.now(); play({ ...none, cars: [{ of, ...h, v: 12 }, null, null, null] }); ms.push(performance.now() - t); }
     K.sound.enabled(false); return { wet, d: sea.d, trees: S.near.length, out, on: K.sound.live(), ms: ms.sort((a, b) => a - b)[ms.length >> 1], cost: play({ ...none, cars: [null, null, null, null] }) };
   });
   assert.ok(got.wet && got.d > 40 && got.d < 400, JSON.stringify(got)); assert.ok(got.trees > 5); assert.ok(got.out[0][0] > got.out[0][1] * 2 && got.out[0][0] > 0.002, `left first ${got.out[0]}`); assert.ok(got.out[1][1] > got.out[1][0] * 2 && got.out[1][1] > 0.002, `then right ${got.out[1]}`); assert.equal(got.on, false); assert.equal(got.cost, false, 'nothing with the sound off'); assert.ok(got.ms < 4, `${got.ms} ms`);

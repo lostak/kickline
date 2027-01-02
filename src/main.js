@@ -27,7 +27,7 @@ import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
 import { moveListHTML, keyListHTML } from './moveview.js';
-import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames } from './tricks.js';
+import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames, inBook, idOf } from './tricks.js';
 import { Flight } from './over.js';
 import { stopAt, standing as circuitStanding, offlineDaily } from './circuit.js';
 import { lightFor, pickLight } from './maplight.js';
@@ -1117,7 +1117,7 @@ function addTrick(t, opts) {
   const added = combo.add(t, opts); if (added) sheet.push(g.time, { name: t.name, points: added.points });
   if (!(opts && opts.ground)) { skated('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
-  learned(prog.learn(t.name));
+  const fresh = prog.learn(t.name); learned(fresh); if (trying && inBook(t.name).includes(trying)) { trying = ''; if (!fresh.length) toast(`That's it: ${t.name}`, 'good', 2200); }
   runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) judged.trick(added, s.pos.x, s.pos.z);
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
@@ -1867,8 +1867,18 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 function renderKeys() {
   $('keyList').innerHTML = keyListHTML(isTouch);
   $('moveCount').textContent = `${prog.stat('book')} of ${bookNames().length} landed`;
-  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: isTouch, landed: prog.d.book });
+  $('moveList').innerHTML = moveListHTML(moveBook(), { touch: isTouch, landed: prog.d.book, show: idOf });
 }
+// "Show me": any trick of the list done for you, with its keys (lessons.js, lessonview.js, fetched then)
+let school = null, schoolAt = null, trying = '';
+async function showMe(id) {
+  try { const m = await (schoolAt = schoolAt || import('./lessonview.js')); school = school || new m.LessonRoom({
+    touch: isTouch, look: () => prog.look(), landed: () => prog.d.book, playing: () => g.view === 'play' && !g.replay, closed: () => $('moves').classList.remove('hide'),
+    tryIt: (l) => { trying = l.id; toast(m.tryLine(l, isTouch), 'good', 5000); },
+  }); } catch { schoolAt = null; return toast('That did not load', 'bad'); }
+  if ($('moves').classList.contains('hide')) return; $('moves').classList.add('hide'); school.open(id);
+}
+$('moveList').onclick = (e) => { const b = e.target.closest('[data-see]'); if (b) showMe(b.dataset.see); };
 
 // Graphics: one of the three ready mixes, or your own (graphics.js). It is kept when you go back to a ready one
 function pickGraphics(mix, quality) {
@@ -2592,4 +2602,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

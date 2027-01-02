@@ -93,6 +93,18 @@ good = len(R) >= 3 and all(r['texts'] > 40 and not r['cut'] and r['side'] <= 1 a
 sys.exit(0 if good else 1)
 PY
 fi
+# "Show me": a trick done for you, in a picture of its own beside the game's, held where its keys are down (195 s in)
+if [ "$NAME" = tutorial ]; then
+  for i in $(seq 1 60); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLSHOW {.*}' > /tmp/show.txt; [ -s /tmp/show.txt ] && break; sleep 3; done
+  sleep 4; timeout 20 adb exec-out screencap -p > "$S/$NAME-show.png" || true
+  cat /tmp/show.txt
+  python3 - /tmp/show.txt <<'PY' || { echo "FAIL: a trick shown by the game"; ok=0; }
+import json, sys
+T = open(sys.argv[1]).read().split('\n')[0]
+d = json.loads(T.split(' ', 1)[1]) if T else {}
+sys.exit(0 if d and d['on'] and d['drawn'] > 2000 and not d['lost'] and not d['game'] and 'SHOVE' in d['lit'] and 'STICK' in d['lit'] and 'SHOVE' in d['says'] and d['top'] >= 0 and d['low'] >= 0 and d['pic'] > 190 else 1)
+PY
+fi
 # other graphics chosen while you ride: the game goes on while they are made (the page does it by itself 130 s in)
 if [ "$NAME" = desert ]; then
   for i in $(seq 1 70); do timeout 10 adb logcat -d -s KicklineWeb:I 2>/dev/null | grep -o 'KLGFX {.*}' > /tmp/gfx.txt; [ -s /tmp/gfx.txt ] && break; sleep 3; done

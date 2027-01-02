@@ -48,7 +48,7 @@ test('tutorial steps and park blurbs said for a phone', () => {
 test('no key hint is written outside controls.js: toasts and hints in the sources go through msg()', () => {
   const bad = [];
   for (const f of readdirSync(new URL('../src/', import.meta.url))) {
-    if (!f.endsWith('.js') || f === 'controls.js' || f === 'tricks.js' || f === 'tutorial.js') continue;
+    if (!f.endsWith('.js') || f === 'controls.js' || f === 'tricks.js' || f === 'tutorial.js' || f === 'lessons.js') continue;
     const src = readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
     src.split('\n').forEach((line, i) => {
       if (/^\s*\/\//.test(line)) return;
@@ -64,8 +64,8 @@ test('no key hint is written outside controls.js: toasts and hints in the source
 const slashes = (f) => f.replaceAll('\\', '/');
 test('every string in the sources and the page: keys and the mouse are named only where a phone gets its own words', () => {
   const root = new URL('../', import.meta.url), bad = [];
-  // what they hold is said for the phone by touchInput() or a touch: twin, checked above; ui.js's is a style sheet
-  const SAID = new Set(['controls.js', 'tricks.js', 'tutorial.js', 'story/ui.js']);
+  // what they hold is said for the phone by touchInput() or a touch: twin, checked above (the lessons' in lessons.accuracy.test.js); ui.js's is a style sheet
+  const SAID = new Set(['controls.js', 'tricks.js', 'tutorial.js', 'lessons.js', 'story/ui.js']);
   for (const name of readdirSync(new URL('src/', root), { recursive: true })) {
     const f = slashes(name);
     if (!f.endsWith('.js') || SAID.has(f)) continue;

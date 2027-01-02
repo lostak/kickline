@@ -16,11 +16,11 @@ export function splitName(name) {
 /** How to do it: each key or button as a cap, the words between them as words */
 export const howHTML = (input, touch) => inputParts(input, touch).map((p) => (p.cap ? `<kbd>${esc(p.text)}</kbd>` : esc(p.text))).join('');
 
-/** book: moveBook(); landed: the names in your trick book */
-export function moveListHTML(book, { touch = false, landed = {} } = {}) {
+/** book: moveBook(); landed: the names in your trick book; show: (row) => what its lesson is called (lessons.js), '' for none */
+export function moveListHTML(book, { touch = false, landed = {}, show = () => '' } = {}) {
   return [...new Set(book.map((r) => r.group))].map((group) => `<h3>${esc(touch ? touchInput(group) : group)}</h3><ul class="mvs">${book.filter((r) => r.group === group).map((r) => {
-    const { name, note } = splitName(r.name);
-    return `<li${r.key && landed[r.key] ? ' class="got"' : ''}><div class="nm"><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</div><div class="how">${howHTML(r.input, touch)}</div><span class="pts">${r.pts ? fmt(r.pts) : ''}</span></li>`;
+    const { name, note } = splitName(r.name), id = show(r);
+    return `<li${r.key && landed[r.key] ? ' class="got"' : ''}><div class="nm"><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</div><div class="how">${howHTML(r.input, touch)}</div><span class="pts">${r.pts ? fmt(r.pts) : ''}</span>${id ? `<button type="button" class="see" data-see="${esc(id)}" aria-label="Show me: ${esc(name)}" title="Show me"></button>` : ''}</li>`;
   }).join('')}</ul>`).join('');
 }
 
