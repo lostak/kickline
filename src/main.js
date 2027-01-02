@@ -86,6 +86,7 @@ import { seaside } from './clothes.js';
 import { loadPlace, warmPlace, QUALITY, RADIUS, RADIUS_LITE, regionOf, climateOf } from './place.js';
 import { setNetPolicy, attributionHTML, loadLand } from './geodata.js';
 import { PARKS as PACKED, packed } from './packlist.js';
+import { hasPic, picURL } from './pics.js';
 import { RAIN, wanted, fetchWeather } from './rain.js';
 import { Lineup } from './lineup.js';
 import { portalName, policyFor, setLinkMaker, linkFor, inviteHash, portalSkaterName } from './portal.js';
@@ -697,7 +698,7 @@ function renderPanel() {
   const cityList = [...MADE, ...buildSpots()];
   const cityBtn = (c) => {
     const best = stats.best[c.id];
-    return `<button class="spot" data-city="${esc(c.id)}"><h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
+    return `<button class="spot${PORTAL ? '' : ' thumb'}" data-city="${esc(c.id)}">${PORTAL ? '' : `<img src="${picURL(c.id)}" alt="" loading="lazy" decoding="async">`}<h3>${esc(c.name)}</h3><span class="q q-generated">${esc(c.kind)}</span><p>${esc(blurbFor(c.blurb, CTL))}${best ? ` · best ${fmt(best)}` : ''}</p></button>`;
   };
   if (home) {
     const c = stopAt(circuitNow().next), r = rivalAt(rivalsNow().next), o = overNow(), G = gapsNow();
@@ -773,12 +774,14 @@ $('search').addEventListener('submit', (e) => {
 // ---------------- loading real places ----------------
 // A featured park, pointed at its OpenStreetMap park once the index has snapped it.
 const trip = (f) => (f.osmId ? { ...f, id: f.osmId, osm: true, featuredId: f.id, featured: true } : { ...f, featuredId: f.id, featured: true });
+// what you are on your way to, in a picture (the portal build has none)
+function loadPic(id) { const has = !PORTAL && hasPic(id); $('loading').classList.toggle('pic', has); if (has) for (const i of $('loading').querySelectorAll('img')) i.src = picURL(id); }
 async function skatePlace(p, mode) {
   opened = { again: () => skatePlace(p, mode) };
   if (g.loadCtrl) g.loadCtrl.abort();
   const ctrl = new AbortController(); g.loadCtrl = ctrl;
   globe.quiet();                                     // no fly-in drawing tiles behind the loading screen
-  $('loading').classList.remove('hide');
+  loadPic(p.featuredId || p.id); $('loading').classList.remove('hide');
   $('lTitle').textContent = p.name || 'Street spot';
   $('lStep').textContent = 'Starting';
   $('lBar').style.width = '5%';
@@ -893,7 +896,7 @@ async function openMade(town, mode) {
   const ctrl = new AbortController(), off = () => ctrl.signal.aborted, turn = (ms = 30) => new Promise((r) => setTimeout(r, ms)); g.loadCtrl = ctrl;
   globe.quiet();
   const say = (t, w) => { $('lStep').textContent = t; $('lBar').style.width = w + '%'; };
-  $('loading').classList.remove('hide'); $('lTitle').textContent = town.name; say('Laying out the streets…', 12);
+  loadPic(town.id); $('loading').classList.remove('hide'); $('lTitle').textContent = town.name; say('Laying out the streets…', 12);
   try {
     const build = await town.load(); await turn(); if (off()) return;
     const lite = coarse || tier(settings, 'ground') === 'low', lv = build({ far: lite ? 800 : undefined, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }) });

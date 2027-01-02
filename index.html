@@ -312,6 +312,7 @@
 <link rel="modulepreload" href="src/curbroom.js">
 <link rel="modulepreload" href="src/place.js">
 <link rel="modulepreload" href="src/packlist.js">
+<link rel="modulepreload" href="src/pics.js">
 <link rel="modulepreload" href="src/ghostline.js">
 <link rel="modulepreload" href="src/lineup.js">
 <link rel="modulepreload" href="src/crazysdk.js">
@@ -406,7 +407,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .sk.pty .pi{display:grid;place-items:center;background:rgba(200,255,46,.16);color:var(--lime);font:700 13px Manrope;font-style:normal}.sk.pty.on{border-color:rgba(200,255,46,.45)}.sk.pty span{max-width:60%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ptyInvite{position:fixed;left:50%;top:calc(12px + var(--sat));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;max-width:calc(100vw - 24px - var(--sal) - var(--sar));font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}#ptyInvite.hide{display:none}#ptyInvite b{color:var(--lime)}#ptyInvite .btn{min-height:40px;padding:0 12px}
 .sec{font-size:13px;color:var(--dim);font-weight:700;margin:4px 2px -4px}
-#hint{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);white-space:nowrap;pointer-events:none}
+#hint{position:absolute;left:calc(50% - 178px);bottom:calc(46px + var(--sab));transform:translateX(-50%);padding:10px 16px;font-size:14px;color:var(--dim);width:max-content;max-width:calc(100vw - 392px);text-align:center;pointer-events:none}
 #hint b{color:var(--ink)}
 .pin{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;border:0;background:none;padding:0 0 10px;display:flex;flex-direction:column;align-items:center}
 .pin span{background:var(--lime);color:#14160a;font:700 13px "Chakra Petch",sans-serif;padding:6px 10px;border-radius:999px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}
@@ -533,7 +534,7 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 #search{display:flex;gap:6px}#search input{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:16px Manrope;padding:0 12px}
 #gStatus{font-size:13px;color:var(--dim);min-height:1.3em}
 #recapCard{font-size:13px;padding:8px 10px;border-radius:10px;background:rgba(200,255,46,.08);border:1px solid rgba(200,255,46,.35)}#recapCard b{color:var(--lime)}#recapCard .rank.top{color:var(--lime);font-weight:700}
-#attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:60vw}#attrib a{color:inherit;pointer-events:auto;text-decoration:underline dotted}body.touch #attrib a{pointer-events:none}
+#attrib{position:fixed;left:calc(10px + var(--sal));bottom:calc(4px + var(--sab));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 3px #000;pointer-events:none;z-index:2;max-width:min(60vw,calc(100vw - 392px))}#attrib a{color:inherit;pointer-events:auto;text-decoration:underline dotted}body.touch #attrib a{pointer-events:none}
 .q{font:700 11px Manrope;padding:2px 8px;border-radius:999px;align-self:center;white-space:nowrap}
 .q-lidar{background:#c8ff2e;color:#14160a}.q-mapped{background:#58c4ff;color:#06202e}.q-generated{background:rgba(255,255,255,.16);color:var(--ink)}
 #hLearn{display:block;margin:6px -6px -4px;padding:4px 6px;min-height:44px;max-width:min(230px,46vw);text-align:left;background:none;border:0;border-top:1px solid rgba(255,255,255,.16);color:#fff;font:600 12px/1.5 Manrope;pointer-events:auto;cursor:pointer}#hLearn.hide,#hud:has(#tut:not(.hide)) #hLearn,#hud:has(#crewTag:not(.hide)) #hLearn{display:none}#hLearn b{display:block;color:var(--lime);font-size:13px}#hLearn kbd{background:rgba(255,255,255,.16);border-radius:5px;padding:0 5px;font:700 11px/1.6 Manrope}
@@ -545,6 +546,10 @@ pre.share{white-space:pre-wrap;background:rgba(255,255,255,.06);border:1px solid
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,20,.6);z-index:15}
 #loading .glass{padding:24px;width:min(420px,92vw)}#loading h2{font-size:26px}#lStep{color:var(--dim);margin:8px 0 0;min-height:3em}
 #loading .bar{width:100%}
+/* the place's own picture while it loads (src/pics.js): sharp in the card, and soft behind it */
+#loading img{display:none}#loading.pic{background:#0b0e24}#loading.pic>img{display:block;position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(14px) brightness(.55)}#loading.pic .glass{position:relative;overflow:hidden;padding-top:0}#loading.pic .glass img{display:block;width:calc(100% + 48px);height:auto;margin:0 -24px 16px;aspect-ratio:16/10;object-fit:cover;background:#232a4d}
+@media(max-height:500px){#loading.pic .glass{display:grid;grid-template-columns:200px 1fr;column-gap:20px;width:min(620px,92vw);padding:0 22px 0 0;align-content:center}#loading.pic .glass img{grid-row:1/5;width:100%;height:100%;min-height:190px;margin:0;aspect-ratio:auto}#loading.pic .glass h2{margin-top:18px}#loading.pic .row{margin-bottom:16px}}
+#specialList .spot.thumb{display:block;position:relative;padding:10px 12px 11px 112px;min-height:96px}.spot.thumb img{position:absolute;left:0;top:0;width:100px;height:100%;object-fit:cover;background:#232a4d}#specialList .spot.thumb h3{white-space:normal;overflow:visible}.spot.thumb .q{display:inline-block;margin:3px 0 4px}
 /* the trick list: the words wrap, never cut; rows of a group are all as tall as its tallest (src/moveview.js) */
 #moveList h3{font-size:16px;margin:18px 0 4px;color:var(--lime)}#moveCount{margin:8px 0 0;color:var(--lime);font-weight:700}
 .mvs{list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:1fr}.mvs li{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:4px 12px;align-content:center;padding:8px 4px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.35}
@@ -770,7 +775,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
 
 <div id="ptyInvite" class="glass hide" role="status" aria-live="polite"></div>
 
-<div id="loading" class="hide"><div class="glass">
+<div id="loading" class="hide"><img alt="" aria-hidden="true"><div class="glass"><img alt="" width="480" height="300">
   <h2 id="lTitle">Loading</h2><p id="lStep"></p><div class="bar"><i id="lBar"></i></div>
   <div class="row"><button class="btn" id="lCancel">Cancel</button></div>
 </div></div>

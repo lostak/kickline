@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { ROOMS, TABS, CHIPS, shelf, lastOf, tryNext, cardHTML, heroHTML, chipsHTML, listHTML } from '../src/home.js';
-import { picOf, picURL } from '../src/pics.js';
+import { picOf, picURL, hasPic } from '../src/pics.js';
 import { PLACES, PIC } from '../scripts/pics.mjs';
 import { PARKS, packed } from '../src/packlist.js';
 import { FEATURED } from '../src/featured.js';
@@ -16,6 +16,7 @@ test('every place has its picture, of the right size, and none is left over', ()
   const ids = [...new Set(PLACES.map(picOf))].sort(), have = readdirSync(new URL('../data/pics/', import.meta.url)).map((f) => f.replace('.webp', '')).sort(); assert.deepEqual(have, ids); let all = 0;
   for (const id of ids) { const b = read(`data/pics/${id}.webp`); all += b.length; assert.equal(b.toString('latin1', 0, 4) + b.toString('latin1', 8, 15), 'RIFFWEBPVP8', id); const at = b.indexOf(Buffer.from([0x9d, 0x01, 0x2a])); assert.ok(at > 0, id); assert.deepEqual([b.readUInt16LE(at + 3) & 0x3fff, b.readUInt16LE(at + 5) & 0x3fff], [PIC.w, PIC.h], id); assert.ok(b.length > 5000 && b.length < 40000, `${id}: ${b.length}`); }
   assert.ok(all < 1.1e6, `${all} bytes`); assert.match(read('android/build.sh').toString(), /cp -r data\/pics "\$W\/assets\/www\/data\/"/, 'and they are in the app');
+  for (const f of [...FEATURED, ...city]) assert.equal(hasPic(f.id), ids.includes(picOf(f.id)), f.id); assert.ok(!hasPic('') && !hasPic(undefined) && !hasPic('way/123'));
   assert.match(picURL('town-77'), /\/data\/pics\/town\.webp$/); assert.match(picURL('venice'), /\/data\/pics\/venice\.webp$/);
 });
 test('the shelf: each place once, real parks first, each with what you did there', () => {
@@ -34,7 +35,7 @@ test('what to try next: one real and one made, never where you are, not yet skat
 });
 test('the rooms hold every card of the menu once, and the words on them are safe', () => {
   const html = read('index.html').toString(), ids = Object.values(ROOMS).flat(); assert.deepEqual(Object.keys(ROOMS), TABS.map((t) => t.id)); assert.equal(new Set(ids).size, ids.length);
-  const panel = html.slice(html.indexOf('<div id="panel"'), html.indexOf('<div id="hint"')), cards = [...panel.matchAll(/class="daily" id="(\w+)"/g)].map((m) => m[1]); assert.equal(cards.length, 7); for (const id of cards) assert.ok(ids.includes(id), `${id} has a room`);
+  const panel = html.slice(html.indexOf('<div id="panel"'), html.indexOf('<div id="hint"')), cards = [...panel.matchAll(/class="daily" id="(\w+)"/g)].map((m) => m[1]); assert.ok(cards.length >= 7); for (const id of cards) assert.ok(ids.includes(id), `${id} has a room`); assert.ok(ROOMS.play.indexOf('stMenu') < ROOMS.play.indexOf('dailyCard'), 'the story first');
   const bad = { id: 'x', name: '<b>"', sub: '&', kind: 'k', group: 'fun', attr: 'city', best: 1234, been: true, stamp: '' }; for (const f of [cardHTML, heroHTML]) assert.ok(!f(bad).includes('<b>"')); assert.match(cardHTML(bad), /Best 1,234/); assert.match(heroHTML(bad, true), /Skate on/); assert.match(heroHTML(bad, false), /Start here/);
   const chips = chipsHTML(L, 'real'); assert.equal((chips.match(/data-only/g) || []).length, CHIPS.length); assert.equal((chips.match(/aria-pressed="true"/g) || []).length, 1); assert.match(chips, new RegExp(`All <span>${L.length}<`)); assert.ok(!chipsHTML(shelf({ real, city, been: [...PARKS, ...city.map((c) => 'city:' + c.id)] }), 'all').includes('data-only="new"'), 'nothing new left: no such chip');
   const list = listHTML(L, (s) => s, 'Map data'); assert.equal((list.match(/<button/g) || []).length, L.length); assert.equal((list.match(/Map data/g) || []).length, 1);

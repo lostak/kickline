@@ -93,8 +93,3 @@ test('with friends, one run follows another: each starts with its first trick, l
   for (const [every, from, to] of [[3000, 1, 4500], [1000, 1, 1500], [16, 380, 400]]) { const L = new Runs('r3'); let at = null; for (let left = 20001; left > 0 && at === null; left -= every) { if (left < 20000 && !L.run) L.trick({ name: 'Kickflip', points: 400, height: 1.2 }, 0, 0); if (L.beat({ phase: 'live', left }, 0.001)) at = left; } assert.ok(at >= from && at < to, `every ${every} ms: over with ${at} ms to go`); }
 });
 
-test("in the app's menu every card of the day goes under the story, the Opens too", () => {
-  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'), moved = read('../src/main.js').match(/const day = \[([^\]]+)\]/)[1];
-  const cards = [...read('../index.html').matchAll(/<div class="daily" id="(\w+)">/g)].map((m) => m[1]); assert.ok(cards.length >= 7);
-  for (const id of cards) assert.ok(moved.includes(`$('${id}')`), id);
-});
