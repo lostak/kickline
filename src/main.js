@@ -25,6 +25,7 @@ import { inWater, floodWorld } from './water.js';
 import { bridgeRoads, thinPiers } from './bridges.js';
 import { canStepOff, startWalk, endWalk, walkStep } from './walk.js';
 import { GoalCard, goalLine, comboTail, KEEP_OPEN } from './phonehud.js';
+import { Buzz, motor } from './buzz.js';
 import { msg, dress as sayPage, blurbFor, said, UNITS, unitsOf } from './controls.js';
 import { moveListHTML, keyListHTML } from './moveview.js';
 import { ComboTracker, scoreAir, scoreGrind, scoreHold, fmt, moveBook, REVERT, diagOf, sided, bookNames, inBook, idOf } from './tricks.js';
@@ -221,6 +222,8 @@ if (settings.seasons === undefined) settings.seasons = true;
 if (!settings.weather) settings.weather = 'live';
 if (settings.traffic === undefined) settings.traffic = true;
 if (settings.saver === undefined) settings.saver = false;
+if (settings.buzz === undefined) settings.buzz = true;
+const buzz = new Buzz(motor(), () => isTouch && settings.buzz, () => !!settings.saver);         // what you feel in your hands (buzz.js)
 if (!settings.cityMood) settings.cityMood = APP ? 'golden' : 'dusk';   // Kickline City's light (render.setMood)      // real sun over real places (Dec 2026)
 if (settings.autoRes === undefined) settings.autoRes = true;
 // High is for every device now that it fits itself to them (perf.js Fit). Phone browsers used to be started
@@ -368,7 +371,7 @@ function tagTick() {
   if (wait > 0) { const n = Math.ceil(wait / 1000); if (n !== tagS.said && n <= 3) sound.gate(); tagS.said = n; } else p.tagTick(s.pos, others);
   const t = r.tag, me = t.it === p.me.id, live = wait <= 0 && (r.end == null || p.now() < r.end);
   if (live && t.n !== tagS.n) {
-    if (me) { crew.toast(t.from ? `${name(t.from)} got you. You're it` : 'You\'re it. Touch somebody', 'bad', 2200); sound.gate(); if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ } } else if (t.from === p.me.id) { crew.toast(`Got ${name(t.it)}. Go!`, 'good', 2000); sound.gate(); }
+    if (me) { crew.toast(t.from ? `${name(t.from)} got you. You're it` : 'You\'re it. Touch somebody', 'bad', 2200); sound.gate(); buzz.now(60, g.time); } else if (t.from === p.me.id) { crew.toast(`Got ${name(t.it)}. Go!`, 'good', 2000); sound.gate(); }
     else if (tagS.n < 0 || !t.from) crew.toast(`${name(t.it)} is it`, '', 1600);
     tagS.n = t.n;
   }
@@ -422,7 +425,7 @@ function fiveTick(dt, view) {
   view.five = fives.mine();
 }
 function gotFive(id) {
-  sound.slap(); if (navigator.vibrate) try { navigator.vibrate(25); } catch { /* not allowed */ }
+  sound.slap(); buzz.now(25, g.time);
   if (id[0] === '@') return; prog.add('fives'); if (s.bail > 0) return;
   const p = crew.session && crew.session.peers.get(id), t = combo.add({ name: 'High Five', points: FIVE.points }); if (t) sheet.push(g.time, { name: 'High Five', points: t.points });
   toast(`High five with ${p ? p.name : 'a friend'}! +${fmt(t ? t.points : FIVE.points)}`, 'good', 1800);
@@ -945,7 +948,7 @@ function startSpot(sp, mode) {
   $('feed').innerHTML = '';
   g.view = 'play'; appPlaying(true); river.open(mode === 'free' ? level : null);
   $('map').classList.add('hide'); $('globe').classList.add('hide'); $('space').classList.add('hide'); $('hud').classList.remove('hide'); $('loading').classList.add('hide');
-  $('touch').classList.toggle('hide', !isTouch);
+  $('touch').classList.toggle('hide', !isTouch); if (padRoom) padRoom.lay();
   chase.reset(); edges.clear(); stepClock.reset(); prevPose = stillView = null;
   sound.wake(settings.sound);
   setHash(stop ? 'stop-' + stop.stop : mode === 'duel' ? 'vs-' + g.rival.id : mode === 'over' && OVER_MAPS.includes(placeKey()) ? 'overtime-' + placeKey() : mode === 'open' ? (g.open.month ? 'final' : 'open-' + level.key) : mode === 'daily' || mode === 'story' ? mode : byHand() ? sp.id : featured(level.key) ? level.key : '');
@@ -1052,6 +1055,7 @@ function cleared(ev) {
 }
 function handle(evs) {
   for (const ev of evs) {
+    buzz.event(ev, g.time);
     if (tour && tour.here) owned(tour.event(ev, { rail: s.grind && s.grind.rail, y: s.pos.y }));
     if (tut && tut.event(ev)) tutDone();
     if (firstTip && ev.type === 'land' && ev.air && (ev.air.flips.length || ev.air.grabs.length)) tipOff();
@@ -1096,7 +1100,6 @@ function handle(evs) {
         const lost = combo.bail(); if (g.open) g.open.run.fall(); if (judged) judged.fall();
         const tip = fallen.fell(ev.why ? ev.why.kind : '', g.time) && tipFor(ev.why); if (tip) store.set('fallTips', fallen.seen);
         toast(`${sayFall(ev.reason, ev.why, { speed: speedText, dist: distText })}${lost && lost.value ? ` · −${fmt(lost.value)}` : ''}`, 'bad', tip ? 3200 : 1800, tip ? msg(tip[0], CTL, tip[1]) : '');
-        if (navigator.vibrate) try { navigator.vibrate(60); } catch { /* not allowed */ }
         break;
       }
     }
@@ -1703,7 +1706,7 @@ function wade() {
     return false;
   }
   sound.splash(); scene.splash(s.pos); chase.kick(4, true); sound.grind(false); g.live = null; combo.hold = false;
-  if (navigator.vibrate) try { navigator.vibrate(40); } catch { /* not allowed */ }
+  buzz.now(40, g.time);
   skated('miss');
   const lost = combo.bail(), walking = !!s.walk;
   const at = dry && dry.world === w ? { x: dry.x, z: dry.z, yaw: dry.yaw + Math.PI } : g.check && w.water(g.check.x, g.check.z) < 0 ? g.check : level.spot.start;
@@ -1847,7 +1850,7 @@ $('tCrew').onclick = () => crew.open(); $('tRiver').onclick = () => { toolSheet(
 $('tMap').onclick = showGlobe; $('tRestart').onclick = restart; $('tMark').onclick = mark; $('tBack').onclick = goBack;
 $('tCam').onclick = cycleCam; $('tPhoto').onclick = photo; $('tReplay').onclick = startReplay; $('tHelp').onclick = () => open('help'); $('tMoves').onclick = () => open('moves');
 $('tLink').onclick = (e) => { const b = e.currentTarget; b.dataset.label = 'Link'; const url = placeLink(); copy(url, b, { title: 'Kickline', text: `Skate ${level.spot.name || 'this spot'} with me on Kickline`, url }); };
-$('mHelp').onclick = () => open('help'); $('mSet').onclick = () => { open('settings'); gfx.draw(); drawLight(); }; $('mMoves').onclick = () => open('moves');
+$('mHelp').onclick = () => open('help'); $('mSet').onclick = $('hSet').onclick = () => { closeAll(); open('settings'); gfx.draw(); drawLight(); }; $('mMoves').onclick = () => open('moves');
 const RLABEL = canShare(navigator, isTouch) ? 'Share result' : 'Copy result';   // phones: the share sheet
 $('rCopy').textContent = RLABEL;
 $('rCopy').onclick = (e) => { e.currentTarget.dataset.label = RLABEL; copy($('rShare').textContent, e.currentTarget); };
@@ -1903,7 +1906,7 @@ function drawLight() { const own = ownLight(); $('sCity').value = lightFor(setti
 const RADIO = [['curb', 'Curb Service'], ['garage', 'Garage Door'], ['nightbus', 'Night Bus'], ['jungle', 'Concrete Jungle']];      // (radio/compose.js STATIONS, by name: that one is fetched later)
 function bindSettings() {
   bindRadio();
-  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic' };
+  const f = { sCity: 'cityMood', sUnits: 'units', sQuality: 'quality', sSteer: 'steer', sFov: 'fov', sBeacons: 'beacons', sSound: 'sound', sAutoRes: 'autoRes', sFps: 'fpsCap', sSaver: 'saver', sMoon: 'moon', sSun: 'realSun', sSeason: 'seasons', sWeather: 'weather', sCars: 'traffic', sBuzz: 'buzz' };
   for (const [id, key] of Object.entries(f)) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = settings[key]; else el.value = key === 'quality' && settings.mix ? 'custom' : settings[key];
@@ -1914,6 +1917,7 @@ function bindSettings() {
       store.set('settings', settings);
       scene.applySettings(settings);
       if (key === 'units') { UNITS.feet = settings.units === 'mph'; renderPanel(); }
+      if (key === 'buzz') buzz.now(30, g.time);
       if (key === 'autoRes') refit();
       if (key === 'saver') { refit(); drain.reset(); drawSaver(); }
       sound.enabled(settings.sound);
@@ -1963,7 +1967,7 @@ if (isTouch) new ResizeObserver(() => comboBelow(firstTip || (liner && liner.run
 function tutDone() {
   sound.edge();
   if (tut.done) {
-    tut = null; renderTut();
+    tut = null; renderTut(); if (padRoom) padRoom.lay();
     store.set('tutorial', { v: true });
     prog.best('tutorial', 1);
     toast(msg('tutorialDone', CTL), 'good');
@@ -2428,6 +2432,13 @@ function fitted(rung) {
   scene.setRung(rung);
   if (!settings.saver) store.set('fit', { q: markOf(settings), day: dayNo(), rung });      // (what the phone can do isn't asked while it saves)
 }
+// ---- the stick and the buttons where you put them (pads.js, padroom.js: fetched once there is something to put)
+let padRoom = null, padsAt = null;
+function padsRoom() {
+  return (padsAt = padsAt || import('./padroom.js').then((m) => (padRoom = new m.PadRoom({ kept: () => settings.pads, keep: (p) => { settings.pads = p; store.set('settings', settings); }, teaching: () => !!tut && !tut.done, still: () => g.view !== 'play' || !!g.replay || paused(), closed: () => { if (padRoom.back) open('settings'); } })))).catch(() => { padsAt = null; return null; });
+}
+if (isTouch && settings.pads) padsRoom().then((r) => r && r.lay());
+for (const [id, from] of [['sPads', 'settings'], ['hPads', 'help']]) $(id).onclick = async () => { const r = await padsRoom(); if (!r) return toast('That did not load', 'bad'); if ($(from).classList.contains('hide')) return; closeAll(); r.back = from === 'settings'; r.open(); };
 function resize() { scene.resize(innerWidth, innerHeight); refit(); globe.resize(); }
 addEventListener('resize', resize);
 resize();
@@ -2530,6 +2541,7 @@ function frame(now) {
         if (g.daily.t <= 0) endDaily();
       }
       if (g.over) overTick(dt); if (g.open) openTick(dt); judgedTick(dt);
+      if (!held) buzz.tick(s, g.time);
       sound.roll(!held && !s.walk && ((s.grounded && !s.grind && s.bail <= 0) || s.wallride) ? Math.hypot(s.vel.x, s.vel.z) : 0);
       // concrete joints go clack-clack under the wheels on flat ground (feel.js)
       if (!s.walk && s.grounded && !s.grind && s.bail <= 0 && jointsCrossed(jx, jz, s.pos.x, s.pos.z) && level.world.as(s.pos.y, () => level.world.normal(s.pos.x, s.pos.z)).y > 0.95) sound.joint(Math.hypot(s.vel.x, s.vel.z), WHEELBASE);
@@ -2602,4 +2614,4 @@ if (LAND) { openCity(LAND); g.onDrawn = () => {}; }   // (the portal hears "play
 if (g.view !== 'play' && !g.loadCtrl) globeUp();    // no link into a park (or one we don't know): the globe now
 requestAnimationFrame(frame);
 if (!store.get('seen2', { v: false }).v && (LAND || !location.hash)) { if (LAND) tipOn(); else open('welcome'); store.set('seen2', { v: true }); }
-window.__kickline = { get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };
+window.__kickline = { get pads() { return padRoom; }, get school() { return school; }, linkFor, get scape() { return scape; }, get stage() { return scapeMod && scapeMod.stage; }, get fans() { return fans; }, get sky() { return sky; }, get locals() { return locals; }, replays, layBeach, get studio() { return studio; }, takes, sheet, get room() { return room; }, get radio() { return radio; }, get duel() { return duel; }, duelCam, river, sound, settings, get birds() { return birds; }, get prog() { return prog; }, get story() { return story; }, get maker() { return maker; }, get liner() { return liner; }, closeAll, openStory, get street() { return live; }, get folk() { return folk; }, get cars() { return cars; }, get tow() { return tow; }, get world() { return level && level.world; }, get s() { return s; }, g, combo, handle, skatePlace, openCity, scene, globe, space, crew, get level() { return level; }, area, teleportTo, openArea, paused, get garage() { return garage; }, lockerReady: theGarage, startWatch, get watch() { return watch; } };

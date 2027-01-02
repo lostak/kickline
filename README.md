@@ -63,6 +63,7 @@ for the full move book. Ride with **WASD** or the arrow keys, **Space** to ollie
 - `src/beach.js` life on the real beaches: who is there on a day like this, and where the parasols, chairs and lifeguard towers stand · `src/beachview.js` what they look like
 - `src/edit.js` a replay cut into shots, with seven cameras, slow motion and the shapes of the video · `src/studio.js` the editor's panel
 - `src/lessons.js` "Show me": every trick of the list done on the game's own physics by the keys the list names, as a film with its keys · `src/lessonview.js` the studio it is shown in
+- `src/pads.js` the phone's stick and buttons where you want them: sizes, sides, and no two on each other · `src/padroom.js` the page to drag them on · `src/buzz.js` what you feel: pops, landings, how far you lean on a rail
 - `src/part.js` your part: the best lines at a park in one video, every cut and every landing on a beat of its song · `src/partroom.js` its panel
 - `src/soundscape.js` what you hear of a place and from where: traffic, surf, leaves, birds, crickets, an echo · `src/soundstage.js` plays it
 - `scripts/web.mjs` the website in few files: a release puts the packed game in `pack/` and points `index.html` at it. To work on the code: `node scripts/web.mjs --off` first (`npm test` does it), and never change `pack/` by hand

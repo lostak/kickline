@@ -134,6 +134,7 @@
 <link rel="modulepreload" href="src/bridges.js">
 <link rel="modulepreload" href="src/walk.js">
 <link rel="modulepreload" href="src/phonehud.js">
+<link rel="modulepreload" href="src/buzz.js">
 <link rel="modulepreload" href="src/controls.js">
 <link rel="modulepreload" href="src/moveview.js">
 <link rel="modulepreload" href="src/over.js">
@@ -477,16 +478,16 @@ body.replaying #tReplay{border-color:var(--lime);color:var(--lime)}
 #tbtns .ol{grid-column:1/4;grid-row:3;border-radius:32px;background:rgba(200,255,46,.85);color:#14160a;font-size:16px}
 #tbtns button.on{background:var(--lime);color:#14160a}
 body.touch #tools{bottom:auto;top:calc(96px + var(--sat));right:calc(8px + var(--sar));flex-direction:column;max-width:none;gap:4px}
-body.touch #tools kbd{display:none}
+body.touch #tools kbd{display:none}body:not(.touch) .thumbs{display:none!important}
 body.touch #hud .tc{top:calc(96px + var(--sat));min-width:0;width:min(230px,58vw)}
 /* portrait phones: the session pill sits under the place card, left of the tool column, and the run clock steps down to make room (it used to sit across the clock) */
 @media (orientation:portrait){body.touch #hud #meters,body.touch #meters{bottom:calc(224px + var(--sab))}body.touch #crewTag{top:calc(82px + var(--sat));max-width:calc(100vw - 92px - var(--sal) - var(--sar));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.touch #hud:has(#crewTag:not(.hide)) .tc{top:calc(112px + var(--sat))}body.touch #reactBar{top:calc(112px + var(--sat))}body.touch #rbList{max-width:calc(100vw - 136px - var(--sal) - var(--sar))}}
 /* landscape phones: one scrolling row of reactions and phrases, clear of the stick below */
 @media (orientation:landscape) and (max-height:500px){body.touch #rbList{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:calc(100vw - 400px - var(--sal) - var(--sar))}body.touch #rbList::-webkit-scrollbar{display:none}body.touch #rbList button{flex:none}}
-body.touch #stick{width:128px;height:128px;left:calc(16px + var(--sal))}
-body.touch #knob{width:52px;height:52px;margin:-26px}
-body.touch #tbtns{grid-template-columns:repeat(3,56px);gap:8px;right:calc(14px + var(--sar))}
-body.touch #tbtns button{height:56px}
+body.touch #stick{width:calc(128px*var(--pu,1));height:calc(128px*var(--pu,1));left:calc(16px + var(--sal));opacity:var(--psee,1)}
+body.touch #knob{width:calc(52px*var(--pu,1));height:calc(52px*var(--pu,1));margin:calc(-26px*var(--pu,1))}
+body.touch #tbtns{grid-template-columns:repeat(3,calc(56px*var(--pu,1)));gap:8px;right:calc(14px + var(--sar));opacity:var(--psee,1)}body.touch.lefty #stick{left:auto;right:calc(16px + var(--sar))}body.touch.lefty #tbtns{right:auto;left:calc(14px + var(--sal))}
+body.touch #tbtns button{height:calc(56px*var(--pu,1))}
 .onfoot #tbtns [data-k=flip],.onfoot #tbtns [data-k=shove],.onfoot #tbtns [data-k=special],.onfoot #tbtns [data-k=grab]{opacity:.25;pointer-events:none}
 #tbtns [data-k=walk]{font-size:11px}
 body.touch #feed{display:none}
@@ -609,12 +610,13 @@ body.touch #hCenter.mini #hMini{display:block;font:700 14px "Chakra Petch",sans-
 body.touch #tbtns [data-k=special],body.touch #tbtns [data-k=shove]{font-size:10.5px;letter-spacing:-.01em}
 @media(orientation:landscape) and (max-height:500px){
   body.touch #tools{top:calc(90px + var(--sat));gap:4px}body.touch #tools>button{min-height:44px}
-  body.touch #tbtns{right:calc(76px + var(--sar))}
+  body.touch #tbtns{right:calc(76px + var(--sar))}body.touch.lefty #stick{right:calc(78px + var(--sar))}
   body.touch #toolMore{grid-template-columns:repeat(8,46px);gap:2px;padding:7px 5px;top:-76px;right:125px}body.touch #toolMore button{width:46px;padding:0;font-size:10px;letter-spacing:-.02em}
   body.touch #hud .tc{top:calc(14px + var(--sat));width:200px}
   body.touch #meters{width:170px}body.touch #clipChip,body.touch #riverChip{left:calc(164px + var(--sal));bottom:calc(34px + var(--sab))}
   body.touch #combo{top:max(26%,calc(118px + var(--sat)));width:min(296px,calc(100vw - 172px))}body.touch #combo .lbl{font-size:14px;line-height:1.25}body.touch #combo .val{font-size:26px;line-height:1.1}
   body.touch #tut{left:calc(156px + var(--sal));right:calc(340px + var(--sar));width:auto;top:auto;bottom:calc(26px + var(--sab));transform:none;padding:10px 12px}
+  body.touch.lefty #clipChip,body.touch.lefty #riverChip{left:calc(212px + var(--sal))}
   body.touch #tut p{font-size:14px}
   body.touch #unlock{right:auto;left:calc(8px + var(--sal));top:calc(124px + var(--sat));width:min(260px,40vw);padding:9px 12px;transform:translateX(-120%)}
   body.touch #unlock.show{transform:none}
@@ -845,7 +847,7 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
   <div class="keys" id="keyList"></div>
   <p data-say="help" style="color:var(--dim);font-size:14px"></p>
   <p style="color:var(--dim);font-size:14px">With a gamepad: left stick, A ollie, X flip, B shove, Y special, RB/RT grab.</p>
-  <div class="row"><button class="btn go" data-close>Got it</button><button class="btn" id="hTut" type="button">Tutorial</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button></div>
+  <div class="row"><button class="btn go" data-close>Got it</button><button class="btn thumbs" id="hPads" type="button">Move the buttons</button><button class="btn" id="hTut" type="button">Tutorial</button><button class="btn" onclick="document.getElementById('help').classList.add('hide');document.getElementById('moves').classList.remove('hide')">Trick list</button><button class="btn" id="hSet" type="button">Settings</button></div>
 </div></div>
 
 <div class="modal hide" id="moves"><div class="glass">
@@ -901,6 +903,8 @@ body.portal{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none
     <label for="sFps">Frame rate<small>Auto runs at your screen's full rate (up to 120 Hz) while it stays smooth, and holds a steady 60 when frames would stutter, the battery is low or the phone is hot.</small></label><select id="sFps"><option value="auto">Auto</option><option value="0">Full rate always</option><option value="60">60 fps</option><option value="30">30 fps</option></select>
     <label for="sSaver">Save battery<small>For flights and long days: 30 frames a second and a slightly softer picture, whatever the two settings above say.</small><small id="sBatt"></small></label><input type="checkbox" id="sSaver">
     <label for="sSteer">Steering response<small>Higher turns and spins faster.</small></label><input type="range" id="sSteer" min="0.6" max="1.6" step="0.1">
+    <label for="sPads" class="thumbs">Stick and buttons<small>Put them where your thumbs are: move them, make them bigger, swap the sides.</small></label><button type="button" class="btn thumbs" id="sPads">Arrange</button>
+    <label for="sBuzz" class="thumbs">Vibration<small>Feel the pop, the landing and how far you lean on a rail.</small></label><input type="checkbox" id="sBuzz" class="thumbs">
     <label for="sFov">Field of view</label><input type="range" id="sFov" min="55" max="100" step="5">
     <label for="sBeacons">Line beacons</label><input type="checkbox" id="sBeacons">
     <label for="sSound">Sound</label><input type="checkbox" id="sSound">
