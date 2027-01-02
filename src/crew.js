@@ -753,6 +753,7 @@ export class Crew {
   }
   // a landed air's height (m) or a bail's speed (m/s): for the Big air and Slam contest rounds
   note(kind, v) { if (this.party) this.party.note(kind, v); }
+  hold(v, at) { if (this.party) this.party.hold(v, at); }
 }
 
 // peer-to-peer links need WebRTC; localStorage kickline.mesh = "off" keeps everything on the relay

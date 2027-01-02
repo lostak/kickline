@@ -611,8 +611,9 @@ function openTick(dt) {
 // Judged runs, with the party: the same judges, one run after another until the round's clock is out
 let judged = null;
 function judgedTick(dt) {
-  const p = crew.party, on = p && p.round && p.round.mode === 'judged' && !p.round.ended ? p.roundState() : null; if (!on || !(on.phase === 'live' || (on.phase === 'scoring' && judged && judged.id === on.id))) { judged = null; crew.runSays = ''; return; }
-  if (!judged || judged.id !== on.id) judged = new Runs(on.id); const out = judged.beat(on, dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) return;
+  const p = crew.party, on = p && p.round && p.round.mode === 'judged' ? p.roundState() : null, mine = on && judged && judged.id === on.id;
+  if (!on || !(on.phase === 'live' || (mine && (on.phase === 'scoring' || judged.run)))) { judged = null; crew.runSays = ''; return; }      // (no frame while the last run was counted: the judges say it now; the others have it as it stood, party.js hold)
+  if (!mine) judged = new Runs(on.id); const out = on.phase === 'over' ? judged.close() : judged.beat(on, dt, combo.tricks.length > 0 || !s.grounded || !!s.grind || !!s.lip || !!s.manual); crew.runSays = judged.says; if (!out) { if (judged.run) crew.hold(judged.run.score); return; }
   crew.note('judged', out.score); sound.count(true); wowed(out.score * 30, true); crew.toast(`Run ${out.n}: ${out.score.toFixed(1)}${out.best ? ', your best yet' : ''}. ${out.say}`, out.best ? 'good' : '', 4200);
 }
 function openHUD() {
@@ -1134,7 +1135,7 @@ function addTrick(t, opts) {
   if (!(opts && opts.ground)) { skated('land', t.name, opts); if (added && !opts?.once) crew.land(t.name, s.pos); }
   if (t.landing) landTag(t.landing);
   const fresh = prog.learn(t.name); if (taught(t.name, fresh)) { learnT = g.time; renderKeys(); } else learned(fresh);
-  runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) judged.trick(added, s.pos.x, s.pos.z);
+  runGoal({ kind: 'trick', name: t.name, spin: t.spin }); if (g.over && added) { const w = g.over.run.trick(t.name, added.points); if (w) overPop(w.secs, w.saved); } if (g.open && added) { g.open.run.trick(added, s.pos.x, s.pos.z); wowed(added.points); } if (added) judgedTick(0); if (judged && added) { judged.trick(added, s.pos.x, s.pos.z); if (judged.run) crew.hold(judged.run.score, true); }
   parkGoal({ kind: 'trick', name: t.name, spin: t.spin });
   if (story && story.on) story.trick(t);
   return added;

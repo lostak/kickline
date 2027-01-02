@@ -111,7 +111,7 @@ export function cleanPlace(p) {
 // standard competition ranking (1, 1, 3) on the mode's number; ties keep a stable name order
 // (air is kept in centimetres and slams in km/h, both whole numbers)
 export function rankRows(rows, mode) {
-  const val = (r) => (mode === 'skate' ? r.sk : mode === 'bingo' ? r.marked : mode === 'own' ? r.spots : mode === 'race' ? r.race : mode === 'tag' ? r.free : mode === 'keep' ? r.on : mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : mode === 'judged' ? r.jd : r.pts);
+  const val = (r) => (mode === 'skate' ? r.sk : mode === 'bingo' ? r.marked : mode === 'own' ? r.spots : mode === 'race' ? r.race : mode === 'tag' ? r.free : mode === 'keep' ? r.on : mode === 'line' ? r.best : mode === 'tricks' ? r.n : mode === 'air' ? r.air : mode === 'slam' ? r.slam : mode === 'judged' ? Math.max(r.jd || 0, r.run || 0) : r.pts);
   const out = rows.map((r) => ({ ...r, value: val(r) || 0 })).sort((a, b) => b.value - a.value || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
   out.forEach((r, i) => { r.place = i && r.value === out[i - 1].value ? out[i - 1].place : i + 1; });
   return out;
@@ -138,7 +138,7 @@ export class Party {
     this.state = null;               // { v, leader, place, opts, round }
     this.round = null;               // local: { id, start, end|null, by, mode, minutes, ended }
     this.scores = new Map();         // id → { name, pts, best, n } for this.round
-    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, jd: 0, own: {}, race: 0, marks: noMarks(), since: null, falls: 0 };
+    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, jd: 0, run: 0, own: {}, race: 0, marks: noMarks(), since: null, falls: 0 };
     this.at = null;                  // seq of the party place I'm at (null = not there)
     this.skews = new Map();          // sender id → { min, at }: their clock + quickest trip (skewSample)
     this.backs = new Map();          // sender id → { min, at }: the same, as they measure MY clock (their sk)
@@ -344,7 +344,7 @@ export class Party {
   sendScore() {
     if (!this.joined || !this.round) return;
     const s = this.scores.get(this.me.id); if (!s) return;
-    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, ...(this.round.mode === 'judged' && { jd: s.jd || 0 }), ...(this.round.mode === 'own' && { own: s.own }), ...(this.round.mode === 'race' && { race: s.race }), ...(this.round.card && { marks: s.marks }), ...(this.round.mode === 'tag' && { since: s.since }), ...(this.round.mode === 'keep' && { falls: s.falls }) });
+    this.t.send({ type: 'score', round: this.round.id, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, ...(this.round.mode === 'judged' && { jd: s.jd || 0, run: s.run || 0 }), ...(this.round.mode === 'own' && { own: s.own }), ...(this.round.mode === 'race' && { race: s.race }), ...(this.round.card && { marks: s.marks }), ...(this.round.mode === 'tag' && { since: s.since }), ...(this.round.mode === 'keep' && { falls: s.falls }) });
   }
   // I loaded the party's place (seq), or left it (null)
   arrive(seq) { this.at = seq; this.sendHi(); this.onChange('at'); }
@@ -437,9 +437,15 @@ export class Party {
     const m = this.mine;
     if (kind === 'air') m.air = Math.max(m.air, Math.min(10000, Math.round(value * 100)));
     else if (kind === 'slam') { m.falls++; m.slam = Math.max(m.slam, Math.min(1000, Math.round(value * 3.6))); }
-    else if (kind === 'judged') m.jd = Math.max(m.jd, Math.min(1000, Math.round(value * 10)));      // (what the judges gave a run, in tenths)
+    else if (kind === 'judged') { m.jd = Math.max(m.jd, Math.min(1000, Math.round(value * 10))); m.run = 0; }      // (what the judges gave a run, in tenths)
     else return false;
     return this.mineChanged();
+  }
+  // the judged run I am on, as it stands (0: none): the others see it as it goes, and where a phone stalls, or is put away, just as the clock runs out, this is
+  // what it got. It may go down again, with a slam. now: a trick, told at once; in between every other second at most
+  hold(value, at = false) {
+    const st = this.roundState(), m = this.mine, v = Math.max(0, Math.min(1000, Math.round(value * 10))), now = this.now(); if (!st || st.mode !== 'judged' || st.phase !== 'live' || v === m.run || (!at && now - (this.held || -Infinity) < 2000)) return false;
+    this.held = now; m.run = v; return this.mineChanged();
   }
   // ---- Game of S.K.A.T.E. ----
   get game() { return (this.round && this.round.game) || null; }
@@ -497,7 +503,7 @@ export class Party {
   }
   mineChanged() {
     const m = this.mine;
-    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size, air: m.air, slam: m.slam, jd: m.jd, own: { ...m.own }, race: m.race, marks: m.marks, since: m.since, falls: m.falls });
+    this.scores.set(this.me.id, { name: this.me.name, pts: m.pts, best: m.best, n: m.names.size, air: m.air, slam: m.slam, jd: m.jd, run: m.run, own: { ...m.own }, race: m.race, marks: m.marks, since: m.since, falls: m.falls });
     this.round.scored = true; this.keepHear(this.me.id);
     this.sendScore();
     this.onChange('score');
@@ -528,7 +534,7 @@ export class Party {
       const prev = this.scores.get(from), own = m.own || (prev && prev.own) ? mergeClaims(prev && prev.own, m.own) : null;
       const race = Math.max((prev && prev.race) || 0, cleanScore(m.race, this.round.route));
       const marks = this.round.card ? mergeMarks(prev && prev.marks, cleanMarks(m.marks)) : null;
-      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)), air: Math.min(10000, num(m.air)), slam: Math.min(1000, num(m.slam)), ...(this.round.mode === 'judged' && { jd: Math.min(1000, num(m.jd)) }), ...(own && { own }), ...(race && { race }), ...(marks && { marks }), ...(this.round.mode === 'tag' && { since: Math.min(num(m.since), prev && prev.since != null ? prev.since : Infinity) }), ...(this.round.keep && { falls: Math.max(num(m.falls), (prev && prev.falls) || 0) }) };
+      const row = { name: p ? p.name : 'Skater', pts: num(m.pts), best: num(m.best), n: Math.min(500, num(m.n)), air: Math.min(10000, num(m.air)), slam: Math.min(1000, num(m.slam)), ...(this.round.mode === 'judged' && { jd: Math.min(1000, num(m.jd)), run: Math.min(1000, num(m.run)) }), ...(own && { own }), ...(race && { race }), ...(marks && { marks }), ...(this.round.mode === 'tag' && { since: Math.min(num(m.since), prev && prev.since != null ? prev.since : Infinity) }), ...(this.round.keep && { falls: Math.max(num(m.falls), (prev && prev.falls) || 0) }) };
       // totals only grow within a round: an older message arriving late can't undo a newer one
       if (prev && (prev.pts > row.pts || (prev.air || 0) > row.air || (prev.slam || 0) > row.slam || (prev.jd || 0) > row.jd)) { if (m.own || marks || race > (prev.race || 0)) { prev.own = own; prev.race = race; if (marks) prev.marks = marks; this.onChange('score'); } return; }
       this.scores.set(from, row); this.keepHear(from);
@@ -649,9 +655,9 @@ export class Party {
     this.goes = null; this.missing = null;
     this.round = { ...r, ended: false, scored: false };
     this.scores = new Map();
-    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, jd: 0, own: {}, race: 0, marks: noMarks(), since: null, falls: 0 };
+    this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, jd: 0, run: 0, own: {}, race: 0, marks: noMarks(), since: null, falls: 0 };
   }
-  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, jd: 0, own: {}, race: 0, marks: noMarks(), since: null, falls: 0 }; }
+  clearRound() { this.round = null; this.scores = new Map(); this.mine = { pts: 0, best: 0, names: new Set(), air: 0, slam: 0, jd: 0, run: 0, own: {}, race: 0, marks: noMarks(), since: null, falls: 0 }; }
 
   // phase, time left and standings; fires 'roundEnd' once when the clock (plus grace) runs out
   roundState() {
@@ -675,10 +681,10 @@ export class Party {
     const rows = [], own = mode === 'own' ? this.owned() : null, spots = (id) => (own ? spotsOf(own, id) : 0);
     for (const m of this.members()) {
       const s = this.scores.get(m.id) || { pts: 0, best: 0, n: 0, air: 0, slam: 0 };
-      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, jd: s.jd || 0, spots: spots(m.id), race: s.race || 0, ...(this.round && this.round.card && { marks: s.marks || noMarks(), marked: s.marks ? bingoValue(s.marks) : 0 }), ...(T && { free: free(m.id, s), it: T.it === m.id }), ...(K && { on: on(m.id) }), you: !!m.you });
+      rows.push({ id: m.id, name: m.name, color: m.color, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, jd: s.jd || 0, run: s.run || 0, spots: spots(m.id), race: s.race || 0, ...(this.round && this.round.card && { marks: s.marks || noMarks(), marked: s.marks ? bingoValue(s.marks) : 0 }), ...(T && { free: free(m.id, s), it: T.it === m.id }), ...(K && { on: on(m.id) }), you: !!m.you });
     }
     // someone who scored then left still shows
-    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, jd: s.jd || 0, spots: spots(id), race: s.race || 0, ...(s.marks && { marks: s.marks, marked: bingoValue(s.marks) }), ...(T && { free: 0 }), ...(K && { on: on(id) }), you: false, gone: true });
+    for (const [id, s] of this.scores) if (!rows.some((r) => r.id === id)) rows.push({ id, name: s.name, pts: s.pts, best: s.best, n: s.n, air: s.air || 0, slam: s.slam || 0, jd: s.jd || 0, run: s.run || 0, spots: spots(id), race: s.race || 0, ...(s.marks && { marks: s.marks, marked: bingoValue(s.marks) }), ...(T && { free: 0 }), ...(K && { on: on(id) }), you: false, gone: true });
     if (mode === 'race' && this.round && this.round.route) for (const r of rows) r.of = this.round.route.length - 1;
     return rankRows(rows, mode);
   }

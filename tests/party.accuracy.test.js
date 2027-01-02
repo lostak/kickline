@@ -357,6 +357,9 @@ test('fun modes: Big air ranks the highest single air, Slam contest the fastest 
   // the run that was on when the clock ran out still counts for a moment, but nothing else does, and nothing after that
   c.tick(60000 + 200); assert.equal(a.roundState().phase, 'scoring'); assert.equal(a.note('air', 3), false); assert.equal(a.note('judged', 70), true); assert.equal(b.roundState().results[0].value, 700);
   c.tick(GRACE); a.roundState(); assert.equal(a.note('judged', 90), false); assert.equal(b.roundState().results[0].value, 700);
+  // a run as it stands is on the table while it goes on, down again with a slam, and it is what you got when no frame came to close it
+  a.startRound(); c.tick(ROUND_LEAD); const at = (p) => p.roundState().results.map((x) => [x.name, x.value]); assert.equal(a.hold(31.4, true), true); assert.deepEqual(at(b), [['Ana', 314], ['Bo', 0]]); assert.equal(a.hold(33), false, 'not at every frame'); c.tick(2000); assert.equal(a.hold(25), true); assert.deepEqual(at(b), [['Ana', 250], ['Bo', 0]]);
+  a.note('judged', 28); assert.deepEqual(at(b), [['Ana', 280], ['Bo', 0]]); a.hold(12, true); assert.deepEqual(at(b), [['Ana', 280], ['Bo', 0]], 'the best one counts'); b.hold(44.4, true); c.tick(60000 + GRACE + 1); assert.equal(b.hold(90, true), false); for (const p of [a, b]) { p.roundState(); assert.deepEqual(at(p), [['Bo', 444], ['Ana', 280]], 'over'); }
 });
 
 test('party chatter stays small: a party of one sends nothing, a party of 8 stays under 20 relay messages a second', async () => {
